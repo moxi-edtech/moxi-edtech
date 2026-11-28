@@ -31,3 +31,13 @@ jobs:
           persist-credentials: false
       - name: Verify incremental ACL contract on canonical RPCs
         run: python3 supabase/ops/tests/super_admin_diagnostics_contract.py
+
+  diagnostics-rest-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify actual PostgREST JWT role enforcement on disposable fixture
+        run: bash supabase/ops/tests/super_admin_diagnostics_rest_contract.sh
