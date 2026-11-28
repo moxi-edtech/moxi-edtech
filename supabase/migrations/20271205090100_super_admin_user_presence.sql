@@ -16,7 +16,7 @@ DECLARE
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     v_sensitive := (v_new_global OR coalesce(OLD.role::text IN ('super_admin', 'global_admin', 'superadmin'), false))
-      AND (NEW.role IS DISTINCT FROM OLD.role OR NEW.user_id IS DISTINCT FROM OLD.user_id);
+      AND (NEW.role IS DISTINCT FROM OLD.role OR NEW.user_id IS DISTINCT FROM OLD.user_id OR NEW.deleted_at IS DISTINCT FROM OLD.deleted_at);
   END IF;
   IF NOT v_sensitive THEN RETURN NEW; END IF;
   -- Trusted backend/maintenance operations may provision global accounts.
@@ -33,7 +33,7 @@ END;
 $;
 REVOKE ALL ON FUNCTION klasse_presence_private.guard_global_profile_role() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER trg_guard_global_profile_role
-BEFORE INSERT OR UPDATE OF role, user_id ON public.profiles
+BEFORE INSERT OR UPDATE OF role, user_id, deleted_at ON public.profiles
 FOR EACH ROW EXECUTE FUNCTION klasse_presence_private.guard_global_profile_role();
 
 CREATE TABLE klasse_presence_private.user_presence (

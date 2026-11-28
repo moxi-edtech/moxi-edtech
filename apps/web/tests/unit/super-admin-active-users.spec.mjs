@@ -41,7 +41,7 @@ test("dashboard count is separate from registered profiles and opens the shared 
 });
 
 test("global presence cannot depend on a self-promotable profile role", () => {
-  assert.match(sql, /BEFORE INSERT OR UPDATE OF role, user_id ON public.profiles/);
+  assert.match(sql, /BEFORE INSERT OR UPDATE OF role, user_id, deleted_at ON public.profiles/);
   assert.match(sql, /global role assignment not allowed/);
   assert.match(sql, /NEW.role IS DISTINCT FROM OLD.role OR NEW.user_id IS DISTINCT FROM OLD.user_id/);
   assert.match(sql, /p.deleted_at IS NULL AND p.role::text IN/);
