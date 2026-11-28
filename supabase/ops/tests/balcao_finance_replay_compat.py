@@ -742,6 +742,43 @@ END $ci_tenant_classification$;
 """)
 print("STAGED-COMPAT exact school tenant_type foundation before historical RAA seed")
 
+# The April teacher responsible/assignment migration also hits the CLI
+# multi-command prepared statement bug. Preserve every original statement,
+# including table/index, triggers and all three grants. No CASCADE or stubs.
+responsible_path = root / "20270403180000_curso_professor_responsavel_and_atribuicao_atomic.sql"
+responsible_source = responsible_path.read_text()
+assert responsible_source.startswith("BEGIN;\n") and responsible_source.rstrip().endswith("COMMIT;")
+responsible_names = (
+    "set_updated_at_curso_professor_responsavel()",
+    "set_curso_professor_responsavel(",
+    "get_curso_professor_responsavel_map(",
+    "assign_professor_turma_disciplina_atomic(",
+)
+responsible_sql = responsible_source[len("BEGIN;"):responsible_source.rindex("COMMIT;")]
+responsible_parts = []
+cursor = 0
+for name in responsible_names:
+    start_marker = "CREATE OR REPLACE FUNCTION public." + name
+    assert responsible_sql.count(start_marker) == 1
+    start = responsible_sql.index(start_marker,cursor)
+    prefix = responsible_sql[cursor:start]
+    responsible_parts.extend(x.strip()+";" for x in prefix.split(";") if x.strip())
+    finish = responsible_sql.index("\n$;",start)+len("\n$;")
+    responsible_parts.append(responsible_sql[start:finish])
+    cursor = finish
+responsible_parts.extend(x.strip()+";" for x in responsible_sql[cursor:].split(";") if x.strip())
+assert len(responsible_parts) == 11
+assert [x.split()[0] for x in responsible_parts] == [
+    "CREATE","CREATE","CREATE","DROP","CREATE","CREATE","CREATE","CREATE","GRANT","GRANT","GRANT"
+]
+assert responsible_sql.count("\n$;") == 4
+assert "$ci_responsible$" not in responsible_source
+responsible_path.write_text("DO $ci_responsible$\nBEGIN\n" +
+    "".join("  EXECUTE " + quote_sql_literal(stmt) + ";\n" for stmt in responsible_parts) +
+    "END;\n$ci_responsible$;\n")
+print("STAGED-COMPAT exact teacher responsible/assignment statements in one atomic DO")
+
+
 
 
 
