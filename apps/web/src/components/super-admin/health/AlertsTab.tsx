@@ -5,11 +5,11 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import type { Alerta } from '@/app/super-admin/health/types';
-import { AlertTriangle, CheckCircle, MessageSquare } from 'lucide-react';
-import { useToast } from '@/components/feedback/FeedbackSystem';
+import { AlertTriangle, CheckCircle } from 'lucide-react';
 
 interface AlertsTabProps {
   alertas: Alerta[];
+  available: boolean;
 }
 
 const getAlertColor = (nivel: string) => {
@@ -22,20 +22,15 @@ const getAlertColor = (nivel: string) => {
   }
 };
 
-export function AlertsTab({ alertas }: AlertsTabProps) {
-  const { success } = useToast();
-
-  const sendTestAlert = async () => {
-    success("Alerta enviado", "O alerta de teste foi disparado para todas as escolas activas.");
-  };
-
+export function AlertsTab({ alertas, available }: AlertsTabProps) {
   return (
     <div className="space-y-4">
-      {alertas.length === 0 ? (
+      {!available && <p role="alert" className="text-sm text-muted-foreground">Algumas fontes de alertas estão indisponíveis.</p>}
+      {alertas.length === 0 && available ? (
         <Alert>
           <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-300" />
           <AlertTitle>Sem alertas críticos</AlertTitle>
-          <AlertDescription>O sistema está funcionando normalmente.</AlertDescription>
+          <AlertDescription>Nenhuma ocorrência nos critérios monitorizados.</AlertDescription>
         </Alert>
       ) : (
         alertas.map(alerta => (
@@ -75,12 +70,6 @@ export function AlertsTab({ alertas }: AlertsTabProps) {
         ))
       )}
       
-      <div className="flex justify-end">
-        <Button variant="outline" size="sm" onClick={sendTestAlert}>
-          <MessageSquare className="h-4 w-4 mr-2" />
-          Enviar Alerta de Teste
-        </Button>
-      </div>
     </div>
   );
 }

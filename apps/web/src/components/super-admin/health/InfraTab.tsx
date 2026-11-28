@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Progress } from '@/components/ui/Progress';
 import type { InfraMetrics } from '@/app/super-admin/health/types';
+import { quotaUsage } from '@/lib/super-admin/infra-metrics';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useConfirm, useToast } from '@/components/feedback/FeedbackSystem';
@@ -81,17 +82,9 @@ export function InfraTab({
   const [maintenanceWindow, setMaintenanceWindow] = useState<MaintenanceWindow | null>(null);
   const [maintenanceForm, setMaintenanceForm] = useState(buildDefaultWindowForm);
 
-  const dbUsagePct = infraMetrics.db_size_limit_mb > 0
-    ? Math.min(100, (infraMetrics.db_size_mb / infraMetrics.db_size_limit_mb) * 100)
-    : 0;
-  const storageUsagePct = infraMetrics.storage_limit_mb > 0
-    ? Math.min(100, (infraMetrics.storage_mb / infraMetrics.storage_limit_mb) * 100)
-    : 0;
-
-  const tone =
-    dbUsagePct >= 100 ? 'text-red-700 dark:text-red-300' :
-    dbUsagePct >= 90 ? 'text-amber-700 dark:text-amber-300' :
-    'text-green-700 dark:text-green-300';
+  const dbUsagePct = quotaUsage(infraMetrics.db_size_mb, infraMetrics.db_size_limit_mb);
+  const storageUsagePct = quotaUsage(infraMetrics.storage_mb, infraMetrics.storage_limit_mb);
+  const tone = dbUsagePct === null ? "text-foreground" : dbUsagePct >= 100 ? "text-red-700 dark:text-red-300" : dbUsagePct >= 90 ? "text-amber-700 dark:text-amber-300" : "text-green-700 dark:text-green-300";
 
   async function loadMaintenanceWindow() {
     try {
@@ -518,11 +511,11 @@ export function InfraTab({
                 {infraMetrics.db_size_mb.toFixed(1)} MB
               </div>
               <div className="text-sm text-muted-foreground">
-                Limite atual: {infraMetrics.db_size_limit_mb} MB
+                Limite: {infraMetrics.db_size_limit_mb == null ? "indisponível" : infraMetrics.db_size_limit_mb + " MB"}
               </div>
-              <Progress value={dbUsagePct} />
+              {dbUsagePct !== null && <Progress value={Math.min(100, dbUsagePct)} />}
               <div className="text-xs text-muted-foreground">
-                {dbUsagePct.toFixed(1)}% utilizado
+                {dbUsagePct == null ? "Quota por confirmar" : dbUsagePct.toFixed(1) + "% utilizado"}
               </div>
             </div>
           </CardContent>
@@ -542,11 +535,11 @@ export function InfraTab({
                 {infraMetrics.storage_mb.toFixed(1)} MB
               </div>
               <div className="text-sm text-muted-foreground">
-                Limite atual: {infraMetrics.storage_limit_mb} MB
+                Limite: {infraMetrics.storage_limit_mb == null ? "indisponível" : infraMetrics.storage_limit_mb + " MB"}
               </div>
-              <Progress value={storageUsagePct} />
+              {storageUsagePct !== null && <Progress value={Math.min(100, storageUsagePct)} />}
               <div className="text-xs text-muted-foreground">
-                {storageUsagePct.toFixed(1)}% utilizado
+                {storageUsagePct == null ? "Quota por confirmar" : storageUsagePct.toFixed(1) + "% utilizado"}
               </div>
             </div>
           </CardContent>
@@ -558,7 +551,7 @@ export function InfraTab({
               <AlertTriangle className="h-5 w-5" />
               Hotspots
             </CardTitle>
-            <CardDescription>Fontes que mais pressionam a quota</CardDescription>
+            <CardDescription>Dimensão dos registos operacionais</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-3 text-sm">
@@ -571,13 +564,14 @@ export function InfraTab({
                 <span className="font-semibold text-foreground">{infraMetrics.audit_logs_mb.toFixed(1)} MB</span>
               </div>
               <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-                O maior risco atual é retenção excessiva de cron e logs, não dados académicos.
+                Comparar com as maiores tabelas antes de decidir a retenção.
               </div>
             </div>
           </CardContent>
         </Card>
       </div>
 
+      <p className="text-sm text-muted-foreground">Consumo de Disk I/O e latência do fornecedor: indisponíveis nesta fonte.</p>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -605,7 +599,7 @@ export function InfraTab({
               <ScrollText className="h-5 w-5" />
               Logs operacionais
             </CardTitle>
-            <CardDescription>Distribuição do volume de auditoria e cron</CardDescription>
+            <CardDescription>Volume de registos, não utilização do produto</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
@@ -651,7 +645,7 @@ export function InfraTab({
               </div>
             ))}
             {infraMetrics.recommendations.length === 0 ? (
-              <div className="text-sm text-muted-foreground">Sem recomendações críticas no momento.</div>
+              <div className="text-sm text-muted-foreground">Nenhuma recomendação gerada a partir destas métricas.</div>
             ) : null}
             <div className="pt-2 text-xs text-muted-foreground">
               Use `Diagnostics` para investigação técnica e `Health` como cockpit de decisão operacional.

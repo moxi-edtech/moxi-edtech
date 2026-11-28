@@ -47,13 +47,13 @@ export interface OutboxMetrics {
 
 export interface InfraMetrics {
   db_size_mb: number;
-  db_size_limit_mb: number;
+  db_size_limit_mb: number | null;
   storage_mb: number;
-  storage_limit_mb: number;
+  storage_limit_mb: number | null;
   api_calls_24h: number | null;
   api_calls_limit: number | null;
-  bandwidth_mb: number;
-  bandwidth_limit_mb: number;
+  bandwidth_mb: number | null;
+  bandwidth_limit_mb: number | null;
   top_tables: Array<{
     name: string;
     size_mb: number;

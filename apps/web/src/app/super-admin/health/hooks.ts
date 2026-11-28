@@ -63,13 +63,13 @@ export function useHealthData() {
       
       const { data: systemHealthDataRaw, error: systemHealthError } = await supabase.rpc('admin_get_system_health');
       if (systemHealthError) {
-        console.error('Erro ao carregar health summary:', systemHealthError);
+        console.error('HEALTH_SUMMARY_UNAVAILABLE');
       }
       const systemHealthData = systemHealthDataRaw as Partial<SystemHealth> & { last_updated?: string } | null;
 
       const { data: escolasComMetricasRaw, error: escolasMetricsError } = await supabase.rpc('admin_get_escola_health_metrics');
       if (escolasMetricsError) {
-        console.error('Erro ao carregar métricas por escola:', escolasMetricsError);
+        console.error('SCHOOL_METRICS_UNAVAILABLE');
       }
 
       const baseEscolas = ((escolasComMetricasRaw as Array<{
@@ -90,10 +90,10 @@ export function useHealthData() {
       const [metaRes, onboardingRes] = await Promise.all([
         fetch('/api/super-admin/health/escolas-meta', { cache: 'no-store' }).then((res) =>
           res.json().catch(() => null).then((json) => ({ status: res.status, ok: res.ok, json }) as ApiEnvelope<EscolaMetaApiItem>),
-        ),
+        ).catch(() => ({ status: 0, ok: false, json: null })),
         fetch('/api/super-admin/escolas/onboarding/progress', { cache: 'no-store' }).then((res) =>
           res.json().catch(() => null).then((json) => ({ status: res.status, ok: res.ok, json }) as ApiEnvelope<OnboardingProgressApiItem>),
-        ),
+        ).catch(() => ({ status: 0, ok: false, json: null })),
       ]);
 
       const metaItems: EscolaMetaApiItem[] = Array.isArray(metaRes.json?.items) ? metaRes.json.items : [];
@@ -184,7 +184,7 @@ export function useHealthData() {
         mrr_total: typeof mrr === "number" && Number.isFinite(mrr) && mrr >= 0 ? mrr : undefined,
       });
       const novosAlertas: Alerta[] = [];
-      if (infraRes?.ok && infraRes.metrics?.db_size_mb >= infraRes.metrics?.db_size_limit_mb * 0.9) {
+      if (infraRes?.ok && typeof infraRes.metrics?.db_size_limit_mb === "number" && infraRes.metrics.db_size_limit_mb > 0 && infraRes.metrics?.db_size_mb >= infraRes.metrics.db_size_limit_mb * 0.9) {
         novosAlertas.push({
           id: 'infra-db-quota',
           nivel: 'critico',
@@ -202,6 +202,7 @@ export function useHealthData() {
           criado_em: new Date().toISOString()
         });
       }
+      if (queue && (queue.failed > 0 || queue.dead > 0)) novosAlertas.push({ id: "outbox-errors", nivel: queue.dead > 0 ? "critico" : "alto", titulo: "Fila com ocorrências", descricao: queue.failed + " em falha · " + queue.dead + " esgotadas ou bloqueadas. Consulte os detalhes antes de reprocessar.", criado_em: new Date().toISOString() });
       setAlertas(novosAlertas);
 
       setLastUpdated(new Date().toLocaleTimeString('pt-AO'));
@@ -230,7 +231,8 @@ export function useHealthData() {
     if (!ok) return;
 
     try {
-      await recalcAllAggregates();
+      const result = await recalcAllAggregates();
+      if (!result.success) throw new Error("RECALC_FAILED");
       success("Recálculo iniciado", "Os indicadores globais estão a ser recalculados. Os dados serão actualizados em breve.");
       loadHealthData();
     } catch (err) {
@@ -240,8 +242,11 @@ export function useHealthData() {
   };
 
   const handleRunOutboxWorker = async () => {
+    const ok = await confirm({ title: "Executar processamento", message: "A execução pode afectar várias escolas. Confirme apenas após investigar as ocorrências.", confirmLabel: "Executar", variant: "danger" });
+    if (!ok) return;
     try {
       const result = await runOutboxWorker();
+      if (!result.success) throw new Error("WORKER_FAILED");
       if(result.data) {
         const data = result.data as Array<{ processed_count?: number; failed_count?: number }>;
         success("Worker executado", `O processamento foi concluído: ${data[0]?.processed_count || 0} eventos processados e ${data[0]?.failed_count || 0} falhas.`);

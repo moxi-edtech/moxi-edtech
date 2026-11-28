@@ -102,7 +102,7 @@ export default function AdminHealthDashboard() {
           </TabsList>
 
           <TabsContent value="alertas">
-            <AlertsTab alertas={alertas} />
+            <AlertsTab alertas={alertas} available={outboxMetrics !== null && infraMetrics !== null && infraMetrics.db_size_limit_mb !== null} />
           </TabsContent>
           <TabsContent value="escolas">
             {schoolsAvailable ? <SchoolsTab escolas={escolas} /> : <p role="alert" className="text-sm text-muted-foreground">Métricas das escolas indisponíveis.</p>}
@@ -138,9 +138,6 @@ export default function AdminHealthDashboard() {
                 <WorkspaceLink href="/super-admin/diagnostics">
                   Ver Logs Completos
                 </WorkspaceLink>
-              </Button>
-              <Button variant="destructive" size="sm">
-                Modo Manutenção
               </Button>
             </div>
           </div>

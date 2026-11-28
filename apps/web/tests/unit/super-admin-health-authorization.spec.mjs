@@ -38,6 +38,7 @@ test("infrastructure and storage handlers reject unauthorised sessions before ef
     "infra/maintenance-window": ["GET", "POST", "DELETE"],
     "infra/usage": ["GET"],
     "storage/usage": ["GET"],
+    "billing/summary": ["GET"],
   };
   for (const [route, methods] of Object.entries(routes)) {
     const source = read("apps/web/src/app/api/super-admin/" + route + "/route.ts");

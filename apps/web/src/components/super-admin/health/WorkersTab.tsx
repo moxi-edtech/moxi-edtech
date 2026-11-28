@@ -56,7 +56,7 @@ export function WorkersTab({ outboxMetrics, onRunWorker, onRecalcAggregates }: W
               </span>
             </div>
             
-            {outboxMetrics.oldest_pending_minutes > 30 && (
+            {(outboxMetrics.oldest_pending_minutes ?? 0) > 30 && (
               <Alert variant="destructive">
                 <AlertTriangle className="h-4 w-4" />
                 <AlertTitle>Outbox com eventos antigos</AlertTitle>

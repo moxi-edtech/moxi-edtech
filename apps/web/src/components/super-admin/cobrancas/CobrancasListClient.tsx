@@ -169,7 +169,7 @@ export default function CobrancasListClient() {
       setItems(normalized);
       setSummary(await summaryRequest);
       if (count == null || count !== normalized.length) setErro("Lista parcial. Consulte a instituição antes de efectuar alterações.");
-    } catch (err: any) {
+    } catch {
       setItems([]);
       setErro('Não foi possível carregar as cobranças.');
       toast.error('Falha ao carregar dados de faturação');
