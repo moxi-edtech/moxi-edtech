@@ -119,6 +119,18 @@ try {
           await page.evaluate(z=>{document.documentElement.style.zoom=String(z)},zoom);
           const scope="super-admin/"+preference+"/"+scheme+"/"+width+"/"+zoom;
           assert.equal(await page.evaluate(()=>Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth)),0,scope+" overflow");
+          const schoolTable=page.getByTestId("super-admin-school-table");
+          const tableScroll=schoolTable.getByRole("region",{name:"Lista de escolas"});
+          const tableGeometry=await tableScroll.evaluate(el=>{
+            const th=el.querySelector("th"), td=el.querySelector("td");
+            const r=el.getBoundingClientRect();
+            return {header:getComputedStyle(th).paddingLeft,cell:getComputedStyle(td).paddingLeft,
+              right:r.right,width:document.documentElement.clientWidth,
+              actions:Array.from(el.querySelectorAll("tbody button")).every(b=>getComputedStyle(b.parentElement).opacity==="1")};
+          });
+          assert.equal(tableGeometry.header,tableGeometry.cell,scope+" header and cell inset");
+          assert.ok(tableGeometry.actions,scope+" school actions must not require hover");
+          assert.ok(tableGeometry.right<=tableGeometry.width+2,scope+" table scroll escapes page");
           const error=page.getByTestId("super-admin-chart-error").getByRole("alert");
           const metric=superFrame.getByRole("button",{name:/Utilizadores activos/});
           const colors=await error.evaluate(el=>{
