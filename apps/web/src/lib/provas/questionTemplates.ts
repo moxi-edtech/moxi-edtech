@@ -73,3 +73,45 @@ export const structures=[
  {label:"Interpretação de texto",types:["texto","discursiva","discursiva","lacunas"]},
 ] as const satisfies readonly {label:string;types:readonly QuestionType[]}[];
 export function formatCotacao(cent:number){return (cent/100).toFixed(2).replace(/\.?0+$/,"").replace(".",",");}
+
+
+/** One shared authoring policy for all nine content types. Optional tools remain
+ * available, but only contextual essentials are exposed on a mobile canvas. */
+type AuthoringProfile={score:boolean;answer:"optional"|"none"|"hidden";formula:"primary"|"more"|"hidden";image:boolean;blank:boolean;alternatives:boolean;canvas:"standard"|"compact"|"title"};
+export const authoringProfiles={
+ discursiva:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
+ calculo:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
+ escolha:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:true,canvas:"standard"},
+ verdadeiro_falso:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:false,canvas:"compact"},
+ lacunas:{score:true,answer:"none",formula:"more",image:true,blank:true,alternatives:false,canvas:"standard"},
+ desenho:{score:true,answer:"optional",formula:"more",image:true,blank:false,alternatives:false,canvas:"compact"},
+ alinea:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
+ texto:{score:false,answer:"hidden",formula:"more",image:true,blank:false,alternatives:false,canvas:"standard"},
+ grupo:{score:false,answer:"hidden",formula:"hidden",image:false,blank:false,alternatives:false,canvas:"title"},
+} as const satisfies Record<QuestionType,AuthoringProfile>;
+
+export function showAnswerSettings(block:Bloco,requested=false){
+ const policy=authoringProfiles[block.tipo].answer;
+ return policy==="optional"||policy==="none"&&(requested||block.linhas>0&&block.resposta_formato!=="nenhum");
+}
+
+/** Alíneas are sequential children of the preceding ordinary question in the
+ * same group. Do not invent a parent for an imported orphan or cross a group. */
+export function alineaParentIndex(blocks:readonly Bloco[],index:number):number|null{
+ for(let i=index-1;i>=0;i--){
+  const tipo=blocks[i].tipo;
+  if(tipo==="grupo")return null;
+  if(isQuestion(tipo)&&tipo!=="alinea")return i;
+ }
+ return null;
+}
+export function alineaInsertionIndex(blocks:readonly Bloco[],index:number):number|null{
+ const block=blocks[index];if(!block||!isQuestion(block.tipo))return null;
+ const parent=block.tipo==="alinea"?alineaParentIndex(blocks,index):index;
+ if(parent===null)return null;
+ let next=parent+1;
+ // Supporting text belongs to the preceding sequence; keep existing alíneas
+ // together without crossing another ordinary question or group.
+ while(next<blocks.length&&(blocks[next].tipo==="alinea"||blocks[next].tipo==="texto"))next++;
+ return next;
+}
