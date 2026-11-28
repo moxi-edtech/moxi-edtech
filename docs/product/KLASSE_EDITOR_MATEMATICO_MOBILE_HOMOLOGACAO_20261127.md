@@ -61,3 +61,27 @@ Objectivo: elaborar uma prova avançada no smartphone sem compreender LaTeX nem 
 | Composição livre | Sem exigir conhecimento de LaTeX nas estruturas suportadas | CI e validação do professor |
 
 Backlog: avançar entre células sem perder teclado; inserir números sem confirmação intermédia; melhorar a navegação contextual em expressões aninhadas; ampliar a edição estrutural de importações; medir toques e deslocamento vertical; homologar em aparelhos físicos. Não declarar a experiência total concluída com base apenas no CI.
+
+
+## Segunda rodada — entrada directa, matrizes e importações
+
+Implementado em código, CI e homologação física ainda por confirmar:
+
+- Entrada de número ou variável começa com campo vazio focado. Não existe botão «Aplicar» no compositor recursivo. O primeiro valor válido entra no AST e os seguintes actualizam-no em tempo real; o campo inválido impede confirmar e a inserção vazia pode ser cancelada sem alterar a expressão.
+- Matriz: «Próxima célula» e «Célula anterior» navegam em ordem de linhas, incluindo células com fracções e outras expressões aninhadas. Conservam a instância do input e seleccionam o primeiro valor editável da célula de destino. Enter avança quando existe destino. Não salta silenciosamente células sem valor editável; estas continuam seleccionáveis directamente.
+- Importação: grupos com delimitadores redimensionáveis de parênteses e colchetes, vectores, barras, chapéus, sublinhado e estilos matemáticos têm representação no AST. A serialização mantém exactamente a notação original, sem normalização ao abrir.
+- Mantidos os limites e a lista de comandos seguros. Delimitadores absolutos redimensionáveis, texto e outras estruturas não representadas permanecem no fallback de preservação; não se declara cobertura universal de LaTeX.
+- Corrigida a tipagem da paleta de símbolos (TS2345 do CI anterior).
+
+### Regressões novas
+
+| Cenário | Resultado esperado |
+| --- | --- |
+| Iniciar expressão vazia, preencher 12 | 12 aparece imediatamente, sem Aplicar; antes de preencher não é possível confirmar |
+| Inserir número numa expressão existente | Só o número válido é incorporado; cancelar campo vazio não modifica a expressão |
+| Navegar matriz por células | Ordem por linhas; mesmo input e foco; conteúdo anterior preservado |
+| Importar grupo redimensionável e editar valor | Edição visual e serialização preservam delimitadores |
+| Importar acentos e estilos | Round-trip exacto; conteúdo editável sem comandos |
+| Importar expressão ainda não suportada | Fallback seguro, cancelar sem alterações, bloqueio de comandos não permitidos |
+
+O CI mede comportamento em browser simulado. A continuidade efectiva do teclado nativo, ergonomia do polegar e o percurso completo de elaboração de provas permanecem sujeitos à validação em aparelhos físicos.
