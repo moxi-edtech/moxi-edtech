@@ -501,7 +501,7 @@ function ErrorBanner({
         type="button"
         onClick={onRetry}
         disabled={loading}
-        className="shrink-0 rounded-xl bg-red-600 px-3 py-2 text-sm font-medium text-white hover:brightness-95 disabled:opacity-50"
+        className="shrink-0 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
       >
         Tentar novamente
       </button>
