@@ -70,7 +70,7 @@ export function SchoolRow({
   const statusBadge = (status: string) => {
     const s = (status || '').toLowerCase();
     if (s === 'ativa') return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-tight bg-klasse-green/10 text-klasse-green dark:text-emerald-300 border border-klasse-green/20">Ativa</span>;
-    if (s === 'suspensa') return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-tight bg-rose-50 text-rose-600 border border-rose-100">Suspensa</span>;
+    if (s === 'suspensa') return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-tight bg-destructive/10 text-destructive border border-destructive/20">Suspensa</span>;
     return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-tight bg-muted text-muted-foreground border border-border">Pendente</span>;
   };
 
@@ -141,7 +141,7 @@ export function SchoolRow({
           <button 
             title="Remover Unidade" 
             onClick={() => onDelete(school)} 
-            className="h-9 px-3 inline-flex items-center gap-2 rounded-xl text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-all"
+            className="h-9 px-3 inline-flex items-center gap-2 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all"
           >
             <Trash2 size={16} />
             <span className="hidden md:inline text-xs font-semibold">Remover</span>
