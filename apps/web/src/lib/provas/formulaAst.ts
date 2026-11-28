@@ -271,3 +271,15 @@ export function adjacentMathCell(tree:MathNode[],path:MathPath,delta:-1|1):{path
  }
  return null;
 }
+
+
+/** A model is an explicit addition, not a replacement or accidental numeric
+ * concatenation. Respect a separator the author already entered; otherwise
+ * insert the chosen separator (addition by default). */
+export function appendMathModel(list:readonly MathNode[],id:FormulaModelId,separator="+" as "+"|"-"|"\\times"|"\\div"): {nodes:MathNode[];index:number}|null{
+ const model=modelMathTree(id);if(!model||!validMathExpression(model))return null;
+ const previous=lastSignificant(list);
+ const join=previous&&!(previous.kind==="token"&&isMathOperator(previous.value))?[tokenNode(separator)]:[];
+ const nodes=[...list,...join,...model];
+ return mathTreeValid(nodes,true)?{nodes,index:list.length+join.length}:null;
+}
