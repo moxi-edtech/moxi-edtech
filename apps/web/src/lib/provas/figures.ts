@@ -33,3 +33,30 @@ export function figureCount(blocks:readonly {figuras?:readonly ProvaFigure[]}[])
 export function contentFits(blocks:readonly {figuras?:readonly ProvaFigure[]}[]){
  return figureCount(blocks)<=FIGURE_MAX_PER_EXAM&&new TextEncoder().encode(JSON.stringify(blocks)).byteLength<=EXAM_CONTENT_MAX_BYTES-4096;
 }
+
+
+/** A single immutable mutation contract for all figure-bearing blocks.
+ * Replacement does not consume a new slot and preserves other block fields. */
+type FigureBlock={tipo:string;figuras?:ProvaFigure[]};
+export function mutateBlockFigure<T extends FigureBlock>(blocks:readonly T[],index:number,mutation:{kind:"add";figure:ProvaFigure}|{kind:"replace";position:number;figure:ProvaFigure}|{kind:"remove";position:number}):T[]{
+ const block=blocks[index];
+ if(!Number.isInteger(index)||!block||block.tipo==="grupo")throw new Error("Este elemento não aceita figuras.");
+ const previous=block.figuras??[];
+ if(mutation.kind!=="add"&&(!Number.isInteger(mutation.position)||mutation.position<0||mutation.position>=previous.length))throw new Error("Figura já não disponível.");
+ const figures=[...previous];
+ if(mutation.kind==="remove")figures.splice(mutation.position,1);
+ else{
+  const figure=safeProvaFigure(mutation.figure);
+  if(!figure)throw new Error("Figura inválida.");
+  if(mutation.kind==="add"){
+   if(previous.length>=FIGURE_MAX_PER_BLOCK||figureCount(blocks)>=FIGURE_MAX_PER_EXAM)throw new Error("Limite de figuras atingido.");
+   figures.push(figure);
+  }else figures[mutation.position]=figure;
+ }
+ const next=[...blocks];
+ next[index]={...block,figuras:figures.length?figures:undefined};
+ // Removing an image must remain possible even when editing a legacy
+ // oversized document; replacements may not grow beyond the budget.
+ if(mutation.kind!=="remove"&&!contentFits(next))throw new Error("A prova excede o limite total de imagens. Remova ou recorte uma figura.");
+ return next;
+}

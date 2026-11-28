@@ -75,37 +75,65 @@ try{
   if(width<640){
    assert.equal(await dialog.getByLabel("Enunciado 1",{exact:true}).isVisible(),false);
    await dialog.getByRole("button",{name:"Perguntas",exact:true}).click();
-   const plain=dialog.getByLabel("Enunciado 1",{exact:true});
+   const plain=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
+   await plain.waitFor();
+   assert.equal(await plain.getAttribute("contenteditable"),"true");
+   assert.equal(await dialog.getByRole("button",{name:"Formatar / inserir fórmulas",exact:true}).count(),0,"no separate rich editor");
+   assert.equal(await dialog.getByRole("group",{name:"Formatação do enunciado"}).getByLabel("Inserir imagem na pergunta 1").count(),1);
    await plain.fill("Calcula a soma.");
    await page.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
    assert.equal(await dialog.locator("[data-modal-footer]").count(),0);
    assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
-   await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35));
-   await plain.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length));
-   await page.waitForFunction(()=>{const el=document.activeElement,body=document.querySelector("[data-modal-scroll]");if(!(el instanceof HTMLTextAreaElement)||!body)return false;const a=el.getBoundingClientRect(),b=body.getBoundingClientRect();return a.top>=b.top-2&&a.bottom<=b.bottom+2;});
+   await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35)+"Última linha.");
+   // Place a real collapsed DOM selection at the end of the final text node.
+   // End alone is line-relative, and WebKit can return an empty caret rectangle.
+   await plain.evaluate(el=>{
+    const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    let last=null;while(walker.nextNode())last=walker.currentNode;
+    if(!last)throw Error("Missing final text node");
+    const range=document.createRange();range.setStart(last,last.textContent.length);range.collapse(true);
+    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+   });
+   await page.waitForFunction(()=>{
+    const el=document.activeElement,body=document.querySelector("[data-modal-scroll]"),selection=window.getSelection();
+    if(!el?.isContentEditable||!body||!selection?.isCollapsed||!selection.focusNode)return false;
+    const node=selection.focusNode,offset=selection.focusOffset;
+    if(node.nodeType!==Node.TEXT_NODE||!node.textContent.endsWith("Última linha.")||offset!==node.textContent.length)return false;
+    const glyph=document.createRange();glyph.setStart(node,offset-1);glyph.setEnd(node,offset);
+    const a=glyph.getBoundingClientRect(),b=body.getBoundingClientRect();
+    return a.height>0&&a.top>=b.top-2&&a.bottom<=b.bottom+2;
+   });
    await plain.fill("Calcula a soma.");
    await dialog.getByRole("button",{name:"Concluir escrita",exact:true}).click();
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
-   assert.equal(await plain.inputValue(),"Calcula a soma.");
+   assert.equal(await plain.textContent(),"Calcula a soma.");
    await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).click();
    if(!await dialog.getByLabel("Apresentação da folha").isVisible())await dialog.getByText(/Opções avançadas/).click();
    assert.equal(await dialog.getByLabel("Apresentação da folha").inputValue(),"espacosa");
    await dialog.getByRole("button",{name:"Perguntas",exact:true}).click();
-   assert.equal(await dialog.getByLabel("Enunciado 1",{exact:true}).inputValue(),"Calcula a soma.");
+   await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).waitFor();
+   // WebKit includes the contenteditable trailing caret break in innerText; verify actual text nodes.
+   assert.equal(await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).textContent(),"Calcula a soma.");
   }else{
    await dialog.getByLabel("Enunciado 1",{exact:true}).fill("Calcula a soma.");
    await dialog.getByRole("button",{name:"Cabeçalho da prova"}).click();
    assert.equal(await dialog.getByRole("button",{name:/Cabeçalho da prova/}).getAttribute("aria-expanded"),"false");
   }
   if(width<640){
-   assert.equal(await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).isVisible(),true);
+   assert.equal(await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).isVisible(),false,"response settings are collapsed");
    assert.equal(await dialog.getByRole("button",{name:"Subir bloco 1"}).count(),0);
-   assert.equal(await dialog.getByRole("button",{name:"Adicionar √",exact:true}).isVisible(),false);
-   await dialog.getByText("Símbolos matemáticos",{exact:true}).click();
-   assert.equal(await dialog.getByRole("button",{name:"Adicionar √",exact:true}).isVisible(),true);
-   await dialog.getByText("Símbolos matemáticos",{exact:true}).click();
+   assert.equal(await dialog.getByText("Símbolos matemáticos",{exact:true}).count(),0,"redundant palette removed");
+   const canvas=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
+   assert.ok((await canvas.boundingBox()).height>=175,"writing canvas retains generous height");
+   await noOverflow(page,"question-first default "+width);
+   await page.screenshot({path:"apps/web/visual-evidence/provas/question-first-light-"+(isWebKit?"webkit-":"")+width+".png"});
+   await page.evaluate(()=>document.documentElement.classList.add("dark"));
+   await noOverflow(page,"question-first dark "+width);
+   await page.screenshot({path:"apps/web/visual-evidence/provas/question-first-dark-"+(isWebKit?"webkit-":"")+width+".png"});
+   await page.evaluate(()=>document.documentElement.classList.remove("dark"));
+   await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
    await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).fill("6");
   }else await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
   const formatGroup=dialog.getByRole("group",{name:"Formato da resposta 1"});
@@ -124,11 +152,15 @@ try{
   if(width<640){
    const box=await dialog.getByRole("button",{name:"Guardar rascunho"}).boundingBox();
    assert.ok(box&&box.height>=43,"save touch target too small");
+   const navigation=dialog.getByRole("group",{name:"Avançar na elaboração"});
+   assert.equal(await dialog.locator("[data-modal-footer]").getByRole("group",{name:"Avançar na elaboração"}).count(),1,"navigation is pinned outside scroll body");
+   assert.equal(await dialog.locator("[data-modal-scroll]").getByRole("group",{name:"Avançar na elaboração"}).count(),0);
+   assert.ok((await navigation.getByRole("button",{name:"Adicionar pergunta",exact:true}).boundingBox()).height>=43);
    await page.setViewportSize({width,height:360});
    await noOverflow(page,"short viewport "+width);
    await page.setViewportSize({width,height});
   }
-  await dialog.getByRole("button",{name:"Formatar / inserir fórmulas"}).click();
+  if(width>=640)await dialog.getByRole("button",{name:"Formatar / inserir fórmulas"}).click();
   if(width<640){
    const enunciado=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
    assert.equal(await dialog.getByRole("button",{name:"Negrito",exact:true}).isVisible(),false);
@@ -138,6 +170,8 @@ try{
    await page.evaluate(()=>{const vv=window.visualViewport;if(!vv)throw Error("Missing visual viewport");Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
    assert.equal(await dialog.locator("[data-modal-footer]").count(),0);
+   assert.equal(await dialog.getByRole("group",{name:"Navegar pelo conteúdo"}).isVisible(),false);
+   assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
    assert.equal(await enunciado.isVisible(),true);
    const bounds=await dialog.locator("[data-modal-scroll]").boundingBox();
    assert.ok(bounds&&bounds.height>120,"typing surface must retain usable height");
@@ -146,6 +180,8 @@ try{
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
   }
+  const inlineSurface=width<640?await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).elementHandle():null;
+  if(width<640)await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).press("End");
   await dialog.getByRole("button",{name:"Fórmula",exact:true}).click();
   const math=dialog.getByRole("region",{name:"Editor matemático"});
   await math.waitFor();
@@ -227,7 +263,11 @@ try{
   await dialog.getByRole("button",{name:"Inserir fórmula",exact:true}).click();
   await dialog.getByRole("group",{name:"Formatação do enunciado"}).waitFor();
   if(width<640){
-   await dialog.getByRole("textbox",{name:"Enunciado 1"}).locator("math").click();
+   const inlineQuestion=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
+   assert.equal(await inlineQuestion.evaluate((el,previous)=>el===previous,inlineSurface),true,"formula insertion preserves the original writing surface");
+   await inlineSurface.dispose();
+   assert.equal(await inlineQuestion.evaluate(el=>el===document.activeElement),true,"new formula returns focus to writing");
+   await inlineQuestion.locator("math").click();
    await dialog.getByRole("button",{name:"Editar fórmula",exact:true}).click();
    await visual.getByRole("button",{name:"Numerador · 7",exact:true}).click();
    const value=visual.getByLabel("Valor ou variável",{exact:true});
@@ -238,10 +278,14 @@ try{
    await dialog.getByRole("group",{name:"Formatação do enunciado"}).waitFor();
    assert.equal(await dialog.getByRole("textbox",{name:"Enunciado 1"}).locator("math").count(),1,"update replaces, never duplicates");
   }
-  await dialog.getByRole("button",{name:"Concluir edição"}).click();
+  if(width>=640)await dialog.getByRole("button",{name:"Concluir edição"}).click();
+  else assert.equal(await dialog.getByRole("button",{name:"Concluir edição"}).count(),0,"inline writing requires no confirmation");
   if(width<640){
    await dialog.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
    assert.equal(await dialog.getByRole("status").filter({hasText:"Pergunta 2 de 2"}).isVisible(),true);
+   await page.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-1");
+   assert.equal(await dialog.locator("[data-modal-scroll]").evaluate(el=>el.scrollTop),0);
+   assert.equal(await dialog.getByRole("dialog").count(),0,"no nested wizard");
    assert.equal(await dialog.getByLabel("Tipo do bloco 1",{exact:true}).count(),0,"only active question is mounted");
    await dialog.getByLabel("Tipo do bloco 2",{exact:true}).selectOption("escolha");
   }else{
@@ -266,6 +310,7 @@ try{
   assert.match(await dialog.getByRole("progressbar",{name:"Cotação atribuída"}).getAttribute("aria-valuetext"),/1,25 de 20/);
   if(width<640){
    await dialog.getByRole("button",{name:"Anterior",exact:true}).click();
+   await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
    assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).inputValue(),"7");
    assert.equal(await dialog.getByLabel("Enunciado 2",{exact:true}).count(),0);
    await dialog.getByRole("button",{name:"Próxima",exact:true}).click();
@@ -277,7 +322,7 @@ try{
    await dialog.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
    assert.equal(await dialog.getByLabel("Tipo do bloco 3",{exact:true}).inputValue(),"discursiva");
    await dialog.getByLabel("Tipo do bloco 3",{exact:true}).selectOption("calculo");
-   await dialog.getByRole("button",{name:"Inserir fórmula",exact:true}).click();
+   await dialog.getByRole("button",{name:"Fórmula",exact:true}).click();
    const modular=dialog.getByRole("region",{name:"Editor matemático"});await modular.waitFor();
    if(width===390){
     // Every entry in the actual catalog must open the same visual workspace.
@@ -492,7 +537,7 @@ try{
    page.once("dialog",d=>d.accept());
    await recursive.getByRole("button",{name:"Voltar",exact:true}).click();
    await modular.getByRole("button",{name:"Cancelar",exact:true}).click();
-   await dialog.getByRole("button",{name:"Concluir edição",exact:true}).click();
+   assert.equal(await dialog.getByRole("button",{name:"Concluir edição",exact:true}).count(),0);
    await dialog.getByText("Opções da pergunta",{exact:true}).click();
    await dialog.getByRole("button",{name:"Remover bloco 3"}).click();
    assert.equal(await dialog.getByLabel("Alternativa D da pergunta 2").inputValue(),"Pascal");
@@ -506,6 +551,7 @@ try{
   await dialog.getByRole("img",{name:"Figura 1",exact:true}).waitFor();
   await dialog.getByLabel("Descrição acessível (não revelar a resposta)").fill("Ilustração de teste");
   await noOverflow(page,"figura "+width);
+  if(width<640)await dialog.getByText("Opções da pergunta",{exact:true}).click();
   await dialog.getByRole("button",{name:"Organizar perguntas",exact:true}).click();
   const order=dialog.getByRole("region",{name:"Organizar perguntas",exact:true});
   await order.getByRole("list",{name:"Ordem dos blocos"}).waitFor();
@@ -608,7 +654,7 @@ try{
   const support=dialog.getByLabel("Texto de apoio 2",{exact:true});
   await support.click();
   await support.pressSequentially("Leia o texto antes de responder.");
-  assert.equal(await support.inputValue(),"Leia o texto antes de responder.");
+  assert.equal(await support.evaluate(el=>el.isContentEditable?el.textContent:el.value),"Leia o texto antes de responder.");
   assert.equal(await dialog.getByLabel("Linhas para resposta 2",{exact:true}).count(),0);
   assert.equal(await dialog.getByLabel("Cotação da pergunta 2",{exact:true}).count(),0);
   if(width<640){
@@ -631,6 +677,302 @@ try{
   console.log("Mobile professor fixture passed:",width);
  }
 
+ // All nine content types: same mobile editor, only contextual essentials.
+ const typesPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ let typed={...base,tipo_prova:"trimestral",estado:"rascunho",versao:1,conteudo:[
+  {tipo:"grupo",texto:"Interpretação",linhas:0},
+  {tipo:"texto",texto:"Leia o texto.",linhas:0},
+  {tipo:"discursiva",texto:"Explique a energia.",linhas:2,cotacao_cent:300},
+  {tipo:"alinea",texto:"Justifique.",linhas:2,cotacao_cent:200},
+  {tipo:"calculo",texto:"Calcule a força.",linhas:6,cotacao_cent:400},
+  {tipo:"escolha",texto:"Qual a unidade?",linhas:0,cotacao_cent:300,alternativas:["Joule","Watt","Newton","Pascal"]},
+  {tipo:"verdadeiro_falso",texto:"A Terra gira.",linhas:0,cotacao_cent:200},
+  {tipo:"lacunas",texto:"A capital de Angola é ",linhas:0,cotacao_cent:300},
+  {tipo:"desenho",texto:"Desenhe um circuito.",linhas:8,cotacao_cent:300},
+ ]};
+ let typedSaves=0;
+ const expectedFigures=new Map();
+ await typesPage.route("**/api/escola/**/provas**",async route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(req.method()==="POST"){
+   const data=req.postDataJSON();
+   assert.equal(data.acao,"guardar");assert.equal(data.id,typed.id);
+   assert.equal(data.dados.conteudo.length,10);
+   assert.deepEqual(data.dados.conteudo.map(b=>b.tipo),["grupo","texto","discursiva","alinea","alinea","calculo","escolha","verdadeiro_falso","lacunas","desenho"]);
+   assert.equal(data.dados.conteudo[4].texto,"Justificação adicional.");
+   assert.deepEqual(data.dados.conteudo[6].alternativas,["Joule","Watt","Newton","Pascal"]);
+   assert.equal(data.dados.conteudo[7].linhas,3,"explicit objective answer override is preserved");
+   assert.equal(data.dados.conteudo[8].texto,"A capital de Angola é ____.");
+   assert.equal(data.dados.conteudo[9].linhas,8);
+   assert.equal(data.dados.conteudo[0].figuras,undefined);
+   assert.equal(data.dados.conteudo[4].figuras,undefined);
+   for(const block of data.dados.conteudo.filter((_,i)=>i!==0&&i!==4)){
+    assert.equal(block.figuras?.length,1,block.tipo);
+    assert.equal(block.figuras[0].alt,"Figura "+block.tipo);
+    assert.match(block.figuras[0].src,/^data:image\/png;base64,/);
+    assert.equal(block.figuras[0].src,expectedFigures.get(block.tipo),"replacement persisted");
+   }
+   typed={...typed,...data.dados,versao:2};typedSaves++;
+   return route.fulfill({json:{prova:typed}});
+  }
+  if(url.searchParams.has("branding"))return route.fulfill({json:{logo:null}});
+  if(url.searchParams.has("contexto"))return route.fulfill({json:{items:url.searchParams.has("ano")?[{ano_letivo_id:year,curso_matriz_id:matrix,ano_lectivo:"2026/2027",classe:"8.ª Classe",disciplina:"Física",curso:"Ensino Geral",trimestre:1,cotacao_max_cent:2000}]:[{id:year,ativo:true,label:"2026/2027"}]}});
+  if(url.searchParams.has("prova"))return route.fulfill({json:{prova:typed}});
+  return route.fulfill({json:{provas:[typed],escola:"Escola de teste",permissions:{author:true,admin:false,userId:user}}});
+ });
+ await typesPage.goto("http://127.0.0.1:6006/provas.html");
+ await typesPage.getByRole("list",{name:"Provas",exact:true}).getByRole("button",{name:"Editar",exact:true}).click();
+ const typesDialog=typesPage.getByRole("dialog");
+ await typesDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
+ const visit=async(n)=>{
+  await typesDialog.getByRole("button",{name:new RegExp("^Ir para bloco "+n+"(?: —|$)")}).click();
+  await typesDialog.getByLabel("Tipo do bloco "+n,{exact:true}).waitFor({state:"attached"});
+  assert.equal(await typesDialog.locator("[data-block-editor]").count(),1,"one active block screen");
+ };
+ const answer=(n)=>typesDialog.locator('details[aria-label="Espaço para resposta '+n+'"]');
+ const formulaTool=typesDialog.getByRole("button",{name:"Fórmula",exact:true});
+ const capture=async(tipo)=>{
+  await noOverflow(typesPage,"contextual "+tipo);
+  await typesPage.screenshot({path:"apps/web/visual-evidence/provas/context-"+tipo+"-"+(isWebKit?"webkit":"chromium")+".png"});
+ };
+ assert.equal(await typesDialog.getByLabel("Título do grupo 1").inputValue(),"Interpretação");
+ assert.equal(await typesDialog.getByRole("region",{name:"Editar grupo",exact:true}).count(),1);
+ assert.equal(await typesDialog.getByLabel("Tipo do bloco 1").isVisible(),false,"structural type changes are on demand");
+ assert.equal(await typesDialog.getByRole("progressbar",{name:"Cotação atribuída"}).count(),0);
+ await typesDialog.getByText("Opções do elemento",{exact:true}).click();
+ assert.equal(await typesDialog.getByLabel("Tipo do bloco 1").isVisible(),true);
+ await typesDialog.getByText("Opções do elemento",{exact:true}).click();
+ assert.equal(await typesDialog.getByLabel("Resumo I Grupo").isVisible(),true);
+ assert.equal(await typesDialog.getByRole("group",{name:"Formatação do enunciado"}).count(),0);
+ assert.equal(await answer(1).count(),0);
+ await capture("grupo");
+ await typesDialog.getByRole("button",{name:"Continuar",exact:true}).click();
+ await typesDialog.getByRole("textbox",{name:"Texto de apoio 2",exact:true}).waitFor();
+ assert.equal(await typesDialog.getByRole("region",{name:"Editar texto de apoio",exact:true}).count(),1);
+ assert.equal(await typesDialog.getByLabel("Tipo do bloco 2").isVisible(),false);
+ assert.equal(await typesDialog.getByRole("progressbar",{name:"Cotação atribuída"}).count(),0);
+ assert.equal(await typesDialog.getByLabel("Título do grupo 1").count(),0);
+ assert.equal(await typesDialog.getByLabel("Inserir imagem na pergunta 2").count(),1);
+ assert.equal(await typesDialog.getByLabel(/Cotação da/).count(),0);
+ assert.equal(await answer(2).count(),0);
+ assert.equal(await formulaTool.isVisible(),false);
+ await capture("texto");
+ await typesDialog.getByRole("button",{name:"Continuar",exact:true}).click();
+ await typesDialog.getByRole("region",{name:"Editar pergunta",exact:true}).waitFor();
+ assert.equal(await typesDialog.getByRole("progressbar",{name:"Cotação atribuída"}).count(),1);
+ assert.equal(await typesDialog.getByRole("textbox",{name:"Texto de apoio 2",exact:true}).count(),0);
+ await formulaTool.waitFor({state:"visible"});
+ assert.equal(await answer(3).count(),1);
+ assert.equal(await answer(3).evaluate(el=>el.open),false);
+ await capture("discursiva");
+ await typesDialog.getByText("Opções da pergunta",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:"Estrutura da prova",exact:true}).click();
+ const outline=typesDialog.getByRole("navigation",{name:"Estrutura da prova"});
+ assert.equal(await outline.getByRole("button").count(),9);
+ await outline.getByRole("button",{name:/Alínea a\)/}).click();
+ assert.equal(await outline.count(),0);
+ assert.equal(await typesDialog.getByLabel("Tipo do bloco 4").inputValue(),"alinea");
+ await typesDialog.getByText("Da pergunta 1 · a)",{exact:true}).waitFor();
+ await capture("alinea");
+ await visit(5);
+ await formulaTool.waitFor({state:"visible"});
+ assert.match(await answer(5).innerText(),/Rectângulo/);
+ await capture("calculo");
+ await visit(6);
+ await typesDialog.getByLabel("Alternativa A da pergunta 3").waitFor();
+ assert.equal(await answer(6).count(),0);
+ assert.equal(await formulaTool.isVisible(),false);
+ assert.equal(await typesDialog.getByRole("button",{name:"Remover alternativa A",exact:true}).count(),0);
+ await typesDialog.getByRole("button",{name:"Gerir alternativas",exact:true}).click();
+ assert.equal(await typesDialog.getByRole("button",{name:"Remover alternativa A",exact:true}).isVisible(),true);
+ await typesDialog.getByRole("button",{name:"Concluir",exact:true}).click();
+ await capture("escolha");
+ await visit(7);
+ await typesDialog.getByLabel("Formato verdadeiro ou falso").waitFor();
+ assert.equal(await answer(7).count(),0);
+ await capture("verdadeiro_falso");
+ await typesDialog.getByText("Opções da pergunta",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:"Configurar espaço de resposta",exact:true}).click();
+ await typesDialog.getByRole("group",{name:"Formato da resposta 7"}).getByRole("button",{name:"Linhas",exact:true}).click();
+ assert.equal(await typesDialog.getByLabel("Linhas para resposta 7").inputValue(),"3");
+ await visit(8);
+ const blankField=typesDialog.getByRole("textbox",{name:"Enunciado 5",exact:true});
+ await blankField.fill("A capital de Angola é X.");
+ await blankField.press("End");
+ await blankField.press("ArrowLeft");
+ await blankField.press("Shift+ArrowLeft");
+ await typesDialog.getByRole("button",{name:"Inserir lacuna",exact:true}).click();
+ assert.equal(await blankField.textContent(),"A capital de Angola é ____.");
+ assert.equal(await blankField.evaluate(el=>el===document.activeElement),true);
+ assert.equal(await answer(8).count(),0);
+ await capture("lacunas");
+ await visit(9);
+ await typesDialog.getByRole("textbox",{name:"Enunciado 6",exact:true}).waitFor();
+ assert.match(await answer(9).innerText(),/Espaço para desenho.*Rectângulo/);
+ await capture("desenho");
+ // Every eligible type uses the same real upload, replacement and removal.
+ // Generate distinct local rasters in the browser, rather than relying on
+ // external assets; exercise PNG, JPEG and WebP when supported by canvas.
+ const raster=async(color,mime)=>{
+  const data=await typesPage.evaluate(({color,mime})=>{
+   const c=document.createElement("canvas");c.width=80;c.height=40;
+   const ctx=c.getContext("2d");ctx.fillStyle=color;ctx.fillRect(0,0,80,40);
+   return c.toDataURL(mime);
+  },{color,mime});
+  const [header,body]=data.split(",");
+  return {name:"figura."+ (header.includes("jpeg")?"jpg":header.includes("webp")?"webp":"png"),mimeType:header.slice(5,header.indexOf(";")),buffer:Buffer.from(body,"base64")};
+ };
+ const originalRaster=await raster("#1F6B3B","image/png");
+ const replacementRaster=await raster("#E3B23C","image/jpeg");
+ const extraRaster=await raster("#334155","image/webp");
+ await visit(1);
+ assert.equal(await typesDialog.locator('input[type="file"]').count(),0,"group cannot attach images");
+ const eligible=["texto","discursiva","alinea","calculo","escolha","verdadeiro_falso","lacunas","desenho"];
+ for(const [i,tipo] of eligible.entries()){
+  const n=i+2;await visit(n);
+  const picker=typesDialog.getByLabel("Inserir imagem na pergunta "+n,{exact:true});
+  await picker.setInputFiles(originalRaster);
+  const figures=typesDialog.getByLabel("Figuras do bloco "+n,{exact:true});
+  const first=figures.getByRole("img",{name:"Figura 1",exact:true});
+  await first.waitFor();
+  const oldSrc=await first.getAttribute("src");
+  assert.equal(await first.evaluate(async el=>{await el.decode();return el.naturalWidth===80&&el.naturalHeight===40;}),true);
+  await figures.getByLabel("Descrição acessível (não revelar a resposta)").fill("Figura "+tipo);
+  const image=figures.getByRole("img",{name:"Figura "+tipo,exact:true});
+  const replace=figures.getByLabel("Substituir figura 1 do bloco "+n,{exact:true});
+  if(i===0){
+   await replace.setInputFiles({name:"corrupt.png",mimeType:"image/png",buffer:Buffer.from("not a raster")});
+   await replace.waitFor({state:"attached"});
+   await typesPage.waitForFunction(()=>!document.querySelector('[aria-label="Figuras do bloco 2"]')?.matches('[aria-busy="true"]'));
+   assert.equal(await image.getAttribute("src"),oldSrc,"failed replacement preserves original");
+  }
+  await replace.setInputFiles(replacementRaster);
+  await typesPage.waitForFunction(({n,oldSrc})=>{const f=document.querySelector('[aria-label="Figuras do bloco '+n+'"]');return f?.getAttribute("aria-busy")==="false"&&f.querySelector("img")?.getAttribute("src")!==oldSrc;},{n,oldSrc});
+  const newSrc=await image.getAttribute("src");
+  assert.notEqual(newSrc,oldSrc);
+  assert.equal(await image.evaluate(async el=>{await el.decode();return el.naturalWidth===80&&el.naturalHeight===40;}),true);
+  expectedFigures.set(tipo,newSrc);
+  await picker.setInputFiles(extraRaster);
+  await figures.getByRole("img",{name:"Figura 2",exact:true}).waitFor();
+  await figures.getByRole("button",{name:"Remover figura",exact:true}).nth(1).click();
+  assert.equal(await figures.getByRole("img").count(),1);
+  assert.equal(await image.getAttribute("src"),newSrc);
+  await noOverflow(typesPage,"figura contextual "+tipo);
+ }
+ await visit(3);
+ await typesDialog.getByText("Opções da pergunta",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:"Adicionar alínea",exact:true}).click();
+ await typesDialog.getByText("Da pergunta 1 · b)",{exact:true}).waitFor();
+ await typesDialog.getByRole("textbox",{name:"Enunciado b",exact:true}).fill("Justificação adicional.");
+ await typesDialog.getByLabel("Cotação da alínea b)",{exact:true}).fill("1");
+ await typesDialog.getByRole("button",{name:"Guardar rascunho",exact:true}).click();
+ await typesDialog.getByRole("status").filter({hasText:"Prova guardada."}).waitFor();
+ assert.equal(typedSaves,1);
+ await typesDialog.getByRole("button",{name:"Pré-visualizar",exact:true}).click();
+ const typedPreview=typesDialog.frameLocator('iframe[title="Pré-visualização A4 da prova"]');
+ await typedPreview.locator(".vf").waitFor();
+ assert.equal(await typedPreview.locator(".alinea").count(),2);
+ assert.equal(await typedPreview.locator(".alternativas li").count(),4);
+ assert.match(await typedPreview.locator(".paper").innerText(),/A capital de Angola é ____/);
+ assert.equal(await typedPreview.locator(".question-figure").count(),8);
+ for(const tipo of eligible){
+  const printed=typedPreview.getByRole("img",{name:"Figura "+tipo,exact:true});
+  assert.equal(await printed.count(),1);
+  assert.equal(await printed.evaluate(el=>{
+   const href=el.querySelector("use")?.getAttribute("href");
+   const asset=href&&el.ownerDocument.querySelector(href+" image");
+   return !!asset?.getAttribute("href")?.startsWith("data:image/png;base64,")&&el.getBoundingClientRect().height>0;
+  }),true,"print references a bounded raster: "+tipo);
+ }
+ // Add a second group, then insert new content in the first. No nested wizard,
+ // no movement of the second group's header or silent reassignment.
+ await typesDialog.getByRole("button",{name:"Editar",exact:true}).click();
+ await typesDialog.getByText("Adicionar elemento de estrutura",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:/^Grupo de perguntas Organiza/}).click();
+ await typesDialog.getByLabel("Título do grupo 11",{exact:true}).fill("Aplicação");
+ await visit(1);
+ await typesDialog.getByText("Adicionar elemento de estrutura",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:/^Texto de apoio Conteúdo de referência/}).click();
+ await typesDialog.getByRole("textbox",{name:"Texto de apoio 3",exact:true}).fill("Segundo texto de apoio.");
+ await visit(1);
+ await typesDialog.getByText("Opções do elemento",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:"Nova pergunta",exact:true}).click();
+ await typesDialog.getByRole("region",{name:"Editar pergunta",exact:true}).waitFor();
+ assert.equal(await typesDialog.getByLabel("Tipo do bloco 12",{exact:true}).inputValue(),"discursiva");
+ await typesDialog.getByRole("region",{name:"Editar pergunta",exact:true}).getByRole("textbox",{name:/Enunciado/}).fill("Pergunta do primeiro grupo.");
+ await visit(13);
+ assert.equal(await typesDialog.getByLabel("Título do grupo 13",{exact:true}).inputValue(),"Aplicação");
+ await typesDialog.getByRole("button",{name:"Pré-visualizar"}).click();
+ assert.match(await typedPreview.locator(".apoio").nth(1).innerText(),/Segundo texto de apoio/);
+ assert.match(await typedPreview.locator("h3").nth(1).innerText(),/II Grupo — Aplicação/);
+ assert.equal(await typedPreview.locator(".questao").count(),9);
+ await typesPage.close();
+ console.log("All nine contextual content types passed:",isWebKit?"WebKit":"Chromium");
+
+ // Full teacher journey: no forced keyboard, pinned progression, review,
+ // one save, no bounce back to editing, explicit submission, no duplicate writes.
+ const flowPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ const flowErrors=[];flowPage.on("pageerror",e=>flowErrors.push(e.message));
+ let flowSaved=null;const flowWrites=[];
+ await flowPage.route("**/api/escola/**/provas**",async route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(req.method()==="POST"){
+   const payload=req.postDataJSON();flowWrites.push(payload.acao);
+   if(payload.acao==="criar"){
+    assert.equal(payload.dados.conteudo.length,2);
+    assert.deepEqual(payload.dados.conteudo.map(b=>b.texto),["Defina energia.","Indique uma unidade de energia."]);
+    assert.deepEqual(payload.dados.conteudo.map(b=>b.cotacao_cent),[1000,1000]);
+    flowSaved={...base,...payload.dados,estado:"rascunho",versao:1};
+   }else if(payload.acao==="submeter"){
+    assert.equal(payload.id,flowSaved.id);assert.equal(payload.versao,1);
+    flowSaved={...flowSaved,estado:"em_revisao",versao:2};
+   }else throw Error("Unexpected write "+payload.acao);
+   return route.fulfill({json:{prova:flowSaved}});
+  }
+  if(url.searchParams.has("branding"))return route.fulfill({json:{logo:null}});
+  if(url.searchParams.has("contexto"))return route.fulfill({json:{items:url.searchParams.has("ano")?[{ano_letivo_id:year,curso_matriz_id:matrix,ano_lectivo:"2026/2027",classe:"8.ª Classe",disciplina:"Física",curso:"Ensino Geral",trimestre:1,cotacao_max_cent:2000}]:[{id:year,ativo:true,label:"2026/2027"}]}});
+  if(url.searchParams.has("prova"))return route.fulfill({json:{prova:flowSaved}});
+  return route.fulfill({json:{provas:flowSaved?[flowSaved]:[],escola:"Escola de teste",permissions:{author:true,admin:false,userId:user}}});
+ });
+ await flowPage.goto("http://127.0.0.1:6006/provas.html");
+ await flowPage.getByRole("button",{name:"Nova prova",exact:true}).click();
+ const flow=flowPage.getByRole("dialog");
+ await flow.getByLabel("Ano lectivo",{exact:true}).selectOption(year);
+ await flow.getByLabel("Classe e disciplina").selectOption(matrix);
+ await flow.getByRole("button",{name:"Perguntas",exact:true}).click();
+ await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-0");
+ assert.equal(await flow.locator("[data-modal-footer]").getByRole("group",{name:"Avançar na elaboração"}).count(),1);
+ await flow.getByRole("textbox",{name:"Enunciado 1",exact:true}).fill("Defina energia.");
+ await flow.getByLabel("Cotação da pergunta 1", {exact:true}).fill("10");
+ await flow.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
+ await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-1");
+ assert.equal(await flow.locator("[data-modal-scroll]").evaluate(el=>el.scrollTop),0);
+ await flow.getByRole("textbox",{name:"Enunciado 2",exact:true}).fill("Indique uma unidade de energia.");
+ await flow.getByLabel("Cotação da pergunta 2",{exact:true}).fill("10");
+ assert.equal(flowWrites.length,0,"local navigation does not write");
+ assert.match(await flow.getByRole("progressbar",{name:"Cotação atribuída"}).getAttribute("aria-valuetext"),/20 de 20/);
+ await flow.getByRole("button",{name:"Pré-visualizar",exact:true}).click();
+ const review=flow.frameLocator('iframe[title="Pré-visualização A4 da prova"]');
+ await review.locator(".questao").first().waitFor();
+ assert.equal(await review.locator(".questao").count(),2);
+ await flow.getByRole("button",{name:"Guardar rascunho",exact:true}).click();
+ await flow.getByRole("status").filter({hasText:"Prova guardada."}).waitFor();
+ assert.equal(await flow.getByRole("button",{name:"Editar",exact:true}).count(),1,"save preserves review");
+ assert.equal(await review.locator(".questao").count(),2);
+ assert.equal(await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).isEnabled(),true);
+ await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).click();
+ assert.deepEqual(flowWrites,["criar"],"submission requires confirmation");
+ await flow.getByRole("button",{name:"Confirmar",exact:true}).click();
+ await flow.getByRole("status").filter({hasText:"Estado atualizado."}).waitFor();
+ assert.deepEqual(flowWrites,["criar","submeter"]);
+ assert.equal(await flow.getByRole("button",{name:"Editar",exact:true}).count(),0);
+ assert.equal(await review.locator(".questao").count(),2);
+ assert.equal(flowErrors.length,0,flowErrors.join("\n"));
+ await noOverflow(flowPage,"teacher end-to-end review");
+ await flowPage.screenshot({path:"apps/web/visual-evidence/provas/teacher-submitted-"+(isWebKit?"webkit":"chromium")+".png"});
+ await flowPage.close();
+ console.log("Complete teacher authoring and review flow passed:",isWebKit?"WebKit":"Chromium");
+
  // Imported formula fixture: no normalization on open, safe value editing, then replacement.
  const importPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  const importedLatex="\\left|2+\\frac{3}{4}\\right|";
@@ -646,7 +988,7 @@ try{
  await importPage.getByRole("list",{name:"Provas",exact:true}).getByRole("button",{name:"Editar",exact:true}).click();
  const importDialog=importPage.getByRole("dialog");
  await importDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
- await importDialog.getByRole("button",{name:"Editar conteúdo formatado",exact:true}).click();
+ assert.equal(await importDialog.getByRole("button",{name:"Editar conteúdo formatado",exact:true}).count(),0);
  const importedQuestion=importDialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
  await importedQuestion.locator("math").click();
  await importDialog.getByRole("button",{name:"Editar fórmula",exact:true}).click();

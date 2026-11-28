@@ -1,0 +1,78 @@
+# Editor de provas — Question-First
+
+## Objectivo
+Simplificar a elaboração de provas no portal do professor em smartphone, preservando funcionalidades, formato de dados e motor de impressão. Base: main após PR #505 (editor matemático).
+
+## Implementação
+- Um editor rico directamente no enunciado da pergunta e texto de apoio, montado apenas para o bloco activo no mobile. Títulos de grupos conservam o campo próprio.
+- Fórmula, imagem e formatação na barra do editor; formatação recolhida. Compositor matemático existente reutilizado, sem nova API nem drawer aninhado. Regressar à escrita após inserir nova fórmula, mantendo o mesmo editor.
+- Texto sem marcas nem fórmulas continua a usar o contrato texto; conteúdo formatado usa rich v1 e texto derivado. Sem alterações ao schema, RLS, publicação, figuras ou impressão.
+- Limites locais de 3000 caracteres, 200 segmentos formatados e 12 fórmulas por bloco; impedir agravamento dos limites e manter o compositor aberto quando a inserção é rejeitada.
+- Tipo e cotação juntos; configuração da resposta recolhida no mobile, mantendo tamanhos, linhas e rectângulo. Acções secundárias no menu da pergunta; paleta antiga removida do fluxo mobile.
+- Reordenar, alterar tipo, remover, guardar/reabrir e navegar não devem reutilizar conteúdo de outro bloco. Epoch de edição remonta o editor após alterações estruturais ou resposta de gravação.
+- Edição contínua desktop e fluxo administrativo mantidos nesta primeira fase para evitar montar dezenas de instâncias Tiptap. A unificação desktop é backlog, não entregue nesta rodada.
+
+## Homologação
+- CI: pendente para o HEAD desta rodada.
+- Browser Chromium/WebKit: regressões ajustadas para criação, foco, escrita longa, cotação, resposta, inserção e edição de fórmula, figuras, reordenação, impressão A4 e reabertura; execução pendente.
+- Verificar em dispositivos físicos: teclado iOS/Android, escrita após fórmula, selecção e colagem, rotação, menu contextual, anexo de imagem e largura 320/390 px.
+- Verificar integridade de texto simples, texto rico existente e limites; impedir perda de alterações ao navegar e guardar.
+- Sem migrações. Não publicar nem integrar antes da validação dos checks. Nenhuma homologação física executada.
+
+## Backlog
+- Revisão desktop Question-First com estratégia de editor activo único/lazy.
+- Verificação de limite global de fórmulas por prova no cliente (continua garantido pelo schema no momento de guardar).
+- Medição da redução de toques e scroll em utilização real.
+
+
+## Rodada visual — 28/11/2026
+- Mobile: retirar contorno, padding e fundo redundantes do card de pergunta; preservar um único contorno na superfície de escrita.
+- Canvas mínimo de 176 px, barra de edição leve, alvos de toque de 44 px mantidos. Formatação recolhida e acções contextuais com cores semânticas.
+- Cotação total e espaço de resposta com divisórias discretas em vez de cards; navegação activa com gold e estados de tema semânticos. Aviso de grupo vazio sem duplicação.
+- Elementos de estrutura e modelos com apresentação recolhida e leve. Desktop contínuo preservado.
+- CI anterior (6bc3629b): 10/11 jobs aprovados, Chromium passou; WebKit falhou na espera pela geometria do cursor em escrita longa (provas-mobile.mjs, linha 90). Typecheck e segurança aprovados. Cinco workflows retornados pelo GitHub; não se afirma execução de outros workflows.
+- Correcção: ModalShell usa o extremo activo da selecção e, quando WebKit retorna um rectângulo de cursor sem altura, mede o glifo adjacente ou a linha. Limitado a modais keyboardAware em viewport mobile. O teste posiciona a selecção no fim do último texto, confirma foco, posição e visibilidade efectiva do último glifo, sem reduzir a exigência do teste.
+- Regressão visual: capturas propostas nos temas claro e escuro para viewports mobile, verificação de altura mínima da escrita e ausência de overflow. Artefactos ainda não inspeccionados; novo CI e homologação visual/ física pendentes. Sem merge, deploy ou migração.
+
+
+## Rodada contextual — nove tipos
+Directriz de produto: escrever a pergunta, atribuir a cotação, avançar. Tudo o resto é secundário.
+- Política tipada e exaustiva em `authoringProfiles`, partilhada pelo workspace e editor. Sem sete editores independentes.
+- Discursiva: enunciado e cotação, resposta recolhida; cálculo: acesso directo a fórmula, caixa predefinida; alínea: contexto do pai e adição na sequência do pai, sem cruzar grupo ou deslocar texto de apoio final.
+- Escolha múltipla: alternativas directamente editáveis, remoção sob gestão explícita, confirmar remoção de alternativa preenchida. V/F: canvas mais compacto e indicação visual V/F. Lacunas: inserir `____` na selecção/cursor pelo editor, sem exigir sintaxe. Desenho: canvas compacto e resumo do rectângulo predefinido.
+- Escolha, V/F e lacunas não exibem configuração de espaço de resposta por defeito; o menu permite activá-la. Respostas adicionais legadas ou explicitamente escolhidas continuam disponíveis e são preservadas. Títulos e texto de apoio não têm cotação nem resposta.
+- Fórmulas secundárias em Mais nos tipos objectivos, desenho e apoio; fórmulas existentes continuam editáveis. Figuras mantidas nos oito tipos não-grupo. Grupo simples não mostra editor rico adicional; grupos ricos legados mantêm caminho de edição. Título opcional e numeração romana preservados.
+- Unidade: cobertura exaustiva dos nove perfis, defaults e excepções legadas, fronteiras de alíneas e grupo. Browser: fixture dos nove tipos no Chromium/WebKit, screenshots por tipo, selecção/insert de lacuna, alternativas, caixa de desenho, resposta objectiva opcional, adição contextual de alínea, persistência e pré-visualização. Testes escritos, execução ainda pendente.
+- CI anterior eb44c68e: 11/12 jobs, falha WebKit em comparação de `innerText` do enunciado (quebra de linha final). O teste de geometria do cursor já ultrapassou a falha anterior. Corrigida a asserção para ler o conteúdo dos nós de texto, sem modificar nem apagar quebras de linha do documento; teste de persistência mantém comparações do payload. Novo CI necessário.
+- Sem alterações ao schema, RLS ou motor A4. Desktop contínuo preservado; homologação física e revisão das capturas pendentes. Não integrar nem publicar enquanto CI não confirmar a regressão.
+
+
+## Rodada Block-First — wizard único, ecrãs contextuais
+Base validada: HEAD c5cd314e, 14/14 jobs e 7/7 workflows aprovados (incluindo Chromium e WebKit, typecheck, unidade, impressão e RLS), PR #511 sem conflitos. A homologação física e visual continua pendente.
+
+- Um único documento e wizard com cabeçalho, elaboração e pré-visualização. Sem novos modais/wizards independentes ou confirmação por bloco. `blockEditorKind` identifica grupo, apoio e pergunta; apenas um ecrã de bloco é montado no mobile. Desktop mantém edição contínua.
+- Grupo: título opcional, numeração romana e resumo derivado das perguntas; sem cotação global ou individual, sem editor rico obrigatório. Texto de apoio: escrita livre, sem barra de cotação ou espaço de resposta. Alterar o tipo destes elementos fica no menu contextual. Pergunta: mantém enunciado, cotação e avanço, com ferramentas contextualizadas pelos nove perfis já implementados.
+- Navegação livre pela faixa existente ou pela estrutura da prova recolhida sob demanda no menu. Cabeçalho visível recebe foco ao navegar. Grupo/apoio usam Continuar; perguntas mantêm Próxima/Seguinte. Não bloqueia navegação por conteúdo incompleto; validação permanece no fluxo de guardar/publicar.
+- Nova pergunta criada no final da secção actual, antes do próximo grupo. Texto de apoio inserido no contexto seleccionado sem interromper a sequência pai/alíneas; novo grupo criado ao final do documento. Inserção não altera a pertença dos blocos existentes.
+- Testes de unidade: nove tipos, limites de inserção e identidade dos proprietários dos grupos. Testes de browser: um único ecrã, ausência de cotação em elementos estruturais, tipo recolhido, navegação Continuar/estrutura, criação de segundo grupo e inserção no primeiro, preservação de conteúdo e pré-visualização. Testes escritos, novo CI pendente.
+- Sem alteração ao contrato de dados, RLS, schema, impressão ou API; nenhuma migração. A PR continua draft; não integrar nem publicar antes de verificar o novo HEAD. 
+
+
+## Rodada de imagens — oito tipos elegíveis
+Base validada: HEAD c2fe1865, 14/14 jobs, 7/7 workflows aprovados, PR #511 mergeable. A rodada anterior Block-First passou no CI.
+- Discursiva, cálculo, escolha múltipla, V/F, lacunas, desenho, alínea e texto de apoio partilham a mesma acção Imagem e o mesmo fluxo de figuras; grupo permanece excluído.
+- Substituição directa no mesmo slot, sem apagar a imagem antes de validar a nova. Descrição válida preservada (descrição vazia recebe o default Figura N); restantes figuras e enunciado preservados. Remoção usa a mesma função imutável e elimina o campo figuras quando vazio.
+- `mutateBlockFigure` centraliza as operações, valida PNG e limites; substituir não consome slot novo mesmo com 6 figuras por bloco/24 por prova; mantém o orçamento de conteúdo existente. Remoção permite reduzir conteúdo legado acima do orçamento. Upload continua local, PNG/JPEG/WebP até 5 MB, raster PNG optimizado, sem URLs externos ou nova Storage pública.
+- Bloqueio da operação durante descodificação, feedback de processamento, verificação do slot e do estado actual antes de aplicar. Falha não elimina a figura anterior. A edição e a pré-visualização continuam a usar o mesmo contrato privado de prova; motor A4 preservado.
+- Testes escritos: mutações e impressão de cada tipo, rejeição de grupo, URLs externas, slot inválido, limites e substituição com capacidade esgotada. Browser: inserir PNG, substituir JPEG, rejeitar imagem corrompida, adicionar/remover raster extra (WebP quando suportado), verificar descrição, descodificação, persistência e referências de oito imagens na pré-visualização A4, em Chromium/WebKit. Execução do novo HEAD pendente; revisão física e impressão real pendentes.
+- Sem migrações, alterações de RLS, API, Storage ou motor de impressão. Não integrar/publicar antes de confirmar CI.
+
+
+## Rodada final — foco, teclado e percurso de conclusão
+Base validada: HEAD d4ce5476, 14/14 jobs e 7/7 workflows aprovados. Inclui testes Chromium/WebKit de imagens nos oito tipos elegíveis e os nove tipos de conteúdo. 
+- Mobile: navegação Anterior/Próxima/Continuar/Adicionar pergunta movida do fim do conteúdo para o rodapé fixo já existente; sem botão duplicado ou novo modal. Professor não precisa procurar as acções após escrever um enunciado longo.
+- Durante teclado nativo, rodapé permanece oculto para preservar espaço; também ficam ocultos navegação, contexto de grupo e modelos/elementos de estrutura. Ferramentas de escrita mantidas. Indicador de etapa mais discreto.
+- Ao abrir/adicionar/navegar para bloco, foco no título e scroll do modal no início; não abre teclado automaticamente. Ao entrar na pré-visualização, foco no título da revisão; ao voltar, foco no bloco actual. Não altera conteúdo nem exige confirmação por pergunta.
+- Guardar rascunho a partir da revisão mantém a revisão aberta; o utilizador não precisa clicar novamente em Pré-visualizar para enviar. Envio explícito continua a exigir confirmação e escala válida. Sem autosave, novos pedidos de escrita ou mudança de permissões.
+- Testes adicionados: acções de navegação pertencem ao rodapé, alvos de toque >=43 px, ausência do rodapé e navegação durante teclado simulado, foco e scroll na mudança de bloco, ausência de wizard aninhado. Percurso integrado em Chromium/WebKit: criar duas perguntas, cotar 10+10, pré-visualizar, guardar sem perder revisão, confirmar envio; verificar exactamente um POST de criação e um de submissão, nenhum POST na navegação. São fixtures de browser com API simulada, não sessão real em produção.
+- Novo CI ainda por confirmar; revisão das capturas, validação em telefone físico (iOS/Android) e impressão física permanecem pendentes. Nenhuma migração ou mudança de API/RLS. Não integrar ou publicar sem confirmar o novo HEAD.

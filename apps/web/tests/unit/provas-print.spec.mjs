@@ -701,3 +701,115 @@ test("Greek variable glyphs normalize to the existing safe commands without broa
  assert.equal(normalizeEditableMathValue("1,25"),"1.25");
  for(const raw of ["\\href","\\htmlClass","\\frac","\\theta x","αβ"])assert.equal(validMathToken(normalizeEditableMathValue(raw)),false);
 });
+
+
+test("all nine mobile authoring profiles expose only the contextual primary tools",()=>{
+ const {TIPOS}=require("../../src/lib/provas/schema.ts");
+ const {authoringProfiles,questionTemplate,showAnswerSettings,isQuestion}=require("../../src/lib/provas/questionTemplates.ts");
+ const {respostaLayout}=require("../../src/lib/provas/layout.ts");
+ assert.deepEqual(Object.keys(authoringProfiles).sort(),[...TIPOS].sort());
+ for(const tipo of TIPOS){
+  const profile=authoringProfiles[tipo],block=questionTemplate(tipo);
+  assert.equal(profile.score,isQuestion(tipo),tipo);
+  assert.equal(profile.alternatives,tipo==="escolha",tipo);
+  assert.equal(profile.blank,tipo==="lacunas",tipo);
+  assert.equal(profile.image,tipo!=="grupo",tipo);
+  assert.equal(showAnswerSettings(block),["discursiva","calculo","alinea","desenho"].includes(tipo),tipo);
+ }
+ assert.equal(authoringProfiles.calculo.formula,"primary");
+ assert.equal(authoringProfiles.lacunas.formula,"more");
+ assert.equal(authoringProfiles.grupo.formula,"hidden");
+ assert.equal(authoringProfiles.verdadeiro_falso.canvas,"compact");
+ assert.equal(respostaLayout("desenho",questionTemplate("desenho").linhas).kind,"box");
+ for(const tipo of ["escolha","verdadeiro_falso","lacunas"]){
+  const block=questionTemplate(tipo);
+  assert.equal(showAnswerSettings(block,true),true);
+  assert.equal(showAnswerSettings({...block,linhas:3,resposta_formato:"linhas"}),true,"legacy answer stays reachable");
+  assert.equal(showAnswerSettings({...block,linhas:0,resposta_formato:"nenhum"}),false);
+ }
+ assert.equal(showAnswerSettings(questionTemplate("texto"),true),false);
+ assert.equal(showAnswerSettings(questionTemplate("grupo"),true),false);
+});
+
+test("contextual subquestion insertion preserves parent, group and supporting text",()=>{
+ const {questionTemplate,alineaParentIndex,alineaInsertionIndex,blockNumbering}=require("../../src/lib/provas/questionTemplates.ts");
+ const blocks=["grupo","alinea","discursiva","alinea","texto","alinea","texto","calculo","grupo","alinea"].map(questionTemplate);
+ assert.equal(alineaParentIndex(blocks,1),null);
+ assert.equal(alineaParentIndex(blocks,3),2);
+ assert.equal(alineaParentIndex(blocks,5),2);
+ assert.equal(alineaParentIndex(blocks,9),null);
+ assert.equal(alineaInsertionIndex(blocks,1),null);
+ assert.equal(alineaInsertionIndex(blocks,0),null);
+ assert.equal(alineaInsertionIndex(blocks,2),6);
+ assert.equal(alineaInsertionIndex(blocks,3),6);
+ assert.equal(alineaInsertionIndex(blocks,7),8);
+ const inserted=[...blocks];inserted.splice(6,0,questionTemplate("alinea"));
+ assert.equal(blockNumbering(inserted)[6].short,"c)");
+ assert.equal(inserted[7].tipo,"texto");
+ assert.equal(alineaParentIndex(inserted,6),2);
+});
+
+
+test("block-first screens and section-local insertions preserve ordered document ownership",()=>{
+ const {TIPOS}=require("../../src/lib/provas/schema.ts");
+ const {blockEditorKind,questionTemplate,questionInsertionIndex,supportInsertionIndex,groupSummaries,groupOwners}=require("../../src/lib/provas/questionTemplates.ts");
+ for(const tipo of TIPOS)assert.equal(blockEditorKind(tipo),tipo==="grupo"?"group":tipo==="texto"?"support":"question");
+ const blocks=["grupo","texto","discursiva","alinea","texto","calculo","grupo","texto","desenho"].map(questionTemplate);
+ for(const index of [0,1,2,3,4,5])assert.equal(questionInsertionIndex(blocks,index),6);
+ for(const index of [6,7,8])assert.equal(questionInsertionIndex(blocks,index),9);
+ assert.equal(questionInsertionIndex([],0),0);
+ assert.equal(supportInsertionIndex(blocks,0),2);
+ assert.equal(supportInsertionIndex(blocks,1),2);
+ assert.equal(supportInsertionIndex(blocks,2),4);
+ assert.equal(supportInsertionIndex(blocks,3),4);
+ assert.equal(supportInsertionIndex(blocks,6),8);
+ const added=questionTemplate("discursiva"),support=questionTemplate("texto");
+ const next=[...blocks];next.splice(questionInsertionIndex(next,0),0,added);
+ next.splice(supportInsertionIndex(next,0),0,support);
+ const oldOwners=groupOwners(blocks),newOwners=groupOwners(next);
+ for(const [block,owner] of oldOwners)assert.equal(newOwners.get(block),owner);
+ assert.equal(newOwners.get(added),blocks[0]);assert.equal(newOwners.get(support),blocks[0]);
+ assert.equal(groupSummaries(next)[0].questions,4);assert.equal(groupSummaries(next)[1].questions,1);
+});
+
+
+test("figure mutations work across all eight eligible block types and preserve content, order and capacity",()=>{
+ const {TIPOS,blockSchema}=require("../../src/lib/provas/schema.ts");
+ const {mutateBlockFigure,figureCount,FIGURE_MAX_PER_BLOCK,FIGURE_MAX_PER_EXAM}=require("../../src/lib/provas/figures.ts");
+ const src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAT0lEQVR4nO3PQRHAIADAMMAIQpCE//9cbHddoqCd+57xJ+vrgLcZrjNcZ7jOcJ3hOsN1husM1xmuM1xnuM5wneE6w3WG6wzXGa4zXGe47gEClwEVK6MyPwAAAABJRU5ErkJggg==";
+ const original={src,alt:"Original"},replacement={src,alt:"Substituída"},other={src,alt:"Outra"};
+ const eligible=TIPOS.filter(tipo=>tipo!=="grupo");
+ let blocks=eligible.map(tipo=>({tipo,texto:"Enunciado "+tipo,linhas:0,...(tipo==="escolha"?{alternativas:["A","B"]}:{})}));
+ const initial=blocks;
+ for(let i=0;i<blocks.length;i++){
+  blocks=mutateBlockFigure(blocks,i,{kind:"add",figure:original});
+  blocks=mutateBlockFigure(blocks,i,{kind:"add",figure:other});
+  const old=blocks;
+  blocks=mutateBlockFigure(blocks,i,{kind:"replace",position:0,figure:replacement});
+  assert.equal(old[i].figuras[0].alt,"Original");
+  assert.equal(blocks[i].figuras[1].alt,"Outra");
+  blocks=mutateBlockFigure(blocks,i,{kind:"remove",position:1});
+  assert.deepEqual(blocks[i].figuras,[replacement]);
+  assert.equal(blocks[i].texto,initial[i].texto);
+  assert.equal(blockSchema.safeParse(blocks[i]).success,true);
+  const html=provaHtml({...base,conteudo:[blocks[i]]},"Escola");
+  assert.equal((html.match(/class="question-figure"/g)||[]).length,1);
+  assert.match(html,/aria-label="Substituída"/);
+  assert.doesNotMatch(html,/aria-label="Original"|aria-label="Outra"/);
+  const removed=mutateBlockFigure(blocks,i,{kind:"remove",position:0});
+  assert.equal(removed[i].figuras,undefined);
+  assert.doesNotMatch(provaHtml({...base,conteudo:[removed[i]]},"Escola"),/class="question-figure"/);
+ }
+ assert.equal(figureCount(blocks),8);
+ assert.equal(figureCount(initial),0);
+ assert.throws(()=>mutateBlockFigure([{tipo:"grupo",texto:"Grupo",linhas:0}],0,{kind:"add",figure:original}));
+ assert.throws(()=>mutateBlockFigure(blocks,0,{kind:"replace",position:99,figure:replacement}));
+ assert.throws(()=>mutateBlockFigure(blocks,0,{kind:"replace",position:0,figure:{src:"https://invalid.test/image.png",alt:"Invalid"}}));
+ assert.deepEqual(blocks[0].figuras,[replacement]);
+ const full=Array.from({length:FIGURE_MAX_PER_EXAM/FIGURE_MAX_PER_BLOCK},()=>({tipo:"discursiva",texto:"Cheio",linhas:0,figuras:Array(FIGURE_MAX_PER_BLOCK).fill(original)}));
+ assert.throws(()=>mutateBlockFigure(full,0,{kind:"add",figure:original}),/Limite/);
+ const replaced=mutateBlockFigure(full,0,{kind:"replace",position:5,figure:replacement});
+ assert.equal(figureCount(replaced),FIGURE_MAX_PER_EXAM);
+ assert.equal(replaced[0].figuras[5].alt,"Substituída");
+ assert.equal(figureCount(mutateBlockFigure(replaced,0,{kind:"remove",position:5})),FIGURE_MAX_PER_EXAM-1);
+});
