@@ -705,6 +705,44 @@ BEGIN
 END $ci_kpi_mv$;
 """)
 
+# The December RAA seed reads the school product discriminator introduced in
+# April. Stage the exact school-only foundation on an empty replay; no
+# membership schema or security policy is synthesized.
+tenant_file = "20270407194500_tenant_type_foundation.sql"
+tenant_source = (root / tenant_file).read_text()
+tenant_start = "-- 1) SSOT de tipo de tenant no nível da escola/produto."
+tenant_end = "-- 2) Persistência de tenant_type em memberships para hardening de guardas de API."
+assert tenant_source.count(tenant_start) == tenant_source.count(tenant_end) == 1
+tenant_ddl = tenant_source[tenant_source.index(tenant_start):tenant_source.index(tenant_end)]
+assert "ADD COLUMN IF NOT EXISTS tenant_type text;" in tenant_ddl
+assert "CHECK (tenant_type IN ('k12', 'formacao'));" in tenant_ddl
+# Version 20261218100000 is occupied by the map refinement; use a free
+# preceding version instead of shifting any real migration.
+tenant_stage = root / "20261218085959_ci_only_early_school_tenant_type.sql"
+assert not any(root.glob("20261218085959_*.sql")), "Unexpected tenant prerequisite version collision"
+tenant_stage.write_text(
+    "BEGIN;\nDO $ci_empty_school$ BEGIN IF EXISTS (SELECT FROM public.escolas) THEN "
+    "RAISE EXCEPTION 'CI tenant foundation requires an empty school table'; END IF; END $ci_empty_school$;\n"
+    + tenant_ddl + "\nCOMMIT;\n"
+)
+# Reapplying the original April migration must not silently leave a school
+# misclassified due to the earlier default. Fail closed if replay seed rows
+# appear between the two versions and disagree with the original rule.
+once(tenant_file, "BEGIN;\n", """BEGIN;
+DO $ci_tenant_classification$
+BEGIN
+ IF EXISTS (
+   SELECT FROM public.escolas e
+   WHERE e.tenant_type IS DISTINCT FROM CASE WHEN EXISTS (
+     SELECT FROM public.escola_users eu
+     WHERE eu.escola_id=e.id AND eu.papel IN ('formacao_admin','formacao_secretaria','formacao_financeiro','formador','formando')
+   ) THEN 'formacao' ELSE 'k12' END
+ ) THEN RAISE EXCEPTION 'Earlier tenant foundation would change historical classification'; END IF;
+END $ci_tenant_classification$;
+""")
+print("STAGED-COMPAT exact school tenant_type foundation before historical RAA seed")
+
+
 
 
 
