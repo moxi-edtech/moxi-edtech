@@ -104,7 +104,7 @@ export default function ComunicacaoPage() {
   };
 
   return (
-    <div className="min-w-0 space-y-6 pb-16">
+    <div className="min-w-0 space-y-6">
       {!workspace && <DashboardHeader title="Comunicação" />}
 
       <Card className="border-amber/20 bg-amber/[0.02]">
@@ -139,7 +139,7 @@ export default function ComunicacaoPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="to">Para (To) <span className="text-red-500">*</span></Label>
+                <Label htmlFor="to">Para (To) <span className="text-destructive">*</span></Label>
                 <input
                   id="to" 
                   className="w-full p-3 border rounded-lg transition-colors duration-200 border-border focus:ring-teal-500 focus:border-teal-50 dark:focus:border-teal-900/60"
@@ -161,7 +161,7 @@ export default function ComunicacaoPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="subject">Assunto <span className="text-red-500">*</span></Label>
+              <Label htmlFor="subject">Assunto <span className="text-destructive">*</span></Label>
               <input
                 id="subject" 
                 className="w-full p-3 border rounded-lg transition-colors duration-200 border-border focus:ring-teal-500 focus:border-teal-50 dark:focus:border-teal-900/60"
@@ -172,7 +172,7 @@ export default function ComunicacaoPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="message">Mensagem <span className="text-red-500">*</span></Label>
+              <Label htmlFor="message">Mensagem <span className="text-destructive">*</span></Label>
               <textarea
                 id="message"
                 className="flex min-h-[300px] w-full rounded-md border border-border bg-card px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 font-mono"
@@ -208,7 +208,7 @@ export default function ComunicacaoPage() {
                   {files.map((file, index) => (
                     <div key={index} className="flex items-center gap-2 bg-muted px-3 py-1 rounded-full text-xs text-foreground">
                       <span>{file.name}</span>
-                      <button type="button" onClick={() => removeFile(index)} className="hover:text-red-500">
+                      <button type="button" onClick={() => removeFile(index)} className="hover:text-destructive">
                         <X className="h-3 w-3" />
                       </button>
                     </div>
