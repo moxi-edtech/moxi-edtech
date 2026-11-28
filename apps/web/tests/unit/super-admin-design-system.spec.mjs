@@ -95,3 +95,10 @@ test("Super Admin keeps actionable feedback rather than permanent compliance cop
   assert.match(host, /Existem alterações não guardadas/);
   assert.match(read("components/super-admin/OutboxFailuresWorkspace.tsx"), /Não inclui todas as falhas da API/);
 });
+
+test("command center dynamic imports use compiler-visible literal options", () => {
+  const host = read("components/super-admin/CommandCenterWorkspace.tsx");
+  const imports = host.split("\n").filter(line => /\b=\s*dynamic\(/.test(line));
+  assert.ok(imports.length >= 26);
+  for (const line of imports) assert.match(line, /,\s*\{ ssr: false, loading: Loading \}\);$/);
+});
