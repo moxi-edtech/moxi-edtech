@@ -90,37 +90,37 @@ export default function SchoolOperatingProfileSettings({ schoolId }: { schoolId:
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <label className="text-sm font-medium text-foreground">Setor
-          <select className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.school_sector} onChange={(event) => setProfile({ ...profile, school_sector: event.target.value as SchoolSector })}>
+          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.school_sector} onChange={(event) => setProfile({ ...profile, school_sector: event.target.value as SchoolSector })}>
             {SCHOOL_SECTORS.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium text-foreground">Modelo financeiro
-          <select className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.finance_model} onChange={(event) => setProfile({ ...profile, finance_model: event.target.value as FinanceModel })}>
+          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.finance_model} onChange={(event) => setProfile({ ...profile, finance_model: event.target.value as FinanceModel })}>
             {FINANCE_MODELS.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium text-foreground">Perfil regulatório
-          <input className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.regulatory_profile} onChange={(event) => setProfile({ ...profile, regulatory_profile: event.target.value })} />
+          <input className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.regulatory_profile} onChange={(event) => setProfile({ ...profile, regulatory_profile: event.target.value })} />
         </label>
         <label className="text-sm font-medium text-foreground">Política de avaliação
-          <select className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.assessment_policy} onChange={(event) => setProfile({ ...profile, assessment_policy: event.target.value as AssessmentPolicyKey })}>
+          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.assessment_policy} onChange={(event) => setProfile({ ...profile, assessment_policy: event.target.value as AssessmentPolicyKey })}>
             {ASSESSMENT_POLICIES.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium text-foreground">Perfil documental
-          <input className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.document_profile} onChange={(event) => setProfile({ ...profile, document_profile: event.target.value })} />
+          <input className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.document_profile} onChange={(event) => setProfile({ ...profile, document_profile: event.target.value })} />
         </label>
         <label className="text-sm font-medium text-foreground">Data de vigência
-          <input type="date" className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.effective_from} onChange={(event) => setProfile({ ...profile, effective_from: event.target.value })} />
+          <input type="date" className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.effective_from} onChange={(event) => setProfile({ ...profile, effective_from: event.target.value })} />
         </label>
       </div>
       <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
         <label className="text-sm font-medium text-foreground">Motivo obrigatório
-          <textarea className="mt-1 min-h-20 w-full rounded-lg border border-border bg-card p-2" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Descreva a autorização e o motivo da alteração" />
+          <textarea className="mt-1 min-h-20 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Descreva a autorização e o motivo da alteração" />
         </label>
         <div className="space-y-3">
           <label className="flex max-w-xs gap-2 text-xs text-foreground"><input type="checkbox" checked={confirm} onChange={(event) => setConfirm(event.target.checked)} /> Confirmo a alteração institucional.</label>
-          <button type="button" disabled={saving || !confirm || reason.trim().length < 3} onClick={() => void save()} className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{saving ? "A guardar…" : "Guardar perfil"}</button>
+          <button type="button" disabled={saving || !confirm || reason.trim().length < 3} onClick={() => void save()} className="w-full rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50">{saving ? "A guardar…" : "Guardar perfil"}</button>
         </div>
       </div>
       {message && <p className="mt-3 text-sm text-foreground">{message}</p>}
