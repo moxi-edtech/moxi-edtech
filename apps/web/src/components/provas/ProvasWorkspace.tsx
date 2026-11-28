@@ -1,13 +1,13 @@
 "use client";
-import { useEffect,useRef,useState,type ReactNode } from "react";
+import { useEffect,useLayoutEffect,useRef,useState,type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { PortalTabs } from "@/components/portal/ui/PortalTabs";
-import { ClipboardList,Copy,Eye,Pencil,Plus,Printer,Trash2,Minus,ChevronDown,ChevronUp,ArrowLeft,ArrowRight,Ellipsis,ListOrdered,FileText,Heading,ImagePlus } from "lucide-react";
+import { ClipboardList,Copy,Eye,Pencil,Plus,Printer,Trash2,Minus,ChevronDown,ChevronUp,ArrowLeft,ArrowRight,Ellipsis,ListOrdered,FileText,Heading,ImagePlus,ImageUp } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { estados,tipos,tiposProva,provaDisplayTitle,provaSubtitle,tituloAoMudarTipo,provaWriteSchema,type Bloco,type Prova,type ProvaInput,type ProvaResumo,type AnoProva,type ContextoProva,type TipoProva } from "@/lib/provas/schema";
 import { provaHtml } from "@/lib/provas/print";
-import { contentFits,FIGURE_MAX_PER_BLOCK,FIGURE_MAX_PER_EXAM,figureCount } from "@/lib/provas/figures";
+import { mutateBlockFigure,FIGURE_MAX_PER_BLOCK,FIGURE_MAX_PER_EXAM,figureCount } from "@/lib/provas/figures";
 import { prepareProvaFigure } from "@/lib/provas/figureUpload";
 import { mathMarkup } from "@/lib/provas/math";
 import { formatClasseProva } from "@/lib/provas/academicLabels";
@@ -46,6 +46,9 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  function selectTab(next:typeof tab){if(next===tab||next==="calendario"&&!canCalendar||next==="historico"&&!canHistory)return;setOffset(0);setTab(next);if(next==="calendario")setCalendarVisited(true);}
 
  const [selected,setSelected]=useState<Prova|null>(null),[form,setForm]=useState<ProvaInput|null>(null),[preview,setPreview]=useState(false),[dirty,setDirty]=useState(false),[discard,setDiscard]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const formRef=useRef(form);
+ useLayoutEffect(()=>{formRef.current=form;},[form]);
+ const [figureBusy,setFigureBusy]=useState<{index:number;position?:number}|null>(null);
  const [confirm,setConfirm]=useState<Action|null>(null);
  const [richIndex,setRichIndex]=useState<number|null>(null);
  const [startFormula,setStartFormula]=useState(false);
@@ -130,21 +133,38 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  useEffect(()=>()=>request.current?.abort(),[endpoint]);
  function change<K extends keyof ProvaInput>(key:K,value:ProvaInput[K]){if(key==="conteudo"){setCollapsedGroups([]);setEditorEpoch(n=>n+1);setAnswerOverride(null);setAlternativeEdit(null);setStructureOpen(false);}setForm(p=>p?{...p,[key]:value}:p);setDirty(true);setError("");}
  function patch(index:number,part:Partial<Bloco>){setForm(p=>p?{...p,conteudo:p.conteudo.map((b,i)=>{if(i!==index)return b;const next={...b,...part};return next.tipo==="grupo"&&!next.texto.trim()&&!next.rich?{...next,texto:UNTITLED_GROUP}:next;})}:p);setDirty(true);setError("");}
- async function attachFigure(index:number,file:File){
-  if(!form||locked.current||richIndex!==null||!form.conteudo[index]||form.conteudo[index].tipo==="grupo")return;
-  const block=form.conteudo[index];
-  if((block.figuras?.length??0)>=FIGURE_MAX_PER_BLOCK||figureCount(form.conteudo)>=FIGURE_MAX_PER_EXAM){setError("Limite de figuras atingido.");return;}
-  locked.current=true;setBusy(true);setError("");
+ async function attachFigure(index:number,file:File,position?:number){
+  const snapshot=formRef.current,block=snapshot?.conteudo[index];
+  if(!snapshot||!block||!editing||locked.current||richIndex!==null||!authoringProfiles[block.tipo].image)return;
+  const old=position===undefined?undefined:block.figuras?.[position];
+  if(position!==undefined&&!old)return;
+  if(position===undefined&&((block.figuras?.length??0)>=FIGURE_MAX_PER_BLOCK||figureCount(snapshot.conteudo)>=FIGURE_MAX_PER_EXAM)){setError("Limite de figuras atingido.");return;}
+  locked.current=true;setBusy(true);setFigureBusy({index,position});setError("");
   try{
-   const figure=await prepareProvaFigure(file,"Figura "+((block.figuras?.length??0)+1));
-   const next=[...form.conteudo];next[index]={...block,figuras:[...(block.figuras??[]),figure]};
-   if(!contentFits(next))throw new Error("A prova excede o limite total de imagens. Remova ou recorte uma figura.");
-   // While decoding, the existing modal mutation lock prevents switching or saving the draft.
-   setForm(p=>p&&p.conteudo[index]===block?{...p,conteudo:next}:p);setDirty(true);
-  }catch(e){setError(e instanceof Error?e.message:"Não foi possível inserir a figura.");}
-  finally{locked.current=false;setBusy(false);}
+   const figure=await prepareProvaFigure(file,old?.alt.trim()||"Figura "+(position===undefined?(block.figuras?.length??0)+1:position+1));
+   const latest=formRef.current,current=latest?.conteudo[index];
+   // Keep intervening editor updates; reject a stale slot rather than writing
+   // a figure into a different block or replacing the wrong image.
+   if(!latest||!current||current.tipo!==block.tipo||current.figuras!==block.figuras)throw new Error("O conteúdo mudou. Tente novamente.");
+   const next=mutateBlockFigure(latest.conteudo,index,position===undefined?{kind:"add",figure}:{kind:"replace",position,figure});
+   setForm(p=>p&&p.conteudo===latest.conteudo?{...p,conteudo:next}:p);setDirty(true);
+  }catch(e){setError(e instanceof Error?e.message:"Não foi possível preparar a figura.");}
+  finally{locked.current=false;setFigureBusy(null);setBusy(false);}
  }
- function figurePicker(block:Bloco,index:number){return <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-2 text-xs font-medium text-foreground hover:bg-muted focus-within:ring-4 focus-within:ring-klasse-gold/20"><ImagePlus className="size-4 text-muted-foreground"/><span>Imagem</span><input type="file" accept="image/png,image/jpeg,image/webp" aria-label={"Inserir imagem na pergunta "+(index+1)} className="sr-only" disabled={busy||richIndex!==null||(block.figuras?.length??0)>=FIGURE_MAX_PER_BLOCK||figureCount(form?.conteudo??[])>=FIGURE_MAX_PER_EXAM} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(file)void attachFigure(index,file);}}/></label>;}
+ function removeFigure(index:number,position:number){
+  const latest=formRef.current;
+  if(!latest||!editing||locked.current||richIndex!==null)return;
+  try{const next=mutateBlockFigure(latest.conteudo,index,{kind:"remove",position});setForm(p=>p&&p.conteudo===latest.conteudo?{...p,conteudo:next}:p);setDirty(true);setError("");}
+  catch(e){setError(e instanceof Error?e.message:"Não foi possível remover a figura.");}
+ }
+ function figurePicker(block:Bloco,index:number,position?:number){
+  const replacing=position!==undefined;
+  const disabled=busy||richIndex!==null||!authoringProfiles[block.tipo].image||(!replacing&&((block.figuras?.length??0)>=FIGURE_MAX_PER_BLOCK||figureCount(form?.conteudo??[])>=FIGURE_MAX_PER_EXAM));
+  return <label className={"inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-xs font-medium text-foreground focus-within:ring-4 focus-within:ring-klasse-gold/20 "+(disabled?"cursor-not-allowed opacity-50":"cursor-pointer hover:bg-muted")}>
+   {replacing?<ImageUp className="size-4 text-muted-foreground"/>:<ImagePlus className="size-4 text-muted-foreground"/>}<span>{replacing?"Substituir":"Imagem"}</span>
+   <input type="file" accept="image/png,image/jpeg,image/webp" aria-label={replacing?"Substituir figura "+(position+1)+" do bloco "+(index+1):"Inserir imagem na pergunta "+(index+1)} className="sr-only" disabled={disabled} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(file)void attachFigure(index,file,position);}}/>
+  </label>;
+ }
  function typeControl(block:Bloco,index:number,contextual=false){return <label className={singleQuestion?"grid w-full min-w-0 gap-1 text-sm":"flex w-full min-w-0 items-center gap-2 text-sm sm:w-auto"}><span className="shrink-0 font-medium text-muted-foreground">{contextual?"Alterar tipo":isQuestion(block.tipo)?"Tipo de pergunta":"Tipo de elemento"}</span><select id={"provas-block-type-"+index} aria-label={"Tipo do bloco "+(index+1)} className={input} value={block.tipo} disabled={richIndex!==null} onChange={e=>{const menu=e.currentTarget.closest("details");if(contextual&&menu)menu.open=false;setQuestionType(index,e.target.value as Bloco["tipo"]);}}><optgroup label="Perguntas avaliativas">{questionTypes.map(key=><option key={key} value={key}>{tipos[key]}</option>)}</optgroup><optgroup label="Elementos de estrutura">{structureTypes.map(key=><option key={key} value={key}>{structureLabels[key]}</option>)}</optgroup></select></label>;}
  function questionScore(block:Bloco,index:number){return authoringProfiles[block.tipo].score&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?<label className="grid min-w-0 gap-1 text-sm">Cotação (valores)<CotacaoInput label={"Cotação da "+numbering[index].label.toLowerCase()} className={input} value={block.cotacao_cent} disabled={richIndex!==null} onChange={v=>patch(index,{cotacao_cent:v})}/>{block.cotacao_cent!==undefined&&cotacaoMax!==null&&block.cotacao_cent>cotacaoMax&&<span className="text-xs text-destructive">Excede a escala da classe.</span>}</label>:null;}
  function focusBlock(index:number,field:"heading"|"type"|"text"="heading"){
@@ -436,13 +456,14 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
         </div></details>;
       })()}
 
-      {!inlineFormula&&block.tipo!=="grupo"&&(!singleQuestion||Boolean(block.figuras?.length))&&<div className="space-y-2 border-t border-border pt-3">
-       <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">Figuras</span>{!singleQuestion&&figurePicker(block,index)}</div>
+      {!inlineFormula&&authoringProfiles[block.tipo].image&&(!singleQuestion||Boolean(block.figuras?.length)||figureBusy?.index===index)&&<div className="space-y-2 border-t border-border pt-3" aria-label={"Figuras do bloco "+(index+1)} aria-busy={figureBusy?.index===index}>
+       <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">Figuras{block.figuras?.length?" · "+block.figuras.length:""}</span>{!singleQuestion&&figurePicker(block,index)}</div>
+       {figureBusy?.index===index&&<p role="status" className="text-xs text-muted-foreground">A preparar imagem…</p>}
        {!!block.figuras?.length&&<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{block.figuras.map((f,j)=><div key={j} className="min-w-0 space-y-2 rounded-xl border border-border p-2">
         {/* eslint-disable-next-line @next/next/no-img-element -- validated local PNG; no remote source or optimizer */}
         <img src={f.src} alt={f.alt} className="h-32 w-full rounded-xl bg-card object-contain"/>
-        <label className="grid gap-1 text-xs">Descrição acessível (não revelar a resposta)<input className={input} value={f.alt} maxLength={160} onChange={e=>patch(index,{figuras:block.figuras!.map((item,k)=>k===j?{...item,alt:e.target.value}:item)})}/></label>
-        <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={()=>{const figuras=block.figuras!.filter((_,k)=>j!==k);patch(index,{figuras:figuras.length?figuras:undefined});}}><Trash2/> Remover figura</Button>
+        <label className="grid gap-1 text-xs">Descrição acessível (não revelar a resposta)<input className={input} value={f.alt} maxLength={160} disabled={busy||richIndex!==null} onChange={e=>patch(index,{figuras:block.figuras!.map((item,k)=>k===j?{...item,alt:e.target.value}:item)})}/></label>
+        <div className="flex flex-wrap items-center justify-between gap-1">{figurePicker(block,index,j)}<Button type="button" size="sm" variant="ghost" className="text-destructive" disabled={busy||richIndex!==null} onClick={()=>removeFigure(index,j)}><Trash2/> Remover figura</Button></div>
        </div>)}</div>}
        {!singleQuestion&&<p className="text-xs text-muted-foreground">PNG, JPEG ou WebP · até 6 imagens</p>}
       </div>}
