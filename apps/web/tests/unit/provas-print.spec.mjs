@@ -570,7 +570,8 @@ test("imported formulas retain unsupported notation and numeric slot boundaries"
  const {parseMath,serializeMath}=require("../../src/lib/provas/formulaAst.ts");
  const {formulaValueSlots,updateFormulaValues}=require("../../src/lib/provas/formulaRecovery.ts");
  const source="\\left(2+\\frac{3}{4}\\right)";
- assert.equal(parseMath(source),null);
+ assert.equal(serializeMath(parseMath(source)),source);
+ assert.equal(parseMath("\\left|2+\\frac{3}{4}\\right|"),null);
  const slots=formulaValueSlots(source);assert.deepEqual(slots.map(s=>s.value),["2","3","4"]);
  assert.equal(updateFormulaValues(source,slots.map(s=>s.value)),source);
  assert.equal(updateFormulaValues(source,["7","3","4"]),"\\left(7+\\frac{3}{4}\\right)");
@@ -600,4 +601,32 @@ test("visual composition attaches scripts to whole operands and inserts outside 
  const power=parseMath("x^{2}");
  assert.equal(serializeMath([editableValueNode("12",[],power.slice(1),power[0]),...power.slice(1)]),"{12}^{2}");
  assert.equal(serializeMath(t),"12+3");
+});
+
+
+test("visual imports round-trip scalable delimiters and mathematical accents without normalization",()=>{
+ const {parseMath,serializeMath,validMathExpression,replaceMathAt,tokenNode}=require("../../src/lib/provas/formulaAst.ts");
+ for(const source of ["\\left(2+\\frac{3}{4}\\right)","\\left[\\left(2+3\\right)^{2}\\right]","\\vec{x}+\\overline{AB}","\\hat{x}+\\bar{2}","\\mathbf{x}+\\mathrm{A}+\\mathit{y}","\\underline{7}","\\frac{\\left(2+3\\right)}{5}"]){
+  const tree=parseMath(source);assert.ok(tree,source);assert.equal(serializeMath(tree),source);assert.equal(validMathExpression(tree),source);
+ }
+ const source="\\left(2+\\frac{3}{4}\\right)";
+ assert.equal(serializeMath(replaceMathAt(parseMath(source),[{index:0,slot:"body"}],[tokenNode("8")])), "\\left(8\\right)");
+ assert.equal(parseMath("\\left(2\\right]"),null);
+ assert.equal(parseMath("\\htmlClass{x}{2}"),null);
+ assert.equal(parseMath("\\text{A}+2"),null);
+});
+
+test("matrix navigation is row-major and retains nested values and boundaries",()=>{
+ const {parseMath,adjacentMathCell,serializeMath}=require("../../src/lib/provas/formulaAst.ts");
+ const source="\\begin{pmatrix}1&2\\\\\\frac{3}{4}&-5\\end{pmatrix}",tree=parseMath(source);
+ assert.ok(tree);
+ const first=[{index:0,slot:"cell:0:0"}],second=[{index:0,slot:"cell:0:1"}],third=[{index:0,slot:"cell:1:0"},{index:0,slot:"numerator"}],last=[{index:0,slot:"cell:1:1"}];
+ assert.equal(adjacentMathCell(tree,first,-1),null);
+ assert.deepEqual(adjacentMathCell(tree,first,1),{path:second,index:0,value:"2"});
+ assert.deepEqual(adjacentMathCell(tree,second,1),{path:third,index:0,value:"3"});
+ assert.deepEqual(adjacentMathCell(tree,third,1),{path:last,index:0,value:"-5"});
+ assert.deepEqual(adjacentMathCell(tree,last,-1),{path:third,index:0,value:"3"});
+ assert.equal(adjacentMathCell(tree,last,1),null);
+ assert.equal(serializeMath(tree),source);
+ assert.equal(adjacentMathCell(tree,[],1),null);
 });
