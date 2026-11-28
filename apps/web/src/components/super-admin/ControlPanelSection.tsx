@@ -41,7 +41,7 @@ export default function ControlPanelSection({
 
   const cards = [
     {
-      title: "Índice de actividade",
+      title: "Índice de actividade (heurístico)",
       value: healthScore == null ? "—" : `${healthScore}%`,
       owner: "Owner: SRE",
       action: "Ação: Priorizar tenants com score < 70.",

@@ -62,3 +62,21 @@ test("cleanup must receive an explicit boolean true before deletion", () => {
   assert.match(source, /typeof body.execute !== "boolean"/);
   assert.ok(source.indexOf("if (body.execute !== true)") < source.indexOf("await sql.begin"));
 });
+
+test("global dashboard verifies the current active profile before privileged counts", () => {
+  const source = read("apps/web/src/lib/super-admin/global-dashboard.ts");
+  const auth = source.indexOf("supabase.auth.getUser()");
+  const profile = source.indexOf('.is("deleted_at", null).maybeSingle()');
+  const deny = source.indexOf("if (profileError || !isSuperAdminRole(profile?.role)) notFound()");
+  const service = source.indexOf("const admin = createServiceRoleClient()");
+  assert.ok(auth >= 0 && profile > auth && deny > profile && service > deny);
+  assert.match(source, /^import "server-only";/);
+  assert.doesNotMatch(source, /user_metadata|resolveEscolaIdForUser|resolveAnoLetivoScope/);
+  assert.equal((source.match(/count: "exact", head: true/g) || []).length, 2);
+  assert.match(source, /if \(global.error \|\| global.data !== true\) return undefined/);
+  for (const path of ["apps/web/src/app/super-admin/page.tsx", "apps/web/src/app/super-admin/dashboard/page.tsx"]) {
+    const page = read(path);
+    assert.match(page, /await getGlobalDashboardData\(\)/);
+    assert.doesNotMatch(page, /getDashboardData\(|getChartsData\(/);
+  }
+});

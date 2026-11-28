@@ -70,7 +70,7 @@ export default function MorningBriefing({ data }: Props) {
         <div className="flex flex-wrap items-center gap-6 lg:border-l lg:border-border lg:pl-10">
           <div className="flex items-center gap-4">
             <div className="text-right">
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">Índice de actividade</p>
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">Índice de actividade (heurístico)</p>
               <div className="flex items-baseline gap-1">
                 <span className={`text-5xl font-black tabular-nums tracking-tighter ${scoreMedio != null && scoreMedio > 90 ? "text-emerald" : "text-rose-600 dark:text-rose-300"}`}>
                   {scoreMedio ?? "—"}
