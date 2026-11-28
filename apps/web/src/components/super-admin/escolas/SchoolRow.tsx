@@ -156,7 +156,7 @@ export function SchoolRow({
     return v === undefined || v === null ? fallback : v;
   };
 
-  const inputCls = "h-9 border border-border bg-card rounded-xl px-3 text-xs font-bold text-foreground outline-none focus:border-amber focus:ring-4 focus:ring-amber/20 transition-all w-full";
+  const inputCls = "h-9 border border-border bg-card rounded-xl px-3 text-sm font-medium text-foreground outline-none focus:border-amber focus:ring-4 focus:ring-amber/20 transition-all w-full";
 
   const renderEditing = () => (
     <tr className="bg-klasse-green/5">
