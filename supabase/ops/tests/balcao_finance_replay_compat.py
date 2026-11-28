@@ -583,6 +583,48 @@ price_path.write_text(
 )
 print("STAGED-COMPAT exact price-guard RPC and structural checks; live-data smoke tests NOT TESTED")
 
+# The original audit DDL uses two backslashes as ESCAPE, invalid with
+# standard_conforming_strings=on. Use an unambiguous one-character escape
+# and preserve all three literal-underscore exclusion patterns.
+audit_migration = "20261006205358_standardize_updated_by_and_full_audit_history.sql"
+for old_pattern, new_pattern in ((r"\\_bk\\_%", "!_bk!_%"), (r"%\\_archive", "%!_archive"), (r"%\\_audit", "%!_audit")):
+    once(audit_migration,
+         "c.relname not like '" + old_pattern + "' escape '" + r"\\" + "'",
+         "c.relname not like '" + new_pattern + "' escape '!'")
+
+# A later teacher-allocation migration again groups two dollar-quoted RPCs
+# with adjacent DDL in the CLI splitter. Preserve both bodies and the
+# original trigger/function drops and column comment in one atomic DO.
+decouple_path = root / "20261117195228_decouple_teacher_academic_assignment_from_timetable_publication_20261117.sql"
+decouple_source = decouple_path.read_text()
+decouple_start = "CREATE OR REPLACE FUNCTION public.assign_professor_turma_disciplina_atomic("
+swap_start = "CREATE OR REPLACE FUNCTION public.trocar_professor_turma_disciplina_atomic("
+decouple_end = "\n$function$\n;"
+drop_trigger = "DROP TRIGGER IF EXISTS trg_validate_quadro_docente_alocacao ON public.quadro_horarios;"
+drop_function = "DROP FUNCTION IF EXISTS public.trg_validate_quadro_docente_alocacao();"
+comment_start = "COMMENT ON COLUMN public.quadro_horarios.professor_id IS"
+for marker in (decouple_start,swap_start,drop_trigger,drop_function,comment_start):
+    assert decouple_source.count(marker) == 1, marker
+assert decouple_source.count(decouple_end) == 2
+first_start = decouple_source.index(decouple_start)
+first_end = decouple_source.index(decouple_end,first_start)+len(decouple_end)
+second_start = decouple_source.index(swap_start)
+second_end = decouple_source.index(decouple_end,second_start)+len(decouple_end)
+assert not decouple_source[first_end:second_start].strip()
+assert not decouple_source[second_end:decouple_source.index(comment_start)].strip()
+prefix = decouple_source[:first_start]
+assert [line for line in prefix.splitlines() if line.strip() and not line.startswith("--")] == [drop_trigger,drop_function]
+column_comment = decouple_source[decouple_source.index(comment_start):].strip()
+assert column_comment == "COMMENT ON COLUMN public.quadro_horarios.professor_id IS\n  'Optional professor chosen for this scheduled lesson; independent of academic turma-disciplina allocations.';"
+decouple_statements = (drop_trigger,drop_function,decouple_source[first_start:first_end],
+                       decouple_source[second_start:second_end],column_comment)
+decouple_path.write_text("DO $ci_decouple$\nBEGIN\n" +
+    "".join("  EXECUTE " + quote_sql_literal(stmt) + ";\n" for stmt in decouple_statements) +
+    "END;\n$ci_decouple$;\n")
+print("STAGED-COMPAT exact later teacher allocation/swap bodies and DDL in one atomic statement")
+
+
+
 
 
 

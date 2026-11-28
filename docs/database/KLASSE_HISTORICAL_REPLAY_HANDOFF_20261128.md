@@ -41,3 +41,10 @@ python3 supabase/ops/tests/schema_replay_compare.py \
 ```
 
 O comando é apenas de leitura e retorna erro se houver divergência. Não usar as contagens como percentagem de homologação.
+
+## Retoma após a quarta tentativa (28/11/2026)
+- A quarta tentativa passou 20260924010000 (DDL e verificações estruturais, não os smoke tests de produção). Falhou em 20261006205358, SQLSTATE 22025: ESCAPE com dois caracteres. Ajustados apenas os três padrões para ESCAPE '!' e underscore literal; teste positivo e negativo dos nomes de exclusão passou.
+- Quinta tentativa passou a auditoria e falhou em 20261117195228, SQLSTATE 42601. Encapsuladas em uma instrução DO as duas funções originais, drops e comentário, sem modificar os corpos ou permissões.
+- Sexta tentativa passou essa migration e alcançou 491 versões registadas de 1.065 versões no staging (excluída a migration ACL intencionalmente para teste posterior). Última versão 20261128020001. Bloqueio actual: 20261128020002_fix_tenant_profiles_by_ids_role_cast.sql, SQLSTATE 42P13, mudança de tipo de retorno. Inspeccionar assinatura/dependências e fazer DROP+CREATE estritamente controlado no staging, preservando ACL e testes. Não usar CASCADE.
+- Execução local usa Supabase CLI 2.72.7, PostgreSQL 17.6; CI mantém 2.79.0. As tentativas 5–6 foram incrementais no banco local descartável, não prova de replay limpo completo. O staging final foi comparado byte a byte com uma geração fresca. A instância descartável foi desligada; o ambiente local anterior ficou intacto.
+- PR #510 em Draft. Aguardar CI do novo HEAD. A equivalência integral continua por demonstrar, assim como smoke tests sintéticos financeiros, GoTrue e paridade de catálogo. Nenhum DDL/DML de produção, merge ou deploy.
