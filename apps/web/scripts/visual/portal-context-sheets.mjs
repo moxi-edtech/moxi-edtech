@@ -624,15 +624,27 @@ async function validatePullToRefresh() {
     await page.evaluate(()=>{
       window.pullCalls=[];
       const original=window.fetch.bind(window);
-      window.fetch=(input,init)=>{
+      const hold=new Promise(resolve=>{window.releasePullOptional=resolve;});
+      window.fetch=async(input,init)=>{
         const url=new URL(typeof input==="string"?input:input.url??input,location.href);
         if(url.pathname.startsWith("/api/")) window.pullCalls.push((init?.method??"GET")+" "+url.pathname);
+        if(url.pathname==="/api/aluno/home/raa-status") await hold;
         return original(input,init);
       };
     });
-    await swipe(dashboard.getByRole("heading",{name:"Em resumo",exact:true}),0,110);
-    await page.waitForFunction(()=>window.pullCalls.includes("GET /api/aluno/dashboard"));
-    await page.waitForFunction(()=>!document.querySelector('[data-testid="aluno-dashboard-editorial"] [role="status"]')?.textContent?.includes("A actualizar"));
+    const summary=dashboard.getByRole("heading",{name:"Em resumo",exact:true});
+    try {
+      await swipe(summary,0,110);
+      await page.waitForFunction(()=>window.pullCalls.includes("GET /api/aluno/home/raa-status"));
+      await summary.waitFor({state:"visible"});
+      await page.getByText("A actualizar…",{exact:true}).waitFor({state:"visible"});
+      const before=await page.evaluate(()=>window.pullCalls.length);
+      await swipe(summary,0,110);
+      assert.equal(await page.evaluate(()=>window.pullCalls.length),before,"dashboard refreshed again while optional requests were still pending");
+    } finally {
+      await page.evaluate(()=>window.releasePullOptional());
+    }
+    await page.getByText("A actualizar…",{exact:true}).waitFor({state:"hidden"});
     const calls=await page.evaluate(()=>window.pullCalls);
     assert.equal(calls.filter(call=>call==="GET /api/aluno/dashboard").length,1);
     assert.ok(calls.every(call=>call.startsWith("GET ")));
