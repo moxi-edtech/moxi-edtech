@@ -39,7 +39,7 @@ export async function getGlobalDashboardData() {
     supabase.rpc("admin_get_escola_health_metrics"),
     payments(),
     supabase.from("audit_logs").select("id, created_at, action, entity, escola_id, escolas(nome)")
-      .neq("action", "PAGE_VIEW").order("created_at", { ascending: false }).limit(8),
+      .neq("action", "PAGE_VIEW").neq("action", "CLIENT_REPORTED_PASSWORD_CHANGE").order("created_at", { ascending: false }).limit(8),
   ] as const);
   const countsResult = fulfilled(results[0]);
   const schoolCount = exactCount(countsResult ? fulfilled(countsResult[0]) : undefined);
@@ -56,7 +56,7 @@ export async function getGlobalDashboardData() {
   } : undefined;
   const audit = fulfilled(results[3]);
   const activities = audit && !audit.error && audit.data ? audit.data.map(log => ({
-    id: log.id,
+    id: String(log.id),
     titulo: (log.escolas as unknown as { nome?: string } | null)?.nome ?? "Sistema Central",
     resumo: `${log.action} · ${log.entity}`,
     data: log.created_at ?? "",

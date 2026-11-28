@@ -62,7 +62,7 @@ export function SystemStatus({ systemHealth }: SystemStatusProps) {
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <CreditCard className="h-4 w-4 text-gray-500" />
-              <span className="text-sm text-gray-600">MRR · por integrar</span>
+              <span className="text-sm text-muted-foreground">MRR · por integrar</span>
             </div>
             <div className="text-2xl font-bold">—</div>
           </div>

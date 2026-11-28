@@ -9,6 +9,10 @@ on:
       - "apps/web/src/app/page.tsx"
       - "apps/web/src/app/auth-recover/route.ts"
       - "apps/web/src/lib/auth/**"
+      - "apps/web/src/lib/audit/**"
+      - "apps/web/src/lib/auditClient.ts"
+      - "apps/web/src/app/api/audit/route.ts"
+      - "apps/web/tests/unit/audit-client-event.spec.ts"
       - "apps/web/tests/unit/auth-*.spec.ts"
       - "apps/web/tests/unit/super-admin-health-authorization.spec.mjs"
       - "apps/web/src/app/api/super-admin/infra/**"
@@ -48,6 +52,9 @@ jobs:
       - name: Global metrics regression
         working-directory: apps/web
         run: node --test --import tsx tests/unit/super-admin-global-metrics.spec.ts
+      - name: Browser audit contract
+        working-directory: apps/web
+        run: node --test --import tsx tests/unit/audit-client-event.spec.ts
       - name: Typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=4096
