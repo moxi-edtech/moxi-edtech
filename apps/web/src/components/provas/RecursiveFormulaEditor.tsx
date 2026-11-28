@@ -212,7 +212,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  function renderSequence(nodes:MathNode[],at:MathPath,context="Expressão"):ReactNode{
   const slot=(i:number,key:MathPath[number]["slot"],children:MathNode[],label:string)=>renderSequence(children,[...at,{index:i,slot:key}],label);
   return <span className="inline-flex w-max max-w-none items-center gap-1 align-middle">
-   {nodes.length===0&&<button type="button" className="min-h-11 min-w-11 rounded-xl border border-dashed border-border" aria-label={"Preencher "+context} disabled={disabled||liveInvalid||Boolean(draftError&&live)} onClick={()=>selectEmpty(at)}>□</button>}
+   {nodes.length===0&&<button type="button" className="min-h-11 min-w-11 rounded-xl border border-dashed border-border" aria-label={"Preencher "+context} disabled={disabled||liveInvalid||Boolean(draftError&&live)} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>selectEmpty(at)}>□</button>}
    {nodes.map((node,i)=>{
     const address=JSON.stringify([at,i]);
     const active=groupMode?grouping?.first===i&&JSON.stringify(grouping.path)===JSON.stringify(at):selection===i&&JSON.stringify(path)===JSON.stringify(at);
@@ -346,10 +346,10 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
    <div className="grid grid-cols-6 gap-1">{allSymbols.filter(([,value])=>quickSymbols.includes(value)).map(([display,value])=><button key={value} type="button" disabled={disabled} aria-label={"Inserir operador "+display} className="min-h-11 rounded-xl border border-border text-base" onClick={()=>quickInsert([tokenNode(value)])}>{display}</button>)}</div>
    {quickStructures&&<div role="group" aria-label="Estruturas rápidas" className="grid grid-cols-4 gap-1">{(["Fracção","Potência","Raiz","Matriz"] as const).map(name=>{const structure=structures.find(s=>s.name===name)!;const slot=name==="Fracção"?"numerator":name==="Raiz"?"body":name==="Matriz"?"cell:0:0":undefined;return <button key={name} type="button" disabled={disabled} aria-label={"Inserir "+name.toLowerCase()} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>quickInsert(structure.nodes(),slot)} className="flex min-h-11 min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-border px-1 py-1 text-sm"><MathPreview source={structure.sample}/><span className="text-[10px]">{name}</span></button>;})}</div>}
    <div className="grid grid-cols-2 gap-1">
-    <Button type="button" variant="outline" size="sm" className="min-h-11 flex-1" disabled={disabled} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>openPicker("numbers","end")}><Plus/> Número / variável</Button>
-    <Button type="button" variant="outline" size="sm" className="min-h-11 flex-1" disabled={disabled} onClick={()=>openPicker("symbols","end")}><Plus/> Operador / símbolo</Button>
-    <Button type="button" variant="outline" size="sm" className="min-h-11 min-w-0" aria-expanded={quickStructures} disabled={disabled} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>setQuickStructures(v=>!v)}>Estruturas rápidas</Button>
-    <Button ref={catalogTrigger} type="button" variant="outline" size="sm" className="min-h-11 min-w-0" aria-expanded={false} disabled={disabled} onClick={()=>openPicker("models","end")}><Plus/> Adicionar modelo</Button>
+    <Button type="button" variant="outline" size="sm" className="min-h-11 min-w-0 whitespace-normal px-2 leading-tight" disabled={disabled} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>openPicker("numbers","end")}><Plus/> Número / variável</Button>
+    <Button type="button" variant="outline" size="sm" className="min-h-11 min-w-0 whitespace-normal px-2 leading-tight" disabled={disabled} onClick={()=>openPicker("symbols","end")}><Plus/> Operador / símbolo</Button>
+    <Button type="button" variant="outline" size="sm" className="min-h-11 min-w-0 whitespace-normal px-2 leading-tight" aria-expanded={quickStructures} disabled={disabled} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>setQuickStructures(v=>!v)}>Estruturas rápidas</Button>
+    <Button ref={catalogTrigger} type="button" variant="outline" size="sm" className="min-h-11 min-w-0 whitespace-normal px-2 leading-tight" aria-expanded={false} disabled={disabled} onClick={()=>openPicker("models","end")}><Plus/> Adicionar modelo</Button>
     {more&&<Button type="button" variant="outline" disabled={disabled} className="col-span-2" onClick={()=>openPicker("structures","end")}><Plus/> Estrutura</Button>}
    </div>
   </div>}
@@ -357,7 +357,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
    {pending&&draftError&&<p role="alert" className="text-sm text-destructive">{draftError}</p>}
    {!valid&&<p className="text-xs text-muted-foreground">Complete as partes em falta para inserir a expressão.</p>}
 
-   <Button type="button" tone="gold" className="w-full" disabled={disabled||groupMode||!valid||liveInvalid||Boolean(draftError)||(picker!==null&&picker!=="models"&&!live&&!(picker==="symbols"&&position==="replace"&&selected?.kind==="token"))} onClick={()=>{if(valid&&!groupMode&&!liveInvalid&&!draftError){valueInput.current?.blur();onInsert(valid);}}}>{label}</Button>
+   <Button type="button" tone="gold" className="min-h-11 w-full" disabled={disabled||groupMode||!valid||liveInvalid||Boolean(draftError)||(picker!==null&&picker!=="models"&&!live&&!(picker==="symbols"&&position==="replace"&&selected?.kind==="token"))} onClick={()=>{if(valid&&!groupMode&&!liveInvalid&&!draftError){valueInput.current?.blur();onInsert(valid);}}}>{label}</Button>
   </div>
  </section>;
 }
