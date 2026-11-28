@@ -33,7 +33,7 @@ export default function ConfirmActionModal({ action, escolaId, escolaNome, onClo
           )}
           {action === 'delete' && (
             <>
-              <span className="text-red-600 font-semibold">Atenção:</span> Esta ação elimina a escola <strong>{escolaNome}</strong>.
+              <span className="text-destructive font-semibold">Atenção:</span> Esta ação elimina a escola <strong>{escolaNome}</strong>.
               Dependendo de vínculos existentes, pode ser aplicada exclusão definitiva ou marcação como excluída.
             </>
           )}
@@ -47,7 +47,7 @@ export default function ConfirmActionModal({ action, escolaId, escolaNome, onClo
               onChange={(e) => setReason(e.target.value)}
               placeholder="Ex: Inadimplência, auditoria em andamento, solicitação da escola, etc."
               rows={3}
-              className="w-full bg-background text-foreground px-3 py-2 rounded-md border border-border focus:outline-none focus:ring-2 focus:ring-ring"
+              className="w-full bg-background text-foreground px-3 py-2 rounded-xl border border-border focus:outline-none focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold"
             />
           </div>
         )}

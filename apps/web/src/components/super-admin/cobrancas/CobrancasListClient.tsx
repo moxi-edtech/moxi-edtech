@@ -41,7 +41,7 @@ type AssinaturaPendente = {
 
 const PLAN_META: Record<PlanTier, { pill: string; dot: string }> = {
   essencial:    { pill: "bg-muted border border-border text-muted-foreground",  dot: "bg-muted"   },
-  profissional: { pill: "bg-amber/10 border border-amber/20 text-amber", dot: "bg-amber" },
+  profissional: { pill: "bg-muted border border-border text-foreground", dot: "bg-amber" },
   premium:      { pill: "bg-emerald/10 border border-emerald/20 text-emerald", dot: "bg-emerald" },
 };
 
@@ -265,7 +265,7 @@ export default function CobrancasListClient() {
           </div>
           <Link
             href="/super-admin/planos"
-            className="inline-flex items-center rounded-lg bg-emerald px-3 py-2 text-xs font-medium text-white transition hover:bg-emerald/90"
+            className="inline-flex items-center rounded-xl bg-klasse-gold px-3 py-2 text-xs font-medium text-klasse-gold-900 transition hover:brightness-95"
           >
             Configurar preços gerais
           </Link>
@@ -310,20 +310,20 @@ export default function CobrancasListClient() {
           <div className="flex gap-3">
             <Link
               href="/super-admin/planos"
-              className="px-3 py-1.5 rounded-lg bg-card border border-border text-muted-foreground text-xs font-medium hover:bg-muted transition-all"
+              className="px-3 py-1.5 rounded-xl bg-card border border-border text-muted-foreground text-xs font-medium hover:bg-muted transition-all"
             >
               Preços Gerais
             </Link>
             <button 
               onClick={handleSync} 
               disabled={syncing}
-              className="px-3 py-1.5 rounded-lg bg-amber/10 border border-amber/20 text-amber text-xs font-medium hover:bg-amber/20 transition-all disabled:opacity-50"
+              className="px-3 py-1.5 rounded-xl bg-amber/10 border border-amber/20 text-amber text-xs font-medium hover:bg-accent transition-all disabled:opacity-50"
             >
               {syncing ? 'Sincronizando...' : 'Inicializar Assinaturas'}
             </button>
             <button 
               onClick={loadData} 
-              className="px-3 py-1.5 rounded-lg bg-card border border-border text-muted-foreground text-xs font-medium hover:bg-muted transition-all"
+              className="px-3 py-1.5 rounded-xl bg-card border border-border text-muted-foreground text-xs font-medium hover:bg-muted transition-all"
             >
               Actualizar
             </button>
@@ -401,14 +401,14 @@ export default function CobrancasListClient() {
                         <button
                           disabled={confirmingId === item.id}
                           onClick={() => handleConfirmar(item)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald hover:bg-emerald/90 text-white text-xs font-medium transition-colors disabled:opacity-50 shadow-sm"
+                          className="px-3 py-1.5 rounded-xl bg-klasse-gold hover:brightness-95 text-klasse-gold-900 text-xs font-medium transition-colors disabled:opacity-50 shadow-sm"
                         >
                           {confirmingId === item.id ? '...' : 'Activar'}
                         </button>
                       )}
                       <button 
                         onClick={() => setSelectedId(item.id)}
-                        className="px-3 py-1.5 rounded-lg bg-card border border-border hover:bg-muted text-muted-foreground text-xs font-medium transition-colors"
+                        className="px-3 py-1.5 rounded-xl bg-card border border-border hover:bg-muted text-muted-foreground text-xs font-medium transition-colors"
                       >
                         Detalhes
                       </button>

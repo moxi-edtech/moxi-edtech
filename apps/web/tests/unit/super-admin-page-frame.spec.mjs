@@ -45,3 +45,40 @@ test("Former competing page widths are removed without stripping card or dialog 
   ];
   for (const [path, pattern] of cases) assert.doesNotMatch(load(path), pattern, path);
 });
+
+test("Super Admin route inventory has an explicit page-by-page review boundary", () => {
+  const root = new URL("app/super-admin/", src);
+  const pages = readdirSync(root, { recursive: true }).filter(path => /(?:^|\/)page\.tsx$/.test(path)).sort();
+  const reviewed = [
+    "page.tsx", "nova/page.tsx", "dashboard/page.tsx", "health/page.tsx",
+    "diagnostics/page.tsx", "debug/page.tsx", "debug/email-preview/page.tsx",
+    "escolas/page.tsx", "escolas/nova/page.tsx", "escolas/[id]/page.tsx", "escolas/[id]/edit/page.tsx",
+    "usuarios/page.tsx", "usuarios/novo/page.tsx", "centros-formacao/page.tsx", "centros-formacao/novo/page.tsx",
+    "onboarding/page.tsx", "marketing/page.tsx", "parceiros/page.tsx", "planos/page.tsx",
+    "cobrancas/page.tsx", "subscricoes/page.tsx", "comissoes/page.tsx", "comunicacao/page.tsx",
+    "operacoes-alunos/page.tsx", "fluxos/criacao-admin/page.tsx",
+  ].sort();
+  assert.deepEqual(pages, reviewed, "new or removed page needs design review");
+  for (const page of ["page.tsx", "comunicacao/page.tsx", "escolas/[id]/edit/page.tsx"]) {
+    assert.doesNotMatch(load("app/super-admin/" + page), /className="(?:min-w-0 )?space-y-6 pb-(?:12|16|20)"/, page);
+  }
+  assert.match(load("app/super-admin/nova/page.tsx"), /redirect\("\/super-admin\/escolas\/nova"\)/);
+  assert.match(load("app/super-admin/dashboard/page.tsx"), /redirect\("\/super-admin"\)/);
+});
+test("school table header and cells align; actions do not rely on hover", () => {
+  const table = load("components/super-admin/escolas/SchoolsTable.tsx");
+  const row = load("components/super-admin/escolas/SchoolRow.tsx");
+  assert.match(table, /<th scope="col" className="py-3 px-4/);
+  assert.match(row, /<td className="py-3 px-4"/);
+  assert.match(table, /role="region" aria-label="Lista de escolas" tabIndex=\{0\}/);
+  assert.doesNotMatch(row, /opacity-0 group-hover:opacity-100/);
+});
+test("multi-row tabs grow with their content and diagram inherits theme", () => {
+  for (const path of ["health/page.tsx", "onboarding/page.tsx"]) {
+    assert.match(load("app/super-admin/" + path), /<TabsList className="grid h-auto w-full grid-cols-2/, path);
+  }
+  const diagram = load("app/super-admin/fluxos/criacao-admin/flow-diagram.css");
+  assert.match(diagram, /fill: var\(--card\)/);
+  assert.match(diagram, /color: var\(--foreground\)/);
+  assert.match(load("app/super-admin/fluxos/criacao-admin/page.tsx"), /klasse-super-admin-flow/);
+});

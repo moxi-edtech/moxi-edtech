@@ -576,7 +576,7 @@ function Step3({
       {/* Review Card */}
       <div className="bg-muted border border-border rounded-xl p-6">
         <h3 className="font-semibold text-foreground mb-4 flex items-center gap-2">
-          <CheckCircleIcon className="w-5 h-5 text-green-500" />
+          <CheckCircleIcon className="w-5 h-5 text-klasse-green dark:text-emerald-300" />
           Resumo do Usuário
         </h3>
         <div className="grid md:grid-cols-2 gap-4 text-sm">

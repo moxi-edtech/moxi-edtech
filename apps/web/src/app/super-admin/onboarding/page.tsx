@@ -654,22 +654,22 @@ export default function SuperAdminOnboardingPage() {
         </div>
 
         <Tabs defaultValue="candidaturas" value={activeTab} onValueChange={(value) => setActiveTab(value as 'candidaturas' | 'leads' | 'uploads' | 'relatorios')} className="w-full">
-          <TabsList className="bg-muted/50 p-1 rounded-xl mb-6">
-            <TabsTrigger value="candidaturas" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-muted p-1 rounded-xl mb-4 lg:grid-cols-4">
+            <TabsTrigger value="candidaturas" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Candidaturas ({requests.length})
             </TabsTrigger>
-            <TabsTrigger value="leads" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="leads" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Leads Diagnóstico ({mLeads.length})
             </TabsTrigger>
-            <TabsTrigger value="uploads" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="uploads" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Uploads ({uploads.length})
             </TabsTrigger>
-            <TabsTrigger value="relatorios" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="relatorios" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Relatórios
             </TabsTrigger>
           </TabsList>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="grid min-w-0 grid-cols-1 lg:grid-cols-3 gap-4">
             
             {/* Lista */}
             <div className={activeTab === 'relatorios' ? "lg:col-span-3 space-y-4" : "lg:col-span-2 space-y-4"}>
@@ -1144,7 +1144,7 @@ export default function SuperAdminOnboardingPage() {
                       </div>
                       <div className="space-y-2">
                         <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                          <CheckCircle2 size={14} className="text-blue-500" />
+                          <CheckCircle2 size={14} className="text-muted-foreground" />
                           <span className="font-bold">{selectedLead.nome}</span>
                         </div>
                         <div className="flex items-center gap-3 text-sm text-muted-foreground">
@@ -1177,7 +1177,7 @@ export default function SuperAdminOnboardingPage() {
                       <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Mapeamento de Dores</h4>
                       <div className="grid gap-2">
                         {selectedLead.respostas_json && Object.entries(selectedLead.respostas_json).map(([key, value]: [string, any]) => (
-                          <div key={key} className="flex justify-between items-center p-2 rounded-lg bg-muted border border-border">
+                          <div key={key} className="flex justify-between items-center p-2 rounded-xl bg-muted border border-border">
                             <span className="text-xs font-bold text-muted-foreground uppercase">{key}</span>
                             <Badge variant="outline" className="text-[9px] font-bold uppercase">{value}/4</Badge>
                           </div>
@@ -1276,7 +1276,7 @@ export default function SuperAdminOnboardingPage() {
 
                     {selectedUpload.rejection_reason && (
                       <div className="rounded-xl border border-rose-100 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-4">
-                        <p className="text-xs font-bold text-rose-500 uppercase tracking-tight mb-1">Última rejeição</p>
+                        <p className="text-xs font-bold text-destructive uppercase tracking-tight mb-1">Última rejeição</p>
                         <p className="text-sm font-medium text-rose-700 dark:text-rose-300">{selectedUpload.rejection_reason}</p>
                       </div>
                     )}
@@ -1335,7 +1335,7 @@ export default function SuperAdminOnboardingPage() {
           <div className="flex bg-muted p-1 rounded-xl my-4">
             <button
               onClick={() => setProvisionTab('existente')}
-              className={`flex-1 py-2 rounded-lg font-bold text-xs uppercase tracking-wider transition-all ${
+              className={`flex-1 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
                 provisionTab === 'existente'
                   ? 'bg-card text-emerald shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'
@@ -1345,7 +1345,7 @@ export default function SuperAdminOnboardingPage() {
             </button>
             <button
               onClick={() => setProvisionTab('nova')}
-              className={`flex-1 py-2 rounded-lg font-bold text-xs uppercase tracking-wider transition-all ${
+              className={`flex-1 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
                 provisionTab === 'nova'
                   ? 'bg-card text-emerald shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'

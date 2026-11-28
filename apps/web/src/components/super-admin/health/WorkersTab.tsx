@@ -28,19 +28,19 @@ export function WorkersTab({ outboxMetrics, onRunWorker, onRecalcAggregates }: W
         <CardContent>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <div className="text-center p-4 bg-muted rounded-lg">
+              <div className="text-center p-4 bg-muted rounded-xl">
                 <div className="text-2xl font-bold text-foreground">{outboxMetrics.pending}</div>
                 <div className="text-sm text-muted-foreground">Pendentes</div>
               </div>
-              <div className="text-center p-4 bg-yellow-50 dark:bg-yellow-950/30 rounded-lg">
+              <div className="text-center p-4 bg-yellow-50 dark:bg-yellow-950/30 rounded-xl">
                 <div className="text-2xl font-bold text-yellow-700 dark:text-yellow-300">{outboxMetrics.retry}</div>
                 <div className="text-sm text-yellow-600 dark:text-yellow-300">Retry</div>
               </div>
-              <div className="text-center p-4 bg-red-50 dark:bg-red-950/30 rounded-lg">
+              <div className="text-center p-4 bg-red-50 dark:bg-red-950/30 rounded-xl">
                 <div className="text-2xl font-bold text-red-700 dark:text-red-300">{outboxMetrics.failed}</div>
                 <div className="text-sm text-red-600 dark:text-red-300">Falhas</div>
               </div>
-              <div className="text-center p-4 bg-green-50 dark:bg-green-950/30 rounded-lg">
+              <div className="text-center p-4 bg-green-50 dark:bg-green-950/30 rounded-xl">
                 <div className="text-2xl font-bold text-green-700 dark:text-green-300">{outboxMetrics.processing}</div>
                 <div className="text-sm text-green-600 dark:text-green-300">Processando</div>
               </div>

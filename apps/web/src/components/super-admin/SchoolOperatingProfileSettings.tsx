@@ -32,7 +32,7 @@ export default function SchoolOperatingProfileSettings({ schoolId }: { schoolId:
   const [confirm, setConfirm] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -43,7 +43,7 @@ export default function SchoolOperatingProfileSettings({ schoolId }: { schoolId:
         const current = payload?.profiles?.find((item: Profile) => item.status === "active") ?? payload?.profiles?.[0];
         if (current) setProfile(current);
       })
-      .catch(() => active && setMessage("Não foi possível carregar o perfil institucional."))
+      .catch(() => active && setMessage({ kind: "error", text: "Não foi possível carregar o perfil. Tente novamente." }))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
   }, [schoolId]);
@@ -71,59 +71,58 @@ export default function SchoolOperatingProfileSettings({ schoolId }: { schoolId:
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Falha ao guardar perfil.");
       setReason("");
       setConfirm(false);
-      setMessage("Perfil atualizado e auditado.");
+      setMessage({ kind: "success", text: "Perfil actualizado." });
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Falha ao guardar perfil.");
+      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Não foi possível guardar o perfil. Tente novamente." });
     } finally {
       setSaving(false);
     }
   }
 
   if (loading) return <div className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">A carregar perfil institucional…</div>;
-  if (!profile) return <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-5 text-sm text-red-700 dark:text-red-300">Perfil institucional indisponível.</div>;
+  if (!profile) return <div role="alert" className="rounded-xl border border-destructive/30 bg-card p-5 text-sm text-foreground">{message?.text ?? "Perfil institucional indisponível."}</div>;
 
   return (
-    <section className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 p-5 shadow-sm">
+    <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
       <div className="mb-4">
         <h3 className="text-sm font-bold uppercase tracking-wider text-foreground">Perfil institucional</h3>
-        <p className="mt-1 text-xs text-muted-foreground">Área exclusiva do Super Admin. Alterações criam uma nova versão e ficam auditadas.</p>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <label className="text-sm font-medium text-foreground">Setor
-          <select className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.school_sector} onChange={(event) => setProfile({ ...profile, school_sector: event.target.value as SchoolSector })}>
+          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.school_sector} onChange={(event) => setProfile({ ...profile, school_sector: event.target.value as SchoolSector })}>
             {SCHOOL_SECTORS.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium text-foreground">Modelo financeiro
-          <select className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.finance_model} onChange={(event) => setProfile({ ...profile, finance_model: event.target.value as FinanceModel })}>
+          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.finance_model} onChange={(event) => setProfile({ ...profile, finance_model: event.target.value as FinanceModel })}>
             {FINANCE_MODELS.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium text-foreground">Perfil regulatório
-          <input className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.regulatory_profile} onChange={(event) => setProfile({ ...profile, regulatory_profile: event.target.value })} />
+          <input className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.regulatory_profile} onChange={(event) => setProfile({ ...profile, regulatory_profile: event.target.value })} />
         </label>
         <label className="text-sm font-medium text-foreground">Política de avaliação
-          <select className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.assessment_policy} onChange={(event) => setProfile({ ...profile, assessment_policy: event.target.value as AssessmentPolicyKey })}>
+          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.assessment_policy} onChange={(event) => setProfile({ ...profile, assessment_policy: event.target.value as AssessmentPolicyKey })}>
             {ASSESSMENT_POLICIES.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium text-foreground">Perfil documental
-          <input className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.document_profile} onChange={(event) => setProfile({ ...profile, document_profile: event.target.value })} />
+          <input className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.document_profile} onChange={(event) => setProfile({ ...profile, document_profile: event.target.value })} />
         </label>
         <label className="text-sm font-medium text-foreground">Data de vigência
-          <input type="date" className="mt-1 w-full rounded-lg border border-border bg-card p-2" value={profile.effective_from} onChange={(event) => setProfile({ ...profile, effective_from: event.target.value })} />
+          <input type="date" className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.effective_from} onChange={(event) => setProfile({ ...profile, effective_from: event.target.value })} />
         </label>
       </div>
       <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
         <label className="text-sm font-medium text-foreground">Motivo obrigatório
-          <textarea className="mt-1 min-h-20 w-full rounded-lg border border-border bg-card p-2" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Descreva a autorização e o motivo da alteração" />
+          <textarea className="mt-1 min-h-20 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Motivo da alteração" />
         </label>
         <div className="space-y-3">
           <label className="flex max-w-xs gap-2 text-xs text-foreground"><input type="checkbox" checked={confirm} onChange={(event) => setConfirm(event.target.checked)} /> Confirmo a alteração institucional.</label>
-          <button type="button" disabled={saving || !confirm || reason.trim().length < 3} onClick={() => void save()} className="w-full rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{saving ? "A guardar…" : "Guardar perfil"}</button>
+          <button type="button" disabled={saving || !confirm || reason.trim().length < 3} onClick={() => void save()} className="w-full rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50">{saving ? "A guardar…" : "Guardar perfil"}</button>
         </div>
       </div>
-      {message && <p className="mt-3 text-sm text-foreground">{message}</p>}
+      {message && <p role={message.kind === "error" ? "alert" : "status"} className={`mt-3 text-sm ${message.kind === "error" ? "text-destructive" : "text-foreground"}`}>{message.text}</p>}
     </section>
   );
 }

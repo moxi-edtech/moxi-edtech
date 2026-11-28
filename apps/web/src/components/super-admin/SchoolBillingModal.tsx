@@ -30,7 +30,7 @@ export default function SchoolBillingModal({ escolaId, onClose }: Props) {
             placeholder="Valor (R$)"
             value={valor}
             onChange={(e)=>setValor(e.target.value)}
-            className="w-full bg-background text-foreground px-3 py-2 rounded-md border border-border focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring"
+            className="w-full bg-background text-foreground px-3 py-2 rounded-xl border border-border focus:outline-none focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold"
           />
           <label htmlFor="billing-due-date" className="block text-sm font-medium text-foreground">Vencimento</label>
           <input
@@ -38,7 +38,7 @@ export default function SchoolBillingModal({ escolaId, onClose }: Props) {
             type="date"
             value={vencimento}
             onChange={(e)=>setVencimento(e.target.value)}
-            className="w-full bg-background text-foreground px-3 py-2 rounded-md border border-border focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring"
+            className="w-full bg-background text-foreground px-3 py-2 rounded-xl border border-border focus:outline-none focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold"
           />
         </div>
         <div className="mt-4 flex items-center justify-end gap-2">

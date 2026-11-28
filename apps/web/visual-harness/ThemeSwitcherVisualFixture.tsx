@@ -2,6 +2,46 @@ import { useState } from "react";
 import { ThemeProvider } from "../src/components/providers/ThemeProvider";
 import ThemeToggle from "../src/components/ThemeToggle";
 import ThemePreferences from "../src/components/ThemePreferences";
+import { Activity } from "lucide-react";
+import { OperationalMetricCard } from "../src/components/shared/OperationalMetricCard";
+import { ModalShell } from "../src/components/ui/ModalShell";
+import ChartsSection from "../src/components/super-admin/ChartsSection";
+import ProductUsageWorkspace from "../src/components/super-admin/ProductUsageWorkspace";
+import { PORTAL_PAGE_INSET } from "../src/lib/layout/portal-page";
+import { SchoolsTable } from "../src/components/super-admin/escolas/SchoolsTable";
+import type { School } from "../src/components/super-admin/escolas/types";
+
+const fixtureSchool: School = {
+  id: "00000000-0000-4000-8000-000000000001", name: "Escola de teste",
+  status: "suspensa", plan: "Profissional", lastAccess: null, students: 0,
+  teachers: 0, city: "Luanda", state: "Luanda", email: "", telefone: "", responsavel: "Responsável de teste",
+};
+const noop = () => {};
+
+function SuperAdminThemeFixture() {
+  const [open, setOpen] = useState(false);
+  return <ThemeProvider>
+    <main className={PORTAL_PAGE_INSET + " space-y-4 bg-background text-foreground"} data-testid="super-admin-theme-frame">
+      <h1 className="text-xl font-semibold">Super Admin</h1>
+      <ThemeToggle />
+      <ThemePreferences />
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <OperationalMetricCard label="Utilizadores activos · 5 min" value={0} icon={Activity}
+          onClick={() => setOpen(true)} dialogOpen={open} />
+        <OperationalMetricCard label="Falhas na fila de processamento" value={null} icon={Activity} />
+      </div>
+      <div data-testid="super-admin-chart-error"><ChartsSection /></div>
+      <section aria-label="Escolas de exemplo" data-testid="super-admin-school-table" className="min-w-0">
+        <SchoolsTable schools={[fixtureSchool]} progress={{}} loading={false} editingId={null} editForm={{}} saving={null}
+          onEdit={noop} onSave={noop} onCancel={noop} onInputChange={noop} onViewDetails={noop}
+          onEnterPortal={noop} onSendBilling={noop} onSuspend={noop} onDelete={noop} />
+      </section>
+      <ModalShell open={open} title="Utilização do produto" onClose={() => setOpen(false)} size="wide" mobileFullscreen>
+        <ProductUsageWorkspace />
+      </ModalShell>
+    </main>
+  </ThemeProvider>;
+}
 
 /**
  * Synthetic visual contract exercising the real theme provider and KLASSE
@@ -9,6 +49,7 @@ import ThemePreferences from "../src/components/ThemePreferences";
  */
 export default function ThemeSwitcherVisualFixture() {
   const [detailsOpen, setDetailsOpen] = useState(false);
+  if (new URLSearchParams(window.location.search).get("portal") === "super-admin") return <SuperAdminThemeFixture />;
   return (
     <ThemeProvider>
       <main className="min-h-screen w-full min-w-0 bg-background p-3 text-foreground sm:p-6" data-testid="theme-surface">

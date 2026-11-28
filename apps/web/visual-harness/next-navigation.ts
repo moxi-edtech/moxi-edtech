@@ -3,6 +3,7 @@ export function usePathname() {
   const search = new URLSearchParams(window.location.search);
   if (search.get("story") === "theme-switcher") {
     const portal = search.get("portal");
+    if (portal === "super-admin") return "/super-admin";
     if (portal === "aluno" || portal === "professor") {
       return `/escola/escola-de-testes/${portal}/dashboard`;
     }

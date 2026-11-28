@@ -33,7 +33,8 @@ test("global read has a DB authorization guard, private RLS table and restricted
 test("dashboard count is separate from registered profiles and opens the shared modal", () => {
   assert.match(dashboard, /rpc\("klasse_admin_active_users", \{ p_limit: 0/);
   assert.match(host, /onClick=\{\(\) => open\("\/super-admin\/usuarios\/activos"\)\}/);
-  assert.match(host, /activeUsers == null \? "—"/);
+  assert.match(host, /<OperationalMetricCard label="Utilizadores activos · 5 min" value=\{activeUsers\}/);
+  assert.doesNotMatch(host, /Actividade recente, não sessões simultâneas/);
   assert.match(host, /case "\/super-admin\/usuarios\/activos": return <ActiveUsers/);
   assert.match(modal, /PAGE_SIZE = 50/);
   assert.match(modal, /abortSignal\(controller.signal\)/);

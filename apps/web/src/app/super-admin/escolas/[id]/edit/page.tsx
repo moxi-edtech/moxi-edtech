@@ -31,7 +31,7 @@ type EscolaHealth = {
 
 const StatusItem = ({ label, ok }: { label: string; ok: boolean }) => (
   <div className="flex items-center gap-2 text-sm">
-    {ok ? <CheckCircleIcon className="w-5 h-5 text-emerald-500" /> : <XCircleIcon className="w-5 h-5 text-red-400" />}
+    {ok ? <CheckCircleIcon className="w-5 h-5 text-klasse-green dark:text-emerald-300" /> : <XCircleIcon className="w-5 h-5 text-destructive" />}
     <span className={ok ? "text-foreground" : "text-red-600 dark:text-red-300 font-medium"}>{label}</span>
   </div>
 );
@@ -130,7 +130,7 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
   const health = (healthRes.data as EscolaHealth | null) ?? null;
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="min-w-0 space-y-6">
       <AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="escola_edit" />
 
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -160,7 +160,7 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
           <input type="hidden" name="escola_id" value={escola.id} />
           <button
             type="submit"
-            className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-bold hover:bg-primary/90 transition-colors shadow-sm"
+            className="flex items-center gap-2 bg-klasse-gold text-klasse-gold-900 px-4 py-2 rounded-xl text-sm font-bold hover:brightness-95 transition-colors shadow-sm"
           >
             <ShieldCheckIcon className="w-4 h-4" />
             Acessar Painel (Suporte)
@@ -179,7 +179,7 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
                 {brand.financeEmail && (
                   <a
                     href={`mailto:${brand.financeEmail}`}
-                    className="px-3 py-1.5 rounded-md bg-card border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-bold"
+                    className="px-3 py-1.5 rounded-xl bg-card border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-bold"
                   >
                     Email Financeiro
                   </a>
@@ -189,7 +189,7 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
                     href={waHref}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-3 py-1.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold border border-transparent"
+                    className="px-3 py-1.5 rounded-xl bg-klasse-gold text-klasse-gold-900 hover:brightness-95 text-xs font-bold border border-transparent"
                   >
                     WhatsApp
                   </a>
@@ -234,7 +234,7 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
               <p className="text-xs font-medium text-muted-foreground uppercase">{kpi.title}</p>
               <p className="text-2xl font-bold text-foreground mt-1">{kpi.value}</p>
             </div>
-            <div className={`p-3 rounded-lg bg-muted ${kpi.color}`}>
+            <div className={`p-3 rounded-xl bg-muted ${kpi.color}`}>
               <kpi.icon className="w-6 h-6" />
             </div>
           </div>

@@ -1,4 +1,6 @@
 import Mermaid from "@/components/Mermaid";
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import "./flow-diagram.css";
 import { fluxoCriacaoAdmin } from "@/lib/diagrams";
 
 export const dynamic = "force-dynamic";
@@ -6,15 +8,10 @@ export const dynamic = "force-dynamic";
 export default function Page() {
   return (
     <section className="space-y-6">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-bold">Criação de escola</h1>
-        <p className="text-sm text-muted-foreground">
-          Crie a escola e o seu administrador.
-        </p>
-      </header>
+      <DashboardHeader title="Criação de escola" description="Crie a escola e o seu administrador." />
 
       <div className="rounded-xl border border-border bg-card p-4 shadow-sm md:p-6">
-        <Mermaid chart={fluxoCriacaoAdmin} className="overflow-auto rounded-xl border bg-card p-4" />
+        <Mermaid chart={fluxoCriacaoAdmin} className="klasse-super-admin-flow min-w-0 overflow-auto text-foreground" />
       </div>
     </section>
   );
