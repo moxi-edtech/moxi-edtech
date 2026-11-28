@@ -11,6 +11,7 @@ export const workspaceTitles = {
   "/super-admin/analise/comercial": "Gestão comercial",
   "/super-admin/analise/marketing": "Marketing e parceiros",
   "/super-admin/analise/actividade": "Actividade recente",
+  "/super-admin/analise/utilizacao": "Utilização do produto",
   "/super-admin/ferramentas": "Ferramentas",
   "/super-admin/escolas": "Gerir escolas",
   "/super-admin/escolas/nova": "Nova escola",
