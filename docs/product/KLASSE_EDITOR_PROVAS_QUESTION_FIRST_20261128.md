@@ -23,3 +23,13 @@ Simplificar a elaboração de provas no portal do professor em smartphone, prese
 - Revisão desktop Question-First com estratégia de editor activo único/lazy.
 - Verificação de limite global de fórmulas por prova no cliente (continua garantido pelo schema no momento de guardar).
 - Medição da redução de toques e scroll em utilização real.
+
+
+## Rodada visual — 28/11/2026
+- Mobile: retirar contorno, padding e fundo redundantes do card de pergunta; preservar um único contorno na superfície de escrita.
+- Canvas mínimo de 176 px, barra de edição leve, alvos de toque de 44 px mantidos. Formatação recolhida e acções contextuais com cores semânticas.
+- Cotação total e espaço de resposta com divisórias discretas em vez de cards; navegação activa com gold e estados de tema semânticos. Aviso de grupo vazio sem duplicação.
+- Elementos de estrutura e modelos com apresentação recolhida e leve. Desktop contínuo preservado.
+- CI anterior (6bc3629b): 10/11 jobs aprovados, Chromium passou; WebKit falhou na espera pela geometria do cursor em escrita longa (provas-mobile.mjs, linha 90). Typecheck e segurança aprovados. Cinco workflows retornados pelo GitHub; não se afirma execução de outros workflows.
+- Correcção: ModalShell usa o extremo activo da selecção e, quando WebKit retorna um rectângulo de cursor sem altura, mede o glifo adjacente ou a linha. Limitado a modais keyboardAware em viewport mobile. O teste posiciona a selecção no fim do último texto, confirma foco, posição e visibilidade efectiva do último glifo, sem reduzir a exigência do teste.
+- Regressão visual: capturas propostas nos temas claro e escuro para viewports mobile, verificação de altura mínima da escrita e ausência de overflow. Artefactos ainda não inspeccionados; novo CI e homologação visual/ física pendentes. Sem merge, deploy ou migração.
