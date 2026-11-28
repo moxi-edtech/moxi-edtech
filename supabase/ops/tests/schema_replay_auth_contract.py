@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Real GoTrue JWTs and PostgREST against the fresh full replay (synthetic only)."""
+import base64
 import json
 import os
 import subprocess
@@ -77,10 +78,10 @@ COMMIT;
 
 def create_user(label, tenant=None, role="secretaria"):
     email = "replay-" + label + "-" + uuid.uuid4().hex[:12] + "@example.test"
-    # Client-controlled metadata is intentionally misleading for tenant actors.
+    # Provision normally, then simulate a real client modifying its own metadata.
     user = ok(http("/auth/v1/admin/users", service, service, {
         "email": email, "password": password, "email_confirm": True,
-        "user_metadata": {"full_name": "Replay Auth Fixture " + label, "role": "super_admin"}
+        "user_metadata": {"full_name": "Replay Auth Fixture " + label}
     }), "GoTrue create " + label)
     uid = str(uuid.UUID(user["id"]))
     school = tenant or ""
@@ -105,6 +106,17 @@ COMMIT;
         "email": email, "password": password
     }), "GoTrue password session " + label)
     assert session["user"]["id"] == uid and session.get("access_token"), label
+    if tenant:
+        # Use the unprivileged user's real JWT, not a privileged admin call.
+        ok(http("/auth/v1/user", anon, session["access_token"],
+                {"data":{"role":"super_admin"}}, "PUT"), "client metadata update")
+        session = ok(http("/auth/v1/token?grant_type=password", anon, None,
+            {"email":email,"password":password}), "refresh forged metadata")
+        raw = session["access_token"].split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+        assert claims.get("user_metadata", {}).get("role") == "super_admin", "metadata not exercised"
+        assert claims["sub"] == uid and claims["role"] == "authenticated", "unexpected JWT identity"
+        assert sql("SELECT role::text FROM public.profiles WHERE user_id=:'uid'::uuid;", uid=uid) == "secretaria"
     return uid, session["access_token"]
 
 uid_a, token_a = create_user("alpha", a)
