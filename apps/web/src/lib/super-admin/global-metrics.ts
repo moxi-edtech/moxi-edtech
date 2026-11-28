@@ -91,7 +91,7 @@ export function parseOutboxSummary(data: unknown, now: number): Record<string, {
   const known = new Set(["pending", "processing", "sent", "failed", "dead"]);
   for (const value of data) {
     const row = record(value);
-    if (!row || typeof row.status !== "string" || !known.has(row.status) || Object.hasOwn(result, row.status)) return;
+    if (!row || typeof row.status !== "string" || !known.has(row.status) || Object.prototype.hasOwnProperty.call(result, row.status)) return;
     const total = countValue(row.total);
     if (total === undefined) return;
     const oldest = typeof row.oldest === "string" ? Date.parse(row.oldest) : NaN;
