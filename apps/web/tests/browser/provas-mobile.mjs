@@ -272,6 +272,47 @@ try{
    await dialog.getByLabel("Tipo do bloco 3",{exact:true}).selectOption("calculo");
    await dialog.getByRole("button",{name:"Inserir fórmula",exact:true}).click();
    const modular=dialog.getByRole("region",{name:"Editor matemático"});await modular.waitFor();
+   if(width===390){
+    // Every entry in the actual catalog must open the same visual workspace.
+    const category=modular.getByLabel("Categoria de modelos",{exact:true});
+    const categories=await category.locator("option").allTextContents();
+    let total=0;
+    for(const name of categories){
+     await category.selectOption(name);
+     const models=await modular.locator('[aria-label="Modelos matemáticos"] > button').evaluateAll(buttons=>buttons.map(b=>b.getAttribute("aria-label")));
+     for(const model of models){
+      await modular.getByRole("button",{name:model,exact:true}).tap();
+      const editor=dialog.getByRole("region",{name:"Compositor de estruturas"});
+      await editor.getByRole("group",{name:"Elementos da expressão"}).waitFor({state:"visible"});
+      assert.ok(await editor.getByLabel("Pré-visualização completa").locator("annotation").textContent(),model+" must render immediately");
+      assert.equal(await editor.getByRole("textbox").count(),0,model+" must not open a parameter form");
+      assert.equal(await editor.getByRole("button",{name:"Inserir fórmula",exact:true}).isEnabled(),true,model+" must be valid");
+      await editor.getByRole("button",{name:"Voltar",exact:true}).click();
+      total++;
+     }
+    }
+    assert.equal(total,36,"every catalog entry is exercised");
+    await category.selectOption("Aritmética");
+    await modular.getByRole("button",{name:"Fracção",exact:true}).tap();
+    const editor=dialog.getByRole("region",{name:"Compositor de estruturas"}),preview=editor.getByLabel("Pré-visualização completa");
+    await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
+    await editor.getByRole("button",{name:"Potência",exact:true}).tap();
+    assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}");
+    await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
+    await editor.getByRole("button",{name:"Ligar modelos com −",exact:true}).tap();
+    await editor.getByRole("button",{name:"Raiz quadrada",exact:true}).tap();
+    assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}-\\sqrt{25}");
+    await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
+    await editor.getByRole("button",{name:"Raiz quadrada",exact:true}).tap();
+    assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}-\\sqrt{25}+\\sqrt{25}");
+    await editor.getByRole("button",{name:"Numerador · 3",exact:true}).tap();
+    await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
+    await editor.getByRole("button",{name:"Potência",exact:true}).tap();
+    assert.equal(await preview.locator("annotation").textContent(),"\\frac{3+2^{3}}{4}+2^{3}-\\sqrt{25}+\\sqrt{25}");
+    await noOverflow(page,"aggregated models "+width);
+    page.once("dialog",d=>d.accept());
+    await editor.getByRole("button",{name:"Voltar",exact:true}).click();
+   }
    await modular.getByRole("button",{name:"Criar expressão livre",exact:true}).click();
    const free=dialog.getByRole("region",{name:"Compositor de estruturas"});
    const freePreview=free.getByLabel("Pré-visualização completa");
