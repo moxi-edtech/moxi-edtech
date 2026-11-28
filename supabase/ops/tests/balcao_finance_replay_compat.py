@@ -422,6 +422,25 @@ for begin, end in zip(learning_starts, learning_ends):
     "\n".join("ALTER TABLE public." + table + " ENABLE ROW LEVEL SECURITY;" for table in
               ["conquistas_catalogo", "aluno_conquistas", "diario_familiar_entries"]) + "\n")
 print("STAGED-COMPAT 20260812125000_ci_only_early_learning_visibility_tables.sql")
+
+# The August service-payment SELECT policy calls June 2027's actual student
+# access helper. Copy only the authentic function and its exact restrictive
+# ACL, not the later replacement policies. Guardian tables already exist
+# from 20260315000003; the original June migration still runs unchanged.
+guardian_source = (root / "20270616140000_fix_servico_pedidos_portal_rls_recursion.sql").read_text()
+guardian_start = "CREATE OR REPLACE FUNCTION public.portal_user_can_access_aluno(p_aluno_id uuid)"
+guardian_end = "DROP POLICY IF EXISTS "
+assert guardian_source.count(guardian_start) == 1
+guardian_helper = guardian_source[guardian_source.index(guardian_start):guardian_source.index(guardian_end)].strip()
+assert "SECURITY DEFINER" in guardian_helper
+assert "REVOKE ALL ON FUNCTION public.portal_user_can_access_aluno(uuid) FROM PUBLIC;" in guardian_helper
+assert "GRANT EXECUTE ON FUNCTION public.portal_user_can_access_aluno(uuid) TO authenticated;" in guardian_helper
+assert guardian_helper.endswith("GRANT EXECUTE ON FUNCTION public.portal_user_can_access_aluno(uuid) TO service_role;")
+guardian_target = root / "20260812140000_ci_only_early_guardian_access_helper.sql"
+assert not any(root.glob("20260812140000_*.sql")), "Unexpected migration version collision"
+guardian_target.write_text(guardian_helper + "\n")
+print("STAGED-COMPAT original guardian access helper and ACL before August payment policy")
+
 print("STAGED-COMPAT 20271231000000_ci_only_attach_pautas_archive.sql")
 
 # Supabase migration tracking uses version as PRIMARY KEY. Six pairs in the
