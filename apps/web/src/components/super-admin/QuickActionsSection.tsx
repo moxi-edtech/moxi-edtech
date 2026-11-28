@@ -249,7 +249,7 @@ export default function QuickActionsSection() {
         {pendingAction.risk_level === "high" && <p role="alert" className="text-sm text-destructive">Esta acção é sensível. Confirme antes de prosseguir.</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={() => setPendingAction(null)} className="rounded-xl border border-border px-3 py-2 text-sm">Cancelar</button>
-          <button type="button" onClick={confirmPending} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-white">Confirmar</button>
+          <button type="button" onClick={confirmPending} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-klasse-gold-900">Confirmar</button>
         </div>
       </WorkspaceStep>}
     </section>

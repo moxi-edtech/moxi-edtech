@@ -352,7 +352,7 @@ function ListaUsuarios() {
             </div>
             <Link
               href="/super-admin/usuarios/novo"
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-klasse-gold hover:brightness-95 text-white text-xs font-bold transition-all shadow-sm"
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-klasse-gold hover:brightness-95 text-klasse-gold-900 text-xs font-bold transition-all shadow-sm"
             >
               <Plus className="w-4 h-4" />
               Novo utilizador

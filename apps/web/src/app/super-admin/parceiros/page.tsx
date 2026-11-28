@@ -290,7 +290,7 @@ export default function SuperAdminAfiliadosPage() {
     <div className="min-w-0">
       <div className="min-w-0 space-y-6">
         <div hidden={Boolean(workspace && (showModal || selectedAfiliado))} className="space-y-4">
-          {workspace ? <div className="flex justify-end"><Button onClick={() => setShowModal(true)} className="rounded-xl bg-klasse-gold text-white hover:brightness-95 gap-2"><Plus size={16} />Novo parceiro</Button></div> : <DashboardHeader title="Parceiros" actions={<Button onClick={() => setShowModal(true)} className="rounded-xl bg-klasse-gold text-white hover:brightness-95 gap-2"><Plus size={16} />Novo parceiro</Button>} />}
+          {workspace ? <div className="flex justify-end"><Button onClick={() => setShowModal(true)} className="rounded-xl bg-klasse-gold text-klasse-gold-900 hover:brightness-95 gap-2"><Plus size={16} />Novo parceiro</Button></div> : <DashboardHeader title="Parceiros" actions={<Button onClick={() => setShowModal(true)} className="rounded-xl bg-klasse-gold text-klasse-gold-900 hover:brightness-95 gap-2"><Plus size={16} />Novo parceiro</Button>} />}
         {loading ? (
           <div className="flex items-center justify-center p-20 bg-card rounded-xl border border-border">
             <Loader2 className="w-8 h-8 animate-spin text-emerald" />

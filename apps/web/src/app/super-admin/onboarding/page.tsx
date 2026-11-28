@@ -1027,7 +1027,7 @@ export default function SuperAdminOnboardingPage() {
                         </div>
                         <div>
                           <p className="text-[9px] font-bold text-muted-foreground uppercase">Faturação Est.</p>
-                          <p className="text-sm font-semibold text-[#1F6B3B]">{fmtKz(calcEstimativa(selectedRequest.faixa_propina, selectedRequest.financeiro?.total_alunos))}</p>
+                          <p className="text-sm font-semibold text-klasse-green dark:text-emerald-300">{fmtKz(calcEstimativa(selectedRequest.faixa_propina, selectedRequest.financeiro?.total_alunos))}</p>
                         </div>
                       </div>
                     </div>

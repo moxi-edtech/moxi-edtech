@@ -18,7 +18,7 @@ export function SchoolsHeader({ fallbackSource, onRepairAdmins, loading }: Schoo
       <Settings size={16} aria-hidden /> Verificar administradores
     </button>
     <button type="button" onClick={() => navigate("/super-admin/escolas/nova")}
-      className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-3 text-sm font-medium text-white hover:brightness-95">
+      className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-3 text-sm font-medium text-klasse-gold-900 hover:brightness-95">
       <Plus size={16} aria-hidden /> Nova escola
     </button>
   </>;
