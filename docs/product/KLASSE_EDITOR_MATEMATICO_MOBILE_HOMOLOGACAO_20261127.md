@@ -129,3 +129,19 @@ Base da rodada: 0e3d988, 13/13 checks e 6/6 workflows aprovados.
 Regressões: catálogo permanece aberto em agregação sucessiva, confirmação sem fechar catálogo, memória da categoria, recentes limitados a quatro, selecção de grego no mesmo input focado, normalização segura e manutenção dos P0.
 
 Estado: código e testes versionados, aprovação do CI da rodada e homologação física pendentes. Não foram medidos toques, tempo de tarefa ou deslocamento em professores reais. Não publicar percentuais de satisfação ou cobertura universal de usabilidade com base apenas no CI.
+
+
+## Sexta rodada — Expression-First / On-Demand
+
+Base: 6575b420, 13/13 checks e 6/6 workflows aprovados. A mergeabilidade dessa base estava negativa na consulta inicial desta rodada; não houve merge nem reconciliação com a main.
+
+- Durante a composição, catálogo, recentes e estruturas rápidas ficam recolhidos por defeito. O selector inicial de modelos permanece disponível antes de começar a expressão.
+- «Adicionar modelo» abre o catálogo no mesmo compositor, liberta o foco do input e posiciona-o no título do catálogo. A selecção incorpora o modelo imediatamente e recolhe o catálogo, devolvendo foco ao accionador sem abrir teclado automaticamente. O professor retoma a edição tocando no valor desejado.
+- A opção «Continuar a adicionar modelos» é opt-in, válida apenas enquanto o catálogo permanece aberto. Reabrir o catálogo não herda a opção anterior. Modelos recentes e categoria continuam a ser guardados apenas na sessão do separador.
+- «Estruturas rápidas» revela fracção, potência, raiz e matriz, recolhendo após a inserção. Os seis operadores comuns e as acções de número/variável e símbolos permanecem acessíveis. Atalhos principais mantêm 44 px de altura e podem quebrar texto em ecrãs estreitos.
+- Preservação de foco no input durante edição consecutiva de numerador/denominador, sinais, células, letras gregas, expoentes, índices e preenchimento de espaços. A escolha de letra grega recolhe a paleta. Enter avança a célula quando possível; caso contrário, fecha a edição nativa sem submeter o formulário. Confirmar a fórmula liberta explicitamente o foco.
+- Não há alteração de permissões, API, formato persistido ou comandos matemáticos permitidos.
+
+Regressões: ausência de catálogo/estruturas no estado normal, selecção individual fecha catálogo, continuidade explicitamente activada, reset da opção ao reabrir, ausência dos recentes fora do catálogo, transferência de foco para o título, retoma de edição directa e mesma instância do input ao mudar de numerador para denominador.
+
+Estado: código e testes versionados; novo CI e homologação física pendentes. A preservação de foco no browser não equivale a comprovar continuidade real do teclado em Safari iOS e Chrome Android. O uso com uma mão, comportamento com teclado nativo, número de toques e deslocamento real ainda requerem teste físico. Não se considera a mergeabilidade confirmada até nova verificação.
