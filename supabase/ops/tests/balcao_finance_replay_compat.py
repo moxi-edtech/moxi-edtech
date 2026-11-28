@@ -442,6 +442,16 @@ manifest = []
 for original, renamed in version_collisions.items():
     src = root / original
     target = root / renamed
+    if not src.exists() and target.is_file():
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        manifest.append({"original": original, "staged": renamed, "reason": "already-canonical", "sha256": digest})
+        print("STAGED-COMPAT already canonical", renamed)
+        continue
+    legacy = root.parent / "ops" / "legacy" / original
+    if original == "20261215012000_fix_matriculas_numero_constraint_status_aliases.sql" and not src.exists() and not target.exists() and legacy.is_file():
+        manifest.append({"original": original, "staged": None, "reason": "already-archived-by-repository", "sha256": hashlib.sha256(legacy.read_bytes()).hexdigest()})
+        print("STAGED-COMPAT already archived", original)
+        continue
     if not src.is_file() or target.exists():
         raise RuntimeError(f"unexpected migration version collision: {original} -> {renamed}")
     digest = hashlib.sha256(src.read_bytes()).hexdigest()
@@ -451,9 +461,11 @@ for original, renamed in version_collisions.items():
     print("STAGED-COMPAT version-only rename", original, "=>", renamed)
 rollback = root / "20260924010000_fix_gerar_mensalidades_preco_zero.rollback.sql"
 forward = root / "20260924010000_fix_gerar_mensalidades_preco_zero.sql"
-assert rollback.is_file() and forward.is_file(), "unexpected rollback/forward pair"
-rollback_digest = hashlib.sha256(rollback.read_bytes()).hexdigest()
-rollback.unlink()
+archived_rollback = root.parent / "ops" / "rollback" / rollback.name
+assert forward.is_file() and (rollback.is_file() != archived_rollback.is_file()), "unexpected rollback/forward pair"
+rollback_digest = hashlib.sha256((rollback if rollback.is_file() else archived_rollback).read_bytes()).hexdigest()
+if rollback.is_file():
+    rollback.unlink()
 manifest.append({"original": rollback.name, "staged": None, "reason": "rollback-not-forward", "sha256": rollback_digest})
 print("STAGED-COMPAT excluded explicit rollback artifact", rollback.name)
 manifest_path = root.parent / "balcao_replay_manifest.json"
