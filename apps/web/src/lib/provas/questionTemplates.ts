@@ -67,11 +67,6 @@ export function suggestedTypes(disciplina:string):QuestionType[]{
  if(/portugues|lingua|literatura/.test(name))return ["discursiva","lacunas","alinea"];
  return ["discursiva","verdadeiro_falso","escolha","lacunas"];
 }
-export const structures=[
- {label:"Mista",types:["discursiva","verdadeiro_falso","escolha","lacunas"]},
- {label:"Cálculo e teoria",types:["calculo","calculo","discursiva"]},
- {label:"Interpretação de texto",types:["texto","discursiva","discursiva","lacunas"]},
-] as const satisfies readonly {label:string;types:readonly QuestionType[]}[];
 export function formatCotacao(cent:number){return (cent/100).toFixed(2).replace(/\.?0+$/,"").replace(".",",");}
 
 

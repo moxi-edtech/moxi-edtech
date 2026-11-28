@@ -109,6 +109,7 @@ try{
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
    assert.equal(await plain.textContent(),"Calcula a soma.");
+   await dialog.getByLabel("Opções da pergunta",{exact:true}).click();
    await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).click();
    if(!await dialog.getByLabel("Apresentação da folha").isVisible())await dialog.getByText(/Opções avançadas/).click();
    assert.equal(await dialog.getByLabel("Apresentação da folha").inputValue(),"espacosa");
@@ -125,6 +126,9 @@ try{
    assert.equal(await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).isVisible(),false,"response settings are collapsed");
    assert.equal(await dialog.getByRole("button",{name:"Subir bloco 1"}).count(),0);
    assert.equal(await dialog.getByText("Símbolos matemáticos",{exact:true}).count(),0,"redundant palette removed");
+   assert.equal(await dialog.getByText("Começar com um modelo",{exact:true}).count(),0);
+   assert.equal(await dialog.getByLabel("Etapas de elaboração").count(),0);
+   assert.equal(await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).isVisible(),false);
    const canvas=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
    assert.ok((await canvas.boundingBox()).height>=175,"writing canvas retains generous height");
    await noOverflow(page,"question-first default "+width);
@@ -187,19 +191,30 @@ try{
   await math.waitFor();
   assert.equal(await dialog.getByRole("button",{name:"Guardar rascunho"}).count(),0,"proof footer is absent during math editing");
   assert.equal(await dialog.getByRole("group",{name:"Formatação do enunciado"}).isVisible(),false);
+  if(width<640){
+   assert.equal(await math.getByLabel("Categoria de modelos").count(),0,"catalog is opt-in");
+   await math.getByRole("button",{name:"Modelos matemáticos",exact:true}).click();
+  }
   await math.getByRole("button",{name:"Fracção",exact:true}).click();
   const visual=dialog.getByRole("region",{name:"Compositor de estruturas"});
   if(width<640){
    const value=visual.getByLabel("Valor ou variável",{exact:true});
-   const previewMath=visual.getByLabel("Pré-visualização completa");
-   assert.equal(await previewMath.isVisible(),false,"final rendering must not duplicate the editable formula by default");
+   const previewMath=visual.getByRole("group",{name:"Elementos da expressão",exact:true});
+   assert.equal(await visual.getByLabel("Pré-visualização completa").count(),0,"no separate formula preview");
+   assert.equal(await previewMath.isVisible(),true);
    assert.equal(await visual.getByRole("button",{name:"Agrupar termos",exact:true}).count(),0,"secondary controls stay collapsed");
    assert.equal(await visual.getByRole("group",{name:"Modelos matemáticos",exact:true}).count(),0,"model catalog must be hidden during editing");
    assert.equal(await visual.getByRole("group",{name:"Estruturas rápidas",exact:true}).count(),0,"structure shortcuts are collapsed by default");
    await visual.getByRole("button",{name:"Numerador · 3",exact:true}).click();
    assert.equal(await value.evaluate(el=>document.activeElement===el),true,"touched value receives focus");
+   assert.equal(await value.evaluate(el=>{
+    const canvas=el.closest('[aria-label="Elementos da expressão"]'),target=canvas?.querySelector("[data-math-edit-target]");
+    if(!target)return false;
+    const a=el.getBoundingClientRect(),b=target.getBoundingClientRect();
+    return Math.abs(a.left-b.left)<2&&Math.abs(a.top-b.top)<2&&Math.abs(a.width-b.width)<2&&Math.abs(a.height-b.height)<2;
+   }),true,"the native input replaces the selected term in place");
    await value.fill("7");
-   assert.match(await previewMath.locator("annotation").textContent(),/\\frac\{7\}\{4\}/);
+   assert.match(await previewMath.getAttribute("data-latex"),/\\frac\{7\}\{4\}/);
    const sharedInput=await value.elementHandle();
    await visual.getByRole("button",{name:"Denominador · 4",exact:true}).tap();
    assert.equal(await value.evaluate((el,previous)=>el===previous&&el===document.activeElement,sharedInput),true,"fraction editing preserves the same focused input");
@@ -208,7 +223,7 @@ try{
    assert.equal(await visual.getByRole("button",{name:"Inserir fórmula",exact:true}).isDisabled(),true,"empty draft cannot be saved");
    await value.fill("5");
    assert.equal(await value.getAttribute("inputmode"),"decimal");
-   assert.equal(await previewMath.locator("mfrac").count(),1);
+   assert.equal(await previewMath.locator('[data-math-kind="fraction"]').count(),1);
    await page.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
    assert.equal(await value.inputValue(),"5");
@@ -218,15 +233,15 @@ try{
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
    assert.equal(await visual.locator("math-field").count(),0);
    await visual.getByRole("button",{name:"Desfazer",exact:true}).click();
-   assert.equal(await previewMath.locator("annotation").textContent(),"\\frac{7}{4}");
+   assert.equal(await previewMath.getAttribute("data-latex"),"\\frac{7}{4}");
    await visual.getByRole("button",{name:"Refazer",exact:true}).click();
-   assert.equal(await previewMath.locator("annotation").textContent(),"\\frac{7}{5}");
+   assert.equal(await previewMath.getAttribute("data-latex"),"\\frac{7}{5}");
    await visual.getByRole("button",{name:"Numerador · 7",exact:true}).click();
    await visual.getByRole("button",{name:"Alterar sinal",exact:true}).click();
    assert.equal(await value.inputValue(),"-7");
-   assert.equal(await previewMath.locator("annotation").textContent(),"\\frac{-7}{5}");
+   assert.equal(await previewMath.getAttribute("data-latex"),"\\frac{-7}{5}");
    await visual.getByRole("button",{name:"Alterar sinal",exact:true}).click();
-   assert.equal(await previewMath.locator("annotation").textContent(),"\\frac{7}{5}");
+   assert.equal(await previewMath.getAttribute("data-latex"),"\\frac{7}{5}");
    await visual.getByRole("button",{name:"Expressão inteira",exact:true}).click();
    if(width===320){
     await visual.getByRole("button",{name:"Inserir operador +",exact:true}).click();
@@ -237,13 +252,13 @@ try{
     await value.fill("2");
     await visual.getByRole("button",{name:"Expoente · 2",exact:true}).click();
     await value.fill("3");
-    assert.equal(await previewMath.locator("annotation").textContent(),"\\frac{7}{5}+2^{3}");
-    assert.equal(await previewMath.locator("msup").count(),1);
+    assert.equal(await previewMath.getAttribute("data-latex"),"\\frac{7}{5}+2^{3}");
+    assert.equal(await previewMath.locator('[data-math-kind="script"]').count(),1);
     await visual.getByRole("button",{name:"Expressão · 2",exact:true}).click();
     await visual.getByRole("button",{name:"Alterar sinal",exact:true}).click();
-    assert.equal(await previewMath.locator("annotation").textContent(),"\\frac{7}{5}+(-2)^{3}");
+    assert.equal(await previewMath.getAttribute("data-latex"),"\\frac{7}{5}+(-2)^{3}");
     await visual.getByRole("button",{name:"Desfazer",exact:true}).click();
-    assert.equal(await previewMath.locator("annotation").textContent(),"\\frac{7}{5}+2^{3}");
+    assert.equal(await previewMath.getAttribute("data-latex"),"\\frac{7}{5}+2^{3}");
    }
    await page.setViewportSize({width,height:360});await noOverflow(page,"short formula viewport "+width);
    await visual.getByRole("button",{name:"Inserir fórmula",exact:true}).scrollIntoViewIfNeeded();
@@ -267,6 +282,12 @@ try{
    assert.equal(await inlineQuestion.evaluate((el,previous)=>el===previous,inlineSurface),true,"formula insertion preserves the original writing surface");
    await inlineSurface.dispose();
    assert.equal(await inlineQuestion.evaluate(el=>el===document.activeElement),true,"new formula returns focus to writing");
+   await inlineQuestion.locator("math").click();
+   await dialog.getByRole("button",{name:"Editar fórmula",exact:true}).click();
+   page.once("dialog",d=>d.accept());
+   await dialog.getByRole("button",{name:"Voltar à pergunta",exact:true}).click();
+   await inlineQuestion.waitFor();
+   assert.equal(await inlineQuestion.locator("math").count(),1);
    await inlineQuestion.locator("math").click();
    await dialog.getByRole("button",{name:"Editar fórmula",exact:true}).click();
    await visual.getByRole("button",{name:"Numerador · 7",exact:true}).click();
@@ -324,6 +345,7 @@ try{
    await dialog.getByLabel("Tipo do bloco 3",{exact:true}).selectOption("calculo");
    await dialog.getByRole("button",{name:"Fórmula",exact:true}).click();
    const modular=dialog.getByRole("region",{name:"Editor matemático"});await modular.waitFor();
+   await modular.getByRole("button",{name:"Modelos matemáticos",exact:true}).click();
    if(width===390){
     // Every entry in the actual catalog must open the same visual workspace.
     const category=modular.getByLabel("Categoria de modelos",{exact:true});
@@ -336,7 +358,7 @@ try{
       await modular.getByRole("button",{name:model,exact:true}).tap();
       const editor=dialog.getByRole("region",{name:"Compositor de estruturas"});
       await editor.getByRole("group",{name:"Elementos da expressão"}).waitFor({state:"visible"});
-      assert.ok(await editor.getByLabel("Pré-visualização completa").locator("annotation").textContent(),model+" must render immediately");
+      assert.ok(await editor.getByRole("group",{name:"Elementos da expressão",exact:true}).getAttribute("data-latex"),model+" must render immediately");
       assert.equal(await editor.getByRole("textbox").count(),0,model+" must not open a parameter form");
       assert.equal(await editor.getByRole("button",{name:"Inserir fórmula",exact:true}).isEnabled(),true,model+" must be valid");
       await editor.getByRole("button",{name:"Voltar",exact:true}).click();
@@ -346,21 +368,21 @@ try{
     assert.equal(total,36,"every catalog entry is exercised");
     await category.selectOption("Aritmética");
     await modular.getByRole("button",{name:"Fracção",exact:true}).tap();
-    const editor=dialog.getByRole("region",{name:"Compositor de estruturas"}),preview=editor.getByLabel("Pré-visualização completa");
+    const editor=dialog.getByRole("region",{name:"Compositor de estruturas"}),preview=editor.getByRole("group",{name:"Elementos da expressão",exact:true});
     await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
     const keepOpen=editor.getByRole("checkbox",{name:"Continuar a adicionar modelos",exact:true});
     assert.equal(await keepOpen.isChecked(),false,"continuous aggregation is opt-in");
     await editor.getByRole("button",{name:"Potência",exact:true}).tap();
-    assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}");
+    assert.equal(await preview.getAttribute("data-latex"),"\\frac{3}{4}+2^{3}");
     assert.equal(await editor.getByRole("group",{name:"Modelos matemáticos",exact:true}).count(),0,"default selection closes catalog");
     assert.equal(await editor.getByRole("group",{name:"Modelos recentes",exact:true}).count(),0,"recents are not persistent editor controls");
     await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
     await keepOpen.check();
     await editor.getByRole("button",{name:"Ligar modelos com −",exact:true}).tap();
     await editor.getByRole("button",{name:"Raiz quadrada",exact:true}).tap();
-    assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}-\\sqrt{25}");
+    assert.equal(await preview.getAttribute("data-latex"),"\\frac{3}{4}+2^{3}-\\sqrt{25}");
     await editor.getByRole("button",{name:"Raiz quadrada",exact:true}).tap();
-    assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}-\\sqrt{25}+\\sqrt{25}");
+    assert.equal(await preview.getAttribute("data-latex"),"\\frac{3}{4}+2^{3}-\\sqrt{25}+\\sqrt{25}");
     await page.waitForFunction(()=>{
      const viewport=document.querySelector('[aria-label="Elementos da expressão"]');
      const term=Array.from(viewport?.querySelectorAll("[data-math-address]")??[]).find(el=>el.getAttribute("data-math-address")==="[[],7]");
@@ -377,7 +399,7 @@ try{
     assert.equal(await keepOpen.isChecked(),false,"continuous mode resets on each opening");
     assert.equal(await editor.getByRole("button",{name:"Modelo recente: Potência",exact:true}).isVisible(),true);
     await editor.getByRole("button",{name:"Potência",exact:true}).tap();
-    assert.equal(await preview.locator("annotation").textContent(),"\\frac{3+2^{3}}{4}+2^{3}-\\sqrt{25}+\\sqrt{25}");
+    assert.equal(await preview.getAttribute("data-latex"),"\\frac{3+2^{3}}{4}+2^{3}-\\sqrt{25}+\\sqrt{25}");
     assert.equal(await editor.getByRole("group",{name:"Modelos matemáticos",exact:true}).count(),0);
     assert.equal(await editor.getByRole("button",{name:"Inserir fórmula",exact:true}).isEnabled(),true,"valid expression is immediately ready to save");
     await editor.getByRole("button",{name:"Numerador · 3",exact:true}).tap();
@@ -387,12 +409,12 @@ try{
     await editor.getByRole("button",{name:"Voltar",exact:true}).click();
     await category.selectOption("Álgebra linear");
     await modular.getByRole("button",{name:"Matriz",exact:true}).tap();
-    const matrixSource=await preview.locator("annotation").textContent();
+    const matrixSource=await preview.getAttribute("data-latex");
     await editor.getByRole("button",{name:"Linha 1 · Coluna 1 · 2",exact:true}).tap();
     await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
     await editor.getByLabel("Categoria de modelos a adicionar").selectOption("Álgebra linear");
     await editor.getByRole("button",{name:"Matriz",exact:true}).tap();
-    assert.equal(await preview.locator("annotation").textContent(),matrixSource,"rejected nested grid preserves the entire previous expression");
+    assert.equal(await preview.getAttribute("data-latex"),matrixSource,"rejected nested grid preserves the entire previous expression");
     await editor.getByText("Não foi possível efectuar a alteração neste local. A expressão anterior foi preservada.",{exact:true}).waitFor();
     assert.equal(await editor.getByRole("button",{name:"Inserir fórmula",exact:true}).isEnabled(),true,"operation warning does not block a valid expression");
     await editor.getByRole("button",{name:"Fechar aviso",exact:true}).tap();
@@ -403,21 +425,20 @@ try{
    }
    await modular.getByRole("button",{name:"Criar expressão livre",exact:true}).click();
    const free=dialog.getByRole("region",{name:"Compositor de estruturas"});
-   const freePreview=free.getByLabel("Pré-visualização completa");
+   const freePreview=free.getByRole("group",{name:"Elementos da expressão",exact:true});
    assert.equal(await free.getByRole("button",{name:"Inserir fórmula",exact:true}).isDisabled(),true);
    await free.getByRole("button",{name:"Preencher Expressão",exact:true}).tap();
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement),true,"empty formula opens the input directly");
    assert.equal(await free.getByRole("button",{name:"Aplicar",exact:true}).count(),0);
    assert.equal(await free.getByRole("button",{name:"Inserir fórmula",exact:true}).isDisabled(),true);
    await free.getByLabel("Valor ou variável",{exact:true}).fill("12");
-   assert.equal(await freePreview.locator("annotation").textContent(),"12");
+   assert.equal(await freePreview.getAttribute("data-latex"),"12");
 
-   await free.getByRole("button",{name:"Expressão · 12",exact:true}).click();
    await free.getByRole("button",{name:"Adicionar expoente",exact:true}).tap();
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement&&el.value==="2"),true,"new exponent focuses immediately");
    await free.getByLabel("Valor ou variável",{exact:true}).fill("3");
-   assert.equal(await freePreview.locator("annotation").textContent(),"{12}^{3}");
-   assert.equal(await freePreview.locator("msup").count(),1);
+   assert.equal(await freePreview.getAttribute("data-latex"),"{12}^{3}");
+   assert.equal(await freePreview.locator('[data-math-kind="script"]').count(),1);
    const freeExpression=free.getByRole("group",{name:"Elementos da expressão"});
    assert.doesNotMatch(await freeExpression.innerText(),/[{}]/,"technical grouping braces must not be visible");
    await free.getByRole("button",{name:"Expressão interna · 12",exact:true}).tap();
@@ -425,7 +446,7 @@ try{
    assert.equal(await free.getByRole("button",{name:"Preencher Expressão",exact:true}).isVisible(),true,"base and attached exponent are removed together");
    assert.equal(await free.getByRole("button",{name:"Inserir fórmula",exact:true}).isDisabled(),true);
    await free.getByRole("button",{name:"Desfazer",exact:true}).tap();
-   assert.equal(await freePreview.locator("annotation").textContent(),"{12}^{3}");
+   assert.equal(await freePreview.getAttribute("data-latex"),"{12}^{3}");
    await free.getByRole("button",{name:"Expoente · 3",exact:true}).tap();
    await free.getByRole("button",{name:"Expressão inteira",exact:true}).click();
    await free.getByRole("button",{name:"Inserir operador +",exact:true}).tap();
@@ -437,17 +458,16 @@ try{
    await free.getByRole("button",{name:"Letras gregas",exact:true}).tap();
    await free.getByRole("button",{name:"Variável θ",exact:true}).tap();
    assert.equal(await greekInput.evaluate((el,previous)=>el===previous&&el===document.activeElement&&el.value==="θ",inputHandle),true,"Greek insertion retains the same focused field");
-   assert.match(await freePreview.locator("annotation").textContent(),/\\theta/);
+   assert.match(await freePreview.getAttribute("data-latex"),/\\theta/);
    assert.equal(await free.getByRole("group",{name:"Variáveis gregas",exact:true}).count(),0,"Greek palette closes after choice");
    await greekInput.fill("x");
    await inputHandle.dispose();
 
    await free.getByRole("button",{name:"Adicionar índice",exact:true}).tap();
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement&&el.value==="1"),true,"new subscript focuses immediately");
-   assert.equal(await freePreview.locator("annotation").textContent(),"{12}^{3}+x_{1}");
-   await free.getByRole("button",{name:"Índice · 1",exact:true}).click();
+   assert.equal(await freePreview.getAttribute("data-latex"),"{12}^{3}+x_{1}");
    await free.getByLabel("Valor ou variável",{exact:true}).fill("2");
-   assert.equal(await freePreview.locator("annotation").textContent(),"{12}^{3}+x_{2}");
+   assert.equal(await freePreview.getAttribute("data-latex"),"{12}^{3}+x_{2}");
    await free.getByRole("button",{name:"Expressão inteira",exact:true}).click();
    await free.getByRole("button",{name:"Inserir operador +",exact:true}).tap();
    await free.getByRole("button",{name:"Estruturas rápidas",exact:true}).tap();
@@ -455,7 +475,7 @@ try{
     assert.equal(await free.getByRole("group",{name:"Estruturas rápidas",exact:true}).count(),0,"structure palette collapses after selection");
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement&&el.value==="1"),true,"fraction shortcut focuses numerator");
    await free.getByLabel("Valor ou variável",{exact:true}).fill("7");
-   assert.match(await freePreview.locator("annotation").textContent(),/\\frac\{7\}\{2\}/);
+   assert.match(await freePreview.getAttribute("data-latex"),/\\frac\{7\}\{2\}/);
    await free.getByRole("button",{name:"Expressão inteira",exact:true}).click();
    await free.getByRole("button",{name:"Inserir operador +",exact:true}).tap();
    await free.getByRole("button",{name:"Estruturas rápidas",exact:true}).tap();
@@ -463,7 +483,7 @@ try{
     assert.equal(await free.getByRole("group",{name:"Estruturas rápidas",exact:true}).count(),0,"structure palette collapses after selection");
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement&&el.value==="x"),true,"root shortcut focuses radicand");
    await free.getByLabel("Valor ou variável",{exact:true}).fill("9");
-   assert.match(await freePreview.locator("annotation").textContent(),/\\sqrt\{9\}/);
+   assert.match(await freePreview.getAttribute("data-latex"),/\\sqrt\{9\}/);
    await free.getByRole("button",{name:"Expressão inteira",exact:true}).click();
    await free.getByRole("button",{name:"Inserir operador +",exact:true}).tap();
    await free.getByRole("button",{name:"Estruturas rápidas",exact:true}).tap();
@@ -481,7 +501,7 @@ try{
    await free.getByRole("button",{name:"Célula anterior",exact:true}).tap();
    assert.equal(await matrixInput.inputValue(),"6");
    await stableMatrixInput.dispose();
-   assert.match(await freePreview.locator("annotation").textContent(),/\\begin\{pmatrix\}8&6/);
+   assert.match(await freePreview.getAttribute("data-latex"),/\\begin\{pmatrix\}8&6/);
    await noOverflow(page,"free mathematical composition "+width);
    await page.screenshot({path:"apps/web/visual-evidence/provas/formula-livre-"+(isWebKit?"webkit-":"")+width+".png"});
    page.once("dialog",d=>d.accept());
@@ -489,13 +509,13 @@ try{
    await modular.getByRole("button",{name:"Operações com fracções",exact:true}).click();
    const recursive=dialog.getByRole("region",{name:"Compositor de estruturas"});
    await recursive.waitFor();
-   const nested=recursive.getByLabel("Pré-visualização completa");
+   const nested=recursive.getByRole("group",{name:"Elementos da expressão",exact:true});
    const value=recursive.getByLabel("Valor ou variável",{exact:true});
    await recursive.getByRole("button",{name:"Numerador · 2",exact:true}).click();
    await value.fill("5");
    await recursive.getByRole("button",{name:"Expressão · +",exact:true}).click();
    await recursive.getByRole("button",{name:"Símbolo ×",exact:true}).click();
-   assert.match(await nested.locator("annotation").textContent(),/\\times/);
+   assert.match(await nested.getAttribute("data-latex"),/\\times/);
    await recursive.getByRole("button",{name:"Numerador · 5",exact:true}).click();
    await recursive.getByRole("button",{name:"Número / variável",exact:true}).click();
    await value.fill("x");
@@ -505,20 +525,20 @@ try{
    await recursive.getByRole("button",{name:"Número / variável",exact:true}).click();
    await value.fill("2");
 
-   assert.match(await nested.locator("annotation").textContent(),/5x\+2/);
+   assert.match(await nested.getAttribute("data-latex"),/5x\+2/);
    await recursive.getByRole("button",{name:"Expressão inteira",exact:true}).click();
    await recursive.getByRole("button",{name:"Operador / símbolo",exact:true}).click();
    await recursive.getByRole("button",{name:"Símbolo =",exact:true}).click();
-   assert.ok((await nested.locator("annotation").textContent()).endsWith("="));
-   const beforeGrouping=await nested.locator("annotation").textContent();
+   assert.ok((await nested.getAttribute("data-latex")).endsWith("="));
+   const beforeGrouping=await nested.getAttribute("data-latex");
    await recursive.getByRole("button",{name:"Mais opções",exact:true}).click();
    await recursive.getByRole("button",{name:"Agrupar termos",exact:true}).click();
    await recursive.getByRole("button",{name:"Expressão · Seleccionar fracção",exact:true}).first().click();
    await recursive.getByRole("button",{name:"Expressão · Seleccionar fracção",exact:true}).last().click();
-   assert.equal(await nested.locator("annotation").textContent(),"("+beforeGrouping.slice(0,-1)+")=");
+   assert.equal(await nested.getAttribute("data-latex"),"("+beforeGrouping.slice(0,-1)+")=");
    page.once("dialog",d=>d.accept());
    await recursive.getByRole("button",{name:"Desagrupar termos",exact:true}).click();
-   assert.equal(await nested.locator("annotation").textContent(),beforeGrouping);
+   assert.equal(await nested.getAttribute("data-latex"),beforeGrouping);
    await noOverflow(page,"estrutura matemática "+width);
    page.once("dialog",d=>d.accept());
    await recursive.getByRole("button",{name:"Voltar",exact:true}).click();
@@ -530,15 +550,15 @@ try{
    await recursive.getByRole("button",{name:"Linha",exact:true}).click();
    await recursive.getByRole("button",{name:"Linha 3 · Coluna 3 · 0",exact:true}).click();
    await value.fill("9");
-   assert.equal(await nested.locator("mtable mtr").count(),3);
-   assert.equal(await nested.locator("mtable mtd").count(),9);
-   assert.match(await nested.locator("annotation").textContent(),/0&0&9/);
+   assert.equal(await nested.locator('[data-math-cell$=":0"]').count(),3);
+   assert.equal(await nested.locator("[data-math-cell]").count(),9);
+   assert.match(await nested.getAttribute("data-latex"),/0&0&9/);
    await noOverflow(page,"matriz "+width);
    page.once("dialog",d=>d.accept());
    await recursive.getByRole("button",{name:"Voltar",exact:true}).click();
    await modular.getByRole("button",{name:"Cancelar",exact:true}).click();
    assert.equal(await dialog.getByRole("button",{name:"Concluir edição",exact:true}).count(),0);
-   await dialog.getByText("Opções da pergunta",{exact:true}).click();
+   await dialog.getByLabel("Opções da pergunta",{exact:true}).click();
    await dialog.getByRole("button",{name:"Remover bloco 3"}).click();
    assert.equal(await dialog.getByLabel("Alternativa D da pergunta 2").inputValue(),"Pascal");
    await noOverflow(page,"single question "+width);
@@ -551,7 +571,7 @@ try{
   await dialog.getByRole("img",{name:"Figura 1",exact:true}).waitFor();
   await dialog.getByLabel("Descrição acessível (não revelar a resposta)").fill("Ilustração de teste");
   await noOverflow(page,"figura "+width);
-  if(width<640)await dialog.getByText("Opções da pergunta",{exact:true}).click();
+  if(width<640)await dialog.getByLabel("Opções da pergunta",{exact:true}).click();
   await dialog.getByRole("button",{name:"Organizar perguntas",exact:true}).click();
   const order=dialog.getByRole("region",{name:"Organizar perguntas",exact:true});
   await order.getByRole("list",{name:"Ordem dos blocos"}).waitFor();
@@ -649,8 +669,13 @@ try{
   assert.match(await dialog.getByLabel("Resumo I Grupo").innerText(),/0 pergunta/);
   assert.ok(await dialog.getByText(/Sem perguntas: I Grupo/).first().isVisible());
   assert.equal(await dialog.getByLabel("Cotação da pergunta 1",{exact:true}).count(),0);
-  await dialog.getByText("Adicionar elemento de estrutura",{exact:true}).click();
-  await dialog.getByRole("button",{name:/^Texto de apoio Conteúdo de referência/}).click();
+  if(width<640){
+   await dialog.getByLabel("Opções do elemento",{exact:true}).click();
+   await dialog.getByRole("button",{name:"Texto de apoio",exact:true}).click();
+  }else{
+   await dialog.getByText("Adicionar elemento de estrutura",{exact:true}).click();
+   await dialog.getByRole("button",{name:/^Texto de apoio Conteúdo de referência/}).click();
+  }
   const support=dialog.getByLabel("Texto de apoio 2",{exact:true});
   await support.click();
   await support.pressSequentially("Leia o texto antes de responder.");
@@ -739,9 +764,9 @@ try{
  assert.equal(await typesDialog.getByRole("region",{name:"Editar grupo",exact:true}).count(),1);
  assert.equal(await typesDialog.getByLabel("Tipo do bloco 1").isVisible(),false,"structural type changes are on demand");
  assert.equal(await typesDialog.getByRole("progressbar",{name:"Cotação atribuída"}).count(),0);
- await typesDialog.getByText("Opções do elemento",{exact:true}).click();
+ await typesDialog.getByLabel("Opções do elemento",{exact:true}).click();
  assert.equal(await typesDialog.getByLabel("Tipo do bloco 1").isVisible(),true);
- await typesDialog.getByText("Opções do elemento",{exact:true}).click();
+ await typesDialog.getByLabel("Opções do elemento",{exact:true}).click();
  assert.equal(await typesDialog.getByLabel("Resumo I Grupo").isVisible(),true);
  assert.equal(await typesDialog.getByRole("group",{name:"Formatação do enunciado"}).count(),0);
  assert.equal(await answer(1).count(),0);
@@ -764,8 +789,9 @@ try{
  await formulaTool.waitFor({state:"visible"});
  assert.equal(await answer(3).count(),1);
  assert.equal(await answer(3).evaluate(el=>el.open),false);
+ assert.equal(await typesDialog.getByLabel("Alíneas da pergunta").getByRole("button",{name:/a\)/}).count(),1);
  await capture("discursiva");
- await typesDialog.getByText("Opções da pergunta",{exact:true}).click();
+ await typesDialog.getByLabel("Opções da pergunta",{exact:true}).click();
  await typesDialog.getByRole("button",{name:"Estrutura da prova",exact:true}).click();
  const outline=typesDialog.getByRole("navigation",{name:"Estrutura da prova"});
  assert.equal(await outline.getByRole("button").count(),9);
@@ -791,7 +817,7 @@ try{
  await typesDialog.getByLabel("Formato verdadeiro ou falso").waitFor();
  assert.equal(await answer(7).count(),0);
  await capture("verdadeiro_falso");
- await typesDialog.getByText("Opções da pergunta",{exact:true}).click();
+ await typesDialog.getByLabel("Opções da pergunta",{exact:true}).click();
  await typesDialog.getByRole("button",{name:"Configurar espaço de resposta",exact:true}).click();
  await typesDialog.getByRole("group",{name:"Formato da resposta 7"}).getByRole("button",{name:"Linhas",exact:true}).click();
  assert.equal(await typesDialog.getByLabel("Linhas para resposta 7").inputValue(),"3");
@@ -809,6 +835,8 @@ try{
  await visit(9);
  await typesDialog.getByRole("textbox",{name:"Enunciado 6",exact:true}).waitFor();
  assert.match(await answer(9).innerText(),/Espaço para desenho.*Rectângulo/);
+ assert.equal(await typesDialog.getByTestId("provas-resposta-8").isVisible(),true,"drawing rectangle is visible without expanding settings");
+ assert.equal(await answer(9).evaluate(el=>el.open),false);
  await capture("desenho");
  // Every eligible type uses the same real upload, replacement and removal.
  // Generate distinct local rasters in the browser, rather than relying on
@@ -860,7 +888,6 @@ try{
   await noOverflow(typesPage,"figura contextual "+tipo);
  }
  await visit(3);
- await typesDialog.getByText("Opções da pergunta",{exact:true}).click();
  await typesDialog.getByRole("button",{name:"Adicionar alínea",exact:true}).click();
  await typesDialog.getByText("Da pergunta 1 · b)",{exact:true}).waitFor();
  await typesDialog.getByRole("textbox",{name:"Enunciado b",exact:true}).fill("Justificação adicional.");
@@ -887,15 +914,15 @@ try{
  // Add a second group, then insert new content in the first. No nested wizard,
  // no movement of the second group's header or silent reassignment.
  await typesDialog.getByRole("button",{name:"Editar",exact:true}).click();
- await typesDialog.getByText("Adicionar elemento de estrutura",{exact:true}).click();
- await typesDialog.getByRole("button",{name:/^Grupo de perguntas Organiza/}).click();
+ await typesDialog.getByLabel("Opções da pergunta",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:"Grupo de perguntas",exact:true}).click();
  await typesDialog.getByLabel("Título do grupo 11",{exact:true}).fill("Aplicação");
  await visit(1);
- await typesDialog.getByText("Adicionar elemento de estrutura",{exact:true}).click();
- await typesDialog.getByRole("button",{name:/^Texto de apoio Conteúdo de referência/}).click();
+ await typesDialog.getByLabel("Opções do elemento",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:"Texto de apoio",exact:true}).click();
  await typesDialog.getByRole("textbox",{name:"Texto de apoio 3",exact:true}).fill("Segundo texto de apoio.");
  await visit(1);
- await typesDialog.getByText("Opções do elemento",{exact:true}).click();
+ await typesDialog.getByLabel("Opções do elemento",{exact:true}).click();
  await typesDialog.getByRole("button",{name:"Nova pergunta",exact:true}).click();
  await typesDialog.getByRole("region",{name:"Editar pergunta",exact:true}).waitFor();
  assert.equal(await typesDialog.getByLabel("Tipo do bloco 12",{exact:true}).inputValue(),"discursiva");

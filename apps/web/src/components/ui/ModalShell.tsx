@@ -13,6 +13,7 @@ type ModalShellProps = {
   title: string;
   description?: string;
   onClose: () => void;
+  closeLabel?: string;
   children: ReactNode;
   footer?: ReactNode;
   size?: "default" | "wide";
@@ -28,6 +29,7 @@ export function ModalShell({
   title,
   description,
   onClose,
+  closeLabel="Fechar",
   children,
   footer,
   size = "default",
@@ -164,7 +166,7 @@ export function ModalShell({
               onClick={keyboardOpen?()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();}:onClose}
               className="min-h-11 shrink-0 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
             >
-              {keyboardOpen?"Concluir escrita":"Fechar"}
+              {keyboardOpen?"Concluir escrita":closeLabel}
             </button>
           </div>
           <div ref={scrollRef} data-modal-scroll="" className={mobileFullscreen?"min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-6 sm:py-5":"min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"}>{children}</div>

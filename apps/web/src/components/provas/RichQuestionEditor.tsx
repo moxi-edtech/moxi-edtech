@@ -69,7 +69,7 @@ function questionLimits(notify:()=>void,forceRich:boolean){
   }})];
  }});
 }
-export default function RichQuestionEditor({block,onChange,onDone,disabled,label,startWithFormula=false,inline=false,onFormulaOpenChange,attachment,fieldId,placeholder}:{block:Bloco;onChange:(patch:Partial<Bloco>)=>void;onDone?:()=>void;disabled:boolean;label:string;startWithFormula?:boolean;inline?:boolean;onFormulaOpenChange?:(open:boolean)=>void;attachment?:ReactNode;fieldId?:string;placeholder?:string}){
+export default function RichQuestionEditor({block,onChange,onDone,disabled,label,startWithFormula=false,inline=false,onFormulaOpenChange,cancelFormulaRef,attachment,fieldId,placeholder}:{block:Bloco;onChange:(patch:Partial<Bloco>)=>void;onDone?:()=>void;disabled:boolean;label:string;startWithFormula?:boolean;inline?:boolean;onFormulaOpenChange?:(open:boolean)=>void;cancelFormulaRef?:React.MutableRefObject<(()=>void)|null>;attachment?:ReactNode;fieldId?:string;placeholder?:string}){
  const profile=authoringProfiles[block.tipo];
  const changeRef=useRef(onChange);
  useLayoutEffect(()=>{changeRef.current=onChange;},[onChange]);
@@ -103,6 +103,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   wasFormulaOpen.current=open;
  },[formula,disabled,editor]);
  useEffect(()=>{if(editor&&(!inline||formula)){const scroll=surface.current?.closest<HTMLElement>("[data-modal-scroll]");if(scroll)scroll.scrollTop=0;}},[editor,formula,inline]);
+ useLayoutEffect(()=>{if(!cancelFormulaRef)return;cancelFormulaRef.current=formula?cancelFormula:null;return()=>{cancelFormulaRef.current=null;};});
  if(!editor)return <p role="status" className="text-sm text-muted-foreground">A carregar editor...</p>;
  const blocked=disabled||Boolean(formula);
  function openFormula(){
