@@ -138,7 +138,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
               <h2 className="text-lg font-bold text-foreground">{data.escolas?.nome}</h2>
               <p className="text-xs text-muted-foreground font-mono uppercase tracking-tight">ID: {assinaturaId.slice(0, 13)}...</p>
             </div>
-            <button disabled={saving || sendingEmail} onClick={onClose} className="p-2 hover:bg-muted rounded-lg transition-colors">
+            <button disabled={saving || sendingEmail} onClick={onClose} className="p-2 hover:bg-muted rounded-xl transition-colors">
               <X className="h-5 w-5 text-muted-foreground" />
             </button>
           </div>
@@ -179,7 +179,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
                   <select 
                     value={plano} 
                     onChange={(e) => setPlano(e.target.value as any)}
-                    className="w-full text-xs rounded-lg border-border bg-card p-2 focus:ring-2 focus:ring-emerald/30 focus:border-emerald"
+                    className="w-full text-xs rounded-xl border-border bg-card p-2 focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold"
                   >
                     <option value="essencial">Essencial</option>
                     <option value="profissional">Profissional</option>
@@ -191,7 +191,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
                   <select 
                     value={ciclo} 
                     onChange={(e) => setCiclo(e.target.value as any)}
-                    className="w-full text-xs rounded-lg border-border bg-card p-2 focus:ring-2 focus:ring-emerald/30 focus:border-emerald"
+                    className="w-full text-xs rounded-xl border-border bg-card p-2 focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold"
                   >
                     <option value="mensal">Mensal</option>
                     <option value="anual">Anual</option>
@@ -205,7 +205,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
                   type="number" 
                   value={valor} 
                   onChange={(e) => setValor(Number(e.target.value))}
-                  className="w-full text-sm font-mono font-bold rounded-lg border-border bg-card p-2 text-foreground"
+                  className="w-full text-sm font-mono font-bold rounded-xl border-border bg-card p-2 text-foreground"
                 />
               </div>
             </div>
