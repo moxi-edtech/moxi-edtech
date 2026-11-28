@@ -136,10 +136,9 @@ export default function CommandCenterWorkspace({ metrics, finance, schools, acti
       <h2 id="super-admin-platform-title" className="text-base font-semibold text-foreground">Plataforma</h2>
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <OperationalMetricCard label="Utilizadores activos · 5 min" value={activeUsers} icon={Activity}
-          description="Actividade recente, não sessões simultâneas"
           onClick={() => open("/super-admin/usuarios/activos")} dialogOpen={current?.path === "/super-admin/usuarios/activos"} />
-        <OperationalMetricCard label="Falhas de processamento" value={failedProcessing} icon={CircleAlert}
-          description="Fila assíncrona; não inclui todos os erros de API" needsAttention={failedProcessing != null && failedProcessing > 0}
+        <OperationalMetricCard label="Falhas na fila de processamento" value={failedProcessing} icon={CircleAlert}
+          needsAttention={failedProcessing != null && failedProcessing > 0}
           onClick={() => open("/super-admin/diagnostics/falhas")} dialogOpen={current?.path === "/super-admin/diagnostics/falhas"} />
         {[
           { label: "Saúde das escolas", value: metrics.health, icon: Shield, href: "/super-admin/health" },
