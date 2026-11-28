@@ -16,6 +16,7 @@ import { pt } from "date-fns/locale";
 import { PLAN_NAMES, type PlanTier } from "@/config/plans";
 import AssinaturaDetailsSlideover from "./AssinaturaDetailsSlideover";
 import { AlertTriangle } from "lucide-react";
+import type { BillingSummary } from "@/lib/super-admin/billing-summary";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -87,7 +88,7 @@ export default function CobrancasListClient() {
   const workspace = useSuperAdminWorkspace();
   const [items, setItems] = useState<AssinaturaPendente[]>([]);
   const [loading, setLoading] = useState(true);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -118,8 +119,13 @@ export default function CobrancasListClient() {
     try {
       setLoading(true);
       setErro(null);
+      setSummary(null);
+      const summaryRequest = fetch("/api/super-admin/billing/summary", { cache: "no-store" }).then(async res => {
+        const body = await res.json();
+        return res.ok && body.ok ? body.summary as BillingSummary : null;
+      }).catch(() => null);
 
-      const { data, error } = await supabase
+      const { data, error, count } = await supabase
         .from('assinaturas')
         .select(`
           *,
@@ -131,7 +137,7 @@ export default function CobrancasListClient() {
             referencia_ext,
             created_at
           )
-        `)
+        `, { count: "exact" })
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -161,8 +167,11 @@ export default function CobrancasListClient() {
       });
 
       setItems(normalized);
+      setSummary(await summaryRequest);
+      if (count == null || count !== normalized.length) setErro("Lista parcial. Consulte a instituição antes de efectuar alterações.");
     } catch (err: any) {
-      setErro(err.message || 'Erro ao carregar cobranças');
+      setItems([]);
+      setErro('Não foi possível carregar as cobranças.');
       toast.error('Falha ao carregar dados de faturação');
     } finally {
       setLoading(false);
@@ -272,30 +281,32 @@ export default function CobrancasListClient() {
         </div>
       </div>
 
+      {erro && <p role="alert" className="mb-4 text-sm text-destructive">{erro}</p>}
+      {!loading && summary && (summary.invalidActiveContracts > 0 || summary.duplicateActiveSchools > 0) && <p role="alert" className="mb-4 text-sm text-destructive">MRR indisponível: {summary.invalidActiveContracts} contratos inválidos, {summary.duplicateActiveSchools} escolas com contratos activos duplicados.</p>}
       {/* ── Dashboard Stats ── */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
-          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">MRR Estático</p>
+          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1" title="Contratos activos, ciclos anuais divididos por 12; não é receita recebida.">MRR contratual</p>
           <p className="text-2xl font-bold text-foreground">
-            Kz {items.filter(i => i.status === 'activa' && i.ciclo === 'mensal').reduce((acc, i) => acc + i.valor_kz, 0).toLocaleString()}
+            {summary?.mrrKz == null ? '—' : 'Kz ' + summary.mrrKz.toLocaleString('pt-AO', { maximumFractionDigits: 2 })}
           </p>
         </div>
         <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
           <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">Pendentes</p>
           <p className="text-2xl font-bold text-amber">
-            {items.filter(i => i.status === 'pendente').length}
+            {summary?.pendingContracts ?? '—'}
           </p>
         </div>
         <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
-          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">Escolas Activas</p>
+          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">Contratos activos</p>
           <p className="text-2xl font-bold text-emerald">
-            {items.filter(i => i.status === 'activa').length}
+            {summary?.activeContracts ?? '—'}
           </p>
         </div>
         <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
-          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">Total Kz (Global)</p>
+          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">Renovação vencida</p>
           <p className="text-2xl font-bold text-muted-foreground">
-            Kz {items.reduce((acc, i) => acc + i.valor_kz, 0).toLocaleString()}
+            {summary?.overdueContracts ?? '—'}
           </p>
         </div>
       </div>
@@ -344,7 +355,7 @@ export default function CobrancasListClient() {
             <tbody className="divide-y divide-border">
               {loading && Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={i} />)}
               
-              {!loading && items.length === 0 && (
+              {!loading && !erro && items.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-20 text-center">
                     <p className="text-muted-foreground text-sm italic">Nenhuma subscrição registada no sistema.</p>

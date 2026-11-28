@@ -7,7 +7,7 @@ import type { SystemHealth, EscolaMetricas } from '@/app/super-admin/health/type
 import { Activity, School, Users, CreditCard, Clock } from 'lucide-react';
 
 interface SystemStatusProps {
-  systemHealth: SystemHealth;
+  systemHealth: Partial<SystemHealth>;
   escolas: EscolaMetricas[];
 }
 
@@ -29,16 +29,16 @@ export function SystemStatus({ systemHealth }: SystemStatusProps) {
           <div className="flex items-center gap-3">
             <Activity className={`h-6 w-6 ${
               systemHealth.status === 'healthy' ? 'text-green-600 dark:text-green-300' :
-              systemHealth.status === 'degraded' ? 'text-yellow-600 dark:text-yellow-300' : 'text-red-600 dark:text-red-300'
+              systemHealth.status === 'degraded' ? 'text-yellow-600 dark:text-yellow-300' : systemHealth.status === 'critical' ? 'text-red-600 dark:text-red-300' : 'text-muted-foreground'
             }`} />
-            <CardTitle>Status do Sistema</CardTitle>
+            <CardTitle>Estado da fila</CardTitle>
           </div>
-          <Badge className={getStatusColor(systemHealth.status)}>
-            {systemHealth.status === 'healthy' ? 'SAUDÁVEL' :
-             systemHealth.status === 'degraded' ? 'DEGRADADO' : 'CRÍTICO'}
+          <Badge className={getStatusColor(systemHealth.status ?? "unknown")}>
+            {systemHealth.status === 'healthy' ? 'SEM ALERTAS NA FILA' :
+             systemHealth.status === 'degraded' ? 'ATENÇÃO' : systemHealth.status === 'critical' ? 'CRÍTICO' : 'INDISPONÍVEL'}
           </Badge>
         </div>
-        <CardDescription>Saúde geral da plataforma KLASSE</CardDescription>
+        <CardDescription>Estado da fila assíncrona; não mede disponibilidade da plataforma.</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -47,7 +47,7 @@ export function SystemStatus({ systemHealth }: SystemStatusProps) {
               <School className="h-4 w-4 text-muted-foreground" />
               <span className="text-sm text-muted-foreground">Escolas Ativas</span>
             </div>
-            <div className="text-2xl font-bold">{systemHealth.escolas_ativas ?? 0}</div>
+            <div className="text-2xl font-bold">{systemHealth.escolas_ativas ?? "—"}</div>
           </div>
           
           <div className="space-y-2">
@@ -55,7 +55,7 @@ export function SystemStatus({ systemHealth }: SystemStatusProps) {
               <Users className="h-4 w-4 text-muted-foreground" />
               <span className="text-sm text-muted-foreground">Alunos Totais</span>
             </div>
-            <div className="text-2xl font-bold">{(systemHealth.alunos_totais ?? 0).toLocaleString('pt-AO')}</div>
+            <div className="text-2xl font-bold">{systemHealth.alunos_totais?.toLocaleString('pt-AO') ?? '—'}</div>
           </div>
           
           <div className="space-y-2">
@@ -63,7 +63,7 @@ export function SystemStatus({ systemHealth }: SystemStatusProps) {
               <CreditCard className="h-4 w-4 text-muted-foreground" />
               <span className="text-sm text-muted-foreground">MRR contratual</span>
             </div>
-            <div className="text-2xl font-bold">—</div>
+            <div className="text-2xl font-bold">{systemHealth.mrr_total == null ? "—" : "Kz " + systemHealth.mrr_total.toLocaleString("pt-AO", { maximumFractionDigits: 2 })}</div>
           </div>
           
           <div className="space-y-2">
@@ -71,7 +71,7 @@ export function SystemStatus({ systemHealth }: SystemStatusProps) {
               <Clock className="h-4 w-4 text-muted-foreground" />
               <span className="text-sm text-muted-foreground">Latência Média</span>
             </div>
-            <div className="text-2xl font-bold text-muted-foreground">Em construção</div>
+            <div className="text-2xl font-bold text-muted-foreground">—</div>
           </div>
         </div>
       </CardContent>

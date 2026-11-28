@@ -17,6 +17,9 @@ export async function GET(request: Request) {
       if (!filters) return NextResponse.json({ ok: false, error: "Filtro inválido" }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
       return NextResponse.json({ ok: true, ...await readOutboxFailures(filters) }, { headers: { "Cache-Control": "private, no-store" } });
     }
+    if (params.get("view") === "summary") {
+      return NextResponse.json({ ok: true, outbox: await readOutboxSummary() }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const admin = createServiceRoleClient();
     const [outbox, cronRuns] = await Promise.all([
       readOutboxSummary(), admin.rpc("get_recent_cron_runs", { p_limit: 30 }),

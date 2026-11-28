@@ -27,6 +27,7 @@ export default function AdminHealthDashboard() {
     lastUpdated,
     systemHealth,
     escolas,
+    schoolsAvailable,
     outboxMetrics,
     infraMetrics,
     alertas,
@@ -84,11 +85,11 @@ export default function AdminHealthDashboard() {
           <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl md:grid-cols-4">
             <TabsTrigger value="alertas" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <AlertTriangle className="h-4 w-4" />
-              Alertas ({alertas.length})
+              Alertas
             </TabsTrigger>
             <TabsTrigger value="escolas" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <School className="h-4 w-4" />
-              Escolas ({escolas.length})
+              Escolas ({schoolsAvailable ? escolas.length : "—"})
             </TabsTrigger>
             <TabsTrigger value="outbox" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <Database className="h-4 w-4" />
@@ -104,7 +105,7 @@ export default function AdminHealthDashboard() {
             <AlertsTab alertas={alertas} />
           </TabsContent>
           <TabsContent value="escolas">
-            <SchoolsTab escolas={escolas} />
+            {schoolsAvailable ? <SchoolsTab escolas={escolas} /> : <p role="alert" className="text-sm text-muted-foreground">Métricas das escolas indisponíveis.</p>}
           </TabsContent>
           <TabsContent value="outbox">
             <WorkersTab 
@@ -114,13 +115,13 @@ export default function AdminHealthDashboard() {
             />
           </TabsContent>
           <TabsContent value="infra">
-            <InfraTab
+            {infraMetrics ? <InfraTab
               infraMetrics={infraMetrics}
               onRefresh={loadHealthData}
               onRunWorker={handleRunOutboxWorker}
               onRecalcAggregates={handleRecalcAggregates}
               onForceRefreshFinancialMVs={handleForceRefreshFinancialMVs}
-            />
+            /> : <p role="alert" className="text-sm text-muted-foreground">Métricas de infraestrutura indisponíveis.</p>}
           </TabsContent>
         </Tabs>
         
