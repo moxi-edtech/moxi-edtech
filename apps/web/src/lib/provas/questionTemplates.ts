@@ -132,3 +132,18 @@ export function questionInsertionIndex(blocks:readonly Bloco[],index:number):num
  while(next<blocks.length&&blocks[next].tipo!=="grupo")next++;
  return next;
 }
+
+
+/** A supporting passage follows its selected context, before the next
+ * question, without splitting the existing parent/alínea sequence. */
+export function supportInsertionIndex(blocks:readonly Bloco[],index:number):number{
+ const block=blocks[index];if(!block)return blocks.length;
+ if(block.tipo==="grupo"||block.tipo==="texto"){
+  let next=index+1;
+  while(next<blocks.length&&blocks[next].tipo==="texto")next++;
+  return next;
+ }
+ const after=alineaInsertionIndex(blocks,index);
+ if(after!==null)return after;
+ return index+1;
+}
