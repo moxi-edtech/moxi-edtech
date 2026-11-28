@@ -623,6 +623,70 @@ decouple_path.write_text("DO $ci_decouple$\nBEGIN\n" +
     "END;\n$ci_decouple$;\n")
 print("STAGED-COMPAT exact later teacher allocation/swap bodies and DDL in one atomic statement")
 
+# November renames an OUT column: CREATE OR REPLACE cannot do this.
+# Recreate only the exact signature, RESTRICT (never CASCADE), retaining
+# the owner and complete effective EXECUTE ACL, including grant options.
+profile_path = root / "20261128020002_fix_tenant_profiles_by_ids_role_cast.sql"
+profile_source = profile_path.read_text()
+assert profile_source.lower().startswith("create or replace function public.tenant_profiles_by_ids(")
+assert profile_source.count("numero_login text,") == 1
+assert profile_source.count("as $") == 1 and profile_source.rstrip().endswith("$;")
+assert "$ci_profiles$" not in profile_source
+profile_wrapper = """
+DO $ci_profiles$
+DECLARE
+    old_oid oid := 'public.tenant_profiles_by_ids(uuid[])'::regprocedure;
+    old_owner oid;
+    old_acl aclitem[];
+    old_comment text;
+    new_oid oid;
+    entry record;
+    grantee_sql text;
+BEGIN
+    SELECT proowner, coalesce(proacl, acldefault('f', proowner))
+      INTO STRICT old_owner, old_acl FROM pg_proc WHERE oid = old_oid;
+    old_comment := obj_description(old_oid, 'pg_proc');
+    IF old_owner <> (SELECT oid FROM pg_roles WHERE rolname = current_user)
+       OR EXISTS (SELECT FROM aclexplode(old_acl) a WHERE a.grantor <> old_owner)
+    THEN RAISE EXCEPTION 'Unexpected owner or delegated ACL: tenant_profiles_by_ids'; END IF;
+    IF pg_get_function_result(old_oid) <> 'TABLE(user_id uuid, nome text, email text, telefone text, role text, numero_processo_login text, escola_id uuid, current_escola_id uuid, created_at timestamp with time zone, last_login timestamp with time zone)'
+    THEN RAISE EXCEPTION 'Unexpected historical result: %', pg_get_function_result(old_oid); END IF;
+    DROP FUNCTION public.tenant_profiles_by_ids(uuid[]) RESTRICT;
+    EXECUTE """ + quote_sql_literal(profile_source) + """;
+    new_oid := 'public.tenant_profiles_by_ids(uuid[])'::regprocedure;
+    FOR entry IN SELECT DISTINCT a.grantee FROM pg_proc p,
+         LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+         WHERE p.oid = new_oid LOOP
+        grantee_sql := CASE WHEN entry.grantee = 0 THEN 'PUBLIC'
+                           ELSE quote_ident(pg_get_userbyid(entry.grantee)) END;
+        EXECUTE 'REVOKE ALL ON FUNCTION public.tenant_profiles_by_ids(uuid[]) FROM ' || grantee_sql;
+    END LOOP;
+    FOR entry IN SELECT * FROM aclexplode(old_acl) LOOP
+        IF entry.privilege_type <> 'EXECUTE' THEN RAISE EXCEPTION 'Unexpected ACL privilege'; END IF;
+        grantee_sql := CASE WHEN entry.grantee = 0 THEN 'PUBLIC'
+                           ELSE quote_ident(pg_get_userbyid(entry.grantee)) END;
+        EXECUTE 'GRANT EXECUTE ON FUNCTION public.tenant_profiles_by_ids(uuid[]) TO ' || grantee_sql ||
+            CASE WHEN entry.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END;
+    END LOOP;
+    IF (SELECT proowner FROM pg_proc WHERE oid = new_oid) <> old_owner
+       OR EXISTS (
+           (SELECT * FROM aclexplode(old_acl)
+            EXCEPT SELECT a.* FROM pg_proc p, LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid = new_oid)
+           UNION ALL
+           (SELECT a.* FROM pg_proc p, LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid = new_oid
+            EXCEPT SELECT * FROM aclexplode(old_acl))
+       )
+    THEN RAISE EXCEPTION 'Owner/ACL changed during replay'; END IF;
+    IF old_comment IS NOT NULL THEN
+        EXECUTE format('COMMENT ON FUNCTION public.tenant_profiles_by_ids(uuid[]) IS %L', old_comment);
+    END IF;
+END;
+$ci_profiles$;
+"""
+profile_path.write_text(profile_wrapper)
+print("STAGED-COMPAT tenant profile OUT rename, RESTRICT and verified ACL preservation")
+
+
 
 
 
