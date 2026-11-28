@@ -630,7 +630,7 @@ profile_path = root / "20261128020002_fix_tenant_profiles_by_ids_role_cast.sql"
 profile_source = profile_path.read_text()
 assert profile_source.lower().startswith("create or replace function public.tenant_profiles_by_ids(")
 assert profile_source.count("numero_login text,") == 1
-assert profile_source.count("as $") == 1 and profile_source.rstrip().endswith("$;")
+assert profile_source.count("as " + "$" * 2) == 1 and profile_source.rstrip().endswith("$" * 2 + ";")
 assert "$ci_profiles$" not in profile_source
 profile_wrapper = """
 DO $ci_profiles$
@@ -763,7 +763,8 @@ for name in responsible_names:
     start = responsible_sql.index(start_marker,cursor)
     prefix = responsible_sql[cursor:start]
     responsible_parts.extend(x.strip()+";" for x in prefix.split(";") if x.strip())
-    finish = responsible_sql.index("\n$;",start)+len("\n$;")
+    delimiter = "\n" + "$" * 2 + ";"
+    finish = responsible_sql.index(delimiter,start)+len(delimiter)
     responsible_parts.append(responsible_sql[start:finish])
     cursor = finish
 responsible_parts.extend(x.strip()+";" for x in responsible_sql[cursor:].split(";") if x.strip())
@@ -771,7 +772,7 @@ assert len(responsible_parts) == 11
 assert [x.split()[0] for x in responsible_parts] == [
     "CREATE","CREATE","CREATE","DROP","CREATE","CREATE","CREATE","CREATE","GRANT","GRANT","GRANT"
 ]
-assert responsible_sql.count("\n$;") == 4
+assert responsible_sql.count("\n" + "$" * 2 + ";") == 4
 assert "$ci_responsible$" not in responsible_source
 responsible_path.write_text("DO $ci_responsible$\nBEGIN\n" +
     "".join("  EXECUTE " + quote_sql_literal(stmt) + ";\n" for stmt in responsible_parts) +
