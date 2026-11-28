@@ -654,22 +654,22 @@ export default function SuperAdminOnboardingPage() {
         </div>
 
         <Tabs defaultValue="candidaturas" value={activeTab} onValueChange={(value) => setActiveTab(value as 'candidaturas' | 'leads' | 'uploads' | 'relatorios')} className="w-full">
-          <TabsList className="bg-muted/50 p-1 rounded-xl mb-6">
-            <TabsTrigger value="candidaturas" className="rounded-xl font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-muted p-1 rounded-xl mb-4 lg:grid-cols-4">
+            <TabsTrigger value="candidaturas" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Candidaturas ({requests.length})
             </TabsTrigger>
-            <TabsTrigger value="leads" className="rounded-xl font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
+            <TabsTrigger value="leads" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Leads Diagnóstico ({mLeads.length})
             </TabsTrigger>
-            <TabsTrigger value="uploads" className="rounded-xl font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
+            <TabsTrigger value="uploads" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Uploads ({uploads.length})
             </TabsTrigger>
-            <TabsTrigger value="relatorios" className="rounded-xl font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
+            <TabsTrigger value="relatorios" className="min-h-10 min-w-0 whitespace-normal rounded-xl font-medium text-xs px-2 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Relatórios
             </TabsTrigger>
           </TabsList>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          <div className="grid min-w-0 grid-cols-1 lg:grid-cols-3 gap-4">
             
             {/* Lista */}
             <div className={activeTab === 'relatorios' ? "lg:col-span-3 space-y-4" : "lg:col-span-2 space-y-4"}>
