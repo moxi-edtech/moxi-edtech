@@ -1,8 +1,9 @@
-BEGIN;
-
 -- The function returns a column named disciplina_id. Qualify the timetable
 -- column in the synchronization query so PL/pgSQL cannot confuse it with the
 -- output parameter.
+
+BEGIN;
+
 CREATE OR REPLACE FUNCTION public.assign_professor_turma_disciplina_atomic(
   p_escola_id uuid,
   p_turma_id uuid,
@@ -21,7 +22,7 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-AS $function$
+AS $$
 DECLARE
   v_disciplina_id uuid;
   v_prof_profile_id uuid;
@@ -135,7 +136,7 @@ BEGIN
     CASE WHEN v_exists THEN 'updated' ELSE 'created' END::text,
     v_disciplina_id, v_prof_profile_id, v_carga_atual, v_carga_maxima;
 END;
-$function$;
+$$;
 
 ALTER FUNCTION public.assign_professor_turma_disciplina_atomic(uuid, uuid, uuid, uuid, jsonb, jsonb) OWNER TO postgres;
 GRANT EXECUTE ON FUNCTION public.assign_professor_turma_disciplina_atomic(uuid, uuid, uuid, uuid, jsonb, jsonb) TO authenticated;
