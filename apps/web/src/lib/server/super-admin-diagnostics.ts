@@ -27,7 +27,7 @@ export async function readOutboxFailures(offset: number, schoolId: string | null
   const ids = [...new Set(rows.flatMap(row => row.escola_id ? [row.escola_id] : []))];
   const schools = ids.length ? await admin.from("escolas").select("id,nome").in("id", ids) : { data: [], error: null };
   if (schools.error) throw new Error("SCHOOLS_UNAVAILABLE");
-  const names = new Map((schools.data ?? []).map(row => [row.id, row.nome]));
+  const names = new Map<string, string>((schools.data ?? []).map((row): [string, string] => [row.id, row.nome]));
   return { total: result.count, pageSize, items: rows.map(row => ({
     id: row.id, escolaId: row.escola_id, escola: row.escola_id ? names.get(row.escola_id) ?? "Escola não identificada" : "Sistema central",
     event: row.event_type === "financeiro_recibo_pagamento" ? "Emissão automática de recibo" : "Evento de processamento",
