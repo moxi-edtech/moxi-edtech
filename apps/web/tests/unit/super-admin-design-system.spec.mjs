@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { test } from "node:test";
+const src = new URL("../../src/", import.meta.url);
+const read = path => readFileSync(new URL(path, src), "utf8");
+test("Super Admin owns one shared inset and has no legacy MoxiNexa theme tokens or invalid dark opacity", () => {
+  for (const folder of ["app/super-admin", "components/super-admin"]) {
+    const paths = readdirSync(new URL(folder + "/", src), { recursive: true }).filter(path => path.endsWith(".tsx"));
+    assert.ok(paths.length > 0);
+    for (const path of paths) {
+      const source = read(folder + "/" + path);
+      assert.doesNotMatch(source, /(?:bg|text|border|ring)-moxinexa-(?:dark|light|gray|teal)/, path);
+      assert.doesNotMatch(source, /dark:[^\s"'\x60]+\/(?:300|600)\b/, path);
+    }
+  }
+  assert.match(read("app/super-admin/layout.tsx"), /PORTAL_PAGE_INSET/);
+});
+test("dashboard metrics and analysis use the same modal workspace", () => {
+  const host = read("components/super-admin/CommandCenterWorkspace.tsx");
+  const details = read("components/super-admin/CommandCenterDetails.tsx");
+  assert.doesNotMatch(details, /<details\b/);
+  assert.match(details, /<AcaoRapidaCard/);
+  assert.match(host, /<CommandCenterDetails onOpen=\{open\}/);
+  assert.match(host, /metrics\.students/);
+  assert.match(host, /case "\/super-admin\/analise\/rede": return schools/);
+  assert.match(host, /case "\/super-admin\/analise\/pagamentos": return finance/);
+  assert.match(read("app/super-admin/page.tsx"), /from\("profiles"\)\.select\("user_id"/);
+});
+test("marketing, partners and plan confirmations use shared inline substeps", () => {
+  const step = read("components/super-admin/WorkspaceStep.tsx");
+  assert.match(step, /<ModalShell open/);
+  assert.match(step, /return <section aria-label=\{title\}/);
+  for (const path of ["app/super-admin/marketing/page.tsx", "app/super-admin/parceiros/page.tsx", "components/super-admin/planos/PlanosComerciaisClient.tsx"]) {
+    const source = read(path);
+    assert.match(source, /<WorkspaceStep/);
+    assert.match(source, /useWorkspaceGuard\(/);
+    assert.doesNotMatch(source, /className="fixed inset-0 bg-black\/50/);
+  }
+});

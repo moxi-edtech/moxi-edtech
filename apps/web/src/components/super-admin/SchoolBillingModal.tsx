@@ -20,7 +20,7 @@ export default function SchoolBillingModal({ escolaId, onClose }: Props) {
 
   return (
     <div role={workspace ? "region" : "dialog"} aria-modal={workspace ? undefined : true} aria-label="Enviar cobrança" className={workspace ? "flex justify-center py-4" : "fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4"}>
-      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-xl sm:p-5">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm sm:p-5">
         <h3 className="text-lg font-semibold text-foreground mb-2">Enviar cobrança</h3>
         <div className="space-y-3">
           <label htmlFor="billing-amount" className="block text-sm font-medium text-foreground">Valor</label>

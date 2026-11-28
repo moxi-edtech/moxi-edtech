@@ -292,7 +292,7 @@ export default function CentrosFormacaoTableClient() {
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
         <table className="min-w-full text-sm">
           <thead className="bg-muted text-left text-muted-foreground">
             <tr>
@@ -372,7 +372,7 @@ export default function CentrosFormacaoTableClient() {
       </div>
 
       {selectedEscolaId ? (
-        <div className="space-y-4 rounded-2xl border border-border bg-card p-4">
+        <div className="space-y-4 rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-foreground">

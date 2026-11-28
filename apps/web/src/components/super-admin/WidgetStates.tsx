@@ -3,10 +3,10 @@ import { AlertTriangle, Check, LayoutDashboard } from "lucide-react";
 export function WidgetSkeleton({ lines = 3 }: { lines?: number }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4 shadow-sm" aria-busy="true" aria-live="polite">
-      <div className="mb-3 h-4 w-32 animate-pulse rounded-full bg-border" />
+      <div className="mb-3 h-4 w-32 motion-safe:animate-pulse rounded-full bg-border" />
       <div className="space-y-2">
         {Array.from({ length: lines }).map((_, index) => (
-          <div key={index} className="h-3 animate-pulse rounded-full bg-border" />
+          <div key={index} className="h-3 motion-safe:animate-pulse rounded-full bg-border" />
         ))}
       </div>
     </div>

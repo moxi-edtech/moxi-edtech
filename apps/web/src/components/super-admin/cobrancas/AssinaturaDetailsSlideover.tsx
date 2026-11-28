@@ -117,7 +117,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
 
   if (loading) return (
     <div className={workspace ? "flex min-h-40 items-center justify-center" : "fixed inset-0 z-[60] flex items-center justify-end"}>
-      <div className={workspace ? "p-6" : "w-full max-w-md h-full bg-card shadow-2xl flex items-center justify-center"}>
+      <div className={workspace ? "p-6" : "w-full max-w-md h-full bg-card shadow-sm flex items-center justify-center"}>
         <Spinner size={32} />
       </div>
     </div>
@@ -129,14 +129,14 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
       {!workspace && <div className="fixed inset-0 bg-black/40 z-[50] backdrop-blur-sm" onClick={onClose} />}
       
       {/* Slideover */}
-      <div className={workspace ? "w-full rounded-xl border border-border bg-card" : "fixed inset-y-0 right-0 z-[60] w-full max-w-md bg-card shadow-2xl animate-in slide-in-from-right duration-300"}>
+      <div className={workspace ? "w-full rounded-xl border border-border bg-card" : "fixed inset-y-0 right-0 z-[60] w-full max-w-md bg-card shadow-sm animate-in slide-in-from-right duration-300"}>
         <div className="h-full flex flex-col">
           
           {/* Header */}
           <div className="p-6 border-b border-border flex items-center justify-between bg-muted/50">
             <div>
               <h2 className="text-lg font-bold text-foreground">{data.escolas?.nome}</h2>
-              <p className="text-[10px] text-muted-foreground font-mono uppercase tracking-widest">ID: {assinaturaId.slice(0, 13)}...</p>
+              <p className="text-xs text-muted-foreground font-mono uppercase tracking-tight">ID: {assinaturaId.slice(0, 13)}...</p>
             </div>
             <button disabled={saving || sendingEmail} onClick={onClose} className="p-2 hover:bg-muted rounded-lg transition-colors">
               <X className="h-5 w-5 text-muted-foreground" />
@@ -148,7 +148,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
             
             {/* Secção 1: Comunicação */}
             <div className="space-y-3">
-              <h3 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight flex items-center gap-2">
                 <Mail className="h-3 w-3" /> Canais de Comunicação
               </h3>
               <div className="bg-muted rounded-xl p-4 border border-border space-y-4">
@@ -159,7 +159,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
                     tone="gold" 
                     loading={sendingEmail} 
                     onClick={handleResendInstructions}
-                    className="h-8 text-[10px] uppercase font-bold"
+                    className="h-8 text-xs uppercase font-bold"
                   >
                     <Send className="h-3 w-3 mr-1" /> Reenviar
                   </Button>
@@ -169,13 +169,13 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
 
             {/* Secção 2: Contrato */}
             <div className="space-y-4">
-              <h3 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight flex items-center gap-2">
                 <CreditCard className="h-3 w-3" /> Acções de Contrato
               </h3>
               
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase">Plano</label>
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Plano</label>
                   <select 
                     value={plano} 
                     onChange={(e) => setPlano(e.target.value as any)}
@@ -187,7 +187,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
                   </select>
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase">Ciclo</label>
+                  <label className="text-xs font-bold text-muted-foreground uppercase">Ciclo</label>
                   <select 
                     value={ciclo} 
                     onChange={(e) => setCiclo(e.target.value as any)}
@@ -200,7 +200,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] font-bold text-muted-foreground uppercase">Valor Customizado (Kz)</label>
+                <label className="text-xs font-bold text-muted-foreground uppercase">Valor Customizado (Kz)</label>
                 <input 
                   type="number" 
                   value={valor} 
@@ -212,14 +212,14 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
 
             {/* Secção 3: Status */}
             <div className="space-y-3">
-              <h3 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight flex items-center gap-2">
                 <AlertTriangle className="h-3 w-3" /> Gestão de Status
               </h3>
               <div className="flex gap-2">
                 <Button 
                   fullWidth 
                   variant="outline" 
-                  className={`text-[10px] uppercase font-bold h-10 ${
+                  className={`text-xs uppercase font-bold h-10 ${
                     data.status === 'activa'
                       ? 'border-amber text-amber hover:bg-amber/10'
                       : 'border-emerald text-emerald hover:bg-emerald/10'
@@ -233,7 +233,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
 
             {/* Secção 4: Notas */}
             <div className="space-y-3">
-              <h3 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight flex items-center gap-2">
                 <FileText className="h-3 w-3" /> Auditoria & Notas Internas
               </h3>
               <textarea 
