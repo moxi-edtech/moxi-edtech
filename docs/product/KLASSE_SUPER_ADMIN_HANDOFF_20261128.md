@@ -7,6 +7,9 @@ Actualização: 28/11/2026. Fonte de verdade: código, PRs e checks no GitHub. N
 - Adicionado workflow dedicado de replay integral em Supabase local sem seeds, rollback transaccional de ACL, aplicação/reaplicação, testes SQL e PostgREST. Ainda NÃO homologado. Os testes de metadata não substituem fixtures de perfis reais nas duas escolas.
 - A cadeia histórica integral já consta como não homologada em docs/command-center/release-readiness-cc009-020.md; o novo CI tenta realmente o replay, sem substituir por fixture reduzida.
 
+## Âmbito de produto — decisão de 28/11/2026
+O Command Center é o workspace global do proprietário da plataforma KLASSE, abrangendo todas as escolas, portais e módulos. As ocorrências históricas de clientes são referências para detectar classes de falhas; não definem o âmbito de entrega. A S4 mantém saúde financeira, infraestrutura, escolas afectadas e reconciliação assistida em leitura, de forma transversal e sem filtros fixos por cliente. A investigação e classificação individual de eventos históricos (SA-19) sai deste sprint; os testes genéricos de idempotência, integridade e diagnóstico seguro continuam relevantes para toda a plataforma. Nenhuma intervenção em dados de uma escola é necessária para aceitar este sprint.
+
 ## Roadmap e condições de aceitação
 | ID | Estado | Trabalho restante |
 |---|---|---|
@@ -18,7 +21,7 @@ Actualização: 28/11/2026. Fonte de verdade: código, PRs e checks no GitHub. N
 | SA-08 | Parcial #506 | Agrupamento causa raiz e filtros, contador consistente, sanitização. |
 | SA-09–11 | Pendente S3 | Reutilizar observabilidade síncrona, reconciliação académica e bloqueios; EXPLAIN e índices. |
 | SA-12–14 | Pendente S4 | Financeiro, infraestrutura, escolas afectadas, apenas leitura. |
-| SA-19 | Pendente S4 | Classificar 270 eventos, cruzar subconjunto anterior, provar idempotência e preparar dry-run. Sem reprocessar. |
+| SA-19 | Fora deste sprint | Reconciliação específica de uma escola: investigação operacional separada, não condiciona a entrega do Command Center. |
 | SA-15 | Pendente S5 | Cobertura audit_logs/AuditPageView/balcaoTelemetry, taxonomia e métricas anónimas; não publicar ranking fictício. |
 
 ## Mapeamento de história
