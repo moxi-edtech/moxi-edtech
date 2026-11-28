@@ -1,12 +1,12 @@
 import { BarChart3 } from "lucide-react";
 
 const measures = [
-  { label: "Acessos por módulo", description: "Distribuição da utilização" },
-  { label: "Utilizadores únicos", description: "Adopção do produto" },
-  { label: "Operações concluídas", description: "Execução efectiva" },
-  { label: "Taxa de abandono", description: "Fricção nos fluxos" },
-  { label: "Tempo activo", description: "Envolvimento" },
-  { label: "Erros por módulo", description: "Qualidade da experiência" },
+  { label: "Acessos por módulo" },
+  { label: "Utilizadores únicos" },
+  { label: "Operações concluídas" },
+  { label: "Taxa de abandono" },
+  { label: "Tempo activo" },
+  { label: "Erros por módulo" },
 ] as const;
 
 /** Presentation only: no collection, requests or synthetic production data. */
@@ -19,17 +19,15 @@ export default function ProductUsageWorkspace() {
         </span>
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-foreground">Dados ainda indisponíveis</h3>
-          <p className="mt-1 text-sm text-muted-foreground">Aguardam uma fonte de métricas validada.</p>
         </div>
       </div>
       <dl className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {measures.map(({ label, description }) => (
+        {measures.map(({ label }) => (
           <div key={label} className="min-w-0 rounded-xl border border-border bg-card p-4">
             <dt className="break-words text-sm font-medium text-foreground">{label}</dt>
             <dd className="mt-2 text-xl font-semibold text-muted-foreground">
               <span aria-hidden="true">—</span><span className="sr-only">Indisponível</span>
             </dd>
-            <dd className="mt-1 text-xs text-muted-foreground">{description}</dd>
           </div>
         ))}
       </dl>
