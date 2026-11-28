@@ -283,3 +283,33 @@ export function appendMathModel(list:readonly MathNode[],id:FormulaModelId,separ
  const nodes=[...list,...join,...model];
  return mathTreeValid(nodes,true)?{nodes,index:list.length+join.length}:null;
 }
+
+
+/** Remove the selected atom, not just its visual token. A base owns its
+ * following scripts (including intervening TeX whitespace). Transparent
+ * braces around a single base are not a separate user-visible operand. */
+export function removeMathElement(tree:MathNode[],path:MathPath,index:number):{nodes:MathNode[];path:MathPath}|null{
+ const list=mathAt(tree,path),selected=list?.[index];
+ if(!list||!selected||!Number.isInteger(index)||index<0)return null;
+ if(list.length===1&&path.length){
+  const step=path[path.length-1],parentPath=path.slice(0,-1),parent=mathAt(tree,parentPath)?.[step.index];
+  if(step.slot==="body"&&parent?.kind==="group"&&parent.open==="{")return removeMathElement(tree,parentPath,step.index);
+ }
+ let end=index+1;
+ if(selected.kind!=="script"&&!(selected.kind==="token"&&(!selected.value.trim()||isMathOperator(selected.value)))){
+  // Whitespace before a script does not give it a new mathematical base.
+  let cursor=end;
+  while(cursor<list.length){
+   const n=list[cursor];
+   if(n.kind==="token"&&!n.value.trim()){cursor++;continue;}
+   if(n.kind!=="script")break;
+   end=++cursor;
+  }
+ }
+ const before=list.slice(0,index),after=list.slice(end);
+ const left=lastSignificant(before),right=significant(after)[0];
+ // Deleting a separator must not silently turn 2 + 3 into 23.
+ if(left?.kind==="token"&&right?.kind==="token"&&/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(left.value)&&/^\d|^\.\d/.test(right.value))return null;
+ const result=replaceMathAt(tree,path,[...before,...after]);
+ return result&&mathTreeValid(result,true)?{nodes:result,path}:null;
+}
