@@ -85,3 +85,14 @@ Implementado em código, CI e homologação física ainda por confirmar:
 | Importar expressão ainda não suportada | Fallback seguro, cancelar sem alterações, bloqueio de comandos não permitidos |
 
 O CI mede comportamento em browser simulado. A continuidade efectiva do teclado nativo, ergonomia do polegar e o percurso completo de elaboração de provas permanecem sujeitos à validação em aparelhos físicos.
+
+
+## Terceira rodada — catálogo e agregação imediata
+
+- Catálogo de 36 modelos, distribuídos por nove categorias: todos usam o mesmo compositor visual ao serem seleccionados; removido o formulário de composição modular antigo do percurso mobile. A recuperação de expressões importadas não representáveis pelo AST permanece disponível.
+- «Adicionar modelo» é uma acção principal na barra inferior. O catálogo abre no compositor actual, sem outro modal; ao tocar num modelo, os valores de exemplo são incorporados imediatamente no contexto de edição e a área da expressão é trazida para a vista.
+- Agregação preserva operador que já esteja no fim do contexto. Sem operador, o catálogo permite escolher +, −, × ou ÷ (adição por defeito, identificada visualmente), evitando concatenação acidental de números. A expressão continua a ser composta como escrita pelo professor, não é avaliada nem resolvida pelo editor.
+- Repetição de modelos, agregação em fracções e edição dos respectivos valores usam o AST existente. Limites de tamanho e profundidade e proibição de matrizes aninhadas mantidos; uma tentativa incompatível preserva a expressão original.
+- Novos testes unitários percorrem todo o catálogo, agregam cada modelo a uma expressão e repetem o mesmo modelo. Teste mobile a 390 px percorre os 36 modelos e verifica que abrem directamente no compositor, sem formulário de parâmetros; valida agregações sucessivas, operador escolhido e inserção dentro de uma fracção.
+
+Estado: implementação versionada; aprovação do CI deste conjunto de alterações e homologação física ainda por confirmar. Não confundir cobertura dos modelos do catálogo com cobertura universal de todas as expressões LaTeX importadas.
