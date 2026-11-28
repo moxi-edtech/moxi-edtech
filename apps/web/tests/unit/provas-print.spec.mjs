@@ -701,3 +701,50 @@ test("Greek variable glyphs normalize to the existing safe commands without broa
  assert.equal(normalizeEditableMathValue("1,25"),"1.25");
  for(const raw of ["\\href","\\htmlClass","\\frac","\\theta x","αβ"])assert.equal(validMathToken(normalizeEditableMathValue(raw)),false);
 });
+
+
+test("all nine mobile authoring profiles expose only the contextual primary tools",()=>{
+ const {TIPOS}=require("../../src/lib/provas/schema.ts");
+ const {authoringProfiles,questionTemplate,showAnswerSettings,isQuestion}=require("../../src/lib/provas/questionTemplates.ts");
+ const {respostaLayout}=require("../../src/lib/provas/layout.ts");
+ assert.deepEqual(Object.keys(authoringProfiles).sort(),[...TIPOS].sort());
+ for(const tipo of TIPOS){
+  const profile=authoringProfiles[tipo],block=questionTemplate(tipo);
+  assert.equal(profile.score,isQuestion(tipo),tipo);
+  assert.equal(profile.alternatives,tipo==="escolha",tipo);
+  assert.equal(profile.blank,tipo==="lacunas",tipo);
+  assert.equal(profile.image,tipo!=="grupo",tipo);
+  assert.equal(showAnswerSettings(block),["discursiva","calculo","alinea","desenho"].includes(tipo),tipo);
+ }
+ assert.equal(authoringProfiles.calculo.formula,"primary");
+ assert.equal(authoringProfiles.lacunas.formula,"more");
+ assert.equal(authoringProfiles.grupo.formula,"hidden");
+ assert.equal(authoringProfiles.verdadeiro_falso.canvas,"compact");
+ assert.equal(respostaLayout("desenho",questionTemplate("desenho").linhas).kind,"box");
+ for(const tipo of ["escolha","verdadeiro_falso","lacunas"]){
+  const block=questionTemplate(tipo);
+  assert.equal(showAnswerSettings(block,true),true);
+  assert.equal(showAnswerSettings({...block,linhas:3,resposta_formato:"linhas"}),true,"legacy answer stays reachable");
+  assert.equal(showAnswerSettings({...block,linhas:0,resposta_formato:"nenhum"}),false);
+ }
+ assert.equal(showAnswerSettings(questionTemplate("texto"),true),false);
+ assert.equal(showAnswerSettings(questionTemplate("grupo"),true),false);
+});
+
+test("contextual subquestion insertion preserves parent, group and supporting text",()=>{
+ const {questionTemplate,alineaParentIndex,alineaInsertionIndex,blockNumbering}=require("../../src/lib/provas/questionTemplates.ts");
+ const blocks=["grupo","alinea","discursiva","alinea","texto","alinea","texto","calculo","grupo","alinea"].map(questionTemplate);
+ assert.equal(alineaParentIndex(blocks,1),null);
+ assert.equal(alineaParentIndex(blocks,3),2);
+ assert.equal(alineaParentIndex(blocks,5),2);
+ assert.equal(alineaParentIndex(blocks,9),null);
+ assert.equal(alineaInsertionIndex(blocks,1),null);
+ assert.equal(alineaInsertionIndex(blocks,0),null);
+ assert.equal(alineaInsertionIndex(blocks,2),6);
+ assert.equal(alineaInsertionIndex(blocks,3),6);
+ assert.equal(alineaInsertionIndex(blocks,7),8);
+ const inserted=[...blocks];inserted.splice(6,0,questionTemplate("alinea"));
+ assert.equal(blockNumbering(inserted)[6].short,"c)");
+ assert.equal(inserted[7].tipo,"texto");
+ assert.equal(alineaParentIndex(inserted,6),2);
+});
