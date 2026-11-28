@@ -686,6 +686,26 @@ $ci_profiles$;
 profile_path.write_text(profile_wrapper)
 print("STAGED-COMPAT tenant profile OUT rename, RESTRICT and verified ACL preservation")
 
+# The empty replay creates this genuine MV WITH NO DATA, so its December
+# downstream KPI rebuild cannot read it. Populate the existing definition,
+# not a stand-in table or view; no grants, SQL definition or data are changed.
+kpi_path = "20261201210000_update_financeiro_kpis_realistic.sql"
+kpi_source = (root / kpi_path).read_text()
+assert kpi_source.startswith("BEGIN;\n")
+assert kpi_source.count("FROM internal.mv_secretaria_matriculas_status s") == 1
+once(kpi_path, "BEGIN;\n", """BEGIN;
+DO $ci_kpi_mv$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                 WHERE n.nspname='internal' AND c.relname='mv_secretaria_matriculas_status' AND c.relkind='m')
+  THEN RAISE EXCEPTION 'Missing historical materialized view'; END IF;
+  IF EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+             WHERE n.nspname='internal' AND c.relname='mv_secretaria_matriculas_status' AND NOT c.relispopulated)
+  THEN REFRESH MATERIALIZED VIEW internal.mv_secretaria_matriculas_status; END IF;
+END $ci_kpi_mv$;
+""")
+
+
 
 
 
