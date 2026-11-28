@@ -17,11 +17,11 @@ INSERT INTO public.atendimentos_balcao(status) VALUES ('fechado'),('aberto'),('c
 SET LOCAL ROLE service_role;
 INSERT INTO public.audit_logs(action,actor_id,portal,entity,command_center_source) VALUES
  ('PAGE_VIEW','00000000-0000-4000-8000-000000000011','secretaria','home','portal_report');
-DO $ BEGIN
+DO $$ BEGIN
   BEGIN INSERT INTO public.audit_logs(action,actor_id,portal,entity,command_center_source) VALUES
     ('PAGE_VIEW','00000000-0000-4000-8000-000000000011','secretaria','home','portal_report');
     RAISE EXCEPTION 'duplicate navigation accepted'; EXCEPTION WHEN unique_violation THEN NULL; END;
-END $;
+END $$;
 RESET ROLE;
 SET LOCAL ROLE authenticated;
 INSERT INTO public.audit_logs(action,portal,entity) VALUES ('PAGE_VIEW','secretaria','home');
@@ -53,7 +53,7 @@ END $$;
 RESET ROLE;
 INSERT INTO public.assinaturas(escola_id,valor_kz,ciclo,status) SELECT id,250,'mensal','activa' FROM public.escolas LIMIT 1;
 SET LOCAL request.jwt.claim.sub='00000000-0000-4000-8000-000000000010';
-DO $ BEGIN ASSERT public.klasse_command_center_report('billing')->'mrr'='null'::jsonb; END $;
+DO $$ BEGIN ASSERT public.klasse_command_center_report('billing')->'mrr'='null'::jsonb; END $$;
 INSERT INTO public.pagamentos_saas(valor_kz,status,confirmado_em,assinatura_id,escola_id) VALUES (5,'confirmado',now(),NULL,NULL);
-DO $ BEGIN ASSERT public.klasse_command_center_report('billing')->'received'='null'::jsonb; END $;
+DO $$ BEGIN ASSERT public.klasse_command_center_report('billing')->'received'='null'::jsonb; END $$;
 ROLLBACK;
