@@ -42,3 +42,12 @@ test("diagnostics workspace loads only on demand and never reloads dashboard or 
     assert.doesNotMatch(read("apps/web/src/components/super-admin/" + name + ".tsx"), /setInterval|window\.location\.reload/);
   }
 });
+
+test("failure filters are applied at the database before pagination results are returned", () => {
+  assert.match(api, /parseFailureFilters\(params, Date\.now\(\)\)/);
+  assert.match(service, /query\.eq\("event_type", operation\)/);
+  assert.match(service, /query\.eq\("status", status\)/);
+  assert.match(service, /query\.gte\("created_at", since\)/);
+  assert.match(service, /describeFailure\(row\.event_type, row\.status, row\.last_error\)/);
+  assert.doesNotMatch(service, /\.insert\(|\.update\(|\.delete\(/);
+});
