@@ -9,6 +9,9 @@ import sys
 
 root = Path(sys.argv[1]).resolve()
 assert root.name == "migrations" and root.is_dir(), root
+import hashlib
+import json
+original_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.glob("*.sql")}
 def once(filename: str, old: str, new: str) -> None:
     path = root / filename
     text = path.read_text()
@@ -469,6 +472,121 @@ assert not any(root.glob("20260815135900_*.sql")), "Unexpected migration version
 )
 print("STAGED-COMPAT restore verified legacy exam-class column before academic regime resolver")
 
+# August RAA policy requires the actual pedagogical configuration table
+# introduced in December. Copy only its canonical DDL and enable RLS
+# before the first consumer. Keep original December policy and RPCs intact.
+pedagogical_source = (root / "20261218090000_harden_mapa_aproveitamento_rpc.sql").read_text()
+pedagogical_start = "CREATE TABLE IF NOT EXISTS public.configuracoes_pedagogicas ("
+pedagogical_end = "DROP POLICY IF EXISTS configuracoes_pedagogicas_select"
+assert pedagogical_source.count(pedagogical_start) == 1
+assert pedagogical_source.count(pedagogical_end) == 1
+pedagogical_ddl = pedagogical_source[
+    pedagogical_source.index(pedagogical_start):pedagogical_source.index(pedagogical_end)
+].strip()
+assert pedagogical_ddl.endswith("ALTER TABLE public.configuracoes_pedagogicas ENABLE ROW LEVEL SECURITY;")
+assert not any(root.glob("20260815215900_*.sql")), "Unexpected migration version collision"
+(root / "20260815215900_ci_only_early_pedagogical_settings.sql").write_text(
+    pedagogical_ddl + "\nREVOKE TRUNCATE ON TABLE public.configuracoes_pedagogicas FROM PUBLIC, anon, authenticated;\n"
+)
+print("STAGED-COMPAT original pedagogical settings table, RLS enabled before RAA policy")
+
+# The Supabase CLI prepared-statement splitter incorrectly submits the
+# historical function + following ACL commands together. Preserve each
+# statement byte-for-byte inside a single transactional DO on the empty DB.
+assignment_path = root / "20260827170001_fix_assignment_disciplina_ambiguity.sql"
+if not assignment_path.exists():
+    assignment_path = root / "20260827170000_fix_assignment_disciplina_ambiguity.sql"
+assignment_source = assignment_path.read_text()
+assignment_start = "CREATE OR REPLACE FUNCTION public.assign_professor_turma_disciplina_atomic("
+assignment_end = "\n$function$;"
+assignment_owner = "ALTER FUNCTION public.assign_professor_turma_disciplina_atomic(uuid, uuid, uuid, uuid, jsonb, jsonb) OWNER TO postgres;"
+assignment_grant = "GRANT EXECUTE ON FUNCTION public.assign_professor_turma_disciplina_atomic(uuid, uuid, uuid, uuid, jsonb, jsonb) TO authenticated;"
+assert assignment_source.count(assignment_start) == 1
+assert assignment_source.count(assignment_end) == 1
+assignment_begin = assignment_source.index(assignment_start)
+assignment_finish = assignment_source.index(assignment_end, assignment_begin) + len(assignment_end)
+assignment_function = assignment_source[assignment_begin:assignment_finish]
+assert assignment_source[:assignment_begin].startswith("BEGIN;")
+assert assignment_source[assignment_finish:].split() == (assignment_owner + " " + assignment_grant + " COMMIT;").split()
+def quote_sql_literal(sql: str) -> str:
+    return "'" + sql.replace("'", "''") + "'"
+assignment_staged = (
+    "DO $ci_assignment$\nBEGIN\n" +
+    "".join("  EXECUTE " + quote_sql_literal(stmt) + ";\n" for stmt in
+            (assignment_function, assignment_owner, assignment_grant)) +
+    "END;\n$ci_assignment$;\n"
+)
+assert "$ci_assignment$" not in assignment_source
+assignment_path.write_text(assignment_staged)
+print("STAGED-COMPAT exact assignment function and ACL in one atomic statement")
+
+# This is an historical psql incident-repair script, not a portable migration:
+# its data assertions require specific production accounts and payments.
+# Replay only its original RPC DDL and exact structural predicates; never
+# fabricate production identities, copy backup rows, or mark the live data
+# remediation as tested. The original incident script remains unchanged.
+incident_path = root / "20260924000000_fix_registrar_pagamento_ledger_pago.sql"
+incident_source = incident_path.read_text()
+incident_start = "CREATE OR REPLACE FUNCTION public.registrar_pagamento("
+incident_end = "\n$function$;"
+incident_assert_start = "  -- A função tem de ter o predicado novo."
+incident_assert_end = "  -- As duas da Caroline têm de estar pagas."
+assert incident_source.count(incident_start) == 1
+assert incident_source.count(incident_end) == 1
+assert incident_source.count(incident_assert_start) == 1
+assert incident_source.count(incident_assert_end) == 1
+assert incident_source.count("\\set ON_ERROR_STOP on") == 1
+assert incident_source.count("\\echo ") == 2
+incident_function = incident_source[
+    incident_source.index(incident_start):incident_source.index(incident_end) + len(incident_end)
+]
+incident_assertions = incident_source[
+    incident_source.index(incident_assert_start):incident_source.index(incident_assert_end)
+].strip()
+assert incident_assertions.count("RAISE EXCEPTION") == 2
+incident_path.write_text(
+    "-- CI-only replay of the exact DDL, not a replay of production-specific DML.\n" +
+    "DO $ci_payment$\nDECLARE v_def text;\nBEGIN\n" +
+    "  IF EXISTS (SELECT FROM public.mensalidades) THEN\n"
+    "    RAISE EXCEPTION 'CI incident replay requires empty monthly fees';\n"
+    "  END IF;\n" +
+    "  EXECUTE " + quote_sql_literal(incident_function) + ";\n  " +
+    incident_assertions + "\nEND;\n$ci_payment$;\n"
+)
+print("STAGED-COMPAT incident RPC DDL + structural predicates; production-specific DML NOT TESTED")
+
+# Companion incident script: keep the exact five-argument RPC and both
+# structural assertions. Live school/turma smoke tests cannot run on an
+# empty database; they must be replaced by independent synthetic tests.
+price_path = root / "20260924010000_fix_gerar_mensalidades_preco_zero.sql"
+price_source = price_path.read_text()
+price_start = "CREATE OR REPLACE FUNCTION public.gerar_mensalidades_lote("
+price_end = "\n$function$;"
+price_assert_start = "DO $verif$"
+price_assert_end = "  -- ------------------------------------------------ CONSERVACAO (nada tocado) --"
+price_post_start = "DO $pos$"
+for marker in (price_start, price_end, price_assert_start, price_assert_end, price_post_start, "\\set ON_ERROR_STOP on"):
+    assert price_source.count(marker) == 1, marker
+price_function = price_source[price_source.index(price_start):price_source.index(price_end) + len(price_end)]
+price_assertions = price_source[price_source.index(price_assert_start):price_source.index(price_assert_end)].strip()
+assert price_assertions.count("RAISE EXCEPTION") == 4
+price_post = price_source[price_source.index(price_post_start):].strip()
+assert price_post.endswith("END $pos$;")
+price_path.write_text(
+    "-- CI-only RPC DDL and structural checks; live-data smoke tests NOT TESTED.\n" +
+    "DO $ci_price$\nBEGIN\n" +
+    "  IF EXISTS (SELECT FROM public.mensalidades) THEN\n"
+    "    RAISE EXCEPTION 'CI price incident replay requires empty monthly fees';\n"
+    "  END IF;\n" +
+    "  EXECUTE " + quote_sql_literal(price_function) + ";\nEND;\n$ci_price$;\n" +
+    price_assertions + "\nEND $verif$;\n" + price_post + "\n"
+)
+print("STAGED-COMPAT exact price-guard RPC and structural checks; live-data smoke tests NOT TESTED")
+
+
+
+
+
 
 
 print("STAGED-COMPAT 20271231000000_ci_only_attach_pautas_archive.sql")
@@ -518,4 +636,17 @@ if rollback.is_file():
 manifest.append({"original": rollback.name, "staged": None, "reason": "rollback-not-forward", "sha256": rollback_digest})
 print("STAGED-COMPAT excluded explicit rollback artifact", rollback.name)
 manifest_path = root.parent / "balcao_replay_manifest.json"
-manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
+staged_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.glob("*.sql")}
+transformations = [
+    {"filename": name, "original_sha256": original_hashes.get(name), "staged_sha256": staged_hashes.get(name)}
+    for name in sorted(original_hashes.keys() | staged_hashes.keys())
+    if original_hashes.get(name) != staged_hashes.get(name)
+]
+manifest_path.write_text(json.dumps({
+    "renames_and_exclusions": manifest,
+    "transformations": transformations,
+    "data_dependent_not_replayed": [
+        {"filename": incident_path.name, "reason": "live incident rows and psql-only commands; exact RPC and structural checks retained; independent financial behavior tests required"},
+        {"filename": price_path.name, "reason": "live school/turma smoke tests and psql-only commands; exact RPC and structural checks retained; independent financial behavior tests required"}
+    ]
+}, indent=2) + "\n")

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib.parse import urlparse
 
 migration_dir = Path("supabase/migrations")
 files = list(migration_dir.glob("*.sql"))
@@ -23,7 +24,9 @@ if unversioned:
 if len(expected) != len(files) - len(unversioned):
     raise SystemExit("Duplicate version IDs in staging; cannot verify exactly")
 url = os.environ.get("PGURL")
-if not url or "127.0.0.1" not in url:
+parsed = urlparse(url or "")
+if (parsed.scheme not in {"postgres", "postgresql"} or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
+        or parsed.query or parsed.fragment or any(os.environ.get(k) for k in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS"))):
     raise SystemExit("Refusing to inspect anything but local disposable Postgres")
 result = subprocess.run([
     "psql", url, "-At", "-v", "ON_ERROR_STOP=1",

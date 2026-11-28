@@ -7,6 +7,8 @@ on:
       - 'supabase/ops/tests/balcao*replay*.py'
       - 'supabase/ops/tests/balcao_full_ci_*.sql'
       - 'supabase/ops/tests/super_admin_operational*'
+      - 'supabase/ops/tests/schema_replay_*'
+      - 'docs/database/schema-fingerprint-production-*.json'
       - '.github/workflows/super-admin-diagnostics-full-schema.yml'
 permissions:
   contents: read
@@ -65,6 +67,20 @@ jobs:
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
       - name: Verify PostgREST access with synthetic authenticated users
         run: python3 supabase/ops/tests/super_admin_diagnostics_postgrest.py
+      - name: Capture catalog fingerprint after full-schema SQL and GoTrue tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql "$PGURL" -XqAt -v ON_ERROR_STOP=1 -f supabase/ops/tests/schema_replay_fingerprint.sql > "$RUNNER_TEMP/catalog-fingerprint.json"
+      - name: Preserve replay transformation manifest and catalog evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-schema-evidence
+          path: |
+            supabase/balcao_replay_manifest.json
+            ${{ runner.temp }}/catalog-fingerprint.json
+          if-no-files-found: warn
       - name: Stop disposable services
         if: always()
         run: supabase stop --no-backup
