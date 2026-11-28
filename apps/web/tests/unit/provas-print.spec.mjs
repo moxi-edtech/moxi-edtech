@@ -748,3 +748,26 @@ test("contextual subquestion insertion preserves parent, group and supporting te
  assert.equal(inserted[7].tipo,"texto");
  assert.equal(alineaParentIndex(inserted,6),2);
 });
+
+
+test("block-first screens and section-local insertions preserve ordered document ownership",()=>{
+ const {TIPOS}=require("../../src/lib/provas/schema.ts");
+ const {blockEditorKind,questionTemplate,questionInsertionIndex,supportInsertionIndex,groupSummaries,groupOwners}=require("../../src/lib/provas/questionTemplates.ts");
+ for(const tipo of TIPOS)assert.equal(blockEditorKind(tipo),tipo==="grupo"?"group":tipo==="texto"?"support":"question");
+ const blocks=["grupo","texto","discursiva","alinea","texto","calculo","grupo","texto","desenho"].map(questionTemplate);
+ for(const index of [0,1,2,3,4,5])assert.equal(questionInsertionIndex(blocks,index),6);
+ for(const index of [6,7,8])assert.equal(questionInsertionIndex(blocks,index),9);
+ assert.equal(questionInsertionIndex([],0),0);
+ assert.equal(supportInsertionIndex(blocks,0),2);
+ assert.equal(supportInsertionIndex(blocks,1),2);
+ assert.equal(supportInsertionIndex(blocks,2),4);
+ assert.equal(supportInsertionIndex(blocks,3),4);
+ assert.equal(supportInsertionIndex(blocks,6),8);
+ const added=questionTemplate("discursiva"),support=questionTemplate("texto");
+ const next=[...blocks];next.splice(questionInsertionIndex(next,0),0,added);
+ next.splice(supportInsertionIndex(next,0),0,support);
+ const oldOwners=groupOwners(blocks),newOwners=groupOwners(next);
+ for(const [block,owner] of oldOwners)assert.equal(newOwners.get(block),owner);
+ assert.equal(newOwners.get(added),blocks[0]);assert.equal(newOwners.get(support),blocks[0]);
+ assert.equal(groupSummaries(next)[0].questions,4);assert.equal(groupSummaries(next)[1].questions,1);
+});
