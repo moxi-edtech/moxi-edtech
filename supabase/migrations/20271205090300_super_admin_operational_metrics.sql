@@ -1,4 +1,6 @@
 BEGIN;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '30s';
 
 -- Existing rows retain unknown origin. An authenticated SQL writer can still
 -- append legacy events but cannot set the marker used by global analytics.
