@@ -658,3 +658,22 @@ test("all catalog models can be added instantly and repeatedly to a visual expre
  assert.equal(mathTreeValid(nestedGrid,true),false,"nested grids must remain blocked");
  assert.equal(appendMathModel(parseMath("1".repeat(299)),"fracao"),null,"character limit remains enforced");
 });
+
+
+test("direct removal preserves base-script ownership, transparent braces and numeric boundaries",()=>{
+ const {parseMath,removeMathElement,serializeMath,validMathExpression,mathAt}=require("../../src/lib/provas/formulaAst.ts");
+ const remove=(source,path,index)=>{const tree=parseMath(source);assert.ok(tree,source);const result=removeMathElement(tree,path,index);assert.ok(result,source);assert.equal(serializeMath(tree),source,"removal must be immutable");return result;};
+ assert.equal(serializeMath(remove("x_{1}^{2}+3",[],0).nodes),"+3");
+ assert.equal(serializeMath(remove("x ^{2}+3",[],0).nodes),"+3");
+ assert.equal(serializeMath(remove("x_{1}^{2}+3",[],2).nodes),"x_{1}+3");
+ const grouped=remove("{12}^{3}",[{index:0,slot:"body"}],0);
+ assert.deepEqual(grouped.path,[]);assert.deepEqual(grouped.nodes,[]);
+ const empty=remove("\\frac{3}{4}",[{index:0,slot:"numerator"}],0);
+ assert.deepEqual(mathAt(empty.nodes,empty.path),[]);
+ assert.equal(validMathExpression(empty.nodes),null,"empty required slots must not be saved");
+ const tree=parseMath("2+3");
+ assert.equal(removeMathElement(tree,[],1),null,"removing an operator cannot silently concatenate numbers");
+ assert.equal(serializeMath(tree),"2+3");
+ assert.equal(removeMathElement(tree,[],99),null);
+ assert.equal(removeMathElement(tree,[{index:10,slot:"body"}],0),null);
+});
