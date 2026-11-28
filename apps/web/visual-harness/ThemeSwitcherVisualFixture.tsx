@@ -8,6 +8,15 @@ import { ModalShell } from "../src/components/ui/ModalShell";
 import ChartsSection from "../src/components/super-admin/ChartsSection";
 import ProductUsageWorkspace from "../src/components/super-admin/ProductUsageWorkspace";
 import { PORTAL_PAGE_INSET } from "../src/lib/layout/portal-page";
+import { SchoolsTable } from "../src/components/super-admin/escolas/SchoolsTable";
+import type { School } from "../src/components/super-admin/escolas/types";
+
+const fixtureSchool: School = {
+  id: "00000000-0000-4000-8000-000000000001", name: "Escola de teste",
+  status: "suspensa", plan: "Profissional", lastAccess: null, students: 0,
+  teachers: 0, city: "Luanda", state: "Luanda", email: "", telefone: "", responsavel: "Responsável de teste",
+};
+const noop = () => {};
 
 function SuperAdminThemeFixture() {
   const [open, setOpen] = useState(false);
@@ -22,6 +31,11 @@ function SuperAdminThemeFixture() {
         <OperationalMetricCard label="Falhas de processamento" value={null} icon={Activity} />
       </div>
       <div data-testid="super-admin-chart-error"><ChartsSection /></div>
+      <section aria-label="Escolas de exemplo" data-testid="super-admin-school-table" className="min-w-0">
+        <SchoolsTable schools={[fixtureSchool]} progress={{}} loading={false} editingId={null} editForm={{}} saving={null}
+          onEdit={noop} onSave={noop} onCancel={noop} onInputChange={noop} onViewDetails={noop}
+          onEnterPortal={noop} onSendBilling={noop} onSuspend={noop} onDelete={noop} />
+      </section>
       <ModalShell open={open} title="Utilização do produto" onClose={() => setOpen(false)} size="wide" mobileFullscreen>
         <ProductUsageWorkspace />
       </ModalShell>
