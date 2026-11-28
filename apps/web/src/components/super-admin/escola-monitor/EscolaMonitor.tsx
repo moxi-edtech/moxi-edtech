@@ -122,7 +122,7 @@ function MetricCard({ icon: Icon, label, main, sub, variant = "default", delay =
     <Card className={`overflow-hidden transition-all hover:shadow-md animate-klasse-fade-up`} style={{ animationDelay: `${delay}ms` }}>
       <CardContent className="p-5">
         <div className="flex items-center gap-3 mb-3">
-          <div className={`p-2 rounded-lg ${accents[variant]}`}>
+          <div className={`p-2 rounded-xl ${accents[variant]}`}>
             <Icon size={16} />
           </div>
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-tight">{label}</span>
@@ -535,15 +535,15 @@ export default function EscolaMonitor({
             {/* Contactos */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 border-t border-border">
               <div className="flex items-center gap-3 text-muted-foreground">
-                <div className="p-2 rounded-lg bg-muted"><Mail size={14} /></div>
+                <div className="p-2 rounded-xl bg-muted"><Mail size={14} /></div>
                 <span className="text-sm font-medium">{escola.email || "Sem email registado"}</span>
               </div>
               <div className="flex items-center gap-3 text-muted-foreground">
-                <div className="p-2 rounded-lg bg-muted"><Phone size={14} /></div>
+                <div className="p-2 rounded-xl bg-muted"><Phone size={14} /></div>
                 <span className="text-sm font-medium">{escola.telefone || "Sem telefone registado"}</span>
               </div>
               <div className="flex items-center gap-3 text-muted-foreground">
-                <div className="p-2 rounded-lg bg-muted"><Calendar size={14} /></div>
+                <div className="p-2 rounded-xl bg-muted"><Calendar size={14} /></div>
                 <span className="text-sm font-medium tracking-tight">Membro desde {new Date(escola.created_at).toLocaleDateString("pt-AO", { month: 'long', year: 'numeric' })}</span>
               </div>
             </div>
@@ -1023,13 +1023,13 @@ export default function EscolaMonitor({
                                           {log.tokens_output !== null ? ` | Out: ${log.tokens_output}` : ""}
                                         </p>
                                         {log.error_message && (
-                                          <p className="text-xs text-red-500 font-medium max-w-[200px] truncate" title={log.error_message}>
+                                          <p className="text-xs text-destructive font-medium max-w-[200px] truncate" title={log.error_message}>
                                             {log.error_message}
                                           </p>
                                         )}
                                       </div>
                                       <Badge
-                                        className={`rounded-lg uppercase text-xs font-extrabold ${
+                                        className={`rounded-xl uppercase text-xs font-extrabold ${
                                           isSuccess
                                             ? "bg-emerald/10 text-emerald border border-emerald/20"
                                             : isPending
