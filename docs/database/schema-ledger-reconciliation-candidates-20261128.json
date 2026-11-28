@@ -1,0 +1,2379 @@
+{
+  "captured_on": "2026-11-28",
+  "repository_base": "e3543a06d54c7108275c4097b5f78f4b2fc9558b",
+  "scope": "read-only version/name metadata; candidates are NOT equivalence and must not drive automatic repair",
+  "counts": {
+    "production_versions": 808,
+    "repository_versions": 1041,
+    "common_versions": 708,
+    "production_only": 100,
+    "repository_only": 333,
+    "production_only_single_candidate": 19,
+    "production_only_ambiguous": 0,
+    "production_only_unmatched": 81,
+    "repository_only_with_name_candidate": 21
+  },
+  "production_only_candidates": [
+    {
+      "production_version": "20260927135510",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927135620",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927140841",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927141627",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927143108",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927145117",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927150057",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927150441",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927151123",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927153607",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927154626",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927155157",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927162049",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927163125",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927163407",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927163412",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927163627",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927164023",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927164359",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927164422",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927164521",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927164848",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927171437",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927171531",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927172254",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927172749",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927172931",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927173123",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927181109",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927181334",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927181708",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927181922",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927182435",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927182915",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927183018",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927185100",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927185604",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927190709",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927191357",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927191520",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927192036",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927194402",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927195400",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927202623",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927210453",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927211022",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927211031",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927211210",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927211445",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927211718",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927212200",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927212211",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927212653",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927213601",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927225413",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927234215",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927234322",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927234645",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260927235044",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20260928000122",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261021214136",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271015100000",
+          "path": "supabase/migrations/20271015100000_command_center_course_overview.sql",
+          "source": "active",
+          "git_blob": "b1ffd4d3e7a8c0413570557eb034eb8f7c55fb71",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261026104025",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261026105253",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261027215409",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261028102053",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261028102450",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261030102120",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261102184232",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261110083000",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271109050000",
+          "path": "supabase/migrations/20271109050000_balcao_rematricula_fora_epoca_direta.sql",
+          "source": "active",
+          "git_blob": "1022351d7ea25a0d9046e442f07b1f37e4be9548",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261113104549",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271112100000",
+          "path": "supabase/migrations/20271112100000_rematricula_finalization_payment_guard.sql",
+          "source": "active",
+          "git_blob": "f4e12d33a9656bd003edd2da92e6ca333ce2bcbb",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261116142853",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271116090000",
+          "path": "supabase/migrations/20271116090000_balcao_retificacao_classe_repreco_pendentes.sql",
+          "source": "active",
+          "git_blob": "c25259567ddd52536f72a2db662ede0616b4c564",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261117155509",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271117110000",
+          "path": "supabase/migrations/20271117110000_assign_professor_multiplas_turmas.sql",
+          "source": "active",
+          "git_blob": "a13930dac1a668bfbc86c324112c0c03a04ec035",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261117155521",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271117111500",
+          "path": "supabase/migrations/20271117111500_professor_assignment_roster_academic_year.sql",
+          "source": "active",
+          "git_blob": "0750b585366b233ecbfe567136389504e558ff1c",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261117170053",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261117170709",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271117172000",
+          "path": "supabase/migrations/20271117172000_trocar_professor_turma_disciplina_atomic.sql",
+          "source": "active",
+          "git_blob": "e28be544ed952da9a35bcca44ac5064dc2721bab",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261117170945",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261117183121",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261117191115",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271117210000",
+          "path": "supabase/migrations/20271117210000_curtume_2025_matriz_pauta_6a.sql",
+          "source": "active",
+          "git_blob": "01e1f7520307a29d23b8fda265d4ce95781459b9",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261117193332",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271117220000",
+          "path": "supabase/migrations/20271117220000_curtume_2025_disable_non_pauta_curriculum.sql",
+          "source": "active",
+          "git_blob": "b8264233b3db568ea1a666de4789f0f422e85b9b",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261118004214",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271117230000",
+          "path": "supabase/migrations/20271117230000_curtume_2025_signed_operational_grades_reconciliation.sql",
+          "source": "active",
+          "git_blob": "cd6ba233a89eade456f8ab7a875a4be67551b7b9",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261118150418",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271118090000",
+          "path": "supabase/migrations/20271118090000_curtume_2025_lote_admin_financeiro.sql",
+          "source": "active",
+          "git_blob": "2794d119d0a14c25ba43346ffc727bd75057a956",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261119130708",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261119131157",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261119131915",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261119132315",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261119133357",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261119133757",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261119134438",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261119140111",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261119145902",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261119164429",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271119090000",
+          "path": "supabase/migrations/20271119090000_matricula_desistencia_operacional_v1.sql",
+          "source": "active",
+          "git_blob": "05c8cd566e480dd426cddf8743b0d8222594b292",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261119164447",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271119093000",
+          "path": "supabase/migrations/20271119093000_matricula_desistencia_reativacao_v2.sql",
+          "source": "active",
+          "git_blob": "3db3893bccc16151f1881c0a59a5606fe5e8e89d",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261120141418",
+      "kind": "unmatched",
+      "candidates": []
+    },
+    {
+      "production_version": "20261120224054",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271120233000",
+          "path": "supabase/migrations/20271120233000_partner_setup_live_school_status.sql",
+          "source": "active",
+          "git_blob": "b012c747dbc5cc630e44b988b742db2d2d0e751e",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261121175354",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271130092000",
+          "path": "supabase/migrations/20271130092000_push_subscriptions_tenant_rls.sql",
+          "source": "active",
+          "git_blob": "75d36fd1aca9aa876bbd7bc827bbf2325cd0fbab",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261121181525",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271130110000",
+          "path": "supabase/migrations/20271130110000_boletim_change_aware_refresh.sql",
+          "source": "active",
+          "git_blob": "e5162917099ab701e31eda392241c9e164350bbf",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261121181545",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271130113000",
+          "path": "supabase/migrations/20271130113000_incremental_top_course_averages.sql",
+          "source": "active",
+          "git_blob": "0ae93859e4f81551aa893c9728c26ae2981a34c1",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261121181634",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271130114500",
+          "path": "supabase/migrations/20271130114500_hotfix_boletim_refresh_greatest.sql",
+          "source": "active",
+          "git_blob": "c1aef30dae6d24329e15161aa407144f5665c225",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261122161029",
+      "kind": "single_candidate",
+      "candidates": [
+        {
+          "version": "20271201110000",
+          "path": "supabase/migrations/20271201110000_raa_activation_guard_reconciled.sql",
+          "source": "active",
+          "git_blob": "4214a7f6293a08753f731470e167708c70932e81",
+          "match": "normalized_name_only"
+        }
+      ]
+    },
+    {
+      "production_version": "20261125141120",
+      "kind": "unmatched",
+      "candidates": []
+    }
+  ],
+  "repository_only_candidates": [
+    {
+      "repository_version": "20260510000006",
+      "path": "supabase/migrations/20260510000006_create_wizard_processos.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260510000007",
+      "path": "supabase/migrations/20260510000007_rpc_fix_academic_session_ids.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260510000008",
+      "path": "supabase/migrations/20260510000008_rpc_clone_academic_structure.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260510000009",
+      "path": "supabase/migrations/20260510000009_engine_temporal_cockpit.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260510000010",
+      "path": "supabase/migrations/20260510000010_rpc_cutover_ano_letivo.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260510000011",
+      "path": "supabase/migrations/20260510000011_fix_ledger_trigger_signature.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260510000012",
+      "path": "supabase/migrations/20260510000012_rpc_cutover_ano_letivo_v2.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260510000013",
+      "path": "supabase/migrations/20260510000013_rpc_remediate_cutover_gaps.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260510000014",
+      "path": "supabase/migrations/20260510000014_rpc_cutover_ano_letivo_v3.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260520000000",
+      "path": "supabase/migrations/20260520000000_create_marketing_leads.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260520001000",
+      "path": "supabase/migrations/20260520001000_add_afiliado_to_leads.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260520002000",
+      "path": "supabase/migrations/20260520002000_rpc_afiliado_stats.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260520003000",
+      "path": "supabase/migrations/20260520003000_add_marketing_leads_metadata.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260520004000",
+      "path": "supabase/migrations/20260520004000_create_afiliados_portal.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260520004001",
+      "path": "supabase/migrations/20260520004001_create_marketing_assets.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260520005000",
+      "path": "supabase/migrations/20260520005000_add_afiliados_email_and_admin_rpcs.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260523000000",
+      "path": "supabase/migrations/20260523000000_fix_afiliados_permissions_and_audit.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260523001000",
+      "path": "supabase/migrations/20260523001000_add_trend_to_afiliado_portal.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260523002000",
+      "path": "supabase/migrations/20260523002000_add_afiliados_rls_policy.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260523003000",
+      "path": "supabase/migrations/20260523003000_fix_pgcrypto_schema_resolution.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260523004000",
+      "path": "supabase/migrations/20260523004000_rename_afiliados_functions_technical.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260528120000",
+      "path": "supabase/migrations/20260528120000_reduce_disk_io_cron_pressure.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260528123000",
+      "path": "supabase/migrations/20260528123000_fix_sidebar_badges_and_boletim_mv.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260528124500",
+      "path": "supabase/migrations/20260528124500_drop_legacy_broken_refresh_functions.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260601000000",
+      "path": "supabase/migrations/20260601000000_update_admissao_approve_async.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260604121000",
+      "path": "supabase/migrations/20260604121000_cleanup_audit_logs_retention.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260604123000",
+      "path": "supabase/migrations/20260604123000_admin_force_refresh_financial_mvs.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260604124000",
+      "path": "supabase/migrations/20260604124000_automatic_receipts_backend.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260604125000",
+      "path": "supabase/migrations/20260604125000_enable_automatic_receipts_worker.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260604130000",
+      "path": "supabase/migrations/20260604130000_fix_secretaria_produtividade_rpc.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260626120000",
+      "path": "supabase/migrations/20260626120000_create_ai_actions.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260627120000",
+      "path": "supabase/migrations/20260627120000_whatsapp_inbox_v2.1.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260702120000",
+      "path": "supabase/migrations/20260702120000_fix_partner_crm_audit_user_fk.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260709123000",
+      "path": "supabase/migrations/20260709123000_fix_quadro_docente_alocacao_catalog_bridge.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718123000",
+      "path": "supabase/migrations/20260718123000_security_invoker_and_public_rls_hardening.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718124000",
+      "path": "supabase/migrations/20260718124000_fix_active_rpc_lint_batch_1.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718124100",
+      "path": "supabase/migrations/20260718124100_revert_increment_documento_print_batch_1.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718125000",
+      "path": "supabase/migrations/20260718125000_fix_active_rpc_lint_batch_2.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718125100",
+      "path": "supabase/migrations/20260718125100_revert_failed_rpc_lint_batch_2.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718131000",
+      "path": "supabase/migrations/20260718131000_repair_frequencias_unique_constraints_and_upsert.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718132000",
+      "path": "supabase/migrations/20260718132000_fix_finance_rpc_enum_lint.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718132100",
+      "path": "supabase/migrations/20260718132100_revert_failed_finance_rpc_lint_batch_4.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718133000",
+      "path": "supabase/migrations/20260718133000_fix_finance_rpc_lint_complete.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718133100",
+      "path": "supabase/migrations/20260718133100_revert_confirmar_conciliacao_batch_5.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718134000",
+      "path": "supabase/migrations/20260718134000_fix_confirmar_conciliacao_complete.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718135000",
+      "path": "supabase/migrations/20260718135000_fix_partner_audit_user_uuid.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718140000",
+      "path": "supabase/migrations/20260718140000_fix_search_functions_extension_path.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260718140100",
+      "path": "supabase/migrations/20260718140100_revert_failed_search_cursor_path_batch_8.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260804230000",
+      "path": "supabase/migrations/20260804230000_fix_rollover_matricula_numbers.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260804260000",
+      "path": "supabase/migrations/20260804260000_reclassify_rollover_student.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260805013000",
+      "path": "supabase/migrations/20260805013000_auto_assign_k12_calendar_on_install.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260806100000",
+      "path": "supabase/migrations/20260806100000_allow_finance_admin_resolve_finalists.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260806103000",
+      "path": "supabase/migrations/20260806103000_pos_cutover_pending_read_model.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260806120000",
+      "path": "supabase/migrations/20260806120000_seed_servico_rematricula.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260807150000",
+      "path": "supabase/migrations/20260807150000_enforce_mensalidade_matricula_scope.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260807160000",
+      "path": "supabase/migrations/20260807160000_fix_contextual_dossier_academic_year.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260807170000",
+      "path": "supabase/migrations/20260807170000_fix_dashboard_operational_year_scope.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260807180000",
+      "path": "supabase/migrations/20260807180000_finalize_balcao_rematricula_transaction.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260807190000",
+      "path": "supabase/migrations/20260807190000_add_rematricula_integrity_audit.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260807200000",
+      "path": "supabase/migrations/20260807200000_backfill_legacy_rematricula_links.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260808090000",
+      "path": "supabase/migrations/20260808090000_financeiro_fluxo_caixa_por_ano.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260808100000",
+      "path": "supabase/migrations/20260808100000_fix_estado_academico_calendar_boundaries.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260808110000",
+      "path": "supabase/migrations/20260808110000_ensure_servico_rematricula_all_schools.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260809100000",
+      "path": "supabase/migrations/20260809100000_fix_pos_virada_matricula_scoped_balance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260809101000",
+      "path": "supabase/migrations/20260809101000_fix_pos_virada_promotion_balance_scope.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260809102000",
+      "path": "supabase/migrations/20260809102000_allow_operational_certificate_emission.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260809110000",
+      "path": "supabase/migrations/20260809110000_financeiro_reconciliacao_e_read_models_ano.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260809120000",
+      "path": "supabase/migrations/20260809120000_reconciliacao_mensalidades_assistida.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260809130000",
+      "path": "supabase/migrations/20260809130000_promote_after_payment_select_target.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260810100000",
+      "path": "supabase/migrations/20260810100000_harden_balcao_rematricula_number.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260810120000",
+      "path": "supabase/migrations/20260810120000_historico_transitado_ano_letivo_id.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260811120000",
+      "path": "supabase/migrations/20260811120000_block_balcao_rematricula_with_origin_debt.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260811143000",
+      "path": "supabase/migrations/20260811143000_align_bulk_rematricula_debt_guard.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260813120000",
+      "path": "supabase/migrations/20260813120000_professor_aula_operacional.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260813133000",
+      "path": "supabase/migrations/20260813133000_planos_aula_professor.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260813140000",
+      "path": "supabase/migrations/20260813140000_link_activities_to_lesson_plans.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260814120000",
+      "path": "supabase/migrations/20260814120000_add_anotacoes_alunos_avaliados_planos_aula.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260814150000",
+      "path": "supabase/migrations/20260814150000_professor_ponto_fechamento_mensal.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815140000",
+      "path": "supabase/migrations/20260815140000_academic_regime_resolver.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815150000",
+      "path": "supabase/migrations/20260815150000_raa_exam_sessions_model.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815170000",
+      "path": "supabase/migrations/20260815170000_raa_result_status_ssot.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815180000",
+      "path": "supabase/migrations/20260815180000_raa_exam_mfd_ssot.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815190000",
+      "path": "supabase/migrations/20260815190000_raa_reapreciacao_pedidos.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815200000",
+      "path": "supabase/migrations/20260815200000_raa_indisciplina_events.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815210000",
+      "path": "supabase/migrations/20260815210000_raa_indisciplina_result_ssot.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815220000",
+      "path": "supabase/migrations/20260815220000_raa_progression_policy.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815230000",
+      "path": "supabase/migrations/20260815230000_raa_progression_rpc_ssot.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815232000",
+      "path": "supabase/migrations/20260815232000_raa_progression_guard_promote.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815233000",
+      "path": "supabase/migrations/20260815233000_raa_progression_guard_promote_target.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260815235000",
+      "path": "supabase/migrations/20260815235000_raa_progression_guard_balcao.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260816000000",
+      "path": "supabase/migrations/20260816000000_raa_progression_guard_bulk.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260816010000",
+      "path": "supabase/migrations/20260816010000_raa_decreto_sql_ssot.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260816011000",
+      "path": "supabase/migrations/20260816011000_raa_decreto_pending_without_policy.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260816012000",
+      "path": "supabase/migrations/20260816012000_raa_decreto_note_bands.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260816013000",
+      "path": "supabase/migrations/20260816013000_raa_reapreciacao_publication_source.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260816120000",
+      "path": "supabase/migrations/20260816120000_financeiro_missing_pricing_current_year.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260818090000",
+      "path": "supabase/migrations/20260818090000_add_confirmacao_por_classe.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260818130000",
+      "path": "supabase/migrations/20260818130000_emitir_recibo_servicos_balcao.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260818150000",
+      "path": "supabase/migrations/20260818150000_financeiro_caixa_total_dashboard.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260818170000",
+      "path": "supabase/migrations/20260818170000_desconto_familiar_irmaos.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260818180000",
+      "path": "supabase/migrations/20260818180000_agregados_familiares_explicitos.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260819130000",
+      "path": "supabase/migrations/20260819130000_balcao_historical_open_mensalidades.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260819190000",
+      "path": "supabase/migrations/20260819190000_rematricula_reserva_antes_taxa.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260820123000",
+      "path": "supabase/migrations/20260820123000_allow_transferred_matricula_number.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260821120000",
+      "path": "supabase/migrations/20260821120000_dedupe_professor_assignments.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260821120001",
+      "path": "supabase/migrations/20260821120001_portal_rematricula_transacao_consolidada.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260821140000",
+      "path": "supabase/migrations/20260821140000_school_operating_profile_foundation.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260821150000",
+      "path": "supabase/migrations/20260821150000_school_profile_audit_logs.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260821160000",
+      "path": "supabase/migrations/20260821160000_school_operating_profile_admin_rpc.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260821170000",
+      "path": "supabase/migrations/20260821170000_assessment_document_foundations.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260821180000",
+      "path": "supabase/migrations/20260821180000_curriculo_publish_pedagogical_roles.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260827170001",
+      "path": "supabase/migrations/20260827170001_fix_assignment_disciplina_ambiguity.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260829100000",
+      "path": "supabase/migrations/20260829100000_whatsapp_agent_inbox_queue.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260924000000",
+      "path": "supabase/migrations/20260924000000_fix_registrar_pagamento_ledger_pago.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260924010000",
+      "path": "supabase/migrations/20260924010000_fix_gerar_mensalidades_preco_zero.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20260927232530",
+      "path": "supabase/migrations/20260927232530_klasse_chatgpt_readonly_rpcs.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261007193000",
+      "path": "supabase/migrations/20261007193000_fix_batch_payment_academic_year_type.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261011133652",
+      "path": "supabase/migrations/20261011133652_outbox_receipt_retry_gate.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261104154500",
+      "path": "supabase/migrations/20261104154500_pre_escolar_regime_qualitativo.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261201000000",
+      "path": "supabase/migrations/20261201000000_curriculo_publish_rpc_roles.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261202000000",
+      "path": "supabase/migrations/20261202000000_curriculo_publish_legacy_roles.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261203000000",
+      "path": "supabase/migrations/20261203000000_curriculo_publish_overload_roles.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261205010000",
+      "path": "supabase/migrations/20261205010000_importar_alunos_turma_parts_fallback.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261213000000",
+      "path": "supabase/migrations/20261213000000_fluxo_solicitacao_reabertura_notas.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261214000000",
+      "path": "supabase/migrations/20261214000000_auditoria_excecoes_pauta_p0.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20261218100001",
+      "path": "supabase/migrations/20261218100001_seed_default_raa_policy.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270507160000",
+      "path": "supabase/migrations/20270507160000_add_aluno_acesso_bloqueio.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270509000000",
+      "path": "supabase/migrations/20270509000000_calendario_eventos_med_686_25.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270509000001",
+      "path": "supabase/migrations/20270509000001_update_upsert_bulk_periodos_peso.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270509000002",
+      "path": "supabase/migrations/20270509000002_create_vw_eventos_unificados.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270509000003",
+      "path": "supabase/migrations/20270509000003_harden_rematricula_with_calendar_guards.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270509000004",
+      "path": "supabase/migrations/20270509000004_create_calendario_templates.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270509000005",
+      "path": "supabase/migrations/20270509000005_create_clone_academic_structure_rpc.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511090000",
+      "path": "supabase/migrations/20270511090000_fix_can_manage_school_roles.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511093000",
+      "path": "supabase/migrations/20270511093000_fix_outbox_events_insert_policy.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511095000",
+      "path": "supabase/migrations/20270511095000_expand_outbox_events_insert_roles.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511100500",
+      "path": "supabase/migrations/20270511100500_add_secretario_role_alias.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511103000",
+      "path": "supabase/migrations/20270511103000_fix_pagamento_outbox_trigger_security.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511112000",
+      "path": "supabase/migrations/20270511112000_fix_emitir_recibo_outbox_columns.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511130000",
+      "path": "supabase/migrations/20270511130000_create_school_branding_bucket.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511143000",
+      "path": "supabase/migrations/20270511143000_financeiro_cobranca_cases_events.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511170000",
+      "path": "supabase/migrations/20270511170000_pagamentos_recentes_humanized_view_and_index.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511174500",
+      "path": "supabase/migrations/20270511174500_fix_refresh_mv_admin_matriculas_por_mes_schema.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511183000",
+      "path": "supabase/migrations/20270511183000_fix_financeiro_kpis_mes_remove_active_year_filter.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511184500",
+      "path": "supabase/migrations/20270511184500_financeiro_kpis_mes_enforce_active_year.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511193000",
+      "path": "supabase/migrations/20270511193000_create_vw_mensalidades_status_ano_ativo.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270511195000",
+      "path": "supabase/migrations/20270511195000_create_vw_mensalidades_operacional_status_ano_ativo.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270512000000",
+      "path": "supabase/migrations/20270512000000_enhance_recibo_snapshot_with_student_and_class_data.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270512102000",
+      "path": "supabase/migrations/20270512102000_fix_admissao_convert_reuse_existing_aluno.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270514110000",
+      "path": "supabase/migrations/20270514110000_set_turmas_capacidade_default_70.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270516093000",
+      "path": "supabase/migrations/20270516093000_fix_transferir_aluno_turma_schema_drift.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270516103000",
+      "path": "supabase/migrations/20270516103000_assign_numero_chamada_consistently.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270516113000",
+      "path": "supabase/migrations/20270516113000_k12_composite_role_inheritance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270517113000",
+      "path": "supabase/migrations/20270517113000_extend_pautas_lote_jobs_for_nominal_and_attendance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270518093000",
+      "path": "supabase/migrations/20270518093000_fix_escolas_identity_update_policy.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270518195000",
+      "path": "supabase/migrations/20270518195000_create_get_escola_document_branding_rpc.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270519113000",
+      "path": "supabase/migrations/20270519113000_preserve_existing_role_on_professor_create.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270519121500",
+      "path": "supabase/migrations/20270519121500_relax_teacher_skill_requirement_on_assignment.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270519133000",
+      "path": "supabase/migrations/20270519133000_extend_financeiro_propinas_read_models.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270519150000",
+      "path": "supabase/migrations/20270519150000_align_can_manage_school_with_role_inheritance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270519152000",
+      "path": "supabase/migrations/20270519152000_align_financeiro_propinas_views_with_portal_access.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270519161000",
+      "path": "supabase/migrations/20270519161000_align_has_access_to_escola_with_portal_contract.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270521090000",
+      "path": "supabase/migrations/20270521090000_documentos_emitidos_print_tracking.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270521101500",
+      "path": "supabase/migrations/20270521101500_align_k12_admin_role_inheritance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270521162000",
+      "path": "supabase/migrations/20270521162000_block_future_mensalidade_payment_when_prior_open.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270522090000",
+      "path": "supabase/migrations/20270522090000_unify_registrar_pagamento_overloads.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270522100000",
+      "path": "supabase/migrations/20270522100000_fix_cross_year_mensalidade_competencia_root_cause.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270523120000",
+      "path": "supabase/migrations/20270523120000_align_admin_financeiro_with_admin_role_inheritance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270526120000",
+      "path": "supabase/migrations/20270526120000_relatorio_financeiro_escolar_phase2_mvs.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270528120000",
+      "path": "supabase/migrations/20270528120000_relatorio_financeiro_escolar_phase3_captacao.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270529100000",
+      "path": "supabase/migrations/20270529100000_admissoes_p1_indexes_and_mv_refresh.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270529110000",
+      "path": "supabase/migrations/20270529110000_admissoes_p15_normalized_columns.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270529113000",
+      "path": "supabase/migrations/20270529113000_admissoes_p16_unique_partial_indexes.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270529120000",
+      "path": "supabase/migrations/20270529120000_admissoes_public_protocol_lookup_rpc.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270529123000",
+      "path": "supabase/migrations/20270529123000_admissoes_public_protocol_and_vault_rate_limit.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270602120000",
+      "path": "supabase/migrations/20270602120000_admissoes_capacidade_hard_gate_override.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270602123000",
+      "path": "supabase/migrations/20270602123000_admissoes_diretor_override_role.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270602124000",
+      "path": "supabase/migrations/20270602124000_admissoes_diretor_convert_permission.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270602125000",
+      "path": "supabase/migrations/20270602125000_admissoes_reupload_documento_pendente_rpc.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270602125500",
+      "path": "supabase/migrations/20270602125500_admissoes_turma_ocupacao_inclui_reservas.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270602130000",
+      "path": "supabase/migrations/20270602130000_admissoes_gargalos_kpis_view.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270603112000",
+      "path": "supabase/migrations/20270603112000_secretaria_alunos_search_unaccent.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270603113000",
+      "path": "supabase/migrations/20270603113000_secretaria_alunos_search_indexed.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270603114000",
+      "path": "supabase/migrations/20270603114000_secretaria_alunos_search_generated_vector.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270603115000",
+      "path": "supabase/migrations/20270603115000_admissoes_lookup_usa_protocolo_publico.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270603120000",
+      "path": "supabase/migrations/20270603120000_admissoes_protocolo_curto_por_ano.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270603123000",
+      "path": "supabase/migrations/20270603123000_admissoes_reserva_expiracao_configuravel.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270603124500",
+      "path": "supabase/migrations/20270603124500_admissoes_marcar_pendencias_documentos.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270603130000",
+      "path": "supabase/migrations/20270603130000_admissoes_documentos_reenviados_status.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270603131500",
+      "path": "supabase/migrations/20270603131500_admissoes_catalogo_sla_revisao_documental.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270614120000",
+      "path": "supabase/migrations/20270614120000_guard_pre_candidatura_sem_turma.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270614121000",
+      "path": "supabase/migrations/20270614121000_admissao_promover_pre_candidatura.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270616130000",
+      "path": "supabase/migrations/20270616130000_fix_financeiro_kpis_mes_competencia.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270616133000",
+      "path": "supabase/migrations/20270616133000_financeiro_kpis_mes_pago_competencia.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270618100000",
+      "path": "supabase/migrations/20270618100000_historico_transitado_foundation.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270618123000",
+      "path": "supabase/migrations/20270618123000_certificado_snapshot_modelo_nona_classe.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270619164500",
+      "path": "supabase/migrations/20270619164500_fix_aluno_encarregados_rls_recursion.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270623123000",
+      "path": "supabase/migrations/20270623123000_enforce_onboarding_upload_owner_type.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270623130000",
+      "path": "supabase/migrations/20270623130000_influencer_portal_opaque_sessions.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270624093000",
+      "path": "supabase/migrations/20270624093000_fix_pagamento_outbox_trigger_definer.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270625104500",
+      "path": "supabase/migrations/20270625104500_grant_insert_ai_school_settings.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270628130000",
+      "path": "supabase/migrations/20270628130000_partner_commission_activation_and_trial.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270628131000",
+      "path": "supabase/migrations/20270628131000_onboarding_planilhas_shared_owner.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270629100000",
+      "path": "supabase/migrations/20270629100000_partner_portal_team_management.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270629103000",
+      "path": "supabase/migrations/20270629103000_crm_lead_responsavel_membro.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270629110000",
+      "path": "supabase/migrations/20270629110000_crm_lead_conversion_guards_and_commercial_edit.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270629113000",
+      "path": "supabase/migrations/20270629113000_crm_lead_proposal_acceptance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270629120000",
+      "path": "supabase/migrations/20270629120000_onboarding_implantation_checklist_foundation.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270629123000",
+      "path": "supabase/migrations/20270629123000_onboarding_acceptance_term_gate.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270629124000",
+      "path": "supabase/migrations/20270629124000_partner_portal_acceptance_fields.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270629130000",
+      "path": "supabase/migrations/20270629130000_partner_support_tickets_l1.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270630100000",
+      "path": "supabase/migrations/20270630100000_partner_document_triage_sprint4.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270630113000",
+      "path": "supabase/migrations/20270630113000_partner_commission_payouts_sprint7.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270630122000",
+      "path": "supabase/migrations/20270630122000_partner_payout_reopen_unique_index.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270630133000",
+      "path": "supabase/migrations/20270630133000_partner_school_360_filters_risk_fk.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270630143000",
+      "path": "supabase/migrations/20270630143000_partner_tasks_and_commercial_proposals.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270630153000",
+      "path": "supabase/migrations/20270630153000_link_marketing_leads_to_crm.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270702150000",
+      "path": "supabase/migrations/20270702150000_add_curriculum_preset_to_onboarding.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270703120000",
+      "path": "supabase/migrations/20270703120000_add_organization_contacts_to_onboarding.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270704100000",
+      "path": "supabase/migrations/20270704100000_organic_turmas_importation_evolution.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270705120000",
+      "path": "supabase/migrations/20270705120000_delete_influencer_member_by_session.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270708120000",
+      "path": "supabase/migrations/20270708120000_align_admin_financeiro_with_secretaria_inheritance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270709100000",
+      "path": "supabase/migrations/20270709100000_exam_classes_final_month_billing.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270713100000",
+      "path": "supabase/migrations/20270713100000_super_admin_reclassificar_aluno_turma.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270713102000",
+      "path": "supabase/migrations/20270713102000_search_global_allow_school_access.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270714103000",
+      "path": "supabase/migrations/20270714103000_global_search_fast_path_indexes.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270714112000",
+      "path": "supabase/migrations/20270714112000_harden_radar_inadimplencia_grants.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718120000",
+      "path": "supabase/migrations/20270718120000_restore_required_mv_cron_jobs.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718123000",
+      "path": "supabase/migrations/20270718123000_create_ai_insights.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718123500",
+      "path": "supabase/migrations/20270718123500_harden_ai_insights_grants.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718130000",
+      "path": "supabase/migrations/20270718130000_harden_public_function_default_privileges.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718131000",
+      "path": "supabase/migrations/20270718131000_revoke_client_execute_from_trigger_functions.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718132000",
+      "path": "supabase/migrations/20270718132000_harden_internal_mv_refresh_grants.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718133000",
+      "path": "supabase/migrations/20270718133000_harden_boletim_refresh_grant.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718134000",
+      "path": "supabase/migrations/20270718134000_fix_remaining_function_search_paths.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718135000",
+      "path": "supabase/migrations/20270718135000_revoke_public_anon_admin_function_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718140000",
+      "path": "supabase/migrations/20270718140000_guard_admin_health_functions.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718141000",
+      "path": "supabase/migrations/20270718141000_remove_public_bucket_listing_policies.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718142000",
+      "path": "supabase/migrations/20270718142000_remove_permissive_crm_leads_write_policies.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718143000",
+      "path": "supabase/migrations/20270718143000_harden_formacao_funnel_insert_policies.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718144000",
+      "path": "supabase/migrations/20270718144000_harden_formacao_leads_insert_policy.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718145000",
+      "path": "supabase/migrations/20270718145000_optimize_formacao_funnel_auth_initplan.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718151000",
+      "path": "supabase/migrations/20270718151000_harden_internal_outbox_function_grants.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718152000",
+      "path": "supabase/migrations/20270718152000_remove_public_marketing_leads_insert_policy.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718153000",
+      "path": "supabase/migrations/20270718153000_revoke_anon_backoffice_function_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718154000",
+      "path": "supabase/migrations/20270718154000_revoke_anon_financial_function_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718155000",
+      "path": "supabase/migrations/20270718155000_revoke_anon_admissions_function_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718160000",
+      "path": "supabase/migrations/20270718160000_revoke_anon_academic_admin_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718161000",
+      "path": "supabase/migrations/20270718161000_revoke_anon_pedagogical_operations_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718162000",
+      "path": "supabase/migrations/20270718162000_revoke_anon_formacao_backoffice_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718163000",
+      "path": "supabase/migrations/20270718163000_revoke_anon_super_admin_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718164000",
+      "path": "supabase/migrations/20270718164000_harden_internal_trigger_maintenance_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718165000",
+      "path": "supabase/migrations/20270718165000_revoke_anon_remaining_admin_operations.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718170000",
+      "path": "supabase/migrations/20270718170000_revoke_anon_sensitive_operational_reads.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718171000",
+      "path": "supabase/migrations/20270718171000_revoke_anon_student_and_auxiliary_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718172000",
+      "path": "supabase/migrations/20270718172000_harden_diagnostic_utility_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718173000",
+      "path": "supabase/migrations/20270718173000_revoke_anon_unreferenced_auth_helpers.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718174000",
+      "path": "supabase/migrations/20270718174000_harden_internal_generator_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718175000",
+      "path": "supabase/migrations/20270718175000_harden_school_utility_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718180000",
+      "path": "supabase/migrations/20270718180000_harden_influencer_portal_session_login.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718181000",
+      "path": "supabase/migrations/20270718181000_guard_formacao_self_service_user_identity.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718182000",
+      "path": "supabase/migrations/20270718182000_harden_formacao_self_service_precheck.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718183000",
+      "path": "supabase/migrations/20270718183000_restore_onboarding_public_handoff_grants.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718184000",
+      "path": "supabase/migrations/20270718184000_add_token_bound_onboarding_public_handoff.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718185000",
+      "path": "supabase/migrations/20270718185000_revoke_anon_generic_onboarding_handoff.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718190000",
+      "path": "supabase/migrations/20270718190000_harden_onboarding_tracking_payload.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718191000",
+      "path": "supabase/migrations/20270718191000_revoke_anon_internal_auth_helpers.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718192000",
+      "path": "supabase/migrations/20270718192000_remove_public_inherited_execute_from_public_rpcs.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718193000",
+      "path": "supabase/migrations/20270718193000_add_token_bound_onboarding_doubt_rpc.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718194000",
+      "path": "supabase/migrations/20270718194000_close_onboarding_doubts_direct_insert.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718195000",
+      "path": "supabase/migrations/20270718195000_restrict_generic_public_rate_limit_helper.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718196000",
+      "path": "supabase/migrations/20270718196000_restrict_internal_maintenance_rpcs.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270718197000",
+      "path": "supabase/migrations/20270718197000_restrict_admin_recalc_all_aggregates.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270720120000",
+      "path": "supabase/migrations/20270720120000_fix_audit_request_context_execute.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270720121500",
+      "path": "supabase/migrations/20270720121500_harden_audit_dml_trigger_execution.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270726110500",
+      "path": "supabase/migrations/20270726110500_fix_radar_inadimplencia_authenticated_access.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270726111500",
+      "path": "supabase/migrations/20270726111500_harden_radar_inadimplencia_finance_roles.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270726115000",
+      "path": "supabase/migrations/20270726115000_create_pedagogical_risk_radar.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270730230000",
+      "path": "supabase/migrations/20270730230000_create_operacoes_dashboard_work_mv.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270802090000",
+      "path": "supabase/migrations/20270802090000_create_financeiro_carteira_alunos_mv.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270802091000",
+      "path": "supabase/migrations/20270802091000_fix_financeiro_carteira_risk_balance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270803130000",
+      "path": "supabase/migrations/20270803130000_complete_k12_rollover.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270803131000",
+      "path": "supabase/migrations/20270803131000_seed_calendarios_k12_2026_2027.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270815100000",
+      "path": "supabase/migrations/20270815100000_exam_class_billing_windows.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270815110000",
+      "path": "supabase/migrations/20270815110000_single_source_turma_billing_window.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270815120000",
+      "path": "supabase/migrations/20270815120000_allow_professor_assignment_across_turnos.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270815130000",
+      "path": "supabase/migrations/20270815130000_set_default_professor_max_hours_24.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270822120000",
+      "path": "supabase/migrations/20270822120000_align_portal_rematricula_historical_sources.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270822121000",
+      "path": "supabase/migrations/20270822121000_restore_rematricula_transition_contracts.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270823143100",
+      "path": "supabase/migrations/20270823143100_align_portal_rematricula_class_pricing.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270823231000",
+      "path": "supabase/migrations/20270823231000_backfill_curriculum_weekly_hours_from_presets.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270824080000",
+      "path": "supabase/migrations/20270824080000_garantir_vinculo_financeiro_rematricula.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270824120000",
+      "path": "supabase/migrations/20270824120000_klasse_assisted_transition_cohort.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270826128000",
+      "path": "supabase/migrations/20270826128000_rematricula_contract_parity.sql",
+      "production_candidates": [
+        "20261002115520"
+      ]
+    },
+    {
+      "repository_version": "20270826129000",
+      "path": "supabase/migrations/20270826129000_rematricula_retention_repeat.sql",
+      "production_candidates": [
+        "20261002125251"
+      ]
+    },
+    {
+      "repository_version": "20270826130000",
+      "path": "supabase/migrations/20270826130000_fix_global_search_runtime.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20270826131000",
+      "path": "supabase/migrations/20270826131000_harden_lancar_notas_batch_authz_scale.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271026120000",
+      "path": "supabase/migrations/20271026120000_grant_receipt_worker_rpc_service_role.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271026121500",
+      "path": "supabase/migrations/20271026121500_freeze_unhomologated_fiscal_issuance.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271027120000",
+      "path": "supabase/migrations/20271027120000_lifecycle_ssot_post_replay_guard.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271029100000",
+      "path": "supabase/migrations/20271029100000_lifecycle_reconciliation_evidence_guards.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271029110000",
+      "path": "supabase/migrations/20271029110000_curtume_class_metadata_and_transition_lineage.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271029120000",
+      "path": "supabase/migrations/20271029120000_curtume_legal_history_destination_guard.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271029130000",
+      "path": "supabase/migrations/20271029130000_curtume_turma_classe_number_consistency.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271029140000",
+      "path": "supabase/migrations/20271029140000_global_academic_class_metadata_contract.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271029150000",
+      "path": "supabase/migrations/20271029150000_enrollment_context_atomic_authorized_create.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271029151000",
+      "path": "supabase/migrations/20271029151000_enrollment_view_academic_year_ssot.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271109050000",
+      "path": "supabase/migrations/20271109050000_balcao_rematricula_fora_epoca_direta.sql",
+      "production_candidates": [
+        "20261110083000"
+      ]
+    },
+    {
+      "repository_version": "20271112100000",
+      "path": "supabase/migrations/20271112100000_rematricula_finalization_payment_guard.sql",
+      "production_candidates": [
+        "20261113104549"
+      ]
+    },
+    {
+      "repository_version": "20271116090000",
+      "path": "supabase/migrations/20271116090000_balcao_retificacao_classe_repreco_pendentes.sql",
+      "production_candidates": [
+        "20261116142853"
+      ]
+    },
+    {
+      "repository_version": "20271117110000",
+      "path": "supabase/migrations/20271117110000_assign_professor_multiplas_turmas.sql",
+      "production_candidates": [
+        "20261117155509"
+      ]
+    },
+    {
+      "repository_version": "20271117111500",
+      "path": "supabase/migrations/20271117111500_professor_assignment_roster_academic_year.sql",
+      "production_candidates": [
+        "20261117155521"
+      ]
+    },
+    {
+      "repository_version": "20271117172000",
+      "path": "supabase/migrations/20271117172000_trocar_professor_turma_disciplina_atomic.sql",
+      "production_candidates": [
+        "20261117170709"
+      ]
+    },
+    {
+      "repository_version": "20271117173000",
+      "path": "supabase/migrations/20271117173000_raa_historical_finalists_and_voided_destinations.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271117190000",
+      "path": "supabase/migrations/20271117190000_curtume_fechar_pautas_2025_lote.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271117210000",
+      "path": "supabase/migrations/20271117210000_curtume_2025_matriz_pauta_6a.sql",
+      "production_candidates": [
+        "20261117191115"
+      ]
+    },
+    {
+      "repository_version": "20271117220000",
+      "path": "supabase/migrations/20271117220000_curtume_2025_disable_non_pauta_curriculum.sql",
+      "production_candidates": [
+        "20261117193332"
+      ]
+    },
+    {
+      "repository_version": "20271117230000",
+      "path": "supabase/migrations/20271117230000_curtume_2025_signed_operational_grades_reconciliation.sql",
+      "production_candidates": [
+        "20261118004214"
+      ]
+    },
+    {
+      "repository_version": "20271118090000",
+      "path": "supabase/migrations/20271118090000_curtume_2025_lote_admin_financeiro.sql",
+      "production_candidates": [
+        "20261118150418"
+      ]
+    },
+    {
+      "repository_version": "20271119090000",
+      "path": "supabase/migrations/20271119090000_matricula_desistencia_operacional_v1.sql",
+      "production_candidates": [
+        "20261119164429"
+      ]
+    },
+    {
+      "repository_version": "20271119093000",
+      "path": "supabase/migrations/20271119093000_matricula_desistencia_reativacao_v2.sql",
+      "production_candidates": [
+        "20261119164447"
+      ]
+    },
+    {
+      "repository_version": "20271119103000",
+      "path": "supabase/migrations/20271119103000_receipts_class_from_charged_enrollment.sql",
+      "production_candidates": [
+        "20261119133654"
+      ]
+    },
+    {
+      "repository_version": "20271119121000",
+      "path": "supabase/migrations/20271119121000_balcao_rematricula_transicoes_idempotentes.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271120120000",
+      "path": "supabase/migrations/20271120120000_service_receipts_class_same_academic_year.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271120233000",
+      "path": "supabase/migrations/20271120233000_partner_setup_live_school_status.sql",
+      "production_candidates": [
+        "20261120224054"
+      ]
+    },
+    {
+      "repository_version": "20271129012000",
+      "path": "supabase/migrations/20271129012000_pauta_trimestral_conclusao_notificacao.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271130090000",
+      "path": "supabase/migrations/20271130090000_consolidate_pg_cron_io_free_tier.sql",
+      "production_candidates": []
+    },
+    {
+      "repository_version": "20271130092000",
+      "path": "supabase/migrations/20271130092000_push_subscriptions_tenant_rls.sql",
+      "production_candidates": [
+        "20261121175354"
+      ]
+    },
+    {
+      "repository_version": "20271130110000",
+      "path": "supabase/migrations/20271130110000_boletim_change_aware_refresh.sql",
+      "production_candidates": [
+        "20261121181525"
+      ]
+    },
+    {
+      "repository_version": "20271130113000",
+      "path": "supabase/migrations/20271130113000_incremental_top_course_averages.sql",
+      "production_candidates": [
+        "20261121181545"
+      ]
+    },
+    {
+      "repository_version": "20271130114500",
+      "path": "supabase/migrations/20271130114500_hotfix_boletim_refresh_greatest.sql",
+      "production_candidates": [
+        "20261121181634"
+      ]
+    },
+    {
+      "repository_version": "20271201110000",
+      "path": "supabase/migrations/20271201110000_raa_activation_guard_reconciled.sql",
+      "production_candidates": [
+        "20261122161029"
+      ]
+    },
+    {
+      "repository_version": "20271204031100",
+      "path": "supabase/migrations/20271204031100_horarios_publication_guard.sql",
+      "production_candidates": []
+    }
+  ]
+}
