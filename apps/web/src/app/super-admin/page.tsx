@@ -29,7 +29,8 @@ function fulfilled<T>(result: PromiseSettledResult<T>): T | undefined {
   return result.status === "fulfilled" ? result.value : undefined;
 }
 
-export default async function SuperAdminDashboard() {
+// Capture the clock at the authenticated data-loading boundary, once per request.
+async function loadDashboardSnapshot() {
   const supabase = await supabaseServerTyped<DBWithRPC>();
   const { data: auth, error: authError } = await supabase.auth.getUser();
   if (authError || !auth.user) redirect("/redirect");
@@ -51,6 +52,11 @@ export default async function SuperAdminDashboard() {
     readOutboxSummary(),
   ] as const);
 
+  return { results, now: Date.now() };
+}
+
+export default async function SuperAdminDashboard() {
+  const { results, now } = await loadDashboardSnapshot();
   const active = fulfilled(results[0]);
   const people = fulfilled(results[1]);
   const students = fulfilled(results[2]);
@@ -64,12 +70,11 @@ export default async function SuperAdminDashboard() {
   const activeUsers = !presence?.error && presenceData && typeof presenceData === "object" && !Array.isArray(presenceData) && typeof presenceData.total === "number" && Number.isSafeInteger(presenceData.total) && presenceData.total >= 0 ? presenceData.total : null;
 
   const schools = health && !health.error && Array.isArray(health.data) ? health.data as unknown as School[] : undefined;
-  const now = Date.now();
   const risk = schools?.filter(s => {
     const access = s.ultimo_acesso ? Date.parse(s.ultimo_acesso) : NaN;
     return !Number.isFinite(access) || now - access > 5 * 86400000;
   }).length;
-  const score = schools?.length ? Math.round(schools.reduce((sum, s) => sum + calcularSaudeEscola(s), 0) / schools.length) : undefined;
+  const score = schools?.length ? Math.round(schools.reduce((sum, s) => sum + calcularSaudeEscola(s, now), 0) / schools.length) : undefined;
   const pending = schools?.filter(s => !s.onboarding_finalizado).length;
   const studentTotal = students && !students.error && Array.isArray(students.data) && students.count === students.data.length
     && students.data.every((r: { alunos_ativos: unknown }) => typeof r.alunos_ativos === "number" && Number.isFinite(r.alunos_ativos))
