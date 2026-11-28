@@ -1,5 +1,5 @@
 "use client";
-import { useEffect,useRef,useState } from "react";
+import { useEffect,useLayoutEffect,useRef,useState } from "react";
 import dynamic from "next/dynamic";
 import { EditorContent,Node,NodeViewWrapper,ReactNodeViewRenderer,useEditor,useEditorState,type JSONContent,type NodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -57,6 +57,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  const [formattingOpen,setFormattingOpen]=useState(false);
  const surface=useRef<HTMLDivElement>(null);
  const formulaEntry=useRef<HTMLDivElement>(null);
+ const wasFormulaOpen=useRef(false);
  const editor=useEditor({
   immediatelyRender:false,extensions:[StarterKit.configure({blockquote:false,bulletList:false,orderedList:false,listItem:false,heading:false,codeBlock:false,code:false,strike:false,link:false,horizontalRule:false,trailingNode:false}),FormulaNode],
   content:toEditor(block),
@@ -66,13 +67,18 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  });
  const state=useEditorState({editor,selector:({editor:e})=>({bold:e?.isActive("bold")??false,italic:e?.isActive("italic")??false,underline:e?.isActive("underline")??false,formula:((selection,node)=>Boolean(node?.type.name==="formula"&&selection&&selection.to-selection.from===node.nodeSize))(e?.state.selection,e?.state.doc.nodeAt(e.state.selection.from))})});
  useEffect(()=>{editor?.setEditable(!disabled&&!formula,false);},[editor,disabled,formula]);
- useEffect(()=>{
-  if(!formula)return;
-  // Enter the formula workspace without focusing an editable field or opening the keyboard.
-  const entry=formulaEntry.current;
-  const active=document.activeElement;
-  if(entry&&(!active||active===document.body||surface.current?.contains(active)&&!entry.contains(active)))entry.focus({preventScroll:true});
- },[formula]);
+ useLayoutEffect(()=>{
+  // The modal focus trap may temporarily focus its header when the old
+  // toolbar is hidden. Transfer focus at the committed view transition,
+  // not in a delayed callback that depends on the interim active element.
+  const open=Boolean(formula);
+  if(open&&!wasFormulaOpen.current){
+   formulaEntry.current?.focus({preventScroll:true});
+  }else if(!open&&wasFormulaOpen.current&&!disabled){
+   surface.current?.querySelector<HTMLButtonElement>("#provas-formula-trigger")?.focus({preventScroll:true});
+  }
+  wasFormulaOpen.current=open;
+ },[formula,disabled]);
  useEffect(()=>{if(editor){const scroll=surface.current?.closest<HTMLElement>("[data-modal-scroll]");if(scroll)scroll.scrollTop=0;}},[editor,formula]);
  if(!editor)return <p role="status" className="text-sm text-muted-foreground">A carregar editor...</p>;
  const blocked=disabled||Boolean(formula);
@@ -81,14 +87,8 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   const {from,to}=editor.state.selection;
   const selectedNode=editor.state.doc.nodeAt(from);
   const latex=selectedNode?.type.name==="formula"&&to-from===selectedNode.nodeSize?String(selectedNode.attrs.latex??""):"";
-  editor.commands.blur();setFormula({latex,from,to});
+  setFormula({latex,from,to});
  }
- const returnFocus=()=>requestAnimationFrame(()=>{
-  // Do not steal focus from a subsequent interaction with the question.
-  const active=document.activeElement;
-  if(active&&active!==document.body&&active.isConnected)return;
-  surface.current?.querySelector<HTMLButtonElement>("#provas-formula-trigger")?.focus({preventScroll:true});
- });
  function cancelFormula(){
   if(!editor||!formula)return;
   editor.setEditable(!disabled,false);
@@ -100,7 +100,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   }else if(formula.from>=0&&formula.to<=editor.state.doc.content.size){
    editor.commands.setTextSelection({from:formula.from,to:formula.to});
   }
-  setFormula(null);returnFocus();
+  setFormula(null);
  }
  return <div ref={surface} className="min-w-0 space-y-3 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
   <div className={"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border focus-within:ring-4 focus-within:ring-klasse-gold/20 "+(formula?"hidden":"")}>
@@ -121,7 +121,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
     if(disabled)return;
     editor.setEditable(true,false);
     if(!editor.chain().insertContentAt({from:formula.from,to:formula.to},{type:"formula",attrs:{latex}}).run()){editor.setEditable(false,false);return;}
-    setFormula(null);returnFocus();
+    setFormula(null);
   }}/></div>}
   {!formula&&<div className="flex justify-end border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"><Button type="button" className="w-full sm:w-auto" tone="gold" disabled={blocked} onClick={onDone}><Check/> Concluir edição</Button></div>}
  </div>;
