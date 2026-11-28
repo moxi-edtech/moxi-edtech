@@ -118,3 +118,17 @@ export function alineaInsertionIndex(blocks:readonly Bloco[],index:number):numbe
  }
  return insertion;
 }
+
+
+/** Presentation only: the document remains a single ordered list of blocks. */
+export function blockEditorKind(tipo:QuestionType):"group"|"support"|"question"{
+ return tipo==="grupo"?"group":tipo==="texto"?"support":"question";
+}
+/** Add a question at the end of the current section, not the end of the
+ * entire exam. Keep existing questions, alíneas and support in their order. */
+export function questionInsertionIndex(blocks:readonly Bloco[],index:number):number{
+ if(!blocks[index])return blocks.length;
+ let next=index+1;
+ while(next<blocks.length&&blocks[next].tipo!=="grupo")next++;
+ return next;
+}
