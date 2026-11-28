@@ -1,5 +1,5 @@
 "use client";
-import { useRef,useState,type ReactNode } from "react";
+import { useLayoutEffect,useRef,useState,type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft,Plus,Trash2,MoveLeft,MoveRight,Undo2,Redo2,SlidersHorizontal,Ellipsis } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -38,6 +38,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  const [category,setCategory]=useState<FormulaCategory>("Aritmética");
  const [modelSeparator,setModelSeparator]=useState<"+"|"-"|"\\times"|"\\div">("+");
  const expressionRef=useRef<HTMLDivElement>(null);
+ useLayoutEffect(()=>{expressionRef.current?.scrollIntoView({block:"nearest",inline:"nearest"});},[]);
  const [error,setError]=useState("");
  const [advanced,setAdvanced]=useState(false);
  const [more,setMore]=useState(false);
