@@ -630,3 +630,31 @@ test("matrix navigation is row-major and retains nested values and boundaries",(
  assert.equal(serializeMath(tree),source);
  assert.equal(adjacentMathCell(tree,[],1),null);
 });
+
+
+test("all catalog models can be added instantly and repeatedly to a visual expression",()=>{
+ const {formulaModels,modelExpression}=require("../../src/lib/provas/formulaModels.ts");
+ const {parseMath,appendMathModel,serializeMath,validMathExpression,modelMathTree,replaceMathAt,mathTreeValid}=require("../../src/lib/provas/formulaAst.ts");
+ const seed=parseMath("2");
+ for(const model of formulaModels){
+  const expected=modelExpression(model.id,model.fields.map(f=>f.example));
+  const first=appendMathModel([],model.id);
+  assert.ok(first,model.id);assert.equal(first.index,0);assert.equal(serializeMath(first.nodes),expected);
+  const joined=appendMathModel(seed,model.id);
+  assert.ok(joined,model.id);assert.equal(joined.index,2);
+  assert.equal(validMathExpression(joined.nodes),"2+"+expected,model.id);
+  assert.equal(serializeMath(seed),"2","existing expression is immutable");
+  const repeat=appendMathModel(first.nodes,model.id);
+  assert.ok(repeat,model.id);assert.equal(validMathExpression(repeat.nodes),expected+"+"+expected,model.id);
+ }
+ assert.equal(serializeMath(appendMathModel(parseMath("2+"),"fracao").nodes),"2+\\frac{3}{4}");
+ assert.equal(serializeMath(appendMathModel(parseMath("2="),"numero").nodes),"2=3");
+ assert.equal(serializeMath(appendMathModel(seed,"raiz","\\times").nodes),"2\\times\\sqrt{25}");
+ const base=parseMath("\\frac{2}{5}");
+ const nested=appendMathModel(seed,"raiz");
+ assert.equal(validMathExpression(replaceMathAt(base,[{index:0,slot:"numerator"}],nested.nodes)),"\\frac{2+\\sqrt{25}}{5}");
+ const matrix=modelMathTree("matriz");
+ const nestedGrid=replaceMathAt(matrix,[{index:0,slot:"cell:0:0"}],matrix);
+ assert.equal(mathTreeValid(nestedGrid,true),false,"nested grids must remain blocked");
+ assert.equal(appendMathModel(parseMath("1".repeat(299)),"fracao"),null,"character limit remains enforced");
+});
