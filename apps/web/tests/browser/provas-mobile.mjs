@@ -305,6 +305,13 @@ try{
     await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
     await editor.getByRole("button",{name:"Raiz quadrada",exact:true}).tap();
     assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}-\\sqrt{25}+\\sqrt{25}");
+    await page.waitForFunction(()=>{
+     const viewport=document.querySelector('[aria-label="Elementos da expressão"]');
+     const term=Array.from(viewport?.querySelectorAll("[data-math-address]")??[]).find(el=>el.getAttribute("data-math-address")==="[[],7]");
+     if(!viewport||!term)return false;
+     const area=viewport.getBoundingClientRect(),rect=term.getBoundingClientRect();
+     return viewport.scrollLeft>0&&rect.left>=area.left-2&&rect.right<=area.right+2;
+    });
     await editor.getByRole("button",{name:"Numerador · 3",exact:true}).tap();
     await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
     await editor.getByRole("button",{name:"Potência",exact:true}).tap();
@@ -312,6 +319,19 @@ try{
     await noOverflow(page,"aggregated models "+width);
     page.once("dialog",d=>d.accept());
     await editor.getByRole("button",{name:"Voltar",exact:true}).click();
+    await category.selectOption("Álgebra linear");
+    await modular.getByRole("button",{name:"Matriz",exact:true}).tap();
+    const matrixSource=await preview.locator("annotation").textContent();
+    await editor.getByRole("button",{name:"Linha 1 · Coluna 1 · 2",exact:true}).tap();
+    await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
+    await editor.getByLabel("Categoria de modelos a adicionar").selectOption("Álgebra linear");
+    await editor.getByRole("button",{name:"Matriz",exact:true}).tap();
+    assert.equal(await preview.locator("annotation").textContent(),matrixSource,"rejected nested grid preserves the entire previous expression");
+    await editor.getByText("Não foi possível efectuar a alteração neste local. A expressão anterior foi preservada.",{exact:true}).waitFor();
+    assert.equal(await editor.getByRole("button",{name:"Inserir fórmula",exact:true}).isEnabled(),true,"operation warning does not block a valid expression");
+    await editor.getByRole("button",{name:"Fechar aviso",exact:true}).tap();
+    await editor.getByRole("button",{name:"Voltar",exact:true}).click();
+    await category.selectOption("Aritmética");
    }
    await modular.getByRole("button",{name:"Criar expressão livre",exact:true}).click();
    const free=dialog.getByRole("region",{name:"Compositor de estruturas"});
@@ -330,6 +350,15 @@ try{
    await free.getByLabel("Valor ou variável",{exact:true}).fill("3");
    assert.equal(await freePreview.locator("annotation").textContent(),"{12}^{3}");
    assert.equal(await freePreview.locator("msup").count(),1);
+   const freeExpression=free.getByRole("group",{name:"Elementos da expressão"});
+   assert.doesNotMatch(await freeExpression.innerText(),/[{}]/,"technical grouping braces must not be visible");
+   await free.getByRole("button",{name:"Expressão interna · 12",exact:true}).tap();
+   await free.getByRole("button",{name:"Remover elemento seleccionado",exact:true}).tap();
+   assert.equal(await free.getByRole("button",{name:"Preencher Expressão",exact:true}).isVisible(),true,"base and attached exponent are removed together");
+   assert.equal(await free.getByRole("button",{name:"Inserir fórmula",exact:true}).isDisabled(),true);
+   await free.getByRole("button",{name:"Desfazer",exact:true}).tap();
+   assert.equal(await freePreview.locator("annotation").textContent(),"{12}^{3}");
+   await free.getByRole("button",{name:"Expoente · 3",exact:true}).tap();
    await free.getByRole("button",{name:"Expressão inteira",exact:true}).click();
    await free.getByRole("button",{name:"Inserir operador +",exact:true}).tap();
    await free.getByRole("button",{name:"Número / variável",exact:true}).click();
