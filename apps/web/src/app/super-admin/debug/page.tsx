@@ -23,7 +23,7 @@ function Row({ label, value }: { label: string; value: string }) {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="bg-card rounded-lg shadow p-4">
+    <div className="bg-card rounded-xl border border-border p-4">
       <h2 className="font-semibold text-foreground mb-3">{title}</h2>
       {children}
     </div>
@@ -74,7 +74,7 @@ function SessionDebug() {
       </div>
 
       {loading && <div>Carregando…</div>}
-      {error && <div className="text-red-600 dark:text-red-300">Erro: {error}</div>}
+      {error && <div className="text-destructive">Erro: {error}</div>}
 
       {data && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
