@@ -221,7 +221,17 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
      {control("Seleccionar raiz","√","self-stretch text-xl")}
      <span className="border-t border-current pt-1">{slot(i,"body",node.body,"Radicando")}</span>
     </span>;
-    if(node.kind==="wrapper")return <span key={i} data-math-address={address} className="inline-flex shrink-0 flex-col items-center gap-1">{control(mathNodeLabel(node),<MathPreview source={node.command+"{x}"}/>,"text-xs")}{slot(i,"body",node.body,"Expressão interna")}</span>;
+    if(node.kind==="wrapper"){
+     const glyphs={"\\vec":"→","\\overline":"¯","\\underline":"_","\\hat":"ˆ","\\bar":"¯","\\mathrm":"A","\\mathbf":"B","\\mathit":"I"} as const;
+     const decoration=node.command==="\\overline"||node.command==="\\bar"?"border-t border-current":node.command==="\\underline"?"border-b border-current":node.command==="\\mathbf"?"font-bold":node.command==="\\mathit"?"italic":"";
+     return <span key={i} data-math-address={address} className="inline-flex shrink-0 items-center gap-1">
+      {control(mathNodeLabel(node),glyphs[node.command],"text-xs")}
+      <span className={"relative inline-flex items-center "+decoration}>
+       {(node.command==="\\vec"||node.command==="\\hat")&&<span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-4 text-center leading-none">{glyphs[node.command]}</span>}
+       {slot(i,"body",node.body,"Expressão interna")}
+      </span>
+     </span>;
+    }
     if(node.kind==="group"&&node.open==="{")return <span key={i} data-math-address={address} className="inline-flex shrink-0 items-center gap-1">{(advanced||groupMode)&&control("Seleccionar termo","Termo","text-xs")}{slot(i,"body",node.body,"Expressão interna")}</span>;
     if(node.kind==="group")return <span key={i} data-math-address={address} className="inline-flex shrink-0 items-center gap-1">
      {control("Seleccionar grupo",node.open)}
@@ -324,11 +334,11 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
   {!groupMode&&!liveInvalid&&!(draftError&&live)&&(!picker||live)&&<div aria-label="Ferramentas matemáticas rápidas" role="group" className="space-y-2 rounded-xl border border-border bg-card p-2">
    <p className="text-xs text-muted-foreground">Adicionar em: {crumbLabels[crumbLabels.length-1]??"Expressão inteira"}</p>
    <div className="grid grid-cols-6 gap-1">{allSymbols.filter(([,value])=>quickSymbols.includes(value)).map(([display,value])=><button key={value} type="button" disabled={disabled} aria-label={"Inserir operador "+display} className="min-h-11 rounded-xl border border-border text-base" onClick={()=>quickInsert([tokenNode(value)])}>{display}</button>)}</div>
-   <div className="grid grid-cols-4 gap-1">{(["Fracção","Potência","Raiz","Matriz"] as const).map(name=>{const structure=structures.find(s=>s.name===name)!;const slot=name==="Fracção"?"numerator":name==="Raiz"?"body":name==="Matriz"?"cell:0:0":undefined;return <button key={name} type="button" disabled={disabled} aria-label={"Inserir "+name.toLowerCase()} onClick={()=>quickInsert(structure.nodes(),slot)} className="flex min-h-11 min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-border px-1 py-1 text-sm"><MathPreview source={structure.sample}/><span className="text-[10px]">{name}</span></button>;})}</div>
-   <div className="grid grid-cols-2 gap-1">
-    <Button type="button" variant="outline" disabled={disabled} onClick={()=>openPicker("numbers","end")}><Plus/> Número / variável</Button>
-    <Button type="button" variant="outline" disabled={disabled} onClick={()=>openPicker("symbols","end")}><Plus/> Operador / símbolo</Button>
-    <Button type="button" variant="outline" disabled={disabled} className="col-span-2" onClick={()=>openPicker("models","end")}><Plus/> Adicionar modelo</Button>
+   <div className="grid grid-cols-4 gap-1">{(["Fracção","Potência","Raiz","Matriz"] as const).map(name=>{const structure=structures.find(s=>s.name===name)!;const slot=name==="Fracção"?"numerator":name==="Raiz"?"body":name==="Matriz"?"cell:0:0":undefined;return <button key={name} type="button" disabled={disabled} aria-label={"Inserir "+name.toLowerCase()} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>quickInsert(structure.nodes(),slot)} className="flex min-h-11 min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-border px-1 py-1 text-sm"><MathPreview source={structure.sample}/><span className="text-[10px]">{name}</span></button>;})}</div>
+   <div className="flex flex-wrap gap-1">
+    <Button type="button" variant="outline" size="sm" className="min-h-11 flex-1" disabled={disabled} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>openPicker("numbers","end")}><Plus/> Número / variável</Button>
+    <Button type="button" variant="outline" size="sm" className="min-h-11 flex-1" disabled={disabled} onClick={()=>openPicker("symbols","end")}><Plus/> Operador / símbolo</Button>
+    <Button type="button" variant="outline" size="sm" className="min-h-11 w-full" disabled={disabled} onClick={()=>openPicker("models","end")}><Plus/> Adicionar modelo</Button>
     {more&&<Button type="button" variant="outline" disabled={disabled} className="col-span-2" onClick={()=>openPicker("structures","end")}><Plus/> Estrutura</Button>}
    </div>
   </div>}
