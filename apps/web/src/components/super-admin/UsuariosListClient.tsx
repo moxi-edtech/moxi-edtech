@@ -104,7 +104,7 @@ function SkeletonRow() {
     <tr className="border-b border-border">
       {Array.from({ length: 5 }).map((_, j) => (
         <td key={j} className="py-4 px-6">
-          <div className="h-3 rounded-md bg-border animate-pulse" style={{ width: `${40 + (j * 15) % 40}%` }} />
+          <div className="h-3 rounded-full bg-border animate-pulse" style={{ width: `${40 + (j * 15) % 40}%` }} />
         </td>
       ))}
     </tr>
@@ -365,7 +365,7 @@ function ListaUsuarios() {
       <div className="min-w-0 py-4">
         
         {erro && (
-          <div className="mb-6 flex items-center gap-3 p-4 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm font-geist">
+          <div className="mb-6 flex items-center gap-3 p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-foreground text-sm font-geist">
             <Shield className="w-5 h-5 flex-shrink-0" />
             <p>{erro}</p>
           </div>
@@ -512,15 +512,15 @@ function ListaUsuarios() {
                               <Pencil className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Editar</span>
                             </button>
-                            <button onClick={() => { setResetUser(u); setResetPassword(""); setResetError(null); }} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-amber hover:bg-amber-50 transition-all shadow-sm inline-flex items-center gap-2" title="Forçar Nova Senha">
+                            <button onClick={() => { setResetUser(u); setResetPassword(""); setResetError(null); }} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm inline-flex items-center gap-2" title="Forçar Nova Senha">
                               <Filter className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Reset</span>
                             </button>
-                            <button onClick={() => handleResendInvite(u)} disabled={isSaving} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-amber hover:bg-green-50 transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-2" title="Reenviar Convite">
+                            <button onClick={() => handleResendInvite(u)} disabled={isSaving} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-2" title="Reenviar Convite">
                               <Mail className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Reenviar</span>
                             </button>
-                            <button onClick={() => handleDelete(u.id, u.email)} className="px-3 py-2 rounded-xl bg-card border border-border text-red-500 hover:bg-red-50 hover:border-red-200 transition-all shadow-sm inline-flex items-center gap-2" title="Revogar Acesso">
+                            <button onClick={() => handleDelete(u.id, u.email)} className="px-3 py-2 rounded-xl bg-card border border-border text-destructive hover:bg-destructive/10 hover:border-destructive/30 transition-all shadow-sm inline-flex items-center gap-2" title="Revogar Acesso">
                               <Trash2 className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Remover</span>
                             </button>
@@ -575,7 +575,7 @@ function ListaUsuarios() {
                 </div>
               </div>
 
-              {resetError && <p className="text-xs text-red-600 bg-red-50 p-3 rounded-xl border border-red-200 font-medium">{resetError}</p>}
+              {resetError && <p className="text-xs text-foreground bg-destructive/10 p-3 rounded-xl border border-destructive/20 font-medium">{resetError}</p>}
 
               <label className="flex items-center gap-3 p-3 rounded-xl bg-muted border border-border cursor-pointer hover:bg-muted transition-colors">
                 <input 
