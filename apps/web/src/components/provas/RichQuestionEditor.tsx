@@ -117,7 +117,16 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
     </div>
    </div>
   </div>
-  {formula&&<div ref={formulaEntry} role="group" aria-label="Área de edição da fórmula" tabIndex={-1} className="min-w-0 rounded-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><FormulaInput initial={formula.latex} disabled={disabled} onCancel={cancelFormula} onInsert={latex=>{
+  {formula&&<div ref={formulaEntry} role="group" aria-label="Área de edição da fórmula" tabIndex={-1} onKeyDown={event=>{
+   // Scrollable previews can enter the browser's implicit tab order. From
+   // the entry landmark only, advance to the first actual editing action.
+   // All subsequent Tab/Shift+Tab navigation remains native.
+   if(event.key!=="Tab"||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.target!==event.currentTarget)return;
+   const first=event.currentTarget.querySelector<HTMLButtonElement>('button[data-formula-entry-action="true"]:not(:disabled)');
+   if(!first)return;
+   first.focus();
+   if(document.activeElement===first)event.preventDefault();
+  }} className="min-w-0 rounded-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><FormulaInput initial={formula.latex} disabled={disabled} onCancel={cancelFormula} onInsert={latex=>{
     if(disabled)return;
     editor.setEditable(true,false);
     if(!editor.chain().insertContentAt({from:formula.from,to:formula.to},{type:"formula",attrs:{latex}}).run()){editor.setEditable(false,false);return;}
