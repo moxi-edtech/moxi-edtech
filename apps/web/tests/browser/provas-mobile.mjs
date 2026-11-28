@@ -108,13 +108,14 @@ try{
    await dialog.getByRole("button",{name:"Concluir escrita",exact:true}).click();
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
-   assert.equal(await plain.innerText(),"Calcula a soma.");
+   assert.equal(await plain.textContent(),"Calcula a soma.");
    await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).click();
    if(!await dialog.getByLabel("Apresentação da folha").isVisible())await dialog.getByText(/Opções avançadas/).click();
    assert.equal(await dialog.getByLabel("Apresentação da folha").inputValue(),"espacosa");
    await dialog.getByRole("button",{name:"Perguntas",exact:true}).click();
    await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).waitFor();
-   assert.equal(await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).innerText(),"Calcula a soma.");
+   // WebKit includes the contenteditable trailing caret break in innerText; verify actual text nodes.
+   assert.equal(await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).textContent(),"Calcula a soma.");
   }else{
    await dialog.getByLabel("Enunciado 1",{exact:true}).fill("Calcula a soma.");
    await dialog.getByRole("button",{name:"Cabeçalho da prova"}).click();
@@ -644,7 +645,7 @@ try{
   const support=dialog.getByLabel("Texto de apoio 2",{exact:true});
   await support.click();
   await support.pressSequentially("Leia o texto antes de responder.");
-  assert.equal(await support.evaluate(el=>el.isContentEditable?el.innerText:el.value),"Leia o texto antes de responder.");
+  assert.equal(await support.evaluate(el=>el.isContentEditable?el.textContent:el.value),"Leia o texto antes de responder.");
   assert.equal(await dialog.getByLabel("Linhas para resposta 2",{exact:true}).count(),0);
   assert.equal(await dialog.getByLabel("Cotação da pergunta 2",{exact:true}).count(),0);
   if(width<640){
@@ -666,6 +667,126 @@ try{
   await page.close();
   console.log("Mobile professor fixture passed:",width);
  }
+
+ // All nine content types: same mobile editor, only contextual essentials.
+ const typesPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ let typed={...base,tipo_prova:"trimestral",estado:"rascunho",versao:1,conteudo:[
+  {tipo:"grupo",texto:"Interpretação",linhas:0},
+  {tipo:"texto",texto:"Leia o texto.",linhas:0},
+  {tipo:"discursiva",texto:"Explique a energia.",linhas:2,cotacao_cent:300},
+  {tipo:"alinea",texto:"Justifique.",linhas:2,cotacao_cent:200},
+  {tipo:"calculo",texto:"Calcule a força.",linhas:6,cotacao_cent:400},
+  {tipo:"escolha",texto:"Qual a unidade?",linhas:0,cotacao_cent:300,alternativas:["Joule","Watt","Newton","Pascal"]},
+  {tipo:"verdadeiro_falso",texto:"A Terra gira.",linhas:0,cotacao_cent:200},
+  {tipo:"lacunas",texto:"A capital de Angola é ",linhas:0,cotacao_cent:300},
+  {tipo:"desenho",texto:"Desenhe um circuito.",linhas:8,cotacao_cent:300},
+ ]};
+ let typedSaves=0;
+ await typesPage.route("**/api/escola/**/provas**",async route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(req.method()==="POST"){
+   const data=req.postDataJSON();
+   assert.equal(data.acao,"guardar");assert.equal(data.id,typed.id);
+   assert.equal(data.dados.conteudo.length,10);
+   assert.deepEqual(data.dados.conteudo.map(b=>b.tipo),["grupo","texto","discursiva","alinea","alinea","calculo","escolha","verdadeiro_falso","lacunas","desenho"]);
+   assert.equal(data.dados.conteudo[4].texto,"Justificação adicional.");
+   assert.deepEqual(data.dados.conteudo[6].alternativas,["Joule","Watt","Newton","Pascal"]);
+   assert.equal(data.dados.conteudo[7].linhas,3,"explicit objective answer override is preserved");
+   assert.equal(data.dados.conteudo[8].texto,"A capital de Angola é ____");
+   assert.equal(data.dados.conteudo[9].linhas,8);
+   typed={...typed,...data.dados,versao:2};typedSaves++;
+   return route.fulfill({json:{prova:typed}});
+  }
+  if(url.searchParams.has("branding"))return route.fulfill({json:{logo:null}});
+  if(url.searchParams.has("contexto"))return route.fulfill({json:{items:url.searchParams.has("ano")?[{ano_letivo_id:year,curso_matriz_id:matrix,ano_lectivo:"2026/2027",classe:"8.ª Classe",disciplina:"Física",curso:"Ensino Geral",trimestre:1,cotacao_max_cent:2000}]:[{id:year,ativo:true,label:"2026/2027"}]}});
+  if(url.searchParams.has("prova"))return route.fulfill({json:{prova:typed}});
+  return route.fulfill({json:{provas:[typed],escola:"Escola de teste",permissions:{author:true,admin:false,userId:user}}});
+ });
+ await typesPage.goto("http://127.0.0.1:6006/provas.html");
+ await typesPage.getByRole("list",{name:"Provas",exact:true}).getByRole("button",{name:"Editar",exact:true}).click();
+ const typesDialog=typesPage.getByRole("dialog");
+ await typesDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
+ const visit=async(n)=>{
+  await typesDialog.getByRole("button",{name:new RegExp("^Ir para bloco "+n+"(?: —|$)")}).click();
+  await typesDialog.getByLabel("Tipo do bloco "+n,{exact:true}).waitFor();
+ };
+ const answer=(n)=>typesDialog.locator('details[aria-label="Espaço para resposta '+n+'"]');
+ const formulaTool=typesDialog.getByRole("button",{name:"Fórmula",exact:true});
+ const capture=async(tipo)=>{
+  await noOverflow(typesPage,"contextual "+tipo);
+  await typesPage.screenshot({path:"apps/web/visual-evidence/provas/context-"+tipo+"-"+(isWebKit?"webkit":"chromium")+".png"});
+ };
+ assert.equal(await typesDialog.getByLabel("Título do grupo 1").inputValue(),"Interpretação");
+ assert.equal(await typesDialog.getByLabel("Resumo I Grupo").isVisible(),true);
+ assert.equal(await typesDialog.getByRole("group",{name:"Formatação do enunciado"}).count(),0);
+ assert.equal(await answer(1).count(),0);
+ await capture("grupo");
+ await visit(2);
+ await typesDialog.getByRole("textbox",{name:"Texto de apoio 2",exact:true}).waitFor();
+ assert.equal(await typesDialog.getByLabel("Inserir imagem na pergunta 2").count(),1);
+ assert.equal(await typesDialog.getByLabel(/Cotação da/).count(),0);
+ assert.equal(await answer(2).count(),0);
+ assert.equal(await formulaTool.isVisible(),false);
+ await capture("texto");
+ await visit(3);
+ await formulaTool.waitFor({state:"visible"});
+ assert.equal(await answer(3).count(),1);
+ assert.equal(await answer(3).evaluate(el=>el.open),false);
+ await capture("discursiva");
+ await visit(4);
+ await typesDialog.getByText("Da pergunta 1 · a)",{exact:true}).waitFor();
+ await capture("alinea");
+ await visit(5);
+ await formulaTool.waitFor({state:"visible"});
+ assert.match(await answer(5).innerText(),/Rectângulo/);
+ await capture("calculo");
+ await visit(6);
+ await typesDialog.getByLabel("Alternativa A da pergunta 3").waitFor();
+ assert.equal(await answer(6).count(),0);
+ assert.equal(await formulaTool.isVisible(),false);
+ assert.equal(await typesDialog.getByRole("button",{name:"Remover alternativa A",exact:true}).count(),0);
+ await typesDialog.getByRole("button",{name:"Gerir alternativas",exact:true}).click();
+ assert.equal(await typesDialog.getByRole("button",{name:"Remover alternativa A",exact:true}).isVisible(),true);
+ await typesDialog.getByRole("button",{name:"Concluir",exact:true}).click();
+ await capture("escolha");
+ await visit(7);
+ await typesDialog.getByLabel("Formato verdadeiro ou falso").waitFor();
+ assert.equal(await answer(7).count(),0);
+ await capture("verdadeiro_falso");
+ await typesDialog.getByText("Opções da pergunta",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:"Configurar espaço de resposta",exact:true}).click();
+ await typesDialog.getByRole("group",{name:"Formato da resposta 7"}).getByRole("button",{name:"Linhas",exact:true}).click();
+ assert.equal(await typesDialog.getByLabel("Linhas para resposta 7").inputValue(),"3");
+ await visit(8);
+ const blankField=typesDialog.getByRole("textbox",{name:"Enunciado 5",exact:true});
+ await blankField.fill("A capital de Angola é ");
+ await blankField.press("End");
+ await typesDialog.getByRole("button",{name:"Inserir lacuna",exact:true}).click();
+ assert.equal(await blankField.textContent(),"A capital de Angola é ____");
+ assert.equal(await blankField.evaluate(el=>el===document.activeElement),true);
+ assert.equal(await answer(8).count(),0);
+ await capture("lacunas");
+ await visit(9);
+ await typesDialog.getByRole("textbox",{name:"Enunciado 6",exact:true}).waitFor();
+ assert.match(await answer(9).innerText(),/Espaço para desenho.*Rectângulo/);
+ await capture("desenho");
+ await visit(3);
+ await typesDialog.getByText("Opções da pergunta",{exact:true}).click();
+ await typesDialog.getByRole("button",{name:"Adicionar alínea",exact:true}).click();
+ await typesDialog.getByText("Da pergunta 1 · b)",{exact:true}).waitFor();
+ await typesDialog.getByRole("textbox",{name:"Enunciado b",exact:true}).fill("Justificação adicional.");
+ await typesDialog.getByLabel("Cotação da alínea b)",{exact:true}).fill("1");
+ await typesDialog.getByRole("button",{name:"Guardar rascunho",exact:true}).click();
+ await typesDialog.getByRole("status").filter({hasText:"Prova guardada."}).waitFor();
+ assert.equal(typedSaves,1);
+ await typesDialog.getByRole("button",{name:"Pré-visualizar",exact:true}).click();
+ const typedPreview=typesDialog.frameLocator('iframe[title="Pré-visualização A4 da prova"]');
+ await typedPreview.locator(".vf").waitFor();
+ assert.equal(await typedPreview.locator(".alinea").count(),2);
+ assert.equal(await typedPreview.locator(".alternativas li").count(),4);
+ assert.match(await typedPreview.locator(".paper").innerText(),/A capital de Angola é ____/);
+ await typesPage.close();
+ console.log("All nine contextual content types passed:",isWebKit?"WebKit":"Chromium");
 
  // Imported formula fixture: no normalization on open, safe value editing, then replacement.
  const importPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
