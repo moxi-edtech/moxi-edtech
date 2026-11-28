@@ -355,7 +355,7 @@ export function InfraTab({
             <Button variant="outline" asChild>
               <a href="/api/super-admin/infra/audit-export?format=csv&days=90" target="_blank" rel="noreferrer">
                 <Download className="h-4 w-4 mr-2" />
-                Exportar audit logs
+                Exportar até 500 registos
               </a>
             </Button>
             <Button variant="outline" asChild>

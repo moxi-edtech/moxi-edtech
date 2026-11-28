@@ -39,6 +39,7 @@ test("infrastructure and storage handlers reject unauthorised sessions before ef
     "infra/usage": ["GET"],
     "storage/usage": ["GET"],
     "billing/summary": ["GET"],
+    "reports": ["GET"],
   };
   for (const [route, methods] of Object.entries(routes)) {
     const source = read("apps/web/src/app/api/super-admin/" + route + "/route.ts");
@@ -74,4 +75,13 @@ test("global dashboard verifies the current active profile before privileged cou
   assert.equal((page.match(/count: "exact", head: true/g) || []).length, 2);
   assert.doesNotMatch(page, /user_metadata|resolveEscolaIdForUser|resolveAnoLetivoScope|vw_pagamentos_status/);
   assert.match(read("apps/web/src/app/super-admin/dashboard/page.tsx"), /redirect\("\/super-admin"\)/);
+});
+
+test("audit export selects bounded metadata, not personal fields or legacy details", () => {
+  const route = read("apps/web/src/app/api/super-admin/infra/audit-export/route.ts");
+  const selection = route.match(/\.select\("([^"]+)"/)?.[1];
+  assert.equal(selection, "id,created_at,escola_id,portal,action,entity,command_center_source");
+  assert.match(route, /X-Export-Truncated/);
+  assert.match(route, /safeAuditExport/);
+  assert.doesNotMatch(route, /\.select\("\*"\)|\.insert\(|\.update\(|\.delete\(/);
 });

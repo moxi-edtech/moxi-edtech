@@ -13,7 +13,7 @@ BEGIN
   IF TG_OP = 'UPDATE' AND OLD.command_center_source IS NOT NULL AND current_user <> 'service_role' THEN
     RAISE EXCEPTION 'AUDIT_SOURCE_IMMUTABLE' USING ERRCODE='42501';
   END IF;
-  IF NEW.command_center_source = 'portal_report' AND (NEW.actor_id IS NULL OR NEW.action IS DISTINCT FROM 'PAGE_VIEW' OR NEW.portal IS NULL OR NEW.portal NOT IN ('admin_escola','secretaria','financeiro','professor','aluno','super_admin') OR NEW.entity IS NULL) THEN
+  IF NEW.command_center_source = 'portal_report' AND (NEW.actor_id IS NULL OR NEW.action IS DISTINCT FROM 'PAGE_VIEW' OR NEW.portal IS NULL OR NEW.portal NOT IN ('admin_escola','secretaria','financeiro','professor','aluno','super_admin') OR NEW.entity IS NULL OR NEW.created_at IS NULL) THEN
     RAISE EXCEPTION 'INVALID_PORTAL_REPORT' USING ERRCODE='22023';
   END IF;
   RETURN NEW;
