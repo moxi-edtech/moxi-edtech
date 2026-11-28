@@ -100,6 +100,59 @@ try {
   await page.emulateMedia({media:"print"});
   assert.equal(await page.locator("html").evaluate(el=>getComputedStyle(el).colorScheme),"light");
   await page.emulateMedia({media:"screen"});
+  // Real Super Admin surfaces, not a copy of the dashboard styles.
+  await page.goto(url+"&portal=super-admin",{waitUntil:"domcontentloaded"});
+  const superFrame=page.getByTestId("super-admin-theme-frame");
+  await superFrame.waitFor();
+  const superChooser=page.getByRole("radiogroup",{name:"Aparência"});
+  let lightCard, darkCard;
+  const superResults=[];
+  for(const preference of palettes){
+    await page.emulateMedia({colorScheme:"light"});
+    await superChooser.getByRole("radio",{name:preference==="light"?"Claro":preference==="dark"?"Escuro":"Sistema"}).click();
+    for(const scheme of preference==="system"?["light","dark"]:[preference]){
+      if(preference==="system") await page.emulateMedia({colorScheme:scheme});
+      await page.waitForFunction(dark=>document.documentElement.classList.contains("dark")===dark,scheme==="dark");
+      for(const [width,height] of viewports){
+        await page.setViewportSize({width,height});
+        for(const zoom of zooms){
+          await page.evaluate(z=>{document.documentElement.style.zoom=String(z)},zoom);
+          const scope="super-admin/"+preference+"/"+scheme+"/"+width+"/"+zoom;
+          assert.equal(await page.evaluate(()=>Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth)),0,scope+" overflow");
+          const error=page.getByTestId("super-admin-chart-error").getByRole("alert");
+          const metric=superFrame.getByRole("button",{name:/Utilizadores activos/});
+          const colors=await error.evaluate(el=>{
+            const s=getComputedStyle(el);
+            return {bg:s.backgroundColor,fg:getComputedStyle(el.querySelector("p")).color};
+          });
+          const ratio=contrastRatio(colors.fg,colors.bg);
+          assert.ok(ratio>=4.5,scope+" error contrast "+ratio);
+          if(scheme==="light") lightCard=colors.bg; else darkCard=colors.bg;
+          if(lightCard&&darkCard) assert.notEqual(lightCard,darkCard,"Error surface must follow selected theme");
+          await metric.click();
+          const dialog=page.getByRole("dialog",{name:"Utilização do produto",exact:true});
+          await dialog.waitFor();
+          const modal=await dialog.evaluate(el=>{
+            const panel=el.querySelector(":scope > section");
+            const card=panel.querySelector("dl > div");
+            return {panel:getComputedStyle(panel).backgroundColor,card:getComputedStyle(card).backgroundColor,
+              foreground:getComputedStyle(card.querySelector("dt")).color,portalled:!document.querySelector('[data-testid="super-admin-theme-frame"]').contains(el)};
+          });
+          assert.ok(modal.portalled,scope+" must use real portal");
+          assert.equal(modal.panel,colors.bg,scope+" modal theme mismatch");
+          assert.ok(contrastRatio(modal.foreground,modal.card)>=4.5,scope+" modal card contrast");
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({state:"hidden"});
+          superResults.push(scope);
+        }
+      }
+    }
+  }
+  await superChooser.getByRole("radio",{name:"Escuro"}).click();
+  await page.reload({waitUntil:"domcontentloaded"});
+  await page.waitForFunction(()=>document.documentElement.classList.contains("dark")&&localStorage.getItem("klasse-theme")==="dark");
+  await page.getByRole("radio",{name:"Escuro"}).waitFor();
+  console.log("PASS: "+superResults.length+" Super Admin configurations; real error, metric, modal and persisted theme");
   assert.deepEqual(errors,[],"Client errors: "+errors.join("; "));
   console.log("PASS: "+results.length+" visual configurations; contrast, WCAG, mobile, modal, print");
 } finally { await browser.close(); }
