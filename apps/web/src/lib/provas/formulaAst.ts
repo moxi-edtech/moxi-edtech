@@ -4,11 +4,14 @@ import { formulaModels,modelExpression,type FormulaModelId } from "./formulaMode
 
 export type MathNode =
  | {kind:"token";value:string}
- | {kind:"group";open:"("|"["|"{";body:MathNode[]}
+ | {kind:"group";open:"("|"["|"{";body:MathNode[];scalable?:boolean}
+ | {kind:"wrapper";command:MathWrapper;body:MathNode[]}
  | {kind:"fraction";command:"\\frac"|"\\dfrac"|"\\tfrac";numerator:MathNode[];denominator:MathNode[]}
  | {kind:"root";index?:MathNode[];body:MathNode[]}
  | {kind:"script";symbol:"^"|"_";body:MathNode[];braced:boolean}
  | {kind:"grid";env:MathGridEnvironment;rows:MathNode[][][]};
+export type MathWrapper="\\vec"|"\\overline"|"\\underline"|"\\hat"|"\\bar"|"\\mathrm"|"\\mathbf"|"\\mathit";
+const wrapperCommands=new Set<string>(["\\vec","\\overline","\\underline","\\hat","\\bar","\\mathrm","\\mathbf","\\mathit"]);
 export type MathSlot="body"|"numerator"|"denominator"|"index"|`cell:${number}:${number}`;
 export type MathPath=readonly {index:number;slot:MathSlot}[];
 export const AST_LIMITS={depth:8,nodes:160,characters:300} as const;
@@ -22,6 +25,7 @@ export function mathSlots(node:MathNode):{key:MathSlot;label:string;nodes:MathNo
   case "fraction":return [{key:"numerator",label:"Numerador",nodes:node.numerator},{key:"denominator",label:"Denominador",nodes:node.denominator}];
   case "root":return [...(node.index?[{key:"index" as const,label:"Índice da raiz",nodes:node.index}]:[]),{key:"body",label:"Radicando",nodes:node.body}];
   case "script":return [{key:"body",label:node.symbol==="^"?"Expoente":"Índice",nodes:node.body}];
+  case "wrapper":return [{key:"body",label:"Expressão interna",nodes:node.body}];
   case "group":return [{key:"body",label:node.open==="("?"Parênteses":node.open==="["?"Colchetes":"Expressão interna",nodes:node.body}];
   default:return [];
  }
@@ -29,7 +33,7 @@ export function mathSlots(node:MathNode):{key:MathSlot;label:string;nodes:MathNo
 export function serializeMath(nodes:readonly MathNode[]):string{
  let out="";
  for(const n of nodes){
-  const value=n.kind==="grid"?"\\begin{"+n.env+"}"+n.rows.map(row=>row.map(serializeMath).join("&")).join("\\\\")+"\\end{"+n.env+"}":n.kind==="token"?n.value:n.kind==="group"?n.open+serializeMath(n.body)+closing[n.open]:n.kind==="fraction"?n.command+"{"+serializeMath(n.numerator)+"}{"+serializeMath(n.denominator)+"}":n.kind==="root"?"\\sqrt"+(n.index?"["+serializeMath(n.index)+"]":"")+"{"+serializeMath(n.body)+"}":n.symbol+(n.braced?"{"+serializeMath(n.body)+"}":serializeMath(n.body));
+  const value=n.kind==="grid"?"\\begin{"+n.env+"}"+n.rows.map(row=>row.map(serializeMath).join("&")).join("\\\\")+"\\end{"+n.env+"}":n.kind==="token"?n.value:n.kind==="group"?(n.scalable?"\\left":"")+n.open+serializeMath(n.body)+(n.scalable?"\\right":"")+closing[n.open]:n.kind==="wrapper"?n.command+"{"+serializeMath(n.body)+"}":n.kind==="fraction"?n.command+"{"+serializeMath(n.numerator)+"}{"+serializeMath(n.denominator)+"}":n.kind==="root"?"\\sqrt"+(n.index?"["+serializeMath(n.index)+"]":"")+"{"+serializeMath(n.body)+"}":n.symbol+(n.braced?"{"+serializeMath(n.body)+"}":serializeMath(n.body));
   // A newly adjacent alphabetic token must not extend a TeX command name.
   if(/\\[A-Za-z]+$/.test(out)&&/^[A-Za-z]/.test(value))out+=" ";
   out+=value;
@@ -44,6 +48,7 @@ export function mathTreeValid(nodes:readonly MathNode[],allowEmpty=false):boolea
    if(++count>AST_LIMITS.nodes)return false;
    if(n.kind==="grid"&&(inGrid||!validGridDimensions(n.env,n.rows)))return false;
    if(n.kind==="token"&&(!tokenPattern.test(n.value)||forbiddenCommands.has(n.value)))return false;
+   if(n.kind==="wrapper"&&!wrapperCommands.has(n.command)||n.kind==="group"&&n.scalable&&n.open==="{")return false;
    if(n.kind==="script"&&!n.braced&&(n.body.length!==1||n.body[0].kind!=="token"||!/^[A-Za-z0-9]$/.test(n.body[0].value)))return false;
    for(const slot of mathSlots(n))if(!walk(slot.nodes,depth+1,inGrid||n.kind==="grid"))return false;
   }
@@ -76,7 +81,7 @@ export function parseMath(source:string):MathNode[]|null{
  function sequence(stop:string,depth:number):MathNode[]{
   if(depth>AST_LIMITS.depth)throw Error("depth");
   const nodes:MathNode[]=[];
-  while(pos<source.length&&source[pos]!==stop){
+  while(pos<source.length&&(!stop||!source.startsWith(stop,pos))){
    if(++count>AST_LIMITS.nodes)throw Error("size");
    const c=source[pos];
    if(source.startsWith("\\begin{",pos)){
@@ -86,6 +91,12 @@ export function parseMath(source:string):MathNode[]|null{
     const rows=source.slice(bodyStart,end).split("\\\\").map(row=>row.split("&").map(cell=>parseMath(cell)));
     if(rows.some(row=>row.some(cell=>!cell)))throw Error("grid cell");
     nodes.push({kind:"grid",env,rows:rows as MathNode[][][]});pos=end+endTag.length;continue;
+   }
+   if(source.startsWith("\\left(",pos)||source.startsWith("\\left[",pos)){
+    const open=source[pos+5] as "("|"[",end="\\right"+closing[open];pos+=6;
+    const body=sequence(end,depth+1);
+    if(!source.startsWith(end,pos))throw Error("scalable delimiter");
+    pos+=end.length;nodes.push({kind:"group",open,body,scalable:true});continue;
    }
    if(c==="("||c==="["||c==="{"){nodes.push({kind:"group",open:c,body:takeGroup(c,depth)});continue;}
    if(c===")"||c==="]"||c==="}")throw Error("unexpected close");
@@ -100,9 +111,10 @@ export function parseMath(source:string):MathNode[]|null{
    const prior=lastSignificant(nodes);
    const signed=c==="-"&&(!prior||prior.kind==="token"&&isMathOperator(prior.value))?source.slice(pos).match(/^-(?:\d+(?:\.\d+)?|\.\d+)/)?.[0]:undefined;
    const lexeme=signed??source.slice(pos).match(/^(?:\\[A-Za-z]+|\\[,;! ]|\d+(?:\.\d+)?|\.\d+|[A-Za-z]|[+\-=*/.,:;|!′°→≤≥≠×÷±∞]| +)/u)?.[0];
-   if(!lexeme||forbiddenCommands.has(lexeme))throw Error("token");
+   if(!lexeme||forbiddenCommands.has(lexeme)&&!wrapperCommands.has(lexeme))throw Error("token");
    pos+=lexeme.length;
-   if(lexeme==="\\frac"||lexeme==="\\dfrac"||lexeme==="\\tfrac"){
+   if(wrapperCommands.has(lexeme)){nodes.push({kind:"wrapper",command:lexeme as MathWrapper,body:takeGroup("{",depth)});}
+   else if(lexeme==="\\frac"||lexeme==="\\dfrac"||lexeme==="\\tfrac"){
     nodes.push({kind:"fraction",command:lexeme,numerator:takeGroup("{",depth),denominator:takeGroup("{",depth)});
    }else if(lexeme==="\\sqrt"){
     const index=source[pos]==="["?takeGroup("[",depth):undefined;
@@ -141,6 +153,7 @@ export function mathNodeLabel(node:MathNode):string{
   case "fraction":return "Fracção";
   case "root":return "Raiz";
   case "script":return node.symbol==="^"?"Expoente":"Índice";
+  case "wrapper":return ({"\\vec":"Vector","\\overline":"Barra superior","\\underline":"Sublinhado","\\hat":"Acento circunflexo","\\bar":"Barra","\\mathrm":"Estilo normal","\\mathbf":"Negrito","\\mathit":"Itálico"} as const)[node.command];
   case "group":return node.open==="("?"Parênteses":node.open==="["?"Colchetes":"Grupo interno";
   default:return /^\s+$/.test(node.value)?"Espaço":node.value==="\\,"?"Espaço fino":node.value;
  }
@@ -231,4 +244,30 @@ export function mathInsertionIndex(nodes:readonly MathNode[],selection:number|nu
  index++;
  while(nodes[index]?.kind==="script")index++;
  return index;
+}
+
+
+/** Navigate in row-major order from any nested part of a matrix.
+ * Never replace a complex cell: focus its first editable atom. */
+export function adjacentMathCell(tree:MathNode[],path:MathPath,delta:-1|1):{path:MathPath;index:number;value:string}|null{
+ for(let depth=path.length-1;depth>=0;depth--){
+  const step=path[depth];if(!step.slot.startsWith("cell:"))continue;
+  const parent=path.slice(0,depth),grid=mathAt(tree,parent)?.[step.index];
+  if(grid?.kind!=="grid"||grid.env==="cases")return null;
+  const [,r,c]=step.slot.split(":").map(Number),cols=grid.rows[0].length;
+  const next=r*cols+c+delta;
+  if(next<0||next>=grid.rows.length*cols)return null;
+  const row=Math.floor(next/cols),col=next%cols;
+  const target:MathPath=[...parent,{index:step.index,slot:("cell:"+row+":"+col) as MathSlot}];
+  function firstEditable(nodes:MathNode[],at:MathPath):{path:MathPath;index:number;value:string}|null{
+   for(let index=0;index<nodes.length;index++){
+    const n=nodes[index];
+    if(n.kind==="token"&&editableMathToken(n.value))return {path:at,index,value:n.value};
+    for(const slot of mathSlots(n)){const found=firstEditable(slot.nodes,[...at,{index,slot:slot.key}]);if(found)return found;}
+   }
+   return null;
+  }
+  return firstEditable(grid.rows[row][col],target);
+ }
+ return null;
 }
