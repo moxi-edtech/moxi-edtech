@@ -23,8 +23,13 @@ test("academic actions and activity selection share the restrained visual langua
   assert.match(activity, /aria-pressed=\{filterStatus === tab.id\}/);
   assert.match(activity, /bg-accent text-accent-foreground/);
   const formula = read("components/provas/MobileFormulaInput.tsx");
-  assert.match(formula, /aria-pressed=\{part.operator===op.id\}/);
-  assert.match(formula, /bg-accent text-accent-foreground/);
+  const composer = read("components/provas/RecursiveFormulaEditor.tsx");
+  assert.match(formula, /if\(recursive!==null\)return <RecursiveFormulaEditor/);
+  assert.doesNotMatch(formula, /Guardar componente|Adicionar à expressão/);
+  assert.match(composer, /aria-pressed=\{modelSeparator===value\}/);
+  assert.match(composer, /aria-pressed=\{selected.value===value\}/);
+  assert.match(composer, /modelSeparator===value\?"border-klasse-gold bg-accent text-accent-foreground":"border-border bg-background"/);
+  assert.match(composer, /selected.value===value\?"border-klasse-gold bg-accent text-accent-foreground":"border-border bg-background"/);
   const pwa = read("components/aluno/layout/PWAInstallPrompt.tsx");
   assert.doesNotMatch(pwa, /bg-gradient-to|framer-motion|bg-slate-900/);
   assert.match(pwa, /beforeinstallprompt/);
