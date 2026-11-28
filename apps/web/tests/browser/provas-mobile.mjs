@@ -152,6 +152,10 @@ try{
   if(width<640){
    const box=await dialog.getByRole("button",{name:"Guardar rascunho"}).boundingBox();
    assert.ok(box&&box.height>=43,"save touch target too small");
+   const navigation=dialog.getByRole("group",{name:"Avançar na elaboração"});
+   assert.equal(await dialog.locator("[data-modal-footer]").getByRole("group",{name:"Avançar na elaboração"}).count(),1,"navigation is pinned outside scroll body");
+   assert.equal(await dialog.locator("[data-modal-scroll]").getByRole("group",{name:"Avançar na elaboração"}).count(),0);
+   assert.ok((await navigation.getByRole("button",{name:"Adicionar pergunta",exact:true}).boundingBox()).height>=43);
    await page.setViewportSize({width,height:360});
    await noOverflow(page,"short viewport "+width);
    await page.setViewportSize({width,height});
@@ -166,6 +170,8 @@ try{
    await page.evaluate(()=>{const vv=window.visualViewport;if(!vv)throw Error("Missing visual viewport");Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
    assert.equal(await dialog.locator("[data-modal-footer]").count(),0);
+   assert.equal(await dialog.getByRole("group",{name:"Navegar pelo conteúdo"}).isVisible(),false);
+   assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
    assert.equal(await enunciado.isVisible(),true);
    const bounds=await dialog.locator("[data-modal-scroll]").boundingBox();
    assert.ok(bounds&&bounds.height>120,"typing surface must retain usable height");
@@ -277,6 +283,9 @@ try{
   if(width<640){
    await dialog.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
    assert.equal(await dialog.getByRole("status").filter({hasText:"Pergunta 2 de 2"}).isVisible(),true);
+   await page.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-1");
+   assert.equal(await dialog.locator("[data-modal-scroll]").evaluate(el=>el.scrollTop),0);
+   assert.equal(await dialog.getByRole("dialog").count(),0,"no nested wizard");
    assert.equal(await dialog.getByLabel("Tipo do bloco 1",{exact:true}).count(),0,"only active question is mounted");
    await dialog.getByLabel("Tipo do bloco 2",{exact:true}).selectOption("escolha");
   }else{
@@ -899,6 +908,70 @@ try{
  assert.equal(await typedPreview.locator(".questao").count(),9);
  await typesPage.close();
  console.log("All nine contextual content types passed:",isWebKit?"WebKit":"Chromium");
+
+ // Full teacher journey: no forced keyboard, pinned progression, review,
+ // one save, no bounce back to editing, explicit submission, no duplicate writes.
+ const flowPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ const flowErrors=[];flowPage.on("pageerror",e=>flowErrors.push(e.message));
+ let flowSaved=null;const flowWrites=[];
+ await flowPage.route("**/api/escola/**/provas**",async route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(req.method()==="POST"){
+   const payload=req.postDataJSON();flowWrites.push(payload.acao);
+   if(payload.acao==="criar"){
+    assert.equal(payload.dados.conteudo.length,2);
+    assert.deepEqual(payload.dados.conteudo.map(b=>b.texto),["Defina energia.","Indique uma unidade de energia."]);
+    assert.deepEqual(payload.dados.conteudo.map(b=>b.cotacao_cent),[1000,1000]);
+    flowSaved={...base,...payload.dados,estado:"rascunho",versao:1};
+   }else if(payload.acao==="submeter"){
+    assert.equal(payload.id,flowSaved.id);assert.equal(payload.versao,1);
+    flowSaved={...flowSaved,estado:"em_revisao",versao:2};
+   }else throw Error("Unexpected write "+payload.acao);
+   return route.fulfill({json:{prova:flowSaved}});
+  }
+  if(url.searchParams.has("branding"))return route.fulfill({json:{logo:null}});
+  if(url.searchParams.has("contexto"))return route.fulfill({json:{items:url.searchParams.has("ano")?[{ano_letivo_id:year,curso_matriz_id:matrix,ano_lectivo:"2026/2027",classe:"8.ª Classe",disciplina:"Física",curso:"Ensino Geral",trimestre:1,cotacao_max_cent:2000}]:[{id:year,ativo:true,label:"2026/2027"}]}});
+  if(url.searchParams.has("prova"))return route.fulfill({json:{prova:flowSaved}});
+  return route.fulfill({json:{provas:flowSaved?[flowSaved]:[],escola:"Escola de teste",permissions:{author:true,admin:false,userId:user}}});
+ });
+ await flowPage.goto("http://127.0.0.1:6006/provas.html");
+ await flowPage.getByRole("button",{name:"Nova prova",exact:true}).click();
+ const flow=flowPage.getByRole("dialog");
+ await flow.getByLabel("Ano lectivo",{exact:true}).selectOption(year);
+ await flow.getByLabel("Classe e disciplina").selectOption(matrix);
+ await flow.getByRole("button",{name:"Perguntas",exact:true}).click();
+ await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-0");
+ assert.equal(await flow.locator("[data-modal-footer]").getByRole("group",{name:"Avançar na elaboração"}).count(),1);
+ await flow.getByRole("textbox",{name:"Enunciado 1",exact:true}).fill("Defina energia.");
+ await flow.getByLabel("Cotação da pergunta 1", {exact:true}).fill("10");
+ await flow.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
+ await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-1");
+ assert.equal(await flow.locator("[data-modal-scroll]").evaluate(el=>el.scrollTop),0);
+ await flow.getByRole("textbox",{name:"Enunciado 2",exact:true}).fill("Indique uma unidade de energia.");
+ await flow.getByLabel("Cotação da pergunta 2",{exact:true}).fill("10");
+ assert.equal(flowWrites.length,0,"local navigation does not write");
+ assert.match(await flow.getByRole("progressbar",{name:"Cotação atribuída"}).getAttribute("aria-valuetext"),/20 de 20/);
+ await flow.getByRole("button",{name:"Pré-visualizar",exact:true}).click();
+ const review=flow.frameLocator('iframe[title="Pré-visualização A4 da prova"]');
+ await review.locator(".questao").first().waitFor();
+ assert.equal(await review.locator(".questao").count(),2);
+ await flow.getByRole("button",{name:"Guardar rascunho",exact:true}).click();
+ await flow.getByRole("status").filter({hasText:"Prova guardada."}).waitFor();
+ assert.equal(await flow.getByRole("button",{name:"Editar",exact:true}).count(),1,"save preserves review");
+ assert.equal(await review.locator(".questao").count(),2);
+ assert.equal(await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).isEnabled(),true);
+ await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).click();
+ assert.deepEqual(flowWrites,["criar"],"submission requires confirmation");
+ await flow.getByRole("button",{name:"Confirmar",exact:true}).click();
+ await flow.getByRole("status").filter({hasText:"Estado atualizado."}).waitFor();
+ assert.deepEqual(flowWrites,["criar","submeter"]);
+ assert.equal(await flow.getByRole("button",{name:"Editar",exact:true}).count(),0);
+ assert.equal(await review.locator(".questao").count(),2);
+ assert.equal(flowErrors.length,0,flowErrors.join("\n"));
+ await noOverflow(flowPage,"teacher end-to-end review");
+ await flowPage.screenshot({path:"apps/web/visual-evidence/provas/teacher-submitted-"+(isWebKit?"webkit":"chromium")+".png"});
+ await flowPage.close();
+ console.log("Complete teacher authoring and review flow passed:",isWebKit?"WebKit":"Chromium");
 
  // Imported formula fixture: no normalization on open, safe value editing, then replacement.
  const importPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
