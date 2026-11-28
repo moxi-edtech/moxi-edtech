@@ -1,6 +1,7 @@
 "use client";
 
 import { useSuperAdminWorkspace, useWorkspaceNavigate, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/Button";
@@ -44,7 +45,7 @@ export default function NovaEscolaPage() {
     <Suspense fallback={
       <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
         <Loader2 className="w-8 h-8 animate-spin text-emerald" />
-        <p className="text-sm font-bold text-muted-foreground uppercase tracking-widest">A carregar formulário...</p>
+        <p className="text-sm font-bold text-muted-foreground uppercase tracking-tight">A carregar formulário...</p>
       </div>
     }>
       <NovaEscolaContent />
@@ -190,37 +191,26 @@ function CriarEscolaForm() {
   const isNifValid = formData.nif.length === 0 || formData.nif.length === 9;
 
   return (
-    <div className="min-w-0 space-y-8 animate-klasse-fade-up">
+    <div className="min-w-0 space-y-6 ">
       
-      {/* Header */}
-      <div className="text-center space-y-3">
-        <div className="inline-flex items-center justify-center w-16 h-16 bg-emerald rounded-3xl shadow-xl shadow-emerald/20 mb-2">
-          <Building2 className="w-8 h-8 text-white" />
-        </div>
-        <h1 className="text-3xl font-black text-foreground tracking-tight font-sora">
-          Criar Nova Escola
-        </h1>
-        <p className="text-muted-foreground font-medium max-w-md mx-auto">
-          Configure uma nova instância dedicada para a instituição e seu administrador principal.
-        </p>
-      </div>
+      {!workspace && <DashboardHeader title="Nova escola" />}
 
       {/* Progress Steps */}
-      <div className="relative flex items-center justify-between max-w-md mx-auto mb-12">
+      <div className="relative flex items-center justify-between max-w-md mx-auto mb-6">
         {[1, 2, 3].map((step) => (
           <div key={step} className="flex flex-col items-center z-10">
             <div
-              className={`w-10 h-10 rounded-2xl flex items-center justify-center border-2 font-bold transition-all ${
+              className={`w-10 h-10 rounded-xl flex items-center justify-center border-2 font-bold transition-all ${
                 step === currentStep
-                  ? "bg-emerald text-white border-emerald shadow-lg shadow-emerald/20"
+                  ? "bg-emerald text-white border-emerald shadow-sm "
                   : step < currentStep
-                  ? "bg-emerald-50 dark:bg-emerald-950/300 text-white border-emerald-50 dark:border-emerald-900/600"
+                  ? "bg-emerald/10 text-klasse-green dark:text-emerald-300 border-emerald-50 dark:border-emerald-900/60"
                   : "bg-card text-muted-foreground border-border"
               }`}
             >
               {step < currentStep ? <CheckCircle2 size={20} /> : step}
             </div>
-            <span className={`text-[10px] mt-2 font-black uppercase tracking-widest ${step === currentStep ? "text-emerald" : "text-muted-foreground"}`}>
+            <span className={`text-xs mt-2 font-semibold uppercase tracking-tight ${step === currentStep ? "text-emerald" : "text-muted-foreground"}`}>
               {step === 1 && "Instituição"}
               {step === 2 && "Administrador"}
               {step === 3 && "Sucesso"}
@@ -234,10 +224,10 @@ function CriarEscolaForm() {
         
         {/* Step 1: School Information */}
         {currentStep === 1 && (
-          <div className="space-y-6 animate-klasse-fade-up">
+          <div className="space-y-6 ">
             
             {/* Pre-fill Selector */}
-            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900/60 rounded-3xl p-6 space-y-4">
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900/60 rounded-xl p-6 space-y-4">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-amber-100 dark:bg-amber-950/30 rounded-xl text-amber-700 dark:text-amber-300">
                   <Sparkles size={18} />
@@ -251,7 +241,7 @@ function CriarEscolaForm() {
                 value={selectedOnboardingId}
                 onChange={(e) => handlePreFill(e.target.value)}
                 disabled={loadingOnboarding}
-                className="w-full bg-card border-amber-200 dark:border-amber-900/60 rounded-xl text-sm font-bold text-foreground focus:ring-amber-500 focus:border-amber-50 dark:focus:border-amber-900/600"
+                className="w-full bg-card border-amber-200 dark:border-amber-900/60 rounded-xl text-sm font-bold text-foreground focus:ring-amber-500 focus:border-amber-50 dark:focus:border-amber-900/60"
               >
                 <option value="">Seleccionar pedido pendente...</option>
                 {onboardingRequests.map(r => (
@@ -260,7 +250,7 @@ function CriarEscolaForm() {
               </select>
             </div>
 
-            <Card className="rounded-3xl border-border shadow-sm overflow-hidden">
+            <Card className="rounded-xl border-border shadow-sm overflow-hidden">
               <CardHeader className="bg-muted/50 border-b border-border">
                 <CardTitle className="text-lg font-bold flex items-center gap-2">
                   <Layout size={18} className="text-emerald" /> Informações da Escola
@@ -269,7 +259,7 @@ function CriarEscolaForm() {
               <CardContent className="p-6 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">Nome da Escola *</label>
+                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">Nome da Escola *</label>
                     <input
                       className="w-full border border-border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 focus:border-emerald outline-none transition-all"
                       placeholder="Ex: Colégio Horizonte"
@@ -279,7 +269,7 @@ function CriarEscolaForm() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">NIF *</label>
+                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">NIF *</label>
                     <input
                       className={`w-full border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 outline-none transition-all ${!isNifValid ? 'border-rose-300 dark:border-rose-900/60' : 'border-border focus:border-emerald'}`}
                       placeholder="9 dígitos"
@@ -292,7 +282,7 @@ function CriarEscolaForm() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">Endereço</label>
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">Endereço</label>
                   <input
                     className="w-full border border-border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 focus:border-emerald outline-none transition-all"
                     placeholder="Ex: Luanda, Viana..."
@@ -302,7 +292,7 @@ function CriarEscolaForm() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">Plano Base</label>
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">Plano Base</label>
                   <select
                     className="w-full border border-border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 focus:border-emerald outline-none transition-all appearance-none bg-card"
                     value={formData.plano}
@@ -331,21 +321,21 @@ function CriarEscolaForm() {
 
         {/* Step 2: Administrator Information */}
         {currentStep === 2 && (
-          <div className="space-y-6 animate-klasse-fade-up">
-            <Card className="rounded-3xl border-border shadow-sm overflow-hidden">
+          <div className="space-y-6 ">
+            <Card className="rounded-xl border-border shadow-sm overflow-hidden">
               <CardHeader className="bg-muted/50 border-b border-border">
                 <CardTitle className="text-lg font-bold flex items-center gap-2">
                   <UserPlus size={18} className="text-amber" /> Administrador Principal
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-6 space-y-4">
-                <div className="bg-muted border border-border rounded-2xl p-4 flex gap-3 text-foreground text-xs font-medium leading-relaxed">
+                <div className="bg-muted border border-border rounded-xl p-4 flex gap-3 text-foreground text-xs font-medium leading-relaxed">
                   <Info size={16} className="shrink-0" />
                   Este utilizador terá acesso total e será responsável por configurar a escola.
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">Nome Completo *</label>
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">Nome Completo *</label>
                   <input
                     className="w-full border border-border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 focus:border-emerald outline-none transition-all"
                     placeholder="Nome do gestor principal"
@@ -357,7 +347,7 @@ function CriarEscolaForm() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">Email do Administrador *</label>
+                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">Email do Administrador *</label>
                     <input
                       type="email"
                       className="w-full border border-border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 focus:border-emerald outline-none transition-all"
@@ -368,7 +358,7 @@ function CriarEscolaForm() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">Telefone do Administrador</label>
+                    <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">Telefone do Administrador</label>
                     <input
                       className="w-full border border-border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 focus:border-emerald outline-none transition-all"
                       placeholder="9XXXXXXXX"
@@ -380,7 +370,7 @@ function CriarEscolaForm() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest px-1">Papel Inicial</label>
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">Papel Inicial</label>
                   <select
                     className="w-full border border-border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 focus:border-emerald outline-none transition-all appearance-none bg-card"
                     value={formData.adminPapel}
@@ -401,7 +391,7 @@ function CriarEscolaForm() {
               <Button 
                 type="submit" 
                 disabled={loading || !formData.adminNome || !formData.adminEmail}
-                className="bg-emerald text-white px-10 rounded-xl font-bold gap-2 shadow-lg shadow-emerald/10"
+                className="bg-emerald text-white px-10 rounded-xl font-bold gap-2 shadow-sm "
               >
                 {loading ? <RefreshCw size={16} className="animate-spin" /> : <Database size={16} />}
                 Criar Instância
@@ -412,27 +402,27 @@ function CriarEscolaForm() {
 
         {/* Step 3: Success Confirmation */}
         {currentStep === 3 && creationResult && (
-          <div className="space-y-6 animate-klasse-fade-up">
+          <div className="space-y-6 ">
             <div className="bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-100 dark:border-emerald-900/60 rounded-[2rem] p-8 text-center space-y-4">
-              <div className="w-20 h-20 bg-emerald-500 rounded-full flex items-center justify-center mx-auto shadow-xl shadow-emerald-200">
+              <div className="w-20 h-20 bg-emerald-500 rounded-full flex items-center justify-center mx-auto shadow-sm shadow-emerald-200">
                 <CheckCircle2 size={40} className="text-white" />
               </div>
-              <h2 className="text-2xl font-black text-emerald-900 dark:text-emerald-200 font-sora">Escola Criada!</h2>
+              <h2 className="text-2xl font-semibold text-emerald-900 dark:text-emerald-200 font-sora">Escola Criada!</h2>
               <p className="text-emerald-700 dark:text-emerald-300 font-medium">O ambiente para <strong className="text-emerald-900 dark:text-emerald-200">{formData.nome}</strong> está pronto.</p>
             </div>
 
-            <Card className="rounded-3xl border-border shadow-xl overflow-hidden bg-card">
+            <Card className="rounded-xl border-border shadow-sm overflow-hidden bg-card">
               <CardContent className="p-8 space-y-6">
                 <div>
-                  <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-4">Credenciais do Administrador</h4>
-                  <div className="grid md:grid-cols-2 gap-6 bg-muted p-6 rounded-2xl border border-border">
+                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight mb-4">Credenciais do Administrador</h4>
+                  <div className="grid md:grid-cols-2 gap-6 bg-muted p-6 rounded-xl border border-border">
                     <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-muted-foreground uppercase">Utilizador / Email</p>
+                      <p className="text-xs font-bold text-muted-foreground uppercase">Utilizador / Email</p>
                       <p className="font-bold text-foreground break-all">{creationResult.adminEmail}</p>
                     </div>
                     <div className="space-y-1">
-                      <p className="text-[10px] font-bold text-muted-foreground uppercase">Senha Temporária</p>
-                      <p className="font-mono font-black text-emerald text-lg tracking-wider">
+                      <p className="text-xs font-bold text-muted-foreground uppercase">Senha Temporária</p>
+                      <p className="font-mono font-semibold text-emerald text-lg tracking-wider">
                         {creationResult.adminPassword || "Já existente"}
                       </p>
                     </div>
@@ -441,7 +431,7 @@ function CriarEscolaForm() {
 
                 <div className="flex flex-col md:flex-row gap-3">
                   <Button
-                    className="flex-1 bg-emerald text-white rounded-xl font-bold py-6 shadow-lg shadow-emerald/10"
+                    className="flex-1 bg-emerald text-white rounded-xl font-bold py-6 shadow-sm "
                     onClick={() => router.push(`/escola/${creationResult.escolaId}/admin`)}
                   >
                     Abrir Painel da Escola <ArrowRight size={18} className="ml-2" />

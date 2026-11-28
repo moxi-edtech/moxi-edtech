@@ -42,7 +42,7 @@ export default async function SuperAdminDashboard() {
   // scope from a selected school or bypass the existing database policies.
   const results = await Promise.allSettled([
     supabase.from("escolas").select("id", { count: "exact", head: true }).eq("status", "ativa"),
-    supabase.from("profiles").select("id", { count: "exact", head: true }),
+    supabase.from("profiles").select("user_id", { count: "exact", head: true }).is("deleted_at", null),
     (supabase.from("vw_admin_dashboard_counts") as any).select("alunos_ativos", { count: "exact" }),
     supabase.rpc("admin_get_escola_health_metrics"),
     (supabase.from("vw_pagamentos_status") as any).select("status, total", { count: "exact" }),

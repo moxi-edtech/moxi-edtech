@@ -46,7 +46,7 @@ function EmailPreviewClient() {
   return (
     <div className="min-w-0 space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Preview de E-mail • Onboarding</h1>
+        <h1 className="text-2xl font-bold">Pré-visualização de email</h1>
       </div>
 
       <div className="bg-card rounded-lg shadow p-4 space-y-4">

@@ -271,20 +271,20 @@ function CriarUsuarioForm() {
           <button
             type="button"
             onClick={() => workspace ? workspace.back() : router.push('/super-admin')}
-            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-moxinexa-teal transition-colors mb-6"
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-klasse-green dark:text-emerald-300 transition-colors mb-6"
           >
             <ArrowLeftIcon className="w-4 h-4" />
             Voltar ao Dashboard
           </button>
 
           <div className="text-center">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-moxinexa-teal rounded-full mb-4">
+            <div className="inline-flex items-center justify-center w-16 h-16 bg-klasse-green rounded-full mb-4">
               <UserPlusIcon className="w-8 h-8 text-white" />
             </div>
-            <h1 className="text-3xl font-bold text-moxinexa-dark mb-2">
+            <h1 className="text-3xl font-bold text-foreground mb-2">
               Criar Novo Usuário
             </h1>
-            <p className="text-moxinexa-gray text-lg">
+            <p className="text-muted-foreground text-lg">
               Adicione um novo usuário ao sistema com permissões específicas
             </p>
           </div>
@@ -298,9 +298,9 @@ function CriarUsuarioForm() {
                 <div
                   className={`w-12 h-12 rounded-full flex items-center justify-center border-2 transition-all ${
                     number === currentStep
-                      ? "bg-moxinexa-teal text-white border-moxinexa-teal shadow-lg scale-110"
+                      ? "bg-klasse-green text-white border-klasse-green shadow-sm scale-110"
                       : number < currentStep
-                      ? "bg-green-50 dark:bg-green-950/300 text-white border-green-50 dark:border-green-900/600 shadow-md"
+                      ? "bg-emerald/10 text-klasse-green dark:text-emerald-300 border-green-50 dark:border-green-900/60 shadow-md"
                       : "bg-card text-muted-foreground border-border"
                   }`}
                 >
@@ -312,7 +312,7 @@ function CriarUsuarioForm() {
                 </div>
                 <span
                   className={`text-xs mt-2 font-medium text-center ${
-                    number === currentStep ? "text-moxinexa-teal font-semibold" : "text-muted-foreground"
+                    number === currentStep ? "text-klasse-green dark:text-emerald-300 font-semibold" : "text-muted-foreground"
                   }`}
                 >
                   {title}
@@ -323,7 +323,7 @@ function CriarUsuarioForm() {
           <div className="relative max-w-md mx-auto -mt-7">
             <div className="absolute top-1/2 left-0 right-0 h-1 bg-muted -z-10 rounded-full">
               <div
-                className="h-full bg-moxinexa-teal transition-all duration-500 ease-out rounded-full"
+                className="h-full bg-klasse-green transition-all duration-500 ease-out rounded-full"
                 style={{ width: `${((currentStep - 1) / (STEP_CONFIG.length - 1)) * 100}%` }}
               />
             </div>
@@ -332,7 +332,7 @@ function CriarUsuarioForm() {
 
         <form
           onSubmit={handleSubmit}
-          className="bg-card rounded-2xl shadow-xl p-8 space-y-8 border border-border"
+          className="bg-card rounded-xl shadow-sm p-8 space-y-8 border border-border"
         >
           {/* Step 1: Basic Information */}
           {currentStep === 1 && (
@@ -505,11 +505,11 @@ function Step2({
 
       <div className="grid md:grid-cols-2 gap-6">
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-moxinexa-dark">
+          <label className="block text-sm font-medium text-foreground">
             Escola *
           </label>
           <select
-            className="w-full border border-border rounded-lg p-3 focus:ring-2 focus:ring-moxinexa-teal focus:border-transparent transition-all disabled:bg-muted disabled:cursor-not-allowed"
+            className="w-full border border-border rounded-xl p-3 focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold transition-all disabled:bg-muted disabled:cursor-not-allowed"
             value={formData.escolaId}
             onChange={(e) => onInputChange('escolaId', e.target.value)}
             disabled={loading || escolasLoading}
@@ -550,11 +550,11 @@ function Step2({
         </div>
 
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-moxinexa-dark">
+          <label className="block text-sm font-medium text-foreground">
             Papel *
           </label>
           <select
-            className="w-full border border-border rounded-lg p-3 focus:ring-2 focus:ring-moxinexa-teal focus:border-transparent transition-all disabled:bg-muted"
+            className="w-full border border-border rounded-xl p-3 focus:ring-2 focus:ring-klasse-gold/20 focus:border-transparent transition-all disabled:bg-muted"
             value={formData.papel}
             onChange={(e) => onInputChange('papel', e.target.value)}
             disabled={loading}
@@ -568,7 +568,7 @@ function Step2({
         </div>
       </div>
 
-      <div className="bg-muted border border-border rounded-lg p-4">
+      <div className="bg-muted border border-border rounded-xl p-4">
         <div className="flex items-center gap-2 mb-2">
           <InformationCircleIcon className="w-5 h-5 text-muted-foreground" />
           <span className="font-medium text-foreground">Credenciais do Portal</span>
@@ -606,8 +606,8 @@ function Step3({
       />
 
       {/* Review Card */}
-      <div className="bg-muted border border-border rounded-lg p-6">
-        <h3 className="font-semibold text-moxinexa-dark mb-4 flex items-center gap-2">
+      <div className="bg-muted border border-border rounded-xl p-6">
+        <h3 className="font-semibold text-foreground mb-4 flex items-center gap-2">
           <CheckCircleIcon className="w-5 h-5 text-green-500" />
           Resumo do Usuário
         </h3>
@@ -625,13 +625,13 @@ function Step3({
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <label className="block text-sm font-medium text-moxinexa-dark">
+          <label className="block text-sm font-medium text-foreground">
             Senha temporária (opcional)
           </label>
           <button
             type="button"
             onClick={onTogglePassword}
-            className="text-muted-foreground hover:text-moxinexa-teal transition-colors p-1"
+            className="text-muted-foreground hover:text-klasse-green dark:text-emerald-300 transition-colors p-1"
             disabled={loading}
           >
             {showPassword ? <EyeSlashIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
@@ -673,11 +673,11 @@ function StepHeader({
 }) {
   return (
     <div>
-      <h2 className="text-xl font-semibold text-moxinexa-dark mb-2 flex items-center gap-2">
+      <h2 className="text-xl font-semibold text-foreground mb-2 flex items-center gap-2">
         <Icon className="w-5 h-5" />
         {title}
       </h2>
-      <p className="text-moxinexa-gray text-sm">
+      <p className="text-muted-foreground text-sm">
         {description}
       </p>
     </div>
@@ -704,13 +704,13 @@ function FormField({
   return (
     <div className="space-y-2">
       {label && (
-        <label className="block text-sm font-medium text-moxinexa-dark">
+        <label className="block text-sm font-medium text-foreground">
           {label}
         </label>
       )}
       <input
         type={type}
-        className="w-full border border-border rounded-lg p-3 focus:ring-2 focus:ring-moxinexa-teal focus:border-transparent transition-all disabled:bg-muted disabled:cursor-not-allowed"
+        className="w-full border border-border rounded-xl p-3 focus:ring-2 focus:ring-klasse-gold/20 focus:border-transparent transition-all disabled:bg-muted disabled:cursor-not-allowed"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
@@ -743,7 +743,7 @@ function ReviewItem({
 function MessageAlert({ type, text }: Message) {
   return (
     <div
-      className={`p-4 rounded-lg border flex items-center gap-3 animate-fadeIn ${
+      className={`p-4 rounded-xl border flex items-center gap-3 animate-fadeIn ${
         type === "success"
           ? "bg-green-50 dark:bg-green-950/30 text-green-800 dark:text-green-200 border-green-200 dark:border-green-900/60"
           : "bg-red-50 dark:bg-red-950/30 text-red-800 dark:text-red-200 border-red-200 dark:border-red-900/60"
@@ -761,7 +761,7 @@ function MessageAlert({ type, text }: Message) {
 
 function QuickTips() {
   return (
-    <div className="mt-8 bg-muted border border-border rounded-2xl p-6">
+    <div className="mt-8 bg-muted border border-border rounded-xl p-6">
       <h3 className="font-semibold text-foreground mb-3 flex items-center gap-2">
         <InformationCircleIcon className="w-5 h-5" />
         Dicas Rápidas
@@ -797,18 +797,18 @@ function PasswordStrength({ password }: { password: string }) {
   const score = rules.filter(rule => rule.ok).length;
   
   const strengthConfig = {
-    0: { label: 'Muito fraca', color: 'bg-red-50 dark:bg-red-950/300' },
-    1: { label: 'Muito fraca', color: 'bg-red-50 dark:bg-red-950/300' },
-    2: { label: 'Fraca', color: 'bg-amber-50 dark:bg-amber-950/300' },
-    3: { label: 'Média', color: 'bg-yellow-50 dark:bg-yellow-950/300' },
-    4: { label: 'Forte', color: 'bg-green-50 dark:bg-green-950/300' },
-    5: { label: 'Excelente', color: 'bg-moxinexa-teal' },
+    0: { label: 'Muito fraca', color: 'bg-red-50 dark:bg-red-950/30' },
+    1: { label: 'Muito fraca', color: 'bg-red-50 dark:bg-red-950/30' },
+    2: { label: 'Fraca', color: 'bg-amber-50 dark:bg-amber-950/30' },
+    3: { label: 'Média', color: 'bg-yellow-50 dark:bg-yellow-950/30' },
+    4: { label: 'Forte', color: 'bg-green-50 dark:bg-green-950/30' },
+    5: { label: 'Excelente', color: 'bg-klasse-green' },
   };
 
   const { label, color } = strengthConfig[score as keyof typeof strengthConfig] || strengthConfig[0];
 
   return (
-    <div className="bg-card border border-border rounded-lg p-4">
+    <div className="bg-card border border-border rounded-xl p-4">
       <div className="flex items-center justify-between text-sm mb-3">
         <span className="text-foreground font-medium">Força da senha:</span>
         <span className="font-semibold text-foreground">{label}</span>
@@ -835,7 +835,7 @@ function PasswordStrength({ password }: { password: string }) {
           >
             <div
               className={`w-2 h-2 rounded-full transition-colors ${
-                rule.ok ? 'bg-green-50 dark:bg-green-950/300' : 'bg-muted'
+                rule.ok ? 'bg-green-50 dark:bg-green-950/30' : 'bg-muted'
               }`}
             />
             {rule.msg}

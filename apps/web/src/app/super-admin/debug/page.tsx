@@ -59,7 +59,7 @@ function SessionDebug() {
   return (
     <div className="min-w-0 space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Debug de Sessão</h1>
+        <h1 className="text-2xl font-bold">Diagnóstico da sessão</h1>
         <div className="flex gap-2">
           <Button onClick={load} tone="teal" size="sm">Recarregar</Button>
           <a

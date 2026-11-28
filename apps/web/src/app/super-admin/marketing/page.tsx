@@ -137,12 +137,12 @@ export default function MarketingAssetsPage() {
       <div className="min-w-0 space-y-6">
         <div className="flex justify-between items-center">
           <div>
-            <nav className="flex items-center gap-2 text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-2">
+            <nav className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase tracking-tight mb-2">
               <span>Super Admin</span>
               <ChevronRight size={10} />
               <span className="text-emerald">Marketing de Influencers</span>
               </nav>
-              <h1 className="text-2xl font-black text-foreground tracking-tight">Materiais para Influencers</h1>
+              <h1 className="text-2xl font-semibold text-foreground tracking-tight">Materiais de marketing</h1>
               <p className="text-sm text-muted-foreground font-medium">Banners, scripts e artes para os parceiros divulgarem o KLASSE.</p>
               </div>
               <Button onClick={() => setShowModal(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl gap-2 font-bold px-6">
@@ -153,13 +153,13 @@ export default function MarketingAssetsPage() {
 
 
         {loading ? (
-          <div className="flex items-center justify-center p-20 bg-card rounded-3xl border border-border">
+          <div className="flex items-center justify-center p-20 bg-card rounded-xl border border-border">
             <Loader2 className="w-8 h-8 animate-spin text-emerald" />
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {assets.map(asset => (
-              <Card key={asset.id} className={`rounded-3xl border-border overflow-hidden bg-card shadow-sm flex flex-col ${!asset.is_active && 'opacity-60'}`}>
+              <Card key={asset.id} className={`rounded-xl border-border overflow-hidden bg-card shadow-sm flex flex-col ${!asset.is_active && 'opacity-60'}`}>
                 <div className="p-6 flex-1 space-y-4">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
@@ -168,7 +168,7 @@ export default function MarketingAssetsPage() {
                         {asset.tipo === 'video' && <Video size={18} />}
                         {asset.tipo === 'script' && <FileText size={18} />}
                       </div>
-                      <Badge variant="outline" className="text-[9px] font-bold uppercase tracking-widest">{asset.tipo}</Badge>
+                      <Badge variant="outline" className="text-[9px] font-bold uppercase tracking-tight">{asset.tipo}</Badge>
                     </div>
                     <div className="flex gap-1">
                       <button onClick={() => toggleStatus(asset.id, asset.is_active)} className={`p-2 rounded-lg transition-colors ${asset.is_active ? 'text-emerald-600 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30' : 'text-muted-foreground hover:bg-muted'}`}>
@@ -184,12 +184,12 @@ export default function MarketingAssetsPage() {
                     <p className="text-xs text-muted-foreground mt-1">{asset.descricao}</p>
                   </div>
                   {asset.tipo === 'script' && asset.conteudo && (
-                    <div className="p-3 rounded-xl bg-muted border border-border text-[11px] text-muted-foreground font-medium italic truncate">
+                    <div className="p-3 rounded-xl bg-muted border border-border text-xs text-muted-foreground font-medium italic truncate">
                       "{asset.conteudo}"
                     </div>
                   )}
                   {asset.url && (
-                    <a href={asset.url} target="_blank" rel="noreferrer" className="text-[10px] font-bold text-blue-600 dark:text-blue-300 flex items-center gap-1 hover:underline">
+                    <a href={asset.url} target="_blank" rel="noreferrer" className="text-xs font-bold text-blue-600 dark:text-blue-300 flex items-center gap-1 hover:underline">
                       <ExternalLink size={10} />
                       Ver Ficheiro/Link
                     </a>
@@ -203,17 +203,17 @@ export default function MarketingAssetsPage() {
         {/* Modal Simples */}
         {showModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-6 backdrop-blur-sm">
-            <div className="bg-card rounded-[32px] w-full max-w-lg overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="bg-card rounded-xl w-full max-w-lg overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
               <div className="p-8 space-y-6">
                 <div className="flex justify-between items-center">
-                  <h3 className="text-xl font-black text-foreground">Novo Material</h3>
+                  <h3 className="text-xl font-semibold text-foreground">Novo Material</h3>
                   <button onClick={() => setShowModal(false)} className="text-muted-foreground hover:text-muted-foreground"><X /></button>
                 </div>
 
                 <form onSubmit={handleSave} className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold uppercase text-muted-foreground">Tipo</label>
+                      <label className="text-xs font-medium text-muted-foreground">Tipo</label>
                       <select 
                         className="w-full p-3 rounded-xl border border-border text-sm outline-none focus:border-emerald"
                         value={formData.tipo}
@@ -231,7 +231,7 @@ export default function MarketingAssetsPage() {
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold uppercase text-muted-foreground">Título</label>
+                      <label className="text-xs font-medium text-muted-foreground">Título</label>
                         <input 
                         required
                         className="w-full p-3 rounded-xl border border-border text-sm outline-none focus:border-emerald"
@@ -242,7 +242,7 @@ export default function MarketingAssetsPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold uppercase text-muted-foreground">Descrição Curta</label>
+                    <label className="text-xs font-medium text-muted-foreground">Descrição Curta</label>
                     <input 
                       className="w-full p-3 rounded-xl border border-border text-sm outline-none focus:border-emerald"
                       value={formData.descricao ?? ''}
@@ -252,7 +252,7 @@ export default function MarketingAssetsPage() {
 
                   {formData.tipo === 'script' ? (
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold uppercase text-muted-foreground">Conteúdo do Script</label>
+                      <label className="text-xs font-medium text-muted-foreground">Conteúdo do Script</label>
                       <textarea 
                         rows={4}
                         className="w-full p-3 rounded-xl border border-border text-sm outline-none focus:border-emerald resize-none"
@@ -262,7 +262,7 @@ export default function MarketingAssetsPage() {
                     </div>
                   ) : (
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold uppercase text-muted-foreground">Ficheiro ou Link</label>
+                      <label className="text-xs font-medium text-muted-foreground">Ficheiro ou Link</label>
                       <div className="flex gap-2">
                           <input 
                           className="flex-1 p-3 rounded-xl border border-border text-sm outline-none focus:border-emerald"
@@ -280,7 +280,7 @@ export default function MarketingAssetsPage() {
                     </div>
                   )}
 
-                  <Button type="submit" className="w-full py-4 bg-emerald hover:bg-emerald/90 text-white rounded-xl font-black text-sm mt-4 shadow-lg shadow-emerald/10">
+                  <Button type="submit" className="w-full py-4 bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-sm mt-4 shadow-sm ">
                     PUBLICAR PARA INFLUENCERS
                   </Button>
                 </form>

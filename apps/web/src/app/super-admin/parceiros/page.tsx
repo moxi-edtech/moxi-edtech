@@ -285,12 +285,12 @@ export default function SuperAdminAfiliadosPage() {
       <div className="min-w-0 space-y-6">
         <div className="flex justify-between items-center">
           <div>
-            <nav className="flex items-center gap-2 text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-2">
+            <nav className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase tracking-tight mb-2">
               <span>Super Admin</span>
               <ChevronRight size={10} />
               <span className="text-emerald">Gestão de Parceiros</span>
             </nav>
-            <h1 className="text-2xl font-black text-foreground tracking-tight">Parcerias e Escritórios</h1>
+            <h1 className="text-2xl font-semibold text-foreground tracking-tight">Parceiros</h1>
             <p className="text-sm text-muted-foreground font-medium">Controle quem tem acesso aos portais de parcerias.</p>
           </div>
           <Button onClick={() => setShowModal(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl gap-2 font-bold px-6">
@@ -300,13 +300,13 @@ export default function SuperAdminAfiliadosPage() {
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center p-20 bg-card rounded-3xl border border-border">
+          <div className="flex items-center justify-center p-20 bg-card rounded-xl border border-border">
             <Loader2 className="w-8 h-8 animate-spin text-emerald" />
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {afiliados.map(af => (
-              <Card key={af.id} className="rounded-2xl border-border overflow-hidden bg-card shadow-sm">
+              <Card key={af.id} className="rounded-xl border-border overflow-hidden bg-card shadow-sm">
                 <CardContent className="p-5 space-y-4">
                   <div className="flex justify-between items-start">
                     <div className="flex items-center gap-3">
@@ -315,7 +315,7 @@ export default function SuperAdminAfiliadosPage() {
                       </div>
                       <div>
                         <h4 className="font-bold text-foreground leading-tight">{af.nome}</h4>
-                        <p className="text-[10px] font-black text-amber uppercase tracking-tighter">{af.codigo}</p>
+                        <p className="text-xs font-semibold text-amber uppercase tracking-tight">{af.codigo}</p>
                         {af.email && (
                           <p className="text-xs text-muted-foreground mt-1">{af.email}</p>
                         )}
@@ -331,7 +331,7 @@ export default function SuperAdminAfiliadosPage() {
                       size="sm"
                       variant="outline"
                       onClick={() => sendInvite(af)}
-                      className="flex-1 rounded-lg text-[11px] font-bold gap-2 border-border"
+                      className="flex-1 rounded-lg text-xs font-bold gap-2 border-border"
                     >
                       <MessageSquare size={14} className="text-emerald-500" />
                       WHATSAPP
@@ -340,7 +340,7 @@ export default function SuperAdminAfiliadosPage() {
                       size="sm"
                       variant="outline"
                       onClick={() => loadMembers(af)}
-                      className="flex-1 rounded-lg text-[11px] font-bold gap-2 border-border"
+                      className="flex-1 rounded-lg text-xs font-bold gap-2 border-border"
                     >
                       <ShieldCheck size={14} className="text-emerald" />
                       MEMBROS
@@ -360,16 +360,16 @@ export default function SuperAdminAfiliadosPage() {
 
         {showModal && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-6 backdrop-blur-sm">
-            <div className="bg-card rounded-[32px] w-full max-w-md overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="bg-card rounded-xl w-full max-w-md overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
               <div className="p-8 space-y-6">
                 <div className="flex justify-between items-center">
-                  <h3 className="text-xl font-black text-foreground leading-tight">Novo Parceiro</h3>
+                  <h3 className="text-xl font-semibold text-foreground leading-tight">Novo Parceiro</h3>
                   <button onClick={() => setShowModal(false)} className="text-muted-foreground hover:text-muted-foreground"><X /></button>
                 </div>
 
                 <form onSubmit={handleSave} className="space-y-4">
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-bold uppercase text-muted-foreground">Nome do Parceiro/Escritório</label>
+                    <label className="text-xs font-medium text-muted-foreground">Nome do Parceiro/Escritório</label>
                     <input 
                       required
                       placeholder="Ex: Eduardo Santos"
@@ -381,7 +381,7 @@ export default function SuperAdminAfiliadosPage() {
 
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5 col-span-2">
-                      <label className="text-[10px] font-bold uppercase text-muted-foreground">E-mail</label>
+                      <label className="text-xs font-medium text-muted-foreground">E-mail</label>
                       <div className="relative">
                         <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
                         <input
@@ -395,7 +395,7 @@ export default function SuperAdminAfiliadosPage() {
                       </div>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold uppercase text-muted-foreground">Código (Cupão)</label>
+                      <label className="text-xs font-medium text-muted-foreground">Código (Cupão)</label>
                       <input 
                         required
                         placeholder="EDUARDO10"
@@ -405,7 +405,7 @@ export default function SuperAdminAfiliadosPage() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold uppercase text-muted-foreground">PIN de Acesso</label>
+                      <label className="text-xs font-medium text-muted-foreground">PIN de Acesso</label>
                       <input 
                         required
                         type="password"
@@ -418,7 +418,7 @@ export default function SuperAdminAfiliadosPage() {
                     </div>
                   </div>
 
-                  <label className="flex items-center gap-3 rounded-2xl border border-border bg-muted px-4 py-3">
+                  <label className="flex items-center gap-3 rounded-xl border border-border bg-muted px-4 py-3">
                     <input
                       type="checkbox"
                       checked={openWhatsappAfterSave}
@@ -430,8 +430,8 @@ export default function SuperAdminAfiliadosPage() {
                     </span>
                   </label>
 
-                  <Button type="submit" disabled={saving} className="w-full py-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-black text-sm mt-4">
-                    {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'CONFIRMAR CADASTRO'}
+                  <Button type="submit" disabled={saving} className="w-full py-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-semibold text-sm mt-4">
+                    {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Confirmar cadastro'}
                   </Button>
                 </form>
               </div>
@@ -441,12 +441,12 @@ export default function SuperAdminAfiliadosPage() {
 
         {selectedAfiliado && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-6 backdrop-blur-sm">
-            <div className="bg-card rounded-[32px] w-full max-w-2xl overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="bg-card rounded-xl w-full max-w-2xl overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
               <div className="p-8 space-y-6">
                 <div className="flex justify-between items-center gap-4">
                   <div>
-                    <h3 className="text-xl font-black text-foreground leading-tight">{selectedAfiliado.nome}</h3>
-                    <p className="text-xs font-bold uppercase tracking-widest text-amber">{selectedAfiliado.codigo}</p>
+                    <h3 className="text-xl font-semibold text-foreground leading-tight">{selectedAfiliado.nome}</h3>
+                    <p className="text-xs font-bold uppercase tracking-tight text-amber">{selectedAfiliado.codigo}</p>
                   </div>
                   <button
                     onClick={() => {
@@ -464,8 +464,8 @@ export default function SuperAdminAfiliadosPage() {
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Membros do parceiro</p>
-                        <p className="text-sm text-muted-foreground">Use membros separados para rastrear acessos e uploads.</p>
+                        <p className="text-xs font-medium tracking-tight text-muted-foreground">Membros do parceiro</p>
+                        <p className="text-sm text-muted-foreground">Gerir os acessos da equipa.</p>
                       </div>
                       <Badge className="bg-muted text-foreground">
                         {selectedMembers.length} membro(s)
@@ -473,17 +473,17 @@ export default function SuperAdminAfiliadosPage() {
                     </div>
 
                     {loadingMembers ? (
-                      <div className="flex items-center justify-center rounded-2xl border border-border bg-muted p-10">
+                      <div className="flex items-center justify-center rounded-xl border border-border bg-muted p-10">
                         <Loader2 className="w-6 h-6 animate-spin text-emerald" />
                       </div>
                     ) : selectedMembers.length === 0 ? (
-                      <div className="rounded-2xl border border-dashed border-border bg-muted p-6 text-center">
+                      <div className="rounded-xl border border-dashed border-border bg-muted p-6 text-center">
                         <p className="text-sm font-medium text-muted-foreground">Nenhum membro adicional cadastrado.</p>
                       </div>
                     ) : (
                       <div className="space-y-3">
                         {selectedMembers.map((member) => (
-                          <div key={member.id} className="flex items-center justify-between rounded-2xl border border-border p-4">
+                          <div key={member.id} className="flex items-center justify-between rounded-xl border border-border p-4">
                             <div>
                               <p className="font-bold text-foreground">{member.nome}</p>
                               <p className="text-xs text-muted-foreground">Actualizado em {new Date(member.updated_at).toLocaleDateString('pt-AO')}</p>
@@ -513,14 +513,14 @@ export default function SuperAdminAfiliadosPage() {
                     )}
                   </div>
 
-                  <div className="rounded-3xl border border-border bg-muted p-5">
+                  <div className="rounded-xl border border-border bg-muted p-5">
                     <div className="flex items-center gap-2 mb-4">
                       <UserPlus size={16} className="text-emerald" />
-                      <h4 className="text-sm font-black text-foreground">Adicionar membro</h4>
+                      <h4 className="text-sm font-semibold text-foreground">Adicionar membro</h4>
                     </div>
                     <form onSubmit={handleCreateMember} className="space-y-4">
                       <div className="space-y-1.5">
-                        <label className="text-[10px] font-bold uppercase text-muted-foreground">Nome do membro</label>
+                        <label className="text-xs font-medium text-muted-foreground">Nome do membro</label>
                         <input
                           required
                           placeholder="Ex: Operador Comercial"
@@ -528,12 +528,12 @@ export default function SuperAdminAfiliadosPage() {
                           value={memberForm.nome}
                           onChange={e => setMemberForm({ ...memberForm, nome: e.target.value })}
                         />
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           Use o nome operacional do membro. E-mail não é aceite neste campo.
                         </p>
                       </div>
                       <div className="space-y-1.5">
-                        <label className="text-[10px] font-bold uppercase text-muted-foreground">PIN pessoal</label>
+                        <label className="text-xs font-medium text-muted-foreground">PIN pessoal</label>
                         <input
                           required
                           type="password"
@@ -547,9 +547,9 @@ export default function SuperAdminAfiliadosPage() {
                       <Button
                         type="submit"
                         disabled={savingMember}
-                        className="w-full py-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-black text-sm"
+                        className="w-full py-4 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-semibold text-sm"
                       >
-                        {savingMember ? <Loader2 className="w-4 h-4 animate-spin" /> : 'CRIAR MEMBRO'}
+                        {savingMember ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Criar membro'}
                       </Button>
                     </form>
                   </div>

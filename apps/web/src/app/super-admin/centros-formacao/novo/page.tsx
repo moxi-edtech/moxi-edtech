@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceNavigate, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { type ReactNode, useMemo, useState } from "react";
 import { WorkspaceLink as Link } from "@/components/super-admin/workspace-navigation";
@@ -260,17 +261,9 @@ export default function NovoCentroFormacaoPage() {
     <div className="min-w-0 space-y-6">
       <AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="centros_formacao_create" />
 
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Novo Centro de Formação</h1>
-          <p className="text-sm text-muted-foreground">Wizard em 5 passos com provisionamento inicial da equipa.</p>
-        </div>
-        <Button variant="secondary" asChild>
-          <Link href="/super-admin/centros-formacao">Voltar à listagem</Link>
-        </Button>
-      </div>
+      {!workspace && <DashboardHeader title="Novo centro de formação" actions={<Button variant="secondary" asChild><Link href="/super-admin/centros-formacao">Voltar à listagem</Link></Button>} />}
 
-      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-border bg-card p-4 sm:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-5">
         {STEP_TITLES.map((title, index) => {
           const number = index + 1;
           const active = number === step;
@@ -282,7 +275,7 @@ export default function NovoCentroFormacaoPage() {
                   active
                     ? "bg-emerald text-white"
                     : done
-                    ? "bg-emerald-50 dark:bg-emerald-950/300 text-white"
+                    ? "bg-emerald/10 text-klasse-green dark:text-emerald-300"
                     : "bg-muted text-muted-foreground"
                 }`}
               >
@@ -296,11 +289,11 @@ export default function NovoCentroFormacaoPage() {
         })}
       </div>
 
-      <div className="space-y-6 rounded-2xl border border-border bg-card p-5">
+      <div className="space-y-6 rounded-xl border border-border bg-card p-5">
         {step === 1 ? (
           <section className="space-y-6">
             <div className="rounded-xl bg-muted p-4 border border-border">
-              <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Tipo de Operação</span>
+              <span className="text-xs font-medium tracking-tight text-muted-foreground">Tipo de Operação</span>
               <div className="mt-2 flex gap-3">
                 {[
                   { id: "formacao", label: "Centro de Formação", sub: "Corporativo" },
@@ -315,8 +308,8 @@ export default function NovoCentroFormacaoPage() {
                         : "border-border bg-muted opacity-60 grayscale"
                     }`}
                   >
-                    <span className="text-xs font-black text-foreground">{tipo.label}</span>
-                    <span className="text-[10px] font-bold text-muted-foreground">{tipo.sub}</span>
+                    <span className="text-xs font-semibold text-foreground">{tipo.label}</span>
+                    <span className="text-xs font-bold text-muted-foreground">{tipo.sub}</span>
                   </button>
                 ))}
               </div>
@@ -552,7 +545,7 @@ export default function NovoCentroFormacaoPage() {
             </Button>
 
             <p className="text-xs text-muted-foreground">
-              Obrigatório: pelo menos 1 `admin_centro` e 1 `secretaria_centro`.
+              Adicione pelo menos um administrador e um membro da secretaria.
             </p>
           </section>
         ) : null}

@@ -121,16 +121,16 @@ interface ExistingSchoolOption {
 
 // ─── Helpers Visuais ──────────────────────────────────────────────────────────
 const STATUS_META = {
-  pendente:       { label: "Pendente",      color: "bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60", dot: "bg-amber-50 dark:bg-amber-950/300" },
+  pendente:       { label: "Pendente",      color: "bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60", dot: "bg-amber-50 dark:bg-amber-950/30" },
   em_configuracao: { label: "Configuração",  color: "bg-muted text-foreground border-border",    dot: "bg-muted" },
-  activo:         { label: "Activo",        color: "bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60", dot: "bg-emerald-50 dark:bg-emerald-950/300" },
+  activo:         { label: "Activo",        color: "bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60", dot: "bg-emerald-50 dark:bg-emerald-950/30" },
   cancelado:      { label: "Cancelado",     color: "bg-muted text-muted-foreground border-border",  dot: "bg-muted" },
 };
 
 const LEAD_STATUS_META = {
-  'NOVO': { label: "Novo", color: "bg-blue-100 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900/60", dot: "bg-blue-50 dark:bg-blue-950/300" },
-  'EM_CONTACTO': { label: "Em Contacto", color: "bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60", dot: "bg-amber-50 dark:bg-amber-950/300" },
-  'CONVERTIDO': { label: "Convertido", color: "bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60", dot: "bg-emerald-50 dark:bg-emerald-950/300" },
+  'NOVO': { label: "Novo", color: "bg-blue-100 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900/60", dot: "bg-blue-50 dark:bg-blue-950/30" },
+  'EM_CONTACTO': { label: "Em Contacto", color: "bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60", dot: "bg-amber-50 dark:bg-amber-950/30" },
+  'CONVERTIDO': { label: "Convertido", color: "bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60", dot: "bg-emerald-50 dark:bg-emerald-950/30" },
   'PERDIDO': { label: "Perdido", color: "bg-muted text-muted-foreground border-border", dot: "bg-muted" },
 };
 
@@ -613,12 +613,12 @@ export default function SuperAdminOnboardingPage() {
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <nav className="flex items-center gap-2 text-[10px] font-bold text-muted-foreground uppercase tracking-widest mb-2">
+            <nav className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase tracking-tight mb-2">
               <span>Super Admin</span>
               <ChevronRight size={10} />
               <span className="text-emerald">Gestão de Onboarding</span>
             </nav>
-            <h1 className="text-2xl font-black text-foreground tracking-tight">Pipeline de Entrada</h1>
+            <h1 className="text-2xl font-semibold text-foreground tracking-tight">Onboarding</h1>
             <p className="text-sm text-muted-foreground font-medium">Controlo de leads, diagnósticos e novas escolas.</p>
           </div>
           
@@ -663,16 +663,16 @@ export default function SuperAdminOnboardingPage() {
 
         <Tabs defaultValue="candidaturas" value={activeTab} onValueChange={(value) => setActiveTab(value as 'candidaturas' | 'leads' | 'uploads' | 'relatorios')} className="w-full">
           <TabsList className="bg-muted/50 p-1 rounded-xl mb-6">
-            <TabsTrigger value="candidaturas" className="rounded-lg font-bold text-xs uppercase tracking-widest px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="candidaturas" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
               Candidaturas ({requests.length})
             </TabsTrigger>
-            <TabsTrigger value="leads" className="rounded-lg font-bold text-xs uppercase tracking-widest px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="leads" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
               Leads Diagnóstico ({mLeads.length})
             </TabsTrigger>
-            <TabsTrigger value="uploads" className="rounded-lg font-bold text-xs uppercase tracking-widest px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="uploads" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
               Uploads ({uploads.length})
             </TabsTrigger>
-            <TabsTrigger value="relatorios" className="rounded-lg font-bold text-xs uppercase tracking-widest px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="relatorios" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
               Relatórios
             </TabsTrigger>
           </TabsList>
@@ -682,15 +682,15 @@ export default function SuperAdminOnboardingPage() {
             {/* Lista */}
             <div className={activeTab === 'relatorios' ? "lg:col-span-3 space-y-4" : "lg:col-span-2 space-y-4"}>
               {loading ? (
-                <div className="flex flex-col items-center justify-center p-20 bg-card border border-border rounded-3xl space-y-4">
+                <div className="flex flex-col items-center justify-center p-20 bg-card border border-border rounded-xl space-y-4">
                   <Loader2 className="w-8 h-8 animate-spin text-emerald" />
-                  <p className="text-sm font-bold text-muted-foreground uppercase tracking-widest">Carregando dados...</p>
+                  <p className="text-sm font-bold text-muted-foreground uppercase tracking-tight">Carregando dados...</p>
                 </div>
               ) : (
                 <>
                 <TabsContent value="candidaturas" className="m-0 space-y-4">
                   {filteredRequests.length === 0 ? (
-                    <div className="p-20 text-center bg-card border border-border rounded-3xl">
+                    <div className="p-20 text-center bg-card border border-border rounded-xl">
                       <School className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
                       <p className="text-muted-foreground font-medium">Nenhuma candidatura encontrada.</p>
                     </div>
@@ -702,7 +702,7 @@ export default function SuperAdminOnboardingPage() {
                       return (
                         <Card 
                           key={req.id} 
-                          className={`cursor-pointer transition-all hover:shadow-md border-border rounded-2xl overflow-hidden ${selectedId === req.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-card'}`}
+                          className={`cursor-pointer transition-all hover:shadow-md border-border rounded-xl overflow-hidden ${selectedId === req.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-card'}`}
                           onClick={() => setSelectedId(req.id)}
                         >
                           <CardContent className="p-5">
@@ -744,7 +744,7 @@ export default function SuperAdminOnboardingPage() {
 
                 <TabsContent value="leads" className="m-0 space-y-4">
                   {filteredLeads.length === 0 ? (
-                    <div className="p-20 text-center bg-card border border-border rounded-3xl">
+                    <div className="p-20 text-center bg-card border border-border rounded-xl">
                       <BarChart3 className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
                       <p className="text-muted-foreground font-medium">Nenhum lead de diagnóstico encontrado.</p>
                     </div>
@@ -755,7 +755,7 @@ export default function SuperAdminOnboardingPage() {
                       return (
                         <Card 
                           key={lead.id} 
-                          className={`cursor-pointer transition-all hover:shadow-md border-border rounded-2xl overflow-hidden ${selectedId === lead.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-card'}`}
+                          className={`cursor-pointer transition-all hover:shadow-md border-border rounded-xl overflow-hidden ${selectedId === lead.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-card'}`}
                           onClick={() => setSelectedId(lead.id)}
                         >
                           <CardContent className="p-5">
@@ -769,7 +769,7 @@ export default function SuperAdminOnboardingPage() {
                                   <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
                                     <span className="flex items-center gap-1"><Clock size={12} /> {format(new Date(lead.created_at), "dd MMM, HH:mm", { locale: pt })}</span>
                                     <span className="text-muted-foreground">•</span>
-                                    <span className={`font-black ${scoreColor}`}>Score: {lead.score}/20</span>
+                                    <span className={`font-semibold ${scoreColor}`}>Score: {lead.score}/20</span>
                                   </div>
                                 </div>
                               </div>
@@ -787,7 +787,7 @@ export default function SuperAdminOnboardingPage() {
 
                 <TabsContent value="uploads" className="m-0 space-y-4">
                   {filteredUploads.length === 0 ? (
-                    <div className="p-20 text-center bg-card border border-border rounded-3xl">
+                    <div className="p-20 text-center bg-card border border-border rounded-xl">
                       <UploadCloud className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
                       <p className="text-muted-foreground font-medium">Nenhum upload encontrado.</p>
                     </div>
@@ -796,16 +796,16 @@ export default function SuperAdminOnboardingPage() {
                       const escolaNome = upload.onboarding_requests?.escola_nome || 'Escola não identificada';
                       const token = upload.onboarding_requests?.tracking_token || 'Sem token';
                       const uploadMeta = {
-                        pendente: { label: 'Pendente', color: 'bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60', dot: 'bg-amber-50 dark:bg-amber-950/300' },
-                        processando: { label: 'Processando', color: 'bg-blue-100 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900/60', dot: 'bg-blue-50 dark:bg-blue-950/300' },
-                        aprovado: { label: 'Aprovado', color: 'bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60', dot: 'bg-emerald-50 dark:bg-emerald-950/300' },
-                        rejeitado: { label: 'Rejeitado', color: 'bg-rose-100 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900/60', dot: 'bg-rose-50 dark:bg-rose-950/300' },
+                        pendente: { label: 'Pendente', color: 'bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60', dot: 'bg-amber-50 dark:bg-amber-950/30' },
+                        processando: { label: 'Processando', color: 'bg-blue-100 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900/60', dot: 'bg-blue-50 dark:bg-blue-950/30' },
+                        aprovado: { label: 'Aprovado', color: 'bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60', dot: 'bg-emerald-50 dark:bg-emerald-950/30' },
+                        rejeitado: { label: 'Rejeitado', color: 'bg-rose-100 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900/60', dot: 'bg-rose-50 dark:bg-rose-950/30' },
                       }[upload.status];
 
                       return (
                         <Card
                           key={upload.id}
-                          className={`cursor-pointer transition-all hover:shadow-md border-border rounded-2xl overflow-hidden ${selectedId === upload.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-card'}`}
+                          className={`cursor-pointer transition-all hover:shadow-md border-border rounded-xl overflow-hidden ${selectedId === upload.id ? 'ring-2 ring-emerald border-transparent bg-emerald/5' : 'bg-card'}`}
                           onClick={() => {
                             setSelectedId(upload.id);
                             setRejectionReason(upload.rejection_reason || '');
@@ -849,7 +849,7 @@ export default function SuperAdminOnboardingPage() {
                 <TabsContent value="relatorios" className="m-0 space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {/* Gargalos por Responsável */}
-                    <Card className="border-border bg-card rounded-3xl p-6 shadow-sm">
+                    <Card className="border-border bg-card rounded-xl p-6 shadow-sm">
                       <CardHeader className="p-0 pb-4">
                         <CardTitle className="text-sm font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
                           <BarChart3 className="text-emerald w-4 h-4" />
@@ -871,7 +871,7 @@ export default function SuperAdminOnboardingPage() {
                               />
                             </div>
                             {b.overdue > 0 && (
-                              <p className="text-[10px] text-rose-600 dark:text-rose-300 font-bold flex items-center gap-1">
+                              <p className="text-xs text-rose-600 dark:text-rose-300 font-bold flex items-center gap-1">
                                 ⚠️ {b.overdue} etapa{b.overdue > 1 ? 's' : ''} em atraso
                               </p>
                             )}
@@ -881,7 +881,7 @@ export default function SuperAdminOnboardingPage() {
                     </Card>
 
                     {/* Tempo Médio por Etapa */}
-                    <Card className="border-border bg-card rounded-3xl p-6 shadow-sm md:col-span-2">
+                    <Card className="border-border bg-card rounded-xl p-6 shadow-sm md:col-span-2">
                       <CardHeader className="p-0 pb-4">
                         <CardTitle className="text-sm font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
                           <Clock className="text-emerald w-4 h-4" />
@@ -901,7 +901,7 @@ export default function SuperAdminOnboardingPage() {
                                   <p className="text-[9px] text-muted-foreground font-mono uppercase">{t.code}</p>
                                 </div>
                                 <div className="text-right">
-                                  <p className="font-black text-foreground">{t.avg_hours} horas</p>
+                                  <p className="font-semibold text-foreground">{t.avg_hours} horas</p>
                                   <p className="text-[9px] text-muted-foreground">baseado em {t.count} amostra{t.count > 1 ? 's' : ''}</p>
                                 </div>
                               </div>
@@ -913,7 +913,7 @@ export default function SuperAdminOnboardingPage() {
                   </div>
 
                   {/* Conversão por Parceiro */}
-                  <Card className="border-border bg-card rounded-3xl p-6 shadow-sm">
+                  <Card className="border-border bg-card rounded-xl p-6 shadow-sm">
                     <CardHeader className="p-0 pb-4">
                       <CardTitle className="text-sm font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
                         <ShieldCheck className="text-emerald w-4 h-4" />
@@ -925,7 +925,7 @@ export default function SuperAdminOnboardingPage() {
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse">
                           <thead>
-                            <tr className="border-b border-border text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                            <tr className="border-b border-border text-xs font-bold text-muted-foreground uppercase tracking-wider">
                               <th className="py-3 px-4">Parceiro</th>
                               <th className="py-3 px-4 text-center">Total Indicado</th>
                               <th className="py-3 px-4 text-center">Ativos (Live)</th>
@@ -939,7 +939,7 @@ export default function SuperAdminOnboardingPage() {
                                 <td className="py-3 px-4 text-center text-muted-foreground font-bold">{pr.total}</td>
                                 <td className="py-3 px-4 text-center text-muted-foreground font-bold">{pr.active}</td>
                                 <td className="py-3 px-4 text-right">
-                                  <span className={`inline-block px-2.5 py-0.5 rounded-full font-black text-[10px] ${
+                                  <span className={`inline-block px-2.5 py-0.5 rounded-full font-semibold text-xs ${
                                     pr.rate >= 75 ? 'bg-emerald-100 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200' :
                                     pr.rate >= 40 ? 'bg-amber-100 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200' :
                                     'bg-muted text-foreground'
@@ -962,7 +962,7 @@ export default function SuperAdminOnboardingPage() {
             {/* Detalhes do Item Seleccionado */}
             <div className="lg:col-span-1">
               {activeTab === 'candidaturas' && selectedRequest && (
-                <Card className="border-border rounded-3xl overflow-hidden shadow-xl sticky top-24 bg-card animate-klasse-fade-in">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm sticky top-24 bg-card ">
                   <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <div className="flex justify-between items-start">
                       <CardTitle className="text-xl font-bold text-foreground">{selectedRequest.escola_nome}</CardTitle>
@@ -975,16 +975,16 @@ export default function SuperAdminOnboardingPage() {
                       const plan = getPlanMeta(selectedRequest.financeiro);
                       const influencerCode = getInfluencerCode(selectedRequest.financeiro);
                       return (
-                        <div className="rounded-2xl border border-emerald-100 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 p-4">
-                          <h4 className="mb-3 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-widest">Contexto Comercial</h4>
+                        <div className="rounded-xl border border-emerald-100 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 p-4">
+                          <h4 className="mb-3 text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-tight">Contexto Comercial</h4>
                           <div className="grid grid-cols-2 gap-4">
                             <div>
                               <p className="text-[9px] font-bold text-emerald-600 dark:text-emerald-300 uppercase">Plano Escolhido</p>
-                              <p className="text-sm font-black text-foreground">{plan.label}</p>
+                              <p className="text-sm font-semibold text-foreground">{plan.label}</p>
                             </div>
                             <div>
                               <p className="text-[9px] font-bold text-emerald-600 dark:text-emerald-300 uppercase">Influencer</p>
-                              <p className="text-sm font-black text-foreground">{influencerCode || "Direto"}</p>
+                              <p className="text-sm font-semibold text-foreground">{influencerCode || "Direto"}</p>
                             </div>
                           </div>
                         </div>
@@ -993,7 +993,7 @@ export default function SuperAdminOnboardingPage() {
                     
                     {/* Info Escola */}
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Informações Fiscais</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Informações Fiscais</h4>
                       <div className="grid grid-cols-2 gap-4">
                         <div>
                           <p className="text-[9px] font-bold text-muted-foreground uppercase">NIF</p>
@@ -1008,7 +1008,7 @@ export default function SuperAdminOnboardingPage() {
 
                     {/* Info Director */}
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Contacto do Director</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Contacto do Director</h4>
                       <div className="space-y-2">
                         <div className="flex items-center gap-3 text-sm text-muted-foreground">
                           <ShieldCheck size={14} className="text-emerald" />
@@ -1026,8 +1026,8 @@ export default function SuperAdminOnboardingPage() {
                     </div>
 
                     {/* Resumo Académico */}
-                    <div className="bg-muted rounded-2xl p-4 space-y-3 border border-border">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Perfil Académico & Potencial</h4>
+                    <div className="bg-muted rounded-xl p-4 space-y-3 border border-border">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Perfil Académico & Potencial</h4>
                       <div className="grid grid-cols-2 gap-4">
                         <div>
                           <p className="text-[9px] font-bold text-muted-foreground uppercase">Estimativa Alunos</p>
@@ -1035,16 +1035,16 @@ export default function SuperAdminOnboardingPage() {
                         </div>
                         <div>
                           <p className="text-[9px] font-bold text-muted-foreground uppercase">Faturação Est.</p>
-                          <p className="text-sm font-black text-[#1F6B3B]">{fmtKz(calcEstimativa(selectedRequest.faixa_propina, selectedRequest.financeiro?.total_alunos))}</p>
+                          <p className="text-sm font-semibold text-[#1F6B3B]">{fmtKz(calcEstimativa(selectedRequest.faixa_propina, selectedRequest.financeiro?.total_alunos))}</p>
                         </div>
                       </div>
                     </div>
 
-                    <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+                    <div className="rounded-xl border border-border bg-card p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Prontidão para Provisionamento</h4>
+                        <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Prontidão para Provisionamento</h4>
                         {loadingSelectedSteps ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-muted-foreground">
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
                             <Loader2 className="w-3 h-3 animate-spin" />
                             Carregando
                           </span>
@@ -1060,7 +1060,7 @@ export default function SuperAdminOnboardingPage() {
                       </div>
 
                       {selectedRequestSteps.length === 0 && !loadingSelectedSteps ? (
-                        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-4">
+                        <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-4">
                           <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
                             Este pedido ainda não possui etapas carregadas. O provisionamento fica bloqueado até que o workflow esteja configurado.
                           </p>
@@ -1090,7 +1090,7 @@ export default function SuperAdminOnboardingPage() {
 
                     {/* Acções de Status */}
                     <div className="pt-4 border-t border-border space-y-3">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Acções Administrativas</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Acções Administrativas</h4>
                       <div className="grid grid-cols-2 gap-2">
                         <Button 
                           variant="outline" 
@@ -1112,7 +1112,7 @@ export default function SuperAdminOnboardingPage() {
                       </div>
                       
                       <Button 
-                        className="w-full bg-emerald hover:bg-emerald/90 text-white rounded-xl font-black text-sm gap-2 shadow-lg shadow-emerald/10"
+                        className="w-full bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-sm gap-2 shadow-sm "
                         onClick={handleOpenProvisionModal}
                         disabled={!canProvisionSelectedRequest}
                       >
@@ -1130,7 +1130,7 @@ export default function SuperAdminOnboardingPage() {
               )}
 
               {activeTab === 'leads' && selectedLead && (
-                <Card className="border-border rounded-3xl overflow-hidden shadow-xl sticky top-24 bg-card animate-klasse-fade-in">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm sticky top-24 bg-card ">
                   <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <div className="flex justify-between items-start">
                       <CardTitle className="text-xl font-bold text-foreground">{selectedLead.escola}</CardTitle>
@@ -1143,7 +1143,7 @@ export default function SuperAdminOnboardingPage() {
                     {/* Info Contacto */}
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Contacto Directo</h4>
+                        <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Contacto Directo</h4>
                         {selectedLead.afiliado_codigo && (
                           <Badge className="bg-purple-100 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-900/60 font-bold uppercase text-[9px]">
                             Ref: {selectedLead.afiliado_codigo}
@@ -1167,12 +1167,12 @@ export default function SuperAdminOnboardingPage() {
                     </div>
 
                     {/* Resultado Diagnóstico */}
-                    <div className="bg-muted rounded-2xl p-4 space-y-3 border border-border">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Performance no Diagnóstico</h4>
+                    <div className="bg-muted rounded-xl p-4 space-y-3 border border-border">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Performance no Diagnóstico</h4>
                       <div className="flex items-end justify-between">
                         <div>
                           <p className="text-[9px] font-bold text-muted-foreground uppercase">Score Obtido</p>
-                          <p className={`text-2xl font-black ${selectedLead.score >= 15 ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'}`}>{selectedLead.score}/20</p>
+                          <p className={`text-2xl font-semibold ${selectedLead.score >= 15 ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'}`}>{selectedLead.score}/20</p>
                         </div>
                         <Badge className={`${selectedLead.score >= 15 ? 'bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60' : 'bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60'} font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full border`}>
                           {selectedLead.score >= 15 ? 'Avançado' : selectedLead.score >= 10 ? 'Intermédio' : 'Crítico'}
@@ -1182,11 +1182,11 @@ export default function SuperAdminOnboardingPage() {
 
                     {/* Respostas Detalhadas */}
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Mapeamento de Dores</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Mapeamento de Dores</h4>
                       <div className="grid gap-2">
                         {selectedLead.respostas_json && Object.entries(selectedLead.respostas_json).map(([key, value]: [string, any]) => (
                           <div key={key} className="flex justify-between items-center p-2 rounded-lg bg-muted border border-border">
-                            <span className="text-[10px] font-bold text-muted-foreground uppercase">{key}</span>
+                            <span className="text-xs font-bold text-muted-foreground uppercase">{key}</span>
                             <Badge variant="outline" className="text-[9px] font-bold uppercase">{value}/4</Badge>
                           </div>
                         ))}
@@ -1195,7 +1195,7 @@ export default function SuperAdminOnboardingPage() {
 
                     {/* Acções de Follow-up */}
                     <div className="pt-4 border-t border-border space-y-3">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Gestão de Lead</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Gestão de Lead</h4>
                       <div className="grid grid-cols-2 gap-2">
                         <Button 
                           variant="outline" 
@@ -1220,7 +1220,7 @@ export default function SuperAdminOnboardingPage() {
                         href={`https://wa.me/${selectedLead.whatsapp.replace(/\D/g, '')}?text=Olá%20${selectedLead.nome},%20vi%20que%20fez%20o%20diagnóstico%20de%20gestão%20da%20escola%20${selectedLead.escola}.`}
                         target="_blank"
                         rel="noreferrer"
-                        className="w-full bg-[#25D366] hover:bg-[#128C7E] text-white rounded-xl font-black text-sm gap-2 shadow-lg shadow-green-500/10 h-10 flex items-center justify-center no-underline"
+                        className="w-full bg-[#25D366] hover:bg-[#128C7E] text-white rounded-xl font-semibold text-sm gap-2 shadow-sm shadow-green-500/10 h-10 flex items-center justify-center no-underline"
                       >
                         <Phone size={16} />
                         CONTACTAR VIA WHATSAPP
@@ -1231,7 +1231,7 @@ export default function SuperAdminOnboardingPage() {
               )}
 
               {activeTab === 'uploads' && selectedUpload && (
-                <Card className="border-border rounded-3xl overflow-hidden shadow-xl sticky top-24 bg-card animate-klasse-fade-in">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm sticky top-24 bg-card ">
                   <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <div className="flex justify-between items-start">
                       <CardTitle className="text-xl font-bold text-foreground">{selectedUpload.onboarding_requests?.escola_nome || 'Upload de onboarding'}</CardTitle>
@@ -1240,7 +1240,7 @@ export default function SuperAdminOnboardingPage() {
                     <CardDescription>Fila de revisão documental</CardDescription>
                   </CardHeader>
                   <CardContent className="p-6 space-y-6">
-                    <div className="rounded-2xl border border-border bg-muted p-4 space-y-3">
+                    <div className="rounded-xl border border-border bg-muted p-4 space-y-3">
                       <div className="grid grid-cols-2 gap-4 text-sm">
                         <div>
                           <p className="text-[9px] font-bold text-muted-foreground uppercase">Token</p>
@@ -1266,36 +1266,36 @@ export default function SuperAdminOnboardingPage() {
                     </div>
 
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Arquivo</h4>
-                      <div className="rounded-2xl border border-border bg-card p-4">
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Arquivo</h4>
+                      <div className="rounded-xl border border-border bg-card p-4">
                         <p className="text-sm font-mono break-all text-foreground">{selectedUpload.file_path}</p>
                       </div>
                     </div>
 
                     <div className="space-y-3">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Motivo de rejeição</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Motivo de rejeição</h4>
                       <textarea
                         value={rejectionReason}
                         onChange={e => setRejectionReason(e.target.value)}
                         placeholder="Descreva por que o documento foi rejeitado..."
-                        className="min-h-[110px] w-full rounded-2xl border border-border p-4 text-sm text-foreground outline-none transition-all focus:border-emerald/40 focus:ring-4 focus:ring-emerald/5"
+                        className="min-h-[110px] w-full rounded-xl border border-border p-4 text-sm text-foreground outline-none transition-all focus:border-emerald/40 focus:ring-4 focus:ring-emerald/5"
                       />
                     </div>
 
                     {selectedUpload.rejection_reason && (
-                      <div className="rounded-2xl border border-rose-100 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-4">
-                        <p className="text-[10px] font-bold text-rose-500 uppercase tracking-widest mb-1">Última rejeição</p>
+                      <div className="rounded-xl border border-rose-100 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-4">
+                        <p className="text-xs font-bold text-rose-500 uppercase tracking-tight mb-1">Última rejeição</p>
                         <p className="text-sm font-medium text-rose-700 dark:text-rose-300">{selectedUpload.rejection_reason}</p>
                       </div>
                     )}
 
                     <div className="pt-4 border-t border-border space-y-3">
-                      <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Ações de revisão</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Ações de revisão</h4>
                       <div className="grid grid-cols-2 gap-2">
                         <Button
                           onClick={() => reviewUpload(selectedUpload.id, 'aprovado')}
                           disabled={reviewingUpload || selectedUpload.status === 'aprovado'}
-                          className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-black text-xs uppercase tracking-wider gap-2"
+                          className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-xs uppercase tracking-wider gap-2"
                         >
                           {reviewingUpload ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check size={14} />}
                           Aprovar
@@ -1316,9 +1316,9 @@ export default function SuperAdminOnboardingPage() {
               )}
 
               {!selectedId && (
-                <div className="h-64 flex flex-col items-center justify-center border-2 border-dashed border-border rounded-3xl p-8 text-center bg-card/50">
+                <div className="h-64 flex flex-col items-center justify-center border-2 border-dashed border-border rounded-xl p-8 text-center bg-card/50">
                   <Eye size={32} className="text-muted-foreground mb-2" />
-                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Seleccione um item para ver detalhes</p>
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Seleccione um item para ver detalhes</p>
                 </div>
               )}
             </div>
@@ -1368,7 +1368,7 @@ export default function SuperAdminOnboardingPage() {
               {loadingSchools ? (
                 <div className="flex flex-col items-center justify-center p-8 space-y-2">
                   <Loader2 className="w-6 h-6 animate-spin text-emerald" />
-                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Buscando escolas...</p>
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Buscando escolas...</p>
                 </div>
               ) : existingSchools.length === 0 ? (
                 <div className="text-center py-6">
@@ -1387,11 +1387,11 @@ export default function SuperAdminOnboardingPage() {
                     }))}
                   />
                   {selectedExistingSchool && (
-                    <div className="rounded-2xl border border-border bg-muted p-4 space-y-3">
+                    <div className="rounded-xl border border-border bg-muted p-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Escola destino</p>
-                          <p className="text-sm font-black text-foreground">{selectedExistingSchool.nome || 'Escola sem nome'}</p>
+                          <p className="text-xs font-medium tracking-tight text-muted-foreground">Escola destino</p>
+                          <p className="text-sm font-semibold text-foreground">{selectedExistingSchool.nome || 'Escola sem nome'}</p>
                         </div>
                         <Badge className="bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60 border font-bold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
                           Elegível
@@ -1399,17 +1399,17 @@ export default function SuperAdminOnboardingPage() {
                       </div>
                       <div className="grid grid-cols-2 gap-3 text-xs">
                         <div>
-                          <p className="font-bold uppercase tracking-widest text-muted-foreground">Status</p>
+                          <p className="font-bold uppercase tracking-tight text-muted-foreground">Status</p>
                           <p className="mt-1 font-semibold text-foreground">{getSchoolStatusLabel(selectedExistingSchool.status)}</p>
                         </div>
                         <div>
-                          <p className="font-bold uppercase tracking-widest text-muted-foreground">Plano</p>
+                          <p className="font-bold uppercase tracking-tight text-muted-foreground">Plano</p>
                           <p className="mt-1 font-semibold text-foreground">
                             {selectedExistingSchool.plano ? PLAN_NAMES[selectedExistingSchool.plano] : 'Sem plano'}
                           </p>
                         </div>
                         <div className="col-span-2">
-                          <p className="font-bold uppercase tracking-widest text-muted-foreground">Localização</p>
+                          <p className="font-bold uppercase tracking-tight text-muted-foreground">Localização</p>
                           <p className="mt-1 font-semibold text-foreground">
                             {[selectedExistingSchool.cidade, selectedExistingSchool.estado].filter(Boolean).join(', ') || 'Não informado'}
                           </p>
@@ -1463,7 +1463,7 @@ export default function SuperAdminOnboardingPage() {
               </div>
 
               <div className="border-t border-border pt-3">
-                <h4 className="text-xs font-black text-foreground uppercase tracking-widest mb-3">Administrador Principal</h4>
+                <h4 className="text-xs font-semibold text-foreground uppercase tracking-tight mb-3">Administrador Principal</h4>
                 <div className="space-y-4">
                   <Input
                     label="Nome do Administrador"
@@ -1505,7 +1505,7 @@ export default function SuperAdminOnboardingPage() {
               <Button
                 onClick={handleLinkAndProvision}
                 disabled={provisioning || loadingSchools || existingSchools.length === 0}
-                className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-black text-xs uppercase tracking-wider gap-2 animate-none"
+                className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-xs uppercase tracking-wider gap-2 animate-none"
               >
                 {provisioning && <Loader2 className="w-3 h-3 animate-spin" />}
                 Vincular e Provisionar
@@ -1514,7 +1514,7 @@ export default function SuperAdminOnboardingPage() {
               <Button
                 onClick={handleCreateAndProvision}
                 disabled={provisioning}
-                className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-black text-xs uppercase tracking-wider gap-2 animate-none"
+                className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-xs uppercase tracking-wider gap-2 animate-none"
               >
                 {provisioning && <Loader2 className="w-3 h-3 animate-spin" />}
                 Criar e Provisionar

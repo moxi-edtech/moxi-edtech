@@ -7,9 +7,9 @@ export default function Page() {
   return (
     <section className="space-y-6">
       <header className="space-y-2">
-        <h1 className="text-2xl font-bold">Fluxo: Criação de Escola e Admin</h1>
+        <h1 className="text-2xl font-bold">Criação de escola</h1>
         <p className="text-sm text-muted-foreground">
-          Fluxo operacional de provisioning com validações críticas para tenancy e segurança.
+          Crie a escola e o seu administrador.
         </p>
       </header>
 
