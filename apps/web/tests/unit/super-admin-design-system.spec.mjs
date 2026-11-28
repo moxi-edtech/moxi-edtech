@@ -71,7 +71,7 @@ test("dashboard samples the request clock after authenticated loading and render
   assert.doesNotMatch(render, /Date\.now\(\)|new Date\(\)/);
   assert.match(render, /const \{ results, now \} = await loadDashboardSnapshot\(\)/);
   assert.match(render, /now - access > 5 \* 86400000/);
-  assert.match(render, /calcularSaudeEscola\(s, now\)/);
+  assert.match(render, /calcularSaudeEscola\(\{ \.\.\.s, turmas_total: s\.turmas \}, now\)/);
   assert.match(render, /format\(new Date\(now\)\)/);
   const health = read("lib/super-admin/escola-saude-utils.ts").split("export function gerarAlertasEscola")[0];
   assert.match(health, /now: number = Date\.now\(\)/);

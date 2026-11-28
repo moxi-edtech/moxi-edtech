@@ -8,19 +8,11 @@ import { calcularSaudeEscola } from "@/lib/super-admin/escola-saude-utils";
 import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import type { DBWithRPC } from "@/types/supabase-augment";
-import type { ChartsData } from "@/lib/charts";
+import { createServiceRoleClient } from "@moxi/tenant-sdk";
+import { exactCount, parseSchools, sumCounts } from "@/lib/super-admin/global-metrics";
 
 export const dynamic = "force-dynamic";
 
-type School = {
-  id: string;
-  nome: string;
-  plano: string;
-  onboarding_finalizado: boolean;
-  progresso_onboarding: number;
-  alunos_ativos: number;
-  ultimo_acesso?: string | null;
-};
 
 const numberFormat = new Intl.NumberFormat("pt-AO");
 const format = (value: number | null | undefined) => value == null ? "—" : numberFormat.format(value);
@@ -38,16 +30,15 @@ async function loadDashboardSnapshot() {
     .from("profiles").select("role").eq("user_id", auth.user.id).is("deleted_at", null).single();
   if (profileError || !isSuperAdminRole(profile?.role)) notFound();
 
-  // Use the authenticated client and explicit global sources. Do not infer the
-  // scope from a selected school or bypass the existing database policies.
+  // Exact global HEAD counts, authorized by the active global profile above.
+  // Other readers keep their existing explicit authorization boundary.
+  const counts = () => createServiceRoleClient();
   const results = await Promise.allSettled([
-    supabase.from("escolas").select("id", { count: "exact", head: true }).eq("status", "ativa"),
-    supabase.from("profiles").select("user_id", { count: "exact", head: true }).is("deleted_at", null),
-    (supabase.from("vw_admin_dashboard_counts") as any).select("alunos_ativos", { count: "exact" }),
+    Promise.resolve().then(() => counts().from("escolas").select("id", { count: "exact", head: true }).eq("status", "ativa")),
+    Promise.resolve().then(() => counts().from("profiles").select("user_id", { count: "exact", head: true }).is("deleted_at", null)),
     supabase.rpc("admin_get_escola_health_metrics"),
-    (supabase.from("vw_pagamentos_status") as any).select("status, total", { count: "exact" }),
     supabase.from("audit_logs").select("id, created_at, action, entity, escola_id, escolas(nome)")
-      .neq("action", "PAGE_VIEW").order("created_at", { ascending: false }).limit(8),
+      .neq("action", "PAGE_VIEW").neq("action", "CLIENT_REPORTED_PASSWORD_CHANGE").order("created_at", { ascending: false }).limit(8),
     supabase.rpc("klasse_admin_active_users", { p_limit: 0, p_offset: 0, p_search: "" }),
     readOutboxSummary(),
   ] as const);
@@ -59,45 +50,27 @@ export default async function SuperAdminDashboard() {
   const { results, now } = await loadDashboardSnapshot();
   const active = fulfilled(results[0]);
   const people = fulfilled(results[1]);
-  const students = fulfilled(results[2]);
-  const health = fulfilled(results[3]);
-  const payments = fulfilled(results[4]);
-  const logs = fulfilled(results[5]);
-  const presence = fulfilled(results[6]);
-  const outbox = fulfilled(results[7]);
-  const failedProcessing = outbox ? (outbox.failed?.total ?? 0) + (outbox.dead?.total ?? 0) : null;
+  const health = fulfilled(results[2]);
+  const logs = fulfilled(results[3]);
+  const presence = fulfilled(results[4]);
+  const outbox = fulfilled(results[5]);
+  const failedProcessing = outbox ? sumCounts([outbox.failed?.total ?? 0, outbox.dead?.total ?? 0]) ?? null : null;
   const presenceData = presence?.data;
   const activeUsers = !presence?.error && presenceData && typeof presenceData === "object" && !Array.isArray(presenceData) && typeof presenceData.total === "number" && Number.isSafeInteger(presenceData.total) && presenceData.total >= 0 ? presenceData.total : null;
 
-  const schools = health && !health.error && Array.isArray(health.data) ? health.data as unknown as School[] : undefined;
+  const schools = health && !health.error ? parseSchools(health.data, exactCount(active)) : undefined;
   const risk = schools?.filter(s => {
     const access = s.ultimo_acesso ? Date.parse(s.ultimo_acesso) : NaN;
     return !Number.isFinite(access) || now - access > 5 * 86400000;
   }).length;
-  const score = schools?.length ? Math.round(schools.reduce((sum, s) => sum + calcularSaudeEscola(s, now), 0) / schools.length) : undefined;
+  const score = schools?.length ? Math.round(schools.reduce((sum, s) => sum + calcularSaudeEscola({ ...s, turmas_total: s.turmas }, now), 0) / schools.length) : undefined;
   const pending = schools?.filter(s => !s.onboarding_finalizado).length;
-  const studentTotal = students && !students.error && Array.isArray(students.data) && students.count === students.data.length
-    && students.data.every((r: { alunos_ativos: unknown }) => typeof r.alunos_ativos === "number" && Number.isFinite(r.alunos_ativos))
-    ? students.data.reduce((sum: number, r: { alunos_ativos: number }) => sum + r.alunos_ativos, 0) : undefined;
-
-  let charts: ChartsData | undefined;
-  if (payments && !payments.error && Array.isArray(payments.data) && payments.count === payments.data.length) {
-    const grouped = new Map<string, number>();
-    for (const row of payments.data) {
-      const status = String(row.status ?? "desconhecido");
-      grouped.set(status, (grouped.get(status) ?? 0) + Number(row.total ?? 0));
-    }
-    const total = [...grouped.values()].reduce((sum, n) => sum + n, 0);
-    if (total > 0 && Number.isFinite(total) && [...grouped.values()].every(n => Number.isFinite(n) && n >= 0)) {
-      charts = { pagamentos: [...grouped].map(([status, total]) => ({ status, total })),
-        eficiencia: Math.round(((grouped.get("pago") ?? 0) / total) * 1000) / 10 };
-    }
-  }
+  const studentTotal = schools ? sumCounts(schools.map(s => s.alunos_ativos)) : undefined;
 
   const metrics = {
-    schools: format(active?.error ? null : active?.count),
+    schools: format(exactCount(active)),
     students: format(studentTotal),
-    users: format(people?.error ? null : people?.count),
+    users: format(exactCount(people)),
     health: score == null ? "—" : format(score) + "%",
   };
   const date = new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", weekday: "long", day: "numeric", month: "long" }).format(new Date(now));
@@ -105,15 +78,15 @@ export default async function SuperAdminDashboard() {
   return (
     <div data-testid="super-admin-command-center" className="min-w-0 space-y-6">
       <DashboardHeader title="Visão geral" description="Gestão da plataforma KLASSE" largeDesktopTitle />
-      <CommandCenterWorkspace date={date} pending={pending} risk={risk} activeUsers={activeUsers} failedProcessing={failedProcessing} networkStatus={risk == null ? "Estado da rede indisponível" : schools?.length === 0 ? "Sem escolas para avaliar" : risk > 0 ? format(risk) + " escolas sem acesso recente" : "Nenhuma escola sem acesso recente"} metrics={metrics} finance={<ChartsSection data={charts} />} schools={schools ? <SchoolsSection escolas={schools} /> : <p className="text-sm text-muted-foreground">Não foi possível carregar as escolas.</p>} activity={
+      <CommandCenterWorkspace date={date} pending={pending} risk={risk} activeUsers={activeUsers} failedProcessing={failedProcessing} networkStatus={risk == null ? "Estado da rede indisponível" : schools?.length === 0 ? "Sem escolas para avaliar" : risk > 0 ? format(risk) + " escolas sem registo de actividade nos últimos 5 dias" : "Todas as escolas activas com registo de actividade nos últimos 5 dias"} metrics={metrics} finance={<ChartsSection />} schools={schools ? <SchoolsSection escolas={schools.map(s => ({ ...s, semActividadeRecente: !s.ultimo_acesso || now - Date.parse(s.ultimo_acesso) > 5 * 86400000 }))} /> : <p className="text-sm text-muted-foreground">Não foi possível carregar as escolas.</p>} activity={
       <section aria-labelledby="super-admin-activity-title" className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4">
-        <h2 id="super-admin-activity-title" className="text-base font-semibold text-foreground">Actividade recente</h2>
+        <h2 id="super-admin-activity-title" className="text-base font-semibold text-foreground">Actividade registada · origem não homologada</h2>
         {!logs || logs.error || !logs.data ? <p className="text-sm text-muted-foreground">Não foi possível carregar a actividade.</p> :
           logs.data.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma actividade registada.</p> :
           <div className="divide-y divide-border">
             {logs.data.map(log => (
               <div key={log.id} className="flex flex-wrap items-start justify-between gap-2 py-2.5 text-sm">
-                <span className="min-w-0 break-words text-foreground"><span className="block font-medium">{(log.escolas as unknown as { nome?: string } | null)?.nome ?? "Sistema Central"}</span><span className="text-xs text-muted-foreground">{log.action} · {log.entity}</span></span>
+                <span className="min-w-0 break-words text-foreground"><span className="block font-medium">{(log.escolas as unknown as { nome?: string } | null)?.nome ?? "Sistema Central"}</span><span className="text-xs text-muted-foreground">Evento de auditoria</span></span>
                 <time className="shrink-0 text-xs text-muted-foreground" dateTime={log.created_at ?? undefined}>{log.created_at ? new Date(log.created_at).toLocaleString("pt-AO", { timeZone: "Africa/Luanda", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—"}</time>
               </div>
             ))}

@@ -11,6 +11,7 @@ interface Escola {
   onboarding_finalizado: boolean;
   progresso_onboarding: number;
   alunos_ativos: number;
+  semActividadeRecente?: boolean;
 }
 
 interface Props {
@@ -21,14 +22,14 @@ interface Props {
 export default function SchoolsSection({ escolas, isLoading = false }: Props) {
   if (isLoading) return <WidgetSkeleton lines={4} />;
 
-  const schools = escolas ?? [];
+  const schools = [...(escolas ?? [])].sort((a, b) => Number(Boolean(b.semActividadeRecente)) - Number(Boolean(a.semActividadeRecente)));
 
   return (
     <section className="rounded-xl border border-border bg-card p-6 shadow-sm">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-foreground">Escolas</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Activação e alunos por escola.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Activação, alunos e registo recente de actividade por escola.</p>
         </div>
         <span className="inline-flex items-center gap-2 rounded-full bg-emerald/10 px-3 py-1 text-sm font-medium text-emerald">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
@@ -51,7 +52,7 @@ export default function SchoolsSection({ escolas, isLoading = false }: Props) {
             >
               <div className="min-w-0 md:w-1/3">
                 <h3 className="truncate text-sm font-semibold text-foreground">{escola.nome}</h3>
-                <p className="text-sm text-muted-foreground">Plano {escola.plano}</p>
+                <p className="text-sm text-muted-foreground">Plano {escola.plano}</p>{escola.semActividadeRecente && <p className="mt-1 text-xs font-medium text-destructive">Sem registo de actividade há 5 dias</p>}
               </div>
 
               <div className="w-full md:max-w-md">

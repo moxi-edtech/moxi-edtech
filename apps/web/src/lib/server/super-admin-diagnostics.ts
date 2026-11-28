@@ -2,19 +2,15 @@ import "server-only";
 import { createServiceRoleClient } from "@moxi/tenant-sdk";
 import { summarizeOutboxError } from "./outbox-error";
 
-type SummaryRow = { status: string; total: number | string; oldest: string | null };
+import { parseOutboxSummary } from "@/lib/super-admin/global-metrics";
 /** Call only after verified active global profile authorization. Existing RPC is the SSOT. */
 export async function readOutboxSummary() {
   const admin = createServiceRoleClient();
-  const result = await (admin as any).rpc("get_outbox_status_summary");
+  const result = await admin.rpc("get_outbox_status_summary");
   if (result.error || !Array.isArray(result.data)) throw new Error("OUTBOX_SUMMARY_UNAVAILABLE");
-  return (result.data as SummaryRow[]).reduce((acc, row) => {
-    const total = Number(row.total);
-    if (!Number.isSafeInteger(total) || total < 0) throw new Error("INVALID_OUTBOX_COUNT");
-    const oldest = row.oldest ? Date.parse(row.oldest) : NaN;
-    acc[row.status] = { total, oldest_age_minutes: Number.isFinite(oldest) ? Math.max(0, Math.floor((Date.now() - oldest) / 60000)) : null };
-    return acc;
-  }, {} as Record<string, { total: number; oldest_age_minutes: number | null }>);
+  const summary = parseOutboxSummary(result.data, Date.now());
+  if (!summary) throw new Error("INVALID_OUTBOX_SUMMARY");
+  return summary;
 }
 export async function readOutboxFailures(offset: number, schoolId: string | null) {
   const admin = createServiceRoleClient();

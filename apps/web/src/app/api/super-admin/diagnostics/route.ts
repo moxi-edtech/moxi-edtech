@@ -22,10 +22,10 @@ export async function GET(request: Request) {
     }
     const admin = createServiceRoleClient();
     const [outbox, cronRuns] = await Promise.all([
-      readOutboxSummary(), (admin as any).rpc("get_recent_cron_runs", { p_limit: 30 }),
+      readOutboxSummary(), admin.rpc("get_recent_cron_runs", { p_limit: 30 }),
     ]);
     if (cronRuns.error) throw new Error("CRON_UNAVAILABLE");
-    return NextResponse.json({ ok: true, outbox, cronRuns: (cronRuns.data ?? []).map((run: any) => ({
+    return NextResponse.json({ ok: true, outbox, cronRuns: (cronRuns.data ?? []).map((run) => ({
       jobid: run.jobid, status: run.status, start_time: run.start_time, end_time: run.end_time,
       return_message: run.status === "failed" ? "Consultar logs do job" : null,
     })) }, { headers: { "Cache-Control": "private, no-store" } });

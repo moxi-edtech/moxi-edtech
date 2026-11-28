@@ -128,7 +128,7 @@ export default function CommandCenterWorkspace({ metrics, finance, schools, acti
     <section aria-label="Estado da rede" className="klasse-welcome-card klasse-operations-academic-card min-w-0 overflow-hidden rounded-xl">
       <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
         <div className="min-w-0 space-y-1"><p className="text-xs font-medium">{date}</p><h2 className="text-xl font-semibold tracking-tight">Command Center</h2><p className="text-sm">{networkStatus}</p></div>
-        <button type="button" aria-haspopup="dialog" aria-expanded={current?.path === "/super-admin/health"} onClick={() => open("/super-admin/health")} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-current px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Saúde da rede <ChevronRight className="h-4 w-4" aria-hidden /></button>
+        <button type="button" aria-haspopup="dialog" aria-expanded={current?.path === "/super-admin/health"} onClick={() => open("/super-admin/health")} className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-current px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Diagnóstico técnico <ChevronRight className="h-4 w-4" aria-hidden /></button>
       </div>
       <PortalSignature />
     </section>
@@ -142,11 +142,11 @@ export default function CommandCenterWorkspace({ metrics, finance, schools, acti
           description="Fila assíncrona; não inclui todos os erros de API" needsAttention={failedProcessing != null && failedProcessing > 0}
           onClick={() => open("/super-admin/diagnostics/falhas")} dialogOpen={current?.path === "/super-admin/diagnostics/falhas"} />
         {[
-          { label: "Saúde das escolas", value: metrics.health, icon: Shield, href: "/super-admin/health" },
+          { label: "Índice de actividade", value: metrics.health, icon: Shield, href: "/super-admin/analise/rede", description: "Heurístico; não mede disponibilidade técnica" },
           { label: "Escolas activas", value: metrics.schools, icon: Building2, href: "/super-admin/escolas" },
-          { label: "Utilizadores registados", value: metrics.users, icon: Users, href: "/super-admin/usuarios" },
-          { label: "Alunos activos", value: metrics.students, icon: GraduationCap, href: "/super-admin/analise/rede" },
-        ].map(({ label, value, icon, href }) => <OperationalMetricCard key={label} label={label} value={value === "—" ? null : value} icon={icon} onClick={() => open(href)} dialogOpen={current?.path === href} />)}
+          { label: "Perfis registados", value: metrics.users, icon: Users, href: "/super-admin/usuarios", description: "Não eliminados; não mede acesso efectivo" },
+          { label: "Alunos activos", value: metrics.students, icon: GraduationCap, href: "/super-admin/analise/rede", description: "Registos activos nas escolas activas" },
+        ].map(({ label, value, icon, href, description }) => <OperationalMetricCard key={label} description={description} label={label} value={value === "—" ? null : value} icon={icon} onClick={() => open(href)} dialogOpen={current?.path === href} />)}
       </div>
     </section>
     <section aria-labelledby="super-admin-actions-title" className="space-y-3">

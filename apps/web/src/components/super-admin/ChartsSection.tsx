@@ -25,9 +25,9 @@ export default function ChartsSection({ escolaId, data }: Props) {
   if (!data) {
     return (
       <WidgetError
-        title="Falha ao carregar fluxo financeiro"
-        message="Não foi possível carregar os pagamentos."
-        nextStep="Actualize o painel e tente novamente."
+        title="Indicadores financeiros indisponíveis"
+        message="A fonte global de pagamentos ainda não está homologada."
+        nextStep="Consulte os pagamentos na escola correspondente."
       />
     );
   }
@@ -81,13 +81,13 @@ export default function ChartsSection({ escolaId, data }: Props) {
       </div>
 
       <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-        <p className="text-sm font-semibold text-foreground">Saúde Financeira</p>
-        <p className="mt-1 text-sm text-muted-foreground">Eficiência consolidada de adimplência.</p>
+        <p className="text-sm font-semibold text-foreground">Registos pagos</p>
+        <p className="mt-1 text-sm text-muted-foreground">Percentagem dos registos, não dos valores monetários.</p>
         <div className="mt-6 flex items-end gap-2">
-          <span className="text-5xl font-bold text-foreground">{data.eficiencia ?? 0}</span>
-          <span className="text-lg font-semibold text-muted-foreground">%</span>
+          <span className="text-5xl font-bold text-foreground">{data.eficiencia ?? "—"}</span>
+          {data.eficiencia != null && <span className="text-lg font-semibold text-muted-foreground">%</span>}
         </div>
-        <p className="mt-2 text-sm text-muted-foreground">Próximo passo: priorizar cobranças com risco alto.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Não representa receita, MRR ou dívida em atraso.</p>
       </div>
     </section>
   );
