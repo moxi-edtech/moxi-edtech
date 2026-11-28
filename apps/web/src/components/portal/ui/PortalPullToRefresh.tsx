@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import { ArrowDown, Loader2 } from "lucide-react";
 import { usePortalDrawerNavigation } from "./PortalDrawerNavigator";
 
@@ -31,7 +31,9 @@ export function PortalPullToRefresh({ onRefresh, busy = false, disabled = false,
   const enabled = !navigation && !disabled;
   const surface = useRef<HTMLElement | null>(null);
   const current = useRef({ onRefresh, busy, enabled });
-  current.current = { onRefresh, busy, enabled };
+  useLayoutEffect(() => {
+    current.current = { onRefresh, busy, enabled };
+  }, [onRefresh, busy, enabled]);
   const inFlight = useRef(false);
   const [phase, setPhase] = useState<Phase>("idle");
 
