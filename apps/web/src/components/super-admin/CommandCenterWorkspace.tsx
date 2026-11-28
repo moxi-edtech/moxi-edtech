@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Building2, ChevronRight, Clock3, Plus, Shield, Users, Wallet, ArrowLeft, GraduationCap } from "lucide-react";
+import { CircleAlert, Activity, Building2, ChevronRight, Clock3, Plus, Shield, Users, Wallet, ArrowLeft, GraduationCap } from "lucide-react";
 import dynamic from "next/dynamic";
 import CommandCenterDetails from "./CommandCenterDetails";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
@@ -33,6 +33,7 @@ const Centers = dynamic(() => import("./centros-formacao/CentrosFormacaoTableCli
 const NewCenter = dynamic(() => import("@/app/super-admin/centros-formacao/novo/page"), opts);
 const Communication = dynamic(() => import("@/app/super-admin/comunicacao/page"), opts);
 const EmailPreview = dynamic(() => import("@/app/super-admin/debug/email-preview/page"), opts);
+const OutboxFailures = dynamic(() => import("./OutboxFailuresWorkspace"), opts);
 const ActiveUsers = dynamic(() => import("./ActiveUsersWorkspace"), opts);
 const Crm = dynamic(() => import("./CrmSection"), opts);
 const MarketingSummary = dynamic(() => import("./MarketingSection"), opts);
@@ -56,6 +57,7 @@ function WorkspaceBody({ route, finance, schools, activity }: { route: Workspace
     case "/super-admin/usuarios": return <><AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="usuarios_list" /><UsersList /></>;
     case "/super-admin/usuarios/novo": return <NewUser />;
     case "/super-admin/health": return <Health />;
+    case "/super-admin/diagnostics/falhas": return <OutboxFailures />;
     case "/super-admin/diagnostics": return <Diagnostics />;
     case "/super-admin/planos": return <Plans />;
     case "/super-admin/parceiros": return <Partners />;
@@ -73,7 +75,7 @@ function WorkspaceBody({ route, finance, schools, activity }: { route: Workspace
 
 type Metrics = { schools: string; students: string; users: string; health: string };
 
-export default function CommandCenterWorkspace({ metrics, finance, schools, activity, date, networkStatus, pending, risk, activeUsers }: { metrics: Metrics; finance: ReactNode; schools: ReactNode; activity: ReactNode; date: string; networkStatus: string; pending?: number; risk?: number; activeUsers: number | null }) {
+export default function CommandCenterWorkspace({ metrics, finance, schools, activity, date, networkStatus, pending, risk, activeUsers, failedProcessing }: { metrics: Metrics; finance: ReactNode; schools: ReactNode; activity: ReactNode; date: string; networkStatus: string; pending?: number; risk?: number; activeUsers: number | null; failedProcessing: number | null }) {
   const router = useRouter();
   const [stack, setStack] = useState<WorkspaceRoute[]>([]);
   const [revision, setRevision] = useState(0);
@@ -129,7 +131,7 @@ export default function CommandCenterWorkspace({ metrics, finance, schools, acti
       </div>
       <PortalSignature />
     </section>
-    <section aria-label="Indicadores globais" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <section aria-label="Indicadores globais" className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
       {[
         { label: "Escolas activas", value: metrics.schools, icon: Building2, href: "/super-admin/escolas" },
         { label: "Alunos activos", value: metrics.students, icon: GraduationCap, href: "/super-admin/analise/rede" },
@@ -142,6 +144,10 @@ export default function CommandCenterWorkspace({ metrics, finance, schools, acti
       <button type="button" aria-haspopup="dialog" aria-expanded={current?.path === "/super-admin/usuarios/activos"} onClick={() => open("/super-admin/usuarios/activos")} className="group min-w-0 rounded-xl border border-border bg-card p-3 text-left hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4">
         <span className="flex items-center justify-between gap-2"><span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald/10 text-emerald dark:text-emerald-300"><Activity className="h-4 w-4" aria-hidden /></span><ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden /></span>
         <span className="mt-3 block text-xs text-muted-foreground">Utilizadores activos</span><span className="mt-1 block text-xl font-semibold tabular-nums text-foreground">{activeUsers == null ? "—" : format(activeUsers)}</span><span className="mt-1 block text-xs text-muted-foreground">{activeUsers == null ? "Indisponível" : "Últimos 5 minutos"}</span>
+      </button>
+      <button type="button" aria-haspopup="dialog" aria-expanded={current?.path === "/super-admin/diagnostics/falhas"} onClick={() => open("/super-admin/diagnostics/falhas")} className="min-w-0 rounded-xl border border-border bg-card p-3 text-left hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4">
+        <span className="flex items-center justify-between gap-2"><span className={"inline-flex h-9 w-9 items-center justify-center rounded-xl " + (failedProcessing != null && failedProcessing > 0 ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground")}><CircleAlert className="h-4 w-4" aria-hidden /></span><ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden /></span>
+        <span className="mt-3 block text-xs text-muted-foreground">Falhas de processamento</span><span className="mt-1 block text-xl font-semibold tabular-nums text-foreground">{failedProcessing == null ? "—" : format(failedProcessing)}</span><span className="mt-1 block text-xs text-muted-foreground">{failedProcessing == null ? "Indisponível" : "Fila assíncrona"}</span>
       </button>
     </section>
     <section aria-labelledby="super-admin-actions-title" className="space-y-3">

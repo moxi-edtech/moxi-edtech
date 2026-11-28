@@ -14,6 +14,7 @@ import {
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import { requireFinanceChargeMessages } from "@/lib/school-profile/guards";
 import { sendMail } from "@/lib/mailer";
+import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
 
 export const dynamic = "force-dynamic";
@@ -831,12 +832,15 @@ async function runOutboxWorker(req: Request) {
     const results = [] as Array<{ id: string; status: string; error?: string }>;
 
     for (const event of items) {
+      let phase: "handler" | "persist" = "handler";
       try {
         await handler(event);
+        phase = "persist";
         await markEvent(admin, event, "sent");
         results.push({ id: event.id, status: "sent" });
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = "OUTBOX_ERROR:" + phase + ":" + outboxErrorCode(err);
+        console.error("[outbox] processing failed", { eventId: event.id, phase, code: outboxErrorCode(err) });
         await markEvent(admin, event, "failed", message);
         results.push({ id: event.id, status: "failed", error: message });
       }
