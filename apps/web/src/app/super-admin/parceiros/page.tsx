@@ -325,7 +325,7 @@ export default function SuperAdminAfiliadosPage() {
                       onClick={() => sendInvite(af)}
                       className="flex-1 rounded-xl text-xs font-bold gap-2 border-border"
                     >
-                      <MessageSquare size={14} className="text-emerald-500" />
+                      <MessageSquare size={14} className="text-klasse-green dark:text-emerald-300" />
                       WHATSAPP
                     </Button>
                     <Button
