@@ -86,7 +86,7 @@ try{
    assert.equal(await dialog.locator("[data-modal-footer]").count(),0);
    assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
    await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35));
-   await plain.evaluate(el=>{const selection=window.getSelection();selection.selectAllChildren(el);selection.collapseToEnd();});
+   await plain.press("End");
    await page.waitForFunction(()=>{const el=document.activeElement,body=document.querySelector("[data-modal-scroll]"),selection=window.getSelection();if(!el?.isContentEditable||!body||!selection?.rangeCount)return false;const a=selection.getRangeAt(0).getBoundingClientRect(),b=body.getBoundingClientRect();return a.height>0&&a.top>=b.top-2&&a.bottom<=b.bottom+2;});
    await plain.fill("Calcula a soma.");
    await dialog.getByRole("button",{name:"Concluir escrita",exact:true}).click();
@@ -149,6 +149,8 @@ try{
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
   }
+  const inlineSurface=width<640?await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).elementHandle():null;
+  if(width<640)await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).press("End");
   await dialog.getByRole("button",{name:"Fórmula",exact:true}).click();
   const math=dialog.getByRole("region",{name:"Editor matemático"});
   await math.waitFor();
@@ -230,7 +232,11 @@ try{
   await dialog.getByRole("button",{name:"Inserir fórmula",exact:true}).click();
   await dialog.getByRole("group",{name:"Formatação do enunciado"}).waitFor();
   if(width<640){
-   await dialog.getByRole("textbox",{name:"Enunciado 1"}).locator("math").click();
+   const inlineQuestion=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
+   assert.equal(await inlineQuestion.evaluate((el,previous)=>el===previous,inlineSurface),true,"formula insertion preserves the original writing surface");
+   await inlineSurface.dispose();
+   assert.equal(await inlineQuestion.evaluate(el=>el===document.activeElement),true,"new formula returns focus to writing");
+   await inlineQuestion.locator("math").click();
    await dialog.getByRole("button",{name:"Editar fórmula",exact:true}).click();
    await visual.getByRole("button",{name:"Numerador · 7",exact:true}).click();
    const value=visual.getByLabel("Valor ou variável",{exact:true});
@@ -511,6 +517,7 @@ try{
   await dialog.getByRole("img",{name:"Figura 1",exact:true}).waitFor();
   await dialog.getByLabel("Descrição acessível (não revelar a resposta)").fill("Ilustração de teste");
   await noOverflow(page,"figura "+width);
+  if(width<640)await dialog.getByText("Opções da pergunta",{exact:true}).click();
   await dialog.getByRole("button",{name:"Organizar perguntas",exact:true}).click();
   const order=dialog.getByRole("region",{name:"Organizar perguntas",exact:true});
   await order.getByRole("list",{name:"Ordem dos blocos"}).waitFor();
