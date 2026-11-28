@@ -2,10 +2,11 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { CircleAlert, Activity, Building2, ChevronRight, Clock3, Plus, Shield, Users, Wallet, ArrowLeft, GraduationCap } from "lucide-react";
+import { CircleAlert, Activity, Building2, ChevronRight, Clock3, Plus, Shield, Users, Wallet, ArrowLeft, GraduationCap, Megaphone } from "lucide-react";
 import dynamic from "next/dynamic";
 import CommandCenterDetails from "./CommandCenterDetails";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
+import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { SuperAdminWorkspaceContext, resolveWorkspaceRoute, type WorkspaceRoute } from "./workspace-navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -35,6 +36,7 @@ const Communication = dynamic(() => import("@/app/super-admin/comunicacao/page")
 const EmailPreview = dynamic(() => import("@/app/super-admin/debug/email-preview/page"), opts);
 const OutboxFailures = dynamic(() => import("./OutboxFailuresWorkspace"), opts);
 const ActiveUsers = dynamic(() => import("./ActiveUsersWorkspace"), opts);
+const ProductUsage = dynamic(() => import("./ProductUsageWorkspace"), opts);
 const Crm = dynamic(() => import("./CrmSection"), opts);
 const MarketingSummary = dynamic(() => import("./MarketingSection"), opts);
 const Tools = dynamic(() => import("./QuickActionsSection"), opts);
@@ -48,6 +50,7 @@ function WorkspaceBody({ route, finance, schools, activity }: { route: Workspace
     case "/super-admin/analise/comercial": return <Crm />;
     case "/super-admin/analise/marketing": return <MarketingSummary />;
     case "/super-admin/analise/actividade": return activity;
+    case "/super-admin/analise/utilizacao": return <ProductUsage />;
     case "/super-admin/ferramentas": return <Tools />;
     case "/super-admin/escolas": return <><AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="escolas_list" /><Schools initialSchools={[]} initialProgress={{}} /></>;
     case "/super-admin/escolas/nova": return <NewSchool />;
@@ -75,7 +78,7 @@ function WorkspaceBody({ route, finance, schools, activity }: { route: Workspace
 
 type Metrics = { schools: string; students: string; users: string; health: string };
 
-export default function CommandCenterWorkspace({ metrics, finance, schools, activity, date, networkStatus, pending, risk, activeUsers, failedProcessing }: { metrics: Metrics; finance: ReactNode; schools: ReactNode; activity: ReactNode; date: string; networkStatus: string; pending?: number; risk?: number; activeUsers: number | null; failedProcessing: number | null }) {
+export default function CommandCenterWorkspace({ metrics, finance, schools, activity, date, networkStatus, pending, activeUsers, failedProcessing }: { metrics: Metrics; finance: ReactNode; schools: ReactNode; activity: ReactNode; date: string; networkStatus: string; pending?: number; risk?: number; activeUsers: number | null; failedProcessing: number | null }) {
   const router = useRouter();
   const [stack, setStack] = useState<WorkspaceRoute[]>([]);
   const [revision, setRevision] = useState(0);
@@ -116,12 +119,10 @@ export default function CommandCenterWorkspace({ metrics, finance, schools, acti
   }, [stack.length, close]);
   const context = useMemo(() => ({ open, back, markChanged, setGuard, revision }), [open, back, markChanged, setGuard, revision]);
   const actions = [
-    { href: "/super-admin/escolas", label: "Gerir escolas", icon: Building2 },
     { href: "/super-admin/escolas/nova", label: "Nova escola", icon: Plus },
     { href: "/super-admin/onboarding", label: "Onboarding", icon: Clock3, count: pending, suffix: " por concluir", indicator: true },
     { href: "/super-admin/cobrancas", label: "Cobranças", icon: Wallet },
-    { href: "/super-admin/usuarios", label: "Utilizadores", icon: Users },
-    { href: "/super-admin/health", label: "Saúde e alertas", icon: Shield, count: risk, suffix: " sem acesso recente", indicator: true },
+    { href: "/super-admin/comunicacao", label: "Comunicação", icon: Megaphone },
   ];
   return <SuperAdminWorkspaceContext.Provider value={context}>
     <section aria-label="Estado da rede" className="klasse-welcome-card klasse-operations-academic-card min-w-0 overflow-hidden rounded-xl">
@@ -131,30 +132,28 @@ export default function CommandCenterWorkspace({ metrics, finance, schools, acti
       </div>
       <PortalSignature />
     </section>
-    <section aria-label="Indicadores globais" className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-      {[
-        { label: "Escolas activas", value: metrics.schools, icon: Building2, href: "/super-admin/escolas" },
-        { label: "Alunos activos", value: metrics.students, icon: GraduationCap, href: "/super-admin/analise/rede" },
-        { label: "Utilizadores", value: metrics.users, icon: Users, href: "/super-admin/usuarios" },
-        { label: "Saúde das escolas", value: metrics.health, icon: Shield, href: "/super-admin/health" },
-      ].map(({ label, value, icon: Icon, href }) => <button key={label} type="button" aria-haspopup="dialog" aria-expanded={current?.path === href} onClick={() => open(href)} className="group min-w-0 rounded-xl border border-border bg-card p-3 text-left hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4">
-        <span className="flex items-center justify-between gap-2"><span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald/10 text-klasse-green dark:text-emerald-300"><Icon className="h-4 w-4" aria-hidden /></span><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /></span>
-        <span className="mt-3 block break-words text-xs text-muted-foreground">{label}</span><span className="mt-1 block break-words text-xl font-semibold tabular-nums text-foreground">{value}</span>{value === "—" && <span className="mt-1 block text-xs text-muted-foreground">Indisponível</span>}
-      </button>)}
-      <button type="button" aria-haspopup="dialog" aria-expanded={current?.path === "/super-admin/usuarios/activos"} onClick={() => open("/super-admin/usuarios/activos")} className="group min-w-0 rounded-xl border border-border bg-card p-3 text-left hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4">
-        <span className="flex items-center justify-between gap-2"><span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald/10 text-emerald dark:text-emerald-300"><Activity className="h-4 w-4" aria-hidden /></span><ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden /></span>
-        <span className="mt-3 block text-xs text-muted-foreground">Utilizadores activos</span><span className="mt-1 block text-xl font-semibold tabular-nums text-foreground">{activeUsers == null ? "—" : format(activeUsers)}</span><span className="mt-1 block text-xs text-muted-foreground">{activeUsers == null ? "Indisponível" : "Últimos 5 minutos"}</span>
-      </button>
-      <button type="button" aria-haspopup="dialog" aria-expanded={current?.path === "/super-admin/diagnostics/falhas"} onClick={() => open("/super-admin/diagnostics/falhas")} className="min-w-0 rounded-xl border border-border bg-card p-3 text-left hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4">
-        <span className="flex items-center justify-between gap-2"><span className={"inline-flex h-9 w-9 items-center justify-center rounded-xl " + (failedProcessing != null && failedProcessing > 0 ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground")}><CircleAlert className="h-4 w-4" aria-hidden /></span><ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden /></span>
-        <span className="mt-3 block text-xs text-muted-foreground">Falhas de processamento</span><span className="mt-1 block text-xl font-semibold tabular-nums text-foreground">{failedProcessing == null ? "—" : format(failedProcessing)}</span><span className="mt-1 block text-xs text-muted-foreground">{failedProcessing == null ? "Indisponível" : "Fila assíncrona"}</span>
-      </button>
+    <section aria-labelledby="super-admin-platform-title" className="space-y-3">
+      <h2 id="super-admin-platform-title" className="text-base font-semibold text-foreground">Plataforma</h2>
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <OperationalMetricCard label="Utilizadores activos · 5 min" value={activeUsers} icon={Activity}
+          description="Actividade recente, não sessões simultâneas"
+          onClick={() => open("/super-admin/usuarios/activos")} dialogOpen={current?.path === "/super-admin/usuarios/activos"} />
+        <OperationalMetricCard label="Falhas de processamento" value={failedProcessing} icon={CircleAlert}
+          description="Fila assíncrona; não inclui todos os erros de API" needsAttention={failedProcessing != null && failedProcessing > 0}
+          onClick={() => open("/super-admin/diagnostics/falhas")} dialogOpen={current?.path === "/super-admin/diagnostics/falhas"} />
+        {[
+          { label: "Saúde das escolas", value: metrics.health, icon: Shield, href: "/super-admin/health" },
+          { label: "Escolas activas", value: metrics.schools, icon: Building2, href: "/super-admin/escolas" },
+          { label: "Utilizadores registados", value: metrics.users, icon: Users, href: "/super-admin/usuarios" },
+          { label: "Alunos activos", value: metrics.students, icon: GraduationCap, href: "/super-admin/analise/rede" },
+        ].map(({ label, value, icon, href }) => <OperationalMetricCard key={label} label={label} value={value === "—" ? null : value} icon={icon} onClick={() => open(href)} dialogOpen={current?.path === href} />)}
+      </div>
     </section>
     <section aria-labelledby="super-admin-actions-title" className="space-y-3">
       <h2 id="super-admin-actions-title" className="text-base font-semibold text-foreground">Ações rápidas</h2>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{actions.map(({ href, label, icon: Icon, count, suffix, indicator }) => <AcaoRapidaCard key={href} dashboardCompact icon={<Icon />} label={label} sublabel={indicator ? count == null ? "Dados indisponíveis" : format(count) + suffix : undefined} unavailable={indicator && count == null} needsAttention={indicator && count != null && count > 0} onClick={() => open(href)} dialogOpen={current?.path === href} />)}</div>
     </section>
-    <CommandCenterDetails onOpen={open} />
+    <CommandCenterDetails onOpen={open} currentPath={current?.path} />
     <ModalShell open={Boolean(current)} title={current?.title ?? "Command Center"} size="wide" mobileFullscreen keyboardAware onClose={() => close()} onRestoreFocus={() => trigger.current?.focus({ preventScroll: true })}
       footer={warning ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm"><p>{warning === "busy" ? "Aguarde a conclusão da operação." : "Existem alterações não guardadas."}</p><div className="flex gap-2"><button type="button" className="rounded-xl border border-border px-3 py-2" onClick={() => setWarning(null)}>Continuar</button>{warning === "dirty" && <button type="button" className="rounded-xl bg-destructive px-3 py-2 text-destructive-foreground" onClick={() => close(true)}>Descartar e fechar</button>}</div></div> : undefined}>
       {stack.length > 1 && <button type="button" onClick={back} className="mb-4 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><ArrowLeft className="h-4 w-4" />Voltar</button>}
