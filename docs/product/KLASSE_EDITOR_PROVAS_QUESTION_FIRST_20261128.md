@@ -56,3 +56,13 @@ Base validada: HEAD c5cd314e, 14/14 jobs e 7/7 workflows aprovados (incluindo Ch
 - Nova pergunta criada no final da secção actual, antes do próximo grupo. Texto de apoio inserido no contexto seleccionado sem interromper a sequência pai/alíneas; novo grupo criado ao final do documento. Inserção não altera a pertença dos blocos existentes.
 - Testes de unidade: nove tipos, limites de inserção e identidade dos proprietários dos grupos. Testes de browser: um único ecrã, ausência de cotação em elementos estruturais, tipo recolhido, navegação Continuar/estrutura, criação de segundo grupo e inserção no primeiro, preservação de conteúdo e pré-visualização. Testes escritos, novo CI pendente.
 - Sem alteração ao contrato de dados, RLS, schema, impressão ou API; nenhuma migração. A PR continua draft; não integrar nem publicar antes de verificar o novo HEAD. 
+
+
+## Rodada de imagens — oito tipos elegíveis
+Base validada: HEAD c2fe1865, 14/14 jobs, 7/7 workflows aprovados, PR #511 mergeable. A rodada anterior Block-First passou no CI.
+- Discursiva, cálculo, escolha múltipla, V/F, lacunas, desenho, alínea e texto de apoio partilham a mesma acção Imagem e o mesmo fluxo de figuras; grupo permanece excluído.
+- Substituição directa no mesmo slot, sem apagar a imagem antes de validar a nova. Descrição válida preservada (descrição vazia recebe o default Figura N); restantes figuras e enunciado preservados. Remoção usa a mesma função imutável e elimina o campo figuras quando vazio.
+- `mutateBlockFigure` centraliza as operações, valida PNG e limites; substituir não consome slot novo mesmo com 6 figuras por bloco/24 por prova; mantém o orçamento de conteúdo existente. Remoção permite reduzir conteúdo legado acima do orçamento. Upload continua local, PNG/JPEG/WebP até 5 MB, raster PNG optimizado, sem URLs externos ou nova Storage pública.
+- Bloqueio da operação durante descodificação, feedback de processamento, verificação do slot e do estado actual antes de aplicar. Falha não elimina a figura anterior. A edição e a pré-visualização continuam a usar o mesmo contrato privado de prova; motor A4 preservado.
+- Testes escritos: mutações e impressão de cada tipo, rejeição de grupo, URLs externas, slot inválido, limites e substituição com capacidade esgotada. Browser: inserir PNG, substituir JPEG, rejeitar imagem corrompida, adicionar/remover raster extra (WebP quando suportado), verificar descrição, descodificação, persistência e referências de oito imagens na pré-visualização A4, em Chromium/WebKit. Execução do novo HEAD pendente; revisão física e impressão real pendentes.
+- Sem migrações, alterações de RLS, API, Storage ou motor de impressão. Não integrar/publicar antes de confirmar CI.
