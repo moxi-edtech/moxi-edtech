@@ -40,6 +40,8 @@ jobs:
             tests/unit/auth-cookie-session-contract.spec.ts \
             tests/unit/fuzz-auth-login.spec.ts
       - name: Typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm -C apps/web typecheck
       - name: Focused ESLint
         run: |
