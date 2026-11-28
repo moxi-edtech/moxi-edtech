@@ -38,3 +38,23 @@ test("marketing, partners and plan confirmations use shared inline substeps", ()
     assert.doesNotMatch(source, /className="fixed inset-0 bg-black\/50/);
   }
 });
+
+test("front-end prioritizes global activity and exposes product usage without invented analytics", () => {
+  const host = read("components/super-admin/CommandCenterWorkspace.tsx");
+  const details = read("components/super-admin/CommandCenterDetails.tsx");
+  const usage = read("components/super-admin/ProductUsageWorkspace.tsx");
+  const navigation = read("components/super-admin/workspace-navigation.tsx");
+  assert.ok(host.indexOf('label="Utilizadores activos · 5 min"') < host.indexOf('label: "Escolas activas"'));
+  assert.ok(host.indexOf('label="Falhas de processamento"') < host.indexOf('label: "Escolas activas"'));
+  assert.match(host, /case "\/super-admin\/analise\/utilizacao": return <ProductUsage/);
+  assert.match(navigation, /"\/super-admin\/analise\/utilizacao": "Utilização do produto"/);
+  assert.match(details, /Dados ainda indisponíveis/);
+  assert.match(details, /dialogOpen=\{currentPath === href\}/);
+  assert.match(usage, /Dados ainda indisponíveis/);
+  assert.match(usage, /Acessos por módulo/);
+  assert.match(usage, /Operações concluídas/);
+  assert.match(usage, /Taxa de abandono/);
+  assert.doesNotMatch(usage, /\bfetch\s*\(|\.rpc\s*\(|Math\.random|setInterval|AuditPageView/);
+  const quickActions = host.slice(host.indexOf("  const actions = ["), host.indexOf("  return <SuperAdminWorkspaceContext"));
+  assert.doesNotMatch(quickActions, /label: "(Gerir escolas|Utilizadores|Saúde e alertas)"/);
+});
