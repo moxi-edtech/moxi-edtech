@@ -56,6 +56,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  const [formula,setFormula]=useState<{latex:string;from:number;to:number}|null>(null);
  const [formattingOpen,setFormattingOpen]=useState(false);
  const surface=useRef<HTMLDivElement>(null);
+ const formulaEntry=useRef<HTMLDivElement>(null);
  const editor=useEditor({
   immediatelyRender:false,extensions:[StarterKit.configure({blockquote:false,bulletList:false,orderedList:false,listItem:false,heading:false,codeBlock:false,code:false,strike:false,link:false,horizontalRule:false,trailingNode:false}),FormulaNode],
   content:toEditor(block),
@@ -65,6 +66,13 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  });
  const state=useEditorState({editor,selector:({editor:e})=>({bold:e?.isActive("bold")??false,italic:e?.isActive("italic")??false,underline:e?.isActive("underline")??false,formula:((selection,node)=>Boolean(node?.type.name==="formula"&&selection&&selection.to-selection.from===node.nodeSize))(e?.state.selection,e?.state.doc.nodeAt(e.state.selection.from))})});
  useEffect(()=>{editor?.setEditable(!disabled&&!formula,false);},[editor,disabled,formula]);
+ useEffect(()=>{
+  if(!formula)return;
+  // Enter the formula workspace without focusing an editable field or opening the keyboard.
+  const entry=formulaEntry.current;
+  const active=document.activeElement;
+  if(entry&&(!active||active===document.body||surface.current?.contains(active)&&!entry.contains(active)))entry.focus({preventScroll:true});
+ },[formula]);
  useEffect(()=>{if(editor){const scroll=surface.current?.closest<HTMLElement>("[data-modal-scroll]");if(scroll)scroll.scrollTop=0;}},[editor,formula]);
  if(!editor)return <p role="status" className="text-sm text-muted-foreground">A carregar editor...</p>;
  const blocked=disabled||Boolean(formula);
@@ -109,12 +117,12 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
     </div>
    </div>
   </div>
-  {formula&&<FormulaInput initial={formula.latex} disabled={disabled} onCancel={cancelFormula} onInsert={latex=>{
+  {formula&&<div ref={formulaEntry} role="group" aria-label="Área de edição da fórmula" tabIndex={-1} className="min-w-0 rounded-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><FormulaInput initial={formula.latex} disabled={disabled} onCancel={cancelFormula} onInsert={latex=>{
     if(disabled)return;
     editor.setEditable(true,false);
     if(!editor.chain().insertContentAt({from:formula.from,to:formula.to},{type:"formula",attrs:{latex}}).run()){editor.setEditable(false,false);return;}
     setFormula(null);returnFocus();
-  }}/>}
+  }}/></div>}
   {!formula&&<div className="flex justify-end border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"><Button type="button" className="w-full sm:w-auto" tone="gold" disabled={blocked} onClick={onDone}><Check/> Concluir edição</Button></div>}
  </div>;
 }
