@@ -21,6 +21,7 @@ test("dashboard metrics and analysis use the same modal workspace", () => {
   assert.doesNotMatch(details, /<details\b/);
   assert.match(details, /<AcaoRapidaCard/);
   assert.match(host, /<CommandCenterDetails onOpen=\{open\}/);
+  assert.match(host, /<OperationalMetricCard/);
   assert.match(host, /metrics\.students/);
   assert.match(host, /case "\/super-admin\/analise\/rede": return schools/);
   assert.match(host, /case "\/super-admin\/analise\/pagamentos": return finance/);
