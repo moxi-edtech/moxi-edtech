@@ -112,3 +112,20 @@ Base anterior: 1772706, 13/13 checks aprovados (Chromium e WebKit incluídos).
 Regressões unitárias e de browser versionadas para remoção com scripts, desfazer, chavetas transparentes, deslocamento horizontal e tentativa rejeitada de matriz aninhada. Não se alteram formato persistido, permissões, API, limites de segurança nem impressão.
 
 Estado: implementação versionada, novo CI e homologação física pendentes. Os P1 (selecção consecutiva no catálogo, compactação adicional, representação de acentos e edição de variáveis gregas) ficam fora desta rodada.
+
+
+## Quinta rodada — fluidez e ergonomia mobile
+
+Base da rodada: 0e3d988, 13/13 checks e 6/6 workflows aprovados.
+
+- Agregação contínua por defeito: o catálogo permanece aberto após inserir um modelo, mantendo a expressão actual; «Concluir modelos» fecha o catálogo e existe opção para voltar ao modo de inserção única. O professor pode confirmar uma expressão válida sem fechar o catálogo. O operador de ligação regressa a + após cada agregação, salvo operador já presente.
+- Categoria e quatro modelos recentes: persistência opcional na sessão do separador do navegador, com validação de IDs e deduplicação. Não guardar fórmulas, alunos ou dados da escola. Sem dependência de API ou storage disponível para editar.
+- Ferramentas contextuais: remoção junto aos controlos do valor, barra de acções compacta e catálogo com altura limitada e deslocamento interno. Mantidas áreas de toque de 44 px nos atalhos principais. Evitar deslocar verticalmente o compositor a cada agregação consecutiva.
+- Continuidade do input: manter foco ao alternar sinal, escolher letra grega, avançar célula ou inserir estrutura com primeiro valor editável. Indicador de teclado Next em matrizes. O comportamento efectivo do teclado físico/virtual depende do browser e requer aparelhos reais.
+- Letras gregas: escolher glifo directamente e normalizar para comandos já permitidos; edição usa o glifo e não exige LaTeX. Sem ampliar a lista de comandos autorizados.
+- Acentos/vectores: decorar o conteúdo real no compositor, sem amostra x redundante; a pré-visualização final mantém o MathML original.
+- Memoização da validação/serialização por árvore e de pré-visualizações por fonte, sem dependências novas.
+
+Regressões: catálogo permanece aberto em agregação sucessiva, confirmação sem fechar catálogo, memória da categoria, recentes limitados a quatro, selecção de grego no mesmo input focado, normalização segura e manutenção dos P0.
+
+Estado: código e testes versionados, aprovação do CI da rodada e homologação física pendentes. Não foram medidos toques, tempo de tarefa ou deslocamento em professores reais. Não publicar percentuais de satisfação ou cobertura universal de usabilidade com base apenas no CI.
