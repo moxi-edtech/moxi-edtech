@@ -33,3 +33,31 @@ Não declarar homologação física aprovada sem registo dos dois aparelhos, evi
 | Retorno | Cancelar ou confirmar e continuar no enunciado | Foco volta ao botão de fórmula sem abrir teclado; selecção recuperada no cancelamento | Pendente | Pendente |
 
 Registar também versão do leitor de ecrã. Testes de foco e viewport simulados não demonstram anúncios, comportamento real do teclado nativo ou conformidade integral de acessibilidade.
+
+
+## Sprint de ergonomia Mobile-First — 28/11/2026
+
+Objectivo: elaborar uma prova avançada no smartphone sem compreender LaTeX nem a estrutura interna do motor. Preservar o AST, a validação existente, a impressão e os mecanismos de recuperação de fórmulas.
+
+### Implementação versionada, homologação pendente
+
+- A área editável é a apresentação principal da expressão; renderização final recolhida em «Ver fórmula final».
+- Operadores frequentes e atalhos de fracção, potência, raiz e matriz junto da confirmação; a barra deixa de ser fixa com teclado aberto e em viewport de altura reduzida.
+- Atalhos acrescentam ao contexto indicado e focam directamente o primeiro valor editável. Expoentes e índices acrescentados a uma base focam o respectivo valor. Os exemplos iniciais mantêm-se editáveis.
+- Símbolos avançados, agrupamento, modelos adicionais e acções estruturais secundárias recolhidos por defeito.
+- Células das matrizes mantêm selecção directa; eliminada a segunda lista de células.
+- Entrada de novo número selecciona o campo automaticamente; continua a exigir Aplicar. Teclado numérico/alfabético seleccionável.
+- Testes de navegador verificam foco após toque nos atalhos, serialização, pré-visualização recolhida, ausência de lista duplicada de células e regressões já existentes.
+
+### Critérios ainda por comprovar
+
+| Percurso | Meta | Evidência necessária |
+| --- | --- | --- |
+| Fracção, raiz, potência, matriz | Um toque no atalho e foco no primeiro valor, sem passar por catálogo | CI e gravação em iPhone/Android |
+| Alternar entre dois valores | Um toque, sem reabertura ou oscilação do teclado | Dispositivo físico |
+| Editar matriz 4 × 4 | Acesso às células sem segundo formulário; deslocamento só na área da expressão | CI adicional e dispositivo físico |
+| Barra inferior | Não encobrir a expressão ou campo em 320 × 568, 390 × 844 e orientação horizontal | Teste visual, teclado nativo |
+| Fórmula importada não representável pelo AST | Preservar original e editar visualmente quando possível | Extensão futura da gramática com round-trip |
+| Composição livre | Sem exigir conhecimento de LaTeX nas estruturas suportadas | CI e validação do professor |
+
+Backlog: avançar entre células sem perder teclado; inserir números sem confirmação intermédia; melhorar a navegação contextual em expressões aninhadas; ampliar a edição estrutural de importações; medir toques e deslocamento vertical; homologar em aparelhos físicos. Não declarar a experiência total concluída com base apenas no CI.
