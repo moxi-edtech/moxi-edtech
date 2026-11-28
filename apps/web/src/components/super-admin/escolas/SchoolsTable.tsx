@@ -58,7 +58,7 @@ export function SchoolsTable({
 
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-      <div className="overflow-x-auto">
+      <div className="min-w-0 overflow-x-auto" role="region" aria-label="Lista de escolas" tabIndex={0}>
         <table className="min-w-[640px] w-full text-left">
           <TableHeader />
           <tbody className="divide-y divide-border">
@@ -92,13 +92,13 @@ function TableHeader() {
   return (
     <thead className="bg-muted/50 border-b border-border">
       <tr>
-        <th className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Escola</th>
-        <th className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Responsável</th>
-        <th className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Localização</th>
-        <th className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Estado</th>
-        <th className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Saúde</th>
-        <th className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Plano</th>
-        <th className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Acções</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Escola</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Responsável</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Localização</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Estado</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Saúde</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Plano</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Acções</th>
       </tr>
     </thead>
   );
