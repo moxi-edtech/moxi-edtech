@@ -5,14 +5,8 @@ import { Save, RotateCcw, BadgePercent, AlertTriangle, CheckCircle2, Loader2 } f
 import { toast } from "sonner";
 import { PLAN_NAMES, type PlanTier } from "@/config/plans";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import WorkspaceStep from "@/components/super-admin/WorkspaceStep";
+import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
@@ -51,6 +45,7 @@ function effectivePrice(item: PlanCommercialSettings, field: "price_mensal_kz" |
 }
 
 export default function PlanosComerciaisClient() {
+  const workspace = useSuperAdminWorkspace();
   const [items, setItems] = useState<PlanCommercialSettings[]>([]);
   const [formacaoItems, setFormacaoItems] = useState<PlanCommercialSettings[]>([]);
   const [originalItems, setOriginalItems] = useState<PlanCommercialSettings[]>([]);
@@ -94,6 +89,8 @@ export default function PlanosComerciaisClient() {
            JSON.stringify(formacaoItems) !== JSON.stringify(originalFormacaoItems);
   }, [items, originalItems, formacaoItems, originalFormacaoItems]);
 
+  useWorkspaceGuard("commercial-plans", saving, isDirty);
+
   const changedCount = useMemo(() => {
     let count = 0;
     items.forEach((item, idx) => {
@@ -136,7 +133,8 @@ export default function PlanosComerciaisClient() {
       setFormacaoItems(JSON.parse(JSON.stringify(orderedFormacao)));
       setOriginalFormacaoItems(JSON.parse(JSON.stringify(orderedFormacao)));
       
-      toast.success("Configuração comercial dos planos atualizada");
+      toast.success("Configuração comercial dos planos actualizada");
+      workspace?.markChanged();
       setShowConfirm(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erro inesperado");
@@ -162,6 +160,7 @@ export default function PlanosComerciaisClient() {
 
   return (
     <div className="space-y-6">
+      <div hidden={Boolean(workspace && showConfirm)} className="space-y-6">
       <div className="flex items-center justify-between gap-4 bg-card p-4 rounded-xl border border-border shadow-sm">
         <div className="flex items-center gap-3">
           <div className={cn(
@@ -243,33 +242,13 @@ export default function PlanosComerciaisClient() {
         </TabsContent>
       </Tabs>
 
-      <Dialog open={showConfirm} onOpenChange={setShowConfirm}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Confirmar Atualização de Preços</DialogTitle>
-            <DialogDescription>
-              Você está prestes a alterar as configurações comerciais de {changedCount} plano(s). 
-              Estas alterações serão aplicadas imediatamente a todas as novas subscrições e renovações.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="py-4">
-             <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-lg p-4 flex gap-3">
-                <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-300 shrink-0" />
-                <p className="text-sm text-amber-800 dark:text-amber-200 font-medium">
-                  Atenção: Preços configurados como 0 farão com que novas escolas entrem como "Pendente de Parametrização" no sistema de faturação.
-                </p>
-             </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowConfirm(false)} disabled={saving}>
-              Cancelar
-            </Button>
-            <Button onClick={save} loading={saving} tone="green">
-              Confirmar e Publicar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      </div>
+      {showConfirm && <WorkspaceStep title="Confirmar preços" busy={saving} onClose={() => setShowConfirm(false)}>
+        <p className="text-sm text-foreground">Alterar {changedCount} plano(s). Os novos preços aplicam-se às novas subscrições e renovações.</p>
+        <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200"><AlertTriangle className="h-4 w-4 shrink-0" />Preços a zero deixam novas escolas pendentes de parametrização.</div>
+        <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={() => setShowConfirm(false)} disabled={saving}>Cancelar</Button><Button onClick={save} loading={saving} tone="green">Confirmar e publicar</Button></div>
+      </WorkspaceStep>}
+
     </div>
   );
 }

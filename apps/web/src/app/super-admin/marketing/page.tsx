@@ -1,5 +1,8 @@
 "use client";
 
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import WorkspaceStep from "@/components/super-admin/WorkspaceStep";
+import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { 
@@ -13,7 +16,7 @@ import {
   Check, 
   X,
   Loader2,
-  ChevronRight,
+
   ExternalLink
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -39,10 +42,12 @@ function isMarketingAsset(row: MarketingAssetRow): row is MarketingAsset {
 }
 
 export default function MarketingAssetsPage() {
+  const workspace = useSuperAdminWorkspace();
   const [assets, setAssets] = useState<MarketingAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState<MarketingAssetInsert>({
     tipo: 'image',
     titulo: '',
@@ -52,6 +57,7 @@ export default function MarketingAssetsPage() {
     is_active: true
   });
 
+  useWorkspaceGuard("marketing-form", saving || isUploading, showModal && Boolean(formData.titulo || formData.descricao || formData.conteudo || formData.url));
   const supabase = createClient();
 
   useEffect(() => {
@@ -91,7 +97,7 @@ export default function MarketingAssetsPage() {
         .from('marketing-assets')
         .getPublicUrl(filePath);
 
-      setFormData({ ...formData, url: data.publicUrl });
+      setFormData(current => ({ ...current, url: data.publicUrl }));
       toast.success("Ficheiro carregado!");
     } catch (error) {
       toast.error("Erro no upload");
@@ -102,17 +108,17 @@ export default function MarketingAssetsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { error } = await supabase
-      .from('marketing_assets')
-      .insert([formData]);
-
-    if (error) toast.error("Erro ao salvar");
-    else {
+    if (saving || isUploading) return;
+    setSaving(true);
+    try {
+      const { error } = await supabase.from('marketing_assets').insert([formData]);
+      if (error) throw error;
       toast.success("Material adicionado!");
       setShowModal(false);
       loadAssets();
       setFormData({ tipo: 'image', titulo: '', descricao: '', conteudo: '', url: '', is_active: true });
-    }
+      workspace?.markChanged();
+    } catch { toast.error("Erro ao guardar material"); } finally { setSaving(false); }
   };
 
   const toggleStatus = async (id: string, current: boolean) => {
@@ -135,23 +141,8 @@ export default function MarketingAssetsPage() {
   return (
     <div className="min-w-0">
       <div className="min-w-0 space-y-6">
-        <div className="flex justify-between items-center">
-          <div>
-            <nav className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase tracking-tight mb-2">
-              <span>Super Admin</span>
-              <ChevronRight size={10} />
-              <span className="text-emerald">Marketing de Influencers</span>
-              </nav>
-              <h1 className="text-2xl font-semibold text-foreground tracking-tight">Materiais de marketing</h1>
-              <p className="text-sm text-muted-foreground font-medium">Banners, scripts e artes para os parceiros divulgarem o KLASSE.</p>
-              </div>
-              <Button onClick={() => setShowModal(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl gap-2 font-bold px-6">
-              <Plus size={18} />
-              ADICIONAR MATERIAL
-              </Button>
-              </div>
-
-
+        <div hidden={Boolean(workspace && showModal)} className="space-y-4">
+          {workspace ? <div className="flex justify-end"><Button onClick={() => setShowModal(true)} className="rounded-xl bg-klasse-gold text-white hover:brightness-95 gap-2"><Plus size={16} />Novo material</Button></div> : <DashboardHeader title="Marketing" actions={<Button onClick={() => setShowModal(true)} className="rounded-xl bg-klasse-gold text-white hover:brightness-95 gap-2"><Plus size={16} />Novo material</Button>} />}
         {loading ? (
           <div className="flex items-center justify-center p-20 bg-card rounded-xl border border-border">
             <Loader2 className="w-8 h-8 animate-spin text-emerald" />
@@ -171,10 +162,10 @@ export default function MarketingAssetsPage() {
                       <Badge variant="outline" className="text-[9px] font-bold uppercase tracking-tight">{asset.tipo}</Badge>
                     </div>
                     <div className="flex gap-1">
-                      <button onClick={() => toggleStatus(asset.id, asset.is_active)} className={`p-2 rounded-lg transition-colors ${asset.is_active ? 'text-emerald-600 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30' : 'text-muted-foreground hover:bg-muted'}`}>
+                      <button onClick={() => toggleStatus(asset.id, asset.is_active)} className={`p-2 rounded-xl transition-colors ${asset.is_active ? 'text-emerald-600 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30' : 'text-muted-foreground hover:bg-muted'}`}>
                         {asset.is_active ? <Check size={16} /> : <X size={16} />}
                       </button>
-                      <button onClick={() => deleteAsset(asset.id)} className="p-2 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors">
+                      <button onClick={() => deleteAsset(asset.id)} className="p-2 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl transition-colors">
                         <Trash2 size={16} />
                       </button>
                     </div>
@@ -200,17 +191,10 @@ export default function MarketingAssetsPage() {
           </div>
         )}
 
-        {/* Modal Simples */}
+        </div>
         {showModal && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-6 backdrop-blur-sm">
-            <div className="bg-card rounded-xl w-full max-w-lg overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
-              <div className="p-8 space-y-6">
-                <div className="flex justify-between items-center">
-                  <h3 className="text-xl font-semibold text-foreground">Novo Material</h3>
-                  <button onClick={() => setShowModal(false)} className="text-muted-foreground hover:text-muted-foreground"><X /></button>
-                </div>
-
-                <form onSubmit={handleSave} className="space-y-4">
+          <WorkspaceStep title="Novo material" busy={saving || isUploading} onClose={() => { if (saving || isUploading) return; if ((formData.titulo || formData.descricao || formData.conteudo || formData.url) && !window.confirm("Descartar o rascunho?")) return; setShowModal(false); setFormData({ tipo: "image", titulo: "", descricao: "", conteudo: "", url: "", is_active: true }); }}>
+            <form onSubmit={handleSave} className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
                       <label className="text-xs font-medium text-muted-foreground">Tipo</label>
@@ -280,14 +264,12 @@ export default function MarketingAssetsPage() {
                     </div>
                   )}
 
-                  <Button type="submit" className="w-full py-4 bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-sm mt-4 shadow-sm ">
-                    PUBLICAR PARA INFLUENCERS
+                  <Button disabled={saving || isUploading} type="submit" className="w-full py-4 bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-sm mt-4 shadow-sm ">
+                    Publicar material
                   </Button>
                 </form>
-              </div>
-            </div>
-          </div>
-        )}
+          </WorkspaceStep>
+                )}
       </div>
     </div>
   );

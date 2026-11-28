@@ -1,9 +1,10 @@
 "use client";
 
-import { useSuperAdminWorkspace, useWorkspaceNavigate } from "@/components/super-admin/workspace-navigation";
+import { useWorkspaceNavigate } from "@/components/super-admin/workspace-navigation";
 import { useMemo, useState, type ComponentType } from "react";
-import { ArrowRight, ArrowRightLeft, Check, Coins, Eye, Filter, Plus, Settings, Shield, Users, Wallet, AlertCircle, Zap, ShieldCheck } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { ArrowRightLeft , Coins, Eye, Filter, Plus, Settings, Shield, Users, Wallet } from "lucide-react";
+import WorkspaceStep from "@/components/super-admin/WorkspaceStep";
+import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 
 type RiskLevel = "low" | "medium" | "high";
 type ActionGroup = "Operação" | "Administração" | "Debug";
@@ -22,18 +23,6 @@ interface QuickAction {
   disabledReason?: string;
   badge?: string;
 }
-
-const RISK_CONFIG: Record<RiskLevel, { dot: string; bg: string; text: string }> = {
-  low: { dot: "bg-muted-foreground", bg: "bg-muted", text: "text-foreground/80" },
-  medium: { dot: "bg-amber", bg: "bg-amber/5", text: "text-amber" },
-  high: { dot: "bg-rose-500", bg: "bg-rose-50", text: "text-rose-600" },
-};
-
-const GROUP_ICONS: Record<ActionGroup, ComponentType<{ className?: string }>> = {
-  "Operação": Zap,
-  "Administração": ShieldCheck,
-  "Debug": Settings,
-};
 
 const GROUP_ORDER: ActionGroup[] = ["Operação", "Administração", "Debug"];
 
@@ -59,7 +48,6 @@ function getDebugPolicy(env: "dev" | "staging" | "prod"): "enabled" | "degraded"
 
 export default function QuickActionsSection() {
   const navigate = useWorkspaceNavigate();
-  const workspace = useSuperAdminWorkspace();
   const [pendingAction, setPendingAction] = useState<QuickAction | null>(null);
   const env = getRuntimeEnv();
   const debugPolicy = getDebugPolicy(env);
@@ -245,126 +233,24 @@ export default function QuickActionsSection() {
 
   return (
     <section className="space-y-4">
-      <div className="grid grid-cols-1 gap-4">
+      <div hidden={Boolean(pendingAction)} className="space-y-4">
         {groupedActions.map(({ group, items }) => (
-          <motion.div 
-            key={group}
-            
-            className="space-y-4"
-          >
-            <div className="flex items-center gap-3 border-b border-border pb-3">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-foreground">
-                {(() => {
-                  const Icon = GROUP_ICONS[group];
-                  return <Icon className="h-4 w-4" />;
-                })()}
-              </div>
-              <h3 className="text-sm font-semibold uppercase tracking-tight text-foreground">{group}</h3>
+          <section key={group} className="space-y-2">
+            <h3 className="text-sm font-semibold text-foreground">{group === "Debug" ? "Diagnóstico" : group}</h3>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {items.map(action => <AcaoRapidaCard key={action.id} dashboardCompact icon={<action.icon />} label={action.label} disabled={Boolean(action.disabledReason)} disabledReason={action.disabledReason} onClick={() => executeAction(action)} dialogOpen={false} />)}
             </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-              {items.map((action) => (
-                <motion.button
-                  key={action.id}
-                  
-                  
-                  onClick={() => executeAction(action)}
-                  disabled={Boolean(action.disabledReason)}
-                  className="group relative flex w-full flex-col overflow-hidden rounded-xl border border-border bg-card p-5 text-left transition-all hover:border-amber/30 hover: disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {/* Background Accents */}
-                  <div className={`absolute -right-4 -top-4 h-16 w-16 rounded-full transition-all group-hover:scale-150 ${RISK_CONFIG[action.risk_level].bg}`} />
-
-                  <div className="relative z-10 flex w-full flex-col h-full justify-between">
-                    <div>
-                      <div className="flex items-center justify-between mb-4">
-                        <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${RISK_CONFIG[action.risk_level].bg} ${RISK_CONFIG[action.risk_level].text}`}>
-                          <action.icon className="h-5 w-5" />
-                        </div>
-                        {action.badge && (
-                          <span className="rounded-full bg-destructive px-2 py-0.5 text-[8px] font-semibold uppercase tracking-wider text-background">
-                            {action.badge}
-                          </span>
-                        )}
-                      </div>
-
-                      <h4 className="text-base font-bold text-foreground group-hover:text-emerald transition-colors">
-                        {action.label}
-                      </h4>
-                      <p className="mt-2 text-xs leading-relaxed text-muted-foreground line-clamp-2">
-                        {action.description}
-                      </p>
-                    </div>
-
-                    <div className="mt-6 flex items-center justify-between border-t border-border pt-4">
-                      <div className="flex items-center gap-1.5">
-                        <div className={`h-1.5 w-1.5 rounded-full ${RISK_CONFIG[action.risk_level].dot}`} />
-                        <span className={`text-xs font-medium tracking-wider ${RISK_CONFIG[action.risk_level].text}`}>
-                          Risco {action.risk_level}
-                        </span>
-                      </div>
-                      <div className="rounded-full bg-foreground p-1.5 text-background opacity-0 group-hover:opacity-100 transition-all transform translate-x-2 group-hover:translate-x-0">
-                        <ArrowRight className="h-3 w-3" />
-                      </div>
-                    </div>
-                  </div>
-                </motion.button>
-              ))}
-            </div>
-          </motion.div>
+          </section>
         ))}
       </div>
-
-      <AnimatePresence>
-        {pendingAction && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className={workspace ? "flex justify-center py-4" : "fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"}
-          >
-            <motion.div 
-              initial={{ scale: 0.9, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.9, y: 20 }}
-              className="w-full max-w-md rounded-xl border border-border bg-card p-8 shadow-sm"
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600 mb-6">
-                <AlertCircle className="h-6 w-6" />
-              </div>
-
-              <h4 className="text-xl font-semibold text-foreground">Confirmar ação sensível</h4>
-              <p className="mt-2 text-sm text-foreground/80 leading-relaxed">
-                Você está prestes a executar uma ação de <strong>risco {pendingAction.risk_level}</strong> no domínio de {pendingAction.group}.
-              </p>
-              
-              <div className="mt-6 rounded-xl bg-muted p-4 border border-border">
-                <p className="text-sm font-bold text-foreground">{pendingAction.label}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{pendingAction.description}</p>
-                <div className="mt-3 inline-flex rounded-lg bg-card px-2 py-1 text-xs font-mono text-muted-foreground border border-border">
-                  TAG: {pendingAction.audit_tag}
-                </div>
-              </div>
-
-              <div className="mt-8 flex flex-col gap-3">
-                <button
-                  onClick={confirmPending}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 py-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
-                >
-                  <Check className="h-4 w-4" />
-                  Confirmar Execução
-                </button>
-                <button
-                  onClick={() => setPendingAction(null)}
-                  className="inline-flex w-full items-center justify-center rounded-xl border border-border bg-card px-6 py-4 text-sm font-bold text-foreground transition hover:bg-muted"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {pendingAction && <WorkspaceStep title="Confirmar acção" onClose={() => setPendingAction(null)}>
+        <p className="text-sm font-medium text-foreground">{pendingAction.label}</p>
+        <p className="text-sm text-muted-foreground">{pendingAction.description}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => setPendingAction(null)} className="rounded-xl border border-border px-3 py-2 text-sm">Cancelar</button>
+          <button type="button" onClick={confirmPending} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-white">Confirmar</button>
+        </div>
+      </WorkspaceStep>}
     </section>
   );
 }

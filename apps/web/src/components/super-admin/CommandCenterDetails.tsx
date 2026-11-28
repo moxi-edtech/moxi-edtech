@@ -26,8 +26,8 @@ export default function CommandCenterDetails({ finance, schools }: { finance: Re
       <DeferredSection title="Acompanhamento das escolas">{schools}</DeferredSection>
       <DeferredSection title="Pagamentos das escolas">{finance}</DeferredSection>
       <DeferredSection title="Marketing e parceiros"><MarketingSection /></DeferredSection>
-      <DeferredSection title="Pipeline comercial e pós-venda"><CrmSection /></DeferredSection>
-      <DeferredSection title="Ferramentas avançadas"><QuickActionsSection /></DeferredSection>
+      <DeferredSection title="Gestão comercial"><CrmSection /></DeferredSection>
+      <DeferredSection title="Ferramentas"><QuickActionsSection /></DeferredSection>
     </section>
   );
 }

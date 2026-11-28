@@ -1,5 +1,8 @@
 "use client";
 
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import WorkspaceStep from "@/components/super-admin/WorkspaceStep";
+import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useState, useEffect } from "react";
 import { 
   Plus, 
@@ -7,7 +10,7 @@ import {
   Check, 
   X, 
   Loader2, 
-  ChevronRight, 
+
   MessageSquare,
   Mail,
   UserPlus,
@@ -38,6 +41,7 @@ interface AfiliadoMember {
 }
 
 export default function SuperAdminAfiliadosPage() {
+  const workspace = useSuperAdminWorkspace();
   const [afiliados, setAfiliados] = useState<Afiliado[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
@@ -58,6 +62,7 @@ export default function SuperAdminAfiliadosPage() {
     pin: '',
   });
 
+  useWorkspaceGuard("partner-form", saving || savingMember, Boolean((showModal && (formData.nome || formData.email || formData.codigo || formData.pin)) || (selectedAfiliado && (memberForm.nome || memberForm.pin))));
   useEffect(() => {
     loadAfiliados();
   }, []);
@@ -109,6 +114,7 @@ export default function SuperAdminAfiliadosPage() {
         });
       }
 
+      workspace?.markChanged();
       setShowModal(false);
       setFormData({ nome: '', codigo: '', email: '', pin: '' });
       await loadAfiliados();
@@ -283,22 +289,8 @@ export default function SuperAdminAfiliadosPage() {
   return (
     <div className="min-w-0">
       <div className="min-w-0 space-y-6">
-        <div className="flex justify-between items-center">
-          <div>
-            <nav className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase tracking-tight mb-2">
-              <span>Super Admin</span>
-              <ChevronRight size={10} />
-              <span className="text-emerald">Gestão de Parceiros</span>
-            </nav>
-            <h1 className="text-2xl font-semibold text-foreground tracking-tight">Parceiros</h1>
-            <p className="text-sm text-muted-foreground font-medium">Controle quem tem acesso aos portais de parcerias.</p>
-          </div>
-          <Button onClick={() => setShowModal(true)} className="bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl gap-2 font-bold px-6">
-            <Plus size={18} />
-            CADASTRAR PARCEIRO
-          </Button>
-        </div>
-
+        <div hidden={Boolean(workspace && (showModal || selectedAfiliado))} className="space-y-4">
+          {workspace ? <div className="flex justify-end"><Button onClick={() => setShowModal(true)} className="rounded-xl bg-klasse-gold text-white hover:brightness-95 gap-2"><Plus size={16} />Novo parceiro</Button></div> : <DashboardHeader title="Parceiros" actions={<Button onClick={() => setShowModal(true)} className="rounded-xl bg-klasse-gold text-white hover:brightness-95 gap-2"><Plus size={16} />Novo parceiro</Button>} />}
         {loading ? (
           <div className="flex items-center justify-center p-20 bg-card rounded-xl border border-border">
             <Loader2 className="w-8 h-8 animate-spin text-emerald" />
@@ -331,7 +323,7 @@ export default function SuperAdminAfiliadosPage() {
                       size="sm"
                       variant="outline"
                       onClick={() => sendInvite(af)}
-                      className="flex-1 rounded-lg text-xs font-bold gap-2 border-border"
+                      className="flex-1 rounded-xl text-xs font-bold gap-2 border-border"
                     >
                       <MessageSquare size={14} className="text-emerald-500" />
                       WHATSAPP
@@ -340,14 +332,14 @@ export default function SuperAdminAfiliadosPage() {
                       size="sm"
                       variant="outline"
                       onClick={() => loadMembers(af)}
-                      className="flex-1 rounded-lg text-xs font-bold gap-2 border-border"
+                      className="flex-1 rounded-xl text-xs font-bold gap-2 border-border"
                     >
                       <ShieldCheck size={14} className="text-emerald" />
                       MEMBROS
                     </Button>
                     <button 
                       onClick={() => toggleStatus(af.id, af.ativo)}
-                      className="p-2 hover:bg-muted rounded-lg text-muted-foreground"
+                      className="p-2 hover:bg-muted rounded-xl text-muted-foreground"
                     >
                       {af.ativo ? <X size={16} /> : <Check size={16} />}
                     </button>
@@ -358,16 +350,10 @@ export default function SuperAdminAfiliadosPage() {
           </div>
         )}
 
+        </div>
         {showModal && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-6 backdrop-blur-sm">
-            <div className="bg-card rounded-xl w-full max-w-md overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
-              <div className="p-8 space-y-6">
-                <div className="flex justify-between items-center">
-                  <h3 className="text-xl font-semibold text-foreground leading-tight">Novo Parceiro</h3>
-                  <button onClick={() => setShowModal(false)} className="text-muted-foreground hover:text-muted-foreground"><X /></button>
-                </div>
-
-                <form onSubmit={handleSave} className="space-y-4">
+          <WorkspaceStep title="Novo parceiro" busy={saving} onClose={() => { if (saving) return; if ((formData.nome || formData.email || formData.codigo || formData.pin) && !window.confirm("Descartar o rascunho?")) return; setShowModal(false); setFormData({ nome: "", codigo: "", email: "", pin: "" }); }}>
+            <form onSubmit={handleSave} className="space-y-4">
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-muted-foreground">Nome do Parceiro/Escritório</label>
                     <input 
@@ -434,33 +420,12 @@ export default function SuperAdminAfiliadosPage() {
                     {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Confirmar cadastro'}
                   </Button>
                 </form>
-              </div>
-            </div>
-          </div>
+          </WorkspaceStep>
         )}
 
         {selectedAfiliado && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-6 backdrop-blur-sm">
-            <div className="bg-card rounded-xl w-full max-w-2xl overflow-hidden shadow-sm animate-in zoom-in-95 duration-200">
-              <div className="p-8 space-y-6">
-                <div className="flex justify-between items-center gap-4">
-                  <div>
-                    <h3 className="text-xl font-semibold text-foreground leading-tight">{selectedAfiliado.nome}</h3>
-                    <p className="text-xs font-bold uppercase tracking-tight text-amber">{selectedAfiliado.codigo}</p>
-                  </div>
-                  <button
-                    onClick={() => {
-                      setSelectedAfiliado(null);
-                      setSelectedMembers([]);
-                      setMemberForm({ nome: '', pin: '' });
-                    }}
-                    className="text-muted-foreground hover:text-muted-foreground"
-                  >
-                    <X />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr] gap-6">
+          <WorkspaceStep title={selectedAfiliado.nome} wide busy={savingMember} onClose={() => { if (savingMember) return; if ((memberForm.nome || memberForm.pin) && !window.confirm("Descartar o rascunho?")) return; setSelectedAfiliado(null); setSelectedMembers([]); setMemberForm({ nome: "", pin: "" }); }}>
+            <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr] gap-6">
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <div>
@@ -494,14 +459,14 @@ export default function SuperAdminAfiliadosPage() {
                               </Badge>
                               <button
                                 onClick={() => removeMember(member)}
-                                className="p-2 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg text-rose-400"
+                                className="p-2 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl text-rose-400"
                                 title="Remover membro"
                               >
                                 <Trash2 size={16} />
                               </button>
                               <button
                                 onClick={() => toggleMemberStatus(member)}
-                                className="p-2 hover:bg-muted rounded-lg text-muted-foreground"
+                                className="p-2 hover:bg-muted rounded-xl text-muted-foreground"
                                 title={member.ativo ? 'Inativar membro' : 'Reativar membro'}
                               >
                                 {member.ativo ? <X size={16} /> : <Check size={16} />}
@@ -554,9 +519,7 @@ export default function SuperAdminAfiliadosPage() {
                     </form>
                   </div>
                 </div>
-              </div>
-            </div>
-          </div>
+          </WorkspaceStep>
         )}
       </div>
     </div>

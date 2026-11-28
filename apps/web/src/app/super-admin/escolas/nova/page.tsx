@@ -10,7 +10,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import AuditPageView from "@/components/audit/AuditPageView";
 import { createClient } from "@/lib/supabase/client";
 import {
-  Building2,
   UserPlus,
   AlertTriangle,
   CheckCircle2,

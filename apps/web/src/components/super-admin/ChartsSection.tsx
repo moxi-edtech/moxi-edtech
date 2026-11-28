@@ -26,8 +26,8 @@ export default function ChartsSection({ escolaId, data }: Props) {
     return (
       <WidgetError
         title="Falha ao carregar fluxo financeiro"
-        message="Não foi possível montar os gráficos de pagamentos para este contexto."
-        nextStep="Verifique a view `vw_pagamentos_status` e atualize o painel."
+        message="Não foi possível carregar os pagamentos."
+        nextStep="Actualize o painel e tente novamente."
       />
     );
   }
@@ -45,7 +45,7 @@ export default function ChartsSection({ escolaId, data }: Props) {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold text-foreground">Fluxo de Pagamentos</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Visão consolidada de cobrança por status.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Pagamentos por estado.</p>
           </div>
         </div>
 

@@ -1,23 +1,13 @@
 "use client";
 
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import AuditPageView from "@/components/audit/AuditPageView";
 import type { Database } from "~types/supabase";
-import {
-  UserPlusIcon,
-  ExclamationTriangleIcon,
-  CheckCircleIcon,
-  EyeIcon,
-  EyeSlashIcon,
-  InformationCircleIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  BuildingLibraryIcon,
-  KeyIcon,
-} from "@heroicons/react/24/outline";
+import { UserPlus as UserPlusIcon, TriangleAlert as ExclamationTriangleIcon, CircleCheck as CheckCircleIcon, Eye as EyeIcon, EyeOff as EyeSlashIcon, Info as InformationCircleIcon, ArrowLeft as ArrowLeftIcon, ArrowRight as ArrowRightIcon, Building2 as BuildingLibraryIcon, Key as KeyIcon } from "lucide-react";
 
 // Types
 interface Escola {
@@ -266,29 +256,7 @@ function CriarUsuarioForm() {
   return (
     <div className="min-w-0">
       <div className="min-w-0">
-        {/* Header */}
-        <div className="mb-8">
-          <button
-            type="button"
-            onClick={() => workspace ? workspace.back() : router.push('/super-admin')}
-            className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-klasse-green dark:text-emerald-300 transition-colors mb-6"
-          >
-            <ArrowLeftIcon className="w-4 h-4" />
-            Voltar ao Dashboard
-          </button>
-
-          <div className="text-center">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-klasse-green rounded-full mb-4">
-              <UserPlusIcon className="w-8 h-8 text-white" />
-            </div>
-            <h1 className="text-3xl font-bold text-foreground mb-2">
-              Criar Novo Usuário
-            </h1>
-            <p className="text-muted-foreground text-lg">
-              Adicione um novo usuário ao sistema com permissões específicas
-            </p>
-          </div>
-        </div>
+        {!workspace && <DashboardHeader title="Novo utilizador" />}
 
         {/* Progress Steps */}
         <div className="mb-8">
@@ -298,9 +266,9 @@ function CriarUsuarioForm() {
                 <div
                   className={`w-12 h-12 rounded-full flex items-center justify-center border-2 transition-all ${
                     number === currentStep
-                      ? "bg-klasse-green text-white border-klasse-green shadow-sm scale-110"
+                      ? "bg-klasse-green text-white border-klasse-green "
                       : number < currentStep
-                      ? "bg-emerald/10 text-klasse-green dark:text-emerald-300 border-green-50 dark:border-green-900/60 shadow-md"
+                      ? "bg-emerald/10 text-klasse-green dark:text-emerald-300 border-green-50 dark:border-green-900/60"
                       : "bg-card text-muted-foreground border-border"
                   }`}
                 >
@@ -332,7 +300,7 @@ function CriarUsuarioForm() {
 
         <form
           onSubmit={handleSubmit}
-          className="bg-card rounded-xl shadow-sm p-8 space-y-8 border border-border"
+          className="bg-card rounded-xl p-4 sm:p-6 space-y-6 border border-border"
         >
           {/* Step 1: Basic Information */}
           {currentStep === 1 && (
