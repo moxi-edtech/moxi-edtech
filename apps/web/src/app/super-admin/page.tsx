@@ -98,7 +98,7 @@ export default async function SuperAdminDashboard() {
   const date = new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", weekday: "long", day: "numeric", month: "long" }).format(new Date(now));
 
   return (
-    <div data-testid="super-admin-command-center" className="min-w-0 space-y-6 pb-12">
+    <div data-testid="super-admin-command-center" className="min-w-0 space-y-6">
       <DashboardHeader title="Visão geral" description="Gestão da plataforma KLASSE" largeDesktopTitle />
       <CommandCenterWorkspace date={date} pending={pending} risk={risk} activeUsers={activeUsers} failedProcessing={failedProcessing} networkStatus={risk == null ? "Estado da rede indisponível" : schools?.length === 0 ? "Sem escolas para avaliar" : risk > 0 ? format(risk) + " escolas sem acesso recente" : "Nenhuma escola sem acesso recente"} metrics={metrics} finance={<ChartsSection data={charts} />} schools={schools ? <SchoolsSection escolas={schools} /> : <p className="text-sm text-muted-foreground">Não foi possível carregar as escolas.</p>} activity={
       <section aria-labelledby="super-admin-activity-title" className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4">
