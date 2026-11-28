@@ -1,0 +1,33 @@
+name: Super Admin — incremental contracts
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/ops/tests/super_admin_diagnostics*'
+      - '.github/workflows/super-admin-incremental-contracts.yml'
+permissions:
+  contents: read
+jobs:
+  diagnostics-acl-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: sa_contract_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture
+      PGDATABASE: sa_contract_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify incremental ACL contract on canonical RPCs
+        run: python3 supabase/ops/tests/super_admin_diagnostics_contract.py
