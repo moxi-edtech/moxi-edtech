@@ -109,9 +109,12 @@ export function alineaInsertionIndex(blocks:readonly Bloco[],index:number):numbe
  const block=blocks[index];if(!block||!isQuestion(block.tipo))return null;
  const parent=block.tipo==="alinea"?alineaParentIndex(blocks,index):index;
  if(parent===null)return null;
- let next=parent+1;
- // Supporting text belongs to the preceding sequence; keep existing alíneas
- // together without crossing another ordinary question or group.
- while(next<blocks.length&&(blocks[next].tipo==="alinea"||blocks[next].tipo==="texto"))next++;
- return next;
+ let next=parent+1,insertion=next;
+ // Preserve interleaved text and existing alíneas, but do not move a trailing
+ // supporting text away from the next ordinary question.
+ while(next<blocks.length&&(blocks[next].tipo==="alinea"||blocks[next].tipo==="texto")){
+  if(blocks[next].tipo==="alinea")insertion=next+1;
+  next++;
+ }
+ return insertion;
 }
