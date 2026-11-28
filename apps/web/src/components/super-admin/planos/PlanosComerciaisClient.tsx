@@ -413,7 +413,7 @@ function SkeletonLoader() {
   return (
     <div className="space-y-6 animate-pulse">
       <div className="h-20 bg-muted rounded-xl border border-border" />
-      <div className="h-10 bg-muted rounded-lg w-full" />
+      <div className="h-10 bg-muted rounded-xl w-full" />
       <div className="grid gap-4 md:grid-cols-3">
         <div className="h-24 bg-muted rounded-xl border border-border" />
         <div className="h-24 bg-muted rounded-xl border border-border" />
