@@ -1144,7 +1144,7 @@ export default function SuperAdminOnboardingPage() {
                       </div>
                       <div className="space-y-2">
                         <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                          <CheckCircle2 size={14} className="text-blue-500" />
+                          <CheckCircle2 size={14} className="text-muted-foreground" />
                           <span className="font-bold">{selectedLead.nome}</span>
                         </div>
                         <div className="flex items-center gap-3 text-sm text-muted-foreground">
@@ -1276,7 +1276,7 @@ export default function SuperAdminOnboardingPage() {
 
                     {selectedUpload.rejection_reason && (
                       <div className="rounded-xl border border-rose-100 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-4">
-                        <p className="text-xs font-bold text-rose-500 uppercase tracking-tight mb-1">Última rejeição</p>
+                        <p className="text-xs font-bold text-destructive uppercase tracking-tight mb-1">Última rejeição</p>
                         <p className="text-sm font-medium text-rose-700 dark:text-rose-300">{selectedUpload.rejection_reason}</p>
                       </div>
                     )}
