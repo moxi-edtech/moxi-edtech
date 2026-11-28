@@ -8,7 +8,7 @@ GRANT USAGE ON SCHEMA klasse_presence_private TO authenticated;
 -- or delegated authenticated writes from granting/reassigning a global role.
 CREATE FUNCTION klasse_presence_private.guard_global_profile_role()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
-AS $
+AS $guard$
 DECLARE
   v_uid uuid := auth.uid();
   v_new_global boolean := coalesce(NEW.role::text IN ('super_admin', 'global_admin', 'superadmin'), false);
@@ -30,7 +30,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$guard$;
 REVOKE ALL ON FUNCTION klasse_presence_private.guard_global_profile_role() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER trg_guard_global_profile_role
 BEFORE INSERT OR UPDATE OF role, user_id, deleted_at ON public.profiles
