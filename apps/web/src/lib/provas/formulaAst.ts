@@ -159,7 +159,10 @@ export function mathNodeLabel(node:MathNode):string{
  }
 }
 export const mathSymbols=[["+", "+"],["−","-"],["×","\\times"],["÷","\\div"],["=","="],["±","\\pm"],["≤","\\leq"],["≥","\\geq"],["≠","\\neq"],["·","\\cdot"],["π","\\pi"],["∞","\\infty"],["sin","\\sin"],["cos","\\cos"],["tan","\\tan"],["log","\\log"],["ln","\\ln"],["∫","\\int"],["∑","\\sum"],["lim","\\lim"],["→","→"],["°","\\circ"],["!","!"],["′","′"],["σ","\\sigma"],["μ","\\mu"]] as const;
-export function editableMathToken(value:string):boolean{return /^(?:-?(?:\d+(?:\.\d+)?|\.\d+)|[A-Za-z])$/.test(value);}
+export const editableGreekVariables=[["α","\\alpha"],["β","\\beta"],["γ","\\gamma"],["δ","\\delta"],["θ","\\theta"],["λ","\\lambda"],["μ","\\mu"],["σ","\\sigma"],["ω","\\omega"],["φ","\\phi"],["π","\\pi"],["Δ","\\Delta"],["Ω","\\Omega"],["Γ","\\Gamma"],["Σ","\\Sigma"]] as const;
+export function normalizeEditableMathValue(value:string):string{return editableGreekVariables.find(([glyph])=>glyph===value)?.[1]??value.replace(",",".");}
+export function mathEditableDisplay(value:string):string{return editableGreekVariables.find(([,command])=>command===value)?.[0]??value;}
+export function editableMathToken(value:string):boolean{return /^(?:-?(?:\d+(?:\.\d+)?|\.\d+)|[A-Za-z])$/.test(value)||editableGreekVariables.some(([,command])=>command===value);}
 export function validMathToken(value:string):boolean{return editableMathToken(value)&&value.length<=16;}
 
 /** Signs are unary only where an operand is expected. */
