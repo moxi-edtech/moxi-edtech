@@ -17,18 +17,27 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--baseline", type=Path, required=True)
 parser.add_argument("--actual", type=Path, required=True, help="Write the local metadata snapshot here")
 parser.add_argument("--report", type=Path, required=True)
+parser.add_argument("--catalog-input", type=Path, help="Compare a previously captured local catalog artifact instead of connecting")
 args = parser.parse_args()
-url = os.environ.get("PGURL", "")
-parsed = urlparse(url)
-if parsed.scheme not in {"postgres", "postgresql"} or parsed.hostname not in {"127.0.0.1", "localhost", "::1"} or parsed.query or parsed.fragment:
-    raise SystemExit("Explicit local PostgreSQL URL required (no query overrides)")
-if any(os.environ.get(key) for key in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS")):
-    raise SystemExit("Unexpected libpq connection override")
-if len({p.resolve() for p in (args.baseline,args.actual,args.report)}) != 3:
-    raise SystemExit("Baseline, actual and report paths must be distinct")
-sql = Path(__file__).with_name("schema_replay_fingerprint.sql")
-raw = subprocess.check_output(["psql",url,"-XqAt","-v","ON_ERROR_STOP=1","-f",str(sql)], text=True)
-categories = json.loads(raw)
+paths = [args.baseline, args.actual, args.report]
+if args.catalog_input:
+    paths.append(args.catalog_input)
+if len({p.resolve() for p in paths}) != len(paths):
+    raise SystemExit("Baseline, source, actual and report paths must be distinct")
+if args.catalog_input:
+    categories = json.loads(args.catalog_input.read_text())
+    if isinstance(categories, dict):
+        categories = categories["categories"]
+else:
+    url = os.environ.get("PGURL", "")
+    parsed = urlparse(url)
+    if parsed.scheme not in {"postgres", "postgresql"} or parsed.hostname not in {"127.0.0.1", "localhost", "::1"} or parsed.query or parsed.fragment:
+        raise SystemExit("Explicit local PostgreSQL URL required (no query overrides)")
+    if any(os.environ.get(key) for key in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS")):
+        raise SystemExit("Unexpected libpq connection override")
+    sql = Path(__file__).with_name("schema_replay_fingerprint.sql")
+    raw = subprocess.check_output(["psql",url,"-XqAt","-v","ON_ERROR_STOP=1","-f",str(sql)], text=True)
+    categories = json.loads(raw)
 expected = json.loads(args.baseline.read_text())["categories"]
 
 def index(rows):
