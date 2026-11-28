@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
-import { createServiceRoleClient } from "@moxi/tenant-sdk";
-import { summarizeBilling } from "@/lib/super-admin/billing-summary";
+import { supabaseRouteClient } from "@/lib/supabaseServer";
+import type { DBWithRPC } from "@/types/supabase-augment";
+import { parseBillingSummary } from "@/lib/super-admin/billing-summary";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -11,10 +12,9 @@ export async function GET() {
   const auth = await requireSuperAdminRoute();
   if (!auth.ok) return auth.response;
   try {
-    const result = await createServiceRoleClient().from("assinaturas")
-      .select("escola_id,status,ciclo,valor_kz,data_inicio,data_renovacao", { count: "exact" })
-      .in("status", ["activa", "pendente"]).limit(1000);
-    const summary = result.error ? null : summarizeBilling(result.data, result.count, Date.now());
+    const db = await supabaseRouteClient<DBWithRPC>();
+    const result = await db.rpc("klasse_command_center_report", { p_section: "billing", p_offset: 0, p_days: 30 });
+    const summary = result.error ? null : parseBillingSummary(result.data);
     if (!summary) return NextResponse.json({ ok: false, error: "Resumo de subscrições indisponível." }, { status: 503, headers });
     return NextResponse.json({ ok: true, summary }, { headers });
   } catch {

@@ -4,7 +4,7 @@ import { reportSchema } from "../../src/lib/super-admin/operational-report";
 import { operationDiagnostics } from "../../src/lib/command-center/operation-failure";
 
 test("MRR indisponível e coorte vazia são estados diferentes", () => {
-  const billing = (mrr: unknown) => reportSchema.safeParse({ section: "billing", data: { mrr, schools: 0, conflicts: 0, received: 0 } });
+  const billing = (mrr: unknown) => reportSchema.safeParse({ section: "billing", data: { mrr, schools: 0, conflicts: 0, received: 0, receiptConflicts:0, activeContracts:0, pendingContracts:0, overdueContracts:0, invalidActiveContracts:0, duplicateActiveSchools:0 } });
   assert.equal(billing(null).success, true);
   assert.equal(billing(0).success, true);
   assert.equal(billing("0").success, false);

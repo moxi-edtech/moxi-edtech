@@ -58,6 +58,9 @@ export async function POST(req: Request) {
       ? await createServiceRoleClient().from("audit_logs").insert(navigation)
       : await s.from("audit_logs").insert(payload);
     if (error) {
+      if (event.action === "PAGE_VIEW" && error.code === "23505" && error.message.includes("audit_logs_cc_portal_bucket")) {
+        return NextResponse.json({ ok: true, skipped: true });
+      }
       console.warn("AUDIT_CLIENT_WRITE_FAILED");
       return NextResponse.json({ ok: false, skipped: true, error: "Evento indisponível." });
     }
