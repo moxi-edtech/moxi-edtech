@@ -677,3 +677,27 @@ test("direct removal preserves base-script ownership, transparent braces and num
  assert.equal(removeMathElement(tree,[],99),null);
  assert.equal(removeMathElement(tree,[{index:10,slot:"body"}],0),null);
 });
+
+
+test("catalog preferences are bounded, valid and contain only model identifiers",()=>{
+ const {sanitizeFormulaCatalogPreference,readFormulaCatalogPreference,rememberFormulaCatalogPreference}=require("../../src/lib/provas/formulaModels.ts");
+ assert.deepEqual(sanitizeFormulaCatalogPreference(null),{category:"Aritmética",recent:[]});
+ assert.deepEqual(sanitizeFormulaCatalogPreference({category:"invalid",recent:["matriz","matriz","invalid","fracao","raiz","potencia","integral"],formula:"private"}),{category:"Aritmética",recent:["matriz","fracao","raiz","potencia"]});
+ assert.deepEqual(sanitizeFormulaCatalogPreference({category:"Álgebra linear",recent:7}),{category:"Álgebra linear",recent:[]});
+ assert.doesNotThrow(()=>readFormulaCatalogPreference());
+ assert.doesNotThrow(()=>rememberFormulaCatalogPreference("Análise","integral"));
+});
+
+test("Greek variable glyphs normalize to the existing safe commands without broadening command access",()=>{
+ const {editableGreekVariables,normalizeEditableMathValue,mathEditableDisplay,editableMathToken,validMathToken,parseMath,serializeMath,validMathExpression,editableValueNode}=require("../../src/lib/provas/formulaAst.ts");
+ for(const [glyph,command] of editableGreekVariables){
+  assert.equal(normalizeEditableMathValue(glyph),command);
+  assert.equal(mathEditableDisplay(command),glyph);
+  assert.equal(editableMathToken(command),true);
+  assert.equal(validMathToken(command),true);
+  assert.equal(serializeMath(parseMath(command)),command);
+  assert.equal(validMathExpression([editableValueNode(command,[],[])]),command);
+ }
+ assert.equal(normalizeEditableMathValue("1,25"),"1.25");
+ for(const raw of ["\\href","\\htmlClass","\\frac","\\theta x","αβ"])assert.equal(validMathToken(normalizeEditableMathValue(raw)),false);
+});
