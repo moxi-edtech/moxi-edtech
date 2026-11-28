@@ -35,7 +35,7 @@ const Communication = dynamic(() => import("@/app/super-admin/comunicacao/page")
 const EmailPreview = dynamic(() => import("@/app/super-admin/debug/email-preview/page"), { ssr: false, loading: Loading });
 const OutboxFailures = dynamic(() => import("./OutboxFailuresWorkspace"), { ssr: false, loading: Loading });
 const ActiveUsers = dynamic(() => import("./ActiveUsersWorkspace"), { ssr: false, loading: Loading });
-const ProductUsage = dynamic(() => import("./ProductUsageWorkspace"), { ssr: false, loading: Loading });
+const Report = dynamic(() => import("./OperationalReport"), { ssr: false, loading: Loading });
 const Crm = dynamic(() => import("./CrmSection"), { ssr: false, loading: Loading });
 const MarketingSummary = dynamic(() => import("./MarketingSection"), { ssr: false, loading: Loading });
 const Tools = dynamic(() => import("./QuickActionsSection"), { ssr: false, loading: Loading });
@@ -49,7 +49,9 @@ function WorkspaceBody({ route, finance, schools, activity }: { route: Workspace
     case "/super-admin/analise/comercial": return <Crm />;
     case "/super-admin/analise/marketing": return <MarketingSummary />;
     case "/super-admin/analise/actividade": return activity;
-    case "/super-admin/analise/utilizacao": return <ProductUsage />;
+    case "/super-admin/analise/utilizacao": return <Report section="usage" />;
+    case "/super-admin/analise/academico": return <Report section="academic" />;
+    case "/super-admin/analise/infra": return <Report section="infra" />;
     case "/super-admin/ferramentas": return <Tools />;
     case "/super-admin/escolas": return <><AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="escolas_list" /><Schools initialSchools={[]} initialProgress={{}} /></>;
     case "/super-admin/escolas/nova": return <NewSchool />;

@@ -42,20 +42,20 @@ test("marketing, partners and plan confirmations use shared inline substeps", ()
 test("front-end prioritizes global activity and exposes product usage without invented analytics", () => {
   const host = read("components/super-admin/CommandCenterWorkspace.tsx");
   const details = read("components/super-admin/CommandCenterDetails.tsx");
-  const usage = read("components/super-admin/ProductUsageWorkspace.tsx");
+  const usage = read("components/super-admin/OperationalReport.tsx");
   const navigation = read("components/super-admin/workspace-navigation.tsx");
   assert.ok(host.indexOf('label="Utilizadores activos · 5 min"') < host.indexOf('label: "Escolas activas"'));
   assert.ok(host.includes('label="Falhas na fila de processamento"'));
   assert.ok(host.indexOf('label="Falhas na fila de processamento"') < host.indexOf('label: "Escolas activas"'));
-  assert.match(host, /case "\/super-admin\/analise\/utilizacao": return <ProductUsage/);
+  assert.match(host, /case "\/super-admin\/analise\/utilizacao": return <Report section="usage"/);
   assert.match(navigation, /"\/super-admin\/analise\/utilizacao": "Utilização do produto"/);
-  assert.match(details, /Dados ainda indisponíveis/);
+  assert.doesNotMatch(details, /Dados ainda indisponíveis/);
   assert.match(details, /dialogOpen=\{currentPath === href\}/);
-  assert.match(usage, /Dados ainda indisponíveis/);
-  assert.match(usage, /Acessos por módulo/);
-  assert.match(usage, /Operações concluídas/);
-  assert.match(usage, /Taxa de abandono/);
-  assert.doesNotMatch(usage, /\bfetch\s*\(|\.rpc\s*\(|Math\.random|setInterval|AuditPageView/);
+  assert.match(usage, /Indicador indisponível/);
+  assert.match(usage, /Páginas mais visitadas por portal/);
+  assert.match(usage, /Atendimentos concluídos/);
+  assert.match(usage, /Atendimentos cancelados/);
+  assert.doesNotMatch(usage, /\.rpc\s*\(|Math\.random|setInterval|AuditPageView/);
   const quickActions = host.slice(host.indexOf("  const actions = ["), host.indexOf("  return <SuperAdminWorkspaceContext"));
   assert.doesNotMatch(quickActions, /label: "(Gerir escolas|Utilizadores|Saúde e alertas)"/);
 });
@@ -81,7 +81,7 @@ test("dashboard samples the request clock after authenticated loading and render
 
 test("Super Admin keeps actionable feedback rather than permanent compliance copy", () => {
   const profile = read("components/super-admin/SchoolOperatingProfileSettings.tsx");
-  const usage = read("components/super-admin/ProductUsageWorkspace.tsx");
+  const usage = read("components/super-admin/OperationalReport.tsx");
   const host = read("components/super-admin/CommandCenterWorkspace.tsx");
   const tools = read("components/super-admin/QuickActionsSection.tsx");
   assert.doesNotMatch(profile, /Área exclusiva do Super Admin|ficam auditadas|Perfil atualizado e auditado/);
@@ -89,7 +89,7 @@ test("Super Admin keeps actionable feedback rather than permanent compliance cop
   assert.match(profile, /reason\.trim\(\)\.length < 3/);
   assert.match(profile, /!confirm/);
   assert.doesNotMatch(usage, /Aguardam uma fonte de métricas validada/);
-  assert.match(usage, /Dados ainda indisponíveis/);
+  assert.match(usage, /Indicador indisponível/);
   assert.doesNotMatch(tools, /acesso institucional rastreável|mensalidades com auditoria/);
   assert.match(tools, /audit_tag: action.audit_tag/);
   assert.match(host, /Existem alterações não guardadas/);

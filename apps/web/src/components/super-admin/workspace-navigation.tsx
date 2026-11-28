@@ -7,10 +7,12 @@ import { useRouter } from "next/navigation";
 export const workspaceTitles = {
   "/super-admin/diagnostics/falhas": "Falhas de processamento",
   "/super-admin/analise/rede": "Acompanhamento das escolas",
-  "/super-admin/analise/pagamentos": "Pagamentos das escolas",
+  "/super-admin/analise/pagamentos": "Subscrições e receita SaaS",
   "/super-admin/analise/comercial": "Gestão comercial",
   "/super-admin/analise/marketing": "Marketing e parceiros",
   "/super-admin/analise/actividade": "Actividade recente",
+  "/super-admin/analise/academico": "Rematrículas em reconciliação",
+  "/super-admin/analise/infra": "Recursos da base de dados",
   "/super-admin/analise/utilizacao": "Utilização do produto",
   "/super-admin/ferramentas": "Ferramentas",
   "/super-admin/escolas": "Gerir escolas",

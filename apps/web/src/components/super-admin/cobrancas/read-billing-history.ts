@@ -1,5 +1,6 @@
 "use server";
 
+import { createServiceRoleClient } from "@moxi/tenant-sdk";
 import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 
 const BILLING_ACTIONS = [
@@ -15,9 +16,9 @@ const fields = new Set(["plano", "ciclo", "valor_kz", "status", "data_inicio", "
 export async function readBillingHistory() {
   const auth = await requireSuperAdminRoute();
   if (!auth.ok) return null;
-  const { data, error } = await auth.supabase.from("audit_logs")
+  const { data, error } = await createServiceRoleClient().from("audit_logs")
     .select("id, created_at, acao, entity_id, escola_id, details")
-    .eq("portal", "super_admin").in("acao", BILLING_ACTIONS)
+    .eq("command_center_source", "server_operation").eq("portal", "super_admin").in("acao", BILLING_ACTIONS)
     .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(50);
   if (error) return null;
   return data.map(({ details, ...event }) => {

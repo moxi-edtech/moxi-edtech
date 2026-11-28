@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { supabaseServer } from '@/lib/supabaseServer';
-import { isSuperAdminRole } from '@/lib/auth/requireSuperAdminAccess';
-import { recordAuditServer } from '@/lib/audit';
+import { requireSuperAdminRoute } from '@/lib/auth/requireSuperAdminRoute';
+import { createServiceRoleClient } from '@moxi/tenant-sdk';
+import type { AuditEvent } from '@/lib/audit';
 import { sendMail, buildBillingRenewalEmail } from '@/lib/mailer';
 import { PLAN_NAMES, type PlanTier } from '@/config/plans';
 
@@ -99,11 +99,23 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   const { id } = await context.params;
   
   try {
-    const s = await supabaseServer();
-    const { data: sess } = await s.auth.getUser();
-    if (!sess?.user || !(await checkIsAdmin(s, sess.user.id))) {
-      return NextResponse.json({ ok: false, error: 'Não autorizado' }, { status: 403 });
-    }
+    const auth = await requireSuperAdminRoute();
+    if (!auth.ok) return auth.response;
+    const s = auth.supabase;
+    const recordBillingAudit = async (event: AuditEvent) => {
+      const row = {
+        escola_id: event.escolaId, actor_id: auth.user.id, user_id: auth.user.id,
+        portal: "super_admin", actor_role: auth.role, acao: event.acao, action: event.acao,
+        tabela: "assinaturas", entity: "assinaturas", entity_id: id,
+        details: event.details, command_center_source: "server_operation",
+      };
+      try {
+        const result = await createServiceRoleClient().from("audit_logs").insert(row);
+        if (result.error) console.error("BILLING_AUDIT_WRITE_FAILED", { code: result.error.code });
+      } catch {
+        console.error("BILLING_AUDIT_WRITE_FAILED");
+      }
+    };
 
     const body = await req.json();
     const { action, ...rawUpdates } = body;
@@ -158,7 +170,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
 
       await sendMail({ to: admin.email, subject, html, text });
       
-      recordAuditServer({ 
+      await recordBillingAudit({
         escolaId: ass.escola_id, 
         portal: 'super_admin', 
         acao: 'BILLING_INSTRUCTIONS_RESENT', 
@@ -184,11 +196,12 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
         .from('pagamentos_saas')
         .select('*')
         .eq('assinatura_id', id)
+        .eq('escola_id', assBefore.escola_id)
         .order('created_at', { ascending: false })
         .limit(1);
 
       if (pagamentoId) {
-        pagamentoQuery = s.from('pagamentos_saas').select('*').eq('id', pagamentoId).limit(1);
+        pagamentoQuery = pagamentoQuery.eq('id', pagamentoId);
       }
 
       const { data: pagamentos, error: pagamentoError } = await pagamentoQuery;
@@ -207,10 +220,10 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
         .from('pagamentos_saas')
         .update({
           status: paymentStatus,
-          confirmado_por: sess.user.id,
+          confirmado_por: auth.user.id,
           confirmado_em: nowIso,
         })
-        .eq('id', pagamentoBefore.id);
+        .eq('id', pagamentoBefore.id).eq('assinatura_id', id).eq('escola_id', assBefore.escola_id);
 
       if (pgUpdateError) throw pgUpdateError;
 
@@ -246,7 +259,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
           'generate_partner_commission_for_saas_payment',
           {
             p_pagamento_id: pagamentoBefore.id,
-            p_actor_id: sess.user.id,
+            p_actor_id: auth.user.id,
           },
         );
 
@@ -254,7 +267,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
         partnerCommissionResult = commissionData ?? null;
       }
 
-      await recordAuditServer({
+      await recordBillingAudit({
         escolaId: assBefore.escola_id,
         portal: 'super_admin',
         acao: action === 'confirm_receipt' ? 'BILLING_RECEIPT_CONFIRMED' : 'BILLING_RECEIPT_REJECTED',
@@ -265,7 +278,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
           after: pickTrackedFields(assAfter),
           changed_fields: changedFields,
           diff,
-          actor_id: sess.user.id,
+          actor_id: auth.user.id,
           timestamp: nowIso,
           pagamento_id: pagamentoBefore.id,
           pagamento_before_status: pagamentoBefore.status,
@@ -306,7 +319,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     const diff = buildSubscriptionDiff(assBefore, assAfter);
     const changedFields = diff.filter((field) => field.changed).map((field) => field.field);
 
-    await recordAuditServer({
+    await recordBillingAudit({
       escolaId: assBefore.escola_id,
       portal: 'super_admin',
       acao:
@@ -322,7 +335,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
         after: pickTrackedFields(assAfter),
         changed_fields: changedFields,
         diff,
-        actor_id: sess.user.id,
+        actor_id: auth.user.id,
         timestamp: nowIso,
       },
     });
@@ -369,9 +382,4 @@ function buildSubscriptionDiff(beforeRecord: any, afterRecord: any) {
       changed: before.notas_internas !== after.notas_internas,
     },
   ];
-}
-
-async function checkIsAdmin(supabase: any, userId: string) {
-  const { data } = await supabase.from('profiles').select('role').eq('user_id', userId).single();
-  return isSuperAdminRole(data?.role);
 }

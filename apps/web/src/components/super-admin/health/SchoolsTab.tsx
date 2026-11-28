@@ -11,13 +11,6 @@ interface SchoolsTabProps {
   escolas: EscolaMetricas[];
 }
 
-const formatCurrency = (value: number) =>
-  new Intl.NumberFormat('pt-AO', {
-    style: 'currency',
-    currency: 'AOA',
-    minimumFractionDigits: 0,
-  }).format(value);
-
 const formatRelative = (value: string) => {
   const parsed = new Date(value).getTime();
   if (Number.isNaN(parsed)) return 'Em construção';
@@ -85,8 +78,6 @@ export function SchoolsTab({ escolas }: SchoolsTabProps) {
               <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
                 <span><strong className="text-foreground">{escola.alunos_ativos}</strong> alunos</span>
                 <span>·</span>
-                <span>{formatCurrency(escola.mrr)}/mês</span>
-                <span>·</span>
                 <span>
                   Renovação: {escola.dias_renovacao === null ? 'Em construção' : `${escola.dias_renovacao}d`}
                 </span>
@@ -151,10 +142,6 @@ export function SchoolsTab({ escolas }: SchoolsTabProps) {
             <div className="flex items-center justify-between">
               <span>Turmas</span>
               <span className="font-semibold text-foreground">{selecionada.turmas}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>MRR</span>
-              <span className="font-semibold text-foreground">{formatCurrency(selecionada.mrr)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span>Renovação</span>

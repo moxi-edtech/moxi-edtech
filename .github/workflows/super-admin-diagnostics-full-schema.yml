@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/ops/tests/super_admin_diagnostics*'
+      - 'supabase/ops/tests/super_admin_operational*'
       - '.github/workflows/super-admin-diagnostics-full-schema.yml'
 permissions:
   contents: read
@@ -60,3 +61,27 @@ jobs:
       - name: Stop disposable services
         if: always()
         run: supabase stop --no-backup
+  operational-reports:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: cc_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPASSWORD: fixture
+      PGUSER: postgres
+      PGDATABASE: cc_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Two schools, global and denied profiles, provenance and aggregate semantics
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/super_admin_operational_fixture.sql
+          for attempt in 1 2; do
+            psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271205090300_super_admin_operational_metrics.sql
+            psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/super_admin_operational_assert.sql
+          done

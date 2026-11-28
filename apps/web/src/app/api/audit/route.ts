@@ -1,3 +1,4 @@
+import { createServiceRoleClient } from "@moxi/tenant-sdk";
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { PayloadLimitError, readJsonWithLimit } from "@/lib/http/readJsonWithLimit";
@@ -46,13 +47,16 @@ export async function POST(req: Request) {
     }
 
     // Keep the existing stream. Browser reports cannot set actor, free text, target
-    // IDs, IP, user agent or authoritative action. Do not elevate to service_role.
+    // IDs, IP, user agent or authoritative action. Only the validated navigation projection receives a provenance marker.
     const payload: Database["public"]["Tables"]["audit_logs"]["Insert"] = {
       escola_id: escolaId, portal: event.portal, acao: event.action, action: event.action,
       tabela: event.entity, entity: event.entity, entity_id: null,
       details: { source: "client_reported" }, user_id: user.id, actor_id: user.id, actor_role: actorRole,
     };
-    const { error } = await s.from("audit_logs").insert(payload);
+    const navigation = { ...payload, command_center_source: "portal_report" };
+    const { error } = event.action === "PAGE_VIEW"
+      ? await createServiceRoleClient().from("audit_logs").insert(navigation)
+      : await s.from("audit_logs").insert(payload);
     if (error) {
       console.warn("AUDIT_CLIENT_WRITE_FAILED");
       return NextResponse.json({ ok: false, skipped: true, error: "Evento indisponível." });

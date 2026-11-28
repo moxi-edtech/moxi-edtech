@@ -6,7 +6,7 @@ import { Activity } from "lucide-react";
 import { OperationalMetricCard } from "../src/components/shared/OperationalMetricCard";
 import { ModalShell } from "../src/components/ui/ModalShell";
 import ChartsSection from "../src/components/super-admin/ChartsSection";
-import ProductUsageWorkspace from "../src/components/super-admin/ProductUsageWorkspace";
+import { ReportDetails } from "../src/components/super-admin/OperationalReport";
 import { PORTAL_PAGE_INSET } from "../src/lib/layout/portal-page";
 import { SchoolsTable } from "../src/components/super-admin/escolas/SchoolsTable";
 import type { School } from "../src/components/super-admin/escolas/types";
@@ -37,7 +37,7 @@ function SuperAdminThemeFixture() {
           onEnterPortal={noop} onSendBilling={noop} onSuspend={noop} onDelete={noop} />
       </section>
       <ModalShell open={open} title="Utilização do produto" onClose={() => setOpen(false)} size="wide" mobileFullscreen>
-        <ProductUsageWorkspace />
+        <ReportDetails report={{ section: "usage", data: { visits: 3, people: 2, ranking: [{ portal: "professor", entity: "home", views: 3, people: 2 }], desk: { started: 1, closed: 1, cancelled: 0 } } }} />
       </ModalShell>
     </main>
   </ThemeProvider>;
