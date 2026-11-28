@@ -692,7 +692,7 @@ try{
    assert.equal(data.dados.conteudo[4].texto,"Justificação adicional.");
    assert.deepEqual(data.dados.conteudo[6].alternativas,["Joule","Watt","Newton","Pascal"]);
    assert.equal(data.dados.conteudo[7].linhas,3,"explicit objective answer override is preserved");
-   assert.equal(data.dados.conteudo[8].texto,"A capital de Angola é ____");
+   assert.equal(data.dados.conteudo[8].texto,"A capital de Angola é ____.");
    assert.equal(data.dados.conteudo[9].linhas,8);
    typed={...typed,...data.dados,versao:2};typedSaves++;
    return route.fulfill({json:{prova:typed}});
@@ -759,10 +759,12 @@ try{
  assert.equal(await typesDialog.getByLabel("Linhas para resposta 7").inputValue(),"3");
  await visit(8);
  const blankField=typesDialog.getByRole("textbox",{name:"Enunciado 5",exact:true});
- await blankField.fill("A capital de Angola é ");
+ await blankField.fill("A capital de Angola é X.");
  await blankField.press("End");
+ await blankField.press("ArrowLeft");
+ await blankField.press("Shift+ArrowLeft");
  await typesDialog.getByRole("button",{name:"Inserir lacuna",exact:true}).click();
- assert.equal(await blankField.textContent(),"A capital de Angola é ____");
+ assert.equal(await blankField.textContent(),"A capital de Angola é ____.");
  assert.equal(await blankField.evaluate(el=>el===document.activeElement),true);
  assert.equal(await answer(8).count(),0);
  await capture("lacunas");
