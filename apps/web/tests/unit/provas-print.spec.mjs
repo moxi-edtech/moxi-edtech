@@ -771,3 +771,45 @@ test("block-first screens and section-local insertions preserve ordered document
  assert.equal(newOwners.get(added),blocks[0]);assert.equal(newOwners.get(support),blocks[0]);
  assert.equal(groupSummaries(next)[0].questions,4);assert.equal(groupSummaries(next)[1].questions,1);
 });
+
+
+test("figure mutations work across all eight eligible block types and preserve content, order and capacity",()=>{
+ const {TIPOS,blockSchema}=require("../../src/lib/provas/schema.ts");
+ const {mutateBlockFigure,figureCount,FIGURE_MAX_PER_BLOCK,FIGURE_MAX_PER_EXAM}=require("../../src/lib/provas/figures.ts");
+ const src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAT0lEQVR4nO3PQRHAIADAMMAIQpCE//9cbHddoqCd+57xJ+vrgLcZrjNcZ7jOcJ3hOsN1husM1xmuM1xnuM5wneE6w3WG6wzXGa4zXGe47gEClwEVK6MyPwAAAABJRU5ErkJggg==";
+ const original={src,alt:"Original"},replacement={src,alt:"Substituída"},other={src,alt:"Outra"};
+ const eligible=TIPOS.filter(tipo=>tipo!=="grupo");
+ let blocks=eligible.map(tipo=>({tipo,texto:"Enunciado "+tipo,linhas:0,...(tipo==="escolha"?{alternativas:["A","B"]}:{})}));
+ const initial=blocks;
+ for(let i=0;i<blocks.length;i++){
+  blocks=mutateBlockFigure(blocks,i,{kind:"add",figure:original});
+  blocks=mutateBlockFigure(blocks,i,{kind:"add",figure:other});
+  const old=blocks;
+  blocks=mutateBlockFigure(blocks,i,{kind:"replace",position:0,figure:replacement});
+  assert.equal(old[i].figuras[0].alt,"Original");
+  assert.equal(blocks[i].figuras[1].alt,"Outra");
+  blocks=mutateBlockFigure(blocks,i,{kind:"remove",position:1});
+  assert.deepEqual(blocks[i].figuras,[replacement]);
+  assert.equal(blocks[i].texto,initial[i].texto);
+  assert.equal(blockSchema.safeParse(blocks[i]).success,true);
+  const html=provaHtml({...base,conteudo:[blocks[i]]},"Escola");
+  assert.equal((html.match(/class="question-figure"/g)||[]).length,1);
+  assert.match(html,/aria-label="Substituída"/);
+  assert.doesNotMatch(html,/aria-label="Original"|aria-label="Outra"/);
+  const removed=mutateBlockFigure(blocks,i,{kind:"remove",position:0});
+  assert.equal(removed[i].figuras,undefined);
+  assert.doesNotMatch(provaHtml({...base,conteudo:[removed[i]]},"Escola"),/class="question-figure"/);
+ }
+ assert.equal(figureCount(blocks),8);
+ assert.equal(figureCount(initial),0);
+ assert.throws(()=>mutateBlockFigure([{tipo:"grupo",texto:"Grupo",linhas:0}],0,{kind:"add",figure:original}));
+ assert.throws(()=>mutateBlockFigure(blocks,0,{kind:"replace",position:99,figure:replacement}));
+ assert.throws(()=>mutateBlockFigure(blocks,0,{kind:"replace",position:0,figure:{src:"https://invalid.test/image.png",alt:"Invalid"}}));
+ assert.deepEqual(blocks[0].figuras,[replacement]);
+ const full=Array.from({length:FIGURE_MAX_PER_EXAM/FIGURE_MAX_PER_BLOCK},()=>({tipo:"discursiva",texto:"Cheio",linhas:0,figuras:Array(FIGURE_MAX_PER_BLOCK).fill(original)}));
+ assert.throws(()=>mutateBlockFigure(full,0,{kind:"add",figure:original}),/Limite/);
+ const replaced=mutateBlockFigure(full,0,{kind:"replace",position:5,figure:replacement});
+ assert.equal(figureCount(replaced),FIGURE_MAX_PER_EXAM);
+ assert.equal(replaced[0].figuras[5].alt,"Substituída");
+ assert.equal(figureCount(mutateBlockFigure(replaced,0,{kind:"remove",position:5})),FIGURE_MAX_PER_EXAM-1);
+});
