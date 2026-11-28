@@ -58,9 +58,9 @@ export default function AdminHealthDashboard() {
   return (
     <div className="min-w-0">
       <AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="health_dashboard" />
-      <div className="w-full min-w-0">
+      <div className="w-full min-w-0 space-y-6">
         {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>{!workspace && <DashboardHeader title="Saúde da rede" />}{lastUpdated && <p className="text-xs text-muted-foreground">Actualizado: {lastUpdated}</p>}</div>
           <div className="flex flex-wrap gap-2">
             <Button 
@@ -75,26 +75,26 @@ export default function AdminHealthDashboard() {
         </div>
 
         {/* Status Geral */}
-        <div className="mb-6">
+        <div className="min-w-0">
           <SystemStatus systemHealth={systemHealth} escolas={escolas} />
         </div>
 
         {/* Tabs Principal */}
-        <Tabs defaultValue="alertas" className="mb-6">
-          <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 mb-4">
-            <TabsTrigger value="alertas" className="flex items-center gap-2">
+        <Tabs defaultValue="alertas" className="min-w-0 space-y-3">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl md:grid-cols-4">
+            <TabsTrigger value="alertas" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <AlertTriangle className="h-4 w-4" />
               Alertas ({alertas.length})
             </TabsTrigger>
-            <TabsTrigger value="escolas" className="flex items-center gap-2">
+            <TabsTrigger value="escolas" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <School className="h-4 w-4" />
               Escolas ({escolas.length})
             </TabsTrigger>
-            <TabsTrigger value="outbox" className="flex items-center gap-2">
+            <TabsTrigger value="outbox" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <Database className="h-4 w-4" />
               Outbox & Workers
             </TabsTrigger>
-            <TabsTrigger value="infra" className="flex items-center gap-2">
+            <TabsTrigger value="infra" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <Cpu className="h-4 w-4" />
               Infraestrutura
             </TabsTrigger>
@@ -125,14 +125,14 @@ export default function AdminHealthDashboard() {
         </Tabs>
         
         {/* Footer Actions */}
-        <div className="mt-8 pt-6 border-t border-border">
+        <div className="pt-4 border-t border-border">
           <div className="flex flex-wrap justify-between items-center gap-4">
             <div className="text-sm text-muted-foreground">
               <p>KLASSE Admin • Sistema de monitoramento para Angola</p>
               <p className="mt-1">Para suporte emergencial: +244 944 811 150 (WhatsApp)</p>
             </div>
             
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" asChild>
                 <WorkspaceLink href="/super-admin/diagnostics">
                   Ver Logs Completos
