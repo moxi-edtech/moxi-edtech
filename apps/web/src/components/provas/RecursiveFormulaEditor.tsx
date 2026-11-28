@@ -4,8 +4,8 @@ import { flushSync } from "react-dom";
 import { ArrowLeft,Plus,Trash2,MoveLeft,MoveRight,Undo2,Redo2,SlidersHorizontal,Ellipsis } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { mathMarkup } from "@/lib/provas/math";
-import { AST_LIMITS,adjacentMathCell,attachMathScript,mathInsertionIndex,editableMathToken,editableValueNode,groupMathRange,ungroupMathRange,mathAt,mathNodeLabel,mathSlots,mathSymbols,mathTreeValid,modelMathTree,replaceMathAt,serializeMath,tokenNode,validMathExpression,validMathToken,type MathNode,type MathPath } from "@/lib/provas/formulaAst";
-import { formulaModels,formulaCategories,type FormulaCategory } from "@/lib/provas/formulaModels";
+import { AST_LIMITS,appendMathModel,adjacentMathCell,attachMathScript,mathInsertionIndex,editableMathToken,editableValueNode,groupMathRange,ungroupMathRange,mathAt,mathNodeLabel,mathSlots,mathSymbols,mathTreeValid,modelMathTree,replaceMathAt,serializeMath,tokenNode,validMathExpression,validMathToken,type MathNode,type MathPath } from "@/lib/provas/formulaAst";
+import { formulaModels,formulaCategories,type FormulaCategory,type FormulaModelId } from "@/lib/provas/formulaModels";
 
 const fieldStyle="min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-2 text-base focus:outline-none focus:ring-4 focus:ring-klasse-gold/20";
 function MathPreview({source}:{source:string}){
@@ -36,6 +36,8 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  const [position,setPosition]=useState<"before"|"after"|"end"|"replace">("end");
  const [atom,setAtom]=useState("1");
  const [category,setCategory]=useState<FormulaCategory>("Aritmética");
+ const [modelSeparator,setModelSeparator]=useState<"+"|"-"|"\\times"|"\\div">("+");
+ const expressionRef=useRef<HTMLDivElement>(null);
  const [error,setError]=useState("");
  const [advanced,setAdvanced]=useState(false);
  const [more,setMore]=useState(false);
@@ -71,6 +73,18 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
   const remove=position==="replace"&&selection!==null?1:0;
   const next=[...list];const insert=picker==="numbers"&&nodes.length===1&&nodes[0].kind==="token"?[editableValueNode(nodes[0].value,list.slice(0,index),list.slice(index+remove),remove?list[index]:undefined)]:nodes;next.splice(index,remove,...insert);change(next,index);
  }
+ function insertModel(id:FormulaModelId){
+  if(disabled||liveInvalid||groupMode)return;
+  if(position!=="end"){
+   const nodes=modelMathTree(id);if(nodes)add(nodes);else setError("Não foi possível inserir este modelo.");
+   return;
+  }
+  const result=appendMathModel(list,id,modelSeparator);
+  if(!result){setError("Não foi possível acrescentar este modelo neste local. A expressão original foi preservada.");return;}
+  let inserted=false;
+  flushSync(()=>{inserted=change(result.nodes,result.index);if(inserted)setAdvanced(false);});
+  if(inserted)expressionRef.current?.scrollIntoView({block:"nearest",inline:"nearest"});
+ }
  function beginNumber(at:MathPath,index:number,remove=0){
   if(disabled||liveInvalid||error&&live)return;
   flushSync(()=>{
@@ -82,7 +96,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  function openPicker(kind:Picker,at:typeof position){
   if(disabled||liveInvalid||error&&live)return;
   if(kind==="numbers"){beginNumber(path,mathInsertionIndex(list,selection,at),at==="replace"&&selection!==null?1:0);return;}
-  setMore(false);setAllPalette(false);setInsertionOptions(false);setLive(false);setPosition(at);setPicker(kind);setError("");
+  setMore(false);setAllPalette(false);setInsertionOptions(false);setLive(false);setPosition(at);setPicker(kind);if(kind==="models")setModelSeparator("+");setError("");
  }
  function focusValue(at:MathPath,index:number,value:string){
   setPending(null);setPath(at);setSelection(index);setPosition("replace");setPicker("numbers");setLive(true);setAdvanced(false);setAtom(value);setKeyboard(/^[A-Za-z]$/.test(value)?"text":"decimal");
@@ -219,7 +233,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
    {groupMode&&<p role="status" className="text-xs text-muted-foreground">{grouping?"Toque no último elemento do grupo.":"Toque no primeiro elemento do grupo."}</p>}
   </div>}
   {!groupMode&&!tree.length&&<p className="text-xs text-muted-foreground">Toque para começar a expressão.</p>}
-  <div role="group" aria-label="Elementos da expressão" className="min-w-0 overflow-x-auto rounded-xl border border-border bg-card px-2 py-3">{renderSequence(tree,[])}</div>
+  <div ref={expressionRef} role="group" aria-label="Elementos da expressão" className="min-w-0 overflow-x-auto rounded-xl border border-border bg-card px-2 py-3">{renderSequence(tree,[])}</div>
   {live&&(pending||selected?.kind==="token")&&<div className="space-y-2 rounded-xl border border-border p-3">
    <label className="grid gap-1 text-sm font-medium">Alterar valor ou variável
     <input aria-label="Valor ou variável" className={fieldStyle} ref={valueInput} inputMode={keyboard} autoCapitalize="off" autoComplete="off" spellCheck={false} maxLength={16} value={atom} onFocus={e=>e.currentTarget.select()} onChange={e=>editLive(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&nextCell&&!liveInvalid&&!error){e.preventDefault();advanceCell(nextCell);}}} disabled={disabled} aria-invalid={liveInvalid||Boolean(error)}/>
@@ -270,7 +284,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
   {picker&&!live&&!(picker==="symbols"&&position==="replace"&&selected?.kind==="token")&&<div className="space-y-3 rounded-xl border border-border p-3">
    <div className="flex items-center justify-between gap-2"><p className="text-sm font-medium">{position==="replace"?"Substituir elemento":position==="before"?"Inserir antes":position==="after"?"Inserir depois":"Adicionar elemento"}</p><Button type="button" variant="ghost" size="sm" onClick={()=>{setPicker(null);setLive(false);setError("");}}>Cancelar selecção</Button></div>
    <div className="flex flex-wrap gap-1">{([["numbers","Número / variável"],["symbols","Símbolo"],["structures","Estrutura"],["models","Modelo"]] as const).map(([key,name])=><Button key={key} type="button" size="sm" variant={picker===key?"secondary":"ghost"} onClick={()=>openPicker(key,position)} disabled={disabled}>{name}</Button>)}</div>
-   {picker==="numbers"?null:picker==="symbols"?<div className="grid grid-cols-5 gap-1">{(allPalette?allSymbols:allSymbols.filter(([,value])=>quickSymbols.includes(value))).map(([display,value])=><button key={value} type="button" aria-label={"Símbolo "+display} className="min-h-11 rounded-xl border border-border bg-background text-base focus-visible:ring-4 focus-visible:ring-klasse-gold/20" disabled={disabled} onClick={()=>add([tokenNode(value)])}>{display}</button>)}<Button type="button" variant="ghost" className="col-span-full" onClick={()=>setAllPalette(v=>!v)}>{allPalette?"Menos símbolos":"Mais símbolos"}</Button></div>:picker==="structures"?<div className="grid grid-cols-2 gap-2">{structures.map(s=><button key={s.name} type="button" disabled={disabled} onClick={()=>add(s.nodes())} className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-border p-2"><MathPreview source={s.sample}/><span className="text-xs">{s.name}</span></button>)}</div>:<><label className="grid gap-1 text-xs">Categoria<select className={fieldStyle} value={category} onChange={e=>setCategory(e.target.value as FormulaCategory)}>{formulaCategories.map(c=><option key={c}>{c}</option>)}</select></label><div className="grid grid-cols-2 gap-2">{formulaModels.filter(m=>m.category===category).map(m=><button key={m.id} type="button" disabled={disabled} onClick={()=>{const nodes=modelMathTree(m.id);if(nodes)add(nodes);else setError("Modelo não suportado nesta estrutura.");}} className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-border p-2"><MathPreview source={m.sample}/><span className="text-xs">{m.label}</span></button>)}</div></>}
+   {picker==="numbers"?null:picker==="symbols"?<div className="grid grid-cols-5 gap-1">{(allPalette?allSymbols:allSymbols.filter(([,value])=>quickSymbols.includes(value))).map(([display,value])=><button key={value} type="button" aria-label={"Símbolo "+display} className="min-h-11 rounded-xl border border-border bg-background text-base focus-visible:ring-4 focus-visible:ring-klasse-gold/20" disabled={disabled} onClick={()=>add([tokenNode(value)])}>{display}</button>)}<Button type="button" variant="ghost" className="col-span-full" onClick={()=>setAllPalette(v=>!v)}>{allPalette?"Menos símbolos":"Mais símbolos"}</Button></div>:picker==="structures"?<div className="grid grid-cols-2 gap-2">{structures.map(s=><button key={s.name} type="button" disabled={disabled} onClick={()=>add(s.nodes())} className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-border p-2"><MathPreview source={s.sample}/><span className="text-xs">{s.name}</span></button>)}</div>:<>{position==="end"&&list.length>0&&<div className="space-y-1"><p className="text-xs text-muted-foreground">Ligar ao termo anterior (se ainda não houver operador)</p><div role="group" aria-label="Operador entre modelos" className="grid grid-cols-4 gap-1">{([["+","+"],["−","-"],["×","\\times"],["÷","\\div"]] as const).map(([display,value])=><button key={value} type="button" aria-label={"Ligar modelos com "+display} aria-pressed={modelSeparator===value} disabled={disabled} onClick={()=>setModelSeparator(value)} className={"min-h-11 rounded-xl border "+(modelSeparator===value?"border-klasse-gold bg-klasse-gold/10":"border-border")}>{display}</button>)}</div></div>}<label className="grid gap-1 text-xs">Categoria<select aria-label="Categoria de modelos a adicionar" className={fieldStyle} value={category} onChange={e=>setCategory(e.target.value as FormulaCategory)}>{formulaCategories.map(c=><option key={c}>{c}</option>)}</select></label><div className="grid grid-cols-2 gap-2">{formulaModels.filter(m=>m.category===category).map(m=><button key={m.id} type="button" disabled={disabled} aria-label={m.label} onClick={()=>insertModel(m.id)} className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-border p-2"><MathPreview source={m.sample}/><span className="text-xs">{m.label}</span></button>)}</div></>}
   </div>}
   <div className="sticky bottom-0 z-10 space-y-2 border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 group-data-[keyboard-open=true]/modal:static [@media(max-height:480px)]:static">
   {!groupMode&&!liveInvalid&&!(error&&live)&&(!picker||live)&&<div aria-label="Ferramentas matemáticas rápidas" role="group" className="space-y-2 rounded-xl border border-border bg-card p-2">
@@ -280,7 +294,8 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
    <div className="grid grid-cols-2 gap-1">
     <Button type="button" variant="outline" disabled={disabled} onClick={()=>openPicker("numbers","end")}><Plus/> Número / variável</Button>
     <Button type="button" variant="outline" disabled={disabled} onClick={()=>openPicker("symbols","end")}><Plus/> Operador / símbolo</Button>
-    {more&&<><Button type="button" variant="outline" disabled={disabled} onClick={()=>openPicker("structures","end")}><Plus/> Estrutura</Button><Button type="button" variant="outline" disabled={disabled} onClick={()=>openPicker("models","end")}><Plus/> Modelo</Button></>}
+    <Button type="button" variant="outline" disabled={disabled} className="col-span-2" onClick={()=>openPicker("models","end")}><Plus/> Adicionar modelo</Button>
+    {more&&<Button type="button" variant="outline" disabled={disabled} className="col-span-2" onClick={()=>openPicker("structures","end")}><Plus/> Estrutura</Button>}
    </div>
   </div>}
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
