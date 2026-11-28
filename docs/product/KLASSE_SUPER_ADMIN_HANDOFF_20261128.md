@@ -122,3 +122,8 @@ Este documento é cumulativo: cada rodada deve actualizar estados, commits, chec
 | /comunicacao | Removido padding inferior redundante, estados de campo/remoção |
 | /operacoes-alunos | Checkbox de risco adaptado; regras intactas |
 | /fluxos/criacao-admin | DashboardHeader, padding único e CSS Mermaid semântico |
+
+## CI — S1, verificação do HEAD d42abe28
+- 13/14 checks concluídos com sucesso; 8/9 workflows verdes. Auth Refresh Recovery (46156429787), Theme Switcher Guard (46156429777), Balcao academic operations (46156429882), Gracefulness Balcao P0 (46156429822), Migration Ledger Guard, KF2, Portal Consolidation e Next.js Route Segment Integrity aprovados. Corrigidos TS2322 e cor fixa da rodada anterior; testes de contratos e full unit suite verdes.
+- Único bloqueio: Full Schema (46156429972), replay sem seeds falha em 20260202011000_backfill_pagamentos_aluno_id.sql, SQLSTATE 42703: coluna p.aluno_id inexistente. Testes de ACL rollback/apply/reapply e PostgREST não executados. Não dispensar nem modificar migrations históricas aplicadas para tornar o CI verde.
+- Evidência vinculada ao HEAD d42abe28, não ao commit documental posterior. PR permanece Draft; SA-20 etapa de escrita PostgreSQL, homologação de papéis e isolamento continuam pendentes. Sem merge, deploy, migration ou alteração em produção.
