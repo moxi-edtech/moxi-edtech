@@ -86,3 +86,39 @@ Este documento é cumulativo: cada rodada deve actualizar estados, commits, chec
 - Próximos gates: fixtures de duas escolas com perfis reais sintéticos, POST e REST directos negativos, política efectiva, testes de todas as rotas/escritores e classificação de eventos legados como não verificados; não inferir falha real nem ranking fiável de evento reportado por browser. Sem merge, deploy, migration ou execução operacional.
 
 - Reconciliado com o handoff concorrente e2959ae0 da #508, sem perder evidências ou reescrever história.
+
+## Auditoria de interface por rota — PR #508
+- HEAD de código: 41be64b890becdd18671b53bf453903f5ffb9943, Draft, base #506. 39 ficheiros no delta acumulado; alterações limitadas a páginas/componentes de apresentação, CSS, fixtures e testes. Nenhum merge ou deploy, nenhum acesso/mutação de dados reais.
+- Inventário explícito: 25 page.tsx (23 superfícies + 2 aliases), conferidos no código. A tabela abaixo regista revisão de classes e composição; NÃO equivale a uma captura autenticada de cada rota. A inspeção de componentes dependentes priorizou os principais responsáveis pelos layouts; não declarar eliminação exaustiva de todos os resíduos transitivos.
+- Margem canónica PORTAL_PAGE_INSET continua definida uma vez no layout. Padding interno de cards, formulários e modal é intencional; retirados os pb-12/16/20 redundantes da raiz da dashboard, comunicação e edição de escola. Mantidas larguras locais de wizard/empty state. Ajustadas abas de saúde e onboarding para crescer e quebrar linhas. A tabela de escolas tem células e cabeçalhos com px-4/py-3, acções sempre visíveis, scroll local com região acessível e empty state responsivo.
+- Tokens: superfícies, bordas, erros e acções secundárias adaptados ao tema; botões primários dourados e texto legível; raios xl nos controlos/cobranças/monitorização. Preservados estados semânticos, identidade cultural e WhatsApp. Mermaid da rota de fluxos recebe overrides CSS escopados aos tokens de tema, sem alterar outros diagramas nem o motor de renderização.
+- CI do HEAD anterior 20ea7f7: Theme Switcher Guard passou (run 46155767065, jobs 141011978663 e 141011978891; logs: PASS 48 configurações Super Admin e 48 operacionais). KLASSE IA Usability Gate falhou no lint (run 46155767052, job 141011962681): react-hooks/purity, Date.now() em app/super-admin/page.tsx, herdado de #506. Não alterar cálculo de risco ou consultas nesta rodada exclusivamente visual; separar preparação do snapshot server-side na frente própria, sem desactivar lint. Workflows anteriores cancelados por novos commits não são aprovação.
+- Novo HEAD: 9 workflows em fila na primeira leitura; matriz sintética ampliada com SchoolsTable real, geometria, visibilidade das acções e scroll local. Guard estático lista as 25 rotas e protege os ajustes. Aguardam resultados desse HEAD. Sessão autenticada, captura e revisão de cada rota nos 3 temas/5 viewports/3 zooms e baseline SA-18 continuam pendentes; não houve sessão autenticada de teste disponível nesta rodada. Não publicar antes dos gates S1/S2.
+
+| Rota (prefixo /super-admin) | Revisão do código / correcção |
+|---|---|
+| / | Inset único, retirado padding inferior duplicado; cards partilhados |
+| /dashboard | Alias para /, sem superfície independente |
+| /nova | Alias para /escolas/nova, sem superfície independente |
+| /health | Abas responsivas, ritmo vertical, raios de Infra/Workers |
+| /diagnostics | Componente DiagnosticsDashboard revisto, tokens da base mantidos |
+| /debug | Cards, bordas e mensagens de erro semânticos |
+| /debug/email-preview | Cards, links, erros e raios uniformizados; HTML de email preservado |
+| /escolas | Tabela, alinhamento, empty state, hover/acções, modais e retry |
+| /escolas/nova | Estado de sucesso e texto auxiliar adaptados, raio xl |
+| /escolas/[id] | Monitorização: raios e indicador de erro |
+| /escolas/[id]/edit | Inset, estados, botões, raios, perfil operacional e formulários |
+| /usuarios | Erros, hover, revogação e skeleton |
+| /usuarios/novo | Contraste do indicador de sucesso; wizard mantido |
+| /centros-formacao | Entrada e tabela revistas, sem nova alteração |
+| /centros-formacao/novo | Formulário, wizard e estados revistos, sem nova alteração |
+| /onboarding | Abas multi-linha, espaçamento, raios, contraste; WhatsApp preservado |
+| /marketing | Superfície e resumo comercial revistos, raios do resumo |
+| /parceiros | Contraste do ícone de mensagem; formulário revisto |
+| /planos | Skeleton e raio do controlo |
+| /cobrancas | Acções primárias/segundárias, raio e foco de formulários |
+| /subscricoes | Cockpit revisto, sem nova alteração |
+| /comissoes | Tabela e estados revistos, sem nova alteração |
+| /comunicacao | Removido padding inferior redundante, estados de campo/remoção |
+| /operacoes-alunos | Checkbox de risco adaptado; regras intactas |
+| /fluxos/criacao-admin | DashboardHeader, padding único e CSS Mermaid semântico |
