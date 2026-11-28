@@ -172,7 +172,7 @@ export default function StudentReclassificationTool() {
       <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
           <label className="flex-1">
-            <span className="text-xs font-black uppercase tracking-widest text-muted-foreground">Aluno</span>
+            <span className="text-xs font-medium tracking-tight text-muted-foreground">Aluno</span>
             <div className="mt-2 flex items-center gap-3 rounded-xl border border-border bg-muted px-4 py-3">
               <Search className="h-4 w-4 text-muted-foreground" />
               <input
@@ -204,7 +204,7 @@ export default function StudentReclassificationTool() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <p className="text-sm font-black text-foreground">{student.nome}</p>
+                      <p className="text-sm font-semibold text-foreground">{student.nome}</p>
                       <p className="mt-1 text-xs font-semibold text-muted-foreground">{student.escola_nome}</p>
                     </div>
                     {active && <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald" />}
@@ -226,17 +226,17 @@ export default function StudentReclassificationTool() {
         <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_380px]">
           <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 text-white">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
                 <ArrowRightLeft className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-lg font-black text-foreground">Reclassificação</h2>
+                <h2 className="text-lg font-semibold text-foreground">Reclassificação</h2>
                 <p className="text-sm text-muted-foreground">{selectedStudent.turma_nome} para nova turma</p>
               </div>
             </div>
 
             <label className="mt-5 block">
-              <span className="text-xs font-black uppercase tracking-widest text-muted-foreground">Turma destino</span>
+              <span className="text-xs font-medium tracking-tight text-muted-foreground">Turma destino</span>
               <select
                 value={targetTurmaId}
                 onChange={(event) => setTargetTurmaId(event.target.value)}
@@ -257,10 +257,10 @@ export default function StudentReclassificationTool() {
                   type="checkbox"
                   checked={reprecificarAbertas}
                   onChange={(event) => setReprecificarAbertas(event.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-border text-emerald"
+                  className="mt-1 h-4 w-4 rounded border-border accent-klasse-green"
                 />
                 <span>
-                  <span className="block text-sm font-black text-foreground">Atualizar meses abertos</span>
+                  <span className="block text-sm font-semibold text-foreground">Atualizar meses abertos</span>
                   <span className="block text-xs leading-relaxed text-muted-foreground">Pendente, parcial ou isento sem pagamento.</span>
                 </span>
               </label>
@@ -270,17 +270,17 @@ export default function StudentReclassificationTool() {
                   type="checkbox"
                   checked={reprecificarPagas}
                   onChange={(event) => setReprecificarPagas(event.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-rose-300 text-rose-600"
+                  className="mt-1 h-4 w-4 rounded border-border accent-destructive"
                 />
                 <span>
-                  <span className="block text-sm font-black text-rose-950 dark:text-rose-100">Atualizar meses pagos</span>
+                  <span className="block text-sm font-semibold text-rose-950 dark:text-rose-100">Atualizar meses pagos</span>
                   <span className="block text-xs leading-relaxed text-rose-700 dark:text-rose-300">Altera mensalidades pagas e pagamentos vinculados.</span>
                 </span>
               </label>
             </div>
 
             <label className="mt-5 block">
-              <span className="text-xs font-black uppercase tracking-widest text-muted-foreground">Motivo</span>
+              <span className="text-xs font-medium tracking-tight text-muted-foreground">Motivo</span>
               <textarea
                 value={motivo}
                 onChange={(event) => setMotivo(event.target.value)}
@@ -301,7 +301,7 @@ export default function StudentReclassificationTool() {
               type="button"
               disabled={!canSubmit}
               onClick={submit}
-              className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 py-4 text-sm font-black text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
+              className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
             >
               {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
               Executar reclassificação
@@ -309,49 +309,49 @@ export default function StudentReclassificationTool() {
           </div>
 
           <aside className="rounded-xl border border-border bg-card p-5 shadow-sm">
-            <h3 className="text-sm font-black uppercase tracking-widest text-muted-foreground">Resumo</h3>
+            <h3 className="text-sm font-semibold uppercase tracking-tight text-muted-foreground">Resumo</h3>
             <div className="mt-4 space-y-4 text-sm">
               <div>
-                <p className="text-xs font-bold uppercase text-muted-foreground">Origem</p>
-                <p className="font-black text-foreground">{selectedStudent.turma_nome}</p>
+                <p className="text-xs font-medium text-muted-foreground">Origem</p>
+                <p className="font-semibold text-foreground">{selectedStudent.turma_nome}</p>
               </div>
               <div>
-                <p className="text-xs font-bold uppercase text-muted-foreground">Destino</p>
-                <p className="font-black text-foreground">{selectedTarget?.nome ?? "Selecione uma turma"}</p>
+                <p className="text-xs font-medium text-muted-foreground">Destino</p>
+                <p className="font-semibold text-foreground">{selectedTarget?.nome ?? "Selecione uma turma"}</p>
               </div>
               <div>
-                <p className="text-xs font-bold uppercase text-muted-foreground">Aluno</p>
-                <p className="font-black text-foreground">{selectedStudent.nome}</p>
+                <p className="text-xs font-medium text-muted-foreground">Aluno</p>
+                <p className="font-semibold text-foreground">{selectedStudent.nome}</p>
                 <p className="text-xs text-muted-foreground">{selectedStudent.escola_nome}</p>
               </div>
             </div>
 
             {result && (
               <div className="mt-6 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 p-4">
-                <div className="flex items-center gap-2 text-sm font-black text-emerald-800 dark:text-emerald-200">
+                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-200">
                   <CheckCircle2 className="h-4 w-4" />
                   Concluído
                 </div>
                 <dl className="mt-4 grid grid-cols-1 gap-3 text-xs">
                   <div className="flex justify-between gap-4">
                     <dt className="text-emerald-700 dark:text-emerald-300">Propina nova</dt>
-                    <dd className="font-black text-emerald-950 dark:text-emerald-100">{formatMoney(result.valor_novo)}</dd>
+                    <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{formatMoney(result.valor_novo)}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-emerald-700 dark:text-emerald-300">Mensalidades movidas</dt>
-                    <dd className="font-black text-emerald-950 dark:text-emerald-100">{result.mensalidades_turma_atualizadas ?? 0}</dd>
+                    <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{result.mensalidades_turma_atualizadas ?? 0}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-emerald-700 dark:text-emerald-300">Abertas reprecificadas</dt>
-                    <dd className="font-black text-emerald-950 dark:text-emerald-100">{result.mensalidades_abertas_reprecificadas ?? 0}</dd>
+                    <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{result.mensalidades_abertas_reprecificadas ?? 0}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-emerald-700 dark:text-emerald-300">Pagas reprecificadas</dt>
-                    <dd className="font-black text-emerald-950 dark:text-emerald-100">{result.mensalidades_pagas_reprecificadas ?? 0}</dd>
+                    <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{result.mensalidades_pagas_reprecificadas ?? 0}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
                     <dt className="text-emerald-700 dark:text-emerald-300">Pagamentos alterados</dt>
-                    <dd className="font-black text-emerald-950 dark:text-emerald-100">{result.pagamentos_reprecificados ?? 0}</dd>
+                    <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{result.pagamentos_reprecificados ?? 0}</dd>
                   </div>
                 </dl>
               </div>

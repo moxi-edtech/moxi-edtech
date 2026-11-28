@@ -1,3 +1,4 @@
+import { operationDiagnostics } from "@/lib/command-center/operation-failure";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRoleInSchool } from "@/lib/authz";
@@ -31,6 +32,8 @@ const Body = z.object({
 });
 
 export async function POST(request: Request) {
+  const diagnostic = operationDiagnostics("balcao.reconciliation");
+  let phase: "authorization" | "validation" | "finalization" = "authorization";
   try {
     const supabase = await supabaseServerTyped<any>();
     const { data: { user } } = await supabase.auth.getUser();
@@ -44,6 +47,8 @@ export async function POST(request: Request) {
       roles: ["secretaria", "secretaria_financeiro", "financeiro", "admin_financeiro", "admin", "admin_escola", "staff_admin"],
     });
     if (authz.error) return authz.error;
+    diagnostic.authorized(escolaId);
+    phase = "validation";
 
     const parsed = Body.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ ok: false, error: "Pedido inválido" }, { status: 400 });
@@ -443,6 +448,7 @@ export async function POST(request: Request) {
         }
       }
 
+      phase = "finalization";
       const { data: finalizacao, error: finalizacaoError } = await supabase.rpc("finalizar_rematricula_balcao", {
         p_escola_id: escolaId,
         p_aluno_id: pedido.aluno_id,
@@ -452,7 +458,7 @@ export async function POST(request: Request) {
         p_pedido_id: pedido.id,
       });
       if (finalizacaoError || !finalizacao?.ok) {
-        return NextResponse.json({ ok: false, error: finalizacaoError?.message || finalizacao?.erro || "Não foi possível concluir a matrícula", code: "RECONCILIATION_FAILED" }, { status: 409 });
+        return diagnostic.failure(finalizacaoError, phase, 409, "Não foi possível concluir a matrícula.", "RECONCILIATION_FAILED");
       }
 
       const comprovante = await emitirComprovanteMatricula({
@@ -568,6 +574,6 @@ export async function POST(request: Request) {
       matricula_destino_id: matriculaDestino?.id ?? null,
     });
   } catch (error) {
-    return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    return diagnostic.failure(error, phase, 500, "Não foi possível concluir a reconciliação.");
   }
 }

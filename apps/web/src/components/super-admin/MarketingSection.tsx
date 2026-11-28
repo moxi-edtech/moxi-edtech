@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/super-admin/workspace-navigation";
 import { UsersRound, Megaphone, BarChart3, ChevronRight, Clock, ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { WidgetError, WidgetSkeleton } from "@/components/super-admin/WidgetStates";
@@ -72,10 +72,10 @@ export default function MarketingSection() {
           <p className="text-sm text-muted-foreground font-medium">Pipeline de prospecção e suporte a parceiros.</p>
         </div>
         <div className="flex gap-2">
-           <Link href="/super-admin/parceiros" className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
+           <Link href="/super-admin/parceiros" className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
               GERIR PARCEIROS
            </Link>
-           <Link href="/super-admin/marketing" className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
+           <Link href="/super-admin/marketing" className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
               MATERIAIS
            </Link>
         </div>
@@ -83,19 +83,19 @@ export default function MarketingSection() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
         <article className="rounded-xl bg-muted p-5 border border-border">
-           <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-1">Total de Leads (Diagnóstico)</p>
-           <p className="text-3xl font-black text-foreground">{data.summary.total_leads}</p>
+           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-tight mb-1">Diagnósticos</p>
+           <p className="text-3xl font-semibold text-foreground">{data.summary.total_leads}</p>
         </article>
         <article className="rounded-xl bg-muted p-5 border border-border">
-           <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest mb-1">Influencers Ativos</p>
-           <p className="text-3xl font-black text-foreground">{data.summary.active_afiliados}</p>
+           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-tight mb-1">Parceiros activos</p>
+           <p className="text-3xl font-semibold text-foreground">{data.summary.active_afiliados}</p>
 
         </article>
         
         <div className="md:col-span-2 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Últimas Atividades</h3>
-            <Link href="/super-admin/onboarding" className="text-[10px] font-bold text-emerald hover:underline flex items-center">
+            <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Últimas Atividades</h3>
+            <Link href="/super-admin/onboarding" className="text-xs font-bold text-emerald hover:underline flex items-center">
               VER PIPELINE COMPLETO <ChevronRight size={10} />
             </Link>
           </div>
@@ -105,20 +105,20 @@ export default function MarketingSection() {
               <p className="text-xs italic text-muted-foreground">Nenhuma atividade recente.</p>
             ) : (
               data.recent_leads?.map(lead => (
-                <div key={lead.id} className="flex items-center justify-between p-3 rounded-lg bg-card border border-border hover:shadow-sm transition-shadow">
+                <div key={lead.id} className="flex items-center justify-between p-3 rounded-xl bg-card border border-border hover:shadow-sm transition-shadow">
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/30 flex items-center justify-center text-emerald-600 dark:text-emerald-300">
                       <BarChart3 size={14} />
                     </div>
                     <div>
                       <p className="text-xs font-bold text-foreground">{lead.escola}</p>
-                      <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                      <p className="text-xs text-muted-foreground flex items-center gap-1">
                         <Clock size={10} /> {format(new Date(lead.created_at), "dd MMM, HH:mm", { locale: pt })}
                       </p>
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className={`text-xs font-black ${lead.score >= 15 ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>Score: {lead.score}/20</p>
+                    <p className={`text-xs font-semibold ${lead.score >= 15 ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'}`}>Pontuação: {lead.score}/20</p>
                   </div>
                 </div>
               ))

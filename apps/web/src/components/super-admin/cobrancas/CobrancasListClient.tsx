@@ -6,8 +6,9 @@
  * Tokens KLASSE: emerald, amber, slate.
  */
 
+import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/super-admin/workspace-navigation";
 import { createClient } from "@/lib/supabaseClient";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -15,6 +16,7 @@ import { pt } from "date-fns/locale";
 import { PLAN_NAMES, type PlanTier } from "@/config/plans";
 import AssinaturaDetailsSlideover from "./AssinaturaDetailsSlideover";
 import { AlertTriangle } from "lucide-react";
+import type { BillingSummary } from "@/lib/super-admin/billing-summary";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -39,15 +41,15 @@ type AssinaturaPendente = {
 // ─── Helpers visuais ──────────────────────────────────────────────────────────
 
 const PLAN_META: Record<PlanTier, { pill: string; dot: string }> = {
-  essencial:    { pill: "bg-slate-100 border border-slate-200 text-slate-600",  dot: "bg-slate-400"   },
-  profissional: { pill: "bg-amber/10 border border-amber/20 text-amber", dot: "bg-amber" },
+  essencial:    { pill: "bg-muted border border-border text-muted-foreground",  dot: "bg-muted"   },
+  profissional: { pill: "bg-muted border border-border text-foreground", dot: "bg-amber" },
   premium:      { pill: "bg-emerald/10 border border-emerald/20 text-emerald", dot: "bg-emerald" },
 };
 
 function PlanBadge({ plano }: { plano: PlanTier }) {
   const m = PLAN_META[plano] || PLAN_META.essencial;
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${m.pill}`}>
+    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium tracking-wide ${m.pill}`}>
       <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${m.dot}`} />
       {PLAN_NAMES[plano]}
     </span>
@@ -59,10 +61,10 @@ function StatusBadge({ status }: { status: string }) {
   const isPendente = status === 'pendente';
   
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium tracking-wide
       ${isActiva ? 'bg-emerald/10 text-emerald border border-emerald/20' :
         isPendente ? 'bg-amber/10 text-amber border border-amber/20' :
-        'bg-slate-100 text-slate-600 border border-slate-200'}`}>
+        'bg-muted text-muted-foreground border border-border'}`}>
       {status}
     </span>
   );
@@ -73,7 +75,7 @@ function SkeletonRow() {
     <tr>
       {Array.from({ length: 7 }).map((_, j) => (
         <td key={j} className="py-4 px-4">
-          <div className="h-3 rounded bg-slate-100 animate-pulse" style={{ width: `${35 + (j * 17) % 45}%` }} />
+          <div className="h-3 rounded bg-muted motion-safe:animate-pulse" style={{ width: `${35 + (j * 17) % 45}%` }} />
         </td>
       ))}
     </tr>
@@ -83,13 +85,15 @@ function SkeletonRow() {
 // ─── Componente Principal ─────────────────────────────────────────────────────
 
 export default function CobrancasListClient() {
+  const workspace = useSuperAdminWorkspace();
   const [items, setItems] = useState<AssinaturaPendente[]>([]);
   const [loading, setLoading] = useState(true);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  useWorkspaceGuard("billing-list", syncing || Boolean(confirmingId));
   const [syncReport, setSyncReport] = useState<{ total_escolas_sync: number; assinaturas_criadas: number; escolas_criadas: Array<{ escola_id: string; escola_nome: string; plano: PlanTier; ciclo: "mensal" | "anual"; valor_kz: number; }>; pendentes_parametrizacao: number; escolas_pendentes_parametrizacao: Array<{ escola_id: string; escola_nome: string; plano: PlanTier; ciclo: "mensal" | "anual"; motivo: string; }>; } | null>(null);
 
   const supabase = createClient();
@@ -102,6 +106,7 @@ export default function CobrancasListClient() {
       if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao sincronizar');
       setSyncReport(json.report_super_admin ?? null);
       toast.success(json.message || 'Sincronização concluída');
+      workspace?.markChanged();
       loadData();
     } catch (err: any) {
       toast.error('Erro ao sincronizar: ' + err.message);
@@ -114,8 +119,13 @@ export default function CobrancasListClient() {
     try {
       setLoading(true);
       setErro(null);
+      setSummary(null);
+      const summaryRequest = fetch("/api/super-admin/billing/summary", { cache: "no-store" }).then(async res => {
+        const body = await res.json();
+        return res.ok && body.ok ? body.summary as BillingSummary : null;
+      }).catch(() => null);
 
-      const { data, error } = await supabase
+      const { data, error, count } = await supabase
         .from('assinaturas')
         .select(`
           *,
@@ -127,7 +137,7 @@ export default function CobrancasListClient() {
             referencia_ext,
             created_at
           )
-        `)
+        `, { count: "exact" })
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -157,8 +167,11 @@ export default function CobrancasListClient() {
       });
 
       setItems(normalized);
-    } catch (err: any) {
-      setErro(err.message || 'Erro ao carregar cobranças');
+      setSummary(await summaryRequest);
+      if (count == null || count !== normalized.length) setErro("Lista parcial. Consulte a instituição antes de efectuar alterações.");
+    } catch {
+      setItems([]);
+      setErro('Não foi possível carregar as cobranças.');
       toast.error('Falha ao carregar dados de faturação');
     } finally {
       setLoading(false);
@@ -185,6 +198,7 @@ export default function CobrancasListClient() {
       if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao confirmar comprovativo');
 
       toast.success(`Subscrição de ${item.escola_nome} activada!`);
+      workspace?.markChanged();
       loadData();
     } catch (err: any) {
       toast.error('Erro ao confirmar: ' + err.message);
@@ -200,19 +214,21 @@ export default function CobrancasListClient() {
     [items],
   );
 
+  if (workspace && selectedId) return <AssinaturaDetailsSlideover assinaturaId={selectedId} onClose={() => setSelectedId(null)} onUpdated={() => { workspace.markChanged(); void loadData(); }} />;
+
   return (
-    <div className="text-slate-900">
+    <div className="text-foreground">
       
       {syncReport && (
-        <div className="mb-4 rounded-2xl border border-amber/30 bg-amber/10 p-4">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-amber">Relatório de bootstrap para revisão Super Admin</p>
-          <p className="mt-1 text-xs text-slate-700">
+        <div className="mb-4 rounded-xl border border-amber/30 bg-amber/10 p-3">
+          <p className="text-xs font-medium tracking-tight text-amber">Relatório de bootstrap para revisão Super Admin</p>
+          <p className="mt-1 text-xs text-foreground">
             {syncReport.total_escolas_sync} escola(s) no sync; {syncReport.assinaturas_criadas} assinatura(s) criada(s); {syncReport.pendentes_parametrizacao} pendente(s) de parametrização.
           </p>
           {syncReport.escolas_criadas.length > 0 && (
             <div className="mt-2">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-amber">Escolas com assinatura criada</p>
-              <ul className="mt-1 space-y-1 text-xs text-slate-700">
+              <p className="text-xs font-medium tracking-wide text-amber">Escolas com assinatura criada</p>
+              <ul className="mt-1 space-y-1 text-xs text-foreground">
                 {syncReport.escolas_criadas.map((escola) => (
                   <li key={escola.escola_id}>
                     • {escola.escola_nome} ({PLAN_NAMES[escola.plano]} / {escola.ciclo}) — Kz {escola.valor_kz.toLocaleString()}
@@ -223,8 +239,8 @@ export default function CobrancasListClient() {
           )}
           {syncReport.escolas_pendentes_parametrizacao.length > 0 && (
             <div className="mt-2">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-amber">Escolas pendentes de parametrização</p>
-              <ul className="mt-1 space-y-1 text-xs text-slate-700">
+              <p className="text-xs font-medium tracking-wide text-amber">Escolas pendentes de parametrização</p>
+              <ul className="mt-1 space-y-1 text-xs text-foreground">
                 {syncReport.escolas_pendentes_parametrizacao.map((escola) => (
                   <li key={escola.escola_id}>
                     • {escola.escola_nome} ({PLAN_NAMES[escola.plano]} / {escola.ciclo}) — {escola.motivo}
@@ -237,86 +253,88 @@ export default function CobrancasListClient() {
       )}
 
       {pendentesParametrizacao.length > 0 && (
-        <div className="mb-4 rounded-2xl border border-amber/30 bg-amber/10 p-4 flex items-start gap-3">
+        <div className="mb-4 rounded-xl border border-amber/30 bg-amber/10 p-4 flex items-start gap-3">
           <AlertTriangle className="h-4 w-4 mt-0.5 text-amber" />
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-amber">Assinaturas pendentes de parametrização</p>
-            <p className="mt-1 text-xs text-slate-700">
+            <p className="text-xs font-medium tracking-tight text-amber">Assinaturas pendentes de parametrização</p>
+            <p className="mt-1 text-xs text-foreground">
               {pendentesParametrizacao.length} assinatura(s) com valor_kz inválido ou pendência de configuração inicial. Rever e parametrizar antes da activação.
             </p>
           </div>
         </div>
       )}
 
-      <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-4 rounded-xl border border-border bg-card p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Preços gerais</p>
-            <p className="mt-1 text-sm text-slate-700">
+            <p className="text-xs font-medium tracking-tight text-muted-foreground">Preços gerais</p>
+            <p className="mt-1 text-sm text-foreground">
               Configure os preços globais dos planos, promoções, descontos e períodos de trial antes de parametrizar instituições específicas.
             </p>
           </div>
           <Link
             href="/super-admin/planos"
-            className="inline-flex items-center rounded-lg bg-emerald px-3 py-2 text-xs font-bold uppercase text-white transition hover:bg-emerald/90"
+            className="inline-flex items-center rounded-xl bg-klasse-gold px-3 py-2 text-xs font-medium text-klasse-gold-900 transition hover:brightness-95"
           >
             Configurar preços gerais
           </Link>
         </div>
       </div>
 
+      {erro && <p role="alert" className="mb-4 text-sm text-destructive">{erro}</p>}
+      {!loading && summary && (summary.invalidActiveContracts > 0 || summary.duplicateActiveSchools > 0) && <p role="alert" className="mb-4 text-sm text-destructive">MRR indisponível: {summary.invalidActiveContracts} contratos inválidos, {summary.duplicateActiveSchools} escolas com contratos activos duplicados.</p>}
       {/* ── Dashboard Stats ── */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-        <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">MRR Estático</p>
-          <p className="text-2xl font-bold text-slate-900">
-            Kz {items.filter(i => i.status === 'activa' && i.ciclo === 'mensal').reduce((acc, i) => acc + i.valor_kz, 0).toLocaleString()}
+        <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
+          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1" title="Contratos activos, ciclos anuais divididos por 12; não é receita recebida.">MRR contratual</p>
+          <p className="text-2xl font-bold text-foreground">
+            {summary?.mrrKz == null ? '—' : 'Kz ' + summary.mrrKz.toLocaleString('pt-AO', { maximumFractionDigits: 2 })}
           </p>
         </div>
-        <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Pendentes</p>
+        <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
+          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">Pendentes</p>
           <p className="text-2xl font-bold text-amber">
-            {items.filter(i => i.status === 'pendente').length}
+            {summary?.pendingContracts ?? '—'}
           </p>
         </div>
-        <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Escolas Activas</p>
+        <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
+          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">Contratos activos</p>
           <p className="text-2xl font-bold text-emerald">
-            {items.filter(i => i.status === 'activa').length}
+            {summary?.activeContracts ?? '—'}
           </p>
         </div>
-        <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Total Kz (Global)</p>
-          <p className="text-2xl font-bold text-slate-500">
-            Kz {items.reduce((acc, i) => acc + i.valor_kz, 0).toLocaleString()}
+        <div className="bg-card border border-border p-4 rounded-xl shadow-sm">
+          <p className="text-xs font-medium tracking-tight text-muted-foreground mb-1">Renovação vencida</p>
+          <p className="text-2xl font-bold text-muted-foreground">
+            {summary?.overdueContracts ?? '—'}
           </p>
         </div>
       </div>
 
       {/* ── Tabela Principal ── */}
-      <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-        <div className="border-b border-slate-100 px-6 py-4 flex items-center justify-between bg-slate-50/50">
+      <div className="rounded-xl bg-card border border-border shadow-sm overflow-hidden">
+        <div className="border-b border-border px-6 py-4 flex items-center justify-between bg-muted/50">
           <div className="flex flex-col gap-0.5">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Controlo de Subscrições</p>
-            <p className="text-[10px] text-slate-400">Gestão global de contratos e planos ativos</p>
+            <p className="text-xs font-medium tracking-tight text-muted-foreground">Controlo de Subscrições</p>
+            <p className="text-xs text-muted-foreground">Gestão global de contratos e planos ativos</p>
           </div>
           <div className="flex gap-3">
             <Link
               href="/super-admin/planos"
-              className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 text-[10px] font-bold uppercase hover:bg-slate-50 transition-all"
+              className="px-3 py-1.5 rounded-xl bg-card border border-border text-muted-foreground text-xs font-medium hover:bg-muted transition-all"
             >
               Preços Gerais
             </Link>
             <button 
               onClick={handleSync} 
               disabled={syncing}
-              className="px-3 py-1.5 rounded-lg bg-amber/10 border border-amber/20 text-amber text-[10px] font-bold uppercase hover:bg-amber/20 transition-all disabled:opacity-50"
+              className="px-3 py-1.5 rounded-xl bg-amber/10 border border-amber/20 text-amber text-xs font-medium hover:bg-accent transition-all disabled:opacity-50"
             >
               {syncing ? 'Sincronizando...' : 'Inicializar Assinaturas'}
             </button>
             <button 
               onClick={loadData} 
-              className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 text-[10px] font-bold uppercase hover:bg-slate-50 transition-all"
+              className="px-3 py-1.5 rounded-xl bg-card border border-border text-muted-foreground text-xs font-medium hover:bg-muted transition-all"
             >
               Actualizar
             </button>
@@ -326,43 +344,43 @@ export default function CobrancasListClient() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/30">
+              <tr className="border-b border-border bg-muted/30">
                 {cols.map(h => (
-                  <th key={h} className="py-3 px-6 text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">
+                  <th key={h} className="py-3 px-6 text-left text-xs font-bold text-muted-foreground uppercase tracking-tight whitespace-nowrap">
                     {h}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-border">
               {loading && Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={i} />)}
               
-              {!loading && items.length === 0 && (
+              {!loading && !erro && items.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-20 text-center">
-                    <p className="text-slate-400 text-sm italic">Nenhuma subscrição registada no sistema.</p>
+                    <p className="text-muted-foreground text-sm italic">Nenhuma subscrição registada no sistema.</p>
                   </td>
                 </tr>
               )}
 
               {!loading && items.map((item) => (
-                <tr key={item.id} className="hover:bg-slate-50 transition-colors">
+                <tr key={item.id} className="hover:bg-muted transition-colors">
                   <td className="py-4 px-6">
-                    <p className="font-bold text-slate-900">{item.escola_nome}</p>
-                    <p className="text-[10px] text-slate-400 font-mono mt-0.5">{item.id.slice(0,8)}</p>
+                    <p className="font-bold text-foreground">{item.escola_nome}</p>
+                    <p className="text-xs text-muted-foreground font-mono mt-0.5">{item.id.slice(0,8)}</p>
                   </td>
                   <td className="py-4 px-6">
                     <div className="flex flex-col gap-1.5 items-start">
                       <PlanBadge plano={item.plano} />
-                      <span className="text-[10px] text-slate-400 font-medium uppercase tracking-tighter">
+                      <span className="text-xs text-muted-foreground font-medium uppercase tracking-tighter">
                         Ciclo: {item.ciclo}
                       </span>
                     </div>
                   </td>
                   <td className="py-4 px-6">
-                    <p className="text-slate-700 font-mono font-semibold">Kz {item.valor_kz.toLocaleString()}</p>
+                    <p className="text-foreground font-mono font-semibold">Kz {item.valor_kz.toLocaleString()}</p>
                     {item.status === 'pendente' && item.valor_kz <= 0 && (
-                      <p className="mt-1 text-[10px] font-bold uppercase tracking-wide text-amber">Parametrização obrigatória</p>
+                      <p className="mt-1 text-xs font-medium tracking-wide text-amber">Parametrização obrigatória</p>
                     )}
                   </td>
                   <td className="py-4 px-6">
@@ -372,19 +390,19 @@ export default function CobrancasListClient() {
                     {item.comprovativo_url ? (
                       <button 
                         onClick={() => window.open(item.comprovativo_url, '_blank')}
-                        className="flex items-center gap-2 text-[10px] font-bold text-amber uppercase hover:text-amber/80"
+                        className="flex items-center gap-2 text-xs font-bold text-amber uppercase hover:text-amber/80"
                       >
                         📄 Ver Comprovativo
                       </button>
                     ) : (
-                      <span className="text-[10px] text-slate-300 uppercase italic">Sem prova</span>
+                      <span className="text-xs text-muted-foreground uppercase italic">Sem prova</span>
                     )}
                     {item.referencia_ext && (
-                      <p className="text-[10px] text-slate-400 mt-1 font-mono">Ref: {item.referencia_ext}</p>
+                      <p className="text-xs text-muted-foreground mt-1 font-mono">Ref: {item.referencia_ext}</p>
                     )}
                   </td>
                   <td className="py-4 px-6">
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-muted-foreground">
                       {format(new Date(item.data_renovacao), "dd 'de' MMM, yyyy", { locale: pt })}
                     </p>
                   </td>
@@ -394,14 +412,14 @@ export default function CobrancasListClient() {
                         <button
                           disabled={confirmingId === item.id}
                           onClick={() => handleConfirmar(item)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald hover:bg-emerald/90 text-white text-[10px] font-bold uppercase transition-colors disabled:opacity-50 shadow-sm"
+                          className="px-3 py-1.5 rounded-xl bg-klasse-gold hover:brightness-95 text-klasse-gold-900 text-xs font-medium transition-colors disabled:opacity-50 shadow-sm"
                         >
                           {confirmingId === item.id ? '...' : 'Activar'}
                         </button>
                       )}
                       <button 
                         onClick={() => setSelectedId(item.id)}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[10px] font-bold uppercase transition-colors"
+                        className="px-3 py-1.5 rounded-xl bg-card border border-border hover:bg-muted text-muted-foreground text-xs font-medium transition-colors"
                       >
                         Detalhes
                       </button>
@@ -419,7 +437,7 @@ export default function CobrancasListClient() {
         <AssinaturaDetailsSlideover 
           assinaturaId={selectedId} 
           onClose={() => setSelectedId(null)} 
-          onUpdated={loadData}
+          onUpdated={() => { workspace?.markChanged(); void loadData(); }}
         />
       )}
     </div>

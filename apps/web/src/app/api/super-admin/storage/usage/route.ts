@@ -1,7 +1,10 @@
 // @kf2 allow-scan
 import { NextResponse } from "next/server";
-import { supabaseServer } from "@/lib/supabaseServer";
-import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
+import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 const DOCUMENT_BUCKETS = [
   "documentos",
@@ -15,23 +18,9 @@ const DOCUMENT_BUCKETS = [
 
 export async function GET() {
   try {
-    const s = await supabaseServer();
-    const { data: sess } = await s.auth.getUser();
-    const user = sess?.user;
-    if (!user) {
-      return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-    }
-
-    const { data: rows } = await s
-      .from("profiles")
-      .select("role")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(1);
-    const role = (rows?.[0] as any)?.role as string | undefined;
-    if (!isSuperAdminRole(role)) {
-      return NextResponse.json({ ok: false, error: "Somente Super Admin" }, { status: 403 });
-    }
+    const auth = await requireSuperAdminRoute();
+    if (!auth.ok) return auth.response;
+    const s = auth.supabase;
 
     const { data, error } = await (s as any).rpc("admin_get_storage_usage", {
       p_limit: 200,
@@ -39,7 +28,7 @@ export async function GET() {
     });
 
     if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "Não foi possível consultar o armazenamento." }, { status: 400 });
     }
 
     const items = (data || []) as Array<{
@@ -58,8 +47,7 @@ export async function GET() {
     };
 
     return NextResponse.json({ ok: true, items, totalBytes, alerts });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir a operação." }, { status: 500 });
   }
 }

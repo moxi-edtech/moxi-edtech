@@ -46,7 +46,7 @@ export function SchoolsTable({
 
   if (schools.length === 0) {
     return (
-      <div className="bg-card rounded-[2.5rem] border border-border/60 p-20 text-center shadow-sm">
+      <div className="bg-card rounded-xl border border-border p-6 sm:p-10 text-center shadow-sm">
         <div className="h-16 w-16 bg-muted rounded-full flex items-center justify-center mx-auto mb-4 text-muted-foreground">
           <Info size={32} />
         </div>
@@ -57,8 +57,8 @@ export function SchoolsTable({
   }
 
   return (
-    <div className="bg-card rounded-[2.5rem] border border-border/60 shadow-[0_8px_30px_rgb(0,0,0,0.04)] overflow-hidden">
-      <div className="overflow-x-auto">
+    <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
+      <div className="min-w-0 overflow-x-auto" role="region" aria-label="Lista de escolas" tabIndex={0}>
         <table className="min-w-[640px] w-full text-left">
           <TableHeader />
           <tbody className="divide-y divide-border">
@@ -92,13 +92,13 @@ function TableHeader() {
   return (
     <thead className="bg-muted/50 border-b border-border">
       <tr>
-        <th className="py-5 px-6 text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">Escola</th>
-        <th className="py-5 px-6 text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">Responsável</th>
-        <th className="py-5 px-6 text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">Localização</th>
-        <th className="py-5 px-6 text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">Estado</th>
-        <th className="py-5 px-6 text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">Saúde</th>
-        <th className="py-5 px-6 text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">Plano</th>
-        <th className="py-5 px-6 text-[10px] font-black text-muted-foreground uppercase tracking-[0.2em]">Acções</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Escola</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Responsável</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Localização</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Estado</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Saúde</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Plano</th>
+        <th scope="col" className="py-3 px-4 text-xs font-semibold text-muted-foreground uppercase tracking-tight">Acções</th>
       </tr>
     </thead>
   );
@@ -106,9 +106,9 @@ function TableHeader() {
 
 function TableSkeleton() {
   return (
-    <div className="bg-card rounded-[2.5rem] border border-border/60 p-8 space-y-4 shadow-sm animate-pulse">
+    <div className="bg-card rounded-xl border border-border/60 p-8 space-y-4 shadow-sm motion-safe:animate-pulse">
       {[...Array(5)].map((_, i) => (
-        <div key={i} className="h-16 bg-muted rounded-2xl w-full" />
+        <div key={i} className="h-16 bg-muted rounded-xl w-full" />
       ))}
     </div>
   );
