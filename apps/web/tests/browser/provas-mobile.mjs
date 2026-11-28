@@ -298,11 +298,10 @@ try{
     await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
     await editor.getByRole("button",{name:"Potência",exact:true}).tap();
     assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}");
-    await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
+    assert.equal(await editor.getByRole("button",{name:"Concluir modelos",exact:true}).isVisible(),true,"catalog stays open for consecutive model selection");
     await editor.getByRole("button",{name:"Ligar modelos com −",exact:true}).tap();
     await editor.getByRole("button",{name:"Raiz quadrada",exact:true}).tap();
     assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}-\\sqrt{25}");
-    await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
     await editor.getByRole("button",{name:"Raiz quadrada",exact:true}).tap();
     assert.equal(await preview.locator("annotation").textContent(),"\\frac{3}{4}+2^{3}-\\sqrt{25}+\\sqrt{25}");
     await page.waitForFunction(()=>{
@@ -312,10 +311,14 @@ try{
      const area=viewport.getBoundingClientRect(),rect=term.getBoundingClientRect();
      return viewport.scrollLeft>0&&rect.left>=area.left-2&&rect.right<=area.right+2;
     });
+    await editor.getByRole("button",{name:"Concluir modelos",exact:true}).tap();
     await editor.getByRole("button",{name:"Numerador · 3",exact:true}).tap();
     await editor.getByRole("button",{name:"Adicionar modelo",exact:true}).tap();
     await editor.getByRole("button",{name:"Potência",exact:true}).tap();
     assert.equal(await preview.locator("annotation").textContent(),"\\frac{3+2^{3}}{4}+2^{3}-\\sqrt{25}+\\sqrt{25}");
+    assert.equal(await editor.getByRole("button",{name:"Concluir modelos",exact:true}).isVisible(),true);
+    assert.equal(await editor.getByRole("button",{name:"Inserir fórmula",exact:true}).isEnabled(),true,"valid expression can be saved with catalog open");
+    assert.equal(await editor.getByRole("button",{name:"Modelo recente: Potência",exact:true}).isVisible(),true);
     await noOverflow(page,"aggregated models "+width);
     page.once("dialog",d=>d.accept());
     await editor.getByRole("button",{name:"Voltar",exact:true}).click();
@@ -331,6 +334,8 @@ try{
     assert.equal(await editor.getByRole("button",{name:"Inserir fórmula",exact:true}).isEnabled(),true,"operation warning does not block a valid expression");
     await editor.getByRole("button",{name:"Fechar aviso",exact:true}).tap();
     await editor.getByRole("button",{name:"Voltar",exact:true}).click();
+    assert.equal(await category.inputValue(),"Álgebra linear","last category is retained when returning to catalog");
+    assert.equal(await modular.getByRole("button",{name:"Modelo recente: Matriz",exact:true}).isVisible(),true);
     await category.selectOption("Aritmética");
    }
    await modular.getByRole("button",{name:"Criar expressão livre",exact:true}).click();
@@ -364,6 +369,14 @@ try{
    await free.getByRole("button",{name:"Número / variável",exact:true}).click();
    await free.getByRole("button",{name:"Introduzir variável",exact:true}).click();
    await free.getByLabel("Valor ou variável",{exact:true}).fill("x");
+   const greekInput=free.getByLabel("Valor ou variável",{exact:true});
+   const inputHandle=await greekInput.elementHandle();
+   await free.getByRole("button",{name:"Letras gregas",exact:true}).tap();
+   await free.getByRole("button",{name:"Variável θ",exact:true}).tap();
+   assert.equal(await greekInput.evaluate((el,previous)=>el===previous&&el===document.activeElement&&el.value==="θ",inputHandle),true,"Greek insertion retains the same focused field");
+   assert.match(await freePreview.locator("annotation").textContent(),/\\theta/);
+   await greekInput.fill("x");
+   await inputHandle.dispose();
 
    await free.getByRole("button",{name:"Adicionar índice",exact:true}).tap();
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement&&el.value==="1"),true,"new subscript focuses immediately");
