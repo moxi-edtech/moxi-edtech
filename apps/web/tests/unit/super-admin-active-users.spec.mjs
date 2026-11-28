@@ -34,7 +34,7 @@ test("dashboard count is separate from registered profiles and opens the shared 
   assert.match(dashboard, /rpc\("klasse_admin_active_users", \{ p_limit: 0/);
   assert.match(host, /onClick=\{\(\) => open\("\/super-admin\/usuarios\/activos"\)\}/);
   assert.match(host, /<OperationalMetricCard label="Utilizadores activos · 5 min" value=\{activeUsers\}/);
-  assert.match(host, /Actividade recente, não sessões simultâneas/);
+  assert.doesNotMatch(host, /Actividade recente, não sessões simultâneas/);
   assert.match(host, /case "\/super-admin\/usuarios\/activos": return <ActiveUsers/);
   assert.match(modal, /PAGE_SIZE = 50/);
   assert.match(modal, /abortSignal\(controller.signal\)/);

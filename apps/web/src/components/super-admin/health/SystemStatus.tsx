@@ -20,14 +20,6 @@ const getStatusColor = (status: string) => {
   }
 };
 
-const formatCurrency = (value: number) => {
-  return new Intl.NumberFormat('pt-AO', {
-    style: 'currency',
-    currency: 'AOA',
-    minimumFractionDigits: 0
-  }).format(value);
-};
-
 export function SystemStatus({ systemHealth }: SystemStatusProps) {
 
   return (
@@ -69,9 +61,9 @@ export function SystemStatus({ systemHealth }: SystemStatusProps) {
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <CreditCard className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">MRR Total</span>
+              <span className="text-sm text-muted-foreground">MRR contratual</span>
             </div>
-            <div className="text-2xl font-bold">{formatCurrency(systemHealth.mrr_total ?? 0)}</div>
+            <div className="text-2xl font-bold">—</div>
           </div>
           
           <div className="space-y-2">

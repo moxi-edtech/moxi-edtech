@@ -1,4 +1,6 @@
-import { supabaseServer } from '@/lib/supabaseServer';
+"use client";
+import { useEffect, useState } from 'react';
+import { readBillingHistory } from './read-billing-history';
 import { format } from 'date-fns';
 import { pt } from 'date-fns/locale';
 
@@ -15,14 +17,6 @@ const EMPTY_STATE = (
     </p>
   </div>
 );
-
-const BILLING_ACTIONS = [
-  'BILLING_SUBSCRIPTION_UPDATED',
-  'BILLING_SUBSCRIPTION_SUSPENDED',
-  'BILLING_SUBSCRIPTION_REACTIVATED',
-  'BILLING_RECEIPT_CONFIRMED',
-  'BILLING_RECEIPT_REJECTED',
-];
 
 function formatField(field: string) {
   switch (field) {
@@ -50,24 +44,16 @@ function formatAction(action: string) {
   }
 }
 
-export default async function BillingAuditHistoryTab() {
-  let events: any[] = [];
-
-  try {
-    const s = await supabaseServer();
-
-    const { data } = await s
-    .from('audit_logs')
-    .select('id, created_at, acao, entity_id, escola_id, details')
-    .eq('portal', 'super_admin')
-    .in('acao', BILLING_ACTIONS)
-    .order('created_at', { ascending: false })
-    .limit(50);
-
-    events = data || [];
-  } catch {
-    return EMPTY_STATE;
-  }
+export default function BillingAuditHistoryTab() {
+  const [events, setEvents] = useState<Awaited<ReturnType<typeof readBillingHistory>>>();
+  useEffect(() => {
+    let mounted = true;
+    readBillingHistory().then(data => { if (mounted) setEvents(data); })
+      .catch(() => { if (mounted) setEvents(null); });
+    return () => { mounted = false; };
+  }, []);
+  if (events === undefined) return <p role="status">A carregar o histórico…</p>;
+  if (events === null) return <p role="alert">Não foi possível carregar o histórico.</p>;
 
   if (events.length === 0) {
     return EMPTY_STATE;
@@ -81,18 +67,18 @@ export default async function BillingAuditHistoryTab() {
       </div>
 
       <div className="divide-y divide-border">
-        {events.map((event: any) => {
-          const changedFields = Array.isArray(event.details?.changed_fields) ? event.details.changed_fields : [];
+        {events.map((event) => {
+          const changedFields = event.changedFields;
           return (
             <div key={event.id} className="px-6 py-4">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-sm font-semibold text-foreground">{formatAction(event.acao)}</p>
+                  <p className="text-sm font-semibold text-foreground">{formatAction(event.acao ?? '')}</p>
                   <p className="text-xs text-muted-foreground font-mono">Assinatura: {(event.entity_id || '').slice(0, 8)}</p>
                   <p className="text-xs text-muted-foreground font-mono">Escola: {(event.escola_id || '').slice(0, 8)}</p>
                 </div>
                 <p className="text-xs text-muted-foreground whitespace-nowrap">
-                  {format(new Date(event.created_at), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}
+                  {event.created_at && format(new Date(event.created_at), "dd/MM/yyyy 'às' HH:mm", { locale: pt })}
                 </p>
               </div>
 

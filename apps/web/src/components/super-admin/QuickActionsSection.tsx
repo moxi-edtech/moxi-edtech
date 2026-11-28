@@ -117,7 +117,7 @@ export default function QuickActionsSection() {
         label: "Reclassificar Aluno",
         icon: ArrowRightLeft,
         href: "/super-admin/operacoes-alunos",
-        description: "Mover aluno entre turmas e alinhar mensalidades com auditoria.",
+        description: "Alterar turma e mensalidades.",
         group: "Operação",
         risk_level: "high",
         requires_confirm: false,
@@ -139,7 +139,7 @@ export default function QuickActionsSection() {
         label: "Novo Utilizador",
         icon: Users,
         href: "/super-admin/usuarios/novo",
-        description: "Criar acesso institucional rastreável.",
+        description: "Criar utilizador.",
         group: "Administração",
         risk_level: "low",
         requires_confirm: false,
@@ -150,7 +150,7 @@ export default function QuickActionsSection() {
         label: "Auditar Global",
         icon: Settings,
         href: "/super-admin/diagnostics",
-        description: "Validar integridade de configuração global.",
+        description: "Verificar configurações da plataforma.",
         group: "Administração",
         risk_level: "medium",
         requires_confirm: true,
@@ -172,7 +172,7 @@ export default function QuickActionsSection() {
         label: "Seed de Dados",
         icon: Check,
         href: "/admin-seed",
-        description: "Executar carga de dados para QA.",
+        description: "Carregar dados de teste.",
         group: "Debug",
         risk_level: "high",
         requires_confirm: true,
@@ -246,7 +246,7 @@ export default function QuickActionsSection() {
       {pendingAction && <WorkspaceStep title="Confirmar acção" onClose={() => setPendingAction(null)}>
         <p className="text-sm font-medium text-foreground">{pendingAction.label}</p>
         <p className="text-sm text-muted-foreground">{pendingAction.description}</p>
-        {pendingAction.risk_level === "high" && <p role="alert" className="text-sm text-destructive">Esta acção é sensível. Confirme antes de prosseguir.</p>}
+        {pendingAction.risk_level === "high" && <p role="alert" className="text-sm text-destructive">Confirme antes de prosseguir.</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={() => setPendingAction(null)} className="rounded-xl border border-border px-3 py-2 text-sm">Cancelar</button>
           <button type="button" onClick={confirmPending} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-klasse-gold-900">Confirmar</button>

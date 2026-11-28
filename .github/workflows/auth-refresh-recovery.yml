@@ -9,7 +9,15 @@ on:
       - "apps/web/src/app/page.tsx"
       - "apps/web/src/app/auth-recover/route.ts"
       - "apps/web/src/lib/auth/**"
+      - "apps/web/src/lib/audit/**"
+      - "apps/web/src/lib/auditClient.ts"
+      - "apps/web/src/app/api/audit/route.ts"
+      - "apps/web/tests/unit/audit-client-event.spec.ts"
       - "apps/web/tests/unit/auth-*.spec.ts"
+      - "apps/web/tests/unit/super-admin-health-authorization.spec.mjs"
+      - "apps/web/src/app/api/super-admin/infra/**"
+      - "apps/web/src/app/api/super-admin/storage/**"
+      - "apps/web/src/app/super-admin/health/actions.ts"
       - ".github/workflows/auth-refresh-recovery.yml"
   workflow_dispatch:
 
@@ -39,7 +47,17 @@ jobs:
             tests/unit/auth-revoked-session-integration.spec.ts \
             tests/unit/auth-cookie-session-contract.spec.ts \
             tests/unit/fuzz-auth-login.spec.ts
+      - name: Super Admin privileged routes and actions contracts
+        run: node --test apps/web/tests/unit/super-admin-health-authorization.spec.mjs
+      - name: Global metrics regression
+        working-directory: apps/web
+        run: node --test --import tsx tests/unit/super-admin-global-metrics.spec.ts
+      - name: Browser audit contract
+        working-directory: apps/web
+        run: node --test --import tsx tests/unit/audit-client-event.spec.ts
       - name: Typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm -C apps/web typecheck
       - name: Focused ESLint
         run: |

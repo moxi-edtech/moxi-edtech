@@ -13,7 +13,7 @@ export type AuditEvent = {
   acao: string;
   entity: string;
   entityId?: string | null;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
 };
 
 export async function recordAuditClient(evt: AuditEvent) {
@@ -26,14 +26,11 @@ export async function recordAuditClient(evt: AuditEvent) {
     const res = await fetch("/api/audit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(evt),
+      body: JSON.stringify({ escolaId: evt.escolaId, portal: evt.portal, acao: evt.acao, entity: evt.entity }),
     });
 
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      console.warn("recordAuditClient error:", err.error || res.statusText);
-    }
-  } catch (err: any) {
-    console.warn("recordAuditClient exception:", err?.message || err);
+    if (!res.ok) console.warn("AUDIT_CLIENT_REQUEST_REJECTED");
+  } catch {
+    console.warn("AUDIT_CLIENT_REQUEST_FAILED");
   }
 }

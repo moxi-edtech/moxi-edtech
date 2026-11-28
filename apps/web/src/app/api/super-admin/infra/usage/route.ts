@@ -176,9 +176,8 @@ export async function GET() {
     }
 
     return NextResponse.json(payload);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir a operação." }, { status: 500 });
   } finally {
     await sql?.end({ timeout: 1 }).catch(() => null);
   }

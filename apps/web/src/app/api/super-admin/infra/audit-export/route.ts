@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { supabaseServer } from "@/lib/supabaseServer";
-import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
-import { applyKf2ListInvariants } from "@/lib/kf2";
+import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -10,28 +8,9 @@ export const fetchCache = "force-no-store";
 
 export async function GET(req: Request) {
   try {
-    const s = await supabaseServer();
-    const { data: sess } = await s.auth.getUser();
-    const user = sess?.user;
-    if (!user) {
-      return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-    }
-
-    let roleQuery = s
-      .from("profiles")
-      .select("role")
-      .eq("user_id", user.id);
-
-    roleQuery = applyKf2ListInvariants(roleQuery, {
-      defaultLimit: 1,
-      order: [{ column: "created_at", ascending: false }],
-    });
-
-    const { data: rows } = await roleQuery;
-    const role = (rows?.[0] as { role?: string } | undefined)?.role;
-    if (!isSuperAdminRole(role)) {
-      return NextResponse.json({ ok: false, error: "Somente Super Admin" }, { status: 403 });
-    }
+    const auth = await requireSuperAdminRoute();
+    if (!auth.ok) return auth.response;
+    const s = auth.supabase;
 
     const url = new URL(req.url);
     const format = (url.searchParams.get("format") || "csv").toLowerCase();
@@ -55,7 +34,7 @@ export async function GET(req: Request) {
 
     const { data, error } = await query;
     if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+      return NextResponse.json({ ok: false, error: "Não foi possível exportar os registos." }, { status: 500 });
     }
 
     const logs = data ?? [];
@@ -63,6 +42,7 @@ export async function GET(req: Request) {
 
     if (format === "json") {
       const res = NextResponse.json(logs);
+      res.headers.set("Cache-Control", "private, no-store");
       res.headers.set("Content-Disposition", `attachment; filename=\"super_admin_audit_${ts}.json\"`);
       return res;
     }
@@ -70,7 +50,8 @@ export async function GET(req: Request) {
     const csvEscape = (val: unknown) => {
       const s = typeof val === "string" ? val : JSON.stringify(val);
       if (s == null) return "";
-      return `"${s.replace(/"/g, '""')}"`;
+      const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(s) ? "'" + s : s;
+      return `"${safe.replace(/"/g, '""')}"`;
     };
 
     const header = ["created_at", "escola_id", "portal", "action", "entity", "entity_id", "details"];
@@ -92,11 +73,11 @@ export async function GET(req: Request) {
     return new NextResponse(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
+        "Cache-Control": "private, no-store",
         "Content-Disposition": `attachment; filename="super_admin_audit_${ts}.csv"`,
       },
     });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir a operação." }, { status: 500 });
   }
 }
