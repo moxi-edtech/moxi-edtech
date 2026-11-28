@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { ArrowLeft,Plus,Trash2,MoveLeft,MoveRight,Undo2,Redo2,SlidersHorizontal,Ellipsis } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { mathMarkup } from "@/lib/provas/math";
-import { AST_LIMITS,appendMathModel,adjacentMathCell,attachMathScript,mathInsertionIndex,editableMathToken,editableValueNode,groupMathRange,ungroupMathRange,mathAt,mathNodeLabel,mathSlots,mathSymbols,mathTreeValid,modelMathTree,replaceMathAt,serializeMath,tokenNode,validMathExpression,validMathToken,type MathNode,type MathPath } from "@/lib/provas/formulaAst";
+import { AST_LIMITS,appendMathModel,adjacentMathCell,attachMathScript,mathInsertionIndex,editableMathToken,editableValueNode,groupMathRange,ungroupMathRange,mathAt,mathNodeLabel,mathSlots,mathSymbols,mathTreeValid,modelMathTree,removeMathElement,replaceMathAt,serializeMath,tokenNode,validMathExpression,validMathToken,type MathNode,type MathPath } from "@/lib/provas/formulaAst";
 import { formulaModels,formulaCategories,type FormulaCategory,type FormulaModelId } from "@/lib/provas/formulaModels";
 
 const fieldStyle="min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-2 text-base focus:outline-none focus:ring-4 focus:ring-klasse-gold/20";
@@ -40,6 +40,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  const expressionRef=useRef<HTMLDivElement>(null);
  useLayoutEffect(()=>{expressionRef.current?.scrollIntoView({block:"nearest",inline:"nearest"});},[]);
  const [error,setError]=useState("");
+ const [draftError,setDraftError]=useState("");
  const [advanced,setAdvanced]=useState(false);
  const [more,setMore]=useState(false);
  const [allPalette,setAllPalette]=useState(false);
@@ -52,8 +53,19 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  const [keyboard,setKeyboard]=useState<"decimal"|"text">("decimal");
  const [past,setPast]=useState<MathNode[][]>([]);
  const [future,setFuture]=useState<MathNode[][]>([]);
- const liveInvalid=(live||pending!==null)&&!validMathToken(atom.replace(",","."));
- function resetSelection(){setPending(null);setMore(false);setAllPalette(false);setInsertionOptions(false);setGroupMode(false);setGrouping(null);setPath([]);setSelection(null);setPicker(null);setLive(false);setError("");}
+ const liveInvalid=(live||pending!==null)&&(!validMathToken(atom.replace(",","."))||Boolean(draftError));
+ useLayoutEffect(()=>{
+  const viewport=expressionRef.current;
+  if(!viewport||selection===null)return;
+  const address=JSON.stringify([path,selection]);
+  const target=Array.from(viewport.querySelectorAll<HTMLElement>("[data-math-address]")).find(el=>el.dataset.mathAddress===address);
+  if(!target)return;
+  const area=viewport.getBoundingClientRect(),item=target.getBoundingClientRect();
+  const left=area.left+viewport.clientLeft,right=left+viewport.clientWidth;
+  if(item.left<left||item.width>viewport.clientWidth)viewport.scrollLeft+=item.left-left;
+  else if(item.right>right)viewport.scrollLeft+=item.right-right;
+ },[tree,path,selection]);
+ function resetSelection(){setDraftError("");setPending(null);setMore(false);setAllPalette(false);setInsertionOptions(false);setGroupMode(false);setGrouping(null);setPath([]);setSelection(null);setPicker(null);setLive(false);setError("");}
  function undo(){if(disabled||!past.length)return;setFuture(f=>[tree,...f].slice(0,50));setTree(past[past.length-1]);setPast(p=>p.slice(0,-1));resetSelection();}
  function redo(){if(disabled||!future.length)return;setPast(p=>[...p,tree].slice(-50));setTree(future[0]);setFuture(f=>f.slice(1));resetSelection();}
  const list=mathAt(tree,path)??[];
@@ -64,9 +76,13 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  function change(next:MathNode[],focus:number|null,keepLive=false){
   if(disabled)return false;
   const updated=replaceMathAt(tree,path,next);
-  if(!updated||!mathTreeValid(updated,true)){setError("Limite de profundidade, 160 elementos ou 300 caracteres atingido.");return false;}
+  if(!updated||!mathTreeValid(updated,true)){
+   const message="Não foi possível efectuar a alteração neste local. A expressão anterior foi preservada.";
+   if(keepLive)setDraftError(message);else {setError(message);if(!live)setPicker(null);}
+   return false;
+  }
   if(serializeMath(updated)!==serializeMath(tree)){setPast(p=>[...p,tree].slice(-50));setFuture([]);setTree(updated);}
-  setPending(null);setMore(false);setAllPalette(false);setInsertionOptions(false);setGroupMode(false);setGrouping(null);setSelection(focus);if(!keepLive){setPicker(null);setLive(false);}setError("");return true;
+  setDraftError("");setPending(null);setMore(false);setAllPalette(false);setInsertionOptions(false);setGroupMode(false);setGrouping(null);setSelection(focus);if(!keepLive){setPicker(null);setLive(false);}setError("");return true;
  }
  function add(nodes:MathNode[]){
   if(disabled||!nodes.length)return;
@@ -77,33 +93,40 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  function insertModel(id:FormulaModelId){
   if(disabled||liveInvalid||groupMode)return;
   if(position!=="end"){
-   const nodes=modelMathTree(id);if(nodes)add(nodes);else setError("Não foi possível inserir este modelo.");
+   const nodes=modelMathTree(id);if(nodes)add(nodes);else {setPicker(null);setError("Não foi possível inserir este modelo.");}
    return;
   }
   const result=appendMathModel(list,id,modelSeparator);
-  if(!result){setError("Não foi possível acrescentar este modelo neste local. A expressão original foi preservada.");return;}
+  if(!result){setPicker(null);setError("Não foi possível acrescentar este modelo neste local. A expressão original foi preservada.");return;}
   let inserted=false;
   flushSync(()=>{inserted=change(result.nodes,result.index);if(inserted)setAdvanced(false);});
   if(inserted)expressionRef.current?.scrollIntoView({block:"nearest",inline:"nearest"});
  }
+ function removeSelected(){
+  if(disabled||selection===null||groupMode)return;
+  const result=removeMathElement(tree,path,selection);
+  if(!result){setError("Não é possível remover este elemento sem juntar ou alterar os valores vizinhos.");return;}
+  setPast(p=>[...p,tree].slice(-50));setFuture([]);setTree(result.nodes);
+  resetSelection();setAdvanced(false);setPath(result.path);
+ }
  function beginNumber(at:MathPath,index:number,remove=0){
-  if(disabled||liveInvalid||error&&live)return;
+  if(disabled||liveInvalid||draftError&&live)return;
   flushSync(()=>{
    setPath(at);setSelection(null);setMore(false);setAllPalette(false);setInsertionOptions(false);setAdvanced(false);
-   setPending({index,remove});setLive(true);setPicker("numbers");setPosition("replace");setKeyboard("decimal");setAtom("");setError("");
+   setDraftError("");setPending({index,remove});setLive(true);setPicker("numbers");setPosition("replace");setKeyboard("decimal");setAtom("");setError("");
   });
   valueInput.current?.focus();
  }
  function openPicker(kind:Picker,at:typeof position){
-  if(disabled||liveInvalid||error&&live)return;
+  if(disabled||liveInvalid||draftError&&live)return;
   if(kind==="numbers"){beginNumber(path,mathInsertionIndex(list,selection,at),at==="replace"&&selection!==null?1:0);return;}
   setMore(false);setAllPalette(false);setInsertionOptions(false);setLive(false);setPosition(at);setPicker(kind);if(kind==="models")setModelSeparator("+");setError("");
  }
  function focusValue(at:MathPath,index:number,value:string){
-  setPending(null);setPath(at);setSelection(index);setPosition("replace");setPicker("numbers");setLive(true);setAdvanced(false);setAtom(value);setKeyboard(/^[A-Za-z]$/.test(value)?"text":"decimal");
+  setDraftError("");setError("");setPending(null);setPath(at);setSelection(index);setPosition("replace");setPicker("numbers");setLive(true);setAdvanced(false);setAtom(value);setKeyboard(/^[A-Za-z]$/.test(value)?"text":"decimal");
  }
  function quickInsert(nodes:MathNode[],focusSlot?:MathPath[number]["slot"]){
-  if(disabled||liveInvalid||error&&live||groupMode)return;
+  if(disabled||liveInvalid||draftError&&live||groupMode)return;
   const index=list.length;
   const base=nodes[0];
   const child=focusSlot&&base?mathSlots(base).find(slot=>slot.key===focusSlot)?.nodes[0]:base;
@@ -118,9 +141,9 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
   });
   if(focused){valueInput.current?.focus();valueInput.current?.select();}
  }
- function navigate(depth:number){setPath(p=>p.slice(0,depth));setSelection(null);setPicker(null);setLive(false);setError("");}
+ function navigate(depth:number){setDraftError("");setPath(p=>p.slice(0,depth));setSelection(null);setPicker(null);setLive(false);setError("");}
  function selectElement(at:MathPath,index:number){
-  if(disabled||liveInvalid||error&&live)return;
+  if(disabled||liveInvalid||draftError&&live)return;
   const siblings=mathAt(tree,at);const node=siblings?.[index];if(!node||!siblings)return;
   if(groupMode){
    if(!grouping||JSON.stringify(grouping.path)!==JSON.stringify(at)){setGrouping({path:at,first:index});setError("");return;}
@@ -130,7 +153,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
   }
   const numeric=node.kind==="token"&&editableMathToken(node.value);
   const select=()=>{
-   setMore(false);setAllPalette(false);setInsertionOptions(false);setPath(at);setSelection(index);setPosition("replace");setError("");
+   setDraftError("");setMore(false);setAllPalette(false);setInsertionOptions(false);setPath(at);setSelection(index);setPosition("replace");setError("");
    setLive(numeric);setPicker(numeric?"numbers":node.kind==="token"?"symbols":null);
    setAdvanced(node.kind!=="token");
    if(numeric&&node.kind==="token"){setAtom(node.value);setKeyboard(/^[A-Za-z]$/.test(node.value)?"text":"decimal");}
@@ -138,7 +161,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
   if(numeric){flushSync(select);valueInput.current?.focus();valueInput.current?.select();}else select();
  }
  function addScript(symbol:"^"|"_"){
-  if(disabled||selection===null||liveInvalid||error&&live)return;
+  if(disabled||selection===null||liveInvalid||draftError&&live)return;
   const result=attachMathScript(list,selection,symbol);if(!result)return;
   let focused=false;
   flushSync(()=>{if(change(result.nodes,result.index)){focusValue([...path,{index:result.index,slot:"body"}],0,symbol==="^"?"2":"1");focused=true;}});
@@ -148,7 +171,8 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  function editLive(raw:string){
   setAtom(raw);
   const normalized=raw.replace(",",".");
-  if(!validMathToken(normalized)){setError("");return;}
+  setError("");setDraftError("");
+  if(!validMathToken(normalized))return;
   if(pending){
    const next=[...list],replacement=editableValueNode(normalized,list.slice(0,pending.index),list.slice(pending.index+pending.remove),pending.remove?list[pending.index]:undefined);
    next.splice(pending.index,pending.remove,replacement);
@@ -166,37 +190,39 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  const previousCell=live&&path.length?adjacentMathCell(tree,path,-1):null;
  const nextCell=live&&path.length?adjacentMathCell(tree,path,1):null;
  function advanceCell(target:NonNullable<ReturnType<typeof adjacentMathCell>>){
-  if(disabled||liveInvalid||error)return;
+  if(disabled||liveInvalid||draftError)return;
   flushSync(()=>focusValue(target.path,target.index,target.value));valueInput.current?.focus();valueInput.current?.select();
  }
  function renderSequence(nodes:MathNode[],at:MathPath,context="Expressão"):ReactNode{
   const slot=(i:number,key:MathPath[number]["slot"],children:MathNode[],label:string)=>renderSequence(children,[...at,{index:i,slot:key}],label);
   return <span className="inline-flex w-max max-w-none items-center gap-1 align-middle">
-   {nodes.length===0&&<button type="button" className="min-h-11 min-w-11 rounded-xl border border-dashed border-border" aria-label={"Preencher "+context} disabled={disabled||liveInvalid||Boolean(error&&live)} onClick={()=>selectEmpty(at)}>□</button>}
+   {nodes.length===0&&<button type="button" className="min-h-11 min-w-11 rounded-xl border border-dashed border-border" aria-label={"Preencher "+context} disabled={disabled||liveInvalid||Boolean(draftError&&live)} onClick={()=>selectEmpty(at)}>□</button>}
    {nodes.map((node,i)=>{
+    const address=JSON.stringify([at,i]);
     const active=groupMode?grouping?.first===i&&JSON.stringify(grouping.path)===JSON.stringify(at):selection===i&&JSON.stringify(path)===JSON.stringify(at);
     const mark=active?"border-klasse-gold bg-klasse-gold/10 ring-2 ring-klasse-gold/20":"border-border bg-background";
-    const control=(name:string,children:ReactNode,extra="")=><button type="button" disabled={disabled||liveInvalid||Boolean(error&&live)} aria-label={context+" · "+name} aria-pressed={active} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>selectElement(at,i)} className={"inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border px-2 text-base focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 "+mark+" "+extra}>{children}</button>;
+    const control=(name:string,children:ReactNode,extra="")=><button type="button" disabled={disabled||liveInvalid||Boolean(draftError&&live)} aria-label={context+" · "+name} aria-pressed={active} onPointerDown={e=>{if(document.activeElement===valueInput.current)e.preventDefault();}} onClick={()=>selectElement(at,i)} className={"inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border px-2 text-base focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 "+mark+" "+extra}>{children}</button>;
     const display=node.kind==="token"?(allSymbols.find(sym=>sym[1]===node.value)?.[0]??node.value):"";
-    if(node.kind==="token")return <span key={i}>{control(display.trim()?display:"Espaço",display.startsWith("\\")?<MathPreview source={display}/>:display.trim()?display:"␣")}</span>;
-    if(node.kind==="fraction")return <span key={i} className={"inline-flex shrink-0 flex-col items-stretch gap-1 rounded-xl border p-1 "+(active?"border-klasse-gold":"border-transparent")}>
+    if(node.kind==="token")return <span key={i} data-math-address={address}>{control(display.trim()?display:"Espaço",display.startsWith("\\")?<MathPreview source={display}/>:display.trim()?display:"␣")}</span>;
+    if(node.kind==="fraction")return <span key={i} data-math-address={address} className={"inline-flex shrink-0 flex-col items-stretch gap-1 rounded-xl border p-1 "+(active?"border-klasse-gold":"border-transparent")}>
      <span className="flex justify-center">{slot(i,"numerator",node.numerator,"Numerador")}</span>
-     <button type="button" aria-label={context+" · Seleccionar fracção"} aria-pressed={active} disabled={disabled||liveInvalid||Boolean(error&&live)} onClick={()=>selectElement(at,i)} className="flex min-h-11 items-center justify-center rounded-xl focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><span className="h-px w-full bg-current"/></button>
+     <button type="button" aria-label={context+" · Seleccionar fracção"} aria-pressed={active} disabled={disabled||liveInvalid||Boolean(draftError&&live)} onClick={()=>selectElement(at,i)} className="flex min-h-11 items-center justify-center rounded-xl focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><span className="h-px w-full bg-current"/></button>
      <span className="flex justify-center">{slot(i,"denominator",node.denominator,"Denominador")}</span>
     </span>;
-    if(node.kind==="script")return <span key={i} className={"inline-flex shrink-0 items-center gap-0.5 "+(node.symbol==="^"?"-translate-y-3 self-start":"translate-y-3 self-end")}>{groupMode||advanced?control(node.symbol==="^"?"Seleccionar expoente":"Seleccionar índice",node.symbol==="^"?"↑":"↓","text-xs px-1"):null}{slot(i,"body",node.body,node.symbol==="^"?"Expoente":"Índice")}</span>;
-    if(node.kind==="root")return <span key={i} className="inline-flex shrink-0 items-start gap-0.5">
+    if(node.kind==="script")return <span key={i} data-math-address={address} className={"inline-flex shrink-0 items-center gap-0.5 "+(node.symbol==="^"?"-translate-y-3 self-start":"translate-y-3 self-end")}>{groupMode||advanced?control(node.symbol==="^"?"Seleccionar expoente":"Seleccionar índice",node.symbol==="^"?"↑":"↓","text-xs px-1"):null}{slot(i,"body",node.body,node.symbol==="^"?"Expoente":"Índice")}</span>;
+    if(node.kind==="root")return <span key={i} data-math-address={address} className="inline-flex shrink-0 items-start gap-0.5">
      {node.index&&slot(i,"index",node.index,"Índice da raiz")}
      {control("Seleccionar raiz","√","self-stretch text-xl")}
      <span className="border-t border-current pt-1">{slot(i,"body",node.body,"Radicando")}</span>
     </span>;
-    if(node.kind==="wrapper")return <span key={i} className="inline-flex shrink-0 flex-col items-center gap-1">{control(mathNodeLabel(node),<MathPreview source={node.command+"{x}"}/>,"text-xs")}{slot(i,"body",node.body,"Expressão interna")}</span>;
-    if(node.kind==="group")return <span key={i} className="inline-flex shrink-0 items-center gap-1">
+    if(node.kind==="wrapper")return <span key={i} data-math-address={address} className="inline-flex shrink-0 flex-col items-center gap-1">{control(mathNodeLabel(node),<MathPreview source={node.command+"{x}"}/>,"text-xs")}{slot(i,"body",node.body,"Expressão interna")}</span>;
+    if(node.kind==="group"&&node.open==="{")return <span key={i} data-math-address={address} className="inline-flex shrink-0 items-center gap-1">{(advanced||groupMode)&&control("Seleccionar termo","Termo","text-xs")}{slot(i,"body",node.body,"Expressão interna")}</span>;
+    if(node.kind==="group")return <span key={i} data-math-address={address} className="inline-flex shrink-0 items-center gap-1">
      {control("Seleccionar grupo",node.open)}
      {slot(i,"body",node.body,"Expressão interna")}
      <span aria-hidden="true" className="text-xl">{node.open==="("?")":node.open==="["?"]":"}"}</span>
     </span>;
-    return <span key={i} className="inline-flex shrink-0 items-stretch gap-1">
+    return <span key={i} data-math-address={address} className="inline-flex shrink-0 items-stretch gap-1">
      {control("Seleccionar "+mathNodeLabel(node),node.env==="cases"?"{":node.env==="vmatrix"?"|":"(","self-stretch text-xl")}
      <span className="grid items-center gap-1" style={{gridTemplateColumns:"repeat("+node.rows[0].length+", max-content)"}}>
       {node.rows.flatMap((row,r)=>row.map((cell,c)=><span key={r+":"+c} className="flex justify-center">{slot(i,`cell:${r}:${c}`,cell,node.env==="cases"?"Equação "+(r+1):"Linha "+(r+1)+" · Coluna "+(c+1))}</span>))}
@@ -222,7 +248,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  }
  const previewStyle="flex min-h-20 min-w-0 items-center justify-center overflow-x-auto rounded-xl border border-border bg-card p-3 text-2xl";
  return <section aria-label="Compositor de estruturas" className="min-w-0 space-y-3">
-  <div className="flex items-center justify-between gap-2"><h3 className="text-base font-semibold text-klasse-green dark:text-foreground">Editar expressão</h3><Button type="button" variant="ghost" size="sm" onClick={()=>{if((!liveInvalid&&!error&&source===serializeMath(initial))||window.confirm("Descartar as alterações feitas nesta expressão?"))onBack();}} disabled={disabled}><ArrowLeft/> Voltar</Button></div>
+  <div className="flex items-center justify-between gap-2"><h3 className="text-base font-semibold text-klasse-green dark:text-foreground">Editar expressão</h3><Button type="button" variant="ghost" size="sm" onClick={()=>{if((!liveInvalid&&!draftError&&source===serializeMath(initial))||window.confirm("Descartar as alterações feitas nesta expressão?"))onBack();}} disabled={disabled}><ArrowLeft/> Voltar</Button></div>
   <details className="rounded-xl border border-border"><summary className="cursor-pointer px-3 py-2 text-xs font-medium text-muted-foreground">Ver fórmula final</summary><div aria-label="Pré-visualização completa" className={previewStyle}><MathPreview source={source}/></div></details>
   <div className="flex flex-wrap items-center justify-between gap-1">
    <div className="flex gap-1"><Button type="button" size="sm" variant="ghost" disabled={disabled||!past.length} onClick={undo}><Undo2/> Desfazer</Button><Button type="button" size="sm" variant="ghost" disabled={disabled||!future.length} onClick={redo}><Redo2/> Refazer</Button></div>
@@ -230,28 +256,29 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
   </div>
   {(more||groupMode)&&<div className="flex flex-wrap items-center gap-2">
    {!groupMode&&<Button type="button" size="sm" variant="ghost" aria-expanded={advanced} disabled={disabled||liveInvalid} onClick={()=>setAdvanced(v=>!v)}><SlidersHorizontal/> Editar estrutura</Button>}
-   <Button type="button" size="sm" variant="outline" disabled={disabled||liveInvalid||Boolean(error&&live)} aria-pressed={groupMode} onClick={()=>{setGroupMode(v=>!v);setGrouping(null);setSelection(null);setPicker(null);setLive(false);setAdvanced(false);setError("");}}>{groupMode?"Cancelar agrupamento":"Agrupar termos"}</Button>
+   <Button type="button" size="sm" variant="outline" disabled={disabled||liveInvalid||Boolean(draftError&&live)} aria-pressed={groupMode} onClick={()=>{setGroupMode(v=>!v);setGrouping(null);setSelection(null);setPicker(null);setLive(false);setAdvanced(false);setError("");}}>{groupMode?"Cancelar agrupamento":"Agrupar termos"}</Button>
    {groupMode&&<p role="status" className="text-xs text-muted-foreground">{grouping?"Toque no último elemento do grupo.":"Toque no primeiro elemento do grupo."}</p>}
   </div>}
   {!groupMode&&!tree.length&&<p className="text-xs text-muted-foreground">Toque para começar a expressão.</p>}
   <div ref={expressionRef} role="group" aria-label="Elementos da expressão" className="min-w-0 overflow-x-auto rounded-xl border border-border bg-card px-2 py-3">{renderSequence(tree,[])}</div>
   {live&&(pending||selected?.kind==="token")&&<div className="space-y-2 rounded-xl border border-border p-3">
    <label className="grid gap-1 text-sm font-medium">Alterar valor ou variável
-    <input aria-label="Valor ou variável" className={fieldStyle} ref={valueInput} inputMode={keyboard} autoCapitalize="off" autoComplete="off" spellCheck={false} maxLength={16} value={atom} onFocus={e=>e.currentTarget.select()} onChange={e=>editLive(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&nextCell&&!liveInvalid&&!error){e.preventDefault();advanceCell(nextCell);}}} disabled={disabled} aria-invalid={liveInvalid||Boolean(error)}/>
+    <input aria-label="Valor ou variável" className={fieldStyle} ref={valueInput} inputMode={keyboard} autoCapitalize="off" autoComplete="off" spellCheck={false} maxLength={16} value={atom} onFocus={e=>e.currentTarget.select()} onChange={e=>editLive(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&nextCell&&!liveInvalid&&!draftError){e.preventDefault();advanceCell(nextCell);}}} disabled={disabled} aria-invalid={liveInvalid||Boolean(draftError)}/>
    </label>
    <div className="flex flex-wrap gap-1">{/^-?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(atom)&&<Button type="button" variant="outline" size="sm" disabled={disabled} aria-label="Alterar sinal" onClick={()=>{editLive(atom.startsWith("-")?atom.slice(1):"-"+atom);valueInput.current?.focus();}}>± Alterar sinal</Button>}
    <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={()=>{flushSync(()=>setKeyboard(k=>k==="decimal"?"text":"decimal"));valueInput.current?.focus();}}> {keyboard==="decimal"?"Introduzir variável":"Teclado numérico"}</Button></div>
-   {(previousCell||nextCell)&&<div className="grid grid-cols-2 gap-1"><Button type="button" variant="outline" size="sm" disabled={disabled||liveInvalid||Boolean(error)||!previousCell} onPointerDown={e=>e.preventDefault()} onClick={()=>{if(previousCell)advanceCell(previousCell);}}>Célula anterior</Button><Button type="button" variant="outline" size="sm" disabled={disabled||liveInvalid||Boolean(error)||!nextCell} onPointerDown={e=>e.preventDefault()} onClick={()=>{if(nextCell)advanceCell(nextCell);}}>Próxima célula</Button></div>}
+   {(previousCell||nextCell)&&<div className="grid grid-cols-2 gap-1"><Button type="button" variant="outline" size="sm" disabled={disabled||liveInvalid||Boolean(draftError)||!previousCell} onPointerDown={e=>e.preventDefault()} onClick={()=>{if(previousCell)advanceCell(previousCell);}}>Célula anterior</Button><Button type="button" variant="outline" size="sm" disabled={disabled||liveInvalid||Boolean(draftError)||!nextCell} onPointerDown={e=>e.preventDefault()} onClick={()=>{if(nextCell)advanceCell(nextCell);}}>Próxima célula</Button></div>}
    {pending&&<Button type="button" size="sm" variant="ghost" onClick={resetSelection}>Cancelar valor</Button>}
-   {!pending&&(liveInvalid||error)&&<div className="flex flex-wrap items-center gap-2"><p role="status" className="text-xs text-destructive">Introduza um número ou uma variável válida.</p><Button type="button" size="sm" variant="ghost" onClick={()=>{setAtom(selected?.kind==="token"?selected.value:"");setError("");}}>Restaurar valor</Button></div>}
+   {!pending&&liveInvalid&&<div className="flex flex-wrap items-center gap-2"><p role="status" className="text-xs text-destructive">{draftError||"Introduza um número ou uma variável válida."}</p><Button type="button" size="sm" variant="ghost" onClick={()=>{setAtom(selected?.kind==="token"?selected.value:"");setDraftError("");setError("");}}>Restaurar valor</Button></div>}
   </div>}
+  {!groupMode&&selected&&selection!==null&&(!picker||live||picker==="symbols"&&position==="replace")&&<div className="flex justify-end"><Button type="button" variant="ghost" size="sm" aria-label="Remover elemento seleccionado" className="min-h-11 text-destructive" disabled={disabled} onClick={removeSelected}><Trash2/> Remover</Button></div>}
   {!live&&picker==="symbols"&&position==="replace"&&selected?.kind==="token"&&<div role="group" aria-label="Trocar símbolo" className="grid grid-cols-5 gap-1">
    {(allPalette?allSymbols:allSymbols.filter(([,value])=>quickSymbols.includes(value))).map(([display,value])=><button type="button" key={value} aria-label={"Símbolo "+display} aria-pressed={selected.value===value} disabled={disabled} onClick={()=>add([tokenNode(value)])} className={"min-h-11 rounded-xl border text-base focus-visible:ring-4 focus-visible:ring-klasse-gold/20 "+(selected.value===value?"border-klasse-gold bg-accent text-accent-foreground":"border-border bg-background")}>{display}</button>)}
    <Button type="button" variant="ghost" className="col-span-full" onClick={()=>setAllPalette(v=>!v)}>{allPalette?"Menos símbolos":"Mais símbolos"}</Button>
   </div>}
-  {!groupMode&&path.length>0&&!advanced&&<Button type="button" size="sm" variant="ghost" disabled={disabled||liveInvalid||Boolean(error&&live)} onClick={()=>navigate(0)}>Expressão inteira</Button>}
-  {!groupMode&&advanced&&path.length>0&&<nav aria-label="Local da edição" className="flex flex-wrap gap-1"><button type="button" className="min-h-11 rounded-xl px-2" disabled={disabled||liveInvalid||Boolean(error&&live)} onClick={()=>navigate(0)}>Expressão</button>{crumbLabels.map((name,i)=><button key={i} type="button" disabled={disabled||liveInvalid||Boolean(error&&live)} className="min-h-11 rounded-xl px-2" onClick={()=>navigate(i+1)}>{name}</button>)}<Button type="button" size="sm" variant="outline" disabled={disabled||liveInvalid} onClick={()=>{const last=path[path.length-1];selectElement(path.slice(0,-1),last.index);}}>Seleccionar estrutura envolvente</Button></nav>}
-  {!groupMode&&advanced&&!liveInvalid&&!(error&&live)&&(!picker||live)&&selected&&selection!==null&&<div className="space-y-2 rounded-xl border border-border p-3">
+  {!groupMode&&path.length>0&&!advanced&&<Button type="button" size="sm" variant="ghost" disabled={disabled||liveInvalid||Boolean(draftError&&live)} onClick={()=>navigate(0)}>Expressão inteira</Button>}
+  {!groupMode&&advanced&&path.length>0&&<nav aria-label="Local da edição" className="flex flex-wrap gap-1"><button type="button" className="min-h-11 rounded-xl px-2" disabled={disabled||liveInvalid||Boolean(draftError&&live)} onClick={()=>navigate(0)}>Expressão</button>{crumbLabels.map((name,i)=><button key={i} type="button" disabled={disabled||liveInvalid||Boolean(draftError&&live)} className="min-h-11 rounded-xl px-2" onClick={()=>navigate(i+1)}>{name}</button>)}<Button type="button" size="sm" variant="outline" disabled={disabled||liveInvalid} onClick={()=>{const last=path[path.length-1];selectElement(path.slice(0,-1),last.index);}}>Seleccionar estrutura envolvente</Button></nav>}
+  {!groupMode&&advanced&&!liveInvalid&&!(draftError&&live)&&(!picker||live)&&selected&&selection!==null&&<div className="space-y-2 rounded-xl border border-border p-3">
    <p className="text-sm font-medium">{mathNodeLabel(selected)}</p>
    {selected.kind==="group"&&selected.open!=="{"&&<Button type="button" variant="outline" disabled={disabled||!ungroupMathRange(list,selection)} onClick={()=>{const next=ungroupMathRange(list,selection);const updated=next&&replaceMathAt(tree,path,next);if(!next||!updated||!validMathExpression(updated)){setError("Não é possível remover este grupo sem deixar a expressão incompleta.");return;}if(window.confirm("Remover os parênteses pode alterar a ordem das operações. Continuar?"))change(next,selection);}}>Desagrupar termos</Button>}
    {selected.kind==="grid"&&<div className="space-y-2"><p className="text-xs text-muted-foreground">{selected.env==="cases"?selected.rows.length+" equações":selected.rows.length+" × "+selected.rows[0].length}</p><div className="flex flex-wrap gap-1">
@@ -268,10 +295,9 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
     <Button type="button" size="sm" variant="outline" onClick={()=>openPicker("numbers","after")} disabled={disabled}><Plus/> Depois</Button>
     <Button type="button" size="sm" variant="ghost" onClick={()=>move(-1)} disabled={disabled||selection===0} aria-label="Mover elemento para a esquerda"><MoveLeft/><span className="sr-only">Mover esquerda</span></Button>
     <Button type="button" size="sm" variant="ghost" onClick={()=>move(1)} disabled={disabled||selection===list.length-1} aria-label="Mover elemento para a direita"><MoveRight/><span className="sr-only">Mover direita</span></Button>
-    <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={()=>change(list.filter((_,i)=>i!==selection),null)} disabled={disabled}><Trash2/> Remover</Button>
    </div>}
   </div>}
-  {!groupMode&&!liveInvalid&&!(error&&live)&&selected&&selection!==null&&(!picker||live)&&<div className="space-y-2">
+  {!groupMode&&!liveInvalid&&!(draftError&&live)&&selected&&selection!==null&&(!picker||live)&&<div className="space-y-2">
    <div className="flex flex-wrap gap-1">
     {attachMathScript(list,selection,"^")&&<Button type="button" size="sm" variant="outline" disabled={disabled} onClick={()=>addScript("^")}>Adicionar expoente</Button>}
     {attachMathScript(list,selection,"_")&&<Button type="button" size="sm" variant="outline" disabled={disabled} onClick={()=>addScript("_")}>Adicionar índice</Button>}
@@ -288,7 +314,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
    {picker==="numbers"?null:picker==="symbols"?<div className="grid grid-cols-5 gap-1">{(allPalette?allSymbols:allSymbols.filter(([,value])=>quickSymbols.includes(value))).map(([display,value])=><button key={value} type="button" aria-label={"Símbolo "+display} className="min-h-11 rounded-xl border border-border bg-background text-base focus-visible:ring-4 focus-visible:ring-klasse-gold/20" disabled={disabled} onClick={()=>add([tokenNode(value)])}>{display}</button>)}<Button type="button" variant="ghost" className="col-span-full" onClick={()=>setAllPalette(v=>!v)}>{allPalette?"Menos símbolos":"Mais símbolos"}</Button></div>:picker==="structures"?<div className="grid grid-cols-2 gap-2">{structures.map(s=><button key={s.name} type="button" disabled={disabled} onClick={()=>add(s.nodes())} className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-border p-2"><MathPreview source={s.sample}/><span className="text-xs">{s.name}</span></button>)}</div>:<>{position==="end"&&list.length>0&&<div className="space-y-1"><p className="text-xs text-muted-foreground">Ligar ao termo anterior (se ainda não houver operador)</p><div role="group" aria-label="Operador entre modelos" className="grid grid-cols-4 gap-1">{([["+","+"],["−","-"],["×","\\times"],["÷","\\div"]] as const).map(([display,value])=><button key={value} type="button" aria-label={"Ligar modelos com "+display} aria-pressed={modelSeparator===value} disabled={disabled} onClick={()=>setModelSeparator(value)} className={"min-h-11 rounded-xl border "+(modelSeparator===value?"border-klasse-gold bg-accent text-accent-foreground":"border-border bg-background")}>{display}</button>)}</div></div>}<label className="grid gap-1 text-xs">Categoria<select aria-label="Categoria de modelos a adicionar" className={fieldStyle} value={category} onChange={e=>setCategory(e.target.value as FormulaCategory)}>{formulaCategories.map(c=><option key={c}>{c}</option>)}</select></label><div className="grid grid-cols-2 gap-2">{formulaModels.filter(m=>m.category===category).map(m=><button key={m.id} type="button" disabled={disabled} aria-label={m.label} onClick={()=>insertModel(m.id)} className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-border p-2"><MathPreview source={m.sample}/><span className="text-xs">{m.label}</span></button>)}</div></>}
   </div>}
   <div className="sticky bottom-0 z-10 space-y-2 border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 group-data-[keyboard-open=true]/modal:static [@media(max-height:480px)]:static">
-  {!groupMode&&!liveInvalid&&!(error&&live)&&(!picker||live)&&<div aria-label="Ferramentas matemáticas rápidas" role="group" className="space-y-2 rounded-xl border border-border bg-card p-2">
+  {!groupMode&&!liveInvalid&&!(draftError&&live)&&(!picker||live)&&<div aria-label="Ferramentas matemáticas rápidas" role="group" className="space-y-2 rounded-xl border border-border bg-card p-2">
    <p className="text-xs text-muted-foreground">Adicionar em: {crumbLabels[crumbLabels.length-1]??"Expressão inteira"}</p>
    <div className="grid grid-cols-6 gap-1">{allSymbols.filter(([,value])=>quickSymbols.includes(value)).map(([display,value])=><button key={value} type="button" disabled={disabled} aria-label={"Inserir operador "+display} className="min-h-11 rounded-xl border border-border text-base" onClick={()=>quickInsert([tokenNode(value)])}>{display}</button>)}</div>
    <div className="grid grid-cols-4 gap-1">{(["Fracção","Potência","Raiz","Matriz"] as const).map(name=>{const structure=structures.find(s=>s.name===name)!;const slot=name==="Fracção"?"numerator":name==="Raiz"?"body":name==="Matriz"?"cell:0:0":undefined;return <button key={name} type="button" disabled={disabled} aria-label={"Inserir "+name.toLowerCase()} onClick={()=>quickInsert(structure.nodes(),slot)} className="flex min-h-11 min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-border px-1 py-1 text-sm"><MathPreview source={structure.sample}/><span className="text-[10px]">{name}</span></button>;})}</div>
@@ -299,10 +325,11 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
     {more&&<Button type="button" variant="outline" disabled={disabled} className="col-span-2" onClick={()=>openPicker("structures","end")}><Plus/> Estrutura</Button>}
    </div>
   </div>}
-   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+   {error&&<div role="status" className="flex items-start justify-between gap-2 text-sm text-muted-foreground"><p>{error}</p><Button type="button" variant="ghost" size="sm" onClick={()=>setError("")}>Fechar aviso</Button></div>}
+   {pending&&draftError&&<p role="alert" className="text-sm text-destructive">{draftError}</p>}
    {!valid&&<p className="text-xs text-muted-foreground">Complete as partes em falta para inserir a expressão.</p>}
 
-   <Button type="button" tone="gold" className="w-full" disabled={disabled||groupMode||!valid||liveInvalid||Boolean(error)||(picker!==null&&!live&&!(picker==="symbols"&&position==="replace"&&selected?.kind==="token"))} onClick={()=>{if(valid&&!groupMode&&!liveInvalid&&!error)onInsert(valid);}}>{label}</Button>
+   <Button type="button" tone="gold" className="w-full" disabled={disabled||groupMode||!valid||liveInvalid||Boolean(draftError)||(picker!==null&&!live&&!(picker==="symbols"&&position==="replace"&&selected?.kind==="token"))} onClick={()=>{if(valid&&!groupMode&&!liveInvalid&&!draftError)onInsert(valid);}}>{label}</Button>
   </div>
  </section>;
 }
