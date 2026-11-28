@@ -441,6 +441,23 @@ assert not any(root.glob("20260812140000_*.sql")), "Unexpected migration version
 guardian_target.write_text(guardian_helper + "\n")
 print("STAGED-COMPAT original guardian access helper and ACL before August payment policy")
 
+# The August 2026 lesson-plan linkage precedes the real August 2027
+# activities table. Stage exactly that parent table, closed under RLS.
+# The original learning migration creates its policies and other tables later.
+activities_source = (root / "20270812160000_learning_activities_backend.sql").read_text()
+activities_start = "CREATE TABLE IF NOT EXISTS public.atividades_pedagogicas ("
+activities_end = "CREATE INDEX IF NOT EXISTS idx_atividades_pedagogicas_turma_status"
+assert activities_source.count(activities_start) == 1 and activities_source.count(activities_end) == 1
+activities_ddl = activities_source[activities_source.index(activities_start):activities_source.index(activities_end)].strip()
+assert activities_ddl.endswith(");")
+assert "ALTER TABLE public.atividades_pedagogicas ENABLE ROW LEVEL SECURITY;" in activities_source
+assert not any(root.glob("20260813135900_*.sql")), "Unexpected migration version collision"
+(root / "20260813135900_ci_only_early_learning_activities_table.sql").write_text(
+    activities_ddl + "\nALTER TABLE public.atividades_pedagogicas ENABLE ROW LEVEL SECURITY;\n"
+)
+print("STAGED-COMPAT original activities table before lesson-plan linkage, RLS enabled")
+
+
 print("STAGED-COMPAT 20271231000000_ci_only_attach_pautas_archive.sql")
 
 # Supabase migration tracking uses version as PRIMARY KEY. Six pairs in the
