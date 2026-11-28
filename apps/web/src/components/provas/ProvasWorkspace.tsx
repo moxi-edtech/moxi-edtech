@@ -13,7 +13,7 @@ import { mathMarkup } from "@/lib/provas/math";
 import { formatClasseProva } from "@/lib/provas/academicLabels";
 import { safeLogoData } from "@/lib/provas/branding";
 import { PROVA_PAPER,respostaLayout,apresentacoes,type Apresentacao,type RespostaFormato } from "@/lib/provas/layout";
-import { questionTemplate,placeholders,suggestedTypes,structures,isQuestion,formatCotacao,blockNumbering,blockFieldLabel,questionTypes,structureTypes,structureLabels,structureHelp,groupSummaries,groupTitleInput,UNTITLED_GROUP } from "@/lib/provas/questionTemplates";
+import { questionTemplate,placeholders,suggestedTypes,structures,isQuestion,formatCotacao,blockNumbering,blockFieldLabel,questionTypes,structureTypes,structureLabels,structureHelp,groupSummaries,groupTitleInput,UNTITLED_GROUP,authoringProfiles,showAnswerSettings,alineaParentIndex,alineaInsertionIndex } from "@/lib/provas/questionTemplates";
 import { cotacaoStatus } from "@/lib/provas/cotacao";
 import CotacaoInput from "./CotacaoInput";
 import ProvasFilters,{type ProvasColumn} from "./ProvasFilters";
@@ -50,6 +50,8 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  const [richIndex,setRichIndex]=useState<number|null>(null);
  const [startFormula,setStartFormula]=useState(false);
  const [inlineFormula,setInlineFormula]=useState(false);
+ const [answerOverride,setAnswerOverride]=useState<number|null>(null);
+ const [alternativeEdit,setAlternativeEdit]=useState<number|null>(null);
  const [editorEpoch,setEditorEpoch]=useState(0);
  const [headerExpanded,setHeaderExpanded]=useState(true);
  const [step,setStep]=useState<"header"|"questions">("header");
@@ -124,7 +126,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   return()=>c.abort();
  },[endpoint,offset,revision,printOnly,filters,tab,canHistory]);
  useEffect(()=>()=>request.current?.abort(),[endpoint]);
- function change<K extends keyof ProvaInput>(key:K,value:ProvaInput[K]){if(key==="conteudo"){setCollapsedGroups([]);setEditorEpoch(n=>n+1);}setForm(p=>p?{...p,[key]:value}:p);setDirty(true);setError("");}
+ function change<K extends keyof ProvaInput>(key:K,value:ProvaInput[K]){if(key==="conteudo"){setCollapsedGroups([]);setEditorEpoch(n=>n+1);setAnswerOverride(null);setAlternativeEdit(null);}setForm(p=>p?{...p,[key]:value}:p);setDirty(true);setError("");}
  function patch(index:number,part:Partial<Bloco>){setForm(p=>p?{...p,conteudo:p.conteudo.map((b,i)=>{if(i!==index)return b;const next={...b,...part};return next.tipo==="grupo"&&!next.texto.trim()&&!next.rich?{...next,texto:UNTITLED_GROUP}:next;})}:p);setDirty(true);setError("");}
  async function attachFigure(index:number,file:File){
   if(!form||locked.current||richIndex!==null||!form.conteudo[index]||form.conteudo[index].tipo==="grupo")return;
@@ -141,13 +143,13 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   finally{locked.current=false;setBusy(false);}
  }
  function figurePicker(block:Bloco,index:number){return <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-2 text-xs font-medium text-foreground hover:bg-muted focus-within:ring-4 focus-within:ring-klasse-gold/20"><ImagePlus className="size-4 text-muted-foreground"/><span>Imagem</span><input type="file" accept="image/png,image/jpeg,image/webp" aria-label={"Inserir imagem na pergunta "+(index+1)} className="sr-only" disabled={busy||richIndex!==null||(block.figuras?.length??0)>=FIGURE_MAX_PER_BLOCK||figureCount(form?.conteudo??[])>=FIGURE_MAX_PER_EXAM} onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(file)void attachFigure(index,file);}}/></label>;}
- function questionScore(block:Bloco,index:number){return isQuestion(block.tipo)&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?<label className="grid min-w-0 gap-1 text-sm">Cotação (valores)<CotacaoInput label={"Cotação da "+numbering[index].label.toLowerCase()} className={input} value={block.cotacao_cent} disabled={richIndex!==null} onChange={v=>patch(index,{cotacao_cent:v})}/>{block.cotacao_cent!==undefined&&cotacaoMax!==null&&block.cotacao_cent>cotacaoMax&&<span className="text-xs text-destructive">Excede a escala da classe.</span>}</label>:null;}
+ function questionScore(block:Bloco,index:number){return authoringProfiles[block.tipo].score&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?<label className="grid min-w-0 gap-1 text-sm">Cotação (valores)<CotacaoInput label={"Cotação da "+numbering[index].label.toLowerCase()} className={input} value={block.cotacao_cent} disabled={richIndex!==null} onChange={v=>patch(index,{cotacao_cent:v})}/>{block.cotacao_cent!==undefined&&cotacaoMax!==null&&block.cotacao_cent>cotacaoMax&&<span className="text-xs text-destructive">Excede a escala da classe.</span>}</label>:null;}
  function focusBlock(index:number,field:"heading"|"type"|"text"="heading"){
   requestAnimationFrame(()=>document.getElementById(field==="heading"?"provas-block-heading-"+index:field==="type"?"provas-block-type-"+index:"provas-block-"+index)?.focus());
  }
  function navigateBlock(index:number){
   if(!form||richIndex!==null||busy||confirm||discard||index<0||index>=form.conteudo.length)return;
-  setActiveBlock(index);focusBlock(index);
+  setAnswerOverride(null);setAlternativeEdit(null);setActiveBlock(index);focusBlock(index);
  }
  function appendBlock(tipo:Bloco["tipo"]){
   if(!form||richIndex!==null||busy||confirm||discard||form.conteudo.length>=80)return;
@@ -155,6 +157,13 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   change("conteudo",[...form.conteudo,questionTemplate(tipo)]);
   setActiveBlock(index);
   focusBlock(index,singleQuestion?"type":"text");
+ }
+ function appendAlinea(index:number){
+  if(!form||richIndex!==null||busy||confirm||discard||form.conteudo.length>=80)return;
+  const insertion=alineaInsertionIndex(form.conteudo,index);
+  if(insertion===null)return;
+  const next=[...form.conteudo];next.splice(insertion,0,questionTemplate("alinea"));
+  change("conteudo",next);setActiveBlock(insertion);focusBlock(insertion,"type");
  }
  function removeBlock(index:number){
   if(!form||richIndex!==null||busy||confirm||discard||form.conteudo.length<=1)return;
@@ -189,12 +198,12 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   setOrganizing(false);setStep("questions");
   if(singleQuestion)focusBlock(currentBlock);
  }
- function close(force=false){if(locked.current)return;if((dirty||richIndex!==null)&&!force){setDiscard(true);return;}setInlineFormula(false);setRichIndex(null);setOrganizing(false);setDistribution(false);setForm(null);setSelected(null);setDirty(false);setDiscard(false);setConfirm(null);setError("");if(onDismiss)restoreFocus();}
- function create(){if(printOnly||locked.current)return;setCollapsedGroups([]);setRichIndex(null);setSelected(null);setDistribution(false);setForm(fresh());setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(false);setError("");setNotice("");}
+ function close(force=false){if(locked.current)return;if((dirty||richIndex!==null)&&!force){setDiscard(true);return;}setAnswerOverride(null);setAlternativeEdit(null);setInlineFormula(false);setRichIndex(null);setOrganizing(false);setDistribution(false);setForm(null);setSelected(null);setDirty(false);setDiscard(false);setConfirm(null);setError("");if(onDismiss)restoreFocus();}
+ function create(){if(printOnly||locked.current)return;setAnswerOverride(null);setAlternativeEdit(null);setCollapsedGroups([]);setRichIndex(null);setSelected(null);setDistribution(false);setForm(fresh());setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(false);setError("");setNotice("");}
  async function open(id:string,print=false){
   if(locked.current)return;locked.current=true;setBusy(true);setListError("");setNotice("");
   const c=new AbortController();request.current=c;
-  try{const b=await response(await fetch(endpoint+"?prova="+encodeURIComponent(id)+(printOnly?"&aprovadas=1":""),{cache:"no-store",signal:c.signal}));if(c.signal.aborted)return;setCollapsedGroups([]);setRichIndex(null);setSelected(b.prova);setDistribution(print&&b.prova.estado==="aprovada"&&Boolean(permissions?.distribute));setForm(editable(b.prova));setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(b.prova.estado!=="rascunho"||!permissions?.author);setError("");}
+  try{const b=await response(await fetch(endpoint+"?prova="+encodeURIComponent(id)+(printOnly?"&aprovadas=1":""),{cache:"no-store",signal:c.signal}));if(c.signal.aborted)return;setAnswerOverride(null);setAlternativeEdit(null);setCollapsedGroups([]);setRichIndex(null);setSelected(b.prova);setDistribution(print&&b.prova.estado==="aprovada"&&Boolean(permissions?.distribute));setForm(editable(b.prova));setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(b.prova.estado!=="rascunho"||!permissions?.author);setError("");}
   catch(e){if(!c.signal.aborted)setListError(e instanceof Error?e.message:"Erro ao abrir a prova.");}
   finally{if(request.current===c){request.current=null;locked.current=false;setBusy(false);}}
  }
@@ -363,6 +372,8 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
        <p role="status" className="text-sm font-semibold text-klasse-green dark:text-foreground">{mixed?numbering[currentBlock]?.label+" · posição "+(currentBlock+1)+" de "+form.conteudo.length:"Pergunta "+(currentBlock+1)+" de "+form.conteudo.length}</p>
        <details key={"question-menu-"+currentBlock} className="relative"><summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-xl px-2 text-xs text-muted-foreground"><Ellipsis className="size-4"/> {isQuestion(form.conteudo[currentBlock].tipo)?"Opções da pergunta":"Opções do elemento"}</summary><div className="absolute right-0 top-full z-20 min-w-48 space-y-1 rounded-xl border border-border bg-card p-2 shadow-sm">
           {currentBlock<form.conteudo.length-1&&<Button type="button" size="sm" variant="ghost" className="w-full justify-start" disabled={busy||form.conteudo.length>=80} onClick={()=>appendBlock("discursiva")}><Plus/> Nova pergunta</Button>}
+          {alineaInsertionIndex(form.conteudo,currentBlock)!==null&&<Button type="button" size="sm" variant="ghost" className="w-full justify-start" disabled={busy||form.conteudo.length>=80} onClick={()=>appendAlinea(currentBlock)}><Plus/> Adicionar alínea</Button>}
+          {authoringProfiles[form.conteudo[currentBlock].tipo].answer==="none"&&!showAnswerSettings(form.conteudo[currentBlock],answerOverride===currentBlock)&&<Button type="button" size="sm" variant="ghost" className="w-full justify-start" disabled={busy} onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;setAnswerOverride(currentBlock);}}><Plus/> Configurar espaço de resposta</Button>}
           {form.conteudo.length>1&&<Button type="button" size="sm" variant="ghost" className="w-full justify-start" disabled={busy} onClick={showOrder}><ListOrdered/> Organizar perguntas</Button>}
           <Button type="button" size="sm" variant="ghost" className="w-full justify-start text-destructive" aria-label={"Remover bloco "+(currentBlock+1)} disabled={busy||form.conteudo.length===1} onClick={e=>{const menu=e.currentTarget.closest("details");if(menu)menu.open=false;removeBlock(currentBlock);}}><Trash2/> Remover</Button>
         </div></details>
@@ -373,7 +384,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
      </div>}
      {form.conteudo.map((block,index)=>(singleQuestion&&index!==currentBlock)||(!singleQuestion&&block.tipo!=="grupo"&&collapsedGroups.includes(numbering[index].group))?null:<div key={index} className={inlineFormula?"min-w-0":singleQuestion?"min-w-0 space-y-3":"min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4 "+(block.tipo==="grupo"?"border-l-4 border-l-klasse-green":"")}>
       <h4 id={"provas-block-heading-"+index} tabIndex={-1} className={singleQuestion?"sr-only":"text-sm font-semibold text-klasse-green dark:text-foreground"}>{block.tipo==="grupo"?groupAt(index).title:numbering[index].label}{mixed&&<span className="ml-2 text-xs font-normal text-muted-foreground">Posição {index+1}</span>}</h4>
-      {!inlineFormula&&block.tipo==="grupo"&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/30 p-3" aria-label={"Resumo "+groupAt(index).label}>
+      {!inlineFormula&&block.tipo==="grupo"&&<div className={singleQuestion?"flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2":"flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/30 p-3"} aria-label={"Resumo "+groupAt(index).label}>
        <div><p className="text-xs text-muted-foreground">{groupAt(index).label}</p><p className="text-sm font-semibold">{groupAt(index).questions} pergunta(s){!cotacao.qualitative?" · "+formatCotacao(groupAt(index).total)+" val.":""}</p>{!cotacao.qualitative&&groupAt(index).questions>0&&groupAt(index).assigned<groupAt(index).questions&&<p className="text-xs text-muted-foreground">{groupAt(index).questions-groupAt(index).assigned} sem cotação positiva</p>}</div>
        {!singleQuestion&&<Button type="button" size="sm" variant="outline" aria-expanded={!collapsedGroups.includes(numbering[index].group)} onClick={()=>setCollapsedGroups(old=>old.includes(numbering[index].group)?old.filter(v=>v!==numbering[index].group):[...old,numbering[index].group])}>{collapsedGroups.includes(numbering[index].group)?<><ChevronDown/> Expandir perguntas</>:<><ChevronUp/> Recolher perguntas</>}</Button>}
       </div>}
@@ -381,20 +392,21 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
        {singleQuestion&&questionScore(block,index)}
        {!singleQuestion&&<details key="desktop-options" open className="col-span-full w-full sm:w-auto"><summary className={"flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm text-muted-foreground "+(singleQuestion?"":"hidden")}><Ellipsis className="size-4"/> {isQuestion(block.tipo)?"Opções da pergunta":"Opções do elemento"}</summary><div className="flex w-full flex-wrap gap-1 sm:w-auto"><Button size="sm" variant="ghost" className="text-destructive" aria-label={"Remover bloco "+(index+1)} disabled={richIndex!==null||form.conteudo.length===1} onClick={()=>removeBlock(index)}><Trash2/> Remover</Button></div></details>}
       </div>}
-      {singleQuestion&&block.tipo!=="grupo"?<RichQuestionEditor key={editorEpoch+":"+index} inline fieldId={"provas-block-"+index} placeholder={placeholders[block.tipo]} block={block} label={fieldLabel(index)} disabled={busy||Boolean(confirm)||discard} onChange={part=>patch(index,part)} onFormulaOpenChange={open=>{setInlineFormula(open);setRichIndex(open?index:null);}} attachment={figurePicker(block,index)}/>:<div className="space-y-2">
+      {singleQuestion&&!inlineFormula&&block.tipo==="alinea"&&<p className="text-xs text-muted-foreground">{alineaParentIndex(form.conteudo,index)===null?"Alínea sem pergunta anterior":"Da "+numbering[alineaParentIndex(form.conteudo,index)!].label.toLocaleLowerCase("pt")} · {numbering[index].short}</p>}
+      {singleQuestion&&block.tipo!=="grupo"?<RichQuestionEditor key={editorEpoch+":"+index} inline fieldId={"provas-block-"+index} placeholder={placeholders[block.tipo]} block={block} label={fieldLabel(index)} disabled={busy||Boolean(confirm)||discard} onChange={part=>patch(index,part)} onFormulaOpenChange={open=>{setInlineFormula(open);setRichIndex(open?index:null);}} attachment={authoringProfiles[block.tipo].image?figurePicker(block,index):undefined}/>:<div className="space-y-2">
         {(singleQuestion||!isQuestion(block.tipo))&&(block.rich?<p className="block text-sm font-medium">{blockFieldLabel(block.tipo)}{block.tipo==="grupo"?" (opcional)":""}</p>:<label htmlFor={"provas-block-"+index} className="block text-sm font-medium">{blockFieldLabel(block.tipo)}{block.tipo==="grupo"?" (opcional)":""}</label>)}
-         {(block.tipo==="texto"||block.tipo==="grupo")&&<div className="flex items-start gap-2 rounded-xl bg-muted/30 p-3 text-xs text-muted-foreground">{block.tipo==="texto"?<FileText className="size-4 shrink-0"/>:<Heading className="size-4 shrink-0"/>}<p>{structureHelp[block.tipo]}</p></div>}
-        {block.rich?<div className="min-h-20 min-w-0 break-words whitespace-pre-wrap rounded-xl border border-border bg-muted/20 p-3 text-sm">{block.rich.segments.map((segment,i)=>segment.kind==="break"?<br key={i}/>:segment.kind==="math"?<span key={i} className="inline-block max-w-full overflow-x-auto px-1 align-middle" aria-label={segment.latex} dangerouslySetInnerHTML={{__html:mathMarkup(segment.latex)??""}}/>:<span key={i} className={(segment.marks.includes("bold")?"font-bold ":"")+(segment.marks.includes("italic")?"italic ":"")+(segment.marks.includes("underline")?"underline":"")}>{segment.text}</span>)}</div>:<textarea className={input+" resize-y group-data-[keyboard-open=true]/modal:max-h-[var(--modal-writing-height)] group-data-[keyboard-open=true]/modal:overflow-y-auto group-data-[keyboard-open=true]/modal:resize-none"} id={"provas-block-"+index} aria-label={fieldLabel(index)} rows={singleQuestion?5:4} maxLength={3000} value={block.tipo==="grupo"?groupTitleInput(block.texto):block.texto} placeholder={placeholders[block.tipo]} disabled={richIndex!==null} onChange={e=>patch(index,{texto:block.tipo==="grupo"&&!e.target.value.trim()?UNTITLED_GROUP:e.target.value})}/>}
-        <Button type="button" id={"provas-rich-"+index} size="sm" variant="outline" className="w-full sm:w-auto" disabled={richIndex!==null} onClick={e=>{richTrigger.current=e.currentTarget;setStartFormula(block.tipo==="calculo"&&!block.rich);setActiveBlock(index);setRichIndex(index);}}><Pencil/> {block.rich?"Editar conteúdo formatado":block.tipo==="calculo"?"Inserir fórmula":"Formatar / inserir fórmulas"}</Button>
+         {!singleQuestion&&(block.tipo==="texto"||block.tipo==="grupo")&&<div className="flex items-start gap-2 rounded-xl bg-muted/30 p-3 text-xs text-muted-foreground">{block.tipo==="texto"?<FileText className="size-4 shrink-0"/>:<Heading className="size-4 shrink-0"/>}<p>{structureHelp[block.tipo]}</p></div>}
+        {block.rich?<div className="min-h-20 min-w-0 break-words whitespace-pre-wrap rounded-xl border border-border bg-muted/20 p-3 text-sm">{block.rich.segments.map((segment,i)=>segment.kind==="break"?<br key={i}/>:segment.kind==="math"?<span key={i} className="inline-block max-w-full overflow-x-auto px-1 align-middle" aria-label={segment.latex} dangerouslySetInnerHTML={{__html:mathMarkup(segment.latex)??""}}/>:<span key={i} className={(segment.marks.includes("bold")?"font-bold ":"")+(segment.marks.includes("italic")?"italic ":"")+(segment.marks.includes("underline")?"underline":"")}>{segment.text}</span>)}</div>:<textarea className={input+" resize-y group-data-[keyboard-open=true]/modal:max-h-[var(--modal-writing-height)] group-data-[keyboard-open=true]/modal:overflow-y-auto group-data-[keyboard-open=true]/modal:resize-none"} id={"provas-block-"+index} aria-label={fieldLabel(index)} rows={singleQuestion&&block.tipo==="grupo"?2:singleQuestion?5:4} maxLength={3000} value={block.tipo==="grupo"?groupTitleInput(block.texto):block.texto} placeholder={placeholders[block.tipo]} disabled={richIndex!==null} onChange={e=>patch(index,{texto:block.tipo==="grupo"&&!e.target.value.trim()?UNTITLED_GROUP:e.target.value})}/>}
+        {(!singleQuestion||Boolean(block.rich))&&<Button type="button" id={"provas-rich-"+index} size="sm" variant="outline" className="w-full sm:w-auto" disabled={richIndex!==null} onClick={e=>{richTrigger.current=e.currentTarget;setStartFormula(block.tipo==="calculo"&&!block.rich);setActiveBlock(index);setRichIndex(index);}}><Pencil/> {block.rich?"Editar conteúdo formatado":block.tipo==="calculo"?"Inserir fórmula" :"Formatar / inserir fórmulas"}</Button>}
        </div>}
  
-      {!inlineFormula&&isQuestion(block.tipo)&&(()=>{
+      {!inlineFormula&&isQuestion(block.tipo)&&(!singleQuestion||showAnswerSettings(block,answerOverride===index))&&(()=>{
         const answer=respostaLayout(block.tipo,block.linhas,block.resposta_formato);
         const format:RespostaFormato=answer.kind==="box"?"retangulo":answer.kind==="lines"?"linhas":"nenhum";
         const cm=(mm:number)=>(mm/10).toFixed(1).replace(".",",")+" cm";
         const setSize=(n:number)=>patch(index,{linhas:n===0?0:format==="retangulo"?Math.max(3,n):n,resposta_formato:n===0?"nenhum":format});
-        return <details key={singleQuestion?"mobile-answer":"desktop-answer"} open={!singleQuestion} className={singleQuestion?"min-w-0 border-b border-border pb-1":"min-w-0 rounded-xl border border-border p-3"} aria-label={"Espaço para resposta "+(index+1)}>
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden"><span>Espaço para resposta <span className="text-xs font-normal text-muted-foreground">· {answer.kind==="none"?"Nenhum":answer.kind==="box"?"Rectângulo "+cm(answer.heightMm):answer.count+" linhas"}</span></span><ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true"/></summary>
+        return <details key={singleQuestion?"mobile-answer":"desktop-answer"} open={!singleQuestion||answerOverride===index} className={singleQuestion?"min-w-0 border-b border-border pb-1":"min-w-0 rounded-xl border border-border p-3"} aria-label={"Espaço para resposta "+(index+1)}>
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden"><span>{singleQuestion&&block.tipo==="desenho"?"Espaço para desenho":"Espaço para resposta"} <span className="text-xs font-normal text-muted-foreground">· {answer.kind==="none"?"Nenhum":answer.kind==="box"?"Rectângulo "+cm(answer.heightMm):answer.count+" linhas"}</span></span><ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true"/></summary>
           <div className="mt-2 space-y-2">
           <div role="group" aria-label={"Formato da resposta "+(index+1)} className="grid grid-cols-3 gap-1.5">
             {([["linhas","Linhas"],["retangulo","Rectângulo"],["nenhum","Nenhum"]] as const).map(([value,label])=><Button key={value} type="button" size="sm" variant="outline" aria-pressed={format===value} className={"min-h-11 min-w-0 whitespace-normal px-1 "+(format===value?"border-klasse-gold bg-klasse-gold/10 ring-1 ring-klasse-gold/25":"")} onClick={()=>patch(index,{resposta_formato:value,linhas:value==="nenhum"?0:value==="retangulo"?Math.max(3,block.linhas||6):block.linhas||3})}>{label}</Button>)}
@@ -426,14 +438,14 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
        </div>)}</div>}
        {!singleQuestion&&<p className="text-xs text-muted-foreground">PNG, JPEG ou WebP · até 6 imagens</p>}
       </div>}
-      {!inlineFormula&&block.tipo==="escolha"&&<div className="space-y-2">
+      {!inlineFormula&&authoringProfiles[block.tipo].alternatives&&<div className="space-y-2">
        {block.alternativas===undefined?<><p className="text-xs text-muted-foreground">Alternativas no enunciado.</p><Button type="button" size="sm" variant="outline" disabled={richIndex!==null} onClick={()=>patch(index,{alternativas:["",""]})}><Plus/> Separar alternativas</Button></>:<>
-       <p className="text-sm font-medium">Alternativas</p>
-       {block.alternativas.map((alternative,j)=><div key={j} className="flex min-w-0 items-center gap-2"><label className="flex min-w-0 flex-1 items-center gap-2 text-sm"><span>{String.fromCharCode(65+j)})</span><input className={input} aria-label={"Alternativa "+String.fromCharCode(65+j)+" da "+numbering[index].label.toLowerCase()} maxLength={500} value={alternative} disabled={richIndex!==null} onChange={e=>patch(index,{alternativas:block.alternativas!.map((a,k)=>j===k?e.target.value:a)})}/></label><Button type="button" size="sm" variant="ghost" disabled={richIndex!==null||block.alternativas!.length<=2} aria-label={"Remover alternativa "+String.fromCharCode(65+j)} onClick={()=>patch(index,{alternativas:block.alternativas!.filter((_,k)=>j!==k)})}><Trash2/><span className="sr-only">Remover</span></Button></div>)}
+       <div className="flex items-center justify-between gap-2"><p className="text-sm font-medium">Alternativas</p>{singleQuestion&&<Button type="button" size="sm" variant="ghost" aria-expanded={alternativeEdit===index} onClick={()=>setAlternativeEdit(v=>v===index?null:index)}>{alternativeEdit===index?"Concluir":"Gerir alternativas"}</Button>}</div>
+       {block.alternativas.map((alternative,j)=><div key={j} className="flex min-w-0 items-center gap-2"><label className="flex min-w-0 flex-1 items-center gap-2 text-sm"><span>{String.fromCharCode(65+j)})</span><input className={input} aria-label={"Alternativa "+String.fromCharCode(65+j)+" da "+numbering[index].label.toLowerCase()} maxLength={500} value={alternative} disabled={richIndex!==null} onChange={e=>patch(index,{alternativas:block.alternativas!.map((a,k)=>j===k?e.target.value:a)})}/></label>{(!singleQuestion||alternativeEdit===index)&&<Button type="button" size="sm" variant="ghost" disabled={richIndex!==null||block.alternativas!.length<=2} aria-label={"Remover alternativa "+String.fromCharCode(65+j)} onClick={()=>{if(alternative.trim()&&!window.confirm("Remover esta alternativa?"))return;patch(index,{alternativas:block.alternativas!.filter((_,k)=>j!==k)});}}><Trash2/><span className="sr-only">Remover</span></Button>}</div>)}
        <Button type="button" size="sm" variant="outline" disabled={richIndex!==null||block.alternativas.length>=8} onClick={()=>patch(index,{alternativas:[...block.alternativas!,""]})}><Plus/> Adicionar alternativa</Button></>}
       </div>}
-      {!inlineFormula&&block.tipo==="verdadeiro_falso"&&<p className="text-sm text-muted-foreground">Na folha: ( ) V  ·  ( ) F</p>}
-      {!inlineFormula&&block.tipo==="lacunas"&&<p className="text-xs text-muted-foreground">Utilize ____ no enunciado para indicar cada lacuna.</p>}
+      {!inlineFormula&&block.tipo==="verdadeiro_falso"&&<p className="text-sm text-muted-foreground" aria-label="Formato verdadeiro ou falso">○ V &nbsp; ○ F</p>}
+      {!inlineFormula&&!singleQuestion&&block.tipo==="lacunas"&&<p className="text-xs text-muted-foreground">Utilize ____ no enunciado para indicar cada lacuna.</p>}
        {!singleQuestion&&questionScore(block,index)}
       {!singleQuestion&&isQuestion(block.tipo)&&<div className="min-w-0">{!block.rich&&richIndex===null&&["calculo","discursiva","alinea"].includes(block.tipo)&&<details key={singleQuestion?"mobile-symbols":"desktop-symbols"} open={!singleQuestion}><summary className={"min-h-11 cursor-pointer py-2 text-sm text-muted-foreground "+(singleQuestion?"":"hidden")}>Símbolos matemáticos</summary><div className="flex flex-wrap gap-1">{["²","³","√","×","÷","π","½","¼","≤","≥","∪","∩"].map(symbol=><button key={symbol} type="button" aria-label={"Adicionar "+symbol} className="min-h-11 min-w-11 rounded-xl border border-border px-2 py-1 text-base hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20" disabled={block.texto.length>=3000} onClick={()=>patch(index,{texto:block.texto+symbol})}>{symbol}</button>)}</div></details>}</div>}
      </div>)}
