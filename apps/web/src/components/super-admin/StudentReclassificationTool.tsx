@@ -257,7 +257,7 @@ export default function StudentReclassificationTool() {
                   type="checkbox"
                   checked={reprecificarAbertas}
                   onChange={(event) => setReprecificarAbertas(event.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-border text-emerald"
+                  className="mt-1 h-4 w-4 rounded border-border accent-klasse-green"
                 />
                 <span>
                   <span className="block text-sm font-semibold text-foreground">Atualizar meses abertos</span>
@@ -270,7 +270,7 @@ export default function StudentReclassificationTool() {
                   type="checkbox"
                   checked={reprecificarPagas}
                   onChange={(event) => setReprecificarPagas(event.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-rose-300 text-rose-600"
+                  className="mt-1 h-4 w-4 rounded border-border accent-destructive"
                 />
                 <span>
                   <span className="block text-sm font-semibold text-rose-950 dark:text-rose-100">Atualizar meses pagos</span>
