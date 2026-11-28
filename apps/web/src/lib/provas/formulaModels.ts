@@ -122,3 +122,26 @@ export function modelStarter(id:FormulaModelId,values:readonly string[]):Omit<Ex
  if(id==="soma_fracoes")return [{operator:"+",model:"fracao",values:values.slice(0,2)},{operator:"+",model:"fracao",values:values.slice(2,4)}];
  return [{operator:"+",model:id,values:[...values]}];
 }
+
+
+// Store only catalog IDs and category for the current browser tab. Never store
+// authored expressions, school data, or pupil/teacher details here.
+export type FormulaCatalogPreference={category:FormulaCategory;recent:FormulaModelId[]};
+export const defaultFormulaCatalogPreference:FormulaCatalogPreference={category:"Aritmética",recent:[]};
+export function sanitizeFormulaCatalogPreference(value:unknown):FormulaCatalogPreference{
+ if(!value||typeof value!=="object")return defaultFormulaCatalogPreference;
+ const candidate=value as {category?:unknown;recent?:unknown};
+ const category=formulaCategories.find(c=>c===candidate.category)??"Aritmética";
+ const recent=Array.isArray(candidate.recent)?Array.from(new Set(candidate.recent.filter((id):id is FormulaModelId=>formulaModels.some(m=>m.id===id)))).slice(0,4):[];
+ return {category,recent};
+}
+const catalogPreferenceKey="klasse:provas:formula-catalog:v1";
+export function readFormulaCatalogPreference():FormulaCatalogPreference{
+ try{return sanitizeFormulaCatalogPreference(JSON.parse(sessionStorage.getItem(catalogPreferenceKey)??"null"));}catch{return defaultFormulaCatalogPreference;}
+}
+export function rememberFormulaCatalogPreference(category:FormulaCategory,model?:FormulaModelId):FormulaCatalogPreference{
+ const previous=readFormulaCatalogPreference();
+ const next=sanitizeFormulaCatalogPreference({category,recent:model?[model,...previous.recent]:previous.recent});
+ try{sessionStorage.setItem(catalogPreferenceKey,JSON.stringify(next));}catch{/* storage is optional */}
+ return next;
+}

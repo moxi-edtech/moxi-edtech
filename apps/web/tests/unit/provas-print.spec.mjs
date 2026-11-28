@@ -533,3 +533,171 @@ test("assessment calendar separates class schedules, escapes names and excludes 
  assert.match(html,/@page\{size:A4/);assert.match(html,/7A &lt;script&gt;/);assert.match(html,/Curtume &amp; Escola/);assert.match(html,/08:00 – 09:30/);assert.match(html,/14:00 – 15:30/);assert.equal((html.match(/<section>/g)||[]).length,2);assert.doesNotMatch(html,/RASCUNHO_TEST|CANCELADO_TEST/);
  const draft=assessmentCalendarHtml({...input,conference:true});assert.match(draft,/DOCUMENTO DE CONFERÊNCIA/);assert.match(draft,/RASCUNHO_TEST/);assert.doesNotMatch(draft,/CANCELADO_TEST/);
 });
+
+
+test("signed operands preserve unary minus, subtraction and power precedence",()=>{
+ const {parseMath,serializeMath,editableValueNode,validMathToken,validMathExpression}=require("../../src/lib/provas/formulaAst.ts");
+ for(const source of ["-3","2-3","2+(-3)","-3^{2}","(-3)^{2}","x^{-2}","\\frac{-7}{-5}","\\begin{pmatrix}-1&2\\\\3&-4\\end{pmatrix}"]){
+  const tree=parseMath(source);assert.ok(tree,source);assert.equal(serializeMath(tree),source);assert.equal(validMathExpression(tree),source);
+ }
+ assert.equal(parseMath("-3")[0].value,"-3");
+ assert.equal(parseMath("2-3")[1].value,"-");
+ assert.equal(validMathToken("-3.5"),true);
+ assert.equal(validMathToken("-"),false);
+ const power=parseMath("3^{2}");
+ assert.equal(serializeMath([editableValueNode("-3",[],power.slice(1),power[0]),...power.slice(1)]),"(-3)^{2}");
+ const sum=parseMath("2+3");
+ assert.equal(serializeMath([...sum.slice(0,2),editableValueNode("-3",sum.slice(0,2),[],sum[2])]),"2+(-3)");
+ const negative=parseMath("-3^{2}");
+ assert.equal(serializeMath([editableValueNode("-4",[],negative.slice(1),negative[0]),...negative.slice(1)]),"-4^{2}");
+});
+test("grouping contiguous siblings preserves scripts and rejects unsafe ungrouping",()=>{
+ const {parseMath,serializeMath,groupMathRange,ungroupMathRange}=require("../../src/lib/provas/formulaAst.ts");
+ const t=parseMath("2+3+4");
+ const grouped=groupMathRange(t,2,4);assert.ok(grouped);
+ assert.equal(serializeMath(grouped),"2+(3+4)");
+ assert.equal(serializeMath(ungroupMathRange(grouped,2)),"2+3+4");
+ assert.equal(groupMathRange(t,1,2),null);
+ const power=parseMath("2^{3}+4");
+ assert.equal(groupMathRange(power,0,0),null);
+ assert.equal(groupMathRange(power,1,2),null);
+ assert.equal(serializeMath(groupMathRange(power,0,1)),"(2^{3})+4");
+ assert.equal(ungroupMathRange(parseMath("(2+3)^{2}"),0),null);
+ assert.equal(ungroupMathRange(parseMath("2(3+4)"),1),null);
+ assert.equal(ungroupMathRange(parseMath("{2}"),0),null);
+});
+test("imported formulas retain unsupported notation and numeric slot boundaries",()=>{
+ const {parseMath,serializeMath}=require("../../src/lib/provas/formulaAst.ts");
+ const {formulaValueSlots,updateFormulaValues}=require("../../src/lib/provas/formulaRecovery.ts");
+ const source="\\left(2+\\frac{3}{4}\\right)";
+ assert.equal(serializeMath(parseMath(source)),source);
+ assert.equal(parseMath("\\left|2+\\frac{3}{4}\\right|"),null);
+ const slots=formulaValueSlots(source);assert.deepEqual(slots.map(s=>s.value),["2","3","4"]);
+ assert.equal(updateFormulaValues(source,slots.map(s=>s.value)),source);
+ assert.equal(updateFormulaValues(source,["7","3","4"]),"\\left(7+\\frac{3}{4}\\right)");
+ assert.equal(updateFormulaValues(source,["","3","4"]),null);
+ assert.equal(updateFormulaValues(source,["\\htmlClass{x}{2}","3","4"]),null);
+ const recognized="\\frac{-7}{5}+x^{-2}";
+ assert.equal(serializeMath(parseMath(recognized)),recognized);
+});
+
+
+test("visual composition attaches scripts to whole operands and inserts outside them",()=>{
+ const {parseMath,serializeMath,attachMathScript,mathInsertionIndex,editableValueNode,validMathExpression}=require("../../src/lib/provas/formulaAst.ts");
+ const t=parseMath("12+3");
+ const powered=attachMathScript(t,0,"^");assert.ok(powered);
+ assert.equal(validMathExpression(powered.nodes),"{12}^{2}+3");
+ assert.equal(powered.index,1);
+ assert.equal(attachMathScript(powered.nodes,0,"^"),null);
+ assert.equal(attachMathScript(t,1,"^"),null);
+ const indexed=attachMathScript(powered.nodes,0,"_");assert.ok(indexed);
+ assert.equal(validMathExpression(indexed.nodes),"{12}^{2}_{1}+3");
+ assert.equal(mathInsertionIndex(indexed.nodes,0,"after"),3);
+ assert.equal(mathInsertionIndex(indexed.nodes,2,"before"),0);
+ assert.equal(mathInsertionIndex(indexed.nodes,1,"after"),3);
+ assert.equal(mathInsertionIndex(indexed.nodes,1,"replace"),1);
+ assert.equal(mathInsertionIndex([],null,"end"),0);
+ assert.equal(serializeMath(attachMathScript(parseMath("-3"),0,"^").nodes),"(-3)^{2}");
+ const power=parseMath("x^{2}");
+ assert.equal(serializeMath([editableValueNode("12",[],power.slice(1),power[0]),...power.slice(1)]),"{12}^{2}");
+ assert.equal(serializeMath(t),"12+3");
+});
+
+
+test("visual imports round-trip scalable delimiters and mathematical accents without normalization",()=>{
+ const {parseMath,serializeMath,validMathExpression,replaceMathAt,tokenNode}=require("../../src/lib/provas/formulaAst.ts");
+ for(const source of ["\\left(2+\\frac{3}{4}\\right)","\\left[\\left(2+3\\right)^{2}\\right]","\\vec{x}+\\overline{AB}","\\hat{x}+\\bar{2}","\\mathbf{x}+\\mathrm{A}+\\mathit{y}","\\underline{7}","\\frac{\\left(2+3\\right)}{5}"]){
+  const tree=parseMath(source);assert.ok(tree,source);assert.equal(serializeMath(tree),source);assert.equal(validMathExpression(tree),source);
+ }
+ const source="\\left(2+\\frac{3}{4}\\right)";
+ assert.equal(serializeMath(replaceMathAt(parseMath(source),[{index:0,slot:"body"}],[tokenNode("8")])), "\\left(8\\right)");
+ assert.equal(parseMath("\\left(2\\right]"),null);
+ assert.equal(parseMath("\\htmlClass{x}{2}"),null);
+ assert.equal(parseMath("\\text{A}+2"),null);
+});
+
+test("matrix navigation is row-major and retains nested values and boundaries",()=>{
+ const {parseMath,adjacentMathCell,serializeMath}=require("../../src/lib/provas/formulaAst.ts");
+ const source="\\begin{pmatrix}1&2\\\\\\frac{3}{4}&-5\\end{pmatrix}",tree=parseMath(source);
+ assert.ok(tree);
+ const first=[{index:0,slot:"cell:0:0"}],second=[{index:0,slot:"cell:0:1"}],third=[{index:0,slot:"cell:1:0"},{index:0,slot:"numerator"}],last=[{index:0,slot:"cell:1:1"}];
+ assert.equal(adjacentMathCell(tree,first,-1),null);
+ assert.deepEqual(adjacentMathCell(tree,first,1),{path:second,index:0,value:"2"});
+ assert.deepEqual(adjacentMathCell(tree,second,1),{path:third,index:0,value:"3"});
+ assert.deepEqual(adjacentMathCell(tree,third,1),{path:last,index:0,value:"-5"});
+ assert.deepEqual(adjacentMathCell(tree,last,-1),{path:third,index:0,value:"3"});
+ assert.equal(adjacentMathCell(tree,last,1),null);
+ assert.equal(serializeMath(tree),source);
+ assert.equal(adjacentMathCell(tree,[],1),null);
+});
+
+
+test("all catalog models can be added instantly and repeatedly to a visual expression",()=>{
+ const {formulaModels,modelExpression}=require("../../src/lib/provas/formulaModels.ts");
+ const {parseMath,appendMathModel,serializeMath,validMathExpression,modelMathTree,replaceMathAt,mathTreeValid}=require("../../src/lib/provas/formulaAst.ts");
+ const seed=parseMath("2");
+ for(const model of formulaModels){
+  const expected=modelExpression(model.id,model.fields.map(f=>f.example));
+  const first=appendMathModel([],model.id);
+  assert.ok(first,model.id);assert.equal(first.index,0);assert.equal(serializeMath(first.nodes),expected);
+  const joined=appendMathModel(seed,model.id);
+  assert.ok(joined,model.id);assert.equal(joined.index,2);
+  assert.equal(validMathExpression(joined.nodes),"2+"+expected,model.id);
+  assert.equal(serializeMath(seed),"2","existing expression is immutable");
+  const repeat=appendMathModel(first.nodes,model.id);
+  assert.ok(repeat,model.id);assert.equal(validMathExpression(repeat.nodes),expected+"+"+expected,model.id);
+ }
+ assert.equal(serializeMath(appendMathModel(parseMath("2+"),"fracao").nodes),"2+\\frac{3}{4}");
+ assert.equal(serializeMath(appendMathModel(parseMath("2="),"numero").nodes),"2=3");
+ assert.equal(serializeMath(appendMathModel(seed,"raiz","\\times").nodes),"2\\times\\sqrt{25}");
+ const base=parseMath("\\frac{2}{5}");
+ const nested=appendMathModel(seed,"raiz");
+ assert.equal(validMathExpression(replaceMathAt(base,[{index:0,slot:"numerator"}],nested.nodes)),"\\frac{2+\\sqrt{25}}{5}");
+ const matrix=modelMathTree("matriz");
+ const nestedGrid=replaceMathAt(matrix,[{index:0,slot:"cell:0:0"}],matrix);
+ assert.equal(mathTreeValid(nestedGrid,true),false,"nested grids must remain blocked");
+ assert.equal(appendMathModel(parseMath("1".repeat(299)),"fracao"),null,"character limit remains enforced");
+});
+
+
+test("direct removal preserves base-script ownership, transparent braces and numeric boundaries",()=>{
+ const {parseMath,removeMathElement,serializeMath,validMathExpression,mathAt}=require("../../src/lib/provas/formulaAst.ts");
+ const remove=(source,path,index)=>{const tree=parseMath(source);assert.ok(tree,source);const result=removeMathElement(tree,path,index);assert.ok(result,source);assert.equal(serializeMath(tree),source,"removal must be immutable");return result;};
+ assert.equal(serializeMath(remove("x_{1}^{2}+3",[],0).nodes),"+3");
+ assert.equal(serializeMath(remove("x ^{2}+3",[],0).nodes),"+3");
+ assert.equal(serializeMath(remove("x_{1}^{2}+3",[],2).nodes),"x_{1}+3");
+ const grouped=remove("{12}^{3}",[{index:0,slot:"body"}],0);
+ assert.deepEqual(grouped.path,[]);assert.deepEqual(grouped.nodes,[]);
+ const empty=remove("\\frac{3}{4}",[{index:0,slot:"numerator"}],0);
+ assert.deepEqual(mathAt(empty.nodes,empty.path),[]);
+ assert.equal(validMathExpression(empty.nodes),null,"empty required slots must not be saved");
+ const tree=parseMath("2+3");
+ assert.equal(removeMathElement(tree,[],1),null,"removing an operator cannot silently concatenate numbers");
+ assert.equal(serializeMath(tree),"2+3");
+ assert.equal(removeMathElement(tree,[],99),null);
+ assert.equal(removeMathElement(tree,[{index:10,slot:"body"}],0),null);
+});
+
+
+test("catalog preferences are bounded, valid and contain only model identifiers",()=>{
+ const {sanitizeFormulaCatalogPreference,readFormulaCatalogPreference,rememberFormulaCatalogPreference}=require("../../src/lib/provas/formulaModels.ts");
+ assert.deepEqual(sanitizeFormulaCatalogPreference(null),{category:"Aritmética",recent:[]});
+ assert.deepEqual(sanitizeFormulaCatalogPreference({category:"invalid",recent:["matriz","matriz","invalid","fracao","raiz","potencia","integral"],formula:"private"}),{category:"Aritmética",recent:["matriz","fracao","raiz","potencia"]});
+ assert.deepEqual(sanitizeFormulaCatalogPreference({category:"Álgebra linear",recent:7}),{category:"Álgebra linear",recent:[]});
+ assert.doesNotThrow(()=>readFormulaCatalogPreference());
+ assert.doesNotThrow(()=>rememberFormulaCatalogPreference("Análise","integral"));
+});
+
+test("Greek variable glyphs normalize to the existing safe commands without broadening command access",()=>{
+ const {editableGreekVariables,normalizeEditableMathValue,mathEditableDisplay,editableMathToken,validMathToken,parseMath,serializeMath,validMathExpression,editableValueNode}=require("../../src/lib/provas/formulaAst.ts");
+ for(const [glyph,command] of editableGreekVariables){
+  assert.equal(normalizeEditableMathValue(glyph),command);
+  assert.equal(mathEditableDisplay(command),glyph);
+  assert.equal(editableMathToken(command),true);
+  assert.equal(validMathToken(command),true);
+  assert.equal(serializeMath(parseMath(command)),command);
+  assert.equal(validMathExpression([editableValueNode(command,[],[])]),command);
+ }
+ assert.equal(normalizeEditableMathValue("1,25"),"1.25");
+ for(const raw of ["\\href","\\htmlClass","\\frac","\\theta x","αβ"])assert.equal(validMathToken(normalizeEditableMathValue(raw)),false);
+});
