@@ -655,16 +655,16 @@ export default function SuperAdminOnboardingPage() {
 
         <Tabs defaultValue="candidaturas" value={activeTab} onValueChange={(value) => setActiveTab(value as 'candidaturas' | 'leads' | 'uploads' | 'relatorios')} className="w-full">
           <TabsList className="bg-muted/50 p-1 rounded-xl mb-6">
-            <TabsTrigger value="candidaturas" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="candidaturas" className="rounded-xl font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Candidaturas ({requests.length})
             </TabsTrigger>
-            <TabsTrigger value="leads" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="leads" className="rounded-xl font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Leads Diagnóstico ({mLeads.length})
             </TabsTrigger>
-            <TabsTrigger value="uploads" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="uploads" className="rounded-xl font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Uploads ({uploads.length})
             </TabsTrigger>
-            <TabsTrigger value="relatorios" className="rounded-lg font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-emerald shadow-none">
+            <TabsTrigger value="relatorios" className="rounded-xl font-bold text-xs uppercase tracking-tight px-6 data-[state=active]:bg-card data-[state=active]:text-foreground shadow-none">
               Relatórios
             </TabsTrigger>
           </TabsList>
@@ -1177,7 +1177,7 @@ export default function SuperAdminOnboardingPage() {
                       <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Mapeamento de Dores</h4>
                       <div className="grid gap-2">
                         {selectedLead.respostas_json && Object.entries(selectedLead.respostas_json).map(([key, value]: [string, any]) => (
-                          <div key={key} className="flex justify-between items-center p-2 rounded-lg bg-muted border border-border">
+                          <div key={key} className="flex justify-between items-center p-2 rounded-xl bg-muted border border-border">
                             <span className="text-xs font-bold text-muted-foreground uppercase">{key}</span>
                             <Badge variant="outline" className="text-[9px] font-bold uppercase">{value}/4</Badge>
                           </div>
@@ -1335,7 +1335,7 @@ export default function SuperAdminOnboardingPage() {
           <div className="flex bg-muted p-1 rounded-xl my-4">
             <button
               onClick={() => setProvisionTab('existente')}
-              className={`flex-1 py-2 rounded-lg font-bold text-xs uppercase tracking-wider transition-all ${
+              className={`flex-1 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
                 provisionTab === 'existente'
                   ? 'bg-card text-emerald shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'
@@ -1345,7 +1345,7 @@ export default function SuperAdminOnboardingPage() {
             </button>
             <button
               onClick={() => setProvisionTab('nova')}
-              className={`flex-1 py-2 rounded-lg font-bold text-xs uppercase tracking-wider transition-all ${
+              className={`flex-1 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
                 provisionTab === 'nova'
                   ? 'bg-card text-emerald shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'
