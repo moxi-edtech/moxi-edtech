@@ -28,7 +28,7 @@ function SuperAdminThemeFixture() {
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <OperationalMetricCard label="Utilizadores activos · 5 min" value={0} icon={Activity}
           onClick={() => setOpen(true)} dialogOpen={open} />
-        <OperationalMetricCard label="Falhas de processamento" value={null} icon={Activity} />
+        <OperationalMetricCard label="Falhas na fila de processamento" value={null} icon={Activity} />
       </div>
       <div data-testid="super-admin-chart-error"><ChartsSection /></div>
       <section aria-label="Escolas de exemplo" data-testid="super-admin-school-table" className="min-w-0">
