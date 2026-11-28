@@ -233,7 +233,7 @@ function CriarEscolaForm() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">Preencher via Onboarding</h3>
-                  <p className="text-xs text-amber-700/70 font-medium">Use dados já submetidos por uma escola.</p>
+                  <p className="text-xs text-muted-foreground font-medium">Use dados já submetidos por uma escola.</p>
                 </div>
               </div>
               <select 
@@ -403,8 +403,8 @@ function CriarEscolaForm() {
         {currentStep === 3 && creationResult && (
           <div className="space-y-6 ">
             <div className="bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-100 dark:border-emerald-900/60 rounded-[2rem] p-8 text-center space-y-4">
-              <div className="w-20 h-20 bg-emerald-500 rounded-full flex items-center justify-center mx-auto shadow-sm shadow-emerald-200">
-                <CheckCircle2 size={40} className="text-white" />
+              <div className="w-20 h-20 bg-emerald-100 dark:bg-emerald-950/30 rounded-full flex items-center justify-center mx-auto">
+                <CheckCircle2 size={40} className="text-klasse-green dark:text-emerald-300" />
               </div>
               <h2 className="text-2xl font-semibold text-emerald-900 dark:text-emerald-200 font-sora">Escola Criada!</h2>
               <p className="text-emerald-700 dark:text-emerald-300 font-medium">O ambiente para <strong className="text-emerald-900 dark:text-emerald-200">{formData.nome}</strong> está pronto.</p>
