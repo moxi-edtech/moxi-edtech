@@ -66,8 +66,27 @@ export function ModalShell({
       let rect=target.getBoundingClientRect();
       if(target.isContentEditable){
         const selection=window.getSelection();
-        if(selection?.rangeCount&&selection.anchorNode&&target.contains(selection.anchorNode)){
-          const caret=selection.getRangeAt(0).getBoundingClientRect();
+        const node=selection?.focusNode;
+        if(node&&selection&&target.contains(node)){
+          // Use the active end, not the bounding box of a potentially long selection.
+          const range=document.createRange();
+          range.setStart(node,selection.focusOffset);range.collapse(true);
+          let caret=range.getBoundingClientRect();
+          // WebKit can report a zero-height collapsed range at a text boundary
+          // or in an empty paragraph. Measure the adjacent glyph/line instead.
+          if(!caret.height&&node.nodeType===Node.TEXT_NODE){
+            const offset=selection.focusOffset,length=node.textContent?.length??0;
+            if(length){range.setStart(node,offset>0?offset-1:0);range.setEnd(node,offset>0?offset:1);caret=range.getBoundingClientRect();}
+          }
+          if(!caret.height){
+            const parent=node instanceof Element?node:node.parentElement;
+            const line=parent?.closest("p, div, li");
+            if(line&&line!==target&&target.contains(line))caret=line.getBoundingClientRect();
+            else if(node===target&&node.childNodes.length){
+              const child=node.childNodes[Math.min(selection.focusOffset,node.childNodes.length-1)];
+              if(child instanceof Element)caret=child.getBoundingClientRect();
+            }
+          }
           if(caret.height>0)rect=caret;
         }
       }
