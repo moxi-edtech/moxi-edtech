@@ -45,7 +45,8 @@ test("front-end prioritizes global activity and exposes product usage without in
   const usage = read("components/super-admin/ProductUsageWorkspace.tsx");
   const navigation = read("components/super-admin/workspace-navigation.tsx");
   assert.ok(host.indexOf('label="Utilizadores activos · 5 min"') < host.indexOf('label: "Escolas activas"'));
-  assert.ok(host.indexOf('label="Falhas de processamento"') < host.indexOf('label: "Escolas activas"'));
+  assert.ok(host.includes('label="Falhas na fila de processamento"'));
+  assert.ok(host.indexOf('label="Falhas na fila de processamento"') < host.indexOf('label: "Escolas activas"'));
   assert.match(host, /case "\/super-admin\/analise\/utilizacao": return <ProductUsage/);
   assert.match(navigation, /"\/super-admin\/analise\/utilizacao": "Utilização do produto"/);
   assert.match(details, /Dados ainda indisponíveis/);
@@ -76,4 +77,21 @@ test("dashboard samples the request clock after authenticated loading and render
   const health = read("lib/super-admin/escola-saude-utils.ts").split("export function gerarAlertasEscola")[0];
   assert.match(health, /now: number = Date\.now\(\)/);
   assert.match(health, /\(now - new Date\(escola\.ultimo_acesso\)\.getTime\(\)\)/);
+});
+
+test("Super Admin keeps actionable feedback rather than permanent compliance copy", () => {
+  const profile = read("components/super-admin/SchoolOperatingProfileSettings.tsx");
+  const usage = read("components/super-admin/ProductUsageWorkspace.tsx");
+  const host = read("components/super-admin/CommandCenterWorkspace.tsx");
+  const tools = read("components/super-admin/QuickActionsSection.tsx");
+  assert.doesNotMatch(profile, /Área exclusiva do Super Admin|ficam auditadas|Perfil atualizado e auditado/);
+  assert.match(profile, /role=\{message.kind === "error" \? "alert" : "status"\}/);
+  assert.match(profile, /reason\.trim\(\)\.length < 3/);
+  assert.match(profile, /!confirm/);
+  assert.doesNotMatch(usage, /Aguardam uma fonte de métricas validada/);
+  assert.match(usage, /Dados ainda indisponíveis/);
+  assert.doesNotMatch(tools, /acesso institucional rastreável|mensalidades com auditoria/);
+  assert.match(tools, /audit_tag: action.audit_tag/);
+  assert.match(host, /Existem alterações não guardadas/);
+  assert.match(read("components/super-admin/OutboxFailuresWorkspace.tsx"), /Não inclui todas as falhas da API/);
 });
