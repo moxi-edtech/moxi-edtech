@@ -278,8 +278,11 @@ try{
    assert.equal(await free.getByRole("button",{name:"Inserir fórmula",exact:true}).isDisabled(),true);
    await free.getByRole("button",{name:"Preencher Expressão",exact:true}).tap();
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement),true,"empty formula opens the input directly");
+   assert.equal(await free.getByRole("button",{name:"Aplicar",exact:true}).count(),0);
+   assert.equal(await free.getByRole("button",{name:"Inserir fórmula",exact:true}).isDisabled(),true);
    await free.getByLabel("Valor ou variável",{exact:true}).fill("12");
-   await free.getByRole("button",{name:"Aplicar",exact:true}).click();
+   assert.equal(await freePreview.locator("annotation").textContent(),"12");
+
    await free.getByRole("button",{name:"Expressão · 12",exact:true}).click();
    await free.getByRole("button",{name:"Adicionar expoente",exact:true}).tap();
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement&&el.value==="2"),true,"new exponent focuses immediately");
@@ -289,8 +292,9 @@ try{
    await free.getByRole("button",{name:"Expressão inteira",exact:true}).click();
    await free.getByRole("button",{name:"Inserir operador +",exact:true}).tap();
    await free.getByRole("button",{name:"Número / variável",exact:true}).click();
+   await free.getByRole("button",{name:"Introduzir variável",exact:true}).click();
    await free.getByLabel("Valor ou variável",{exact:true}).fill("x");
-   await free.getByRole("button",{name:"Aplicar",exact:true}).click();
+
    await free.getByRole("button",{name:"Adicionar índice",exact:true}).tap();
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement&&el.value==="1"),true,"new subscript focuses immediately");
    assert.equal(await freePreview.locator("annotation").textContent(),"{12}^{3}+x_{1}");
@@ -314,7 +318,17 @@ try{
    await free.getByRole("button",{name:"Inserir matriz",exact:true}).tap();
    assert.equal(await free.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement&&el.value==="1"),true,"matrix shortcut focuses first cell");
    await free.getByLabel("Valor ou variável",{exact:true}).fill("8");
-   assert.match(await freePreview.locator("annotation").textContent(),/\\begin\{pmatrix\}8&2/);
+   const matrixInput=free.getByLabel("Valor ou variável",{exact:true});
+   const stableMatrixInput=await matrixInput.elementHandle();
+   await free.getByRole("button",{name:"Próxima célula",exact:true}).tap();
+   assert.equal(await matrixInput.evaluate((el,previous)=>el===previous&&el===document.activeElement&&el.value==="2",stableMatrixInput),true,"next cell keeps the same native input focused");
+   await matrixInput.fill("6");
+   await free.getByRole("button",{name:"Próxima célula",exact:true}).tap();
+   assert.equal(await matrixInput.inputValue(),"3");
+   await free.getByRole("button",{name:"Célula anterior",exact:true}).tap();
+   assert.equal(await matrixInput.inputValue(),"6");
+   await stableMatrixInput.dispose();
+   assert.match(await freePreview.locator("annotation").textContent(),/\\begin\{pmatrix\}8&6/);
    await noOverflow(page,"free mathematical composition "+width);
    await page.screenshot({path:"apps/web/visual-evidence/provas/formula-livre-"+(isWebKit?"webkit-":"")+width+".png"});
    page.once("dialog",d=>d.accept());
@@ -332,12 +346,12 @@ try{
    await recursive.getByRole("button",{name:"Numerador · 5",exact:true}).click();
    await recursive.getByRole("button",{name:"Número / variável",exact:true}).click();
    await value.fill("x");
-   await recursive.getByRole("button",{name:"Aplicar",exact:true}).click();
+
    await recursive.getByRole("button",{name:"Operador / símbolo",exact:true}).click();
    await recursive.getByRole("button",{name:"Símbolo +",exact:true}).click();
    await recursive.getByRole("button",{name:"Número / variável",exact:true}).click();
    await value.fill("2");
-   await recursive.getByRole("button",{name:"Aplicar",exact:true}).click();
+
    assert.match(await nested.locator("annotation").textContent(),/5x\+2/);
    await recursive.getByRole("button",{name:"Expressão inteira",exact:true}).click();
    await recursive.getByRole("button",{name:"Operador / símbolo",exact:true}).click();
@@ -511,7 +525,7 @@ try{
 
  // Imported formula fixture: no normalization on open, safe value editing, then replacement.
  const importPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
- const importedLatex="\\left(2+\\frac{3}{4}\\right)";
+ const importedLatex="\\left|2+\\frac{3}{4}\\right|";
  let imported={...base,tipo_prova:"trimestral",estado:"rascunho",versao:1,conteudo:[{tipo:"calculo",texto:importedLatex,linhas:2,rich:{version:1,segments:[{kind:"math",latex:importedLatex}]}}]};
  await importPage.route("**/api/escola/**/provas**",async route=>{
   const url=new URL(route.request().url());
@@ -564,7 +578,7 @@ try{
  await importPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
  await importPage.keyboard.press("Tab");
  assert.equal(await fallback.getByRole("button",{name:"Edição avançada (LaTeX)",exact:true}).evaluate(el=>el===document.activeElement),true,"Tab must leave the value input without being trapped");
- assert.equal(await importPreview.locator("annotation").textContent(),"\\left(8+\\frac{3}{4}\\right)");
+ assert.equal(await importPreview.locator("annotation").textContent(),"\\left|8+\\frac{3}{4}\\right|");
  await fallback.getByRole("button",{name:"Cancelar",exact:true}).click();
  assert.equal(await importedQuestion.locator("annotation").textContent(),importedLatex);
  // The original formula remains selected after cancelling, even before a new tap.
@@ -580,9 +594,22 @@ try{
  const raw=fallback.getByLabel("Expressão em LaTeX", {exact:true});
  await raw.fill("\\htmlClass{bad}{x}");
  assert.equal(await fallback.getByRole("button",{name:"Actualizar fórmula",exact:true}).isDisabled(),true);
+ await raw.fill("\\left|7+\\frac{3}{4}\\right|");
+ await fallback.getByRole("button",{name:"Actualizar fórmula",exact:true}).click();
+ assert.equal(await importedQuestion.locator("annotation").textContent(),"\\left|7+\\frac{3}{4}\\right|");
+ assert.equal(await importedQuestion.locator("math").count(),1);
+ await importedQuestion.locator("math").click();
+ await importDialog.getByRole("button",{name:"Editar fórmula",exact:true}).click();
+ await fallback.getByRole("button",{name:"Edição avançada (LaTeX)",exact:true}).click();
  await raw.fill("\\left(7+\\frac{3}{4}\\right)");
  await fallback.getByRole("button",{name:"Actualizar fórmula",exact:true}).click();
- assert.equal(await importedQuestion.locator("annotation").textContent(),"\\left(7+\\frac{3}{4}\\right)");
+ await importedQuestion.locator("math").click();
+ await importDialog.getByRole("button",{name:"Editar fórmula",exact:true}).click();
+ const visualImport=importDialog.getByRole("region",{name:"Compositor de estruturas"});
+ await visualImport.getByRole("button",{name:"Expressão interna · 7",exact:true}).tap();
+ await visualImport.getByLabel("Valor ou variável",{exact:true}).fill("9");
+ await visualImport.getByRole("button",{name:"Actualizar fórmula",exact:true}).click();
+ assert.equal(await importedQuestion.locator("annotation").textContent(),"\\left(9+\\frac{3}{4}\\right)");
  assert.equal(await importedQuestion.locator("math").count(),1);
  await noOverflow(importPage,"imported formula");
  await importPage.close();
