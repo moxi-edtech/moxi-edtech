@@ -2,8 +2,9 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, Building2, ChevronRight, Clock3, Plus, Shield, Users, Wallet, ArrowLeft } from "lucide-react";
+import { Activity, Building2, ChevronRight, Clock3, Plus, Shield, Users, Wallet, ArrowLeft, GraduationCap } from "lucide-react";
 import dynamic from "next/dynamic";
+import CommandCenterDetails from "./CommandCenterDetails";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { SuperAdminWorkspaceContext, resolveWorkspaceRoute, type WorkspaceRoute } from "./workspace-navigation";
@@ -33,11 +34,20 @@ const NewCenter = dynamic(() => import("@/app/super-admin/centros-formacao/novo/
 const Communication = dynamic(() => import("@/app/super-admin/comunicacao/page"), opts);
 const EmailPreview = dynamic(() => import("@/app/super-admin/debug/email-preview/page"), opts);
 const ActiveUsers = dynamic(() => import("./ActiveUsersWorkspace"), opts);
+const Crm = dynamic(() => import("./CrmSection"), opts);
+const MarketingSummary = dynamic(() => import("./MarketingSection"), opts);
+const Tools = dynamic(() => import("./QuickActionsSection"), opts);
 const SchoolMonitor = dynamic(() => import("./escola-monitor/SchoolMonitorWorkspace"), opts);
 
-function WorkspaceBody({ route }: { route: WorkspaceRoute }) {
+function WorkspaceBody({ route, finance, schools, activity }: { route: WorkspaceRoute; finance: ReactNode; schools: ReactNode; activity: ReactNode }) {
   if (route.schoolId) return <SchoolMonitor escolaId={route.schoolId} />;
   switch (route.path) {
+    case "/super-admin/analise/rede": return schools;
+    case "/super-admin/analise/pagamentos": return finance;
+    case "/super-admin/analise/comercial": return <Crm />;
+    case "/super-admin/analise/marketing": return <MarketingSummary />;
+    case "/super-admin/analise/actividade": return activity;
+    case "/super-admin/ferramentas": return <Tools />;
     case "/super-admin/escolas": return <><AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="escolas_list" /><Schools initialSchools={[]} initialProgress={{}} /></>;
     case "/super-admin/escolas/nova": return <NewSchool />;
     case "/super-admin/onboarding": return <Onboarding />;
@@ -61,7 +71,9 @@ function WorkspaceBody({ route }: { route: WorkspaceRoute }) {
   }
 }
 
-export default function CommandCenterWorkspace({ children, afterActions, date, networkStatus, pending, risk, activeUsers }: { children: ReactNode; afterActions: ReactNode; date: string; networkStatus: string; pending?: number; risk?: number; activeUsers: number | null }) {
+type Metrics = { schools: string; students: string; users: string; health: string };
+
+export default function CommandCenterWorkspace({ metrics, finance, schools, activity, date, networkStatus, pending, risk, activeUsers }: { metrics: Metrics; finance: ReactNode; schools: ReactNode; activity: ReactNode; date: string; networkStatus: string; pending?: number; risk?: number; activeUsers: number | null }) {
   const router = useRouter();
   const [stack, setStack] = useState<WorkspaceRoute[]>([]);
   const [revision, setRevision] = useState(0);
@@ -118,7 +130,15 @@ export default function CommandCenterWorkspace({ children, afterActions, date, n
       <PortalSignature />
     </section>
     <section aria-label="Indicadores globais" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-      {children}
+      {[
+        { label: "Escolas activas", value: metrics.schools, icon: Building2, href: "/super-admin/escolas" },
+        { label: "Alunos activos", value: metrics.students, icon: GraduationCap, href: "/super-admin/analise/rede" },
+        { label: "Utilizadores", value: metrics.users, icon: Users, href: "/super-admin/usuarios" },
+        { label: "Saúde das escolas", value: metrics.health, icon: Shield, href: "/super-admin/health" },
+      ].map(({ label, value, icon: Icon, href }) => <button key={label} type="button" aria-haspopup="dialog" aria-expanded={current?.path === href} onClick={() => open(href)} className="group min-w-0 rounded-xl border border-border bg-card p-3 text-left hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4">
+        <span className="flex items-center justify-between gap-2"><span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald/10 text-klasse-green dark:text-emerald-300"><Icon className="h-4 w-4" aria-hidden /></span><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /></span>
+        <span className="mt-3 block break-words text-xs text-muted-foreground">{label}</span><span className="mt-1 block break-words text-xl font-semibold tabular-nums text-foreground">{value}</span>{value === "—" && <span className="mt-1 block text-xs text-muted-foreground">Indisponível</span>}
+      </button>)}
       <button type="button" aria-haspopup="dialog" aria-expanded={current?.path === "/super-admin/usuarios/activos"} onClick={() => open("/super-admin/usuarios/activos")} className="group min-w-0 rounded-xl border border-border bg-card p-3 text-left hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4">
         <span className="flex items-center justify-between gap-2"><span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald/10 text-emerald dark:text-emerald-300"><Activity className="h-4 w-4" aria-hidden /></span><ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden /></span>
         <span className="mt-3 block text-xs text-muted-foreground">Utilizadores activos</span><span className="mt-1 block text-xl font-semibold tabular-nums text-foreground">{activeUsers == null ? "—" : format(activeUsers)}</span><span className="mt-1 block text-xs text-muted-foreground">{activeUsers == null ? "Indisponível" : "Últimos 5 minutos"}</span>
@@ -128,11 +148,11 @@ export default function CommandCenterWorkspace({ children, afterActions, date, n
       <h2 id="super-admin-actions-title" className="text-base font-semibold text-foreground">Ações rápidas</h2>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{actions.map(({ href, label, icon: Icon, count, suffix, indicator }) => <AcaoRapidaCard key={href} dashboardCompact icon={<Icon />} label={label} sublabel={indicator ? count == null ? "Dados indisponíveis" : format(count) + suffix : undefined} unavailable={indicator && count == null} needsAttention={indicator && count != null && count > 0} onClick={() => open(href)} dialogOpen={current?.path === href} />)}</div>
     </section>
-    {afterActions}
+    <CommandCenterDetails onOpen={open} />
     <ModalShell open={Boolean(current)} title={current?.title ?? "Command Center"} size="wide" mobileFullscreen keyboardAware onClose={() => close()} onRestoreFocus={() => trigger.current?.focus({ preventScroll: true })}
       footer={warning ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm"><p>{warning === "busy" ? "Aguarde a conclusão da operação." : "Existem alterações não guardadas."}</p><div className="flex gap-2"><button type="button" className="rounded-xl border border-border px-3 py-2" onClick={() => setWarning(null)}>Continuar</button>{warning === "dirty" && <button type="button" className="rounded-xl bg-destructive px-3 py-2 text-destructive-foreground" onClick={() => close(true)}>Descartar e fechar</button>}</div></div> : undefined}>
       {stack.length > 1 && <button type="button" onClick={back} className="mb-4 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><ArrowLeft className="h-4 w-4" />Voltar</button>}
-      {stack.map((route, i) => <div key={route.href} hidden={i !== stack.length - 1} className="min-w-0" data-workspace-path={route.path}><SuperAdminWorkspaceContext.Provider value={{ ...context, route }}><WorkspaceBody route={route} /></SuperAdminWorkspaceContext.Provider></div>)}
+      {stack.map((route, i) => <div key={route.href} hidden={i !== stack.length - 1} className="min-w-0" data-workspace-path={route.path}><SuperAdminWorkspaceContext.Provider value={{ ...context, route }}><WorkspaceBody route={route} finance={finance} schools={schools} activity={activity} /></SuperAdminWorkspaceContext.Provider></div>)}
     </ModalShell>
   </SuperAdminWorkspaceContext.Provider>;
 }

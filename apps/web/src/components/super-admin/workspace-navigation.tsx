@@ -5,6 +5,12 @@ import { createContext, useContext, useEffect, type ComponentProps } from "react
 import { useRouter } from "next/navigation";
 
 export const workspaceTitles = {
+  "/super-admin/analise/rede": "Acompanhamento das escolas",
+  "/super-admin/analise/pagamentos": "Pagamentos das escolas",
+  "/super-admin/analise/comercial": "Gestão comercial",
+  "/super-admin/analise/marketing": "Marketing e parceiros",
+  "/super-admin/analise/actividade": "Actividade recente",
+  "/super-admin/ferramentas": "Ferramentas",
   "/super-admin/escolas": "Gerir escolas",
   "/super-admin/escolas/nova": "Nova escola",
   "/super-admin/onboarding": "Onboarding",

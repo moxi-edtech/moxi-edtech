@@ -1,5 +1,7 @@
 "use client";
 
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
@@ -12,6 +14,7 @@ import { Send, Paperclip, X, Layout } from "lucide-react";
 type Template = { id: string; label: string };
 
 export default function ComunicacaoPage() {
+  const workspace = useSuperAdminWorkspace();
   const [loading, setLoading] = useState(false);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [formData, setFormData] = useState({
@@ -22,6 +25,7 @@ export default function ComunicacaoPage() {
     isHtml: true,
   });
   const [files, setFiles] = useState<File[]>([]);
+  useWorkspaceGuard("communication", loading, Boolean(formData.to || formData.cc || formData.subject || formData.message || files.length));
 
   useEffect(() => {
     fetch("/api/super-admin/mailer/templates")
@@ -101,18 +105,15 @@ export default function ComunicacaoPage() {
 
   return (
     <div className="min-w-0 space-y-6 pb-16">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold tracking-tight">Comunicação</h1>
-        <p className="text-muted-foreground">Envie e-mails customizados ou utilize templates pré-definidos.</p>
-      </div>
+      {!workspace && <DashboardHeader title="Comunicação" />}
 
       <Card className="border-amber/20 bg-amber/[0.02]">
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2 text-amber">
             <Layout className="h-5 w-5" />
-            <CardTitle className="text-lg">Templates Rápidos</CardTitle>
+            <CardTitle className="text-lg">Modelos</CardTitle>
           </div>
-          <CardDescription>Selecione um modelo para preencher o e-mail automaticamente.</CardDescription>
+          <CardDescription>Seleccione um modelo.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="max-w-md">

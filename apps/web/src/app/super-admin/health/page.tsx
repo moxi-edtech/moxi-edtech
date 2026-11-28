@@ -1,7 +1,8 @@
 // apps/web/src/app/super-admin/health/page.tsx
 'use client';
 
-import { WorkspaceLink } from "@/components/super-admin/workspace-navigation";
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import { useSuperAdminWorkspace, WorkspaceLink } from "@/components/super-admin/workspace-navigation";
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useHealthData } from './hooks';
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 
 export default function AdminHealthDashboard() {
+  const workspace = useSuperAdminWorkspace();
   const {
     loading,
     refreshing,
@@ -39,13 +41,13 @@ export default function AdminHealthDashboard() {
       <div className="min-w-0">
         <div className="w-full min-w-0">
           <div className="animate-pulse space-y-4">
-            <div className="h-8 bg-muted rounded w-1/4"></div>
-            <div className="h-40 bg-muted rounded"></div>
-            <div className="h-10 bg-muted rounded w-full"></div>
+            <div className="h-8 bg-muted rounded-xl w-1/4"></div>
+            <div className="h-40 bg-muted rounded-xl"></div>
+            <div className="h-10 bg-muted rounded-xl w-full"></div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="h-64 bg-muted rounded"></div>
-              <div className="h-64 bg-muted rounded"></div>
-              <div className="h-64 bg-muted rounded"></div>
+              <div className="h-64 bg-muted rounded-xl"></div>
+              <div className="h-64 bg-muted rounded-xl"></div>
+              <div className="h-64 bg-muted rounded-xl"></div>
             </div>
           </div>
         </div>
@@ -59,14 +61,7 @@ export default function AdminHealthDashboard() {
       <div className="w-full min-w-0">
         {/* Header */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-          <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-foreground">Saúde da rede</h1>
-            <p className="text-muted-foreground mt-1">
-              Monitoramento em tempo real do KLASSE • Angola
-              {lastUpdated && <span className="ml-2 text-sm text-muted-foreground">Atualizado: {lastUpdated}</span>}
-            </p>
-          </div>
-          
+          <div>{!workspace && <DashboardHeader title="Saúde da rede" />}{lastUpdated && <p className="text-xs text-muted-foreground">Actualizado: {lastUpdated}</p>}</div>
           <div className="flex flex-wrap gap-2">
             <Button 
               variant="outline" 
@@ -74,7 +69,7 @@ export default function AdminHealthDashboard() {
               onClick={() => loadHealthData()}
               disabled={refreshing}
             >
-              {refreshing ? 'Atualizando...' : 'Atualizar Agora'}
+              {refreshing ? 'A actualizar...' : 'Actualizar'}
             </Button>
           </div>
         </div>

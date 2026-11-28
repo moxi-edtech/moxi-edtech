@@ -27,8 +27,8 @@ export default function SchoolsSection({ escolas, isLoading = false }: Props) {
     <section className="rounded-xl border border-border bg-card p-6 shadow-sm">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-foreground">Acompanhamento da Rede</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Progresso de integração das escolas.</p>
+          <h2 className="text-xl font-bold text-foreground">Escolas</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Activação e alunos por escola.</p>
         </div>
         <span className="inline-flex items-center gap-2 rounded-full bg-emerald/10 px-3 py-1 text-sm font-medium text-emerald">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
@@ -39,9 +39,9 @@ export default function SchoolsSection({ escolas, isLoading = false }: Props) {
       <div className="grid gap-3">
         {schools.length === 0 ? (
           <WidgetEmpty
-            title="Sem escolas em onboarding"
-            message="Nenhuma escola foi carregada para acompanhamento de ativação."
-            nextStep="Verifique sincronização de tenants e execute refresh da lista de escolas."
+            title="Sem escolas"
+            message="Nenhuma escola disponível."
+            nextStep="Actualize e tente novamente."
           />
         ) : (
           schools.map((escola) => (
@@ -74,7 +74,7 @@ export default function SchoolsSection({ escolas, isLoading = false }: Props) {
 
                 <span
                   className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm ${
-                    escola.onboarding_finalizado ? "bg-emerald/10 text-emerald" : "bg-muted text-muted-foreground"
+                    escola.onboarding_finalizado ? "bg-emerald/10 text-klasse-green dark:text-emerald-300" : "bg-muted text-muted-foreground"
                   }`}
                 >
                   {escola.onboarding_finalizado ? <Check className="h-4 w-4" /> : <CircleDashed className="h-4 w-4" />}

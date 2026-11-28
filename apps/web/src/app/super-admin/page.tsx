@@ -1,8 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { Activity, Building2, GraduationCap, Users } from "lucide-react";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import CommandCenterWorkspace from "@/components/super-admin/CommandCenterWorkspace";
-import CommandCenterDetails from "@/components/super-admin/CommandCenterDetails";
 import ChartsSection from "@/components/super-admin/ChartsSection";
 import SchoolsSection from "@/components/super-admin/SchoolsSection";
 import { calcularSaudeEscola } from "@/lib/super-admin/escola-saude-utils";
@@ -87,22 +85,22 @@ export default async function SuperAdminDashboard() {
     }
   }
 
-  const metrics = [
-    { label: "Escolas activas", value: format(active?.error ? null : active?.count), icon: Building2 },
-    { label: "Alunos activos", value: format(studentTotal), icon: GraduationCap },
-    { label: "Utilizadores", value: format(people?.error ? null : people?.count), icon: Users },
-    { label: "Saúde das escolas", value: score == null ? "—" : format(score) + "%", icon: Activity },
-  ];
+  const metrics = {
+    schools: format(active?.error ? null : active?.count),
+    students: format(studentTotal),
+    users: format(people?.error ? null : people?.count),
+    health: score == null ? "—" : format(score) + "%",
+  };
   const date = new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", weekday: "long", day: "numeric", month: "long" }).format(new Date(now));
 
   return (
     <div data-testid="super-admin-command-center" className="min-w-0 space-y-6 pb-12">
       <DashboardHeader title="Visão geral" description="Gestão da plataforma KLASSE" largeDesktopTitle />
-      <CommandCenterWorkspace date={date} pending={pending} risk={risk} activeUsers={activeUsers} networkStatus={risk == null ? "Estado da rede indisponível" : schools?.length === 0 ? "Sem escolas para avaliar" : risk > 0 ? format(risk) + " escolas sem acesso recente" : "Nenhuma escola sem acesso recente"} afterActions={<>
+      <CommandCenterWorkspace date={date} pending={pending} risk={risk} activeUsers={activeUsers} networkStatus={risk == null ? "Estado da rede indisponível" : schools?.length === 0 ? "Sem escolas para avaliar" : risk > 0 ? format(risk) + " escolas sem acesso recente" : "Nenhuma escola sem acesso recente"} metrics={metrics} finance={<ChartsSection data={charts} />} schools={schools ? <SchoolsSection escolas={schools} /> : <p className="text-sm text-muted-foreground">Não foi possível carregar as escolas.</p>} activity={
       <section aria-labelledby="super-admin-activity-title" className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4">
-        <h2 id="super-admin-activity-title" className="text-base font-semibold text-foreground">Atividade recente</h2>
-        {!logs || logs.error || !logs.data ? <p className="text-sm text-muted-foreground">Não foi possível carregar a atividade.</p> :
-          logs.data.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma atividade registada.</p> :
+        <h2 id="super-admin-activity-title" className="text-base font-semibold text-foreground">Actividade recente</h2>
+        {!logs || logs.error || !logs.data ? <p className="text-sm text-muted-foreground">Não foi possível carregar a actividade.</p> :
+          logs.data.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma actividade registada.</p> :
           <div className="divide-y divide-border">
             {logs.data.map(log => (
               <div key={log.id} className="flex flex-wrap items-start justify-between gap-2 py-2.5 text-sm">
@@ -112,19 +110,7 @@ export default async function SuperAdminDashboard() {
             ))}
           </div>}
       </section>
-      <CommandCenterDetails finance={<ChartsSection data={charts} />} schools={schools ? <SchoolsSection escolas={schools} /> : <p className="text-sm text-muted-foreground">Não foi possível carregar as escolas.</p>} />
-      </>}>
-      <>
-        {metrics.map(({ label, value, icon: Icon }) => (
-          <article key={label} className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-emerald/10 text-emerald dark:text-emerald-300"><Icon aria-hidden="true" className="h-4 w-4" /></span>
-            <p className="mt-3 break-words text-xs text-muted-foreground">{label}</p>
-            <p className="mt-1 break-words text-xl font-semibold tabular-nums text-foreground">{value}</p>
-            {value === "—" && <p className="mt-1 text-xs text-muted-foreground">Indisponível</p>}
-          </article>
-        ))}
-      </>
-      </CommandCenterWorkspace>
+      } />
     </div>
   );
 }

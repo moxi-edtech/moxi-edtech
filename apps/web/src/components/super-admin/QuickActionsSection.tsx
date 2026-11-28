@@ -2,7 +2,7 @@
 
 import { useWorkspaceNavigate } from "@/components/super-admin/workspace-navigation";
 import { useMemo, useState, type ComponentType } from "react";
-import { ArrowRightLeft , Coins, Eye, Filter, Plus, Settings, Shield, Users, Wallet } from "lucide-react";
+import { ArrowRightLeft, Check, Coins, Eye, Filter, Plus, Settings, Shield, Users, Wallet } from "lucide-react";
 import WorkspaceStep from "@/components/super-admin/WorkspaceStep";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 
@@ -246,6 +246,7 @@ export default function QuickActionsSection() {
       {pendingAction && <WorkspaceStep title="Confirmar acção" onClose={() => setPendingAction(null)}>
         <p className="text-sm font-medium text-foreground">{pendingAction.label}</p>
         <p className="text-sm text-muted-foreground">{pendingAction.description}</p>
+        {pendingAction.risk_level === "high" && <p role="alert" className="text-sm text-destructive">Esta acção é sensível. Confirme antes de prosseguir.</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={() => setPendingAction(null)} className="rounded-xl border border-border px-3 py-2 text-sm">Cancelar</button>
           <button type="button" onClick={confirmPending} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-white">Confirmar</button>

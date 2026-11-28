@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { type ReactNode } from "react";
 import { useEffect, useState, useCallback } from "react";
@@ -612,25 +613,16 @@ export default function SuperAdminOnboardingPage() {
         
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <nav className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase tracking-tight mb-2">
-              <span>Super Admin</span>
-              <ChevronRight size={10} />
-              <span className="text-emerald">Gestão de Onboarding</span>
-            </nav>
-            <h1 className="text-2xl font-semibold text-foreground tracking-tight">Onboarding</h1>
-            <p className="text-sm text-muted-foreground font-medium">Controlo de leads, diagnósticos e novas escolas.</p>
-          </div>
-          
-          <div className="flex items-center gap-3">
+          {!workspace && <DashboardHeader title="Onboarding" />}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground w-4 h-4" />
               <input 
                 type="text"
-                placeholder="Buscar escola ou nome..."
+                placeholder="Procurar escola ou nome..."
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
-                className="pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm focus:ring-4 focus:ring-emerald/5 focus:border-emerald/30 outline-none w-64 transition-all"
+                className="pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold outline-none w-full sm:w-64 transition-all"
               />
             </div>
             {activeTab === 'candidaturas' && (
@@ -639,7 +631,7 @@ export default function SuperAdminOnboardingPage() {
                 onChange={e => setFilter(e.target.value)}
                 className="bg-card border border-border rounded-xl text-xs font-bold uppercase tracking-wider px-4 py-2 outline-none focus:ring-4 focus:ring-emerald/5"
               >
-                <option value="todos">Todos os Status</option>
+                <option value="todos">Todos os estados</option>
                 <option value="pendente">Pendentes</option>
                 <option value="em_configuracao">Em Configuração</option>
                 <option value="activo">Activos</option>
@@ -651,7 +643,7 @@ export default function SuperAdminOnboardingPage() {
                 onChange={e => setUploadFilter(e.target.value as typeof uploadFilter)}
                 className="bg-card border border-border rounded-xl text-xs font-bold uppercase tracking-wider px-4 py-2 outline-none focus:ring-4 focus:ring-emerald/5"
               >
-                <option value="todos">Todos os Uploads</option>
+                <option value="todos">Todos os ficheiros</option>
                 <option value="pendente">Pendentes</option>
                 <option value="processando">Processando</option>
                 <option value="aprovado">Aprovados</option>
