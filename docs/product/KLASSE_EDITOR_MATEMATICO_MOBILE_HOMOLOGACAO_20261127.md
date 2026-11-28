@@ -96,3 +96,19 @@ O CI mede comportamento em browser simulado. A continuidade efectiva do teclado 
 - Novos testes unitários percorrem todo o catálogo, agregam cada modelo a uma expressão e repetem o mesmo modelo. Teste mobile a 390 px percorre os 36 modelos e verifica que abrem directamente no compositor, sem formulário de parâmetros; valida agregações sucessivas, operador escolhido e inserção dentro de uma fracção.
 
 Estado: implementação versionada; aprovação do CI deste conjunto de alterações e homologação física ainda por confirmar. Não confundir cobertura dos modelos do catálogo com cobertura universal de todas as expressões LaTeX importadas.
+
+
+## Quarta rodada — Teacher UX, quatro P0 da auditoria
+
+Base anterior: 1772706, 13/13 checks aprovados (Chromium e WebKit incluídos).
+
+| P0 | Alteração versionada | Critério de aceitação |
+| --- | --- | --- |
+| Visibilidade do modelo acrescentado | Cada elemento visual tem endereço interno; após a actualização, o compositor ajusta apenas o deslocamento horizontal da expressão para revelar o elemento seleccionado. Mantém o foco do input. | Em viewport mobile, acrescentar modelos até ultrapassar a largura; o novo termo fica visível sem deslocamento manual. Se for maior que a área, mostrar o início. |
+| Remoção directa | Acção contextual junto da selecção, sem Mais opções. Motor remove base com expoentes/índices associados, inclusive quando a base está entre chavetas internas. Desfazer recupera a árvore anterior. | Remover a base de uma potência sem deixar expoente órfão; remover um valor de fracção deixa campo vazio visível e impede a confirmação; não juntar dois números inadvertidamente. |
+| Chavetas internas invisíveis | Grupos TeX não visíveis deixam de renderizar chavetas no compositor; parênteses e colchetes matemáticos continuam visíveis. Em modo avançado é possível seleccionar o termo completo sem mostrar sintaxe. | Construir potência de 12; ver 12 elevado ao expoente, sem chavetas, preservando serialização exacta. |
+| Aviso não bloqueante | Separados avisos de operações rejeitadas dos erros de edição do valor. Inserção incompatível não altera árvore, fecha o catálogo e permite confirmar a expressão previamente válida. | Tentar inserir matriz dentro de célula de matriz: preservar expressão e permitir confirmar; valor inválido ou estrutura incompleta continua a bloquear. |
+
+Regressões unitárias e de browser versionadas para remoção com scripts, desfazer, chavetas transparentes, deslocamento horizontal e tentativa rejeitada de matriz aninhada. Não se alteram formato persistido, permissões, API, limites de segurança nem impressão.
+
+Estado: implementação versionada, novo CI e homologação física pendentes. Os P1 (selecção consecutiva no catálogo, compactação adicional, representação de acentos e edição de variáveis gregas) ficam fora desta rodada.
