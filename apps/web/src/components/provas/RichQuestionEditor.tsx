@@ -1,8 +1,9 @@
 "use client";
 import { useEffect,useLayoutEffect,useRef,useState,type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { EditorContent,Node,NodeViewWrapper,ReactNodeViewRenderer,useEditor,useEditorState,type JSONContent,type NodeViewProps } from "@tiptap/react";
+import { EditorContent,Extension,Node,NodeViewWrapper,ReactNodeViewRenderer,useEditor,useEditorState,type JSONContent,type NodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { Plugin } from "@tiptap/pm/state";
 import { Bold,Italic,Underline,Sigma,Check,Undo2,Redo2,SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { richText,type RichDocument,type RichSegment } from "@/lib/provas/rich";
@@ -50,20 +51,38 @@ function fromEditor(doc:JSONContent):RichDocument{
  }
  return {version:1,segments};
 }
+// Keep the plain-text contract and rich limits identical to the server schema.
+function documentOverflow(doc:JSONContent){
+ const rich=fromEditor(doc);
+ const plain=rich.segments.map(s=>s.kind==="text"?s.text:s.kind==="break"?"\n":s.latex).join("");
+ const formatted=rich.segments.some(s=>s.kind==="math"||s.kind==="text"&&s.marks.length>0);
+ return [Math.max(0,plain.length-3000),formatted?Math.max(0,rich.segments.length-200):0,Math.max(0,rich.segments.filter(s=>s.kind==="math").length-12)];
+}
+function questionLimits(notify:()=>void){
+ return Extension.create({name:"questionLimits",addProseMirrorPlugins(){
+  return [new Plugin({filterTransaction(transaction,state){
+   if(!transaction.docChanged)return true;
+   const before=documentOverflow(state.doc.toJSON()),after=documentOverflow(transaction.doc.toJSON());
+   if(after.some((n,i)=>n>before[i])){notify();return false;}
+   return true;
+  }})];
+ }});
+}
 export default function RichQuestionEditor({block,onChange,onDone,disabled,label,startWithFormula=false,inline=false,onFormulaOpenChange,attachment,fieldId}:{block:Bloco;onChange:(patch:Partial<Bloco>)=>void;onDone?:()=>void;disabled:boolean;label:string;startWithFormula?:boolean;inline?:boolean;onFormulaOpenChange?:(open:boolean)=>void;attachment?:ReactNode;fieldId?:string}){
  const changeRef=useRef(onChange);
  useLayoutEffect(()=>{changeRef.current=onChange;},[onChange]);
  const [formula,setFormula]=useState<{latex:string;from:number;to:number}|null>(null);
  const [formattingOpen,setFormattingOpen]=useState(false);
+ const [limitNotice,setLimitNotice]=useState(false);
  const surface=useRef<HTMLDivElement>(null);
  const formulaEntry=useRef<HTMLDivElement>(null);
  const wasFormulaOpen=useRef(false);
  const editor=useEditor({
-  immediatelyRender:false,extensions:[StarterKit.configure({blockquote:false,bulletList:false,orderedList:false,listItem:false,heading:false,codeBlock:false,code:false,strike:false,link:false,horizontalRule:false,trailingNode:false}),FormulaNode],
+  immediatelyRender:false,extensions:[StarterKit.configure({blockquote:false,bulletList:false,orderedList:false,listItem:false,heading:false,codeBlock:false,code:false,strike:false,link:false,horizontalRule:false,trailingNode:false}),FormulaNode,questionLimits(()=>setLimitNotice(true))],
   content:toEditor(block),
   editorProps:{attributes:{...(fieldId?{id:fieldId}:{}),"aria-label":label,role:"textbox","aria-multiline":"true",class:"min-h-32 min-w-0 max-w-full break-words px-3 py-3 text-base leading-relaxed outline-none whitespace-pre-wrap sm:text-sm"}},
   onCreate:({editor})=>{if(startWithFormula){const pos=editor.state.doc.content.size-1;editor.commands.setTextSelection(pos);setFormula({latex:"",from:pos,to:pos});}},
-  onUpdate:({editor})=>{const rich=fromEditor(editor.getJSON());const formatted=rich.segments.some(s=>s.kind==="math"||s.kind==="text"&&s.marks.length>0);changeRef.current({texto:inline&&!formatted?rich.segments.map(s=>s.kind==="text"?s.text:s.kind==="break"?"\n":s.latex).join(""):richText(rich),rich:rich.segments.length&&(!inline||formatted)?rich:undefined});}
+  onUpdate:({editor})=>{setLimitNotice(false);const rich=fromEditor(editor.getJSON());const formatted=rich.segments.some(s=>s.kind==="math"||s.kind==="text"&&s.marks.length>0);changeRef.current({texto:inline&&!formatted?rich.segments.map(s=>s.kind==="text"?s.text:s.kind==="break"?"\n":s.latex).join(""):richText(rich),rich:rich.segments.length&&(!inline||formatted)?rich:undefined});}
  });
  const state=useEditorState({editor,selector:({editor:e})=>({bold:e?.isActive("bold")??false,italic:e?.isActive("italic")??false,underline:e?.isActive("underline")??false,formula:((selection,node)=>Boolean(node?.type.name==="formula"&&selection&&selection.to-selection.from===node.nodeSize))(e?.state.selection,e?.state.doc.nodeAt(e.state.selection.from))})});
  useEffect(()=>{editor?.setEditable(!disabled&&!formula,false);},[editor,disabled,formula]);
@@ -84,6 +103,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  const blocked=disabled||Boolean(formula);
  function openFormula(){
   if(!editor)return;
+  setLimitNotice(false);
   const {from,to}=editor.state.selection;
   const selectedNode=editor.state.doc.nodeAt(from);
   const latex=selectedNode?.type.name==="formula"&&to-from===selectedNode.nodeSize?String(selectedNode.attrs.latex??""):"";
@@ -118,6 +138,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
     </div>
    </div>
   </div>
+  {limitNotice&&<p role="status" className="text-xs text-destructive">Limite da pergunta atingido: 3000 caracteres, 200 segmentos formatados ou 12 fórmulas.</p>}
   {formula&&<div ref={formulaEntry} role="group" aria-label="Área de edição da fórmula" tabIndex={-1} onKeyDown={event=>{
    // Scrollable previews can enter the browser's implicit tab order. From
    // the entry landmark only, advance to the first actual editing action.
@@ -130,7 +151,11 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   }} className="min-w-0 rounded-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"><FormulaInput initial={formula.latex} disabled={disabled} onCancel={cancelFormula} onInsert={latex=>{
     if(disabled)return;
     editor.setEditable(true,false);
-    if(!editor.chain().insertContentAt({from:formula.from,to:formula.to},{type:"formula",attrs:{latex}}).run()){editor.setEditable(false,false);return;}
+    const previous=editor.state.doc;
+    if(!editor.chain().insertContentAt({from:formula.from,to:formula.to},{type:"formula",attrs:{latex}}).run()||editor.state.doc===previous){
+     // Identical updates are legitimate; a rejected transaction must leave the composer open.
+     if(latex!==formula.latex){editor.setEditable(false,false);return;}
+    }
     setFormula(null);onFormulaOpenChange?.(false);
   }}/></div>}
   {!formula&&!inline&&onDone&&<div className="flex justify-end border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"><Button type="button" className="w-full sm:w-auto" tone="gold" disabled={blocked} onClick={onDone}><Check/> Concluir edição</Button></div>}
