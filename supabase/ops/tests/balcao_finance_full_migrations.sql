@@ -17,7 +17,10 @@ INSERT INTO public.profiles (user_id,nome,role,email,escola_id,current_escola_id
 ('00000000-0000-4000-8000-000000000a14','Fixture Secretary Alpha','secretaria','fixture.secretaria@example.invalid','00000000-0000-4000-8000-000000000a11','00000000-0000-4000-8000-000000000a11'),
 ('00000000-0000-4000-8000-000000000a15','Fixture Teacher Alpha','professor','fixture.professor@example.invalid','00000000-0000-4000-8000-000000000a11','00000000-0000-4000-8000-000000000a11'),
 ('00000000-0000-4000-8000-000000000b14','Fixture Secretary Beta','secretaria','fixture.other-school@example.invalid','00000000-0000-4000-8000-000000000b11','00000000-0000-4000-8000-000000000b11')
-ON CONFLICT (user_id) DO NOTHING;
+ON CONFLICT (user_id) DO UPDATE SET
+ nome=EXCLUDED.nome,role=EXCLUDED.role,email=EXCLUDED.email,
+ escola_id=EXCLUDED.escola_id,current_escola_id=EXCLUDED.current_escola_id,
+ deleted_at=NULL;
 INSERT INTO public.escola_users (escola_id,user_id,role,papel) VALUES
 ('00000000-0000-4000-8000-000000000a11','00000000-0000-4000-8000-000000000a14','staff','secretaria'),
 ('00000000-0000-4000-8000-000000000a11','00000000-0000-4000-8000-000000000a15','staff','professor'),
