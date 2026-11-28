@@ -36,3 +36,7 @@ audit_logs: main contém escritores autenticados em /api/audit, recordAuditServe
 5. Produção apenas leitura indispensável; nenhuma migration, merge, deploy, reconciliação ou reprocessamento autorizado. NVDA/VoiceOver e operações gated ficam para o proprietário.
 
 Este documento é cumulativo: cada rodada deve actualizar estados, commits, checks, riscos, decisões e próximos passos. Não confundir o CI de contratos existente com homologação integral.
+
+## Auditoria complementar de segurança e cobertura
+- Identificadas duas server actions sem guarda global explícita: runOutboxWorker e forceRefreshFinancialMVs. Ambas passam agora pela mesma autorização do recálculo, antes de qualquer RPC; resposta de erro sem mensagem livre. Não foi elevado o privilégio do cliente RPC, nem executada qualquer acção. O contrato de código não substitui E2E directo e teste de grants. A RPC financeira histórica já revogava authenticated, pelo que o botão pode continuar sem permissão mesmo para Super Admin; não habilitar automaticamente operação privilegiada sem revisão de grants e efeitos.
+- SA-15: AuditPageView envia PAGE_VIEW por montagem após sessão e não prova operações concluídas, abandono nem navegação dentro de modal. auditClient encaminha detalhes livres; /api/audit persiste identificadores e IP/UA, não é telemetria anónima. balcaoTelemetry agrega contadores e latência em memória, opt-in, sem sender; não existe recolha central por essa fonte. Ranking exacto não autorizado. Não transportar payload de auditoria como telemetria.
