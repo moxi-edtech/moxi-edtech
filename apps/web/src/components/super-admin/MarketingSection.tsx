@@ -72,10 +72,10 @@ export default function MarketingSection() {
           <p className="text-sm text-muted-foreground font-medium">Pipeline de prospecção e suporte a parceiros.</p>
         </div>
         <div className="flex gap-2">
-           <Link href="/super-admin/parceiros" className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
+           <Link href="/super-admin/parceiros" className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
               GERIR PARCEIROS
            </Link>
-           <Link href="/super-admin/marketing" className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
+           <Link href="/super-admin/marketing" className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
               MATERIAIS
            </Link>
         </div>
@@ -105,7 +105,7 @@ export default function MarketingSection() {
               <p className="text-xs italic text-muted-foreground">Nenhuma atividade recente.</p>
             ) : (
               data.recent_leads?.map(lead => (
-                <div key={lead.id} className="flex items-center justify-between p-3 rounded-lg bg-card border border-border hover:shadow-sm transition-shadow">
+                <div key={lead.id} className="flex items-center justify-between p-3 rounded-xl bg-card border border-border hover:shadow-sm transition-shadow">
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/30 flex items-center justify-center text-emerald-600 dark:text-emerald-300">
                       <BarChart3 size={14} />
