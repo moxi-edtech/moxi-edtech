@@ -457,6 +457,19 @@ assert not any(root.glob("20260813135900_*.sql")), "Unexpected migration version
 )
 print("STAGED-COMPAT original activities table before lesson-plan linkage, RLS enabled")
 
+# The academic regime migration updates a legacy column which is present in
+# production but absent at this point in the checked-in history.
+# Verified against production information_schema (metadata only):
+# public.turmas.is_classe_exame boolean NOT NULL DEFAULT false.
+# Restore only that prerequisite on the empty disposable database. The
+# original resolver still computes the column and executes its contract tests.
+assert not any(root.glob("20260815135900_*.sql")), "Unexpected migration version collision"
+(root / "20260815135900_ci_only_legacy_exam_class_column.sql").write_text(
+    "ALTER TABLE public.turmas ADD COLUMN IF NOT EXISTS is_classe_exame boolean NOT NULL DEFAULT false;\n"
+)
+print("STAGED-COMPAT restore verified legacy exam-class column before academic regime resolver")
+
+
 
 print("STAGED-COMPAT 20271231000000_ci_only_attach_pautas_archive.sql")
 
