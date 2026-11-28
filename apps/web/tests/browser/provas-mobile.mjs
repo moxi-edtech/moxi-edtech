@@ -75,37 +75,40 @@ try{
   if(width<640){
    assert.equal(await dialog.getByLabel("Enunciado 1",{exact:true}).isVisible(),false);
    await dialog.getByRole("button",{name:"Perguntas",exact:true}).click();
-   const plain=dialog.getByLabel("Enunciado 1",{exact:true});
+   const plain=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
+   await plain.waitFor();
+   assert.equal(await plain.getAttribute("contenteditable"),"true");
+   assert.equal(await dialog.getByRole("button",{name:"Formatar / inserir fórmulas",exact:true}).count(),0,"no separate rich editor");
+   assert.equal(await dialog.getByRole("group",{name:"Formatação do enunciado"}).getByLabel("Inserir imagem na pergunta 1").count(),1);
    await plain.fill("Calcula a soma.");
    await page.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
    assert.equal(await dialog.locator("[data-modal-footer]").count(),0);
    assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
    await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35));
-   await plain.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length));
-   await page.waitForFunction(()=>{const el=document.activeElement,body=document.querySelector("[data-modal-scroll]");if(!(el instanceof HTMLTextAreaElement)||!body)return false;const a=el.getBoundingClientRect(),b=body.getBoundingClientRect();return a.top>=b.top-2&&a.bottom<=b.bottom+2;});
+   await plain.evaluate(el=>{const selection=window.getSelection();selection.selectAllChildren(el);selection.collapseToEnd();});
+   await page.waitForFunction(()=>{const el=document.activeElement,body=document.querySelector("[data-modal-scroll]"),selection=window.getSelection();if(!el?.isContentEditable||!body||!selection?.rangeCount)return false;const a=selection.getRangeAt(0).getBoundingClientRect(),b=body.getBoundingClientRect();return a.height>0&&a.top>=b.top-2&&a.bottom<=b.bottom+2;});
    await plain.fill("Calcula a soma.");
    await dialog.getByRole("button",{name:"Concluir escrita",exact:true}).click();
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
-   assert.equal(await plain.inputValue(),"Calcula a soma.");
+   assert.equal(await plain.innerText(),"Calcula a soma.");
    await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).click();
    if(!await dialog.getByLabel("Apresentação da folha").isVisible())await dialog.getByText(/Opções avançadas/).click();
    assert.equal(await dialog.getByLabel("Apresentação da folha").inputValue(),"espacosa");
    await dialog.getByRole("button",{name:"Perguntas",exact:true}).click();
-   assert.equal(await dialog.getByLabel("Enunciado 1",{exact:true}).inputValue(),"Calcula a soma.");
+   await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).waitFor();
+   assert.equal(await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).innerText(),"Calcula a soma.");
   }else{
    await dialog.getByLabel("Enunciado 1",{exact:true}).fill("Calcula a soma.");
    await dialog.getByRole("button",{name:"Cabeçalho da prova"}).click();
    assert.equal(await dialog.getByRole("button",{name:/Cabeçalho da prova/}).getAttribute("aria-expanded"),"false");
   }
   if(width<640){
-   assert.equal(await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).isVisible(),true);
+   assert.equal(await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).isVisible(),false,"response settings are collapsed");
    assert.equal(await dialog.getByRole("button",{name:"Subir bloco 1"}).count(),0);
-   assert.equal(await dialog.getByRole("button",{name:"Adicionar √",exact:true}).isVisible(),false);
-   await dialog.getByText("Símbolos matemáticos",{exact:true}).click();
-   assert.equal(await dialog.getByRole("button",{name:"Adicionar √",exact:true}).isVisible(),true);
-   await dialog.getByText("Símbolos matemáticos",{exact:true}).click();
+   assert.equal(await dialog.getByText("Símbolos matemáticos",{exact:true}).count(),0,"redundant palette removed");
+   await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
    await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).fill("6");
   }else await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
   const formatGroup=dialog.getByRole("group",{name:"Formato da resposta 1"});
@@ -128,7 +131,7 @@ try{
    await noOverflow(page,"short viewport "+width);
    await page.setViewportSize({width,height});
   }
-  await dialog.getByRole("button",{name:"Formatar / inserir fórmulas"}).click();
+  if(width>=640)await dialog.getByRole("button",{name:"Formatar / inserir fórmulas"}).click();
   if(width<640){
    const enunciado=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
    assert.equal(await dialog.getByRole("button",{name:"Negrito",exact:true}).isVisible(),false);
@@ -238,7 +241,8 @@ try{
    await dialog.getByRole("group",{name:"Formatação do enunciado"}).waitFor();
    assert.equal(await dialog.getByRole("textbox",{name:"Enunciado 1"}).locator("math").count(),1,"update replaces, never duplicates");
   }
-  await dialog.getByRole("button",{name:"Concluir edição"}).click();
+  if(width>=640)await dialog.getByRole("button",{name:"Concluir edição"}).click();
+  else assert.equal(await dialog.getByRole("button",{name:"Concluir edição"}).count(),0,"inline writing requires no confirmation");
   if(width<640){
    await dialog.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
    assert.equal(await dialog.getByRole("status").filter({hasText:"Pergunta 2 de 2"}).isVisible(),true);
@@ -266,6 +270,7 @@ try{
   assert.match(await dialog.getByRole("progressbar",{name:"Cotação atribuída"}).getAttribute("aria-valuetext"),/1,25 de 20/);
   if(width<640){
    await dialog.getByRole("button",{name:"Anterior",exact:true}).click();
+   await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
    assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).inputValue(),"7");
    assert.equal(await dialog.getByLabel("Enunciado 2",{exact:true}).count(),0);
    await dialog.getByRole("button",{name:"Próxima",exact:true}).click();
@@ -277,7 +282,7 @@ try{
    await dialog.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
    assert.equal(await dialog.getByLabel("Tipo do bloco 3",{exact:true}).inputValue(),"discursiva");
    await dialog.getByLabel("Tipo do bloco 3",{exact:true}).selectOption("calculo");
-   await dialog.getByRole("button",{name:"Inserir fórmula",exact:true}).click();
+   await dialog.getByRole("button",{name:"Fórmula",exact:true}).click();
    const modular=dialog.getByRole("region",{name:"Editor matemático"});await modular.waitFor();
    if(width===390){
     // Every entry in the actual catalog must open the same visual workspace.
@@ -492,7 +497,7 @@ try{
    page.once("dialog",d=>d.accept());
    await recursive.getByRole("button",{name:"Voltar",exact:true}).click();
    await modular.getByRole("button",{name:"Cancelar",exact:true}).click();
-   await dialog.getByRole("button",{name:"Concluir edição",exact:true}).click();
+   assert.equal(await dialog.getByRole("button",{name:"Concluir edição",exact:true}).count(),0);
    await dialog.getByText("Opções da pergunta",{exact:true}).click();
    await dialog.getByRole("button",{name:"Remover bloco 3"}).click();
    assert.equal(await dialog.getByLabel("Alternativa D da pergunta 2").inputValue(),"Pascal");
@@ -608,7 +613,7 @@ try{
   const support=dialog.getByLabel("Texto de apoio 2",{exact:true});
   await support.click();
   await support.pressSequentially("Leia o texto antes de responder.");
-  assert.equal(await support.inputValue(),"Leia o texto antes de responder.");
+  assert.equal(await support.evaluate(el=>el.isContentEditable?el.innerText:el.value),"Leia o texto antes de responder.");
   assert.equal(await dialog.getByLabel("Linhas para resposta 2",{exact:true}).count(),0);
   assert.equal(await dialog.getByLabel("Cotação da pergunta 2",{exact:true}).count(),0);
   if(width<640){
@@ -646,7 +651,7 @@ try{
  await importPage.getByRole("list",{name:"Provas",exact:true}).getByRole("button",{name:"Editar",exact:true}).click();
  const importDialog=importPage.getByRole("dialog");
  await importDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
- await importDialog.getByRole("button",{name:"Editar conteúdo formatado",exact:true}).click();
+ assert.equal(await importDialog.getByRole("button",{name:"Editar conteúdo formatado",exact:true}).count(),0);
  const importedQuestion=importDialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
  await importedQuestion.locator("math").click();
  await importDialog.getByRole("button",{name:"Editar fórmula",exact:true}).click();
