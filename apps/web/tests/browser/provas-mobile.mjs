@@ -13,6 +13,24 @@ const noOverflow=async(page,label)=>{
  assert.ok(metrics.scroll<=metrics.width+2,label+": page overflow "+JSON.stringify(metrics));
  if(metrics.dialog!==undefined)assert.ok(metrics.dialog<=metrics.width+2,label+": dialog overflow");
 };
+const openOutline=async(dialog)=>{
+ const menu=dialog.getByLabel(/^(Opções da pergunta|Opções do elemento)$/);
+ await menu.click();
+ await dialog.getByRole("button",{name:"Estrutura da prova",exact:true}).click();
+ return dialog.getByRole("navigation",{name:"Estrutura da prova"});
+};
+const assertContrast=async(locator,label)=>{
+ const ratio=await locator.evaluate(el=>{
+  const context=document.createElement("canvas").getContext("2d",{willReadFrequently:true});
+  const rgb=color=>{context.clearRect(0,0,1,1);context.fillStyle=color;context.fillRect(0,0,1,1);return [...context.getImageData(0,0,1,1).data];};
+  let bg=el;
+  while(bg&&rgb(getComputedStyle(bg).backgroundColor)[3]===0)bg=bg.parentElement;
+  const fore=rgb(getComputedStyle(el).color),back=rgb(getComputedStyle(bg||document.body).backgroundColor);
+  const lum=c=>c.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+  const a=lum(fore),b=lum(back);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+ });
+ assert.ok(ratio>=4.5,label+": contrast "+ratio.toFixed(2));
+};
 try{
  for(const [width,height] of (isWebKit?[[390,844]]:[[320,568],[390,844],[768,1024],[1280,800]])){
   const isAdmin=width===1280;
@@ -78,6 +96,7 @@ try{
    const plain=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
    await plain.waitFor();
    assert.equal(await plain.getAttribute("contenteditable"),"true");
+   await dialog.locator("[data-prova-placeholder]").waitFor({state:"visible"});
    assert.equal(await dialog.getByRole("button",{name:"Formatar / inserir fórmulas",exact:true}).count(),0,"no separate rich editor");
    assert.equal(await dialog.getByRole("group",{name:"Formatação do enunciado"}).getByLabel("Inserir imagem na pergunta 1").count(),1);
    await plain.fill("Calcula a soma.");
@@ -130,11 +149,17 @@ try{
    assert.equal(await dialog.getByLabel("Etapas de elaboração").count(),0);
    assert.equal(await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).isVisible(),false);
    const canvas=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
+   assert.equal(await dialog.locator("[data-prova-placeholder]").isVisible(),false,"existing content must never overlap placeholder");
+   const typeBox=await dialog.getByLabel("Tipo do bloco 1").boundingBox(),scoreBox=await dialog.getByLabel("Cotação da pergunta 1").boundingBox();
+   assert.ok(Math.abs(typeBox.height-scoreBox.height)<=2,"native select and score have equal heights");
    assert.ok((await canvas.boundingBox()).height>=175,"writing canvas retains generous height");
    await noOverflow(page,"question-first default "+width);
    await page.screenshot({path:"apps/web/visual-evidence/provas/question-first-light-"+(isWebKit?"webkit-":"")+width+".png"});
    await page.evaluate(()=>document.documentElement.classList.add("dark"));
    await noOverflow(page,"question-first dark "+width);
+   await assertContrast(dialog.getByRole("button",{name:"Guardar rascunho",exact:true}),"dark save");
+   await assertContrast(dialog.getByRole("button",{name:"Fórmula",exact:true}),"dark formula");
+   if(await dialog.getByRole("button",{name:"Formatação",exact:true}).isVisible())await assertContrast(dialog.getByRole("button",{name:"Formatação",exact:true}),"dark formatting");
    await page.screenshot({path:"apps/web/visual-evidence/provas/question-first-dark-"+(isWebKit?"webkit-":"")+width+".png"});
    await page.evaluate(()=>document.documentElement.classList.remove("dark"));
    await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
@@ -336,8 +361,8 @@ try{
    assert.equal(await dialog.getByLabel("Enunciado 2",{exact:true}).count(),0);
    await dialog.getByRole("button",{name:"Próxima",exact:true}).click();
    assert.equal(await dialog.getByLabel("Alternativa A da pergunta 2").inputValue(),"Joule");
-   await dialog.getByRole("button",{name:"Ir para bloco 1"}).click();
-   await dialog.getByRole("button",{name:"Ir para bloco 2"}).click();
+   await (await openOutline(dialog)).getByRole("button",{name:"Ir para bloco 1",exact:true}).click();
+   await (await openOutline(dialog)).getByRole("button",{name:"Ir para bloco 2",exact:true}).click();
    assert.equal(await dialog.getByLabel("Cotação da pergunta 2").inputValue(),"1,25");
    assert.equal(await dialog.getByRole("button",{name:"Subir bloco 2"}).count(),0);
    await dialog.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
@@ -361,7 +386,7 @@ try{
       assert.ok(await editor.getByRole("group",{name:"Elementos da expressão",exact:true}).getAttribute("data-latex"),model+" must render immediately");
       assert.equal(await editor.getByRole("textbox").count(),0,model+" must not open a parameter form");
       assert.equal(await editor.getByRole("button",{name:"Inserir fórmula",exact:true}).isEnabled(),true,model+" must be valid");
-      await editor.getByRole("button",{name:"Voltar",exact:true}).click();
+      await editor.getByRole("button",{name:"Modelos",exact:true}).click();
       total++;
      }
     }
@@ -406,7 +431,7 @@ try{
     assert.equal(await editor.getByLabel("Valor ou variável",{exact:true}).evaluate(el=>el===document.activeElement),true,"editing resumes on direct value tap");
     await noOverflow(page,"aggregated models "+width);
     page.once("dialog",d=>d.accept());
-    await editor.getByRole("button",{name:"Voltar",exact:true}).click();
+    await editor.getByRole("button",{name:"Modelos",exact:true}).click();
     await category.selectOption("Álgebra linear");
     await modular.getByRole("button",{name:"Matriz",exact:true}).tap();
     const matrixSource=await preview.getAttribute("data-latex");
@@ -418,7 +443,7 @@ try{
     await editor.getByText("Não foi possível efectuar a alteração neste local. A expressão anterior foi preservada.",{exact:true}).waitFor();
     assert.equal(await editor.getByRole("button",{name:"Inserir fórmula",exact:true}).isEnabled(),true,"operation warning does not block a valid expression");
     await editor.getByRole("button",{name:"Fechar aviso",exact:true}).tap();
-    await editor.getByRole("button",{name:"Voltar",exact:true}).click();
+    await editor.getByRole("button",{name:"Modelos",exact:true}).click();
     assert.equal(await category.inputValue(),"Álgebra linear","last category is retained when returning to catalog");
     assert.equal(await modular.getByRole("button",{name:"Modelo recente: Matriz",exact:true}).isVisible(),true);
     await category.selectOption("Aritmética");
@@ -505,7 +530,7 @@ try{
    await noOverflow(page,"free mathematical composition "+width);
    await page.screenshot({path:"apps/web/visual-evidence/provas/formula-livre-"+(isWebKit?"webkit-":"")+width+".png"});
    page.once("dialog",d=>d.accept());
-   await free.getByRole("button",{name:"Voltar",exact:true}).click();
+   await free.getByRole("button",{name:"Modelos",exact:true}).click();
    await modular.getByRole("button",{name:"Operações com fracções",exact:true}).click();
    const recursive=dialog.getByRole("region",{name:"Compositor de estruturas"});
    await recursive.waitFor();
@@ -541,7 +566,7 @@ try{
    assert.equal(await nested.getAttribute("data-latex"),beforeGrouping);
    await noOverflow(page,"estrutura matemática "+width);
    page.once("dialog",d=>d.accept());
-   await recursive.getByRole("button",{name:"Voltar",exact:true}).click();
+   await recursive.getByRole("button",{name:"Modelos",exact:true}).click();
    await modular.getByLabel("Categoria de modelos").selectOption("Álgebra linear");
    await modular.getByRole("button",{name:"Matriz",exact:true}).click();
    await recursive.getByRole("button",{name:"Expressão · Seleccionar Matriz",exact:true}).click();
@@ -555,7 +580,7 @@ try{
    assert.match(await nested.getAttribute("data-latex"),/0&0&9/);
    await noOverflow(page,"matriz "+width);
    page.once("dialog",d=>d.accept());
-   await recursive.getByRole("button",{name:"Voltar",exact:true}).click();
+   await recursive.getByRole("button",{name:"Modelos",exact:true}).click();
    await modular.getByRole("button",{name:"Cancelar",exact:true}).click();
    assert.equal(await dialog.getByRole("button",{name:"Concluir edição",exact:true}).count(),0);
    await dialog.getByLabel("Opções da pergunta",{exact:true}).click();
@@ -683,9 +708,10 @@ try{
   assert.equal(await dialog.getByLabel("Linhas para resposta 2",{exact:true}).count(),0);
   assert.equal(await dialog.getByLabel("Cotação da pergunta 2",{exact:true}).count(),0);
   if(width<640){
-   assert.equal(await dialog.getByRole("button",{name:"Ir para bloco 2 — Texto de apoio",exact:true}).count(),1);
+   assert.equal(await dialog.getByRole("button",{name:"Ir para bloco 2 — Texto de apoio",exact:true}).count(),0);
+   await (await openOutline(dialog)).getByRole("button",{name:"Ir para bloco 2 — Texto de apoio",exact:true}).click();
    await dialog.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
-   assert.match(await dialog.getByRole("status").filter({hasText:"Pergunta 1 · posição 3 de 3"}).innerText(),/Pergunta 1/);
+   assert.match(await dialog.getByRole("status").filter({hasText:"Pergunta 1"}).innerText(),/Pergunta 1/);
   }else await dialog.getByLabel("Adicionar pergunta ou bloco").selectOption("discursiva");
   await dialog.getByLabel("Enunciado 1",{exact:true}).fill("Identifica a ideia principal.");
   await dialog.getByLabel("Cotação da pergunta 1",{exact:true}).fill("20");
@@ -750,7 +776,7 @@ try{
  const typesDialog=typesPage.getByRole("dialog");
  await typesDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
  const visit=async(n)=>{
-  await typesDialog.getByRole("button",{name:new RegExp("^Ir para bloco "+n+"(?: —|$)")}).click();
+  await (await openOutline(typesDialog)).getByRole("button",{name:new RegExp("^Ir para bloco "+n+"(?: —|$)")}).click();
   await typesDialog.getByLabel("Tipo do bloco "+n,{exact:true}).waitFor({state:"attached"});
   assert.equal(await typesDialog.locator("[data-block-editor]").count(),1,"one active block screen");
  };
@@ -758,6 +784,17 @@ try{
  const formulaTool=typesDialog.getByRole("button",{name:"Fórmula",exact:true});
  const capture=async(tipo)=>{
   await noOverflow(typesPage,"contextual "+tipo);
+  if(tipo!=="grupo")await typesDialog.locator("[data-prova-placeholder]").waitFor({state:"attached"});
+  assert.equal(await typesDialog.locator("[data-prova-placeholder]").isVisible(),false,"prefilled content has no placeholder: "+tipo);
+  assert.equal(await typesDialog.getByRole("group",{name:"Navegar pelo conteúdo"}).count(),0);
+  if(["escolha","verdadeiro_falso","lacunas","desenho"].includes(tipo)){
+   const field=typesDialog.getByRole("region",{name:"Editar pergunta"}).locator('[contenteditable="true"]');
+   assert.ok((await field.boundingBox()).height<=112,"compact prompt: "+tipo);
+  }
+  await typesPage.evaluate(()=>document.documentElement.classList.add("dark"));
+  await assertContrast(typesDialog.getByRole("button",{name:"Pré-visualizar",exact:true}),"dark preview "+tipo);
+  await typesPage.screenshot({path:"apps/web/visual-evidence/provas/context-"+tipo+"-dark-"+(isWebKit?"webkit":"chromium")+".png"});
+  await typesPage.evaluate(()=>document.documentElement.classList.remove("dark"));
   await typesPage.screenshot({path:"apps/web/visual-evidence/provas/context-"+tipo+"-"+(isWebKit?"webkit":"chromium")+".png"});
  };
  assert.equal(await typesDialog.getByLabel("Título do grupo 1").inputValue(),"Interpretação");

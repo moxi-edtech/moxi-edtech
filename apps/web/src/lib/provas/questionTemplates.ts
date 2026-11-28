@@ -76,9 +76,9 @@ type AuthoringProfile={score:boolean;answer:"optional"|"none"|"hidden";formula:"
 export const authoringProfiles={
  discursiva:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
  calculo:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
- escolha:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:true,canvas:"standard"},
+ escolha:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:true,canvas:"compact"},
  verdadeiro_falso:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:false,canvas:"compact"},
- lacunas:{score:true,answer:"none",formula:"more",image:true,blank:true,alternatives:false,canvas:"standard"},
+ lacunas:{score:true,answer:"none",formula:"more",image:true,blank:true,alternatives:false,canvas:"compact"},
  desenho:{score:true,answer:"optional",formula:"more",image:true,blank:false,alternatives:false,canvas:"compact"},
  alinea:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
  texto:{score:false,answer:"hidden",formula:"more",image:true,blank:false,alternatives:false,canvas:"standard"},

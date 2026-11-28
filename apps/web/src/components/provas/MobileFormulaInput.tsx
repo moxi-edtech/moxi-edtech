@@ -64,7 +64,7 @@ export default function MobileFormulaInput({initial,onInsert,onCancel,disabled=f
   if(!tree){setError("Não foi possível abrir este modelo. Escolha outro modelo ou crie uma expressão livre.");return;}
   setPreferences(rememberFormulaCatalogPreference(category,id));setRecursive(tree);setError("");
  }
- if(recursive!==null)return <RecursiveFormulaEditor initial={recursive} onInsert={onInsert} onBack={()=>{if(initial)onCancel();else {setPreferences(readFormulaCatalogPreference());setRecursive(null);}}} disabled={disabled} label={insertLabel}/>;
+ if(recursive!==null)return <RecursiveFormulaEditor backToCatalog={!initial} initial={recursive} onInsert={onInsert} onBack={()=>{if(initial)onCancel();else {setPreferences(readFormulaCatalogPreference());setRecursive(null);}}} disabled={disabled} label={insertLabel}/>;
  if(initial)return <ImportedFormulaEditor initial={initial} disabled={disabled} onInsert={onInsert} onCancel={onCancel} onVisual={setRecursive}/>;
  return <section aria-label="Editor matemático" className="min-w-0 space-y-3">
   <h3 className="sr-only">Expressão matemática</h3>
