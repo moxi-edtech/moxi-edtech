@@ -13,6 +13,8 @@ import { composeExpression,formulaCategories,formulaModels,formulaOperators,part
  * Never replace the original just because the user opened the editor. */
 function ImportedFormulaEditor({initial,onInsert,onCancel,onVisual,disabled}:{initial:string;onInsert:(value:string)=>void;onCancel:()=>void;onVisual:(nodes:MathNode[])=>void;disabled:boolean}){
  const rawId=useId();
+ const valueId=useId();
+ const invalidId=useId();
  const [raw,setRaw]=useState(initial);
  const [mode,setMode]=useState<"values"|"raw">("values");
  const [values,setValues]=useState(()=>formulaValueSlots(initial).map(slot=>slot.value));
@@ -32,11 +34,11 @@ function ImportedFormulaEditor({initial,onInsert,onCancel,onVisual,disabled}:{in
  return <section aria-label="Editor matemático" className="min-w-0 space-y-3">
   <h3 className="text-base font-semibold text-klasse-green dark:text-foreground">Editar fórmula importada</h3>
   <div aria-label="Pré-visualização da expressão" className="flex min-h-24 items-center justify-center overflow-x-auto rounded-xl border border-border bg-card p-3 text-2xl"><Formula value={valid?candidate:initial}/></div>
-  {!valid&&<p role="status" className="text-xs text-destructive">Alteração inválida. A pré-visualização mostra a fórmula original.</p>}
+  {!valid&&<p id={invalidId} role="status" className="text-xs text-destructive">Alteração inválida. A pré-visualização mostra a fórmula original.</p>}
   {mode==="values"?<>
    <p className="text-xs text-muted-foreground">{slots.length?"Toque num valor para editar sem alterar a estrutura original.":"Esta estrutura não permite edição visual segura. A fórmula original será preservada."}</p>
-   <div role="group" aria-label="Valores da fórmula importada" className="flex flex-wrap gap-2">{slots.map((slot,i)=><button key={slot.start} type="button" aria-label={"Valor "+(i+1)+": "+values[i]} aria-pressed={active===i} disabled={disabled} onClick={()=>selectImportedValue(i)} className={"min-h-11 min-w-11 rounded-xl border px-2 "+(active===i?"border-klasse-gold bg-klasse-gold/10":"border-border")}>{values[i]||"□"}</button>)}</div>
-   {active!==null&&<label className="grid gap-1 text-sm">Valor {active+1}<input key={active} ref={importedValueInput} aria-label={"Valor "+(active+1)} type="text" inputMode="decimal" maxLength={16} autoComplete="off" value={values[active]} disabled={disabled} onChange={e=>setValues(v=>v.map((old,i)=>i===active?e.target.value:old))} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base focus:ring-4 focus:ring-klasse-gold/20"/></label>}
+   <div role="group" aria-label="Valores da fórmula importada" className="flex flex-wrap gap-2">{slots.map((slot,i)=><button key={slot.start} type="button" aria-label={"Valor "+(i+1)+": "+values[i]} aria-pressed={active===i} aria-controls={active===i?valueId:undefined} disabled={disabled} onPointerDown={event=>{if(document.activeElement===importedValueInput.current)event.preventDefault();}} onClick={()=>selectImportedValue(i)} className={"min-h-11 min-w-11 rounded-xl border px-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 "+(active===i?"border-klasse-gold bg-klasse-gold/10":"border-border")}>{values[i]||"□"}</button>)}</div>
+   {active!==null&&<label className="grid gap-1 text-sm">Valor {active+1}<input id={valueId} ref={importedValueInput} aria-label={"Valor "+(active+1)} aria-invalid={!valid} aria-describedby={!valid?invalidId:undefined} type="text" inputMode="decimal" maxLength={16} autoComplete="off" autoCapitalize="off" spellCheck={false} value={values[active]} disabled={disabled} onChange={e=>setValues(v=>v.map((old,i)=>i===active?e.target.value:old))} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base focus:ring-4 focus:ring-klasse-gold/20"/></label>}
    <Button type="button" variant="ghost" disabled={disabled||!valid} onClick={()=>{setRaw(candidate??initial);setMode("raw");}}>Edição avançada (LaTeX)</Button>
   </>:<div className="grid gap-1 text-sm"><label htmlFor={rawId}>Expressão em LaTeX</label><textarea id={rawId} className="min-h-24 w-full rounded-xl border border-border bg-background p-3 font-mono text-base" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={300} disabled={disabled} value={raw} onChange={e=>setRaw(e.target.value)}/></div>}
   {visual&&<Button type="button" variant="outline" disabled={disabled} onClick={()=>onVisual(visual)}>Editar por blocos</Button>}
