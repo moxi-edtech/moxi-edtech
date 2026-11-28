@@ -28,3 +28,37 @@ test("global authorization never trusts editable claims", () => {
   assert.match(source, /\.is\("deleted_at", null\)/);
   assert.match(source, /profileError \|\| !isSuperAdminRole/);
 });
+
+test("infrastructure and storage handlers reject unauthorised sessions before effects", () => {
+  const routes = {
+    "infra/cleanup": ["POST"],
+    "infra/cleanup-plan": ["GET"],
+    "infra/audit-export": ["GET"],
+    "infra/maintenance": ["POST"],
+    "infra/maintenance-window": ["GET", "POST", "DELETE"],
+    "infra/usage": ["GET"],
+    "storage/usage": ["GET"],
+  };
+  for (const [route, methods] of Object.entries(routes)) {
+    const source = read("apps/web/src/app/api/super-admin/" + route + "/route.ts");
+    assert.doesNotMatch(source, /assertSuperAdmin|isSuperAdminRole|supabaseServer\(/, route);
+    assert.doesNotMatch(source, /error\.message/, route);
+    for (const method of methods) {
+      const fn = source.split("export async function " + method + "(")[1]?.split("export async function ")[0];
+      assert.ok(fn, route + " " + method);
+      const guard = fn.indexOf("await requireSuperAdminRoute()");
+      const deny = fn.indexOf("if (!auth.ok) return auth.response");
+      assert.ok(guard >= 0 && deny > guard, route + " " + method);
+      for (const effect of ["postgres(resolveDbUrl()", ".rpc(", ".from(", "req.json()"]) {
+        const index = fn.indexOf(effect);
+        if (index >= 0) assert.ok(index > deny, route + " " + method + " " + effect);
+      }
+    }
+  }
+});
+
+test("cleanup must receive an explicit boolean true before deletion", () => {
+  const source = read("apps/web/src/app/api/super-admin/infra/cleanup/route.ts");
+  assert.match(source, /typeof body.execute !== "boolean"/);
+  assert.ok(source.indexOf("if (body.execute !== true)") < source.indexOf("await sql.begin"));
+});

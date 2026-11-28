@@ -13,7 +13,7 @@ O Command Center é o workspace global do proprietário da plataforma KLASSE, ab
 ## Roadmap e condições de aceitação
 | ID | Estado | Trabalho restante |
 |---|---|---|
-| SA-16 | Em implementação S1 | Replay, PostgREST, regressões de todos os papéis reais, server actions, autoatribuição e reactivação. |
+| SA-16 | Em implementação S1 | Guardas de infraestrutura unificadas; replay histórico bloqueado; PostgREST, testes dinâmicos de papéis, restantes APIs, autoatribuição e reactivação pendentes. |
 | SA-17 | Pendente S1 | Contagens globais exactas; distinguir registados, com acesso, actividade recente; duas escolas. |
 | SA-20 | Pendente S1 | audit_logs: inventariar e migrar escritores antes de revogar INSERT; restringir leitura global e provar isolamento. |
 | SA-01–07 | Implementação parcial #506 | Extrair S2; homologar 25 rotas, temas, zoom, Modal-First, presença, foco e estados. |
@@ -43,3 +43,10 @@ Este documento é cumulativo: cada rodada deve actualizar estados, commits, chec
 ## Auditoria complementar de segurança e cobertura
 - Identificadas duas server actions sem guarda global explícita: runOutboxWorker e forceRefreshFinancialMVs. Ambas passam agora pela mesma autorização do recálculo, antes de qualquer RPC; resposta de erro sem mensagem livre. Não foi elevado o privilégio do cliente RPC, nem executada qualquer acção. O contrato de código não substitui E2E directo e teste de grants. A RPC financeira histórica já revogava authenticated, pelo que o botão pode continuar sem permissão mesmo para Super Admin; não habilitar automaticamente operação privilegiada sem revisão de grants e efeitos.
 - SA-15: AuditPageView envia PAGE_VIEW por montagem após sessão e não prova operações concluídas, abandono nem navegação dentro de modal. auditClient encaminha detalhes livres; /api/audit persiste identificadores e IP/UA, não é telemetria anónima. balcaoTelemetry agrega contadores e latência em memória, opt-in, sem sender; não existe recolha central por essa fonte. Ranking exacto não autorizado. Não transportar payload de auditoria como telemetria.
+
+## Rodada seguinte — autorização de infraestrutura
+- CI Auth Refresh Recovery no commit d1020368: sucesso (run 46154670959), incluindo typecheck e lint. Replay integral no mesmo commit falhou no run 46154671003: migration histórica 20260202011000_backfill_pagamentos_aluno_id.sql, SQLSTATE 42703 (coluna pagamentos.aluno_id ausente). Não editar migration histórica aplicada nem contornar com fixture reduzida. A homologação integral exige reconciliação do histórico num ambiente descartável, separada do motor financeiro; os testes SQL/PostgREST ainda não chegaram a executar.
+- Unificadas guardas em cleanup, cleanup-plan, audit-export, maintenance, maintenance-window e storage/usage, reutilizando requireSuperAdminRoute (perfil activo, sessão válida, sem metadata). infra/usage já usava a guarda, agora também não devolve erro SQL livre. Total: sete endpoints e nove handlers abrangidos pelo novo contrato estático. Nenhum acesso privilegiado novo, nenhuma operação executada.
+- Limpeza exige execute booleano verdadeiro; valor textual não autoriza eliminação. Exportação CSV protege fórmulas e responde no-store; exportação histórica ainda contém detalhes por contrato legado e requer avaliação de minimização no SA-20, não é fonte de telemetria anónima.
+- Contratos de rotas e acções ligados explicitamente ao CI de autenticação. Não equivalem a testes HTTP autenticados nem prova de RLS.
+- Próximo candidato: SA-17, contagens canónicas globais (sem resolver escola seleccionada), e inventário dos restantes endpoints com guardas próprias. Manter SA-20 gated até migrar escritores legítimos. Não alterar produção.

@@ -10,6 +10,10 @@ on:
       - "apps/web/src/app/auth-recover/route.ts"
       - "apps/web/src/lib/auth/**"
       - "apps/web/tests/unit/auth-*.spec.ts"
+      - "apps/web/tests/unit/super-admin-health-authorization.spec.mjs"
+      - "apps/web/src/app/api/super-admin/infra/**"
+      - "apps/web/src/app/api/super-admin/storage/**"
+      - "apps/web/src/app/super-admin/health/actions.ts"
       - ".github/workflows/auth-refresh-recovery.yml"
   workflow_dispatch:
 
@@ -39,6 +43,8 @@ jobs:
             tests/unit/auth-revoked-session-integration.spec.ts \
             tests/unit/auth-cookie-session-contract.spec.ts \
             tests/unit/fuzz-auth-login.spec.ts
+      - name: Super Admin privileged routes and actions contracts
+        run: node --test apps/web/tests/unit/super-admin-health-authorization.spec.mjs
       - name: Typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=4096
