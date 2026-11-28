@@ -14,7 +14,7 @@ O Command Center é o workspace global do proprietário da plataforma KLASSE, ab
 | ID | Estado | Trabalho restante |
 |---|---|---|
 | SA-16 | Em implementação S1 | Guardas de infraestrutura unificadas; replay histórico bloqueado; PostgREST, testes dinâmicos de papéis, restantes APIs, autoatribuição e reactivação pendentes. |
-| SA-17 | Pendente S1 | Contagens globais exactas; distinguir registados, com acesso, actividade recente; duas escolas. |
+| SA-17 | Implementação parcial S1 | Loader global único e validação de contagens; confirmar autorização, semântica de acesso e presença, fixtures de duas escolas e CI. |
 | SA-20 | Pendente S1 | audit_logs: inventariar e migrar escritores antes de revogar INSERT; restringir leitura global e provar isolamento. |
 | SA-01–07 | Implementação parcial #506 | Extrair S2; homologar 25 rotas, temas, zoom, Modal-First, presença, foco e estados. |
 | SA-18 | Pendente S2 | Baseline reproduzível de tráfego, I/O e latência; sem aumento de pedidos/hora. |
@@ -50,3 +50,10 @@ Este documento é cumulativo: cada rodada deve actualizar estados, commits, chec
 - Limpeza exige execute booleano verdadeiro; valor textual não autoriza eliminação. Exportação CSV protege fórmulas e responde no-store; exportação histórica ainda contém detalhes por contrato legado e requer avaliação de minimização no SA-20, não é fonte de telemetria anónima.
 - Contratos de rotas e acções ligados explicitamente ao CI de autenticação. Não equivalem a testes HTTP autenticados nem prova de RLS.
 - Próximo candidato: SA-17, contagens canónicas globais (sem resolver escola seleccionada), e inventário dos restantes endpoints com guardas próprias. Manter SA-20 gated até migrar escritores legítimos. Não alterar produção.
+
+## SA-17 — integridade dos indicadores globais
+- Os dois dashboards legados deixam de usar getDashboardData/getChartsData (resolviam escola e ano activos). Loader server-only único, com perfil activo e autorização antes de consultas. Reutiliza RPC admin_get_escola_health_metrics, view vw_pagamentos_status, audit_logs e cliente de serviço existente somente para dois HEAD/count exactos de escolas activas e perfis não eliminados; nenhum identificador devolvido nessas consultas. Não altera RLS, grants, tabelas ou migrations.
+- A RPC de escolas é confrontada com a contagem independente; divergência, limite PostgREST, repetição, valor inválido ou falha = indisponível. Soma de alunos activos nas escolas activas, não matrículas históricas. Pagamentos: total por estado validado, não receita monetária; sem denominador não há percentagem. Zero verdadeiro preservado; indisponível = travessão.
+- Perfis registados significa perfis não eliminados, não contas com acesso ao portal. Acesso efectivo requer regras por papel (incluindo alunos e bloqueios); não inferir da contagem. Presença continua na S2/PR #506, sem duplicar fonte. A autorização global da view de pagamentos é verificada antes da leitura; prova de isolamento real ainda pendente.
+- Removidos indicadores de tendência fictícios e sparkline fixa no KPI legado. Corrigidos falsos 100% de saúde, zeros por indisponibilidade e alegações de tempo real/ausência de anomalias. O RPC admin_get_system_health contém MRR estimado a partir de preços fixos por plano: não o apresentar como receita real; card fica indisponível até fonte contratual S4. Outras métricas da página health e CRM ainda precisam auditoria.
+- O CI do HEAD b0f84e85 tinha 5 workflows verdes, 3 em execução e replay integral vermelho (46155031379). Não confundir testes puros com prova de políticas de produção. O novo acesso de serviço é exclusivamente leitura agregada e requer revisão de inventário/segurança e testes negativos antes de integração. Sem intervenção em produção.

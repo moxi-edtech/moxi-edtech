@@ -45,6 +45,9 @@ jobs:
             tests/unit/fuzz-auth-login.spec.ts
       - name: Super Admin privileged routes and actions contracts
         run: node --test apps/web/tests/unit/super-admin-health-authorization.spec.mjs
+      - name: Global metrics regression
+        working-directory: apps/web
+        run: node --test --import tsx tests/unit/super-admin-global-metrics.spec.ts
       - name: Typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=4096

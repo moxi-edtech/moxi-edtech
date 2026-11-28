@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, Check, CircleDashed } from "lucide-react";
-import { WidgetEmpty, WidgetSkeleton } from "@/components/super-admin/WidgetStates";
+import { WidgetEmpty, WidgetError, WidgetSkeleton } from "@/components/super-admin/WidgetStates";
 
 interface Escola {
   id: string;
@@ -20,7 +20,8 @@ interface Props {
 export default function SchoolsSection({ escolas, isLoading = false }: Props) {
   if (isLoading) return <WidgetSkeleton lines={4} />;
 
-  const schools = escolas ?? [];
+  if (!escolas) return <WidgetError title="Escolas indisponíveis" message="Não foi possível carregar a rede." nextStep="Actualize a página." />;
+  const schools = escolas;
 
   return (
     <section className="rounded-xl border border-border bg-card p-6 shadow-sm">

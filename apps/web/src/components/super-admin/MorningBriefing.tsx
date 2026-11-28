@@ -11,8 +11,8 @@ interface Props {
 }
 
 export default function MorningBriefing({ data }: Props) {
-  const escolasEmRisco = data?.escolasEmRisco ?? 0;
-  const scoreMedio = data?.scoreMedio ?? 100;
+  const escolasEmRisco = data?.escolasEmRisco;
+  const scoreMedio = data?.scoreMedio;
   const tudoBem = escolasEmRisco === 0;
 
   const hora = new Date().getHours();
@@ -36,7 +36,7 @@ export default function MorningBriefing({ data }: Props) {
             initial={{ scale: 0.8 }}
             animate={{ scale: 1 }}
             className={`flex h-20 w-20 shrink-0 items-center justify-center rounded-xl shadow-inner ${
-              tudoBem ? "bg-emerald/10 text-emerald" : "bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-300"
+              !data ? "bg-muted text-muted-foreground" : tudoBem ? "bg-emerald/10 text-emerald" : "bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-300"
             }`}
           >
             {tudoBem ? (
@@ -49,7 +49,7 @@ export default function MorningBriefing({ data }: Props) {
                 <Check className="relative h-10 w-10" strokeWidth={2.5} />
               </div>
             ) : (
-              <AlertTriangle className="h-10 w-10 animate-bounce" strokeWidth={2.5} />
+              <AlertTriangle className="h-10 w-10" strokeWidth={2.5} />
             )}
           </motion.div>
 
@@ -62,9 +62,7 @@ export default function MorningBriefing({ data }: Props) {
               {saudacao}, <span className="text-muted-foreground font-medium">Gestor.</span>
             </h2>
             <p className="mt-3 max-w-md text-base leading-relaxed text-muted-foreground">
-              {tudoBem
-                ? "A rede está operando em alta performance. Nenhuma anomalia detectada nas últimas 24h."
-                : `Atenção: Identificamos ${escolasEmRisco} escola${escolasEmRisco > 1 ? "s" : ""} com atividade crítica ou pendências graves.`}
+              {!data ? "Indicadores de acesso indisponíveis." : tudoBem ? "Nenhuma escola activa sem acesso recente." : `${data.escolasEmRisco} escola(s) sem acesso registado nos últimos cinco dias.`}
             </p>
           </div>
         </div>
@@ -72,12 +70,12 @@ export default function MorningBriefing({ data }: Props) {
         <div className="flex flex-wrap items-center gap-6 lg:border-l lg:border-border lg:pl-10">
           <div className="flex items-center gap-4">
             <div className="text-right">
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">Health Score</p>
+              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1">Índice de actividade</p>
               <div className="flex items-baseline gap-1">
-                <span className={`text-5xl font-black tabular-nums tracking-tighter ${scoreMedio > 90 ? "text-emerald" : "text-rose-600 dark:text-rose-300"}`}>
-                  {scoreMedio}
+                <span className={`text-5xl font-black tabular-nums tracking-tighter ${scoreMedio != null && scoreMedio > 90 ? "text-emerald" : "text-rose-600 dark:text-rose-300"}`}>
+                  {scoreMedio ?? "—"}
                 </span>
-                <span className="text-lg font-bold text-muted-foreground">%</span>
+                {scoreMedio != null && <span className="text-lg font-bold text-muted-foreground">%</span>}
               </div>
             </div>
             

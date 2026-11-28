@@ -15,14 +15,14 @@ type Activity = {
   data: string;
 };
 
-function calcFinanceRisk(charts?: ChartsData): number {
+function calcFinanceRisk(charts?: ChartsData): number | undefined {
   const rows = charts?.pagamentos ?? [];
   const total = rows.reduce((acc, row) => acc + Number(row.total ?? 0), 0);
   const inadimplente = rows
-    .filter((row) => String(row.status ?? "").toLowerCase().includes("inad"))
+    .filter((row) => ["em_atraso", "inadimplente"].includes(String(row.status ?? "").toLowerCase()))
     .reduce((acc, row) => acc + Number(row.total ?? 0), 0);
 
-  if (!total) return 0;
+  if (!total) return undefined;
   return Math.round((inadimplente / total) * 100);
 }
 
@@ -33,37 +33,37 @@ export default function ControlPanelSection({
 }: {
   health?: HealthSummary;
   charts?: ChartsData;
-  activities: Activity[];
+  activities?: Activity[];
 }) {
   const financeRisk = calcFinanceRisk(charts);
-  const healthScore = health?.scoreMedio ?? 100;
-  const criticalAlerts = health?.escolasEmRisco ?? 0;
+  const healthScore = health?.scoreMedio;
+  const criticalAlerts = health?.escolasEmRisco;
 
   const cards = [
     {
-      title: "Saúde Sistémica",
-      value: `${healthScore}%`,
+      title: "Índice de actividade",
+      value: healthScore == null ? "—" : `${healthScore}%`,
       owner: "Owner: SRE",
       action: "Ação: Priorizar tenants com score < 70.",
       icon: Shield,
     },
     {
-      title: "Compliance",
-      value: criticalAlerts === 0 ? "OK" : "Atenção",
+      title: "Acesso das escolas",
+      value: criticalAlerts == null ? "—" : criticalAlerts === 0 ? "Sem inactividade" : "Atenção",
       owner: "Owner: Segurança",
       action: "Ação: Executar auditoria de permissões hoje.",
       icon: Settings,
     },
     {
-      title: "Alertas Críticos",
-      value: String(criticalAlerts),
+      title: "Escolas sem acesso recente",
+      value: criticalAlerts == null ? "—" : String(criticalAlerts),
       owner: "Owner: Operações",
       action: "Ação: Filtrar e escalar alertas P1 agora.",
       icon: Filter,
     },
     {
-      title: "Risco Financeiro",
-      value: `${financeRisk}%`,
+      title: "Registos em atraso",
+      value: financeRisk == null ? "—" : `${financeRisk}%`,
       owner: "Owner: Financeiro",
       action: "Ação: Revisar escolas com inadimplência > 20%.",
       icon: Wallet,

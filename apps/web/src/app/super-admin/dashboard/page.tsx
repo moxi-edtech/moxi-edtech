@@ -5,33 +5,12 @@ import ChartsSection from "@/components/super-admin/ChartsSection"
 import ActivitiesSection from "@/components/super-admin/ActivitiesSection"
 import QuickActionsSection from "@/components/super-admin/QuickActionsSection"
 import MorningBriefing from "@/components/super-admin/MorningBriefing"
-import { getDashboardData, getChartsData } from "@/lib/charts"
-import { getGlobalHealthSummary, getGlobalActivities } from "@/lib/super-admin/escola-saude"
+import { getGlobalDashboardData } from "@/lib/super-admin/global-dashboard";
 
-// ─── Data fetching server-side ────────────────────────────────────────────────
-async function getPageData() {
-  try {
-    const [dashboard, charts, health, activities] = await Promise.allSettled([
-      getDashboardData(),      // métricas globais
-      getChartsData(),         // dados para gráficos agregados
-      getGlobalHealthSummary(), // resumo de saúde das escolas
-      getGlobalActivities(),   // logs de auditoria globais
-    ])
+export const dynamic = "force-dynamic";
 
-    return {
-      dashboard: dashboard.status === "fulfilled" ? dashboard.value : null,
-      charts:    charts.status    === "fulfilled" ? charts.value    : null,
-      health:    health.status    === "fulfilled" ? health.value    : undefined,
-      activities: activities.status === "fulfilled" ? activities.value : [],
-    }
-  } catch {
-    return { dashboard: null, charts: null, health: undefined, activities: [] }
-  }
-}
-
-// ─── Page ─────────────────────────────────────────────────────────────────────
 export default async function SuperAdminDashboard() {
-  const { dashboard, charts, health, activities } = await getPageData()
+  const { dashboard, charts, health, activities } = await getGlobalDashboardData()
 
   return (
     <div className="max-w-[1600px] mx-auto space-y-12 pb-20 animate-in fade-in slide-in-from-bottom-4 duration-1000 ease-out">

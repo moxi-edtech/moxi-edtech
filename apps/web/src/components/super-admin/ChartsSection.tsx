@@ -25,9 +25,9 @@ export default function ChartsSection({ escolaId, data }: Props) {
   if (!data) {
     return (
       <WidgetError
-        title="Falha ao carregar fluxo financeiro"
-        message="Não foi possível montar os gráficos de pagamentos para este contexto."
-        nextStep="Verifique a view `vw_pagamentos_status` e atualize o painel."
+        title="Indicadores financeiros indisponíveis"
+        message="Não foi possível carregar os registos de pagamento."
+        nextStep="Actualize a página."
       />
     );
   }
@@ -45,7 +45,7 @@ export default function ChartsSection({ escolaId, data }: Props) {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold text-foreground">Fluxo de Pagamentos</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Visão consolidada de cobrança por status.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Quantidade de registos por estado.</p>
           </div>
         </div>
 
@@ -74,20 +74,20 @@ export default function ChartsSection({ escolaId, data }: Props) {
             <WidgetEmpty
               title="Sem pagamentos no período"
               message="Não há linhas de pagamento para compor o gráfico agora."
-              nextStep="Valide filtros de período/status ou execute refresh de dados financeiros."
+              nextStep="Nenhum registo para apresentar."
             />
           )}
         </div>
       </div>
 
       <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-        <p className="text-sm font-semibold text-foreground">Saúde Financeira</p>
-        <p className="mt-1 text-sm text-muted-foreground">Eficiência consolidada de adimplência.</p>
+        <p className="text-sm font-semibold text-foreground">Registos pagos</p>
+        <p className="mt-1 text-sm text-muted-foreground">Percentagem do total de registos.</p>
         <div className="mt-6 flex items-end gap-2">
-          <span className="text-5xl font-bold text-emerald">{data.eficiencia ?? 0}</span>
-          <span className="text-lg font-semibold text-muted-foreground">%</span>
+          <span className="text-5xl font-bold text-emerald">{data.eficiencia == null ? "—" : data.eficiencia}</span>
+          {data.eficiencia != null && <span className="text-lg font-semibold text-muted-foreground">%</span>}
         </div>
-        <p className="mt-2 text-sm text-muted-foreground">Próximo passo: priorizar cobranças com risco alto.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Não representa valores monetários recebidos.</p>
       </div>
     </section>
   );
