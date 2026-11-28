@@ -37,7 +37,7 @@ export default function ManagementSection({
 }) {
   const onboardingPending = schools?.filter((s) => !s.onboarding_finalizado).length;
   const avgProgress = averageProgress(schools);
-  const bottlenecks = schools.filter((s) => !s.onboarding_finalizado && Number(s.progresso_onboarding ?? 0) < 50).length;
+  const bottlenecks = schools?.filter((s) => !s.onboarding_finalizado && Number(s.progresso_onboarding ?? 0) < 50).length;
 
   const cards = [
     {
