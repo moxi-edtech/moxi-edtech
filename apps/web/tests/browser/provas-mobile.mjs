@@ -85,9 +85,25 @@ try{
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
    assert.equal(await dialog.locator("[data-modal-footer]").count(),0);
    assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
-   await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35));
-   await plain.press("End");
-   await page.waitForFunction(()=>{const el=document.activeElement,body=document.querySelector("[data-modal-scroll]"),selection=window.getSelection();if(!el?.isContentEditable||!body||!selection?.rangeCount)return false;const a=selection.getRangeAt(0).getBoundingClientRect(),b=body.getBoundingClientRect();return a.height>0&&a.top>=b.top-2&&a.bottom<=b.bottom+2;});
+   await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35)+"Última linha.");
+   // Place a real collapsed DOM selection at the end of the final text node.
+   // End alone is line-relative, and WebKit can return an empty caret rectangle.
+   await plain.evaluate(el=>{
+    const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    let last=null;while(walker.nextNode())last=walker.currentNode;
+    if(!last)throw Error("Missing final text node");
+    const range=document.createRange();range.setStart(last,last.textContent.length);range.collapse(true);
+    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+   });
+   await page.waitForFunction(()=>{
+    const el=document.activeElement,body=document.querySelector("[data-modal-scroll]"),selection=window.getSelection();
+    if(!el?.isContentEditable||!body||!selection?.isCollapsed||!selection.focusNode)return false;
+    const node=selection.focusNode,offset=selection.focusOffset;
+    if(node.nodeType!==Node.TEXT_NODE||!node.textContent.endsWith("Última linha.")||offset!==node.textContent.length)return false;
+    const glyph=document.createRange();glyph.setStart(node,offset-1);glyph.setEnd(node,offset);
+    const a=glyph.getBoundingClientRect(),b=body.getBoundingClientRect();
+    return a.height>0&&a.top>=b.top-2&&a.bottom<=b.bottom+2;
+   });
    await plain.fill("Calcula a soma.");
    await dialog.getByRole("button",{name:"Concluir escrita",exact:true}).click();
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
@@ -108,6 +124,14 @@ try{
    assert.equal(await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).isVisible(),false,"response settings are collapsed");
    assert.equal(await dialog.getByRole("button",{name:"Subir bloco 1"}).count(),0);
    assert.equal(await dialog.getByText("Símbolos matemáticos",{exact:true}).count(),0,"redundant palette removed");
+   const canvas=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
+   assert.ok((await canvas.boundingBox()).height>=175,"writing canvas retains generous height");
+   await noOverflow(page,"question-first default "+width);
+   await page.screenshot({path:"apps/web/visual-evidence/provas/question-first-light-"+(isWebKit?"webkit-":"")+width+".png"});
+   await page.evaluate(()=>document.documentElement.classList.add("dark"));
+   await noOverflow(page,"question-first dark "+width);
+   await page.screenshot({path:"apps/web/visual-evidence/provas/question-first-dark-"+(isWebKit?"webkit-":"")+width+".png"});
+   await page.evaluate(()=>document.documentElement.classList.remove("dark"));
    await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
    await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).fill("6");
   }else await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
