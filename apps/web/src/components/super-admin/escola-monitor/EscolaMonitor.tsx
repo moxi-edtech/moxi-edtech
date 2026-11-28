@@ -87,7 +87,7 @@ function SaudeRing({ valor }: { valor: number }) {
 
   return (
     <div className="min-w-[140px]">
-      <div className="flex items-center justify-between text-[10px] font-semibold text-muted-foreground uppercase tracking-widest">
+      <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground uppercase tracking-tight">
         <span>Saúde</span>
         <span className="text-foreground">{v}%</span>
       </div>
@@ -125,7 +125,7 @@ function MetricCard({ icon: Icon, label, main, sub, variant = "default", delay =
           <div className={`p-2 rounded-lg ${accents[variant]}`}>
             <Icon size={16} />
           </div>
-          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">{label}</span>
+          <span className="text-xs font-bold text-muted-foreground uppercase tracking-tight">{label}</span>
         </div>
         <div className="text-2xl font-bold text-foreground tracking-tight mb-1">
           {main}
@@ -153,12 +153,12 @@ function ActivityRow({ item, i }: { item: AtividadeRecente, i: number }) {
         </div>
         <div className="flex items-center gap-2 mt-0.5">
           <span className="text-xs text-muted-foreground font-medium">{item.usuario}</span>
-          <span className="text-[10px] text-muted-foreground">•</span>
-          <span className="text-[10px] text-muted-foreground font-mono uppercase">{cfg.label}</span>
+          <span className="text-xs text-muted-foreground">•</span>
+          <span className="text-xs text-muted-foreground font-mono uppercase">{cfg.label}</span>
         </div>
       </div>
       <div className="text-right shrink-0">
-        <span className="text-[10px] font-bold text-muted-foreground flex items-center gap-1 uppercase">
+        <span className="text-xs font-bold text-muted-foreground flex items-center gap-1 uppercase">
           <Clock size={10} />
           {fmtHora(item.timestamp)}
         </span>
@@ -208,14 +208,14 @@ function NotasInternas({ escolaId }: { escolaId: string }) {
   return (
     <div className="space-y-3">
       <div className="flex justify-between items-center">
-        <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest flex items-center gap-2">
+        <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight flex items-center gap-2">
           <StickyNote size={14} className="text-amber" />
           Notas Internas
         </h3>
         {loading ? (
           <RefreshCw size={12} className="animate-spin text-muted-foreground" />
         ) : (
-          <span className={`text-[10px] font-bold uppercase ${saved ? "text-emerald" : "text-amber"}`}>
+          <span className={`text-xs font-medium ${saved ? "text-emerald" : "text-amber"}`}>
             {saved ? "✓ sincronizado" : "a guardar…"}
           </span>
         )}
@@ -225,9 +225,9 @@ function NotasInternas({ escolaId }: { escolaId: string }) {
         onChange={e => handleChange(e.target.value)}
         disabled={loading}
         placeholder="Apontamentos privados sobre esta escola..."
-        className="w-full min-h-[120px] bg-muted border border-border rounded-2xl p-4 text-sm text-muted-foreground placeholder:text-muted-foreground focus:bg-card focus:ring-4 focus:ring-emerald/5 focus:border-emerald/30 transition-all outline-none resize-none leading-relaxed"
+        className="w-full min-h-[120px] bg-muted border border-border rounded-xl p-4 text-sm text-muted-foreground placeholder:text-muted-foreground focus:bg-card focus:ring-4 focus:ring-emerald/5 focus:border-emerald/30 transition-all outline-none resize-none leading-relaxed"
       />
-      <p className="text-[10px] text-muted-foreground leading-tight">
+      <p className="text-xs text-muted-foreground leading-tight">
         * Estas notas são visíveis apenas para a equipa do Super Admin.
       </p>
     </div>
@@ -463,10 +463,10 @@ export default function EscolaMonitor({
       {/* ── HEADER SUPERIOR ── */}
       <div className="min-w-0">
         <div className="min-w-0">
-          <div className="bg-card p-8 rounded-[2.5rem] border border-border/60 shadow-[0_8px_30px_rgba(0,0,0,0.04)] space-y-6">
+          <div className="bg-card p-8 rounded-xl border border-border/60 shadow-[0_8px_30px_rgba(0,0,0,0.04)] space-y-6">
 
             {/* Breadcrumb */}
-            <nav className="flex items-center gap-2 text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
+            <nav className="flex items-center gap-2 text-xs font-bold text-muted-foreground uppercase tracking-tight">
               <span>Super Admin</span>
               <ChevronRight size={10} />
               <span className="text-muted-foreground">Escolas</span>
@@ -483,18 +483,18 @@ export default function EscolaMonitor({
                     <h1 className="text-3xl font-extrabold text-foreground tracking-tight font-sans">
                       {escola.nome}
                     </h1>
-                    <p className="text-sm text-muted-foreground font-medium">Escola ID: <span className="font-mono text-[11px] text-muted-foreground">{escola.id}</span></p>
+                    <p className="text-sm text-muted-foreground font-medium">Escola ID: <span className="font-mono text-xs text-muted-foreground">{escola.id}</span></p>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    <Badge variant="outline" className="bg-emerald/5 text-emerald border-emerald/20 font-semibold uppercase text-[9px] px-2.5 py-0.5 rounded-full">
+                    <Badge variant="outline" className="bg-emerald/5 text-emerald border-emerald/20 font-semibold uppercase text-xs px-2.5 py-0.5 rounded-full">
                       Plano {escola.plano_atual}
                     </Badge>
-                    <Badge className={`${escola.status === 'ativa' ? 'bg-emerald/10 text-emerald border-emerald/20' : 'bg-muted text-muted-foreground border-border'} font-semibold uppercase text-[9px] px-2.5 py-0.5 rounded-full border`}>
+                    <Badge className={`${escola.status === 'ativa' ? 'bg-emerald/10 text-emerald border-emerald/20' : 'bg-muted text-muted-foreground border-border'} font-semibold uppercase text-xs px-2.5 py-0.5 rounded-full border`}>
                       {escola.status}
                     </Badge>
                     {escola.aluno_portal_enabled && (
-                      <Badge className="bg-emerald text-white font-semibold uppercase text-[9px] px-2.5 py-0.5 rounded-full border-0">
+                      <Badge className="bg-emerald text-white font-semibold uppercase text-xs px-2.5 py-0.5 rounded-full border-0">
                         Portal Ativo
                       </Badge>
                     )}
@@ -588,7 +588,7 @@ export default function EscolaMonitor({
           <div className="lg:col-span-2 space-y-6">
             <Tabs defaultValue="overview" className="w-full" onValueChange={setActiveTab}>
               <div className="flex items-center justify-between mb-4">
-                <TabsList className="bg-muted/50 p-1 rounded-2xl border-0">
+                <TabsList className="bg-muted/50 p-1 rounded-xl border-0">
                   <TabsTrigger value="overview" className="rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-sm font-bold text-xs uppercase tracking-wider px-6">Geral</TabsTrigger>
                   <TabsTrigger value="atividades" className="rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-sm font-bold text-xs uppercase tracking-wider px-6">Actividade</TabsTrigger>
                   <TabsTrigger value="comunicacao" className="rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-sm font-bold text-xs uppercase tracking-wider px-6">Comunicação</TabsTrigger>
@@ -598,14 +598,14 @@ export default function EscolaMonitor({
               </div>
 
               <TabsContent value="overview" className="mt-0 focus-visible:ring-0">
-                <Card className="border-border rounded-3xl overflow-hidden shadow-sm">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm">
                   <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <div className="flex justify-between items-center">
                       <div>
                         <CardTitle className="text-lg">Diagnóstico do Sistema</CardTitle>
                         <CardDescription>Métricas de saúde técnica e sincronização</CardDescription>
                       </div>
-                      <Badge className="bg-emerald/10 text-emerald hover:bg-emerald/10 border-emerald/20 uppercase font-bold text-[10px]">
+                      <Badge className="bg-emerald/10 text-emerald hover:bg-emerald/10 border-emerald/20 uppercase font-bold text-xs">
                         Sistema Saudável
                       </Badge>
                     </div>
@@ -613,25 +613,25 @@ export default function EscolaMonitor({
                   <CardContent className="p-0">
                     <div className="grid grid-cols-2 border-b border-border">
                       <div className="p-6 border-r border-border space-y-1">
-                        <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Sincronização</p>
+                        <p className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Sincronização</p>
                         <div className="text-xl font-bold text-foreground flex items-center gap-2">
                           <div className={`w-2 h-2 rounded-full ${performance.sync_status === 'error' ? 'bg-amber' : 'bg-emerald animate-pulse'}`} />
                           {performance.sync_status?.toUpperCase() || "OK"}
                         </div>
-                        <p className="text-[10px] text-muted-foreground font-medium">Última: {new Date(performance.sync_updated_at).toLocaleString()}</p>
+                        <p className="text-xs text-muted-foreground font-medium">Última: {new Date(performance.sync_updated_at).toLocaleString()}</p>
                       </div>
                       <div className="p-6 space-y-1">
-                        <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Uptime Médio</p>
+                        <p className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Uptime Médio</p>
                         <p className="text-xl font-bold text-foreground">99.98%</p>
-                        <p className="text-[10px] text-emerald font-bold uppercase tracking-tight">SLA Profissional</p>
+                        <p className="text-xs text-emerald font-bold uppercase tracking-tight">SLA Profissional</p>
                       </div>
                     </div>
                     <div className="p-6">
-                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-4">Uso de Recursos (MB)</h4>
+                      <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight mb-4">Uso de Recursos (MB)</h4>
                       <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
                         <div className="h-full bg-emerald w-[42%] rounded-full" />
                       </div>
-                      <div className="flex justify-between mt-2 text-[10px] font-bold text-muted-foreground">
+                      <div className="flex justify-between mt-2 text-xs font-bold text-muted-foreground">
                         <span>STORAGE: 1.2 GB USADO</span>
                         <span>LIMITE: 5.0 GB</span>
                       </div>
@@ -639,14 +639,14 @@ export default function EscolaMonitor({
                   </CardContent>
                 </Card>
 
-                <Card className="border-border rounded-3xl overflow-hidden shadow-sm mt-6">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm mt-6">
                   <CardHeader className="bg-muted/60 border-b border-border p-6">
                     <div className="flex items-center justify-between">
                       <div>
                         <CardTitle className="text-lg">Limite de alunos por plano</CardTitle>
                         <CardDescription>Uso actual e margem para upgrade</CardDescription>
                       </div>
-                      <Badge className="bg-primary text-primary-foreground hover:bg-primary/90 border-0 uppercase font-bold text-[10px]">
+                      <Badge className="bg-primary text-primary-foreground hover:bg-primary/90 border-0 uppercase font-bold text-xs">
                         {alunosTotal} alunos activos
                       </Badge>
                     </div>
@@ -659,12 +659,12 @@ export default function EscolaMonitor({
                         const remaining = max === null ? null : Math.max(0, max - alunosTotal);
                         const isCurrent = escola.plano_atual === tier;
                         return (
-                          <div key={tier} className={`flex flex-col gap-2 rounded-2xl border ${isCurrent ? 'border-emerald/40 bg-emerald/5' : 'border-border bg-card'} p-4`}>
+                          <div key={tier} className={`flex flex-col gap-2 rounded-xl border ${isCurrent ? 'border-emerald/40 bg-emerald/5' : 'border-border bg-card'} p-4`}>
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{tier}</span>
+                                <span className="text-xs font-bold uppercase tracking-tight text-muted-foreground">{tier}</span>
                                 {isCurrent && (
-                                  <Badge className="bg-emerald text-white border-0 text-[9px] font-bold uppercase">Plano actual</Badge>
+                                  <Badge className="bg-emerald text-white border-0 text-xs font-bold uppercase">Plano actual</Badge>
                                 )}
                               </div>
                               <span className="text-xs font-semibold text-foreground">
@@ -686,7 +686,7 @@ export default function EscolaMonitor({
               </TabsContent>
 
               <TabsContent value="atividades" className="mt-0 focus-visible:ring-0">
-                <Card className="border-border rounded-3xl overflow-hidden shadow-sm">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm">
                   <div className="divide-y divide-border">
                     {atividades.length > 0 ? (
                       atividades.map((a, i) => <ActivityRow key={a.id} item={a} i={i} />)
@@ -709,14 +709,14 @@ export default function EscolaMonitor({
               </TabsContent>
 
               <TabsContent value="comunicacao" className="mt-0 focus-visible:ring-0">
-                <Card className="border-border rounded-3xl overflow-hidden shadow-sm">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm">
                   <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <CardTitle className="text-lg font-bold">Canais de Comunicação</CardTitle>
                     <CardDescription>Configuração centralizada dos provedores de notificação da escola</CardDescription>
                   </CardHeader>
                   <CardContent className="p-6 space-y-6">
                     {/* WhatsApp WAHA Card */}
-                    <div className="border border-border rounded-2xl p-5 bg-card space-y-4">
+                    <div className="border border-border rounded-xl p-5 bg-card space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-border">
                         <div className="flex items-center gap-3">
                           <div className="p-2 rounded-xl bg-emerald/10 text-emerald shrink-0">
@@ -735,14 +735,14 @@ export default function EscolaMonitor({
                               : wahaStatus === "error" || wahaStatus === "disconnected"
                                 ? "bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-300 border-red-100 dark:border-red-900/60"
                                 : "bg-muted text-muted-foreground border-border"
-                        } font-semibold uppercase text-[9px] px-2.5 py-0.5 rounded-full border shrink-0`}>
+                        } font-semibold uppercase text-xs px-2.5 py-0.5 rounded-full border shrink-0`}>
                           {wahaStatus}
                         </Badge>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="space-y-1">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Nome de Exibição</Label>
+                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Nome de Exibição</Label>
                           <input
                             type="text"
                             value={wahaDisplayName}
@@ -753,7 +753,7 @@ export default function EscolaMonitor({
                         </div>
 
                         <div className="space-y-1">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Estado da Sessão</Label>
+                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Estado da Sessão</Label>
                           <select
                             value={wahaStatus}
                             onChange={(e) => {
@@ -772,7 +772,7 @@ export default function EscolaMonitor({
                         </div>
 
                         <div className="space-y-1">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Limite Diário</Label>
+                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Limite Diário</Label>
                           <input
                             type="number"
                             min="0"
@@ -783,7 +783,7 @@ export default function EscolaMonitor({
                         </div>
 
                         <div className="space-y-1">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Limite Mensal</Label>
+                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Limite Mensal</Label>
                           <input
                             type="number"
                             min="0"
@@ -794,7 +794,7 @@ export default function EscolaMonitor({
                         </div>
 
                         <div className="space-y-1 md:col-span-2">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Identificador da Sessão (Session Name)</Label>
+                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Identificador da Sessão (Session Name)</Label>
                           <input
                             type="text"
                             value={wahaSessionName}
@@ -802,13 +802,13 @@ export default function EscolaMonitor({
                             className="w-full font-mono text-xs text-foreground bg-muted border border-border rounded-xl px-3 py-2 outline-none focus:bg-card focus:border-emerald/30 focus:ring-4 focus:ring-emerald/5 transition-all"
                             placeholder="klasse_school_..."
                           />
-                          <p className="text-[10px] text-muted-foreground">
+                          <p className="text-xs text-muted-foreground">
                             * Deve manter a padronização recomendada de nomenclatura para evitar conflitos de sessões entre escolas no cluster WAHA.
                           </p>
                         </div>
 
                         <div className="space-y-1 md:col-span-2">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Telefone de Fallback (Opcional)</Label>
+                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Telefone de Fallback (Opcional)</Label>
                           <input
                             type="text"
                             value={wahaFallbackPhone}
@@ -816,7 +816,7 @@ export default function EscolaMonitor({
                             className="w-full text-sm text-foreground bg-muted border border-border rounded-xl px-3 py-2 outline-none focus:bg-card focus:border-emerald/30 focus:ring-4 focus:ring-emerald/5 transition-all"
                             placeholder="+244..."
                           />
-                          <p className="text-[10px] text-muted-foreground">
+                          <p className="text-xs text-muted-foreground">
                             * Número de telefone para receber alertas ou servir de redirecionamento caso o gateway automático falhe.
                           </p>
                         </div>
@@ -837,7 +837,7 @@ export default function EscolaMonitor({
                     {(() => {
                       const manualProvider = providers?.find(p => p.provider_type === "whatsapp_manual");
                       return (
-                        <div className="border border-border rounded-2xl p-5 bg-muted/50 space-y-4 opacity-80">
+                        <div className="border border-border rounded-xl p-5 bg-muted/50 space-y-4 opacity-80">
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-border">
                             <div className="flex items-center gap-3">
                               <div className="p-2 rounded-xl bg-muted text-muted-foreground shrink-0">
@@ -848,22 +848,22 @@ export default function EscolaMonitor({
                                 <p className="text-xs text-muted-foreground font-medium">Envios mediados pela interface do utilizador com links wa.me</p>
                               </div>
                             </div>
-                            <Badge className="bg-muted text-muted-foreground border-border font-semibold uppercase text-[9px] px-2.5 py-0.5 rounded-full border shrink-0">
+                            <Badge className="bg-muted text-muted-foreground border-border font-semibold uppercase text-xs px-2.5 py-0.5 rounded-full border shrink-0">
                               {manualProvider?.status || "connected"}
                             </Badge>
                           </div>
 
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-muted-foreground">
                             <div>
-                              <span className="font-semibold block text-muted-foreground uppercase tracking-widest text-[9px]">Nome de Exibição</span>
+                              <span className="font-semibold block text-muted-foreground uppercase tracking-tight text-xs">Nome de Exibição</span>
                               <span className="font-medium text-foreground">{manualProvider?.display_name || "WhatsApp Manual"}</span>
                             </div>
                             <div>
-                              <span className="font-semibold block text-muted-foreground uppercase tracking-widest text-[9px]">Limite Diário</span>
+                              <span className="font-semibold block text-muted-foreground uppercase tracking-tight text-xs">Limite Diário</span>
                               <span className="font-medium text-foreground">{manualProvider?.daily_limit ?? 200} mensagens</span>
                             </div>
                             <div>
-                              <span className="font-semibold block text-muted-foreground uppercase tracking-widest text-[9px]">Limite Mensal</span>
+                              <span className="font-semibold block text-muted-foreground uppercase tracking-tight text-xs">Limite Mensal</span>
                               <span className="font-medium text-foreground">{manualProvider?.monthly_limit ?? 2000} mensagens</span>
                             </div>
                           </div>
@@ -875,13 +875,13 @@ export default function EscolaMonitor({
               </TabsContent>
 
               <TabsContent value="config" className="mt-0 focus-visible:ring-0">
-                <Card className="border-border rounded-3xl overflow-hidden shadow-sm">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm">
                   <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <CardTitle className="text-lg font-bold">Gestão de Funções</CardTitle>
                     <CardDescription>Activar ou desactivar módulos centrais da escola</CardDescription>
                   </CardHeader>
                   <CardContent className="p-6 space-y-6">
-                    <div className="flex items-center justify-between p-5 bg-card border border-border rounded-2xl hover:border-emerald/30 transition-colors">
+                    <div className="flex items-center justify-between p-5 bg-card border border-border rounded-xl hover:border-emerald/30 transition-colors">
                       <div className="space-y-1">
                         <Label className="text-sm font-bold text-foreground">Portal do Aluno</Label>
                         <p className="text-xs text-muted-foreground font-medium">Permite que alunos consultem notas e paguem propinas online.</p>
@@ -893,17 +893,17 @@ export default function EscolaMonitor({
                       />
                     </div>
 
-                    <div className="flex items-center justify-between p-5 bg-card border border-border rounded-2xl opacity-60 grayscale cursor-not-allowed">
+                    <div className="flex items-center justify-between p-5 bg-card border border-border rounded-xl opacity-60 grayscale cursor-not-allowed">
                       <div className="space-y-1">
                         <Label className="text-sm font-bold text-foreground">Módulo de Mensagens SMS</Label>
-                        <p className="text-xs text-muted-foreground font-medium text-amber font-bold uppercase tracking-tighter">Upgrade Necessário</p>
+                        <p className="text-xs text-muted-foreground font-medium text-amber font-bold uppercase tracking-tight">Upgrade Necessário</p>
                       </div>
                       <Switch disabled checked={false} />
                     </div>
 
                     <div className="pt-6 border-t border-border">
-                      <h4 className="text-[10px] font-bold text-amber uppercase tracking-[0.2em] mb-4">Zona de Perigo</h4>
-                      <div className="p-5 bg-amber/10 border border-amber/20 rounded-2xl flex items-center justify-between">
+                      <h4 className="text-xs font-bold text-amber uppercase tracking-[0.2em] mb-4">Zona de Perigo</h4>
+                      <div className="p-5 bg-amber/10 border border-amber/20 rounded-xl flex items-center justify-between">
                         <div className="space-y-1">
                           <p className="text-sm font-bold text-foreground">Resetar Escola</p>
                           <p className="text-xs text-muted-foreground font-medium">Esta acção apaga todos os dados e não pode ser desfeita.</p>
@@ -918,7 +918,7 @@ export default function EscolaMonitor({
               </TabsContent>
 
               <TabsContent value="klasse-ai" className="mt-0 focus-visible:ring-0">
-                <Card className="border-border rounded-3xl overflow-hidden shadow-sm">
+                <Card className="border-border rounded-xl overflow-hidden shadow-sm">
                   <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <CardTitle className="text-lg font-bold">Monitoramento do KLASSE AI</CardTitle>
                     <CardDescription>Gerenciar limites de uso e acompanhar consumo de IA da escola</CardDescription>
@@ -932,7 +932,7 @@ export default function EscolaMonitor({
                     ) : (
                       <>
                         {/* AI Active Toggle */}
-                        <div className="flex items-center justify-between p-5 bg-card border border-border rounded-2xl hover:border-emerald/30 transition-colors">
+                        <div className="flex items-center justify-between p-5 bg-card border border-border rounded-xl hover:border-emerald/30 transition-colors">
                           <div className="space-y-1">
                             <Label className="text-sm font-bold text-foreground">Estado do KLASSE AI</Label>
                             <p className="text-xs text-muted-foreground font-medium">Ativa ou desativa completamente o assistente de produtividade por IA nesta escola.</p>
@@ -949,7 +949,7 @@ export default function EscolaMonitor({
                         </div>
 
                         {/* Limits Settings Form */}
-                        <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
+                        <div className="bg-card border border-border rounded-xl p-5 space-y-4">
                           <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">Limites de Requisições</h4>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div className="space-y-1.5">
@@ -998,11 +998,11 @@ export default function EscolaMonitor({
                           </div>
                           
                           {aiLogs.length === 0 ? (
-                            <div className="text-center p-6 bg-muted border border-border rounded-2xl text-xs text-muted-foreground">
+                            <div className="text-center p-6 bg-muted border border-border rounded-xl text-xs text-muted-foreground">
                               Nenhuma requisição de IA encontrada para esta escola nas últimas horas.
                             </div>
                           ) : (
-                            <div className="border border-border rounded-2xl overflow-hidden divide-y divide-border bg-card">
+                            <div className="border border-border rounded-xl overflow-hidden divide-y divide-border bg-card">
                               {aiLogs.map((log) => {
                                 const isSuccess = log.status === "success";
                                 const isPending = log.status === "pending";
@@ -1010,7 +1010,7 @@ export default function EscolaMonitor({
                                   <div key={log.id} className="p-4 flex items-center justify-between text-xs hover:bg-muted transition-colors">
                                     <div className="space-y-1">
                                       <p className="font-bold text-foreground uppercase tracking-wider">{log.feature}</p>
-                                      <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                         <span>User: {log.user_id?.substring(0, 8)}...</span>
                                         <span>•</span>
                                         <span>{new Date(log.created_at).toLocaleString("pt-AO")}</span>
@@ -1023,13 +1023,13 @@ export default function EscolaMonitor({
                                           {log.tokens_output !== null ? ` | Out: ${log.tokens_output}` : ""}
                                         </p>
                                         {log.error_message && (
-                                          <p className="text-[10px] text-red-500 font-medium max-w-[200px] truncate" title={log.error_message}>
+                                          <p className="text-xs text-red-500 font-medium max-w-[200px] truncate" title={log.error_message}>
                                             {log.error_message}
                                           </p>
                                         )}
                                       </div>
                                       <Badge
-                                        className={`rounded-lg uppercase text-[9px] font-extrabold ${
+                                        className={`rounded-lg uppercase text-xs font-extrabold ${
                                           isSuccess
                                             ? "bg-emerald/10 text-emerald border border-emerald/20"
                                             : isPending
@@ -1055,7 +1055,7 @@ export default function EscolaMonitor({
           </div>
 
           <div className="space-y-6">
-            <Card className="border-border rounded-3xl overflow-hidden shadow-sm">
+            <Card className="border-border rounded-xl overflow-hidden shadow-sm">
               <CardHeader className="bg-amber/5 border-b border-amber/10 p-6">
                 <CardTitle className="text-lg font-bold text-foreground">Gestão Interna</CardTitle>
               </CardHeader>
@@ -1064,8 +1064,8 @@ export default function EscolaMonitor({
               </CardContent>
             </Card>
 
-            <Card className="border-border rounded-3xl overflow-hidden shadow-sm bg-card p-6 space-y-4">
-              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Painel de Acesso</h3>
+            <Card className="border-border rounded-xl overflow-hidden shadow-sm bg-card p-6 space-y-4">
+              <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Painel de Acesso</h3>
               <div className="space-y-3">
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-muted-foreground font-medium">Domínio</span>

@@ -6,7 +6,7 @@ import { ArrowRight, ArrowRightLeft, Check, Coins, Eye, Filter, Plus, Settings, 
 import { motion, AnimatePresence } from "framer-motion";
 
 type RiskLevel = "low" | "medium" | "high";
-type ActionGroup = "Operação" | "Governança" | "Debug";
+type ActionGroup = "Operação" | "Administração" | "Debug";
 
 interface QuickAction {
   id: string;
@@ -31,11 +31,11 @@ const RISK_CONFIG: Record<RiskLevel, { dot: string; bg: string; text: string }> 
 
 const GROUP_ICONS: Record<ActionGroup, ComponentType<{ className?: string }>> = {
   "Operação": Zap,
-  "Governança": ShieldCheck,
+  "Administração": ShieldCheck,
   "Debug": Settings,
 };
 
-const GROUP_ORDER: ActionGroup[] = ["Operação", "Governança", "Debug"];
+const GROUP_ORDER: ActionGroup[] = ["Operação", "Administração", "Debug"];
 
 function getRuntimeEnv(): "dev" | "staging" | "prod" {
   const publicEnv = (process.env.NEXT_PUBLIC_APP_ENV ?? "").toLowerCase();
@@ -141,7 +141,7 @@ export default function QuickActionsSection() {
         icon: Plus,
         href: "/super-admin/escolas/nova",
         description: "Provisionar nova unidade no sistema.",
-        group: "Governança",
+        group: "Administração",
         risk_level: "medium",
         requires_confirm: false,
         audit_tag: "super_admin.gov.create_school",
@@ -152,7 +152,7 @@ export default function QuickActionsSection() {
         icon: Users,
         href: "/super-admin/usuarios/novo",
         description: "Criar acesso institucional rastreável.",
-        group: "Governança",
+        group: "Administração",
         risk_level: "low",
         requires_confirm: false,
         audit_tag: "super_admin.gov.create_user",
@@ -163,7 +163,7 @@ export default function QuickActionsSection() {
         icon: Settings,
         href: "/super-admin/diagnostics",
         description: "Validar integridade de configuração global.",
-        group: "Governança",
+        group: "Administração",
         risk_level: "medium",
         requires_confirm: true,
         audit_tag: "super_admin.gov.audit_configs",
@@ -244,23 +244,12 @@ export default function QuickActionsSection() {
   };
 
   return (
-    <section className="space-y-8">
-      <div>
-        <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">
-          <Zap className="h-3 w-3 fill-current" />
-          <span>Central de Comando</span>
-        </div>
-        <h2 className="mt-2 text-3xl font-black tracking-tight text-foreground">Atalhos Prioritários</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Execução imediata baseada em domínios críticos.</p>
-      </div>
-
-      <div className="grid grid-cols-1 gap-10">
-        {groupedActions.map(({ group, items }, gIdx) => (
+    <section className="space-y-4">
+      <div className="grid grid-cols-1 gap-4">
+        {groupedActions.map(({ group, items }) => (
           <motion.div 
             key={group}
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.5, delay: gIdx * 0.1 }}
+            
             className="space-y-4"
           >
             <div className="flex items-center gap-3 border-b border-border pb-3">
@@ -270,18 +259,18 @@ export default function QuickActionsSection() {
                   return <Icon className="h-4 w-4" />;
                 })()}
               </div>
-              <h3 className="text-sm font-black uppercase tracking-widest text-foreground">{group}</h3>
+              <h3 className="text-sm font-semibold uppercase tracking-tight text-foreground">{group}</h3>
             </div>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
               {items.map((action) => (
                 <motion.button
                   key={action.id}
-                  whileHover={{ y: -4 }}
-                  whileTap={{ scale: 0.98 }}
+                  
+                  
                   onClick={() => executeAction(action)}
                   disabled={Boolean(action.disabledReason)}
-                  className="group relative flex w-full flex-col overflow-hidden rounded-3xl border border-border bg-card p-5 text-left transition-all hover:border-amber/30 hover:shadow-xl hover:shadow-amber/5 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="group relative flex w-full flex-col overflow-hidden rounded-xl border border-border bg-card p-5 text-left transition-all hover:border-amber/30 hover: disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {/* Background Accents */}
                   <div className={`absolute -right-4 -top-4 h-16 w-16 rounded-full transition-all group-hover:scale-150 ${RISK_CONFIG[action.risk_level].bg}`} />
@@ -293,7 +282,7 @@ export default function QuickActionsSection() {
                           <action.icon className="h-5 w-5" />
                         </div>
                         {action.badge && (
-                          <span className="rounded-full bg-destructive px-2 py-0.5 text-[8px] font-black uppercase tracking-wider text-background">
+                          <span className="rounded-full bg-destructive px-2 py-0.5 text-[8px] font-semibold uppercase tracking-wider text-background">
                             {action.badge}
                           </span>
                         )}
@@ -310,7 +299,7 @@ export default function QuickActionsSection() {
                     <div className="mt-6 flex items-center justify-between border-t border-border pt-4">
                       <div className="flex items-center gap-1.5">
                         <div className={`h-1.5 w-1.5 rounded-full ${RISK_CONFIG[action.risk_level].dot}`} />
-                        <span className={`text-[10px] font-bold uppercase tracking-wider ${RISK_CONFIG[action.risk_level].text}`}>
+                        <span className={`text-xs font-medium tracking-wider ${RISK_CONFIG[action.risk_level].text}`}>
                           Risco {action.risk_level}
                         </span>
                       </div>
@@ -338,21 +327,21 @@ export default function QuickActionsSection() {
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className="w-full max-w-md rounded-[2.5rem] border border-border bg-card p-8 shadow-2xl"
+              className="w-full max-w-md rounded-xl border border-border bg-card p-8 shadow-sm"
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 mb-6">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600 mb-6">
                 <AlertCircle className="h-6 w-6" />
               </div>
 
-              <h4 className="text-xl font-black text-foreground">Confirmar ação sensível</h4>
+              <h4 className="text-xl font-semibold text-foreground">Confirmar ação sensível</h4>
               <p className="mt-2 text-sm text-foreground/80 leading-relaxed">
                 Você está prestes a executar uma ação de <strong>risco {pendingAction.risk_level}</strong> no domínio de {pendingAction.group}.
               </p>
               
-              <div className="mt-6 rounded-2xl bg-muted p-4 border border-border">
+              <div className="mt-6 rounded-xl bg-muted p-4 border border-border">
                 <p className="text-sm font-bold text-foreground">{pendingAction.label}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{pendingAction.description}</p>
-                <div className="mt-3 inline-flex rounded-lg bg-card px-2 py-1 text-[10px] font-mono text-muted-foreground border border-border">
+                <div className="mt-3 inline-flex rounded-lg bg-card px-2 py-1 text-xs font-mono text-muted-foreground border border-border">
                   TAG: {pendingAction.audit_tag}
                 </div>
               </div>
@@ -360,14 +349,14 @@ export default function QuickActionsSection() {
               <div className="mt-8 flex flex-col gap-3">
                 <button
                   onClick={confirmPending}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-4 text-sm font-black text-primary-foreground transition hover:bg-primary/90"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 py-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90"
                 >
                   <Check className="h-4 w-4" />
                   Confirmar Execução
                 </button>
                 <button
                   onClick={() => setPendingAction(null)}
-                  className="inline-flex w-full items-center justify-center rounded-2xl border border-border bg-card px-6 py-4 text-sm font-bold text-foreground transition hover:bg-muted"
+                  className="inline-flex w-full items-center justify-center rounded-xl border border-border bg-card px-6 py-4 text-sm font-bold text-foreground transition hover:bg-muted"
                 >
                   Cancelar
                 </button>

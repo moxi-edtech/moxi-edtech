@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/super-admin/workspace-navigation";
 import { Eye, Mail, MessageCircle, RefreshCw, Save, Settings2, FileText, CheckCircle2, XCircle } from "lucide-react";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { Button } from "@/components/ui/Button";
@@ -422,10 +422,10 @@ export default function SubscricoesCockpitClient() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[1fr_420px]">
-        <div className="rounded-2xl border border-border bg-card shadow-sm">
+        <div className="rounded-xl border border-border bg-card shadow-sm">
           <div className="flex flex-col gap-4 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-base font-bold text-foreground">Cockpit comercial</h2>
+              <h2 className="text-base font-bold text-foreground">Subscrições</h2>
               <p className="text-xs text-muted-foreground">Ações rápidas para trials e conversão de centros.</p>
             </div>
             <div className="flex items-center gap-2">
@@ -522,11 +522,11 @@ export default function SubscricoesCockpitClient() {
                         <p className="font-semibold text-foreground">{item.nome}</p>
                         <p className="text-xs text-muted-foreground">{item.abrev || item.escola_id}</p>
                         {item.commercial_notes ? (
-                          <p className="mt-1 max-w-[260px] truncate text-[11px] text-muted-foreground">Nota: {item.commercial_notes}</p>
+                          <p className="mt-1 max-w-[260px] truncate text-xs text-muted-foreground">Nota: {item.commercial_notes}</p>
                         ) : null}
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${
+                        <span className={`rounded-full border px-2.5 py-1 text-xs font-medium tracking-wider ${
                           getStatus(item) === 'active' ? 'border-green-200 dark:border-green-900/60 bg-green-50 dark:bg-green-950/30 text-green-700 dark:text-green-300' :
                           getStatus(item) === 'expired' ? 'border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300' :
                           'border-border bg-muted text-foreground'
@@ -540,8 +540,8 @@ export default function SubscricoesCockpitClient() {
                           <>
                             <div className="flex items-center gap-1.5">
                               <span className={`h-1.5 w-1.5 rounded-full ${
-                                item.billing.last_payment_status === 'confirmado' ? 'bg-green-50 dark:bg-green-950/300' :
-                                item.billing.last_payment_status === 'pendente' ? 'bg-amber-50 dark:bg-amber-950/300' :
+                                item.billing.last_payment_status === 'confirmado' ? 'bg-green-50 dark:bg-green-950/30' :
+                                item.billing.last_payment_status === 'pendente' ? 'bg-amber-50 dark:bg-amber-950/30' :
                                 'bg-muted'
                               }`} />
                               <span className="font-semibold text-foreground">
@@ -550,7 +550,7 @@ export default function SubscricoesCockpitClient() {
                               </span>
                             </div>
                             <div className="mt-1 flex flex-col gap-1">
-                              <p className="text-[10px] text-muted-foreground uppercase tracking-tight">
+                              <p className="text-xs text-muted-foreground uppercase tracking-tight">
                                 Renova: {new Date(item.billing.data_renovacao).toLocaleDateString()}
                               </p>
                               {item.billing.comprovativo_url && (
@@ -558,7 +558,7 @@ export default function SubscricoesCockpitClient() {
                                   href={item.billing.comprovativo_url} 
                                   target="_blank" 
                                   rel="noopener noreferrer"
-                                  className="text-[10px] font-bold text-emerald hover:underline flex items-center gap-1"
+                                  className="text-xs font-bold text-emerald hover:underline flex items-center gap-1"
                                 >
                                   <FileText className="h-3 w-3" /> Ver Prova
                                 </a>
@@ -573,12 +573,12 @@ export default function SubscricoesCockpitClient() {
                         <p className="max-w-[180px] truncate">{item.email || "sem email"}</p>
                         <p className="text-xs text-muted-foreground">{item.telefone || "sem telefone"}</p>
                         {item.last_automated_reminder_at && (
-                          <p className="mt-1 text-[9px] font-bold uppercase text-blue-600 dark:text-blue-300">
+                          <p className="mt-1 text-xs font-bold uppercase text-blue-600 dark:text-blue-300">
                             Auto-lembrete: {new Date(item.last_automated_reminder_at).toLocaleDateString()}
                           </p>
                         )}
                         {item.last_commercial_contact_at && (
-                          <p className="mt-1 text-[9px] font-bold uppercase text-muted-foreground">
+                          <p className="mt-1 text-xs font-bold uppercase text-muted-foreground">
                             Último contacto: {new Date(item.last_commercial_contact_at).toLocaleDateString()}
                           </p>
                         )}
@@ -640,7 +640,7 @@ export default function SubscricoesCockpitClient() {
           </div>
         </div>
 
-        <aside className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+        <aside className="rounded-xl border border-border bg-card p-5 shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="flex items-center gap-2 text-base font-bold text-foreground">
@@ -654,7 +654,7 @@ export default function SubscricoesCockpitClient() {
 
           {previewOpen ? (
             <div className="mt-4 rounded-xl border border-emerald/20 bg-emerald/5 p-4">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-emerald">Preview do lembrete</p>
+              <p className="text-xs font-medium tracking-tight text-emerald">Preview do lembrete</p>
               <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">{previewMessage}</p>
             </div>
           ) : null}
@@ -664,7 +664,7 @@ export default function SubscricoesCockpitClient() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-foreground">Automação de Lembretes</p>
-                  <p className="text-[10px] text-muted-foreground">Trial, onboarding incompleto e centros sem acesso recente.</p>
+                  <p className="text-xs text-muted-foreground">Trial, onboarding incompleto e centros sem acesso recente.</p>
                 </div>
                 <input 
                   type="checkbox" 
@@ -702,7 +702,7 @@ export default function SubscricoesCockpitClient() {
               <Eye className="mr-2 h-4 w-4" />
               Preview
             </Button>
-            <Button className="shadow-lg shadow-emerald/10" onClick={saveSettings} disabled={saving}>
+            <Button className="shadow-sm " onClick={saveSettings} disabled={saving}>
               <Save className="mr-2 h-4 w-4" />
               {saving ? "A guardar..." : "Guardar"}
             </Button>
@@ -718,7 +718,7 @@ const inputClass = "w-full rounded-xl border border-border bg-muted px-3 py-2 te
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block space-y-1.5">
-      <span className="ml-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</span>
+      <span className="ml-1 text-xs font-medium tracking-tight text-muted-foreground">{label}</span>
       {children}
     </label>
   );
@@ -732,9 +732,9 @@ function Stat({ label, value, tone }: { label: string; value: number; tone: "gol
     green: "text-emerald",
   };
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</p>
-      <p className={`mt-2 text-3xl font-black ${colors[tone]}`}>{value}</p>
+    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+      <p className="text-xs font-medium tracking-tight text-muted-foreground">{label}</p>
+      <p className={`mt-2 text-3xl font-semibold ${colors[tone]}`}>{value}</p>
     </div>
   );
 }

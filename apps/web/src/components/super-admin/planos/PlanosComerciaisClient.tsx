@@ -162,7 +162,7 @@ export default function PlanosComerciaisClient() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4 bg-card p-4 rounded-2xl border border-border shadow-sm">
+      <div className="flex items-center justify-between gap-4 bg-card p-4 rounded-xl border border-border shadow-sm">
         <div className="flex items-center gap-3">
           <div className={cn(
             "p-2 rounded-lg",
@@ -278,15 +278,15 @@ function StatsSection({ totals, promoCount }: { totals: { monthly: number, annua
   return (
     <section className="grid gap-4 md:grid-cols-3">
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm transition hover:shadow-md">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Soma mensal catálogo</p>
+        <p className="text-xs font-medium tracking-tight text-muted-foreground">Soma mensal catálogo</p>
         <p className="mt-2 text-2xl font-bold text-foreground">{currency(totals.monthly)}</p>
       </div>
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm transition hover:shadow-md">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Soma anual catálogo</p>
+        <p className="text-xs font-medium tracking-tight text-muted-foreground">Soma anual catálogo</p>
         <p className="mt-2 text-2xl font-bold text-foreground">{currency(totals.annual)}</p>
       </div>
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm transition hover:shadow-md">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Planos com promoção ativa</p>
+        <p className="text-xs font-medium tracking-tight text-muted-foreground">Planos com promoção ativa</p>
         <p className="mt-2 text-2xl font-bold text-emerald">{promoCount}</p>
       </div>
     </section>
@@ -313,19 +313,19 @@ function PlanCard({
 
   return (
     <article className={cn(
-      "rounded-2xl border bg-card shadow-sm overflow-hidden transition-all",
+      "rounded-xl border bg-card shadow-sm overflow-hidden transition-all",
       isModified ? "border-amber-200 dark:border-amber-900/60 ring-1 ring-amber-100" : "border-border"
     )}>
       <div className="flex items-center justify-between bg-muted/50 px-6 py-4 border-b border-border">
         <div className="flex items-center gap-3">
           <h3 className="text-lg font-bold text-foreground">{planName}</h3>
           {isModified && (
-            <Badge variant="outline" className="bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60 text-[10px]">
+            <Badge variant="outline" className="bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/60 text-xs">
               Modificado
             </Badge>
           )}
         </div>
-        <p className="text-[10px] text-muted-foreground font-medium">
+        <p className="text-xs text-muted-foreground font-medium">
           Última atualização: {item.updated_at ? new Date(item.updated_at).toLocaleDateString("pt-AO", { day: '2-digit', month: 'long', year: 'numeric' }) : "n/d"}
         </p>
       </div>
@@ -401,9 +401,9 @@ function PlanCard({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-muted border border-border p-5 flex flex-col justify-between">
+        <div className="rounded-xl bg-muted border border-border p-5 flex flex-col justify-between">
           <div>
-            <p className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+            <p className="inline-flex items-center gap-2 text-xs font-medium tracking-tight text-muted-foreground">
               <BadgePercent className="h-3.5 w-3.5" />
               Preço Efetivo Atual
             </p>
@@ -420,7 +420,7 @@ function PlanCard({
           </div>
           
           <div className="mt-4 pt-4 border-t border-border">
-            <p className="text-[10px] leading-relaxed text-muted-foreground italic">
+            <p className="text-xs leading-relaxed text-muted-foreground italic">
               O sincronismo de cobranças utiliza o preço efetivo acima. Alterações impactam novos contratos.
             </p>
           </div>
@@ -433,7 +433,7 @@ function PlanCard({
 function SkeletonLoader() {
   return (
     <div className="space-y-6 animate-pulse">
-      <div className="h-20 bg-muted rounded-2xl border border-border" />
+      <div className="h-20 bg-muted rounded-xl border border-border" />
       <div className="h-10 bg-muted rounded-lg w-full" />
       <div className="grid gap-4 md:grid-cols-3">
         <div className="h-24 bg-muted rounded-xl border border-border" />
@@ -441,7 +441,7 @@ function SkeletonLoader() {
         <div className="h-24 bg-muted rounded-xl border border-border" />
       </div>
       {[1, 2, 3].map(i => (
-        <div key={i} className="h-64 bg-muted rounded-2xl border border-border" />
+        <div key={i} className="h-64 bg-muted rounded-xl border border-border" />
       ))}
     </div>
   );

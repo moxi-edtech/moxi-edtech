@@ -14,9 +14,9 @@ interface AlertsTabProps {
 
 const getAlertColor = (nivel: string) => {
   switch (nivel) {
-    case 'critico': return 'border-red-50 dark:border-red-900/600 bg-red-50 dark:bg-red-950/30';
-    case 'alto': return 'border-orange-50 dark:border-orange-900/600 bg-orange-50 dark:bg-orange-950/30';
-    case 'medio': return 'border-yellow-50 dark:border-yellow-900/600 bg-yellow-50 dark:bg-yellow-950/30';
+    case 'critico': return 'border-red-50 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30';
+    case 'alto': return 'border-orange-50 dark:border-orange-900/60 bg-orange-50 dark:bg-orange-950/30';
+    case 'medio': return 'border-yellow-50 dark:border-yellow-900/60 bg-yellow-50 dark:bg-yellow-950/30';
     case 'baixo': return 'border-border bg-muted';
     default: return 'border-border bg-muted';
   }

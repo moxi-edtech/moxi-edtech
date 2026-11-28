@@ -27,9 +27,9 @@ const formatRelative = (value: string) => {
 };
 
 const healthColor = (score: number) => {
-  if (score >= 80) return 'bg-emerald-50 dark:bg-emerald-950/300';
+  if (score >= 80) return 'bg-emerald-50 dark:bg-emerald-950/30';
   if (score >= 60) return 'bg-amber-400';
-  return 'bg-rose-50 dark:bg-rose-950/300';
+  return 'bg-rose-50 dark:bg-rose-950/30';
 };
 
 export function SchoolsTab({ escolas }: SchoolsTabProps) {
@@ -97,7 +97,7 @@ export function SchoolsTab({ escolas }: SchoolsTabProps) {
                   {escola.alertas.map((alerta, idx) => (
                     <span
                       key={`${escola.id}-alerta-${idx}`}
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                         alerta.tipo === 'critico'
                           ? 'bg-rose-100 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300'
                           : alerta.tipo === 'aviso'

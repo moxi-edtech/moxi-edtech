@@ -68,7 +68,7 @@ export default function DiagnosticsDashboard() {
     <div className="space-y-6">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Diagnostics</h1>
+          <h1 className="text-2xl font-bold">Diagnóstico</h1>
           <p className="text-sm text-muted-foreground">Status de outbox, cron e filas críticas.</p>
         </div>
         <button

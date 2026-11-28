@@ -434,7 +434,7 @@ export function InfraTab({
                 value={maintenanceForm.message}
                 onChange={(e) => setMaintenanceForm((current) => ({ ...current, message: e.target.value }))}
                 rows={3}
-                className="w-full rounded-lg border border-border p-3 transition-colors duration-200 focus:border-teal-50 dark:focus:border-teal-900/600 focus:ring-teal-500"
+                className="w-full rounded-lg border border-border p-3 transition-colors duration-200 focus:border-teal-50 dark:focus:border-teal-900/60 focus:ring-teal-500"
                 placeholder="Manutenção em andamento. Alguns serviços podem ficar comprometidos durante esta janela."
               />
             </div>
@@ -662,7 +662,7 @@ export function InfraTab({
 
       <Card>
         <CardHeader>
-          <CardTitle>Runbook de manutenção</CardTitle>
+          <CardTitle>Manutenção</CardTitle>
           <CardDescription>Sequência recomendada depois da limpeza lógica para recuperar estabilidade e espaço</CardDescription>
         </CardHeader>
         <CardContent>

@@ -56,45 +56,45 @@ export function SchoolRow({
   const saude = calcSaude();
 
   const SaudeBar = ({ valor }: { valor: number }) => {
-    const cor = valor >= 80 ? "bg-[#1F6B3B]" : valor >= 60 ? "bg-[#E3B23C]" : "bg-rose-500";
+    const cor = valor >= 80 ? "bg-klasse-green" : valor >= 60 ? "bg-klasse-gold" : "bg-rose-500";
     return (
       <div className="flex items-center gap-3">
         <div className="w-16 h-1.5 bg-muted rounded-full overflow-hidden border border-border">
           <div className={`h-full rounded-full ${cor} transition-all duration-1000`} style={{ width: `${valor}%` }} />
         </div>
-        <span className="text-[10px] font-black text-foreground">{valor}%</span>
+        <span className="text-xs font-semibold text-foreground">{valor}%</span>
       </div>
     );
   };
 
   const statusBadge = (status: string) => {
     const s = (status || '').toLowerCase();
-    if (s === 'ativa') return <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-[#1F6B3B]/10 text-[#1F6B3B] border border-[#1F6B3B]/20">Ativa</span>;
-    if (s === 'suspensa') return <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-rose-50 text-rose-600 border border-rose-100">Suspensa</span>;
-    return <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-muted text-muted-foreground border border-border">Pendente</span>;
+    if (s === 'ativa') return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-tight bg-klasse-green/10 text-klasse-green dark:text-emerald-300 border border-klasse-green/20">Ativa</span>;
+    if (s === 'suspensa') return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-tight bg-rose-50 text-rose-600 border border-rose-100">Suspensa</span>;
+    return <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-tight bg-muted text-muted-foreground border border-border">Pendente</span>;
   };
 
   const renderReadonly = () => (
     <tr className="group transition-colors hover:bg-muted/50">
       <td className="py-5 px-6">
         <div>
-          <div className="text-sm font-black text-foreground uppercase tracking-tight">{school.name}</div>
-          <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">ID: {school.id.toString().substring(0, 8)}...</div>
+          <div className="text-sm font-semibold text-foreground uppercase tracking-tight">{school.name}</div>
+          <div className="text-xs font-bold text-muted-foreground uppercase tracking-tight">ID: {school.id.toString().substring(0, 8)}...</div>
         </div>
       </td>
       <td className="py-5 px-6">
         <div className="text-sm font-bold text-foreground">{school.responsavel || '—'}</div>
-        <div className="text-[10px] font-medium text-muted-foreground">{school.email || '—'}</div>
+        <div className="text-xs font-medium text-muted-foreground">{school.email || '—'}</div>
       </td>
       <td className="py-5 px-6">
-        <div className="text-[11px] font-bold text-foreground/80 uppercase tracking-tight">
+        <div className="text-xs font-bold text-foreground/80 uppercase tracking-tight">
           {school.city || school.state ? `${school.city || ''} / ${school.state || ''}` : '—'}
         </div>
       </td>
       <td className="py-5 px-6">{statusBadge(String(school.status))}</td>
       <td className="py-5 px-6"><SaudeBar valor={saude} /></td>
       <td className="py-5 px-6">
-        <span className="text-[10px] font-black text-muted-foreground bg-muted border border-border px-2 py-0.5 rounded-full uppercase tracking-widest">
+        <span className="text-xs font-semibold text-muted-foreground bg-muted border border-border px-2 py-0.5 rounded-full uppercase tracking-tight">
           {school.plan}
         </span>
       </td>
@@ -159,7 +159,7 @@ export function SchoolRow({
   const inputCls = "h-9 border border-border bg-card rounded-xl px-3 text-xs font-bold text-foreground outline-none focus:border-amber focus:ring-4 focus:ring-amber/20 transition-all w-full";
 
   const renderEditing = () => (
-    <tr className="bg-[#1F6B3B]/5">
+    <tr className="bg-klasse-green/5">
       <td className="py-4 px-6" colSpan={2}>
         <div className="space-y-2">
           <input className={inputCls} placeholder="Nome da Unidade" value={String(valueOrForm('name', school.name))} onChange={(e) => onInputChange('name', e.target.value)} />
@@ -197,7 +197,7 @@ export function SchoolRow({
             onClick={() => onSave(school.id)}
             className="h-9 px-3 rounded-xl bg-amber text-white inline-flex items-center gap-2 hover:brightness-95 shadow-sm"
           >
-            {String(saving) === String(school.id) ? <span className="animate-spin text-[10px]">...</span> : <Check size={16} />}
+            {String(saving) === String(school.id) ? <span className="animate-spin text-xs">...</span> : <Check size={16} />}
             <span className="hidden md:inline text-xs font-semibold">Guardar</span>
           </button>
           <button onClick={onCancel} className="h-9 px-3 rounded-xl border border-border bg-card text-muted-foreground inline-flex items-center gap-2 hover:bg-muted transition-colors">

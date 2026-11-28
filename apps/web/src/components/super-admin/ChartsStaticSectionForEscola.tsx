@@ -18,17 +18,9 @@ export default async function ChartsStaticSectionForEscola({ escolaId }: Props) 
   const pagamentos = (p as { status: string | null; total: number | null }[] | null) ?? []
 
   return (
-    <section className="grid md:grid-cols-2 gap-6 mb-6">
-      <div className="bg-card p-6 rounded-2xl shadow border border-moxinexa-light/50">
-        <h2 className="text-lg font-semibold mb-4 text-moxinexa-dark">Matrículas por ano</h2>
-       
-    
-        ) : (
-          <p className="text-sm text-muted-foreground">Sem dados</p>
-        )
-      </div>
-      <div className="bg-card p-6 rounded-2xl shadow border border-moxinexa-light/50">
-        <h2 className="text-lg font-semibold mb-4 text-moxinexa-dark">Pagamentos por status</h2>
+    <section className="grid gap-4">
+      <div className="bg-card p-4 rounded-xl border border-border">
+        <h2 className="text-lg font-semibold mb-4 text-foreground">Pagamentos por status</h2>
         {pagamentos.length ? (
           <ul className="text-sm space-y-2">
             {pagamentos.map((r, i) => (

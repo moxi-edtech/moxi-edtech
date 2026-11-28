@@ -430,7 +430,7 @@ export default function PartnerCommissionsClient() {
     <section className="space-y-6 rounded-xl border border-border bg-card p-6 shadow-sm">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h2 className="text-xl font-bold text-foreground">Cockpit de Faturamento de Parceiros</h2>
+          <h2 className="text-xl font-bold text-foreground">Comissões</h2>
           <p className="text-sm text-muted-foreground">
             Opera o ledger já gerado pelo backend: aprovação, bloqueio, pagamento e reabertura.
           </p>
@@ -480,26 +480,26 @@ export default function PartnerCommissionsClient() {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
         <article className="rounded-xl border border-border bg-muted p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total filtrado</p>
-          <p className="mt-2 text-2xl font-black text-foreground">{formatCurrency(summary.totalKz)}</p>
+          <p className="mt-2 text-2xl font-semibold text-foreground">{formatCurrency(summary.totalKz)}</p>
           <p className="text-sm text-muted-foreground">{summary.totalCount} registos</p>
         </article>
         {(["pending", "approved", "blocked", "paid"] as const).map((status) => (
           <article key={status} className="rounded-xl border border-border bg-card p-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{STATUS_META[status].label}</p>
-              <span className={`rounded-full px-2 py-1 text-[11px] font-bold ${STATUS_META[status].chip}`}>
+              <span className={`rounded-full px-2 py-1 text-xs font-bold ${STATUS_META[status].chip}`}>
                 {summary[status].count}
               </span>
             </div>
-            <p className="mt-2 text-2xl font-black text-foreground">{formatCurrency(summary[status].kz)}</p>
+            <p className="mt-2 text-2xl font-semibold text-foreground">{formatCurrency(summary[status].kz)}</p>
           </article>
         ))}
       </div>
 
-      <div className="rounded-2xl border border-border bg-muted p-4">
+      <div className="rounded-xl border border-border bg-muted p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h3 className="text-base font-bold text-foreground">Fila de payout com recibo</h3>
+            <h3 className="text-base font-bold text-foreground">Pagamentos pendentes</h3>
             <p className="text-sm text-muted-foreground">
               Valida os pedidos enviados pelo parceiro antes de liquidar o faturamento.
             </p>
@@ -528,7 +528,7 @@ export default function PartnerCommissionsClient() {
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-bold text-foreground">{payout.afiliado_nome}</p>
-                        <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${meta.badge}`}>
+                        <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${meta.badge}`}>
                           {meta.label}
                         </span>
                       </div>
@@ -540,7 +540,7 @@ export default function PartnerCommissionsClient() {
                       ) : null}
                     </div>
                     <div className="text-left sm:text-right">
-                      <p className="text-lg font-black text-foreground">{formatCurrency(payout.total_kz)}</p>
+                      <p className="text-lg font-semibold text-foreground">{formatCurrency(payout.total_kz)}</p>
                       <p className="text-xs text-muted-foreground">{payoutSummary.totalCount} pedido(s) filtrado(s)</p>
                     </div>
                   </div>
@@ -563,12 +563,12 @@ export default function PartnerCommissionsClient() {
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {payout.items.slice(0, 3).map((item) => (
-                        <span key={item.commission_id} className="rounded-full bg-card px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+                        <span key={item.commission_id} className="rounded-full bg-card px-2 py-1 text-xs font-semibold text-muted-foreground">
                           {item.commission?.escola_nome ?? "Escola sem nome"} · {formatCurrency(item.valor_kz)}
                         </span>
                       ))}
                       {payout.items.length > 3 ? (
-                        <span className="rounded-full bg-card px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+                        <span className="rounded-full bg-card px-2 py-1 text-xs font-semibold text-muted-foreground">
                           +{payout.items.length - 3}
                         </span>
                       ) : null}
@@ -625,11 +625,11 @@ export default function PartnerCommissionsClient() {
       </div>
 
       {loading ? (
-        <div className="flex min-h-[260px] items-center justify-center rounded-2xl border border-dashed border-border bg-muted">
+        <div className="flex min-h-[260px] items-center justify-center rounded-xl border border-dashed border-border bg-muted">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-muted p-10 text-center">
+        <div className="rounded-xl border border-dashed border-border bg-muted p-10 text-center">
           <AlertCircle className="mx-auto h-8 w-8 text-muted-foreground" />
           <p className="mt-3 text-sm font-semibold text-foreground">Nenhum faturamento encontrado.</p>
           <p className="text-sm text-muted-foreground">Ajuste os filtros ou aguarde nova geração a partir dos pagamentos confirmados.</p>
@@ -653,7 +653,7 @@ export default function PartnerCommissionsClient() {
               {filteredItems.map((item) => {
                 const isBusy = busyId === item.id;
                 return (
-                  <tr key={item.id} className="rounded-2xl bg-muted text-sm text-foreground">
+                  <tr key={item.id} className="rounded-xl bg-muted text-sm text-foreground">
                     <td className="rounded-l-2xl px-3 py-3 align-top">
                       <div className="space-y-1">
                         <p className="font-bold text-foreground">{item.escola_nome}</p>
@@ -665,7 +665,7 @@ export default function PartnerCommissionsClient() {
                     </td>
                     <td className="px-3 py-3 align-top">
                       <div className="space-y-1">
-                        <span className="inline-flex rounded-full bg-muted px-2 py-1 text-[11px] font-bold uppercase text-foreground">
+                        <span className="inline-flex rounded-full bg-muted px-2 py-1 text-xs font-bold uppercase text-foreground">
                           {item.tipo}
                         </span>
                         {item.assinatura?.plano ? (
@@ -676,7 +676,7 @@ export default function PartnerCommissionsClient() {
                       </div>
                     </td>
                     <td className="px-3 py-3 align-top">
-                      <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${STATUS_META[item.status].badge}`}>
+                      <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${STATUS_META[item.status].badge}`}>
                         {STATUS_META[item.status].label}
                       </span>
                       <div className="mt-2 space-y-1 text-xs text-muted-foreground">
