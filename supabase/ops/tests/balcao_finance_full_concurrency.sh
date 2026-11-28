@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${PGURL:?PGURL must point to disposable Postgres}"
+python3 - <<'PY'
+import os
+from urllib.parse import urlparse
+u = urlparse(os.environ["PGURL"])
+if u.scheme not in {"postgres","postgresql"} or u.hostname not in {"localhost","127.0.0.1","::1"} or u.query or u.fragment or any(os.environ.get(k) for k in ("PGHOSTADDR","PGSERVICE","PGOPTIONS")):
+    raise SystemExit("Refusing nonlocal or overridden database URL")
+PY
 PAYMENT_ID="$(psql "$PGURL" -At -v ON_ERROR_STOP=1 -c "SELECT id FROM public.pagamentos WHERE mensalidade_id='00000000-0000-4000-8000-000000000a17' AND status='pending' ORDER BY created_at DESC LIMIT 1")"
 if [ -z "$PAYMENT_ID" ]; then echo "Pending fixture missing"; exit 1; fi
 claim="00000000-0000-4000-8000-000000000a14"
@@ -10,7 +17,7 @@ run_validation() {
   psql "$PGURL" -v ON_ERROR_STOP=1 -q <<SQL
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '$claim', false);
-SELECT set_config('request.jwt.claims', '{"sub":"$claim","escola_id":"$tenant"}', false);
+SELECT set_config('request.jwt.claims', '{"sub":"$claim","role":"authenticated","escola_id":"$tenant"}', false);
 SELECT public.validar_pagamento('$PAYMENT_ID'::uuid, $approved, $reason);
 SQL
 }
@@ -42,10 +49,11 @@ BEGIN
  SELECT valor_pago_total INTO paid FROM public.mensalidades WHERE id='00000000-0000-4000-8000-000000000a17';
  SELECT count(*) INTO settled_count FROM public.pagamentos WHERE mensalidade_id='00000000-0000-4000-8000-000000000a17' AND status='settled';
  SELECT status INTO state FROM public.pagamentos WHERE mensalidade_id='00000000-0000-4000-8000-000000000a17' ORDER BY created_at DESC LIMIT 1;
+ IF state IS NULL OR state NOT IN ('settled','rejected') THEN RAISE EXCEPTION 'CONCURRENCY_NO_FINAL_STATE'; END IF;
  IF settled_count > 1 THEN RAISE EXCEPTION 'CONCURRENCY_DUPLICATED_PAYMENT'; END IF;
- IF paid NOT IN (0,200) THEN RAISE EXCEPTION 'CONCURRENCY_BALANCE_INVALID: %', paid; END IF;
- IF paid = 0 AND settled_count <> 0 THEN RAISE EXCEPTION 'SETTLEMENT_AND_BALANCE_MISMATCH'; END IF;
- IF paid = 200 AND settled_count <> 1 THEN RAISE EXCEPTION 'SETTLEMENT_AND_BALANCE_MISMATCH'; END IF;
+ IF paid IS NULL OR paid NOT IN (0,200) THEN RAISE EXCEPTION 'CONCURRENCY_BALANCE_INVALID: %', paid; END IF;
+ IF paid = 0 AND (settled_count <> 0 OR state <> 'rejected') THEN RAISE EXCEPTION 'SETTLEMENT_AND_BALANCE_MISMATCH'; END IF;
+ IF paid = 200 AND (settled_count <> 1 OR state <> 'settled') THEN RAISE EXCEPTION 'SETTLEMENT_AND_BALANCE_MISMATCH'; END IF;
 END $$;
 SQL
 echo "PASS: Two actual PostgreSQL connections, one authoritative ledger, no duplicated charge"
