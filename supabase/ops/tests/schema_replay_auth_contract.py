@@ -152,3 +152,113 @@ for section in ("billing","academic","usage","infra"):
     deny(rpc(token_revoked,"klasse_command_center_report",{"p_section":section}), "revoked report")
 
 print("PASS: real GoTrue sessions, positive/negative tenant RLS, cross-tenant RPCs and writes, metadata escalation, global reports and revoked profile")
+
+
+# Reproduce the two September finance incident invariants with new synthetic
+# identities. Use genuine GoTrue tokens (SET ROLE under postgres is not enough
+# for functions that explicitly allow the database session owner).
+year, course, class_free, class_priced, turma_free, turma_priced, student_free, student_priced, enrol_free, enrol_priced = [
+    str(uuid.uuid4()) for _ in range(10)
+]
+sql("""
+BEGIN;
+INSERT INTO public.anos_letivos(id,escola_id,ano,data_inicio,data_fim,ativo)
+VALUES (:'year'::uuid,:'a'::uuid,2026,'2026-09-01','2027-08-31',true);
+INSERT INTO public.cursos(id,escola_id,codigo,nome)
+VALUES (:'course'::uuid,:'a'::uuid,'REPLAY-ESG','Replay synthetic course');
+INSERT INTO public.classes(id,escola_id,nome,numero,curso_id,ano_letivo_id)
+VALUES (:'cf'::uuid,:'a'::uuid,'7ª Classe',7,:'course'::uuid,:'year'::uuid),
+       (:'cp'::uuid,:'a'::uuid,'8ª Classe',8,:'course'::uuid,:'year'::uuid);
+INSERT INTO public.turmas(id,escola_id,nome,ano_letivo,ano_letivo_id,curso_id,classe_id,classe_num,turno,letra)
+VALUES (:'tf'::uuid,:'a'::uuid,'Replay 7 M A',2026,:'year'::uuid,:'course'::uuid,:'cf'::uuid,7,'M','A'),
+       (:'tp'::uuid,:'a'::uuid,'Replay 8 M A',2026,:'year'::uuid,:'course'::uuid,:'cp'::uuid,8,'M','A');
+INSERT INTO public.alunos(id,escola_id,nome,status)
+VALUES (:'sf'::uuid,:'a'::uuid,'Synthetic no tariff','ativo'),
+       (:'sp'::uuid,:'a'::uuid,'Synthetic priced','ativo');
+INSERT INTO public.matriculas(id,escola_id,aluno_id,turma_id,status,ativo,ano_letivo,session_id,numero_matricula,data_matricula,data_inicio_financeiro)
+VALUES (:'ef'::uuid,:'a'::uuid,:'sf'::uuid,:'tf'::uuid,'ativo',true,2026,:'year'::uuid,'REPLAY-2026-01','2026-09-01','2026-09-01'),
+       (:'ep'::uuid,:'a'::uuid,:'sp'::uuid,:'tp'::uuid,'ativo',true,2026,:'year'::uuid,'REPLAY-2026-02','2026-09-01','2026-09-01');
+COMMIT;
+""", year=year, a=a, course=course, cf=class_free, cp=class_priced, tf=turma_free,
+     tp=turma_priced, sf=student_free, sp=student_priced, ef=enrol_free, ep=enrol_priced)
+
+def fees(student):
+    return json.loads(sql("""
+SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'status',status,'paid',valor_pago_total,
+  'price',valor_previsto,'month',mes_referencia,'year',ano_referencia) ORDER BY id),'[]'::jsonb)
+FROM public.mensalidades WHERE aluno_id=:'id'::uuid;
+""", id=student))
+
+def generate(token, turma):
+    return rpc(token,"gerar_mensalidades_lote",{"p_escola_id":a,"p_ano_letivo":2026,
+        "p_mes_referencia":12,"p_dia_vencimento_default":10,"p_turma_id":turma})
+
+assert fees(student_free) == [], "unpriced enrollment generated an obligation"
+r = ok(generate(token_a,turma_free),"unpriced generation")
+assert r.get("ok") is True and r.get("geradas") == 0 and r.get("sem_preco") == 1, "zero-price guard"
+assert fees(student_free) == [], "unpriced obligation created"
+
+sql("""
+INSERT INTO public.financeiro_tabelas(escola_id,ano_letivo,curso_id,classe_id,session_id,valor_mensalidade)
+VALUES (:'a'::uuid,2026,:'course'::uuid,:'cp'::uuid,:'year'::uuid,100);
+""", a=a, course=course, cp=class_priced, year=year)
+before = fees(student_priced)
+code, result = generate(token_b,turma_priced)
+assert code in (401,403) or (code == 200 and isinstance(result,dict) and result.get("ok") is False), "cross-school generator accepted"
+assert fees(student_priced) == before, "cross-school generator changed obligations"
+r = ok(generate(token_a,turma_priced),"priced generation")
+assert r.get("ok") is True and r.get("sem_preco") == 0, "priced generation failed"
+generated = fees(student_priced)
+december = [row for row in generated if row["month"] == 12 and row["year"] == 2026]
+assert len(december) == 1 and december[0]["price"] == 100 and december[0]["paid"] == 0 and december[0]["status"] == "pendente"
+r = ok(generate(token_a,turma_priced),"repeat generation")
+assert r.get("ok") is True and r.get("geradas") == 0 and fees(student_priced) == generated, "duplicate obligation"
+assert fees(student_free) == [], "class-specific price leaked to other class"
+
+# Create the historical trap without real data: ledger already marked paid,
+# title still pending and no settled payment. Preserve ledger cardinality.
+title = december[0]["id"]
+sql("""
+BEGIN;
+INSERT INTO public.financeiro_lancamentos(escola_id,aluno_id,matricula_id,tipo,origem,descricao,valor_original,mes_referencia,ano_referencia,status)
+SELECT :'a'::uuid,:'student'::uuid,:'enrol'::uuid,'debito','mensalidade','Synthetic paid-ledger trap',100,12,2026,'pago'
+WHERE NOT EXISTS (SELECT FROM public.financeiro_lancamentos
+ WHERE escola_id=:'a'::uuid AND aluno_id=:'student'::uuid AND origem='mensalidade'
+ AND tipo='debito' AND mes_referencia=12 AND ano_referencia=2026);
+UPDATE public.financeiro_lancamentos SET status='pago'
+WHERE escola_id=:'a'::uuid AND aluno_id=:'student'::uuid AND origem='mensalidade'
+ AND tipo='debito' AND mes_referencia=12 AND ano_referencia=2026;
+COMMIT;
+""", a=a, student=student_priced, enrol=enrol_priced)
+
+def ledger_state():
+    return json.loads(sql("""
+SELECT jsonb_build_object('rows',count(*),'total',coalesce(sum(valor_total),0),
+  'paid',count(*) FILTER (WHERE status='pago'))
+FROM public.financeiro_lancamentos
+WHERE escola_id=:'a'::uuid AND aluno_id=:'student'::uuid AND origem='mensalidade'
+ AND tipo='debito' AND mes_referencia=12 AND ano_referencia=2026;
+""", a=a, student=student_priced))
+
+def settled():
+    return json.loads(sql("""
+SELECT jsonb_build_object('count',count(*),'amount',coalesce(sum(valor_pago),0))
+FROM public.pagamentos WHERE mensalidade_id=:'title'::uuid AND status='settled';
+""", title=title))
+
+ledger_before = ledger_state()
+assert ledger_before == {"rows":1,"total":100,"paid":1} and settled() == {"count":0,"amount":0}
+payment_args = {"p_mensalidade_id":title,"p_metodo_pagamento":"cash","p_valor_pago":100}
+code, result = rpc(token_b,"registrar_pagamento",payment_args)
+assert code in (400,401,403) or (code == 200 and isinstance(result,dict) and result.get("ok") is False), "foreign payment accepted"
+assert settled() == {"count":0,"amount":0} and ledger_state() == ledger_before and fees(student_priced) == generated
+r = ok(rpc(token_a,"registrar_pagamento",payment_args),"authorized paid-ledger trap")
+assert r.get("ok") is True, "already-paid ledger blocked legitimate outstanding title"
+paid = [row for row in fees(student_priced) if row["id"] == title]
+assert len(paid) == 1 and paid[0]["status"] == "pago" and paid[0]["paid"] == 100
+assert settled() == {"count":1,"amount":100}, "authoritative settled payment missing or duplicated"
+assert ledger_state() == ledger_before, "paid ledger duplicated or value changed"
+code, result = rpc(token_a,"registrar_pagamento",payment_args)
+assert code == 200 and result.get("ok") is False, "settled title accepted duplicate payment"
+assert settled() == {"count":1,"amount":100} and ledger_state() == ledger_before
+print("PASS: real HTTP unpriced and priced generation, cross-school denial, paid-ledger trap and payment conservation")
