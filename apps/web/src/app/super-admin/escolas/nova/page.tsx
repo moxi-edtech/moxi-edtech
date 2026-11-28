@@ -402,7 +402,7 @@ function CriarEscolaForm() {
         {/* Step 3: Success Confirmation */}
         {currentStep === 3 && creationResult && (
           <div className="space-y-6 ">
-            <div className="bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-100 dark:border-emerald-900/60 rounded-[2rem] p-8 text-center space-y-4">
+            <div className="bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-100 dark:border-emerald-900/60 rounded-xl p-5 sm:p-8 text-center space-y-4">
               <div className="w-20 h-20 bg-emerald-100 dark:bg-emerald-950/30 rounded-full flex items-center justify-center mx-auto">
                 <CheckCircle2 size={40} className="text-klasse-green dark:text-emerald-300" />
               </div>
