@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/ops/tests/super_admin_diagnostics*'
+      - 'supabase/ops/tests/balcao*replay*.py'
+      - 'supabase/ops/tests/balcao_full_ci_*.sql'
       - 'supabase/ops/tests/super_admin_operational*'
       - '.github/workflows/super-admin-diagnostics-full-schema.yml'
 permissions:
@@ -21,7 +23,7 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.79.0
-      - name: Replay real migrations in a fresh local Supabase without seed data
+      - name: Replay staged historical migrations in a fresh local Supabase without seed data
         shell: bash
         run: |
           set -euo pipefail
@@ -36,11 +38,16 @@ jobs:
           assert "enabled = true" in section
           p.write_text(s[:start] + section.replace("enabled = true", "enabled = false", 1) + s[end:])
           PY
+          # Use the existing audited compatibility staging only on this disposable runner.
+          # Preserve historical files in git; verify every staged forward version.
+          cp -a supabase/migrations "$RUNNER_TEMP/original-migrations"
+          trap 'rm -rf supabase/migrations; mv "$RUNNER_TEMP/original-migrations" supabase/migrations' EXIT
+          python3 supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
           migration=supabase/migrations/20271205090200_super_admin_diagnostics_rpc_access.sql
           mv "$migration" "$RUNNER_TEMP/diagnostics.sql"
-          trap 'mv "$RUNNER_TEMP/diagnostics.sql" "$migration"' EXIT
           supabase start
           supabase db reset --local --no-seed
+          python3 supabase/ops/tests/balcao_full_replay_assert.py
       - name: Test ACL migration rollback, apply and reapply on the full schema
         shell: bash
         run: |
