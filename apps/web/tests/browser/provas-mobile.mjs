@@ -682,6 +682,7 @@ try{
   {tipo:"desenho",texto:"Desenhe um circuito.",linhas:8,cotacao_cent:300},
  ]};
  let typedSaves=0;
+ const expectedFigures=new Map();
  await typesPage.route("**/api/escola/**/provas**",async route=>{
   const req=route.request(),url=new URL(req.url());
   if(req.method()==="POST"){
@@ -694,6 +695,14 @@ try{
    assert.equal(data.dados.conteudo[7].linhas,3,"explicit objective answer override is preserved");
    assert.equal(data.dados.conteudo[8].texto,"A capital de Angola é ____.");
    assert.equal(data.dados.conteudo[9].linhas,8);
+   assert.equal(data.dados.conteudo[0].figuras,undefined);
+   assert.equal(data.dados.conteudo[4].figuras,undefined);
+   for(const block of data.dados.conteudo.filter((_,i)=>i!==0&&i!==4)){
+    assert.equal(block.figuras?.length,1,block.tipo);
+    assert.equal(block.figuras[0].alt,"Figura "+block.tipo);
+    assert.match(block.figuras[0].src,/^data:image\/png;base64,/);
+    assert.equal(block.figuras[0].src,expectedFigures.get(block.tipo),"replacement persisted");
+   }
    typed={...typed,...data.dados,versao:2};typedSaves++;
    return route.fulfill({json:{prova:typed}});
   }
@@ -792,6 +801,55 @@ try{
  await typesDialog.getByRole("textbox",{name:"Enunciado 6",exact:true}).waitFor();
  assert.match(await answer(9).innerText(),/Espaço para desenho.*Rectângulo/);
  await capture("desenho");
+ // Every eligible type uses the same real upload, replacement and removal.
+ // Generate distinct local rasters in the browser, rather than relying on
+ // external assets; exercise PNG, JPEG and WebP when supported by canvas.
+ const raster=async(color,mime)=>{
+  const data=await typesPage.evaluate(({color,mime})=>{
+   const c=document.createElement("canvas");c.width=80;c.height=40;
+   const ctx=c.getContext("2d");ctx.fillStyle=color;ctx.fillRect(0,0,80,40);
+   return c.toDataURL(mime);
+  },{color,mime});
+  const [header,body]=data.split(",");
+  return {name:"figura."+ (header.includes("jpeg")?"jpg":header.includes("webp")?"webp":"png"),mimeType:header.slice(5,header.indexOf(";")),buffer:Buffer.from(body,"base64")};
+ };
+ const originalRaster=await raster("#1F6B3B","image/png");
+ const replacementRaster=await raster("#E3B23C","image/jpeg");
+ const extraRaster=await raster("#334155","image/webp");
+ await visit(1);
+ assert.equal(await typesDialog.locator('input[type="file"]').count(),0,"group cannot attach images");
+ const eligible=["texto","discursiva","alinea","calculo","escolha","verdadeiro_falso","lacunas","desenho"];
+ for(const [i,tipo] of eligible.entries()){
+  const n=i+2;await visit(n);
+  const picker=typesDialog.getByLabel("Inserir imagem na pergunta "+n,{exact:true});
+  await picker.setInputFiles(originalRaster);
+  const figures=typesDialog.getByLabel("Figuras do bloco "+n,{exact:true});
+  const first=figures.getByRole("img",{name:"Figura 1",exact:true});
+  await first.waitFor();
+  const oldSrc=await first.getAttribute("src");
+  assert.equal(await first.evaluate(async el=>{await el.decode();return el.naturalWidth===80&&el.naturalHeight===40;}),true);
+  await figures.getByLabel("Descrição acessível (não revelar a resposta)").fill("Figura "+tipo);
+  const image=figures.getByRole("img",{name:"Figura "+tipo,exact:true});
+  const replace=figures.getByLabel("Substituir figura 1 do bloco "+n,{exact:true});
+  if(i===0){
+   await replace.setInputFiles({name:"corrupt.png",mimeType:"image/png",buffer:Buffer.from("not a raster")});
+   await replace.waitFor({state:"attached"});
+   await typesPage.waitForFunction(()=>!document.querySelector('[aria-label="Figuras do bloco 2"]')?.matches('[aria-busy="true"]'));
+   assert.equal(await image.getAttribute("src"),oldSrc,"failed replacement preserves original");
+  }
+  await replace.setInputFiles(replacementRaster);
+  await typesPage.waitForFunction(({n,oldSrc})=>{const f=document.querySelector('[aria-label="Figuras do bloco '+n+'"]');return f?.getAttribute("aria-busy")==="false"&&f.querySelector("img")?.getAttribute("src")!==oldSrc;},{n,oldSrc});
+  const newSrc=await image.getAttribute("src");
+  assert.notEqual(newSrc,oldSrc);
+  assert.equal(await image.evaluate(async el=>{await el.decode();return el.naturalWidth===80&&el.naturalHeight===40;}),true);
+  expectedFigures.set(tipo,newSrc);
+  await picker.setInputFiles(extraRaster);
+  await figures.getByRole("img",{name:"Figura 2",exact:true}).waitFor();
+  await figures.getByRole("button",{name:"Remover figura",exact:true}).nth(1).click();
+  assert.equal(await figures.getByRole("img").count(),1);
+  assert.equal(await image.getAttribute("src"),newSrc);
+  await noOverflow(typesPage,"figura contextual "+tipo);
+ }
  await visit(3);
  await typesDialog.getByText("Opções da pergunta",{exact:true}).click();
  await typesDialog.getByRole("button",{name:"Adicionar alínea",exact:true}).click();
@@ -807,6 +865,16 @@ try{
  assert.equal(await typedPreview.locator(".alinea").count(),2);
  assert.equal(await typedPreview.locator(".alternativas li").count(),4);
  assert.match(await typedPreview.locator(".paper").innerText(),/A capital de Angola é ____/);
+ assert.equal(await typedPreview.locator(".question-figure").count(),8);
+ for(const tipo of eligible){
+  const printed=typedPreview.getByRole("img",{name:"Figura "+tipo,exact:true});
+  assert.equal(await printed.count(),1);
+  assert.equal(await printed.evaluate(el=>{
+   const href=el.querySelector("use")?.getAttribute("href");
+   const asset=href&&el.ownerDocument.querySelector(href+" image");
+   return !!asset?.getAttribute("href")?.startsWith("data:image/png;base64,")&&el.getBoundingClientRect().height>0;
+  }),true,"print references a bounded raster: "+tipo);
+ }
  // Add a second group, then insert new content in the first. No nested wizard,
  // no movement of the second group's header or silent reassignment.
  await typesDialog.getByRole("button",{name:"Editar",exact:true}).click();
