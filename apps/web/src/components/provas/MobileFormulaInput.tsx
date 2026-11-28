@@ -7,7 +7,7 @@ import { mathMarkup } from "@/lib/provas/math";
 import { parseMath,modelMathTree,type MathNode } from "@/lib/provas/formulaAst";
 import RecursiveFormulaEditor from "./RecursiveFormulaEditor";
 import { formulaValueSlots,updateFormulaValues } from "@/lib/provas/formulaRecovery";
-import { formulaCategories,formulaModels,completeExpression,type FormulaCategory,type FormulaModelId } from "@/lib/provas/formulaModels";
+import { formulaCategories,formulaModels,completeExpression,readFormulaCatalogPreference,rememberFormulaCatalogPreference,type FormulaCategory,type FormulaModelId } from "@/lib/provas/formulaModels";
 
 /** Lossless fallback for valid imported LaTeX outside the structural grammar.
  * Never replace the original just because the user opened the editor. */
@@ -52,21 +52,23 @@ function Formula({value}:{value:string|null}){
 
 export default function MobileFormulaInput({initial,onInsert,onCancel,disabled=false}:{initial:string;onInsert:(latex:string)=>void;onCancel:()=>void;disabled?:boolean}){
  const [recursive,setRecursive]=useState<MathNode[]|null>(()=>initial?parseMath(initial):null);
- const [category,setCategory]=useState<FormulaCategory>("Aritmética");
+ const [preferences,setPreferences]=useState(readFormulaCatalogPreference);
+ const category=preferences.category;
  const [error,setError]=useState("");
  const insertLabel=initial?"Actualizar fórmula":"Inserir fórmula";
  function choose(id:FormulaModelId){
   if(disabled)return;
   const tree=modelMathTree(id);
   if(!tree){setError("Não foi possível abrir este modelo. Escolha outro modelo ou crie uma expressão livre.");return;}
-  setRecursive(tree);setError("");
+  setPreferences(rememberFormulaCatalogPreference(category,id));setRecursive(tree);setError("");
  }
- if(recursive!==null)return <RecursiveFormulaEditor initial={recursive} onInsert={onInsert} onBack={()=>{if(initial)onCancel();else setRecursive(null);}} disabled={disabled} label={insertLabel}/>;
+ if(recursive!==null)return <RecursiveFormulaEditor initial={recursive} onInsert={onInsert} onBack={()=>{if(initial)onCancel();else {setPreferences(readFormulaCatalogPreference());setRecursive(null);}}} disabled={disabled} label={insertLabel}/>;
  if(initial)return <ImportedFormulaEditor initial={initial} disabled={disabled} onInsert={onInsert} onCancel={onCancel} onVisual={setRecursive}/>;
  return <section aria-label="Editor matemático" className="min-w-0 space-y-3">
   <h3 className="text-base font-semibold text-klasse-green dark:text-foreground">Expressão matemática</h3>
   <Button type="button" tone="gold" className="w-full" disabled={disabled} onClick={()=>{setRecursive([]);setError("");}}><Plus/> Criar expressão livre</Button>
-  <label className="grid gap-1 text-xs font-medium">Categoria<select aria-label="Categoria de modelos" value={category} disabled={disabled} onChange={e=>{setCategory(e.target.value as FormulaCategory);setError("");}} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">{formulaCategories.map(v=><option key={v}>{v}</option>)}</select></label>
+  <label className="grid gap-1 text-xs font-medium">Categoria<select aria-label="Categoria de modelos" value={category} disabled={disabled} onChange={e=>{setPreferences(rememberFormulaCatalogPreference(e.target.value as FormulaCategory));setError("");}} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">{formulaCategories.map(v=><option key={v}>{v}</option>)}</select></label>
+  {preferences.recent.length>0&&<div className="space-y-1"><p className="text-xs font-medium text-muted-foreground">Recentes</p><div role="group" aria-label="Modelos recentes" className="flex gap-1 overflow-x-auto">{preferences.recent.map(id=>{const m=formulaModels.find(item=>item.id===id)!;return <Button key={id} type="button" variant="outline" className="min-h-11 shrink-0" disabled={disabled} aria-label={"Modelo recente: "+m.label} onClick={()=>choose(id)}>{m.label}</Button>;})}</div></div>}
   <div className="grid grid-cols-2 gap-2" aria-label="Modelos matemáticos">{formulaModels.filter(m=>m.category===category).map(m=><button key={m.id} type="button" aria-label={m.label} disabled={disabled} className="flex min-h-20 min-w-0 flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-border bg-card p-2 text-center hover:border-primary/30 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20" onClick={()=>choose(m.id)}><span className="max-w-full overflow-x-auto text-xl"><Formula value={m.sample}/></span><span className="text-xs font-medium">{m.label}</span></button>)}</div>
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   <Button type="button" variant="outline" className="w-full" onClick={onCancel}>Cancelar</Button>
