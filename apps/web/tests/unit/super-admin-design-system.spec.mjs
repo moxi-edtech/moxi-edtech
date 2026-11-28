@@ -58,3 +58,22 @@ test("front-end prioritizes global activity and exposes product usage without in
   const quickActions = host.slice(host.indexOf("  const actions = ["), host.indexOf("  return <SuperAdminWorkspaceContext"));
   assert.doesNotMatch(quickActions, /label: "(Gerir escolas|Utilizadores|Saúde e alertas)"/);
 });
+
+test("dashboard samples the request clock after authenticated loading and renders from that snapshot", () => {
+  const page = read("app/super-admin/page.tsx");
+  const start = page.indexOf("async function loadDashboardSnapshot()");
+  const end = page.indexOf("export default async function SuperAdminDashboard()");
+  assert.ok(start >= 0 && end > start);
+  const loader = page.slice(start, end);
+  const render = page.slice(end);
+  assert.match(loader, /if \(profileError \|\| !isSuperAdminRole\(profile\?\.role\)\) notFound\(\);[\s\S]*Promise\.allSettled/);
+  assert.match(loader, /return \{ results, now: Date\.now\(\) \}/);
+  assert.doesNotMatch(render, /Date\.now\(\)|new Date\(\)/);
+  assert.match(render, /const \{ results, now \} = await loadDashboardSnapshot\(\)/);
+  assert.match(render, /now - access > 5 \* 86400000/);
+  assert.match(render, /calcularSaudeEscola\(s, now\)/);
+  assert.match(render, /format\(new Date\(now\)\)/);
+  const health = read("lib/super-admin/escola-saude-utils.ts").split("export function gerarAlertasEscola")[0];
+  assert.match(health, /now: number = Date\.now\(\)/);
+  assert.match(health, /\(now - new Date\(escola\.ultimo_acesso\)\.getTime\(\)\)/);
+});
