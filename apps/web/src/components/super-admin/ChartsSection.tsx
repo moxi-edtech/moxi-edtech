@@ -13,7 +13,7 @@ type Props = {
 const STATUS_CONFIG: Record<string, { colorClass: string; label: string }> = {
   pago: { colorClass: "bg-emerald", label: "Pagos" },
   pendente: { colorClass: "bg-amber", label: "Pendentes" },
-  em_atraso: { colorClass: "bg-red-600", label: "Em atraso" },
+  em_atraso: { colorClass: "bg-destructive", label: "Em atraso" },
   cancelado: { colorClass: "bg-muted-foreground", label: "Cancelados" },
 };
 
@@ -84,7 +84,7 @@ export default function ChartsSection({ escolaId, data }: Props) {
         <p className="text-sm font-semibold text-foreground">Saúde Financeira</p>
         <p className="mt-1 text-sm text-muted-foreground">Eficiência consolidada de adimplência.</p>
         <div className="mt-6 flex items-end gap-2">
-          <span className="text-5xl font-bold text-emerald">{data.eficiencia ?? 0}</span>
+          <span className="text-5xl font-bold text-foreground">{data.eficiencia ?? 0}</span>
           <span className="text-lg font-semibold text-muted-foreground">%</span>
         </div>
         <p className="mt-2 text-sm text-muted-foreground">Próximo passo: priorizar cobranças com risco alto.</p>
