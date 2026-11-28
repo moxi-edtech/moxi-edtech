@@ -1,5 +1,6 @@
 "use client";
 import { useId,useRef,useState } from "react";
+import { flushSync } from "react-dom";
 import { ArrowLeft,Plus,Pencil,Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { mathMarkup } from "@/lib/provas/math";
@@ -16,6 +17,14 @@ function ImportedFormulaEditor({initial,onInsert,onCancel,onVisual,disabled}:{in
  const [mode,setMode]=useState<"values"|"raw">("values");
  const [values,setValues]=useState(()=>formulaValueSlots(initial).map(slot=>slot.value));
  const [active,setActive]=useState<number|null>(null);
+ const importedValueInput=useRef<HTMLInputElement>(null);
+ function selectImportedValue(index:number){
+  if(disabled)return;
+  // Mount the input during the user gesture, before requesting the native keyboard.
+  flushSync(()=>setActive(index));
+  importedValueInput.current?.focus();
+  importedValueInput.current?.select();
+ }
  const slots=formulaValueSlots(initial);
  const candidate=mode==="raw"?raw:slots.length?updateFormulaValues(initial,values):initial;
  const valid=candidate!==null&&completeExpression(candidate);
@@ -26,8 +35,8 @@ function ImportedFormulaEditor({initial,onInsert,onCancel,onVisual,disabled}:{in
   {!valid&&<p role="status" className="text-xs text-destructive">Alteração inválida. A pré-visualização mostra a fórmula original.</p>}
   {mode==="values"?<>
    <p className="text-xs text-muted-foreground">{slots.length?"Toque num valor para editar sem alterar a estrutura original.":"Esta estrutura não permite edição visual segura. A fórmula original será preservada."}</p>
-   <div role="group" aria-label="Valores da fórmula importada" className="flex flex-wrap gap-2">{slots.map((slot,i)=><button key={slot.start} type="button" aria-label={"Valor "+(i+1)+": "+values[i]} aria-pressed={active===i} disabled={disabled} onClick={()=>setActive(i)} className={"min-h-11 min-w-11 rounded-xl border px-2 "+(active===i?"border-klasse-gold bg-klasse-gold/10":"border-border")}>{values[i]||"□"}</button>)}</div>
-   {active!==null&&<label className="grid gap-1 text-sm">Valor {active+1}<input key={active} aria-label={"Valor "+(active+1)} type="text" inputMode="decimal" maxLength={16} autoComplete="off" value={values[active]} disabled={disabled} onChange={e=>setValues(v=>v.map((old,i)=>i===active?e.target.value:old))} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base focus:ring-4 focus:ring-klasse-gold/20"/></label>}
+   <div role="group" aria-label="Valores da fórmula importada" className="flex flex-wrap gap-2">{slots.map((slot,i)=><button key={slot.start} type="button" aria-label={"Valor "+(i+1)+": "+values[i]} aria-pressed={active===i} disabled={disabled} onClick={()=>selectImportedValue(i)} className={"min-h-11 min-w-11 rounded-xl border px-2 "+(active===i?"border-klasse-gold bg-klasse-gold/10":"border-border")}>{values[i]||"□"}</button>)}</div>
+   {active!==null&&<label className="grid gap-1 text-sm">Valor {active+1}<input key={active} ref={importedValueInput} aria-label={"Valor "+(active+1)} type="text" inputMode="decimal" maxLength={16} autoComplete="off" value={values[active]} disabled={disabled} onChange={e=>setValues(v=>v.map((old,i)=>i===active?e.target.value:old))} className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base focus:ring-4 focus:ring-klasse-gold/20"/></label>}
    <Button type="button" variant="ghost" disabled={disabled||!valid} onClick={()=>{setRaw(candidate??initial);setMode("raw");}}>Edição avançada (LaTeX)</Button>
   </>:<div className="grid gap-1 text-sm"><label htmlFor={rawId}>Expressão em LaTeX</label><textarea id={rawId} className="min-h-24 w-full rounded-xl border border-border bg-background p-3 font-mono text-base" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={300} disabled={disabled} value={raw} onChange={e=>setRaw(e.target.value)}/></div>}
   {visual&&<Button type="button" variant="outline" disabled={disabled} onClick={()=>onVisual(visual)}>Editar por blocos</Button>}
