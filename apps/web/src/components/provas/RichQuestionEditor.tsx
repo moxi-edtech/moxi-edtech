@@ -1,5 +1,5 @@
 "use client";
-import { useEffect,useLayoutEffect,useRef,useState } from "react";
+import { useEffect,useLayoutEffect,useRef,useState,type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { EditorContent,Node,NodeViewWrapper,ReactNodeViewRenderer,useEditor,useEditorState,type JSONContent,type NodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -50,9 +50,9 @@ function fromEditor(doc:JSONContent):RichDocument{
  }
  return {version:1,segments};
 }
-export default function RichQuestionEditor({block,onChange,onDone,disabled,label,startWithFormula=false}:{block:Bloco;onChange:(patch:Partial<Bloco>)=>void;onDone:()=>void;disabled:boolean;label:string;startWithFormula?:boolean}){
+export default function RichQuestionEditor({block,onChange,onDone,disabled,label,startWithFormula=false,inline=false,onFormulaOpenChange,attachment,fieldId}:{block:Bloco;onChange:(patch:Partial<Bloco>)=>void;onDone?:()=>void;disabled:boolean;label:string;startWithFormula?:boolean;inline?:boolean;onFormulaOpenChange?:(open:boolean)=>void;attachment?:ReactNode;fieldId?:string}){
  const changeRef=useRef(onChange);
- useEffect(()=>{changeRef.current=onChange;},[onChange]);
+ useLayoutEffect(()=>{changeRef.current=onChange;},[onChange]);
  const [formula,setFormula]=useState<{latex:string;from:number;to:number}|null>(null);
  const [formattingOpen,setFormattingOpen]=useState(false);
  const surface=useRef<HTMLDivElement>(null);
@@ -61,9 +61,9 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  const editor=useEditor({
   immediatelyRender:false,extensions:[StarterKit.configure({blockquote:false,bulletList:false,orderedList:false,listItem:false,heading:false,codeBlock:false,code:false,strike:false,link:false,horizontalRule:false,trailingNode:false}),FormulaNode],
   content:toEditor(block),
-  editorProps:{attributes:{"aria-label":label,role:"textbox","aria-multiline":"true",class:"min-h-32 min-w-0 max-w-full break-words px-3 py-3 text-base leading-relaxed outline-none whitespace-pre-wrap sm:text-sm"}},
+  editorProps:{attributes:{...(fieldId?{id:fieldId}:{}),"aria-label":label,role:"textbox","aria-multiline":"true",class:"min-h-32 min-w-0 max-w-full break-words px-3 py-3 text-base leading-relaxed outline-none whitespace-pre-wrap sm:text-sm"}},
   onCreate:({editor})=>{if(startWithFormula){const pos=editor.state.doc.content.size-1;editor.commands.setTextSelection(pos);setFormula({latex:"",from:pos,to:pos});}},
-  onUpdate:({editor})=>{const rich=fromEditor(editor.getJSON());changeRef.current({texto:richText(rich),rich:rich.segments.length?rich:undefined});}
+  onUpdate:({editor})=>{const rich=fromEditor(editor.getJSON());const formatted=rich.segments.some(s=>s.kind==="math"||s.kind==="text"&&s.marks.length>0);changeRef.current({texto:inline&&!formatted?rich.segments.map(s=>s.kind==="text"?s.text:s.kind==="break"?"\n":s.latex).join(""):richText(rich),rich:rich.segments.length&&(!inline||formatted)?rich:undefined});}
  });
  const state=useEditorState({editor,selector:({editor:e})=>({bold:e?.isActive("bold")??false,italic:e?.isActive("italic")??false,underline:e?.isActive("underline")??false,formula:((selection,node)=>Boolean(node?.type.name==="formula"&&selection&&selection.to-selection.from===node.nodeSize))(e?.state.selection,e?.state.doc.nodeAt(e.state.selection.from))})});
  useEffect(()=>{editor?.setEditable(!disabled&&!formula,false);},[editor,disabled,formula]);
@@ -79,7 +79,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   }
   wasFormulaOpen.current=open;
  },[formula,disabled]);
- useEffect(()=>{if(editor){const scroll=surface.current?.closest<HTMLElement>("[data-modal-scroll]");if(scroll)scroll.scrollTop=0;}},[editor,formula]);
+ useEffect(()=>{if(editor&&(!inline||formula)){const scroll=surface.current?.closest<HTMLElement>("[data-modal-scroll]");if(scroll)scroll.scrollTop=0;}},[editor,formula,inline]);
  if(!editor)return <p role="status" className="text-sm text-muted-foreground">A carregar editor...</p>;
  const blocked=disabled||Boolean(formula);
  function openFormula(){
@@ -87,7 +87,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   const {from,to}=editor.state.selection;
   const selectedNode=editor.state.doc.nodeAt(from);
   const latex=selectedNode?.type.name==="formula"&&to-from===selectedNode.nodeSize?String(selectedNode.attrs.latex??""):"";
-  setFormula({latex,from,to});
+  setFormula({latex,from,to});onFormulaOpenChange?.(true);
  }
  function cancelFormula(){
   if(!editor||!formula)return;
@@ -100,13 +100,14 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   }else if(formula.from>=0&&formula.to<=editor.state.doc.content.size){
    editor.commands.setTextSelection({from:formula.from,to:formula.to});
   }
-  setFormula(null);
+  setFormula(null);onFormulaOpenChange?.(false);
  }
  return <div ref={surface} className="min-w-0 space-y-3 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
   <div className={"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border focus-within:ring-4 focus-within:ring-klasse-gold/20 "+(formula?"hidden":"")}>
    <div className="order-first sm:order-last"><EditorContent editor={editor}/></div>
    <div role="group" aria-label="Formatação do enunciado" className="flex flex-wrap items-center gap-1 border-t border-border bg-muted/30 p-1.5 sm:order-first sm:border-b sm:border-t-0 sm:p-2">
     <Button id="provas-formula-trigger" type="button" size="sm" variant="outline" disabled={blocked} onPointerDown={e=>e.preventDefault()} onClick={openFormula}><Sigma/> {state?.formula?"Editar fórmula":"Fórmula"}</Button>
+    {attachment}
     <Button type="button" size="sm" variant="ghost" className="sm:hidden" aria-expanded={formattingOpen} aria-controls="provas-rich-formatting" disabled={blocked} onPointerDown={e=>e.preventDefault()} onClick={()=>setFormattingOpen(v=>!v)}><SlidersHorizontal/> Formatação</Button>
     <div id="provas-rich-formatting" className={(formattingOpen?"flex":"hidden sm:flex")+" w-full flex-wrap items-center gap-1 sm:w-auto"}>
      <Button type="button" size="sm" variant={state?.bold?"secondary":"ghost"} aria-label="Negrito" aria-pressed={state?.bold} disabled={blocked} onPointerDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().toggleBold().run()}><Bold/><span className="hidden sm:inline">Negrito</span></Button>
@@ -130,8 +131,8 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
     if(disabled)return;
     editor.setEditable(true,false);
     if(!editor.chain().insertContentAt({from:formula.from,to:formula.to},{type:"formula",attrs:{latex}}).run()){editor.setEditable(false,false);return;}
-    setFormula(null);
+    setFormula(null);onFormulaOpenChange?.(false);
   }}/></div>}
-  {!formula&&<div className="flex justify-end border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"><Button type="button" className="w-full sm:w-auto" tone="gold" disabled={blocked} onClick={onDone}><Check/> Concluir edição</Button></div>}
+  {!formula&&!inline&&onDone&&<div className="flex justify-end border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"><Button type="button" className="w-full sm:w-auto" tone="gold" disabled={blocked} onClick={onDone}><Check/> Concluir edição</Button></div>}
  </div>;
 }
