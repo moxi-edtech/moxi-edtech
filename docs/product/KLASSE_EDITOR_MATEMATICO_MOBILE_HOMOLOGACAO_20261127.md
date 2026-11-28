@@ -20,3 +20,16 @@ Estado: **PENDENTE**. Testes Chromium e WebKit com viewport simulado não compro
 
 ## Gate
 Não declarar homologação física aprovada sem registo dos dois aparelhos, evidência e identificação do commit ensaiado. CI e homologação física são gates distintos.
+
+## Acessibilidade — validação adicional
+
+| Caso | Procedimento | Resultado esperado | iPhone / VoiceOver | Android / TalkBack |
+| --- | --- | --- | --- | --- |
+| Entrada | Abrir editor existente com leitor de ecrã e sem teclado | Foco na área de edição, anúncio do contexto; teclado fechado até activar valor | Pendente | Pendente |
+| Valor | Activar valor por toque duplo do leitor; mudar para outro valor | Anúncio do valor/campo, selecção para substituição e foco correcto; sem perda da expressão | Pendente | Pendente |
+| Teclado | Fechar teclado nativo, navegar para outro controlo e rodar o aparelho | Sem reabertura espontânea, campo e acções alcançáveis, nenhum salto de foco inesperado | Pendente | Pendente |
+| Erro | Apagar valor e navegar ao estado de erro | Mensagem perceptível; estado inválido associado ao campo, confirmação bloqueada | Pendente | Pendente |
+| Teclado físico | Usar Tab/Shift+Tab, Enter e Espaço | Ordem lógica; controlo activável; sem armadilha de foco | Pendente | Pendente |
+| Retorno | Cancelar ou confirmar e continuar no enunciado | Foco volta ao botão de fórmula sem abrir teclado; selecção recuperada no cancelamento | Pendente | Pendente |
+
+Registar também versão do leitor de ecrã. Testes de foco e viewport simulados não demonstram anúncios, comportamento real do teclado nativo ou conformidade integral de acessibilidade.
