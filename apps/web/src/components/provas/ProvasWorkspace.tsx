@@ -76,6 +76,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  const [editorEpoch,setEditorEpoch]=useState(0);
  const [headerExpanded,setHeaderExpanded]=useState(true);
  const [step,setStep]=useState<"header"|"questions">("header");
+ const defaultYearPending=useRef(false),defaultMatrixPending=useRef(false),resumeDraftPending=useRef(false);
  const [activeBlock,setActiveBlock]=useState(0);
  const [collapsedGroups,setCollapsedGroups]=useState<number[]>([]);
  const [organizing,setOrganizing]=useState(false);
@@ -115,14 +116,14 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  useEffect(()=>{
   if(!editing)return;
   const c=new AbortController();setAnosLoading(true);setAnosError("");setAnos([]);
-  fetch(endpoint+"?contexto=1",{cache:"no-store",signal:c.signal}).then(response).then(b=>{if(!c.signal.aborted)setAnos(b.items);}).catch(e=>{if(!c.signal.aborted)setAnosError(e.message);}).finally(()=>{if(!c.signal.aborted)setAnosLoading(false);});
+  fetch(endpoint+"?contexto=1",{cache:"no-store",signal:c.signal}).then(response).then(b=>{if(c.signal.aborted)return;const years=b.items as AnoProva[];setAnos(years);if(defaultYearPending.current){defaultYearPending.current=false;const active=years.filter(y=>y.ativo);if(active.length===1){const year=active[0];setForm(p=>p&&!p.ano_letivo_id?{...p,ano_letivo_id:year.id,ano_lectivo:year.label}:p);}}}).catch(e=>{if(!c.signal.aborted)setAnosError(e.message);}).finally(()=>{if(!c.signal.aborted)setAnosLoading(false);});
   return()=>c.abort();
  },[endpoint,editing,contextRetry]);
  useEffect(()=>{
   setContextos([]);setContextError("");setContextLoading(false);
   if(!editing||!selectedYear)return;
   const c=new AbortController();setContextLoading(true);
-  fetch(endpoint+"?contexto=1&ano="+encodeURIComponent(selectedYear),{cache:"no-store",signal:c.signal}).then(response).then(b=>{if(!c.signal.aborted)setContextos(b.items);}).catch(e=>{if(!c.signal.aborted)setContextError(e.message);}).finally(()=>{if(!c.signal.aborted)setContextLoading(false);});
+  fetch(endpoint+"?contexto=1&ano="+encodeURIComponent(selectedYear),{cache:"no-store",signal:c.signal}).then(response).then(b=>{if(c.signal.aborted)return;const options=(b.items as ContextoProva[]).filter(o=>o.ano_letivo_id===selectedYear);setContextos(options);if(defaultMatrixPending.current){defaultMatrixPending.current=false;const unique=new Map(options.map(o=>[o.curso_matriz_id+":"+o.trimestre,o]));if(unique.size===1){const option=unique.values().next().value;if(option)setForm(p=>p&&p.ano_letivo_id===selectedYear&&!p.curso_matriz_id?{...p,curso_matriz_id:option.curso_matriz_id,classe:option.classe,disciplina:option.disciplina,ano_lectivo:option.ano_lectivo,trimestre:option.trimestre}:p);}}}).catch(e=>{if(!c.signal.aborted)setContextError(e.message);}).finally(()=>{if(!c.signal.aborted)setContextLoading(false);});
   return()=>c.abort();
  },[endpoint,editing,selectedYear,contextRetry]);
  const locked=useRef(false),request=useRef<AbortController|null>(null);
@@ -139,7 +140,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   return()=>c.abort();
  },[endpoint,offset,revision,printOnly,filters,tab,canHistory]);
  useEffect(()=>()=>request.current?.abort(),[endpoint]);
- function change<K extends keyof ProvaInput>(key:K,value:ProvaInput[K]){if(key==="conteudo"){setCollapsedGroups([]);setEditorEpoch(n=>n+1);setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);}setForm(p=>p?{...p,[key]:value}:p);setDirty(true);setError("");}
+ function change<K extends keyof ProvaInput>(key:K,value:ProvaInput[K]){resumeDraftPending.current=false;if(key==="conteudo"){setCollapsedGroups([]);setEditorEpoch(n=>n+1);setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);}setForm(p=>p?{...p,[key]:value}:p);setDirty(true);setError("");}
  function patch(index:number,part:Partial<Bloco>){setForm(p=>p?{...p,conteudo:p.conteudo.map((b,i)=>{if(i!==index)return b;const next={...b,...part};return next.tipo==="grupo"&&!next.texto.trim()&&!next.rich?{...next,texto:UNTITLED_GROUP}:next;})}:p);setDirty(true);setError("");}
  async function attachFigure(index:number,file:File,position?:number){
   const snapshot=formRef.current,block=snapshot?.conteudo[index];
@@ -236,12 +237,12 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   setOrganizing(false);setStep("questions");
   if(singleQuestion)focusBlock(currentBlock);
  }
- function close(force=false){if(locked.current)return;if((dirty||richIndex!==null)&&!force){setDiscard(true);return;}setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setInlineFormula(false);setRichIndex(null);setOrganizing(false);setDistribution(false);setForm(null);setSelected(null);setDirty(false);setDiscard(false);setConfirm(null);setError("");if(onDismiss)restoreFocus();}
- function create(){if(printOnly||locked.current)return;setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setCollapsedGroups([]);setRichIndex(null);setSelected(null);setDistribution(false);setForm(fresh());setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(false);setError("");setNotice("");}
+ function close(force=false){if(locked.current)return;if((dirty||richIndex!==null)&&!force){setDiscard(true);return;}defaultYearPending.current=false;defaultMatrixPending.current=false;resumeDraftPending.current=false;setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setInlineFormula(false);setRichIndex(null);setOrganizing(false);setDistribution(false);setForm(null);setSelected(null);setDirty(false);setDiscard(false);setConfirm(null);setError("");if(onDismiss)restoreFocus();}
+ function create(){if(printOnly||locked.current)return;const contextual=teacherWizard&&window.matchMedia("(max-width: 639px)").matches;defaultYearPending.current=contextual;defaultMatrixPending.current=contextual;resumeDraftPending.current=false;setAnos([]);setContextos([]);setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setCollapsedGroups([]);setRichIndex(null);setSelected(null);setDistribution(false);setForm(fresh());setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(false);setError("");setNotice("");}
  async function open(id:string,print=false){
   if(locked.current)return;locked.current=true;setBusy(true);setListError("");setNotice("");
   const c=new AbortController();request.current=c;
-  try{const b=await response(await fetch(endpoint+"?prova="+encodeURIComponent(id)+(printOnly?"&aprovadas=1":""),{cache:"no-store",signal:c.signal}));if(c.signal.aborted)return;setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setCollapsedGroups([]);setRichIndex(null);setSelected(b.prova);setDistribution(print&&b.prova.estado==="aprovada"&&Boolean(permissions?.distribute));setForm(editable(b.prova));setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(b.prova.estado!=="rascunho"||!permissions?.author);setError("");}
+  try{const b=await response(await fetch(endpoint+"?prova="+encodeURIComponent(id)+(printOnly?"&aprovadas=1":""),{cache:"no-store",signal:c.signal}));if(c.signal.aborted)return;defaultYearPending.current=false;defaultMatrixPending.current=false;resumeDraftPending.current=teacherWizard&&window.matchMedia("(max-width: 639px)").matches&&b.prova.estado==="rascunho"&&Boolean(permissions?.author&&(permissions.admin||b.prova.autor_id===null||b.prova.autor_id===permissions.userId));setContextos([]);setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setCollapsedGroups([]);setRichIndex(null);setSelected(b.prova);setDistribution(print&&b.prova.estado==="aprovada"&&Boolean(permissions?.distribute));setForm(editable(b.prova));setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(b.prova.estado!=="rascunho"||!permissions?.author);setError("");}
   catch(e){if(!c.signal.aborted)setListError(e instanceof Error?e.message:"Erro ao abrir a prova.");}
   finally{if(request.current===c){request.current=null;locked.current=false;setBusy(false);}}
  }
@@ -300,19 +301,32 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  const cotacaoMax=selectedContext?.cotacao_max_cent??null;
  const cotacao=cotacaoStatus(form?.conteudo??[],cotacaoMax);
  function selectType(tipo:TipoProva){
+  resumeDraftPending.current=false;
   setForm(p=>p?{...p,tipo_prova:tipo,titulo:tituloAoMudarTipo(p,tipo)}:p);setDirty(true);setError("");
  }
  function selectYear(id:string){
+  defaultYearPending.current=false;resumeDraftPending.current=false;
+  if(id===selectedYear)return;
+  defaultMatrixPending.current=teacherWizard&&smallScreen&&!selected;
   const year=anos.find(a=>a.id===id);setContextos([]);
   setForm(p=>p?{...p,ano_letivo_id:id,ano_lectivo:year?.label??"",curso_matriz_id:"",classe:"",disciplina:"",trimestre:1}:p);setDirty(true);setError("");
  }
  function selectMatrix(id:string){
+  defaultMatrixPending.current=false;resumeDraftPending.current=false;
+  if(id===form?.curso_matriz_id)return;
   const option=matrixOptions.find(o=>o.curso_matriz_id===id);
   setForm(p=>p?{...p,curso_matriz_id:id,classe:option?.classe??"",disciplina:option?.disciplina??"",ano_lectivo:option?.ano_lectivo??p.ano_lectivo,trimestre:option?.trimestre??1}:p);setDirty(true);setError("");
  }
  const headerReady=Boolean(form&&contextReady&&!contextLoading&&form.titulo.trim()&&form.serie.trim()&&Number.isInteger(form.duracao)&&form.duracao>=1&&form.duracao<=480);
+ useEffect(()=>{
+  if(!resumeDraftPending.current||!selected||!headerReady||!teacherWizard||!smallScreen||preview||step!=="header"||busy||discard||confirm)return;
+  resumeDraftPending.current=false;
+  setStep("questions");
+  requestAnimationFrame(()=>{const heading=document.getElementById("provas-block-heading-0");const body=heading?.closest<HTMLElement>("[data-modal-scroll]");if(body)body.scrollTop=0;heading?.focus({preventScroll:true});});
+ },[selected,headerReady,teacherWizard,smallScreen,preview,step,busy,discard,confirm]);
  function goStep(next:"header"|"questions"){
   if(richIndex!==null||busy||confirm||discard||next==="questions"&&!headerReady)return;
+  resumeDraftPending.current=false;
   closeContext();setOrganizing(false);setStep(next);setHeaderExpanded(true);setError("");
   if(next==="questions"&&singleQuestion)focusBlock(currentBlock);
   else requestAnimationFrame(()=>document.getElementById("provas-step-"+next)?.focus());
@@ -395,15 +409,17 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
    <div className="min-w-0 space-y-3 sm:space-y-5 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
     <div className={"rounded-xl border border-border bg-card p-3 sm:p-4 "+(inlineFormula?"hidden":teacherWizard&&step==="questions"?"hidden sm:block":"")}>
     <h3 id="provas-step-header" tabIndex={-1} className="sr-only">Cabeçalho da prova</h3>
-    <Button type="button" variant="ghost" className="h-auto w-full justify-between whitespace-normal px-0 text-left" aria-expanded={headerExpanded} aria-controls="provas-header-fields" onClick={()=>setHeaderExpanded(v=>!v)}>
+    <Button type="button" variant="ghost" className="h-auto w-full justify-between whitespace-normal px-0 text-left" aria-expanded={headerExpanded} aria-controls="provas-header-fields" onClick={()=>{resumeDraftPending.current=false;setHeaderExpanded(v=>!v);}}>
       <span className="min-w-0"><span className="block font-semibold text-klasse-green dark:text-foreground">Cabeçalho da prova</span>{!headerExpanded&&<span className="block break-words text-xs font-normal text-muted-foreground">{form.disciplina?formatClasseProva(form.classe)+" · "+form.disciplina+" · "+form.trimestre+".º trimestre":"Complete o contexto académico"}</span>}</span>{headerExpanded?<ChevronUp/>:<ChevronDown/>}
     </Button>
-    <fieldset id="provas-header-fields" hidden={!headerExpanded} disabled={busy||Boolean(confirm)||discard} className={headerExpanded?"mt-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4":"hidden"}>
+    <fieldset id="provas-header-fields" onPointerDown={()=>{resumeDraftPending.current=false;}} onKeyDown={()=>{resumeDraftPending.current=false;}} hidden={!headerExpanded} disabled={busy||Boolean(confirm)||discard} className={headerExpanded?"mt-3 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4":"hidden"}>
      <label className="grid min-w-0 gap-1 text-sm">Tipo de prova<select aria-label="Tipo de prova" className={input} value={form.tipo_prova} disabled={richIndex!==null} onChange={e=>selectType(e.target.value as TipoProva)}>{Object.entries(tiposProva).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
      <label className="grid min-w-0 gap-1 text-sm">Ano lectivo<select aria-label="Ano lectivo" className={input} value={selectedYear} disabled={sharedSystem||anosLoading||richIndex!==null} onChange={e=>selectYear(e.target.value)}><option value="">Seleccione o ano</option>{selectedYear&&!anos.some(a=>a.id===selectedYear)&&<option value={selectedYear}>{form.ano_lectivo} (indisponível)</option>}{anos.map(a=><option key={a.id} value={a.id}>{a.label}{a.ativo?" · Actual":""}</option>)}</select></label>
      <label className="grid gap-1 text-sm sm:col-span-2">Classe e disciplina<select aria-label="Classe e disciplina" className={input} value={form.curso_matriz_id} disabled={sharedSystem||!selectedYear||contextLoading||richIndex!==null} onChange={e=>selectMatrix(e.target.value)}><option value="">{contextLoading?"A carregar disciplinas...":"Seleccione a disciplina"}</option>{form.curso_matriz_id&&!matrixOptions.some(o=>o.curso_matriz_id===form.curso_matriz_id)&&<option value={form.curso_matriz_id}>{formatClasseProva(form.classe)} · {form.disciplina} (indisponível)</option>}{matrixOptions.map(o=><option key={o.curso_matriz_id} value={o.curso_matriz_id}>{o.curso} · {formatClasseProva(o.classe)} · {o.disciplina}</option>)}</select></label>
-     <label className="grid gap-1 text-sm">Data de realização<input type="date" aria-label="Data de realização" className={input} min="1900-01-01" max="2200-12-31" value={form.data_realizacao??""} onChange={e=>{const date=e.target.value||null;setForm(p=>p?{...p,data_realizacao:date,hora_inicio:date?p.hora_inicio:null}:p);setDirty(true);}}/></label>
+     <details open={!singleQuestion} className="min-w-0 sm:col-span-2"><summary className={singleQuestion?"flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm text-muted-foreground":"hidden"}><span>Agendamento <span className="text-xs">· {form.data_realizacao?form.data_realizacao.split("-").reverse().join("/"):"Por agendar"}{form.hora_inicio?" · "+form.hora_inicio.slice(0,5):""}</span></span><ChevronDown className="size-4 shrink-0"/></summary><div className="grid gap-3 sm:grid-cols-2">
+      <label className="grid gap-1 text-sm">Data de realização<input type="date" aria-label="Data de realização" className={input} min="1900-01-01" max="2200-12-31" value={form.data_realizacao??""} onChange={e=>{const date=e.target.value||null;setForm(p=>p?{...p,data_realizacao:date,hora_inicio:date?p.hora_inicio:null}:p);setDirty(true);}}/></label>
       <label className="grid gap-1 text-sm">Hora de início<input type="time" aria-label="Hora de início" className={input} disabled={!form.data_realizacao} value={form.hora_inicio?.slice(0,5)??""} onChange={e=>change("hora_inicio",e.target.value||null)}/></label>
+      </div></details>
       <label className="grid gap-1 text-sm">Trimestre<select aria-label="Trimestre" className={input} value={form.trimestre} disabled={sharedSystem||!form.curso_matriz_id||!periodOptions.length||richIndex!==null} onChange={e=>change("trimestre",Number(e.target.value))}>{!periodOptions.includes(form.trimestre)&&<option value={form.trimestre}>{form.trimestre}.º trimestre (indisponível)</option>}{periodOptions.map(v=><option key={v} value={v}>{v}.º trimestre</option>)}</select></label>
      {form.tipo_prova==="outro"&&<label className="grid gap-1 text-sm sm:col-span-2">Título da prova<input className={input} value={form.titulo} onChange={e=>change("titulo",e.target.value)} maxLength={160} required placeholder="Indique o título da prova"/></label>}
      {(anosError||contextError)&&<div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive sm:col-span-2 lg:col-span-4">{anosError||contextError}<Button type="button" size="sm" variant="outline" onClick={()=>setContextRetry(v=>v+1)}>Tentar novamente</Button></div>}
@@ -484,11 +500,11 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
             <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={"Espaço da resposta "+(index+1)}>
               {([3,6,10] as const).map(n=><Button key={n} type="button" size="sm" variant="outline" aria-pressed={block.linhas===n} className={"min-h-11 min-w-0 px-1 whitespace-normal "+(block.linhas===n?"border-klasse-gold bg-klasse-gold/10":"")} onClick={()=>setSize(n)}><span className="flex flex-col items-center text-xs"><span>{n===3?"Curto":n===6?"Médio":"Longo"}</span><span className="font-normal">{cm(n*8)}</span></span></Button>)}
             </div>
-            <div className="flex items-center justify-between gap-2">
+            <details open={!singleQuestion} className="min-w-0"><summary className={singleQuestion?"flex min-h-11 cursor-pointer items-center justify-between text-xs text-muted-foreground":"hidden"}>Medidas exactas<ChevronDown className="size-4 shrink-0"/></summary><div className="flex items-center justify-between gap-2">
               <Button type="button" size="sm" variant="outline" aria-label={"Diminuir espaço da resposta "+(index+1)} className="min-h-11 min-w-11" disabled={block.linhas<=(format==="retangulo"?3:1)} onClick={()=>setSize(block.linhas-1)}><Minus/></Button>
               {format==="retangulo"?<label className="flex min-w-0 flex-1 items-center gap-2 text-sm"><span>Altura</span><select aria-label={"Altura do rectângulo "+(index+1)} className={input} value={Math.max(3,block.linhas)} onChange={e=>setSize(Number(e.target.value))}>{Array.from({length:18},(_,i)=>i+3).map(n=><option key={n} value={n}>{cm(n*8)}</option>)}</select></label>:<label className="flex min-w-0 items-center gap-2 text-sm"><input type="number" inputMode="numeric" min={1} max={PROVA_PAPER.maxLines} aria-label={"Linhas para resposta "+(index+1)} value={block.linhas} className={input.replace("w-full","w-20")+" text-center"} onChange={e=>setSize(Math.max(1,Math.min(PROVA_PAPER.maxLines,Math.trunc(Number(e.target.value)||1))))}/><span>linhas</span></label>}
               <Button type="button" size="sm" variant="outline" aria-label={"Aumentar espaço da resposta "+(index+1)} className="min-h-11 min-w-11" disabled={block.linhas>=PROVA_PAPER.maxLines} onClick={()=>setSize(Math.min(PROVA_PAPER.maxLines,Math.max(format==="retangulo"?3:1,block.linhas)+1))}><Plus/></Button>
-            </div>
+            </div></details>
             
           </>}
         </div></details></div>;

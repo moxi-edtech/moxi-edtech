@@ -104,3 +104,10 @@ Base validada: HEAD d4ce5476, 14/14 jobs e 7/7 workflows aprovados. Inclui teste
 
 ### CI — contrato de navegação contextual
 - Corrigido o helper `visit(n)` de `provas-mobile.mjs`: não espera mais pelo selector de tipo de grupo/texto de apoio quando as opções estão fechadas. Verifica o identificador exacto do cabeçalho do bloco activo, a visibilidade e unicidade do editor, a ausência do painel e `aria-expanded=false`. Mantém os percursos de imagens, inserção estrutural e os nove perfis. Nenhuma alteração de código de produção, API ou esquema. O CI integral do novo commit permanece obrigatório.
+
+## Rodada de fricção mobile — 29/11/2026
+- Branch `feature/provas-mobile-friction-20261129`, base `9b07923c` (PR #512 integrada; 15/15 checks no head da PR).
+- Novo documento no professor mobile: preenche automaticamente o único ano activo retornado pela API autorizada e a única combinação matriz/trimestre autorizada, sem escolher entre opções ambíguas; não altera rascunhos existentes nem desktop. Selecções explícitas interrompem o default pendente.
+- Rascunho editável no mobile retoma no primeiro bloco apenas após confirmação do contexto e dos campos obrigatórios; cabeçalho permanece acessível pelo menu. Contexto inválido fica no cabeçalho. Agendamento recolhido; medidas exactas de resposta recolhidas, preservando presets e formatos.
+- Testes de browser actualizados para defaults, agendamento, medidas exactas, retoma, fórmulas e fluxo de revisão. Ainda não executados nesta rodada. Validação física permanece pendente.
+- Sem alteração API, RLS, esquema, persistência ou impressão. A navegação com teclado preserva Concluir escrita; a decisão sobre novo controlo durante teclado requer teste físico. Recuperação de rascunhos e submissão coordenada ainda pendentes: primeiro definir idempotência, conflitos de versão, isolamento e recuperação de resultado ambíguo; não persistir provas em localStorage nem criar pedidos por tecla.

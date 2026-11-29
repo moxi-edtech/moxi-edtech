@@ -80,8 +80,16 @@ try{
   await create.click();
   const dialog=page.getByRole("dialog");await dialog.waitFor();
   await dialog.getByRole("combobox",{name:"Ano lectivo",exact:true}).waitFor();
-  await dialog.getByLabel("Ano lectivo",{exact:true}).selectOption(year);
-  await dialog.getByLabel("Classe e disciplina").selectOption(matrix);
+  if(width<640){
+   await page.waitForFunction(({year,matrix})=>document.querySelector('[aria-label="Ano lectivo"]')?.value===year&&document.querySelector('[aria-label="Classe e disciplina"]')?.value===matrix,{year,matrix});
+   assert.equal(await dialog.getByLabel("Data de realização").isVisible(),false,"optional scheduling is collapsed");
+   await dialog.getByText(/^Agendamento/).click();
+   assert.equal(await dialog.getByLabel("Data de realização").isVisible(),true);
+   await dialog.getByText(/^Agendamento/).click();
+  }else{
+   await dialog.getByLabel("Ano lectivo",{exact:true}).selectOption(year);
+   await dialog.getByLabel("Classe e disciplina").selectOption(matrix);
+  }
   assert.equal(await dialog.getByLabel("Título da prova",{exact:true}).count(),0);
   assert.equal(await dialog.getByLabel("Título automático",{exact:true}).innerText(),"Prova Trimestral de Física");
   await dialog.getByLabel("Tipo de prova",{exact:true}).selectOption("recurso");
@@ -172,7 +180,9 @@ try{
    await assertContrast(dialog.getByRole("button",{name:"Guardar rascunho",exact:true}),"light save after theme switch");
    await assertContrast(dialog.getByRole("button",{name:"Fórmula",exact:true}),"light formula after theme switch");
    await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
-   await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).fill("6");
+   assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).isVisible(),false,"exact measures are secondary");
+   await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
+   await dialog.getByText("Medidas exactas",{exact:true}).click();
   }else await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
   const formatGroup=dialog.getByRole("group",{name:"Formato da resposta 1"});
   await formatGroup.getByRole("button",{name:"Rectângulo",exact:true}).click();
@@ -184,6 +194,7 @@ try{
   assert.equal(await dialog.getByTestId("provas-resposta-0").count(),0);
   await formatGroup.getByRole("button",{name:"Linhas",exact:true}).click();
   await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
+  if(width<640&&!await dialog.getByRole("button",{name:"Aumentar espaço da resposta 1"}).isVisible())await dialog.getByText("Medidas exactas",{exact:true}).click();
   await dialog.getByRole("button",{name:"Aumentar espaço da resposta 1"}).click();
   assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).inputValue(),"7");
   await noOverflow(page,"editor "+width);
@@ -366,6 +377,8 @@ try{
   if(width<640){
    await dialog.getByRole("button",{name:"Anterior",exact:true}).click();
    await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
+   assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).isVisible(),false);
+   await dialog.getByText("Medidas exactas",{exact:true}).click();
    assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).inputValue(),"7");
    assert.equal(await dialog.getByLabel("Enunciado 2",{exact:true}).count(),0);
    await dialog.getByRole("button",{name:"Próxima",exact:true}).click();
@@ -783,7 +796,8 @@ try{
  await typesPage.goto("http://127.0.0.1:6006/provas.html");
  await typesPage.getByRole("list",{name:"Provas",exact:true}).getByRole("button",{name:"Editar",exact:true}).click();
  const typesDialog=typesPage.getByRole("dialog");
- await typesDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
+ await typesDialog.locator("[data-block-editor]").waitFor({state:"visible"});
+ assert.equal(await typesDialog.getByRole("button",{name:"Perguntas",exact:true}).count(),0,"authorized saved draft resumes directly in authoring");
  const visit=async(n)=>{
   await (await openOutline(typesDialog)).getByRole("button",{name:new RegExp("^Ir para bloco "+n+"(?: —|$)")}).click();
   // Structural controls are mounted only while Options is open. The heading
@@ -889,6 +903,8 @@ try{
  await typesDialog.getByLabel("Opções da pergunta",{exact:true}).click();
  await typesDialog.getByRole("button",{name:"Configurar espaço de resposta",exact:true}).click();
  await typesDialog.getByRole("group",{name:"Formato da resposta 7"}).getByRole("button",{name:"Linhas",exact:true}).click();
+ assert.equal(await typesDialog.getByLabel("Linhas para resposta 7").isVisible(),false);
+ await typesDialog.getByText("Medidas exactas",{exact:true}).click();
  assert.equal(await typesDialog.getByLabel("Linhas para resposta 7").inputValue(),"3");
  await visit(8);
  const blankField=typesDialog.getByRole("textbox",{name:"Enunciado 5",exact:true});
@@ -1033,8 +1049,7 @@ try{
  await flowPage.goto("http://127.0.0.1:6006/provas.html");
  await flowPage.getByRole("button",{name:"Nova prova",exact:true}).click();
  const flow=flowPage.getByRole("dialog");
- await flow.getByLabel("Ano lectivo",{exact:true}).selectOption(year);
- await flow.getByLabel("Classe e disciplina").selectOption(matrix);
+ await flowPage.waitForFunction(({year,matrix})=>document.querySelector('[aria-label="Ano lectivo"]')?.value===year&&document.querySelector('[aria-label="Classe e disciplina"]')?.value===matrix,{year,matrix});
  await flow.getByRole("button",{name:"Perguntas",exact:true}).click();
  await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-0");
  assert.equal(await flow.locator("[data-modal-footer]").getByRole("group",{name:"Avançar na elaboração"}).count(),1);
@@ -1083,7 +1098,7 @@ try{
  await importPage.goto("http://127.0.0.1:6006/provas.html");
  await importPage.getByRole("list",{name:"Provas",exact:true}).getByRole("button",{name:"Editar",exact:true}).click();
  const importDialog=importPage.getByRole("dialog");
- await importDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
+ await importDialog.locator("[data-block-editor]").waitFor({state:"visible"});
  assert.equal(await importDialog.getByRole("button",{name:"Editar conteúdo formatado",exact:true}).count(),0);
  const importedQuestion=importDialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
  await importedQuestion.locator("math").click();
