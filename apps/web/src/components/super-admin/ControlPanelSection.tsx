@@ -36,36 +36,32 @@ export default function ControlPanelSection({
   activities: Activity[];
 }) {
   const financeRisk = calcFinanceRisk(charts);
-  const healthScore = health?.scoreMedio ?? 100;
-  const criticalAlerts = health?.escolasEmRisco ?? 0;
+  const healthScore = health?.scoreMedio;
+  const criticalAlerts = health?.escolasEmRisco;
 
   const cards = [
     {
       title: "Saúde Sistémica",
-      value: `${healthScore}%`,
-      owner: "Owner: SRE",
-      action: "Ação: Priorizar tenants com score < 70.",
+      value: healthScore == null ? "—" : `${healthScore}%`,
+
       icon: Shield,
     },
     {
-      title: "Compliance",
-      value: criticalAlerts === 0 ? "OK" : "Atenção",
-      owner: "Owner: Segurança",
-      action: "Ação: Executar auditoria de permissões hoje.",
+      title: "Segurança",
+      value: criticalAlerts == null ? "—" : criticalAlerts === 0 ? "Sem alertas" : "Atenção",
+
       icon: Settings,
     },
     {
       title: "Alertas Críticos",
-      value: String(criticalAlerts),
-      owner: "Owner: Operações",
-      action: "Ação: Filtrar e escalar alertas P1 agora.",
+      value: criticalAlerts == null ? "—" : String(criticalAlerts),
+
       icon: Filter,
     },
     {
       title: "Risco Financeiro",
-      value: `${financeRisk}%`,
-      owner: "Owner: Financeiro",
-      action: "Ação: Revisar escolas com inadimplência > 20%.",
+      value: charts ? `${financeRisk}%` : "—",
+
       icon: Wallet,
     },
   ];
@@ -74,8 +70,8 @@ export default function ControlPanelSection({
     <section className="space-y-4 rounded-xl border border-border bg-card p-6 shadow-sm">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-foreground">Zona 1 — Controle</h2>
-          <p className="text-sm text-muted-foreground">Saúde sistémica, compliance, alertas críticos e risco financeiro.</p>
+          <h2 className="text-xl font-bold text-foreground">Estado da plataforma</h2>
+
         </div>
         <span className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-sm text-foreground/80">
           <BarChart3 className="h-4 w-4" />
@@ -91,8 +87,8 @@ export default function ControlPanelSection({
               {card.title}
             </div>
             <p className="text-2xl font-bold text-foreground">{card.value}</p>
-            <p className="mt-2 text-sm text-foreground/80">{card.owner}</p>
-            <p className="text-sm text-muted-foreground">{card.action}</p>
+
+
           </article>
         ))}
       </div>

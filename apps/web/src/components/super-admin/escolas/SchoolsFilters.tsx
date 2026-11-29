@@ -39,14 +39,14 @@ export function SchoolsFilters({
               value={searchTerm}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Buscar unidade, cidade ou responsável..."
-              className="pl-11 pr-4 h-11 border border-border bg-muted/50 text-foreground placeholder:text-muted-foreground rounded-2xl text-sm font-medium w-full sm:w-80 outline-none focus:bg-card focus:border-ring focus:ring-4 focus:ring-ring/10 transition-all"
+              className="pl-11 pr-4 h-11 border border-border bg-muted/50 text-foreground placeholder:text-muted-foreground rounded-xl text-sm font-medium w-full sm:w-80 outline-none focus:bg-card focus:border-ring focus:ring-4 focus:ring-ring/10 transition-all"
             />
           </div>
           
           <select 
             value={statusFilter} 
             onChange={(e) => onStatusFilterChange(e.target.value)} 
-            className="h-11 border border-border bg-card rounded-2xl px-4 text-xs font-bold uppercase tracking-widest text-muted-foreground outline-none focus:border-ring transition-all cursor-pointer"
+            className="h-11 border border-border bg-card rounded-xl px-4 text-xs font-medium tracking-tight text-muted-foreground outline-none focus:border-ring transition-all cursor-pointer"
           >
             <option value="all">Todos os Estados</option>
             <option value="ativa">Ativa</option>
@@ -57,7 +57,7 @@ export function SchoolsFilters({
           <select 
             value={planFilter} 
             onChange={(e) => onPlanFilterChange(e.target.value)} 
-            className="h-11 border border-border bg-card rounded-2xl px-4 text-xs font-bold uppercase tracking-widest text-muted-foreground outline-none focus:border-ring transition-all cursor-pointer"
+            className="h-11 border border-border bg-card rounded-xl px-4 text-xs font-medium tracking-tight text-muted-foreground outline-none focus:border-ring transition-all cursor-pointer"
           >
             <option value="all">Todos os Planos</option>
             <option value="Essencial">Essencial</option>
@@ -68,18 +68,18 @@ export function SchoolsFilters({
 
         <div className="flex flex-wrap gap-6 items-center px-2">
           <div className="flex flex-col">
-            <span className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">Alunos</span>
-            <span className="text-sm font-black text-foreground">{totalStudents.toLocaleString()}</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-tight">Alunos</span>
+            <span className="text-sm font-semibold text-foreground">{totalStudents.toLocaleString()}</span>
           </div>
           <div className="h-8 w-px bg-muted hidden sm:block" />
           <div className="flex flex-col">
-            <span className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">Professores</span>
-            <span className="text-sm font-black text-foreground">{totalTeachers.toLocaleString()}</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-tight">Professores</span>
+            <span className="text-sm font-semibold text-foreground">{totalTeachers.toLocaleString()}</span>
           </div>
           <div className="h-8 w-px bg-muted hidden sm:block" />
           <div className="flex flex-col">
-            <span className="text-[9px] font-black text-muted-foreground uppercase tracking-widest">Onboarding</span>
-            <span className="text-sm font-black text-foreground">{onboardingSummary.done} prontos / {onboardingSummary.inProgress} em curso</span>
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-tight">Onboarding</span>
+            <span className="text-sm font-semibold text-foreground">{onboardingSummary.done} prontos / {onboardingSummary.inProgress} em curso</span>
           </div>
         </div>
       </div>

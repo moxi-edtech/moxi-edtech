@@ -67,9 +67,78 @@ export function suggestedTypes(disciplina:string):QuestionType[]{
  if(/portugues|lingua|literatura/.test(name))return ["discursiva","lacunas","alinea"];
  return ["discursiva","verdadeiro_falso","escolha","lacunas"];
 }
-export const structures=[
- {label:"Mista",types:["discursiva","verdadeiro_falso","escolha","lacunas"]},
- {label:"Cálculo e teoria",types:["calculo","calculo","discursiva"]},
- {label:"Interpretação de texto",types:["texto","discursiva","discursiva","lacunas"]},
-] as const satisfies readonly {label:string;types:readonly QuestionType[]}[];
 export function formatCotacao(cent:number){return (cent/100).toFixed(2).replace(/\.?0+$/,"").replace(".",",");}
+
+
+/** One shared authoring policy for all nine content types. Optional tools remain
+ * available, but only contextual essentials are exposed on a mobile canvas. */
+type AuthoringProfile={score:boolean;answer:"optional"|"none"|"hidden";formula:"primary"|"more"|"hidden";image:boolean;blank:boolean;alternatives:boolean;canvas:"standard"|"compact"|"title"};
+export const authoringProfiles={
+ discursiva:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
+ calculo:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
+ escolha:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:true,canvas:"compact"},
+ verdadeiro_falso:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:false,canvas:"compact"},
+ lacunas:{score:true,answer:"none",formula:"more",image:true,blank:true,alternatives:false,canvas:"compact"},
+ desenho:{score:true,answer:"optional",formula:"more",image:true,blank:false,alternatives:false,canvas:"compact"},
+ alinea:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
+ texto:{score:false,answer:"hidden",formula:"more",image:true,blank:false,alternatives:false,canvas:"standard"},
+ grupo:{score:false,answer:"hidden",formula:"hidden",image:false,blank:false,alternatives:false,canvas:"title"},
+} as const satisfies Record<QuestionType,AuthoringProfile>;
+
+export function showAnswerSettings(block:Bloco,requested=false){
+ const policy=authoringProfiles[block.tipo].answer;
+ return policy==="optional"||policy==="none"&&(requested||block.linhas>0&&block.resposta_formato!=="nenhum");
+}
+
+/** Alíneas are sequential children of the preceding ordinary question in the
+ * same group. Do not invent a parent for an imported orphan or cross a group. */
+export function alineaParentIndex(blocks:readonly Bloco[],index:number):number|null{
+ for(let i=index-1;i>=0;i--){
+  const tipo=blocks[i].tipo;
+  if(tipo==="grupo")return null;
+  if(isQuestion(tipo)&&tipo!=="alinea")return i;
+ }
+ return null;
+}
+export function alineaInsertionIndex(blocks:readonly Bloco[],index:number):number|null{
+ const block=blocks[index];if(!block||!isQuestion(block.tipo))return null;
+ const parent=block.tipo==="alinea"?alineaParentIndex(blocks,index):index;
+ if(parent===null)return null;
+ let next=parent+1,insertion=next;
+ // Preserve interleaved text and existing alíneas, but do not move a trailing
+ // supporting text away from the next ordinary question.
+ while(next<blocks.length&&(blocks[next].tipo==="alinea"||blocks[next].tipo==="texto")){
+  if(blocks[next].tipo==="alinea")insertion=next+1;
+  next++;
+ }
+ return insertion;
+}
+
+
+/** Presentation only: the document remains a single ordered list of blocks. */
+export function blockEditorKind(tipo:QuestionType):"group"|"support"|"question"{
+ return tipo==="grupo"?"group":tipo==="texto"?"support":"question";
+}
+/** Add a question at the end of the current section, not the end of the
+ * entire exam. Keep existing questions, alíneas and support in their order. */
+export function questionInsertionIndex(blocks:readonly Bloco[],index:number):number{
+ if(!blocks[index])return blocks.length;
+ let next=index+1;
+ while(next<blocks.length&&blocks[next].tipo!=="grupo")next++;
+ return next;
+}
+
+
+/** A supporting passage follows its selected context, before the next
+ * question, without splitting the existing parent/alínea sequence. */
+export function supportInsertionIndex(blocks:readonly Bloco[],index:number):number{
+ const block=blocks[index];if(!block)return blocks.length;
+ if(block.tipo==="grupo"||block.tipo==="texto"){
+  let next=index+1;
+  while(next<blocks.length&&blocks[next].tipo==="texto")next++;
+  return next;
+ }
+ const after=alineaInsertionIndex(blocks,index);
+ if(after!==null)return after;
+ return index+1;
+}

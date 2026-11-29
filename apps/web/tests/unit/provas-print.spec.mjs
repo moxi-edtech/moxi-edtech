@@ -199,14 +199,13 @@ test("institutional branding uses only the school storage path and a bounded ima
 });
 
 test("question templates are contextual without restricting formats or mutating defaults",()=>{
- const {questionTemplate,suggestedTypes,structures,formatCotacao}=require("../../src/lib/provas/questionTemplates.ts");
+ const {questionTemplate,suggestedTypes,formatCotacao}=require("../../src/lib/provas/questionTemplates.ts");
  assert.equal(questionTemplate("discursiva").linhas,2);
  assert.equal(questionTemplate("calculo").linhas,6);
  const a=questionTemplate("escolha"), b=questionTemplate("escolha");a.alternativas[0]="Changed";assert.equal(b.alternativas[0],"");
  assert.equal(suggestedTypes("Matemática")[0],"calculo");
  assert.equal(suggestedTypes("Língua Portuguesa")[0],"discursiva");
  assert.ok(!suggestedTypes("Língua Portuguesa").includes("texto"));
- assert.equal(structures.length,3);
  assert.equal(formatCotacao(0),"0");assert.equal(formatCotacao(2000),"20");assert.equal(formatCotacao(125),"1,25");
 });
 test("structured questions preserve legacy data, validate alternatives and print escaped labels and marks",()=>{
@@ -532,4 +531,284 @@ test("assessment calendar separates class schedules, escapes names and excludes 
  const html=assessmentCalendarHtml(input);
  assert.match(html,/@page\{size:A4/);assert.match(html,/7A &lt;script&gt;/);assert.match(html,/Curtume &amp; Escola/);assert.match(html,/08:00 – 09:30/);assert.match(html,/14:00 – 15:30/);assert.equal((html.match(/<section>/g)||[]).length,2);assert.doesNotMatch(html,/RASCUNHO_TEST|CANCELADO_TEST/);
  const draft=assessmentCalendarHtml({...input,conference:true});assert.match(draft,/DOCUMENTO DE CONFERÊNCIA/);assert.match(draft,/RASCUNHO_TEST/);assert.doesNotMatch(draft,/CANCELADO_TEST/);
+});
+
+
+test("signed operands preserve unary minus, subtraction and power precedence",()=>{
+ const {parseMath,serializeMath,editableValueNode,validMathToken,validMathExpression}=require("../../src/lib/provas/formulaAst.ts");
+ for(const source of ["-3","2-3","2+(-3)","-3^{2}","(-3)^{2}","x^{-2}","\\frac{-7}{-5}","\\begin{pmatrix}-1&2\\\\3&-4\\end{pmatrix}"]){
+  const tree=parseMath(source);assert.ok(tree,source);assert.equal(serializeMath(tree),source);assert.equal(validMathExpression(tree),source);
+ }
+ assert.equal(parseMath("-3")[0].value,"-3");
+ assert.equal(parseMath("2-3")[1].value,"-");
+ assert.equal(validMathToken("-3.5"),true);
+ assert.equal(validMathToken("-"),false);
+ const power=parseMath("3^{2}");
+ assert.equal(serializeMath([editableValueNode("-3",[],power.slice(1),power[0]),...power.slice(1)]),"(-3)^{2}");
+ const sum=parseMath("2+3");
+ assert.equal(serializeMath([...sum.slice(0,2),editableValueNode("-3",sum.slice(0,2),[],sum[2])]),"2+(-3)");
+ const negative=parseMath("-3^{2}");
+ assert.equal(serializeMath([editableValueNode("-4",[],negative.slice(1),negative[0]),...negative.slice(1)]),"-4^{2}");
+});
+test("grouping contiguous siblings preserves scripts and rejects unsafe ungrouping",()=>{
+ const {parseMath,serializeMath,groupMathRange,ungroupMathRange}=require("../../src/lib/provas/formulaAst.ts");
+ const t=parseMath("2+3+4");
+ const grouped=groupMathRange(t,2,4);assert.ok(grouped);
+ assert.equal(serializeMath(grouped),"2+(3+4)");
+ assert.equal(serializeMath(ungroupMathRange(grouped,2)),"2+3+4");
+ assert.equal(groupMathRange(t,1,2),null);
+ const power=parseMath("2^{3}+4");
+ assert.equal(groupMathRange(power,0,0),null);
+ assert.equal(groupMathRange(power,1,2),null);
+ assert.equal(serializeMath(groupMathRange(power,0,1)),"(2^{3})+4");
+ assert.equal(ungroupMathRange(parseMath("(2+3)^{2}"),0),null);
+ assert.equal(ungroupMathRange(parseMath("2(3+4)"),1),null);
+ assert.equal(ungroupMathRange(parseMath("{2}"),0),null);
+});
+test("imported formulas retain unsupported notation and numeric slot boundaries",()=>{
+ const {parseMath,serializeMath}=require("../../src/lib/provas/formulaAst.ts");
+ const {formulaValueSlots,updateFormulaValues}=require("../../src/lib/provas/formulaRecovery.ts");
+ const source="\\left(2+\\frac{3}{4}\\right)";
+ assert.equal(serializeMath(parseMath(source)),source);
+ assert.equal(parseMath("\\left|2+\\frac{3}{4}\\right|"),null);
+ const slots=formulaValueSlots(source);assert.deepEqual(slots.map(s=>s.value),["2","3","4"]);
+ assert.equal(updateFormulaValues(source,slots.map(s=>s.value)),source);
+ assert.equal(updateFormulaValues(source,["7","3","4"]),"\\left(7+\\frac{3}{4}\\right)");
+ assert.equal(updateFormulaValues(source,["","3","4"]),null);
+ assert.equal(updateFormulaValues(source,["\\htmlClass{x}{2}","3","4"]),null);
+ const recognized="\\frac{-7}{5}+x^{-2}";
+ assert.equal(serializeMath(parseMath(recognized)),recognized);
+});
+
+
+test("visual composition attaches scripts to whole operands and inserts outside them",()=>{
+ const {parseMath,serializeMath,attachMathScript,mathInsertionIndex,editableValueNode,validMathExpression}=require("../../src/lib/provas/formulaAst.ts");
+ const t=parseMath("12+3");
+ const powered=attachMathScript(t,0,"^");assert.ok(powered);
+ assert.equal(validMathExpression(powered.nodes),"{12}^{2}+3");
+ assert.equal(powered.index,1);
+ assert.equal(attachMathScript(powered.nodes,0,"^"),null);
+ assert.equal(attachMathScript(t,1,"^"),null);
+ const indexed=attachMathScript(powered.nodes,0,"_");assert.ok(indexed);
+ assert.equal(validMathExpression(indexed.nodes),"{12}^{2}_{1}+3");
+ assert.equal(mathInsertionIndex(indexed.nodes,0,"after"),3);
+ assert.equal(mathInsertionIndex(indexed.nodes,2,"before"),0);
+ assert.equal(mathInsertionIndex(indexed.nodes,1,"after"),3);
+ assert.equal(mathInsertionIndex(indexed.nodes,1,"replace"),1);
+ assert.equal(mathInsertionIndex([],null,"end"),0);
+ assert.equal(serializeMath(attachMathScript(parseMath("-3"),0,"^").nodes),"(-3)^{2}");
+ const power=parseMath("x^{2}");
+ assert.equal(serializeMath([editableValueNode("12",[],power.slice(1),power[0]),...power.slice(1)]),"{12}^{2}");
+ assert.equal(serializeMath(t),"12+3");
+});
+
+
+test("visual imports round-trip scalable delimiters and mathematical accents without normalization",()=>{
+ const {parseMath,serializeMath,validMathExpression,replaceMathAt,tokenNode}=require("../../src/lib/provas/formulaAst.ts");
+ for(const source of ["\\left(2+\\frac{3}{4}\\right)","\\left[\\left(2+3\\right)^{2}\\right]","\\vec{x}+\\overline{AB}","\\hat{x}+\\bar{2}","\\mathbf{x}+\\mathrm{A}+\\mathit{y}","\\underline{7}","\\frac{\\left(2+3\\right)}{5}"]){
+  const tree=parseMath(source);assert.ok(tree,source);assert.equal(serializeMath(tree),source);assert.equal(validMathExpression(tree),source);
+ }
+ const source="\\left(2+\\frac{3}{4}\\right)";
+ assert.equal(serializeMath(replaceMathAt(parseMath(source),[{index:0,slot:"body"}],[tokenNode("8")])), "\\left(8\\right)");
+ assert.equal(parseMath("\\left(2\\right]"),null);
+ assert.equal(parseMath("\\htmlClass{x}{2}"),null);
+ assert.equal(parseMath("\\text{A}+2"),null);
+});
+
+test("matrix navigation is row-major and retains nested values and boundaries",()=>{
+ const {parseMath,adjacentMathCell,serializeMath}=require("../../src/lib/provas/formulaAst.ts");
+ const source="\\begin{pmatrix}1&2\\\\\\frac{3}{4}&-5\\end{pmatrix}",tree=parseMath(source);
+ assert.ok(tree);
+ const first=[{index:0,slot:"cell:0:0"}],second=[{index:0,slot:"cell:0:1"}],third=[{index:0,slot:"cell:1:0"},{index:0,slot:"numerator"}],last=[{index:0,slot:"cell:1:1"}];
+ assert.equal(adjacentMathCell(tree,first,-1),null);
+ assert.deepEqual(adjacentMathCell(tree,first,1),{path:second,index:0,value:"2"});
+ assert.deepEqual(adjacentMathCell(tree,second,1),{path:third,index:0,value:"3"});
+ assert.deepEqual(adjacentMathCell(tree,third,1),{path:last,index:0,value:"-5"});
+ assert.deepEqual(adjacentMathCell(tree,last,-1),{path:third,index:0,value:"3"});
+ assert.equal(adjacentMathCell(tree,last,1),null);
+ assert.equal(serializeMath(tree),source);
+ assert.equal(adjacentMathCell(tree,[],1),null);
+});
+
+
+test("all catalog models can be added instantly and repeatedly to a visual expression",()=>{
+ const {formulaModels,modelExpression}=require("../../src/lib/provas/formulaModels.ts");
+ const {parseMath,appendMathModel,serializeMath,validMathExpression,modelMathTree,replaceMathAt,mathTreeValid}=require("../../src/lib/provas/formulaAst.ts");
+ const seed=parseMath("2");
+ for(const model of formulaModels){
+  const expected=modelExpression(model.id,model.fields.map(f=>f.example));
+  const first=appendMathModel([],model.id);
+  assert.ok(first,model.id);assert.equal(first.index,0);assert.equal(serializeMath(first.nodes),expected);
+  const joined=appendMathModel(seed,model.id);
+  assert.ok(joined,model.id);assert.equal(joined.index,2);
+  assert.equal(validMathExpression(joined.nodes),"2+"+expected,model.id);
+  assert.equal(serializeMath(seed),"2","existing expression is immutable");
+  const repeat=appendMathModel(first.nodes,model.id);
+  assert.ok(repeat,model.id);assert.equal(validMathExpression(repeat.nodes),expected+"+"+expected,model.id);
+ }
+ assert.equal(serializeMath(appendMathModel(parseMath("2+"),"fracao").nodes),"2+\\frac{3}{4}");
+ assert.equal(serializeMath(appendMathModel(parseMath("2="),"numero").nodes),"2=3");
+ assert.equal(serializeMath(appendMathModel(seed,"raiz","\\times").nodes),"2\\times\\sqrt{25}");
+ const base=parseMath("\\frac{2}{5}");
+ const nested=appendMathModel(seed,"raiz");
+ assert.equal(validMathExpression(replaceMathAt(base,[{index:0,slot:"numerator"}],nested.nodes)),"\\frac{2+\\sqrt{25}}{5}");
+ const matrix=modelMathTree("matriz");
+ const nestedGrid=replaceMathAt(matrix,[{index:0,slot:"cell:0:0"}],matrix);
+ assert.equal(mathTreeValid(nestedGrid,true),false,"nested grids must remain blocked");
+ assert.equal(appendMathModel(parseMath("1".repeat(299)),"fracao"),null,"character limit remains enforced");
+});
+
+
+test("direct removal preserves base-script ownership, transparent braces and numeric boundaries",()=>{
+ const {parseMath,removeMathElement,serializeMath,validMathExpression,mathAt}=require("../../src/lib/provas/formulaAst.ts");
+ const remove=(source,path,index)=>{const tree=parseMath(source);assert.ok(tree,source);const result=removeMathElement(tree,path,index);assert.ok(result,source);assert.equal(serializeMath(tree),source,"removal must be immutable");return result;};
+ assert.equal(serializeMath(remove("x_{1}^{2}+3",[],0).nodes),"+3");
+ assert.equal(serializeMath(remove("x ^{2}+3",[],0).nodes),"+3");
+ assert.equal(serializeMath(remove("x_{1}^{2}+3",[],2).nodes),"x_{1}+3");
+ const grouped=remove("{12}^{3}",[{index:0,slot:"body"}],0);
+ assert.deepEqual(grouped.path,[]);assert.deepEqual(grouped.nodes,[]);
+ const empty=remove("\\frac{3}{4}",[{index:0,slot:"numerator"}],0);
+ assert.deepEqual(mathAt(empty.nodes,empty.path),[]);
+ assert.equal(validMathExpression(empty.nodes),null,"empty required slots must not be saved");
+ const tree=parseMath("2+3");
+ assert.equal(removeMathElement(tree,[],1),null,"removing an operator cannot silently concatenate numbers");
+ assert.equal(serializeMath(tree),"2+3");
+ assert.equal(removeMathElement(tree,[],99),null);
+ assert.equal(removeMathElement(tree,[{index:10,slot:"body"}],0),null);
+});
+
+
+test("catalog preferences are bounded, valid and contain only model identifiers",()=>{
+ const {sanitizeFormulaCatalogPreference,readFormulaCatalogPreference,rememberFormulaCatalogPreference}=require("../../src/lib/provas/formulaModels.ts");
+ assert.deepEqual(sanitizeFormulaCatalogPreference(null),{category:"Aritmética",recent:[]});
+ assert.deepEqual(sanitizeFormulaCatalogPreference({category:"invalid",recent:["matriz","matriz","invalid","fracao","raiz","potencia","integral"],formula:"private"}),{category:"Aritmética",recent:["matriz","fracao","raiz","potencia"]});
+ assert.deepEqual(sanitizeFormulaCatalogPreference({category:"Álgebra linear",recent:7}),{category:"Álgebra linear",recent:[]});
+ assert.doesNotThrow(()=>readFormulaCatalogPreference());
+ assert.doesNotThrow(()=>rememberFormulaCatalogPreference("Análise","integral"));
+});
+
+test("Greek variable glyphs normalize to the existing safe commands without broadening command access",()=>{
+ const {editableGreekVariables,normalizeEditableMathValue,mathEditableDisplay,editableMathToken,validMathToken,parseMath,serializeMath,validMathExpression,editableValueNode}=require("../../src/lib/provas/formulaAst.ts");
+ for(const [glyph,command] of editableGreekVariables){
+  assert.equal(normalizeEditableMathValue(glyph),command);
+  assert.equal(mathEditableDisplay(command),glyph);
+  assert.equal(editableMathToken(command),true);
+  assert.equal(validMathToken(command),true);
+  assert.equal(serializeMath(parseMath(command)),command);
+  assert.equal(validMathExpression([editableValueNode(command,[],[])]),command);
+ }
+ assert.equal(normalizeEditableMathValue("1,25"),"1.25");
+ for(const raw of ["\\href","\\htmlClass","\\frac","\\theta x","αβ"])assert.equal(validMathToken(normalizeEditableMathValue(raw)),false);
+});
+
+
+test("all nine mobile authoring profiles expose only the contextual primary tools",()=>{
+ const {TIPOS}=require("../../src/lib/provas/schema.ts");
+ const {authoringProfiles,questionTemplate,showAnswerSettings,isQuestion}=require("../../src/lib/provas/questionTemplates.ts");
+ const {respostaLayout}=require("../../src/lib/provas/layout.ts");
+ assert.deepEqual(Object.keys(authoringProfiles).sort(),[...TIPOS].sort());
+ for(const tipo of TIPOS){
+  const profile=authoringProfiles[tipo],block=questionTemplate(tipo);
+  assert.equal(profile.score,isQuestion(tipo),tipo);
+  assert.equal(profile.alternatives,tipo==="escolha",tipo);
+  assert.equal(profile.blank,tipo==="lacunas",tipo);
+  assert.equal(profile.image,tipo!=="grupo",tipo);
+  assert.equal(showAnswerSettings(block),["discursiva","calculo","alinea","desenho"].includes(tipo),tipo);
+ }
+ assert.equal(authoringProfiles.calculo.formula,"primary");
+ assert.equal(authoringProfiles.lacunas.formula,"more");
+ assert.equal(authoringProfiles.grupo.formula,"hidden");
+ assert.equal(authoringProfiles.verdadeiro_falso.canvas,"compact");
+ assert.equal(respostaLayout("desenho",questionTemplate("desenho").linhas).kind,"box");
+ for(const tipo of ["escolha","verdadeiro_falso","lacunas"]){
+  const block=questionTemplate(tipo);
+  assert.equal(showAnswerSettings(block,true),true);
+  assert.equal(showAnswerSettings({...block,linhas:3,resposta_formato:"linhas"}),true,"legacy answer stays reachable");
+  assert.equal(showAnswerSettings({...block,linhas:0,resposta_formato:"nenhum"}),false);
+ }
+ assert.equal(showAnswerSettings(questionTemplate("texto"),true),false);
+ assert.equal(showAnswerSettings(questionTemplate("grupo"),true),false);
+});
+
+test("contextual subquestion insertion preserves parent, group and supporting text",()=>{
+ const {questionTemplate,alineaParentIndex,alineaInsertionIndex,blockNumbering}=require("../../src/lib/provas/questionTemplates.ts");
+ const blocks=["grupo","alinea","discursiva","alinea","texto","alinea","texto","calculo","grupo","alinea"].map(questionTemplate);
+ assert.equal(alineaParentIndex(blocks,1),null);
+ assert.equal(alineaParentIndex(blocks,3),2);
+ assert.equal(alineaParentIndex(blocks,5),2);
+ assert.equal(alineaParentIndex(blocks,9),null);
+ assert.equal(alineaInsertionIndex(blocks,1),null);
+ assert.equal(alineaInsertionIndex(blocks,0),null);
+ assert.equal(alineaInsertionIndex(blocks,2),6);
+ assert.equal(alineaInsertionIndex(blocks,3),6);
+ assert.equal(alineaInsertionIndex(blocks,7),8);
+ const inserted=[...blocks];inserted.splice(6,0,questionTemplate("alinea"));
+ assert.equal(blockNumbering(inserted)[6].short,"c)");
+ assert.equal(inserted[7].tipo,"texto");
+ assert.equal(alineaParentIndex(inserted,6),2);
+});
+
+
+test("block-first screens and section-local insertions preserve ordered document ownership",()=>{
+ const {TIPOS}=require("../../src/lib/provas/schema.ts");
+ const {blockEditorKind,questionTemplate,questionInsertionIndex,supportInsertionIndex,groupSummaries,groupOwners}=require("../../src/lib/provas/questionTemplates.ts");
+ for(const tipo of TIPOS)assert.equal(blockEditorKind(tipo),tipo==="grupo"?"group":tipo==="texto"?"support":"question");
+ const blocks=["grupo","texto","discursiva","alinea","texto","calculo","grupo","texto","desenho"].map(questionTemplate);
+ for(const index of [0,1,2,3,4,5])assert.equal(questionInsertionIndex(blocks,index),6);
+ for(const index of [6,7,8])assert.equal(questionInsertionIndex(blocks,index),9);
+ assert.equal(questionInsertionIndex([],0),0);
+ assert.equal(supportInsertionIndex(blocks,0),2);
+ assert.equal(supportInsertionIndex(blocks,1),2);
+ assert.equal(supportInsertionIndex(blocks,2),4);
+ assert.equal(supportInsertionIndex(blocks,3),4);
+ assert.equal(supportInsertionIndex(blocks,6),8);
+ const added=questionTemplate("discursiva"),support=questionTemplate("texto");
+ const next=[...blocks];next.splice(questionInsertionIndex(next,0),0,added);
+ next.splice(supportInsertionIndex(next,0),0,support);
+ const oldOwners=groupOwners(blocks),newOwners=groupOwners(next);
+ for(const [block,owner] of oldOwners)assert.equal(newOwners.get(block),owner);
+ assert.equal(newOwners.get(added),blocks[0]);assert.equal(newOwners.get(support),blocks[0]);
+ assert.equal(groupSummaries(next)[0].questions,4);assert.equal(groupSummaries(next)[1].questions,1);
+});
+
+
+test("figure mutations work across all eight eligible block types and preserve content, order and capacity",()=>{
+ const {TIPOS,blockSchema}=require("../../src/lib/provas/schema.ts");
+ const {mutateBlockFigure,figureCount,FIGURE_MAX_PER_BLOCK,FIGURE_MAX_PER_EXAM}=require("../../src/lib/provas/figures.ts");
+ const src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAT0lEQVR4nO3PQRHAIADAMMAIQpCE//9cbHddoqCd+57xJ+vrgLcZrjNcZ7jOcJ3hOsN1husM1xmuM1xnuM5wneE6w3WG6wzXGa4zXGe47gEClwEVK6MyPwAAAABJRU5ErkJggg==";
+ const original={src,alt:"Original"},replacement={src,alt:"Substituída"},other={src,alt:"Outra"};
+ const eligible=TIPOS.filter(tipo=>tipo!=="grupo");
+ let blocks=eligible.map(tipo=>({tipo,texto:"Enunciado "+tipo,linhas:0,...(tipo==="escolha"?{alternativas:["A","B"]}:{})}));
+ const initial=blocks;
+ for(let i=0;i<blocks.length;i++){
+  blocks=mutateBlockFigure(blocks,i,{kind:"add",figure:original});
+  blocks=mutateBlockFigure(blocks,i,{kind:"add",figure:other});
+  const old=blocks;
+  blocks=mutateBlockFigure(blocks,i,{kind:"replace",position:0,figure:replacement});
+  assert.equal(old[i].figuras[0].alt,"Original");
+  assert.equal(blocks[i].figuras[1].alt,"Outra");
+  blocks=mutateBlockFigure(blocks,i,{kind:"remove",position:1});
+  assert.deepEqual(blocks[i].figuras,[replacement]);
+  assert.equal(blocks[i].texto,initial[i].texto);
+  assert.equal(blockSchema.safeParse(blocks[i]).success,true);
+  const html=provaHtml({...base,conteudo:[blocks[i]]},"Escola");
+  assert.equal((html.match(/class="question-figure"/g)||[]).length,1);
+  assert.match(html,/aria-label="Substituída"/);
+  assert.doesNotMatch(html,/aria-label="Original"|aria-label="Outra"/);
+  const removed=mutateBlockFigure(blocks,i,{kind:"remove",position:0});
+  assert.equal(removed[i].figuras,undefined);
+  assert.doesNotMatch(provaHtml({...base,conteudo:[removed[i]]},"Escola"),/class="question-figure"/);
+ }
+ assert.equal(figureCount(blocks),8);
+ assert.equal(figureCount(initial),0);
+ assert.throws(()=>mutateBlockFigure([{tipo:"grupo",texto:"Grupo",linhas:0}],0,{kind:"add",figure:original}));
+ assert.throws(()=>mutateBlockFigure(blocks,0,{kind:"replace",position:99,figure:replacement}));
+ assert.throws(()=>mutateBlockFigure(blocks,0,{kind:"replace",position:0,figure:{src:"https://invalid.test/image.png",alt:"Invalid"}}));
+ assert.deepEqual(blocks[0].figuras,[replacement]);
+ const full=Array.from({length:FIGURE_MAX_PER_EXAM/FIGURE_MAX_PER_BLOCK},()=>({tipo:"discursiva",texto:"Cheio",linhas:0,figuras:Array(FIGURE_MAX_PER_BLOCK).fill(original)}));
+ assert.throws(()=>mutateBlockFigure(full,0,{kind:"add",figure:original}),/Limite/);
+ const replaced=mutateBlockFigure(full,0,{kind:"replace",position:5,figure:replacement});
+ assert.equal(figureCount(replaced),FIGURE_MAX_PER_EXAM);
+ assert.equal(replaced[0].figuras[5].alt,"Substituída");
+ assert.equal(figureCount(mutateBlockFigure(replaced,0,{kind:"remove",position:5})),FIGURE_MAX_PER_EXAM-1);
 });

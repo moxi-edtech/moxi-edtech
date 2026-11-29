@@ -5,14 +5,14 @@
  * Este ficheiro pode ser importado por Client Components.
  */
 
-export function calcularSaudeEscola(escola: any): number {
+export function calcularSaudeEscola(escola: any, now: number = Date.now()): number {
   if (!escola) return 0;
   
   let score = 100;
   
   // 1. Recência de acesso (Inactividade penaliza)
   if (escola.ultimo_acesso) {
-    const diasInativo = (Date.now() - new Date(escola.ultimo_acesso).getTime()) / (1000 * 60 * 60 * 24);
+    const diasInativo = (now - new Date(escola.ultimo_acesso).getTime()) / (1000 * 60 * 60 * 24);
     if (diasInativo > 7) score -= 40;
     else if (diasInativo > 3) score -= 20;
   } else {

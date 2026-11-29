@@ -13,6 +13,8 @@ type ModalShellProps = {
   title: string;
   description?: string;
   onClose: () => void;
+  closeLabel?: string;
+  surfaceClassName?: string;
   children: ReactNode;
   footer?: ReactNode;
   size?: "default" | "wide";
@@ -28,6 +30,8 @@ export function ModalShell({
   title,
   description,
   onClose,
+  closeLabel="Fechar",
+  surfaceClassName,
   children,
   footer,
   size = "default",
@@ -66,8 +70,27 @@ export function ModalShell({
       let rect=target.getBoundingClientRect();
       if(target.isContentEditable){
         const selection=window.getSelection();
-        if(selection?.rangeCount&&selection.anchorNode&&target.contains(selection.anchorNode)){
-          const caret=selection.getRangeAt(0).getBoundingClientRect();
+        const node=selection?.focusNode;
+        if(node&&selection&&target.contains(node)){
+          // Use the active end, not the bounding box of a potentially long selection.
+          const range=document.createRange();
+          range.setStart(node,selection.focusOffset);range.collapse(true);
+          let caret=range.getBoundingClientRect();
+          // WebKit can report a zero-height collapsed range at a text boundary
+          // or in an empty paragraph. Measure the adjacent glyph/line instead.
+          if(!caret.height&&node.nodeType===Node.TEXT_NODE){
+            const offset=selection.focusOffset,length=node.textContent?.length??0;
+            if(length){range.setStart(node,offset>0?offset-1:0);range.setEnd(node,offset>0?offset:1);caret=range.getBoundingClientRect();}
+          }
+          if(!caret.height){
+            const parent=node instanceof Element?node:node.parentElement;
+            const line=parent?.closest("p, div, li");
+            if(line&&line!==target&&target.contains(line))caret=line.getBoundingClientRect();
+            else if(node===target&&node.childNodes.length){
+              const child=node.childNodes[Math.min(selection.focusOffset,node.childNodes.length-1)];
+              if(child instanceof Element)caret=child.getBoundingClientRect();
+            }
+          }
           if(caret.height>0)rect=caret;
         }
       }
@@ -128,9 +151,10 @@ export function ModalShell({
       >
         <section
           className={[
-            "flex w-full max-h-full min-h-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card shadow-xl",
+            "flex w-full max-h-full min-h-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-xl",
             mobileFullscreen ? "max-sm:h-full max-sm:rounded-none max-sm:border-0" : "",
             size === "wide" ? "max-w-7xl" : "max-w-3xl",
+            surfaceClassName ?? "",
           ].join(" ")}
         >
           <div className={mobileFullscreen?"flex shrink-0 items-start justify-between gap-2 border-b border-border px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:py-4":"flex shrink-0 items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6"}>
@@ -145,7 +169,7 @@ export function ModalShell({
               onClick={keyboardOpen?()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();}:onClose}
               className="min-h-11 shrink-0 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
             >
-              {keyboardOpen?"Concluir escrita":"Fechar"}
+              {keyboardOpen?"Concluir escrita":closeLabel}
             </button>
           </div>
           <div ref={scrollRef} data-modal-scroll="" className={mobileFullscreen?"min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-6 sm:py-5":"min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6"}>{children}</div>

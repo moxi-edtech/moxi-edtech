@@ -422,6 +422,55 @@ for begin, end in zip(learning_starts, learning_ends):
     "\n".join("ALTER TABLE public." + table + " ENABLE ROW LEVEL SECURITY;" for table in
               ["conquistas_catalogo", "aluno_conquistas", "diario_familiar_entries"]) + "\n")
 print("STAGED-COMPAT 20260812125000_ci_only_early_learning_visibility_tables.sql")
+
+# The August service-payment SELECT policy calls June 2027's actual student
+# access helper. Copy only the authentic function and its exact restrictive
+# ACL, not the later replacement policies. Guardian tables already exist
+# from 20260315000003; the original June migration still runs unchanged.
+guardian_source = (root / "20270616140000_fix_servico_pedidos_portal_rls_recursion.sql").read_text()
+guardian_start = "CREATE OR REPLACE FUNCTION public.portal_user_can_access_aluno(p_aluno_id uuid)"
+guardian_end = "DROP POLICY IF EXISTS "
+assert guardian_source.count(guardian_start) == 1
+guardian_helper = guardian_source[guardian_source.index(guardian_start):guardian_source.index(guardian_end)].strip()
+assert "SECURITY DEFINER" in guardian_helper
+assert "REVOKE ALL ON FUNCTION public.portal_user_can_access_aluno(uuid) FROM PUBLIC;" in guardian_helper
+assert "GRANT EXECUTE ON FUNCTION public.portal_user_can_access_aluno(uuid) TO authenticated;" in guardian_helper
+assert guardian_helper.endswith("GRANT EXECUTE ON FUNCTION public.portal_user_can_access_aluno(uuid) TO service_role;")
+guardian_target = root / "20260812140000_ci_only_early_guardian_access_helper.sql"
+assert not any(root.glob("20260812140000_*.sql")), "Unexpected migration version collision"
+guardian_target.write_text(guardian_helper + "\n")
+print("STAGED-COMPAT original guardian access helper and ACL before August payment policy")
+
+# The August 2026 lesson-plan linkage precedes the real August 2027
+# activities table. Stage exactly that parent table, closed under RLS.
+# The original learning migration creates its policies and other tables later.
+activities_source = (root / "20270812160000_learning_activities_backend.sql").read_text()
+activities_start = "CREATE TABLE IF NOT EXISTS public.atividades_pedagogicas ("
+activities_end = "CREATE INDEX IF NOT EXISTS idx_atividades_pedagogicas_turma_status"
+assert activities_source.count(activities_start) == 1 and activities_source.count(activities_end) == 1
+activities_ddl = activities_source[activities_source.index(activities_start):activities_source.index(activities_end)].strip()
+assert activities_ddl.endswith(");")
+assert "ALTER TABLE public.atividades_pedagogicas ENABLE ROW LEVEL SECURITY;" in activities_source
+assert not any(root.glob("20260813135900_*.sql")), "Unexpected migration version collision"
+(root / "20260813135900_ci_only_early_learning_activities_table.sql").write_text(
+    activities_ddl + "\nALTER TABLE public.atividades_pedagogicas ENABLE ROW LEVEL SECURITY;\n"
+)
+print("STAGED-COMPAT original activities table before lesson-plan linkage, RLS enabled")
+
+# The academic regime migration updates a legacy column which is present in
+# production but absent at this point in the checked-in history.
+# Verified against production information_schema (metadata only):
+# public.turmas.is_classe_exame boolean NOT NULL DEFAULT false.
+# Restore only that prerequisite on the empty disposable database. The
+# original resolver still computes the column and executes its contract tests.
+assert not any(root.glob("20260815135900_*.sql")), "Unexpected migration version collision"
+(root / "20260815135900_ci_only_legacy_exam_class_column.sql").write_text(
+    "ALTER TABLE public.turmas ADD COLUMN IF NOT EXISTS is_classe_exame boolean NOT NULL DEFAULT false;\n"
+)
+print("STAGED-COMPAT restore verified legacy exam-class column before academic regime resolver")
+
+
+
 print("STAGED-COMPAT 20271231000000_ci_only_attach_pautas_archive.sql")
 
 # Supabase migration tracking uses version as PRIMARY KEY. Six pairs in the
@@ -442,6 +491,16 @@ manifest = []
 for original, renamed in version_collisions.items():
     src = root / original
     target = root / renamed
+    if not src.exists() and target.is_file():
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        manifest.append({"original": original, "staged": renamed, "reason": "already-canonical", "sha256": digest})
+        print("STAGED-COMPAT already canonical", renamed)
+        continue
+    legacy = root.parent / "ops" / "legacy" / original
+    if original == "20261215012000_fix_matriculas_numero_constraint_status_aliases.sql" and not src.exists() and not target.exists() and legacy.is_file():
+        manifest.append({"original": original, "staged": None, "reason": "already-archived-by-repository", "sha256": hashlib.sha256(legacy.read_bytes()).hexdigest()})
+        print("STAGED-COMPAT already archived", original)
+        continue
     if not src.is_file() or target.exists():
         raise RuntimeError(f"unexpected migration version collision: {original} -> {renamed}")
     digest = hashlib.sha256(src.read_bytes()).hexdigest()
@@ -451,9 +510,11 @@ for original, renamed in version_collisions.items():
     print("STAGED-COMPAT version-only rename", original, "=>", renamed)
 rollback = root / "20260924010000_fix_gerar_mensalidades_preco_zero.rollback.sql"
 forward = root / "20260924010000_fix_gerar_mensalidades_preco_zero.sql"
-assert rollback.is_file() and forward.is_file(), "unexpected rollback/forward pair"
-rollback_digest = hashlib.sha256(rollback.read_bytes()).hexdigest()
-rollback.unlink()
+archived_rollback = root.parent / "ops" / "rollback" / rollback.name
+assert forward.is_file() and (rollback.is_file() != archived_rollback.is_file()), "unexpected rollback/forward pair"
+rollback_digest = hashlib.sha256((rollback if rollback.is_file() else archived_rollback).read_bytes()).hexdigest()
+if rollback.is_file():
+    rollback.unlink()
 manifest.append({"original": rollback.name, "staged": None, "reason": "rollback-not-forward", "sha256": rollback_digest})
 print("STAGED-COMPAT excluded explicit rollback artifact", rollback.name)
 manifest_path = root.parent / "balcao_replay_manifest.json"

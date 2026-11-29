@@ -1,44 +1,35 @@
 import { NextResponse } from "next/server";
+import { createServiceRoleClient } from "@moxi/tenant-sdk";
 import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
+import { readOutboxSummary, readOutboxFailures } from "@/lib/server/super-admin-diagnostics";
+import { parseFailureFilters } from "@/lib/super-admin/outbox-diagnostics";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
-
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireSuperAdminRoute();
   if (!auth.ok) return auth.response;
-
   try {
-    const [outboxSummary, cronRuns] = await Promise.all([
-      (auth.supabase as any).rpc("get_outbox_status_summary"),
-      (auth.supabase as any).rpc("get_recent_cron_runs", { p_limit: 30 }),
-    ]);
-
-    if (outboxSummary.error) {
-      return NextResponse.json({ ok: false, error: outboxSummary.error.message }, { status: 500 });
+    const params = new URL(request.url).searchParams;
+    if (params.get("view") === "failures") {
+      const filters = parseFailureFilters(params, Date.now());
+      if (!filters) return NextResponse.json({ ok: false, error: "Filtro inválido" }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+      return NextResponse.json({ ok: true, ...await readOutboxFailures(filters) }, { headers: { "Cache-Control": "private, no-store" } });
     }
-
-    const now = Date.now();
-    const summary = (outboxSummary.data ?? []).reduce(
-      (acc: Record<string, { total: number; oldest_age_minutes: number | null }>, row: any) => {
-        const createdAt = row.oldest ? new Date(row.oldest).getTime() : null;
-        acc[row.status] = {
-          total: Number(row.total ?? 0),
-          oldest_age_minutes: createdAt ? Math.floor((now - createdAt) / 60000) : null,
-        };
-        return acc;
-      },
-      {}
-    );
-
-    return NextResponse.json({
-      ok: true,
-      outbox: summary,
-      cronRuns: cronRuns.data ?? [],
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    if (params.get("view") === "summary") {
+      return NextResponse.json({ ok: true, outbox: await readOutboxSummary() }, { headers: { "Cache-Control": "private, no-store" } });
+    }
+    const admin = createServiceRoleClient();
+    const [outbox, cronRuns] = await Promise.all([
+      readOutboxSummary(), admin.rpc("get_recent_cron_runs", { p_limit: 30 }),
+    ]);
+    if (cronRuns.error) throw new Error("CRON_UNAVAILABLE");
+    return NextResponse.json({ ok: true, outbox, cronRuns: (cronRuns.data ?? []).map((run) => ({
+      jobid: run.jobid, status: run.status, start_time: run.start_time, end_time: run.end_time,
+      return_message: run.status === "failed" ? "Consultar logs do job" : null,
+    })) }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível carregar o diagnóstico." }, { status: 500 });
   }
 }

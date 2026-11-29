@@ -6,8 +6,10 @@
  * Tokens KLASSE: superfícies semânticas light/dark.
  */
 
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/super-admin/workspace-navigation";
 import { Check, Filter, Mail, Pencil, Plus, Search, Shield, Trash2, X } from "lucide-react";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 
@@ -90,7 +92,7 @@ const mapPapelToRole = (papel?: string | null) => {
 function RoleBadge({ role }: { role: string }) {
   const m = ROLE_META[role] ?? ROLE_META["user"];
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${m.bg} ${m.border} border ${m.text}`}>
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium tracking-tight ${m.bg} ${m.border} border ${m.text}`}>
       <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${m.dot}`} />
       {m.label}
     </span>
@@ -102,7 +104,7 @@ function SkeletonRow() {
     <tr className="border-b border-border">
       {Array.from({ length: 5 }).map((_, j) => (
         <td key={j} className="py-4 px-6">
-          <div className="h-3 rounded-md bg-border animate-pulse" style={{ width: `${40 + (j * 15) % 40}%` }} />
+          <div className="h-3 rounded-full bg-border animate-pulse" style={{ width: `${40 + (j * 15) % 40}%` }} />
         </td>
       ))}
     </tr>
@@ -153,6 +155,8 @@ export function SuperAdminUsuariosListClient() {
 // ─── Componente Principal ─────────────────────────────────────────────────────
 
 function ListaUsuarios() {
+  const workspace = useSuperAdminWorkspace();
+  const revision = workspace?.revision ?? 0;
   const { success, error: notifyError } = useToast();
   const confirm = useConfirm();
   const [usuarios, setUsuarios]   = useState<Usuario[]>([]);
@@ -172,6 +176,8 @@ function ListaUsuarios() {
   const [resetMustChange,   setResetMustChange]   = useState(true);
   const [resetError,        setResetError]        = useState<string | null>(null);
   const [resetLoading,      setResetLoading]      = useState(false);
+
+  useWorkspaceGuard("users-reset", resetLoading || Boolean(saving), Boolean((resetUser && resetPassword) || editingId));
 
   // ── Fetch ──────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -210,7 +216,7 @@ function ListaUsuarios() {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [revision]);
 
   // ── Handlers ────────────────────────────────────────────────────────────────
   const handleEdit = (u: Usuario) => {
@@ -272,6 +278,7 @@ function ListaUsuarios() {
       });
       if (!res.ok) throw new Error("Falha ao revogar.");
       setUsuarios(prev => prev.filter(u => u.id !== uid));
+      workspace?.markChanged();
       success("Acesso revogado", "O utilizador foi removido do sistema com sucesso.");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao eliminar.");
@@ -291,6 +298,7 @@ function ListaUsuarios() {
       });
       if (!res.ok) throw new Error("A API rejeitou a nova credencial.");
       setResetUser(null);
+      workspace?.markChanged();
     } catch (e) {
       setResetError(e instanceof Error ? e.message : "Erro de sistema.");
     } finally { setResetLoading(false); }
@@ -326,44 +334,38 @@ function ListaUsuarios() {
   return (
     <div className="min-h-full bg-background text-foreground font-sora selection:bg-amber/20">
 
+      <div hidden={Boolean(workspace && resetUser)}>
       {/* ── Top Bar ── */}
-      <header className="sticky top-0 z-20 border-b border-border bg-card/80 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex h-3 w-3 rounded-full bg-emerald ring-4 ring-emerald/10" />
-            <div>
-              <h1 className="text-sm font-bold text-foreground tracking-wide uppercase">KLASSE Overwatch</h1>
-              <p className="text-[10px] text-muted-foreground font-geist">Gestão Global de Identidades</p>
-            </div>
-          </div>
-          
-          <div className="flex items-center gap-4">
-            <div className="relative hidden md:block">
+      <header className="border-b border-border bg-background">
+        <div className="min-w-0 flex flex-wrap items-center justify-between gap-3 py-3">
+          {!workspace && <DashboardHeader title="Utilizadores" />}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-auto">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input 
                 type="text" 
                 placeholder="Procurar utilizador..." 
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-64 pl-9 pr-4 py-2 rounded-xl text-xs font-geist bg-muted border border-border text-foreground focus:outline-none focus:border-ring focus:ring-4 focus:ring-ring/20 transition-all shadow-sm"
+                className="w-full sm:w-64 pl-9 pr-4 py-2 rounded-xl text-xs font-geist bg-muted border border-border text-foreground focus:outline-none focus:border-ring focus:ring-4 focus:ring-ring/20 transition-all shadow-sm"
               />
             </div>
             <Link
               href="/super-admin/usuarios/novo"
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber hover:brightness-95 text-white text-xs font-bold transition-all shadow-sm"
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-klasse-gold hover:brightness-95 text-klasse-gold-900 text-xs font-bold transition-all shadow-sm"
             >
               <Plus className="w-4 h-4" />
-              Novo Registo
+              Novo utilizador
             </Link>
           </div>
         </div>
       </header>
 
       {/* ── Main Content ── */}
-      <main className="max-w-7xl mx-auto px-6 py-8">
+      <div className="min-w-0 py-4">
         
         {erro && (
-          <div className="mb-6 flex items-center gap-3 p-4 rounded-xl bg-red-50 border border-red-200 text-red-600 text-sm font-geist">
+          <div className="mb-6 flex items-center gap-3 p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-foreground text-sm font-geist">
             <Shield className="w-5 h-5 flex-shrink-0" />
             <p>{erro}</p>
           </div>
@@ -375,11 +377,11 @@ function ListaUsuarios() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-muted border-b border-border">
-                  <th className="py-4 px-6 text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Identidade</th>
-                  <th className="py-4 px-6 text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Acesso Global</th>
-                  <th className="py-4 px-6 text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Tenant (Escola)</th>
-                  <th className="py-4 px-6 text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Último acesso</th>
-                  <th className="py-4 px-6 text-[10px] font-bold text-muted-foreground uppercase tracking-widest text-right">Comandos</th>
+                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Identidade</th>
+                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Acesso Global</th>
+                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Tenant (Escola)</th>
+                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight">Último acesso</th>
+                  <th className="py-4 px-6 text-xs font-bold text-muted-foreground uppercase tracking-tight text-right">Comandos</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border font-geist text-sm">
@@ -422,7 +424,7 @@ function ListaUsuarios() {
                           editForm.escola_id ? (
                             <div className="space-y-1">
                               <RoleBadge role={mapPapelToRole(editForm.papel_escola) || "user"} />
-                              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Derivado do papel da escola</p>
+                              <p className="text-xs text-muted-foreground uppercase tracking-wider">Derivado do papel da escola</p>
                             </div>
                           ) : (
                             <select
@@ -478,7 +480,7 @@ function ListaUsuarios() {
                         ) : (
                           <div>
                             <p className="text-foreground font-medium">{u.escola_nome || <span className="text-muted-foreground italic">Sem Tenant</span>}</p>
-                            <p className="text-[10px] text-muted-foreground uppercase tracking-wider mt-0.5">{PAPEL_LABEL[u.papel_escola ?? ""] ?? "N/A"}</p>
+                            <p className="text-xs text-muted-foreground uppercase tracking-wider mt-0.5">{PAPEL_LABEL[u.papel_escola ?? ""] ?? "N/A"}</p>
                           </div>
                         )}
                       </td>
@@ -487,7 +489,7 @@ function ListaUsuarios() {
                       <td className="py-4 px-6">
                         <div>
                           <p className="text-foreground font-medium">{formatLastAccess(u.last_access)}</p>
-                          <p className="text-[10px] text-muted-foreground uppercase tracking-wider mt-0.5">
+                          <p className="text-xs text-muted-foreground uppercase tracking-wider mt-0.5">
                             {u.last_access_location || u.last_access_ip || "Sem localização"}
                           </p>
                         </div>
@@ -510,15 +512,15 @@ function ListaUsuarios() {
                               <Pencil className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Editar</span>
                             </button>
-                            <button onClick={() => { setResetUser(u); setResetPassword(""); setResetError(null); }} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-amber hover:bg-amber-50 transition-all shadow-sm inline-flex items-center gap-2" title="Forçar Nova Senha">
+                            <button onClick={() => { setResetUser(u); setResetPassword(""); setResetError(null); }} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm inline-flex items-center gap-2" title="Forçar Nova Senha">
                               <Filter className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Reset</span>
                             </button>
-                            <button onClick={() => handleResendInvite(u)} disabled={isSaving} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-amber hover:bg-green-50 transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-2" title="Reenviar Convite">
+                            <button onClick={() => handleResendInvite(u)} disabled={isSaving} className="px-3 py-2 rounded-xl bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-2" title="Reenviar Convite">
                               <Mail className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Reenviar</span>
                             </button>
-                            <button onClick={() => handleDelete(u.id, u.email)} className="px-3 py-2 rounded-xl bg-card border border-border text-red-500 hover:bg-red-50 hover:border-red-200 transition-all shadow-sm inline-flex items-center gap-2" title="Revogar Acesso">
+                            <button onClick={() => handleDelete(u.id, u.email)} className="px-3 py-2 rounded-xl bg-card border border-border text-destructive hover:bg-destructive/10 hover:border-destructive/30 transition-all shadow-sm inline-flex items-center gap-2" title="Revogar Acesso">
                               <Trash2 className="w-4 h-4" />
                               <span className="hidden md:inline text-xs font-semibold">Remover</span>
                             </button>
@@ -532,12 +534,13 @@ function ListaUsuarios() {
             </table>
           </div>
         </div>
-      </main>
+      </div>
 
+      </div>
       {/* ── Modal Reset Senha (Isolado e Crítico) ── */}
       {resetUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm bg-card border border-border rounded-2xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className={workspace ? "flex justify-center py-4" : "fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"}>
+          <div className="w-full max-w-sm bg-card border border-border rounded-xl shadow-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             
             <div className="p-5 border-b border-border flex justify-between items-center bg-muted/50">
               <div>
@@ -545,9 +548,9 @@ function ListaUsuarios() {
                   <Filter className="w-4 h-4 text-amber" />
                   Override de Credenciais
                 </h3>
-                <p className="text-[10px] text-muted-foreground mt-1">{resetUser.email}</p>
+                <p className="text-xs text-muted-foreground mt-1">{resetUser.email}</p>
               </div>
-              <button onClick={() => setResetUser(null)} className="text-muted-foreground hover:text-foreground/80 transition-colors">
+              <button disabled={resetLoading} onClick={() => setResetUser(null)} className="text-muted-foreground hover:text-foreground/80 transition-colors">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -572,7 +575,7 @@ function ListaUsuarios() {
                 </div>
               </div>
 
-              {resetError && <p className="text-xs text-red-600 bg-red-50 p-3 rounded-xl border border-red-200 font-medium">{resetError}</p>}
+              {resetError && <p className="text-xs text-foreground bg-destructive/10 p-3 rounded-xl border border-destructive/20 font-medium">{resetError}</p>}
 
               <label className="flex items-center gap-3 p-3 rounded-xl bg-muted border border-border cursor-pointer hover:bg-muted transition-colors">
                 <input 

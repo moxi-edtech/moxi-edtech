@@ -24,6 +24,7 @@ const STATUS_ORDER = ["failed", "processing", "pending", "sent", "dead"] as cons
 
 export default function DiagnosticsDashboard() {
   const [data, setData] = useState<DiagnosticsPayload | null>(null);
+  const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,12 +53,10 @@ export default function DiagnosticsDashboard() {
       }
     };
     load();
-    const interval = setInterval(load, 60000);
     return () => {
       active = false;
-      clearInterval(interval);
     };
-  }, []);
+  }, [revision]);
 
   const outboxEntries = data?.outbox ?? {};
   const outboxStatuses = Array.from(
@@ -68,30 +67,30 @@ export default function DiagnosticsDashboard() {
     <div className="space-y-6">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Diagnostics</h1>
+          <h1 className="text-2xl font-bold">Diagnóstico</h1>
           <p className="text-sm text-muted-foreground">Status de outbox, cron e filas críticas.</p>
         </div>
         <button
-          onClick={() => window.location.reload()}
-          className="rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground hover:bg-muted"
+          onClick={() => setRevision(v => v + 1)}
+          className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground hover:bg-muted"
         >
           Recarregar
         </button>
       </header>
 
       {loading ? (
-        <div className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">Carregando…</div>
+        <div className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">Carregando…</div>
       ) : error ? (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+        <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">{error}</div>
       ) : null}
 
       <section className="grid gap-4 md:grid-cols-2">
         {outboxStatuses.map((status) => {
-          const entry = outboxEntries[status] ?? { total: 0, oldest_age_minutes: null };
+          const entry = outboxEntries[status] ?? { total: data?.ok ? 0 : null, oldest_age_minutes: null };
           return (
-            <div key={status} className="rounded-lg border border-border bg-card p-4 shadow-sm">
+            <div key={status} className="rounded-xl border border-border bg-card p-4 shadow-sm">
               <div className="text-xs uppercase text-muted-foreground">Outbox · {status}</div>
-              <div className="mt-2 text-2xl font-semibold text-foreground">{entry.total}</div>
+              <div className="mt-2 text-2xl font-semibold text-foreground">{entry.total ?? "—"}</div>
               <div className="mt-1 text-xs text-muted-foreground">
                 {entry.oldest_age_minutes !== null
                   ? `Mais antigo: ${entry.oldest_age_minutes} min`
@@ -102,7 +101,7 @@ export default function DiagnosticsDashboard() {
         })}
       </section>
 
-      <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+      <section className="rounded-xl border border-border bg-card p-4 shadow-sm">
         <div className="text-sm font-semibold text-foreground">Cron · Últimas execuções</div>
         <div className="mt-3 overflow-x-auto">
           <table className="min-w-full text-sm">
@@ -123,8 +122,8 @@ export default function DiagnosticsDashboard() {
                     <span
                       className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
                         run.status === "failed"
-                          ? "bg-red-100 text-red-700"
-                          : "bg-emerald-100 text-emerald-700"
+                          ? "bg-destructive/10 text-destructive"
+                          : "bg-emerald/10 text-klasse-green dark:text-emerald-300"
                       }`}
                     >
                       {run.status ?? "unknown"}

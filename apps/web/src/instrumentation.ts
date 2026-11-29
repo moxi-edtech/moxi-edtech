@@ -86,3 +86,14 @@ export function register() {
     void checkPoolingHealth();
   }, 0);
 }
+
+// The framework supplies a route template. Never log the actual URL, headers,
+// request body or exception message here.
+export const onRequestError: import("next").Instrumentation.onRequestError = (error, _request, context) => {
+  if (context.routeType !== "route") return;
+  const route = context.routePath;
+  const rawCode = error && typeof error === "object" && "code" in error ? error.code : null;
+  const code = typeof rawCode === "string" && /^(?:[0-9A-Z]{5}|PGRST\d{3}|ETIMEDOUT|ECONNRESET)$/.test(rawCode)
+    ? rawCode : "UNCLASSIFIED";
+  console.error("[command-center] unhandled API failure", { route, code, requestId: crypto.randomUUID() });
+};

@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import postgres from "postgres";
 
-import { supabaseServer } from "@/lib/supabaseServer";
-import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
-import { applyKf2ListInvariants } from "@/lib/kf2";
+import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -21,33 +19,6 @@ function resolveDbUrl() {
   }
 
   return dbUrl;
-}
-
-async function assertSuperAdmin() {
-  const s = await supabaseServer();
-  const { data: sess } = await s.auth.getUser();
-  const user = sess?.user;
-  if (!user) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 }) };
-  }
-
-  let roleQuery = s
-    .from("profiles")
-    .select("role")
-    .eq("user_id", user.id);
-
-  roleQuery = applyKf2ListInvariants(roleQuery, {
-    defaultLimit: 1,
-    order: [{ column: "created_at", ascending: false }],
-  });
-
-  const { data: rows } = await roleQuery;
-  const role = (rows?.[0] as { role?: string } | undefined)?.role;
-  if (!isSuperAdminRole(role)) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Somente Super Admin" }, { status: 403 }) };
-  }
-
-  return { ok: true as const, userId: user.id };
 }
 
 type MaintenanceRow = {
@@ -108,7 +79,7 @@ async function fetchCurrentWindow(sql: postgres.Sql) {
 }
 
 export async function GET() {
-  const auth = await assertSuperAdmin();
+  const auth = await requireSuperAdminRoute();
   if (!auth.ok) return auth.response;
 
   let sql: postgres.Sql | null = null;
@@ -117,16 +88,15 @@ export async function GET() {
     sql = postgres(resolveDbUrl(), { max: 1, prepare: false });
     const current = await fetchCurrentWindow(sql);
     return NextResponse.json({ ok: true, window: normalizeRow(current) });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir a operação." }, { status: 500 });
   } finally {
     await sql?.end({ timeout: 1 }).catch(() => null);
   }
 }
 
 export async function POST(req: Request) {
-  const auth = await assertSuperAdmin();
+  const auth = await requireSuperAdminRoute();
   if (!auth.ok) return auth.response;
 
   let sql: postgres.Sql | null = null;
@@ -196,7 +166,7 @@ export async function POST(req: Request) {
         ${maintenanceType},
         ${bannerSeverity},
         ${enforceHeavyOps},
-        ${auth.userId}
+        ${auth.user.id}
       )
       returning
         id,
@@ -215,16 +185,15 @@ export async function POST(req: Request) {
     `;
 
     return NextResponse.json({ ok: true, window: normalizeRow(inserted[0]) });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir a operação." }, { status: 500 });
   } finally {
     await sql?.end({ timeout: 1 }).catch(() => null);
   }
 }
 
 export async function DELETE(req: Request) {
-  const auth = await assertSuperAdmin();
+  const auth = await requireSuperAdminRoute();
   if (!auth.ok) return auth.response;
 
   let sql: postgres.Sql | null = null;
@@ -263,9 +232,8 @@ export async function DELETE(req: Request) {
     }
 
     return NextResponse.json({ ok: true, cancelled: normalizeRow(updated[0]) });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir a operação." }, { status: 500 });
   } finally {
     await sql?.end({ timeout: 1 }).catch(() => null);
   }

@@ -1,6 +1,8 @@
 // apps/web/src/app/super-admin/health/page.tsx
 'use client';
 
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import { useSuperAdminWorkspace, WorkspaceLink } from "@/components/super-admin/workspace-navigation";
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useHealthData } from './hooks';
@@ -18,12 +20,14 @@ import {
 } from 'lucide-react';
 
 export default function AdminHealthDashboard() {
+  const workspace = useSuperAdminWorkspace();
   const {
     loading,
     refreshing,
     lastUpdated,
     systemHealth,
     escolas,
+    schoolsAvailable,
     outboxMetrics,
     infraMetrics,
     alertas,
@@ -35,16 +39,16 @@ export default function AdminHealthDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 p-6">
-        <div className="max-w-7xl mx-auto">
+      <div className="min-w-0">
+        <div className="w-full min-w-0">
           <div className="animate-pulse space-y-4">
-            <div className="h-8 bg-gray-200 rounded w-1/4"></div>
-            <div className="h-40 bg-gray-200 rounded"></div>
-            <div className="h-10 bg-gray-200 rounded w-full"></div>
+            <div className="h-8 bg-muted rounded-xl w-1/4"></div>
+            <div className="h-40 bg-muted rounded-xl"></div>
+            <div className="h-10 bg-muted rounded-xl w-full"></div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="h-64 bg-gray-200 rounded"></div>
-              <div className="h-64 bg-gray-200 rounded"></div>
-              <div className="h-64 bg-gray-200 rounded"></div>
+              <div className="h-64 bg-muted rounded-xl"></div>
+              <div className="h-64 bg-muted rounded-xl"></div>
+              <div className="h-64 bg-muted rounded-xl"></div>
             </div>
           </div>
         </div>
@@ -53,19 +57,12 @@ export default function AdminHealthDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4 md:p-6">
+    <div className="min-w-0">
       <AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="health_dashboard" />
-      <div className="max-w-7xl mx-auto">
+      <div className="w-full min-w-0 space-y-6">
         {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-          <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-gray-900">Dashboard de Saúde</h1>
-            <p className="text-gray-600 mt-1">
-              Monitoramento em tempo real do KLASSE • Angola
-              {lastUpdated && <span className="ml-2 text-sm text-gray-500">Atualizado: {lastUpdated}</span>}
-            </p>
-          </div>
-          
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div>{!workspace && <DashboardHeader title="Saúde da rede" />}{lastUpdated && <p className="text-xs text-muted-foreground">Actualizado: {lastUpdated}</p>}</div>
           <div className="flex flex-wrap gap-2">
             <Button 
               variant="outline" 
@@ -73,42 +70,42 @@ export default function AdminHealthDashboard() {
               onClick={() => loadHealthData()}
               disabled={refreshing}
             >
-              {refreshing ? 'Atualizando...' : 'Atualizar Agora'}
+              {refreshing ? 'A actualizar...' : 'Actualizar'}
             </Button>
           </div>
         </div>
 
         {/* Status Geral */}
-        <div className="mb-6">
+        <div className="min-w-0">
           <SystemStatus systemHealth={systemHealth} escolas={escolas} />
         </div>
 
         {/* Tabs Principal */}
-        <Tabs defaultValue="alertas" className="mb-6">
-          <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 mb-4">
-            <TabsTrigger value="alertas" className="flex items-center gap-2">
+        <Tabs defaultValue="alertas" className="min-w-0 space-y-3">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl md:grid-cols-4">
+            <TabsTrigger value="alertas" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <AlertTriangle className="h-4 w-4" />
-              Alertas ({alertas.length})
+              Alertas
             </TabsTrigger>
-            <TabsTrigger value="escolas" className="flex items-center gap-2">
+            <TabsTrigger value="escolas" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <School className="h-4 w-4" />
-              Escolas ({escolas.length})
+              Escolas ({schoolsAvailable ? escolas.length : "—"})
             </TabsTrigger>
-            <TabsTrigger value="outbox" className="flex items-center gap-2">
+            <TabsTrigger value="outbox" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <Database className="h-4 w-4" />
               Outbox & Workers
             </TabsTrigger>
-            <TabsTrigger value="infra" className="flex items-center gap-2">
+            <TabsTrigger value="infra" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <Cpu className="h-4 w-4" />
               Infraestrutura
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="alertas">
-            <AlertsTab alertas={alertas} />
+            <AlertsTab alertas={alertas} available={outboxMetrics !== null && infraMetrics !== null && infraMetrics.db_size_limit_mb !== null} />
           </TabsContent>
           <TabsContent value="escolas">
-            <SchoolsTab escolas={escolas} />
+            {schoolsAvailable ? <SchoolsTab escolas={escolas} /> : <p role="alert" className="text-sm text-muted-foreground">Métricas das escolas indisponíveis.</p>}
           </TabsContent>
           <TabsContent value="outbox">
             <WorkersTab 
@@ -118,32 +115,29 @@ export default function AdminHealthDashboard() {
             />
           </TabsContent>
           <TabsContent value="infra">
-            <InfraTab
+            {infraMetrics ? <InfraTab
               infraMetrics={infraMetrics}
               onRefresh={loadHealthData}
               onRunWorker={handleRunOutboxWorker}
               onRecalcAggregates={handleRecalcAggregates}
               onForceRefreshFinancialMVs={handleForceRefreshFinancialMVs}
-            />
+            /> : <p role="alert" className="text-sm text-muted-foreground">Métricas de infraestrutura indisponíveis.</p>}
           </TabsContent>
         </Tabs>
         
         {/* Footer Actions */}
-        <div className="mt-8 pt-6 border-t border-gray-200">
+        <div className="pt-4 border-t border-border">
           <div className="flex flex-wrap justify-between items-center gap-4">
-            <div className="text-sm text-gray-600">
+            <div className="text-sm text-muted-foreground">
               <p>KLASSE Admin • Sistema de monitoramento para Angola</p>
               <p className="mt-1">Para suporte emergencial: +244 944 811 150 (WhatsApp)</p>
             </div>
             
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" asChild>
-                <a href="/super-admin/diagnostics">
+                <WorkspaceLink href="/super-admin/diagnostics">
                   Ver Logs Completos
-                </a>
-              </Button>
-              <Button variant="destructive" size="sm">
-                Modo Manutenção
+                </WorkspaceLink>
               </Button>
             </div>
           </div>

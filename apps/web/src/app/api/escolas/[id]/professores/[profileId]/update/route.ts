@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isTeacherBiValid, normalizeTeacherBi } from '@/lib/escola/teacher-bi'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { authorizeTeacherManage } from '@/lib/escola/disciplinas'
@@ -13,17 +14,26 @@ const BodySchema = z.object({
   nome_completo: z.string().trim().min(3, 'Informe o nome completo').max(160),
   genero: z.enum(['M', 'F']),
   data_nascimento: z.string().trim().nullable().optional(),
-  numero_bi: z.preprocess((value) => value === "" ? null : value, z.string().trim()
-    .regex(/^[A-Za-z0-9]{14}$/, 'BI deve ter 14 caracteres alfanuméricos').nullable().optional()),
+  numero_bi: z.string().nullish().refine(isTeacherBiValid, 'Informe um BI válido de 14 caracteres ou deixe em branco').transform(normalizeTeacherBi),
   telefone_principal: z.string().trim().max(40).nullable().optional(),
   habilitacoes: z.enum(['Ensino Médio', 'Bacharelato', 'Licenciatura', 'Mestrado', 'Doutoramento']),
   area_formacao: z.string().trim().max(200).nullable().optional(),
   vinculo_contratual: z.enum(['Efetivo', 'Colaborador', 'Eventual']),
   carga_horaria_maxima: z.number().int().positive().max(100),
+  carga_lectiva_unidade: z.enum(['tempos','minutos']).optional(),
+  carga_lectiva_limite: z.number().int().positive().max(10080).optional(),
+  carga_contratual_minutos: z.number().int().positive().max(10080).nullable().optional(),
   turnos_disponiveis: z.array(z.enum(['Manhã', 'Tarde', 'Noite'])).max(3).default([]),
   disciplinas_habilitadas: z.array(UUID).max(200).default([]),
   is_diretor_turma: z.boolean().default(false),
-}).strict()
+}).strict().superRefine((v, ctx) => {
+  if (v.carga_lectiva_unidade === undefined && (v.carga_lectiva_limite !== undefined || v.carga_contratual_minutos !== undefined)
+    || v.carga_lectiva_unidade !== undefined && (v.carga_lectiva_limite === undefined
+      || (v.carga_lectiva_unidade === 'tempos' && v.carga_lectiva_limite > 100)
+      || (v.carga_lectiva_unidade === 'minutos' && v.carga_contratual_minutos != null && v.carga_lectiva_limite > v.carga_contratual_minutos))) {
+    ctx.addIssue({ code: 'custom', path: ['carga_lectiva_limite'], message: 'Informe uma carga lectiva válida e compatível com o contrato.' })
+  }
+})
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string; profileId: string }> }) {
   const { id: escolaId, profileId } = await context.params
@@ -63,6 +73,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       if (validSkills?.length !== uniqueSkills.length) {
         return NextResponse.json({ ok: false, error: 'Uma das disciplinas selecionadas não pertence à escola.' }, { status: 409 })
       }
+    }
+
+    if (body.numero_bi) {
+      const { data: duplicate, error: biError } = await supabase.from('teachers')
+        .select('id').eq('escola_id', escolaId).eq('numero_bi', body.numero_bi)
+        .neq('profile_id', profileId).limit(1)
+      if (biError) return NextResponse.json({ ok: false, error: 'Não foi possível validar o BI.' }, { status: 503 })
+      if (duplicate?.length) return NextResponse.json({ ok: false, code: 'BI_ALREADY_REGISTERED', error: 'Já existe um professor com este BI nesta escola.' }, { status: 409 })
     }
 
     // E-mail de acesso pertence ao Auth, não à tabela operacional.
@@ -121,7 +139,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         ok: false,
         error: msg.includes('INVALID_SKILLS')
           ? 'Uma das disciplinas selecionadas já não pertence à escola.'
-          : msg,
+          : error.code === '23505' && msg.includes('teachers_escola_numero_bi_uidx')
+            ? 'Já existe um professor com este BI nesta escola.'
+            : msg,
       }, { status })
     }
 
