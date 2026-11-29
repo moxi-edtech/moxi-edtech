@@ -101,3 +101,6 @@ Base validada: HEAD d4ce5476, 14/14 jobs e 7/7 workflows aprovados. Inclui teste
 - O editor permanece montado e oculto enquanto o painel contextual está activo. Voltar à edição/Escape fecha apenas o painel; saltar para um bloco (inclusive o próprio), alterar estrutura, abrir cabeçalho, pré-visualizar e organizar limpam o contexto. O compositor matemático mantém o regresso à pergunta.
 - Regresso de foco, alvos de 44 px e regressões para alternância repetida, selecção do bloco actual e preservação do DOM/conteúdo. Sem alterações de API, esquema ou RLS.
 - Validação local: typecheck aprovado; fluxos principais Chromium 320/390 e WebKit 390 aprovados; nove capturas contextuais WebKit geradas. Validação integral do novo HEAD pelo CI ainda necessária.
+
+### CI — contrato de navegação contextual
+- Corrigido o helper `visit(n)` de `provas-mobile.mjs`: não espera mais pelo selector de tipo de grupo/texto de apoio quando as opções estão fechadas. Verifica o identificador exacto do cabeçalho do bloco activo, a visibilidade e unicidade do editor, a ausência do painel e `aria-expanded=false`. Mantém os percursos de imagens, inserção estrutural e os nove perfis. Nenhuma alteração de código de produção, API ou esquema. O CI integral do novo commit permanece obrigatório.

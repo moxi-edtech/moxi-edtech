@@ -786,9 +786,14 @@ try{
  await typesDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
  const visit=async(n)=>{
   await (await openOutline(typesDialog)).getByRole("button",{name:new RegExp("^Ir para bloco "+n+"(?: —|$)")}).click();
-  await typesDialog.getByLabel("Tipo do bloco "+n,{exact:true}).waitFor({state:"attached"});
-  assert.equal(await typesDialog.locator("[data-block-editor]").count(),1,"one active block screen");
+  // Structural controls are mounted only while Options is open. The heading
+  // identifies the actual selected block for all nine content types.
+  await typesDialog.locator("#provas-block-heading-"+(n-1)).waitFor({state:"visible"});
+  const activeEditor=typesDialog.locator("[data-block-editor]");
+  await activeEditor.waitFor({state:"visible"});
+  assert.equal(await activeEditor.count(),1,"one active block screen");
   assert.equal(await typesDialog.locator("#provas-context-panel").count(),0,"direct jump resets contextual navigation");
+  assert.equal(await typesDialog.getByLabel(/^(Opções da pergunta|Opções do elemento)$/).getAttribute("aria-expanded"),"false","direct jump closes options");
  };
  const answer=(n)=>typesDialog.locator('details[aria-label="Espaço para resposta '+n+'"]');
  const formulaTool=typesDialog.getByRole("button",{name:"Fórmula",exact:true});
