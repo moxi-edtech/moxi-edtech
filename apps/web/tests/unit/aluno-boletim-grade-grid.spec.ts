@@ -67,7 +67,8 @@ test("pré-visualização recebe exclusivamente atribuições; notas protegidas 
     source("app/api/aluno/disciplinas/route.ts"),
     source("app/api/aluno/boletim/route.ts"),
   ]);
-  assert.match(ui,/fetch\(`\/api\/aluno\/disciplinas\$\{bulletinQuery\}`/);
+  assert.match(ui,/const url = `\/api\/aluno\/disciplinas\$\{bulletinQuery\}`;/);
+  assert.match(ui,/read \? read\(url, \{ signal: controller\.signal, fresh: curriculumRefresh > 0 \}\) : fetch\(url, \{ cache: "no-store", signal: controller\.signal \}\)/);
   assert.match(ui,/curriculumScope === bulletinQuery \? curriculum : \[\]/);
   assert.match(ui,/const gridSubjects = safeIsLiberado/);
   assert.match(ui,/periodosAtivos: disc\.periodosAtivos/);
