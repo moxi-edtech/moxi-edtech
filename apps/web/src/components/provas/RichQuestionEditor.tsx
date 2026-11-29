@@ -14,22 +14,24 @@ import type { Bloco } from "@/lib/provas/schema";
 import { authoringProfiles } from "@/lib/provas/questionTemplates";
 const FormulaInput=dynamic(()=>import("./FormulaInput"),{ssr:false,loading:()=> <p role="status" className="text-sm text-muted-foreground">A carregar editor matemático...</p>});
 
-// Native text ranges spanning an atomic formula take precedence over a node tap.
-// Only a simple, unmodified tap on the formula itself selects the atom.
-function hasMixedTextSelection(root:HTMLElement,node:HTMLElement){
- const selection=root.ownerDocument.getSelection();
- if(!selection||selection.isCollapsed||!selection.anchorNode||!selection.focusNode)return false;
- if(!root.contains(selection.anchorNode)||!root.contains(selection.focusNode))return false;
- if(node.contains(selection.anchorNode)&&node.contains(selection.focusNode))return false;
- const range=selection.rangeCount?selection.getRangeAt(0):null;
- return Boolean(range&&range.intersectsNode(node));
-}
 function FormulaView({node,selected,editor,getPos}:NodeViewProps){
  const latex=String(node.attrs.latex??"");
  const html=mathMarkup(latex);
  return <NodeViewWrapper as="span" data-prova-inline-formula="" contentEditable={false}
-  onMouseDown={event=>{if(!editor.isEditable||event.button!==0||editor.view.dom.hasAttribute("data-prova-native-selection"))return;event.preventDefault();event.stopPropagation();}}
-  onClick={event=>{if(!editor.isEditable)return;if(editor.view.dom.hasAttribute("data-prova-native-selection")&&(event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||hasMixedTextSelection(editor.view.dom,event.currentTarget)))return;event.stopPropagation();const pos=getPos();if(typeof pos==="number")editor.commands.setNodeSelection(pos);}} className={"inline-block max-w-full cursor-pointer overflow-x-auto rounded-xl px-1 align-middle "+(selected?"ring-2 ring-primary":"")}>
+  onMouseDown={event=>{
+   if(!editor.isEditable||event.button!==0)return;
+   // The formula is an atomic node: an unmodified press on it must not let
+   // the browser move the caret into adjacent text before node selection.
+   // Modified presses and ranges starting outside the atom remain native.
+   if(editor.view.dom.hasAttribute("data-prova-native-selection")&&(event.shiftKey||event.altKey||event.ctrlKey||event.metaKey))return;
+   event.preventDefault();event.stopPropagation();
+  }}
+  onClick={event=>{
+   if(!editor.isEditable||event.button!==0)return;
+   if(editor.view.dom.hasAttribute("data-prova-native-selection")&&(event.shiftKey||event.altKey||event.ctrlKey||event.metaKey))return;
+   event.preventDefault();event.stopPropagation();
+   const pos=getPos();if(typeof pos==="number")editor.commands.setNodeSelection(pos);
+  }} className={"inline-block max-w-full cursor-pointer overflow-x-auto rounded-xl px-1 align-middle "+(selected?"ring-2 ring-primary":"")}>
   {html?<span aria-label={latex} dangerouslySetInnerHTML={{__html:html}}/>:<span>{latex}</span>}
  </NodeViewWrapper>;
 }
@@ -220,7 +222,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  return <div ref={surface} onDoubleClickCapture={inline?event=>{
    if(blocked||!editor.isEditable||!(event.target instanceof Element)||!event.target.closest("[data-prova-inline-formula]"))return;
    const target=event.target.closest<HTMLElement>("[data-prova-inline-formula]");
-   if(!target||hasMixedTextSelection(editor.view.dom,target)||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey)return;
+   if(!target||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey)return;
    const {from,to}=editor.state.selection,node=editor.state.doc.nodeAt(from);
    if(node?.type.name!=="formula"||to-from!==node.nodeSize)return;
    event.preventDefault();event.stopPropagation();openFormula();
