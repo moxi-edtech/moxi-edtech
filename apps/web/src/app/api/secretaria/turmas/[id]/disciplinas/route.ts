@@ -16,8 +16,9 @@ export const revalidate = 0
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const requestId = crypto.randomUUID()
   const headers = new Headers({ 'X-Correlation-ID': requestId, 'Cache-Control': 'private, no-store' })
+  let scope: { escola_id?: string; turma_id?: string } = {}
   const readFailure = (stage: string, code?: string) => {
-    console.error({ event: 'academico.disciplinas_read', request_id: requestId, stage, error_code: code ?? 'READ_FAILED' })
+    console.error({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, stage, error_code: code ?? 'READ_FAILED' })
     return NextResponse.json({ ok: false, code: 'ASSIGNMENT_READ_FAILED', error: 'Não foi possível confirmar as atribuições. Actualize a turma.', requestId }, { status: 503, headers })
   }
   try {
@@ -62,6 +63,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     }
 
+    scope = { escola_id: escolaId, turma_id: turmaId }
     headers.set('Deprecation', 'true')
     headers.set('Link', `</api/escolas/${escolaId}/turmas>; rel="successor-version"`)
 
@@ -111,6 +113,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       anoLetivoId = anoRow?.id ?? null
     }
 
+    const readableMatrices = new Map(((discRes as any).data || []).map((d: any) => [d.id, d.disciplina_id]))
+    if (disciplinaIds.some(id => !readableMatrices.get(id))) return readFailure('matrix_metadata_missing')
     const disciplinaCatalogIdsFromDiscRes = Array.from(
       new Set(((discRes as any).data || []).map((d: any) => d.disciplina_id).filter(Boolean))
     ) as string[]
@@ -250,12 +254,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       : { data: [] as any[] }
 
     if ('error' in professorResult && professorResult.error) {
-      console.warn({ event: 'academico.disciplinas_read', request_id: requestId, stage: 'professor_enrichment', error_code: professorResult.error.code })
+      console.warn({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, stage: 'professor_enrichment', error_code: professorResult.error.code })
     }
     const profRowById = new Map<string, any>()
     for (const r of (professorResult.data || [])) profRowById.set(r.id, r)
     const unresolvedCount = professorIds.filter(id => !profRowById.has(id)).length
-    if (unresolvedCount) console.warn({ event: 'academico.disciplinas_read', request_id: requestId, stage: 'professor_enrichment', error_code: 'PROFESSOR_METADATA_UNAVAILABLE', count: unresolvedCount })
+    if (unresolvedCount) console.warn({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, stage: 'professor_enrichment', error_code: 'PROFESSOR_METADATA_UNAVAILABLE', count: unresolvedCount })
 
     const assignmentByDisciplina = new Map<
       string,
@@ -287,7 +291,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       ownersBySubject.set(row.disciplina_id, owners)
     }
     if ([...ownersBySubject.values()].some(owners => owners.size > 1)) {
-      console.warn({ event: 'academico.disciplinas_read', request_id: requestId, error_code: 'ASSIGNMENT_CONFLICTING_LINKS' })
+      console.warn({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, error_code: 'ASSIGNMENT_CONFLICTING_LINKS' })
       return NextResponse.json({ ok: false, code: 'ASSIGNMENT_CONFLICTING_LINKS', error: 'Existem atribuições divergentes nesta turma. Reveja os vínculos antes de alterar professores.', requestId }, { status: 409, headers })
     }
     const resolveProfessorId = (row: any): string | null => {
