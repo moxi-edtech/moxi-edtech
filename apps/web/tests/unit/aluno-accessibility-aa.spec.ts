@@ -15,7 +15,7 @@ test("academic tabs implement roving focus, arrow keys, Home/End and stable acce
   assert.match(tabs, /event\.key === "End"/);
   assert.match(tabs, /event\.preventDefault\(\)/);
   assert.match(tabs, /tabIndex=\{value === tab.id \? 0 : -1\}/);
-  assert.match(tabs, /refs\.current\[value\]\?\.focus\(\)/);
+  assert.match(tabs, /refs\.current\[value\]\?\.focus\(\{ preventScroll: true \}\)/);
   assert.match(tabs, /onKeyDown=\{\(event\) => onTabKeyDown\(event, tab.id\)\}/);
   for (const tab of ["notas", "disciplinas", "faltas", "documentos"]) {
     assert.match(s, new RegExp('id="academic-panel-' + tab + '"'));

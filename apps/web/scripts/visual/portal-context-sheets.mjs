@@ -341,7 +341,7 @@ async function validateDashboardNavigation() {
   const page = await browser.newPage({ viewport:{width:390,height:844} });
   const dialog = page.getByRole("dialog");
   const failures = [];
-  page.on("pageerror", err => failures.push(err.message));
+  page.on("pageerror", err => { failures.push(err.message); console.error(err.stack); });
   const visit = async story => {
     await page.goto(base + "/?story=" + story);
     await page.waitForLoadState("networkidle");
@@ -388,6 +388,7 @@ async function validateDashboardNavigation() {
   try {
     await page.route("**/api/**", route => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/api/aluno/faltas") return route.fulfill({json:{ok:true,resumo:{faltas:0,presencas:1,atrasos:0},items:[]}});
       if (path === "/api/professor/periodos") return route.fulfill({json:{ok:true,items:[
         {id:"periodo-aberto",numero:2,data_inicio:"2000-01-01",data_fim:"2099-12-31",trava_notas_em:null}
       ]}});
