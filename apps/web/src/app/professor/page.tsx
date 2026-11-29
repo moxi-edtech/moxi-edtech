@@ -1,13 +1,19 @@
 "use client";
+import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
+
 
 import AssignmentsBanner from "@/components/professor/AssignmentsBanner";
 import { ProfessorAgendaSkeleton, ProfessorSkeletonBone, ProfessorTurmasSkeleton } from "@/components/professor/ProfessorLoadingSkeletons";
 import ProfessorReopeningRequests from "@/components/professor/ProfessorReopeningRequests";
 import { useEscolaId } from "@/hooks/useEscolaId";
-import dynamic from "next/dynamic";
 import { PortalDrawerNavigator, PortalDrawerPushButton, type PortalDrawerFrame } from "@/components/portal/ui/PortalDrawerNavigator";
-import { ProfessorTurmaHorario } from "@/components/professor/ProfessorTurmaHorario";
-import { ProfessorTurmaRoster } from "@/components/professor/ProfessorTurmaRoster";
+import { ProfessorTurmaWorkspace, type ProfessorAssignment } from "@/components/professor/ProfessorTurmaWorkspace";
+import { ProfessorFrequenciasWorkspace as AttendanceWorkspace } from "@/components/professor/ProfessorFrequenciasWorkspace";
+import { ProfessorPlanosWorkspace as PlansWorkspace } from "@/components/professor/ProfessorPlanosWorkspace";
+import { ProfessorMateriaisWorkspace as MaterialsWorkspace } from "@/components/professor/ProfessorMateriaisWorkspace";
+import { ProfessorCalendarWorkspace as CalendarWorkspace } from "@/components/professor/ProfessorCalendarWorkspace";
+import { ProfessorGradesWorkspace as GradesWorkspace } from "@/components/professor/ProfessorGradesWorkspace";
+import { ProfessorExamList as ExamList } from "@/components/professor/ProfessorExamList";
 import { PortalWelcomeCard } from "@/components/portal/ui/PortalWelcomeCard";
 import { PortalSection } from "@/components/portal/ui/PortalSection";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
@@ -18,10 +24,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 
-type AtribItem = {
-  turma: { id: string; nome: string | null };
-  disciplina: { id: string | null; nome: string | null };
-};
+type AtribItem = ProfessorAssignment;
 
 type AgendaItem = {
   id?: string | null;
@@ -92,15 +95,6 @@ const dayLabel = (day: number) => {
   }
 };
 
-const AttendanceWorkspace = dynamic(() => import("@/components/professor/ProfessorFrequenciasWorkspace").then(module => module.ProfessorFrequenciasWorkspace), { loading: () => <p role="status" className="text-sm text-muted-foreground">A carregar chamada…</p> });
-const PlansWorkspace = dynamic(() => import("@/components/professor/ProfessorPlanosWorkspace").then(module => module.ProfessorPlanosWorkspace), { loading: () => <p role="status" className="text-sm text-muted-foreground">A carregar planos…</p> });
-
-const MaterialsWorkspace = dynamic(() => import("@/components/professor/ProfessorMateriaisWorkspace").then(module => module.ProfessorMateriaisWorkspace), { loading: () => <p role="status" className="text-sm text-muted-foreground">A carregar materiais…</p> });
-
-const CalendarWorkspace = dynamic(() => import("@/components/professor/ProfessorCalendarWorkspace").then(module => module.ProfessorCalendarWorkspace), { loading: () => <p role="status" className="text-sm text-muted-foreground">A carregar calendário…</p> });
-const GradesWorkspace = dynamic(() => import("@/components/professor/ProfessorGradesWorkspace").then(module => module.ProfessorGradesWorkspace), { loading: () => <p role="status" className="text-sm text-muted-foreground">A carregar notas…</p> });
-
-const ExamList = dynamic(() => import("@/components/professor/ProfessorExamList").then(module => module.ProfessorExamList));
 type OperationKind = "exams" | "attendance" | "plans" | "materials" | "grades" | "calendar" | "assessments" | "periods";
 
 export default function Page() {
@@ -210,7 +204,7 @@ export default function Page() {
   }, [retryVersion, requestedAcademicYearId, escolaParam]);
 
   useEffect(() => {
-    if (historical || !lessonYearId || loadedLessonScope !== JSON.stringify([escolaParam ?? "", requestedAcademicYearId])) return;
+    if (loading || historical || !lessonYearId || loadedLessonScope !== JSON.stringify([escolaParam ?? "", requestedAcademicYearId])) return;
     let disposed = false;
     const poll = async () => {
       if (disposed || document.hidden || pollingInFlight.current || loadError) return;
@@ -249,9 +243,9 @@ export default function Page() {
       if (timeout !== undefined) clearTimeout(timeout);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [loadError, historical, escolaParam, requestedAcademicYearId, loadedLessonScope, lessonYearId]);
+  }, [loadError, historical, escolaParam, requestedAcademicYearId, loadedLessonScope, lessonYearId, loading]);
 
-  const loadAgain = () => setRetryVersion((current) => current + 1);
+  const loadAgain = () => { setLoading(true); setRetryVersion((current) => current + 1); };
 
   const lessonWritable = !historical && !loading && !loadError && Boolean(lessonYearId) && loadedLessonScope === JSON.stringify([escolaParam ?? "", requestedAcademicYearId]);
   const startLesson = async (item: AgendaItem) => {
@@ -360,7 +354,7 @@ export default function Page() {
   const selectedTurma = !loading && !loadError ? turmaMap.find(turma => turma.id === expandedTurmaId) : undefined;
   const selectedLesson = !loading && !loadError ? (agendaByDay.get(todayKey) ?? []).find(item => `${getSchoolNow(new Date(nowTick)).date}:${item.turma_id}:${item.disciplina_id}:${item.slot_id ?? item.inicio}` === selectedLessonKey) : undefined;
   const lessonQuery = selectedLesson?.turma_id && selectedLesson.disciplina_id ? `?turma_id=${encodeURIComponent(selectedLesson.turma_id)}&disciplina_id=${encodeURIComponent(selectedLesson.disciplina_id)}` : null;
-  const operationScope = JSON.stringify([escolaParam ?? "", requestedAcademicYearId]);
+  const operationScope = JSON.stringify([escolaParam ?? "", requestedAcademicYearId, lessonYearId]);
   useEffect(() => {
     setExpandedTurmaId(null);
     setSelectedLessonKey(null);
@@ -372,7 +366,7 @@ export default function Page() {
     id: JSON.stringify([operationScope, kind, turmaId ?? "", disciplinaId ?? ""]),
     title: ({ exams: "Provas", attendance: "Registar chamada", plans: "Planos de aula", materials: "Materiais pedagógicos", grades: "Lançamento de notas", calendar: "Calendário académico", assessments: "Calendário de avaliações", periods: "Períodos lectivos" })[kind],
     description: ({ exams: "Consulta as provas das tuas disciplinas.", attendance: "Regista e guarda as presenças da turma.", plans: "Prepara, guarda e acompanha os planos de aula.", materials: "Cria, consulta e publica os materiais.", grades: "Selecciona o contexto, guarda as notas e exporta a mini-pauta.", calendar: "Consulta eventos oficiais da escola.", assessments: "Consulta avaliações próximas e anteriores.", periods: "Consulta períodos e datas de fecho." })[kind],
-    content: (historical || (requestedAcademicYearId && (loading || loadError))) && (kind === "plans" || kind === "materials") ? <p>Esta operação está disponível no ano lectivo activo.</p> : kind === "exams" ? <ExamList school={escolaId || escolaParam || ""} yearId={requestedAcademicYearId} editor={professorHref("/professor/provas")} /> : kind === "attendance" ? <AttendanceWorkspace embedded requestedAcademicYearId={requestedAcademicYearId} urlTurmaId={turmaId} urlDisciplinaId={disciplinaId} /> : kind === "plans" ? <PlansWorkspace embedded requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "materials" ? <MaterialsWorkspace embedded requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "grades" ? <GradesWorkspace embedded requestedAnoLetivoId={requestedAcademicYearId} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : <CalendarWorkspace embedded initialView={kind} academicYearId={requestedAcademicYearId} />,
+    content: (historical || (requestedAcademicYearId && (loading || loadError))) && (kind === "plans" || kind === "materials") ? <p>Esta operação está disponível no ano lectivo activo.</p> : kind === "exams" ? <ExamList school={escolaId || escolaParam || ""} yearId={requestedAcademicYearId} editor={professorHref("/professor/provas")} /> : kind === "attendance" ? <AttendanceWorkspace embedded requestedAcademicYearId={requestedAcademicYearId} urlTurmaId={turmaId} urlDisciplinaId={disciplinaId} /> : kind === "plans" ? <PlansWorkspace embedded initialAgenda={lessonWritable ? agenda : undefined} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "materials" ? <MaterialsWorkspace embedded initialAgenda={lessonWritable ? agenda : undefined} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : kind === "grades" ? <GradesWorkspace embedded requestedAnoLetivoId={requestedAcademicYearId} requestedTurmaId={turmaId ?? ""} requestedDisciplinaId={disciplinaId ?? ""} /> : <CalendarWorkspace embedded initialView={kind} academicYearId={requestedAcademicYearId} />,
   });
   const openOperation = (kind: OperationKind, turmaId?: string | null, disciplinaId?: string | null) => {
     setExpandedTurmaId(null);
@@ -385,7 +379,7 @@ export default function Page() {
   const faltasALancar = pendenciasResumo?.faltas_a_lancar ?? null;
 
   return (
-    <div className="min-w-0 text-foreground">
+    <PortalPullToRefresh onRefresh={() => { if (!pollingInFlight.current && !lessonWriteLock.current) loadAgain(); }} busy={loading} disabled={Boolean(activeOperation || selectedTurma || selectedLesson || startingKey || finalizingKey || finalizing)} className="min-w-0 text-foreground">
       <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 sm:space-y-8">
         
         <PortalWelcomeCard
@@ -643,20 +637,12 @@ export default function Page() {
           </section>
         </div>
         <PortalDrawerNavigator key={`${operationScope}:turma`} open={Boolean(selectedTurma)} onReopen={() => setExpandedTurmaId(expandedTurmaId)} onClose={() => setExpandedTurmaId(null)} onChanged={loadAgain} root={{
-          id: `${escolaParam ?? "default"}:turma:${selectedTurma?.id ?? "closed"}`,
+          id: `${operationScope}:turma:${selectedTurma?.id ?? "closed"}`,
           title: selectedTurma ? formatTurmaDisplayName({ nome: selectedTurma.nome }) : "Perfil da turma",
           description: "Disciplinas atribuídas e operações pedagógicas.",
-          content: selectedTurma && <>
-            <p className="text-sm text-muted-foreground">{selectedTurma.disciplinas.join(" · ")}</p>
-            <div className="grid grid-cols-2 gap-2">
-                        <PortalDrawerPushButton frame={operationFrame("attendance", selectedTurma.id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-klasse-gold px-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95">Chamada</PortalDrawerPushButton>
-                        <PortalDrawerPushButton frame={operationFrame("grades", selectedTurma.id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-muted px-2 text-xs font-semibold text-foreground hover:brightness-95">Notas</PortalDrawerPushButton>
-                        <PortalDrawerPushButton frame={operationFrame("plans", selectedTurma.id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-muted px-2 text-xs font-semibold text-foreground hover:brightness-95">Plano de aula</PortalDrawerPushButton>
-                        <PortalDrawerPushButton frame={operationFrame("materials", selectedTurma.id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-muted px-2 text-xs font-semibold text-foreground hover:brightness-95">Materiais</PortalDrawerPushButton>
-                        <PortalDrawerPushButton frame={{ id: `${escolaParam ?? "default"}:horario:${selectedTurma.id}`, title: "Horário da turma", description: formatTurmaDisplayName({ nome: selectedTurma.nome }), content: <ProfessorTurmaHorario turmaId={selectedTurma.id} embedded /> }} className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-2 text-xs font-semibold text-foreground hover:bg-muted">Horário da turma</PortalDrawerPushButton>
-            </div>
-            <ProfessorTurmaRoster key={`${operationScope}:${selectedTurma.id}`} turmaId={selectedTurma.id} academicYearId={requestedAcademicYearId} subjects={Array.from(new Map(atribs.filter(item => item.turma.id === selectedTurma.id && item.disciplina.id).map(item => [item.disciplina.id!, { id: item.disciplina.id!, nome: item.disciplina.nome }])).values())} />
-          </>,
+          content: selectedTurma && <ProfessorTurmaWorkspace key={JSON.stringify([operationScope, lessonYearId, selectedTurma.id])}
+            turmaId={selectedTurma.id} yearId={requestedAcademicYearId || lessonYearId || ""}
+            historical={historical} assignments={atribs} />,
         }} />
         <PortalDrawerNavigator key={`${operationScope}:lesson`} open={Boolean(selectedLesson)} onReopen={() => setSelectedLessonKey(selectedLessonKey)} onClose={() => setSelectedLessonKey(null)} onChanged={loadAgain} root={{ id: `${operationScope}:lesson:${selectedLessonKey ?? "closed"}`, title: selectedLesson?.disciplina_nome ?? "Detalhes da aula", description: "Consulta da agenda de hoje.", size: "medium", content: selectedLesson && <>
             <dl className="grid grid-cols-2 gap-3 text-sm">
@@ -673,6 +659,6 @@ export default function Page() {
           </>, }} />
         <PortalDrawerNavigator key={`${operationScope}:operation`} open={Boolean(activeOperation)} onReopen={() => setOperation(operation)} onClose={() => setOperation(null)} onChanged={loadAgain} root={activeOperation ?? { id: "closed", title: "Operação", description: "", content: null }} />
       </div>
-    </div>
+    </PortalPullToRefresh>
   );
 }

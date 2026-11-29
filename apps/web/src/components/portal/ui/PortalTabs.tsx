@@ -29,7 +29,7 @@ export function PortalTabs<T extends string>({
   const previous = useRef(value);
   useEffect(() => {
     if (previous.current !== value) {
-      refs.current[value]?.focus();
+      refs.current[value]?.focus({ preventScroll: true });
       previous.current = value;
     }
   }, [value]);

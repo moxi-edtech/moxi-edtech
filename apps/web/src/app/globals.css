@@ -369,3 +369,8 @@
 .prova-authoring-surface :is(button, input, select, textarea, summary, label, a) {
   transition-property: transform, box-shadow;
 }
+
+/* Native browser reload must not compete with an opted-in page gesture. Drawer scroll stays isolated. */
+@media (pointer: coarse) {
+  html:has([data-portal-pull-refresh="true"]) { overscroll-behavior-y: contain; }
+}

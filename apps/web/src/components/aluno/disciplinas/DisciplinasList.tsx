@@ -1,4 +1,7 @@
 "use client";
+import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
+import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -9,6 +12,7 @@ type Disciplina = { id: string; nome: string };
 
 export function DisciplinasList() {
   const searchParams = useSearchParams();
+  const read = usePortalDrawerNavigation()?.read;
   const studentId = searchParams?.get("aluno") ?? null;
   const academicYearId = searchParams?.get("ano_letivo_id") ?? null;
   const query = useMemo(() => {
@@ -36,7 +40,7 @@ export function DisciplinasList() {
     void (async () => {
       try {
         const url = query ? `/api/aluno/disciplinas?${query}` : "/api/aluno/disciplinas";
-        const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+        const response = await (read ? read(url, { signal: controller.signal, fresh: retry > 0 }) : fetch(url, { cache: "no-store", signal: controller.signal }));
         const data = await response.json();
         if (!response.ok || !data?.ok) throw new Error(data?.error || "Não foi possível carregar disciplinas.");
         if (!active) return;
@@ -53,11 +57,11 @@ export function DisciplinasList() {
     })();
 
     return () => { active = false; controller.abort(); };
-  }, [query, retry]);
+  }, [query, retry, read]);
 
   const isCurrent = !loading && scope === query && !error;
   return (
-    <div className="min-w-0 space-y-5" data-testid="aluno-disciplinas">
+    <PortalPullToRefresh onRefresh={() => { setLoading(true); reload(); }} busy={loading} className="min-w-0 space-y-5" data-testid="aluno-disciplinas">
       <div className="space-y-1">
         <h2 className="text-lg font-semibold text-foreground">As tuas disciplinas</h2>
         {isCurrent && <p className="text-sm text-muted-foreground">{yearLabel ? `Ano letivo ${yearLabel} · ` : ""}${disciplinas.length} disciplinas da tua turma</p>}
@@ -84,6 +88,6 @@ export function DisciplinasList() {
           ))}
         </div>
       )}
-    </div>
+    </PortalPullToRefresh>
   );
 }

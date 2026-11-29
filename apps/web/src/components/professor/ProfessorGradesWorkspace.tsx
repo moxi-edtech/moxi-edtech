@@ -1,7 +1,9 @@
 "use client"
+import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator"
+
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { PortalFrameActiveContext, usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator"
 import { enqueueOfflineAction } from "@/lib/offline/queue"
 import { createIdempotencyKey } from "@/lib/idempotency"
 import { currentGradePeriod, type GradePeriodRow } from "@/lib/academico/grade-period-context"
@@ -136,17 +138,21 @@ function friendlyGradeError(cause: unknown) {
   return raw || "Verifique os dados e tente novamente."
 }
 
-export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoId = "", requestedTurmaId = "", requestedDisciplinaId = "", requestedTerm = null, highlightAlunoId = null }: {
+export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoId = "", requestedTurmaId = "", requestedDisciplinaId = "", requestedTerm = null, highlightAlunoId = null, fixedAssignment }: {
+  fixedAssignment?: Atrib;
   embedded?: boolean; requestedAnoLetivoId?: string; requestedTurmaId?: string; requestedDisciplinaId?: string; requestedTerm?: string | null; highlightAlunoId?: string | null;
 }) {
   const navigation = usePortalDrawerNavigation()
+  const read = navigation?.read
+  const frameActive = useContext(PortalFrameActiveContext)
+  const reopenLoadedKey = useRef<string | null>(null)
   const [anoLetivoId, setAnoLetivoId] = useState(requestedAnoLetivoId)
-  const [atribs, setAtribs] = useState<Atrib[]>([])
-  const [loadingAtribs, setLoadingAtribs] = useState(true)
-  const [turmaId, setTurmaId] = useState("")
-  const [disciplinaId, setDisciplinaId] = useState("")
-  const [turmaDisciplinaId, setTurmaDisciplinaId] = useState<string | null>(null)
-  const [disciplinaNome, setDisciplinaNome] = useState<string | null>(null)
+  const [atribs, setAtribs] = useState<Atrib[]>(fixedAssignment ? [fixedAssignment] : [])
+  const [loadingAtribs, setLoadingAtribs] = useState(!fixedAssignment)
+  const [turmaId, setTurmaId] = useState(fixedAssignment?.turma.id ?? "")
+  const [disciplinaId, setDisciplinaId] = useState(fixedAssignment?.disciplina.id ?? "")
+  const [turmaDisciplinaId, setTurmaDisciplinaId] = useState<string | null>(fixedAssignment?.turma_disciplina_id ?? null)
+  const [disciplinaNome, setDisciplinaNome] = useState<string | null>(fixedAssignment?.disciplina.nome ?? null)
   const saveControl = useRef<(() => Promise<void>) | null>(null)
   const [loadedRows, setLoadedRows] = useState<StudentGradeRow[]>([])
   const baselines = useRef(new Map<string, GradeBaseline>())
@@ -162,6 +168,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [academicMode, setAcademicMode] = useState<"CURRENT" | "HISTORICAL_READ">("CURRENT")
   const [loading, setLoading] = useState(false)
   const [periodosAtivos, setPeriodosAtivos] = useState<Array<1 | 2 | 3>>([])
+  const periodScope = JSON.stringify([turmaId, anoLetivoId])
+  const [loadedPeriodScope, setLoadedPeriodScope] = useState<string | null>(null)
   const [periodosDetalhes, setPeriodosDetalhes] = useState<GradePeriodRow[]>([])
   const [loadingPeriodos, setLoadingPeriodos] = useState(false)
   const [periodosError, setPeriodosError] = useState<string | null>(null)
@@ -174,6 +182,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const requestedTrimestre = Number(requestedTerm)
   const requestedTrimestreValid = requestedTrimestre === 1 || requestedTrimestre === 2 || requestedTrimestre === 3
   const [trimestreSelecionado, setTrimestreSelecionado] = useState<1 | 2 | 3>(requestedTrimestreValid ? requestedTrimestre as 1 | 2 | 3 : 1)
+  const selectedPeriodReady = loadedPeriodScope === periodScope && periodosAtivos.includes(trimestreSelecionado)
   const [savingNow, setSavingNow] = useState(false)
   const [contextOpen, setContextOpen] = useState(false)
   const [completingGrades, setCompletingGrades] = useState(false)
@@ -196,7 +205,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const raaInFlight = useRef(false)
   const raaScope = JSON.stringify([turmaId, disciplinaId, anoLetivoId, turmaDisciplinaId, trimestreSelecionado])
   const [loadedPautaScope, setLoadedPautaScope] = useState<string | null>(null)
-  const pautaReady = loadedPautaScope === raaScope
+  const pautaReady = selectedPeriodReady && loadedPautaScope === raaScope
   const raaScopeRef = useRef(raaScope)
   const [raaResult, setRaaResult] = useState<RaaEligibilityResponse | null>(null)
   const [loadingRaa, setLoadingRaa] = useState(false)
@@ -216,12 +225,13 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const { gerarMiniPauta } = useOfficialDocs()
 
   useEffect(() => {
+    if (fixedAssignment) return
     let active = true
     const load = async () => {
       setLoadingAtribs(true)
       try {
         const assignmentParams = new URLSearchParams(); if (requestedAnoLetivoId) assignmentParams.set("ano_letivo_id", requestedAnoLetivoId)
-        const res = await fetch(`/api/professor/atribuicoes${assignmentParams.size ? "?" + assignmentParams.toString() : ""}`, { cache: "no-store" })
+        const res = await (read ? read(`/api/professor/atribuicoes${assignmentParams.size ? "?" + assignmentParams.toString() : ""}`) : fetch(`/api/professor/atribuicoes${assignmentParams.size ? "?" + assignmentParams.toString() : ""}`, { cache: "no-store" }))
         const json = await res.json().catch(() => null)
         if (!active) return
         if (res.ok && json?.ok && (!requestedAnoLetivoId || json.context?.anoLetivoId === requestedAnoLetivoId)) {
@@ -240,7 +250,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     return () => {
       active = false
     }
-  }, [requestedAnoLetivoId, requestedTurmaId, requestedDisciplinaId, embedded])
+  }, [requestedAnoLetivoId, requestedTurmaId, requestedDisciplinaId, embedded, read, fixedAssignment])
 
   const atribsByTurma = useMemo(() => {
     return atribs.reduce((acc, a) => {
@@ -262,25 +272,36 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   }, [atribs, turmaId])
 
   useEffect(() => {
-    if (!turmaId || !disciplinaId || !anoLetivoId) {
+    if (!turmaId || !disciplinaId || !anoLetivoId || !selectedPeriodReady) {
+      reopenLoadedKey.current = null
       setReopenRequest(null)
       setReopenHistory([])
       return
     }
-    let active = true
-    const loadReopenRequests = async () => {
-      const params = new URLSearchParams({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: String(trimestreSelecionado), ano_letivo_id: anoLetivoId })
-      const response = await fetch(`/api/professor/notas/reabertura?${params.toString()}`, { cache: "no-store" })
-      const payload = await response.json().catch(() => null)
-      if (active && payload?.ok) {
-        setReopenRequest(payload.current ?? null)
-        setReopenHistory(Array.isArray(payload.items) ? payload.items : [])
-      }
+    if (!frameActive) return
+    const controller = new AbortController()
+    const params = new URLSearchParams({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: String(trimestreSelecionado), ano_letivo_id: anoLetivoId })
+    const key = params.toString()
+    let inFlight = false
+    const loadReopenRequests = async (fresh = false) => {
+      if (document.hidden || controller.signal.aborted || inFlight) return
+      inFlight = true
+      try {
+        const response = await (read ? read(`/api/professor/notas/reabertura?${key}`, { fresh, signal: controller.signal }) : fetch(`/api/professor/notas/reabertura?${key}`, { cache: "no-store", signal: controller.signal }))
+        const payload = await response.json().catch(() => null)
+        if (!controller.signal.aborted && response.ok && payload?.ok) {
+          reopenLoadedKey.current = key
+          setReopenRequest(payload.current ?? null)
+          setReopenHistory(Array.isArray(payload.items) ? payload.items : [])
+        }
+      } catch {
+        // Keep the existing state; the next visible poll may retry.
+      } finally { inFlight = false }
     }
-    void loadReopenRequests()
-    const timer = window.setInterval(() => void loadReopenRequests(), 30_000)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [turmaId, disciplinaId, turmaDisciplinaId, trimestreSelecionado, anoLetivoId])
+    if (reopenLoadedKey.current !== key) void loadReopenRequests()
+    const timer = window.setInterval(() => void loadReopenRequests(true), 30_000)
+    return () => { controller.abort(); window.clearInterval(timer) }
+  }, [turmaId, disciplinaId, trimestreSelecionado, anoLetivoId, frameActive, read, selectedPeriodReady])
 
   const handleRequestReopen = async () => {
     if (requestingReopen) return
@@ -293,7 +314,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       const response = await fetch("/api/professor/notas/reabertura", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: trimestreSelecionado, ano_letivo_id: anoLetivoId, motivo: requestReason.trim() }) })
       const payload = await response.json().catch(() => null)
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível enviar a solicitação.")
-      navigation?.notifyChanged()
+      navigation?.notifyChanged("/api/professor/notas/reabertura")
       setReopenRequest(payload.item)
       setRequestReason("")
       setReopenSheet(false)
@@ -304,7 +325,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   }
 
   useEffect(() => {
-    if (!turmaId || !disciplinaId) {
+    if (!turmaId || !disciplinaId || !anoLetivoId || !selectedPeriodReady) {
       setPauta([])
       setMatriculaIds({}); setLoadedPautaScope(null)
       return
@@ -330,7 +351,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         if (turmaDisciplinaId) {
           params.set("turmaDisciplinaId", turmaDisciplinaId)
         }
-        const res = await fetch(`/api/professor/pauta?${params.toString()}`, { cache: "no-store" })
+        const res = await (read ? read(`/api/professor/pauta?${params.toString()}`, { fresh: pautaReload > 0 }) : fetch(`/api/professor/pauta?${params.toString()}`, { cache: "no-store" }))
         const maxRaw = res.headers.get("x-klasse-grade-max")
         const cutoffRaw = res.headers.get("x-klasse-grade-cutoff")
         const maxHeader = maxRaw === null || maxRaw === "" ? null : Number(maxRaw)
@@ -387,7 +408,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     return () => {
       active = false
     }
-  }, [turmaId, disciplinaId, turmaDisciplinaId, trimestreSelecionado, anoLetivoId, pautaReload])
+  }, [turmaId, disciplinaId, turmaDisciplinaId, trimestreSelecionado, anoLetivoId, pautaReload, read, selectedPeriodReady])
 
   useEffect(() => {
     setExamSessions([])
@@ -400,7 +421,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       setLoadingExamSessions(true)
       try {
         const params = new URLSearchParams({ ano_letivo_id: anoLetivoId, turma_id: turmaId })
-        const response = await fetch(`/api/academico/exames/sessoes?${params.toString()}`, { cache: "no-store" })
+        const response = await (read ? read(`/api/academico/exames/sessoes?${params.toString()}`) : fetch(`/api/academico/exames/sessoes?${params.toString()}`, { cache: "no-store" }))
         const payload = await response.json().catch(() => null)
         if (!active) return
         if (response.ok && payload?.ok) {
@@ -419,7 +440,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     }
     void load()
     return () => { active = false }
-  }, [turmaId, anoLetivoId])
+  }, [turmaId, anoLetivoId, read])
 
   const selectedExamSession = examSessions.find((item) => item.id === selectedExamSessionId) ?? null
   const selectedExamComponent = selectedExamSession?.exame_componentes?.find((item) => item.id === selectedExamComponentId) ?? null
@@ -458,7 +479,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         const payload = await response.json().catch(() => null)
         if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível guardar o resultado.")
       }
-      navigation?.notifyChanged()
+      navigation?.notifyChanged("/api/academico/exames", "/api/academico/raa", "/api/professor/pauta")
       setExamNotes({})
       success("Resultados guardados", `${entries.length} lançamento(s) sincronizado(s) com a escola.`)
     } catch (cause) {
@@ -478,12 +499,12 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       const params = new URLSearchParams({ matricula_id: matriculaId })
       if (anoLetivoId) params.set("ano_letivo_id", anoLetivoId)
       if (disciplinaId) params.set("disciplina_id", disciplinaId)
-      const response = await fetch(`/api/academico/raa/elegibilidade?${params.toString()}`, { cache: "no-store" })
+      const response = await (read ? read(`/api/academico/raa/elegibilidade?${params.toString()}`) : fetch(`/api/academico/raa/elegibilidade?${params.toString()}`, { cache: "no-store" }))
       const payload = await response.json().catch(() => null)
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível consultar a elegibilidade.")
       if (raaScopeRef.current !== scope) return
       setRaaResult(payload as RaaEligibilityResponse)
-      const existingResponse = await fetch(`/api/academico/raa/reapreciacao?matricula_id=${encodeURIComponent(matriculaId)}&disciplina_id=${encodeURIComponent(disciplinaId)}`, { cache: "no-store" })
+      const existingResponse = await (read ? read(`/api/academico/raa/reapreciacao?matricula_id=${encodeURIComponent(matriculaId)}&disciplina_id=${encodeURIComponent(disciplinaId)}`) : fetch(`/api/academico/raa/reapreciacao?matricula_id=${encodeURIComponent(matriculaId)}&disciplina_id=${encodeURIComponent(disciplinaId)}`, { cache: "no-store" }))
       const existingPayload = await existingResponse.json().catch(() => null)
       if (raaScopeRef.current === scope && existingResponse.ok && existingPayload?.ok) setReapreciacaoItem(existingPayload.items?.[0] ?? null)
     } catch (cause) {
@@ -519,7 +540,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       const payload = await response.json().catch(() => null)
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível enviar a reapreciação.")
       if (raaScopeRef.current !== scope) return
-      navigation?.notifyChanged()
+      navigation?.notifyChanged("/api/academico/raa")
       setReapreciacaoItem(payload.item)
       setReapreciacaoMotivo("")
       success(payload.duplicate ? "Pedido já registado" : "Reapreciação registada", `Protocolo ${payload.item?.protocolo_publico ?? "gerado"}.`)
@@ -547,7 +568,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       setRaaRisksError(null)
       try {
         const params = new URLSearchParams({ turma_id: turmaId, disciplina_id: disciplinaId, ano_letivo_id: anoLetivoId })
-        const response = await fetch(`/api/academico/raa/riscos?${params.toString()}`, { cache: "no-store" })
+        const response = await (read ? read(`/api/academico/raa/riscos?${params.toString()}`, { fresh: raaRisksRetry > 0 }) : fetch(`/api/academico/raa/riscos?${params.toString()}`, { cache: "no-store" }))
         const payload = await response.json().catch(() => null)
         if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível carregar os riscos RAA.")
         if (active) {
@@ -569,10 +590,11 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     }
     void load()
     return () => { active = false }
-  }, [turmaId, disciplinaId, anoLetivoId, raaRisksRetry])
+  }, [turmaId, disciplinaId, anoLetivoId, raaRisksRetry, read])
 
   useEffect(() => {
-    if (!turmaId) {
+    setLoadedPeriodScope(null)
+    if (!turmaId || !anoLetivoId) {
       setPeriodosAtivos([])
       setPeriodosDetalhes([])
       setPeriodosError(null)
@@ -587,7 +609,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       try {
         const periodosParams = new URLSearchParams({ turma_id: turmaId })
         if (anoLetivoId) periodosParams.set("ano_letivo_id", anoLetivoId)
-        const res = await fetch(`/api/professor/periodos?${periodosParams.toString()}`, { cache: "no-store" })
+        const res = await (read ? read(`/api/professor/periodos?${periodosParams.toString()}`, { fresh: periodosRetry > 0 }) : fetch(`/api/professor/periodos?${periodosParams.toString()}`, { cache: "no-store" }))
         const json = await res.json().catch(() => null)
         if (!active) return
         if (!res.ok || !json?.ok || !Array.isArray(json.items)) {
@@ -607,6 +629,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
             ? current as 1 | 2 | 3
             : (numeros[0] ?? 1)
         setTrimestreSelecionado(chosen)
+        setLoadedPeriodScope(periodScope)
       } catch (cause) {
         if (active) {
           setPeriodosAtivos([])
@@ -622,7 +645,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     return () => {
       active = false
     }
-  }, [turmaId, anoLetivoId, periodosRetry, requestedTrimestre, requestedTrimestreValid])
+  }, [turmaId, anoLetivoId, periodosRetry, requestedTrimestre, requestedTrimestreValid, read, periodScope])
 
   const handleSaveBatch = async (rows: StudentGradeRow[]) => {
     if (gradeConflictRef.current) throw new Error("GRADE_CONFLICT: recarregue a pauta.")
@@ -706,7 +729,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
           gradeConflictRef.current = true; setGradeConflict(true)
           throw new Error("GRADE_REVISION_REQUIRED: confirme a gravação ao recarregar a pauta.")
         }
-        navigation?.notifyChanged()
+        navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
       }
       if (raaScopeRef.current !== raaScope) throw new Error("O contexto da pauta mudou.")
       for (const nota of notas) {
@@ -718,7 +741,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       setPauta(previous => previous.map(row => committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
     }
 
-    if (online) navigation?.notifyChanged()
+    if (online) navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
     setPauta((prev) =>
       prev.map((row) => {
         const updated = rows.find((candidate) => candidate.id === row.id)
@@ -747,7 +770,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
 
   const completionKey = `${anoLetivoId}:${turmaDisciplinaId}:${trimestreSelecionado}`
   useEffect(() => {
-    if (!anoLetivoId || !turmaId || !disciplinaId || !turmaDisciplinaId || !online) return
+    if (!anoLetivoId || !turmaId || !disciplinaId || !turmaDisciplinaId || !online || !selectedPeriodReady) return
     const controller = new AbortController()
     const params = new URLSearchParams({
       ano_letivo_id: anoLetivoId,
@@ -756,10 +779,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       turma_disciplina_id: turmaDisciplinaId,
       trimestre: String(trimestreSelecionado),
     })
-    void fetch(`/api/professor/notas/concluir?${params.toString()}`, {
-      cache: "no-store",
-      signal: controller.signal,
-    }).then(async (response) => {
+    const url = `/api/professor/notas/concluir?${params.toString()}`
+    void (read ? read(url, { signal: controller.signal }) : fetch(url, { cache: "no-store", signal: controller.signal })).then(async (response) => {
       if (!response.ok) return
       const payload = await response.json()
       if (payload?.ok && !controller.signal.aborted) {
@@ -770,7 +791,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       }
     }).catch(() => undefined)
     return () => controller.abort()
-  }, [anoLetivoId, turmaId, disciplinaId, turmaDisciplinaId, trimestreSelecionado, online, completionKey])
+  }, [anoLetivoId, turmaId, disciplinaId, turmaDisciplinaId, trimestreSelecionado, online, completionKey, read, selectedPeriodReady])
   const hasUnsavedGrades = useMemo(() => {
     const persisted = new Map(pauta.map((row) => [row.id, row]))
     return gradeDraft.some((row) => {
@@ -810,7 +831,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       if (!response.ok || !payload?.ok) {
         throw new Error(payload?.error ?? "Ainda existem notas por concluir nesta pauta.")
       }
-      if (!payload.already_completed) navigation?.notifyChanged()
+      if (!payload.already_completed) navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
       setCompletedScopes((current) => ({ ...current, [completionKey]: true }))
       success(payload.already_completed ? "Lançamento já concluído" : "Lançamento concluído",
         payload.already_completed ? "A Secretaria já foi informada." : "A Secretaria e o Admin foram informados.")
@@ -903,8 +924,37 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   })
   const notasBloqueadas = !gradeAvailability.canWrite
 
+  const termControls = <>
+    <label htmlFor="turma-notas-trimestre" className="text-sm font-semibold">Trimestre</label>
+                  <select id="turma-notas-trimestre" aria-label="Trimestre"
+                    value={trimestreSelecionado}
+                    onChange={(event) => setTrimestreSelecionado(Number(event.target.value) as 1 | 2 | 3)}
+                    className="w-full cursor-pointer rounded-xl border border-border bg-card px-3 py-3 text-sm outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
+                    disabled={!turmaId || loadingPeriodos || periodosAtivos.length === 0 || contextLocked}
+                  >
+                    {loadingPeriodos && <option value={trimestreSelecionado}>A carregar trimestres...</option>}
+                    {!loadingPeriodos && periodosAtivos.length === 0 && <option value={trimestreSelecionado}>Nenhum trimestre configurado</option>}
+                    {periodosAtivos.map((periodo) => (
+                      <option key={periodo} value={periodo}>
+                        {`Trimestre ${periodo}`}
+                      </option>
+                    ))}
+                  </select>
+                  {turmaId && periodosError && (
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 sm:col-span-2">
+                      <p>{periodosError}</p>
+                      <button type="button" onClick={() => setPeriodosRetry((value) => value + 1)} className="mt-2 font-bold underline">
+                        Tentar novamente
+                      </button>
+                    </div>
+                  )}
+                  {turmaId && !loadingPeriodos && !periodosError && periodosAtivos.length === 0 && (
+                    <p className="text-xs text-muted-foreground sm:col-span-2">A secretaria precisa configurar os trimestres deste ano letivo antes do lançamento.</p>
+                  )}
+</>;
+
   return (
-    <div className={embedded ? "min-w-0" : "min-h-screen bg-background"}>
+    <PortalPullToRefresh onRefresh={() => { setLoading(true); setPautaReload(value => value + 1); }} busy={loading || loadingPeriodos || loadingAtribs} disabled={embedded || !selectedPeriodReady || !turmaId || !disciplinaId || contextLocked || contextOpen || reopenSheet || exportOpen || raaOpen || loadingRaa} className={embedded ? "min-w-0" : "min-h-screen bg-background"}>
       <div className={embedded ? "min-w-0 space-y-4" : `${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-4 sm:space-y-6`}>
         {!embedded && <div>
           <DashboardHeader
@@ -1028,6 +1078,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
+                  {fixedAssignment ? <div className="grid gap-2">{termControls}</div> : <>
                   <button type="button" onClick={() => setContextOpen(true)} disabled={contextLocked} aria-haspopup="dialog" aria-expanded={contextOpen}
                     className="klasse-portal-press flex min-h-14 min-w-0 items-center gap-3 rounded-xl border border-border bg-card p-3 text-left disabled:opacity-50 sm:col-span-2">
                     <SlidersHorizontal className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
@@ -1078,33 +1129,10 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                         </option>
                       ))}
                   </select>
-                  <select aria-label="Trimestre"
-                    value={trimestreSelecionado}
-                    onChange={(event) => setTrimestreSelecionado(Number(event.target.value) as 1 | 2 | 3)}
-                    className="w-full cursor-pointer rounded-xl border border-border bg-card px-3 py-3 text-sm outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
-                    disabled={!turmaId || loadingPeriodos || periodosAtivos.length === 0 || contextLocked}
-                  >
-                    {loadingPeriodos && <option value={trimestreSelecionado}>A carregar trimestres...</option>}
-                    {!loadingPeriodos && periodosAtivos.length === 0 && <option value={trimestreSelecionado}>Nenhum trimestre configurado</option>}
-                    {periodosAtivos.map((periodo) => (
-                      <option key={periodo} value={periodo}>
-                        {`Trimestre ${periodo}`}
-                      </option>
-                    ))}
-                  </select>
-                  {turmaId && periodosError && (
-                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 sm:col-span-2">
-                      <p>{periodosError}</p>
-                      <button type="button" onClick={() => setPeriodosRetry((value) => value + 1)} className="mt-2 font-bold underline">
-                        Tentar novamente
-                      </button>
-                    </div>
-                  )}
-                  {turmaId && !loadingPeriodos && !periodosError && periodosAtivos.length === 0 && (
-                    <p className="text-xs text-muted-foreground sm:col-span-2">A secretaria precisa configurar os trimestres deste ano letivo antes do lançamento.</p>
-                  )}
-</div>
-                  </PortalSheet>
+                  {termControls}
+                  </div>
+                  </PortalSheet></>}
+
                   <button
                     type="button"
                     onClick={handleSaveNow}
@@ -1149,7 +1177,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
               </div>
             ) : (!pautaReady || data.length === 0) ? (
               <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-                {turmaId && disciplinaId && !pautaReady ? "Pauta indisponível para o contexto seleccionado. Volte a seleccionar a turma ou disciplina." : "Selecione a turma e disciplina para carregar os alunos."}
+                {fixedAssignment ? (pautaReady ? "Sem alunos na pauta desta disciplina." : "Pauta indisponível para esta disciplina e trimestre.") : turmaId && disciplinaId && !pautaReady ? "Pauta indisponível para o contexto seleccionado. Volte a seleccionar a turma ou disciplina." : "Selecione a turma e disciplina para carregar os alunos."}
               </div>
             ) : notasBloqueadas ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">
@@ -1361,6 +1389,6 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
           </section>
         </div>
       </div>
-    </div>
+    </PortalPullToRefresh>
   )
 }

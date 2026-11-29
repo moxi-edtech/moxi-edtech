@@ -1,7 +1,11 @@
 "use client";
+import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
-import React, { useEffect, useState, useMemo } from "react";
-import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+
+import { loadAgendaAssignments, type AgendaAssignment } from "./agendaAssignments";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
+import { usePortalDrawerGuard, usePortalDrawerNavigation, usePortalResourceRevalidation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { matchesProfessorResourceQuery } from "@/lib/professor/resource-search";
@@ -40,7 +44,7 @@ type Assignment = {
   disciplina_nome?: string;
 };
 
-export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId = "", requestedDisciplinaId = "" }: { embedded?: boolean; requestedTurmaId?: string; requestedDisciplinaId?: string }) {
+export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId = "", requestedDisciplinaId = "", initialAgenda }: { embedded?: boolean; requestedTurmaId?: string; requestedDisciplinaId?: string; initialAgenda?: readonly AgendaAssignment[] }) {
   const { success, error: toastError } = useToast();
   const [materiais, setMateriais] = useState<MaterialPedagogico[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
@@ -53,6 +57,7 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
 
   const [dirty, setDirty] = useState(false);
   const navigation = usePortalDrawerNavigation();
+  const { begin, cancel, isCurrent, finish } = usePortalLatestRead();
   usePortalDrawerGuard(dirty, saving || updatingId !== null);
   const [form, setForm] = useState({
     titulo: "",
@@ -69,24 +74,27 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
     setDirty(false);
     setForm(current => ({ ...current, titulo: "", descricao: "", conteudo: "", arquivo_url: "" }));
   };
-  const loadData = async () => {
+  const read = navigation?.read;
+  const loadData = useCallback(async (fresh = false) => {
+    const controller = begin();
+    if (!controller) return;
     try {
       setLoading(true);
       setLoadError(null);
-      const [mRes, agendaRes] = await Promise.all([
-        fetch("/api/professor/materiais-pedagogicos", { cache: "no-store" }),
-        fetch("/api/professor/agenda", { cache: "no-store" }),
+      const [mRes, agendaItems] = await Promise.all([
+        (read ? read("/api/professor/materiais-pedagogicos", { fresh, signal: controller.signal }) : fetch("/api/professor/materiais-pedagogicos", { cache: "no-store", signal: controller.signal })),
+        loadAgendaAssignments(initialAgenda, controller.signal),
       ]);
 
       const mJson = await mRes.json();
-      const agendaJson = await agendaRes.json();
+      if (!isCurrent(controller)) return;
 
       if (!mRes.ok || !mJson?.ok) throw new Error(mJson?.error || "Não foi possível carregar os materiais.");
       setMateriais(Array.isArray(mJson.items) ? mJson.items : []);
 
-      if (agendaRes.ok && agendaJson.items) {
+      {
         const pairsMap = new Map<string, Assignment>();
-        for (const item of agendaJson.items) {
+        for (const item of agendaItems) {
           if (item.turma_id && item.disciplina_id) {
             const key = `${item.turma_id}:${item.disciplina_id}`;
             if (!pairsMap.has(key)) {
@@ -106,15 +114,17 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
         if (requestedAssignment) setForm((current) => current.turma_id ? current : { ...current, turma_id: requestedAssignment.turma_id, disciplina_id: requestedAssignment.disciplina_id });
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Não foi possível carregar os materiais.");
+      if (isCurrent(controller)) setLoadError(err instanceof Error ? err.message : "Não foi possível carregar os materiais.");
     } finally {
-      setLoading(false);
+      if (finish(controller)) setLoading(false);
     }
-  };
+  }, [read, initialAgenda, embedded, requestedTurmaId, requestedDisciplinaId, begin, isCurrent, finish]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    void loadData();
+    return cancel;
+  }, [loadData, cancel]);
+  usePortalResourceRevalidation("/api/professor/materiais-pedagogicos", () => { void loadData(false); }, loading || dirty || saving || updatingId !== null);
 
   const filteredMateriais = useMemo(() => {
     return materiais.filter((item) => (!embedded || ((!requestedTurmaId || item.turma_id === requestedTurmaId) && (!requestedDisciplinaId || item.disciplina_id === requestedDisciplinaId))) && matchesProfessorResourceQuery(searchTerm, item.titulo, item.descricao));
@@ -146,12 +156,12 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Erro ao guardar material");
 
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/professor/materiais-pedagogicos");
       success("Material guardado", "O material ficou em rascunho.");
       setShowModal(false);
       setDirty(false);
       setForm({ titulo: "", descricao: "", conteudo: "", arquivo_url: "", turma_id: "", disciplina_id: "" });
-      loadData();
+      loadData(true);
     } catch (err) {
       toastError("Não foi possível guardar o material", err instanceof Error ? err.message : String(err));
     } finally {
@@ -171,9 +181,9 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Erro ao alterar estado");
 
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/professor/materiais-pedagogicos");
       success(newStatus === "publicado" ? "Material publicado" : "Material despublicado");
-      loadData();
+      loadData(true);
     } catch (err) {
       toastError("Não foi possível alterar a publicação", err instanceof Error ? err.message : String(err));
     } finally {
@@ -182,7 +192,7 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
   };
 
   return (
-    <div className={embedded ? "min-w-0 text-foreground" : "min-h-screen bg-background pb-24 text-foreground"}>
+    <PortalPullToRefresh onRefresh={() => loadData(true)} busy={loading || saving || updatingId !== null} disabled={embedded || dirty || showModal} className={embedded ? "min-w-0 text-foreground" : "min-h-screen bg-background pb-24 text-foreground"}>
       <div className={embedded ? "space-y-4" : `${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-6`}>
         {/* HEADER DA PÁGINA */}
         <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -226,7 +236,7 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
           <ProfessorResourceErrorState
             title="Não foi possível carregar os materiais."
             description={loadError}
-            onRetry={() => void loadData()}
+            onRetry={() => void loadData(true)}
           />
         ) : loading ? (
           <ProfessorResourceGridSkeleton label="A carregar materiais pedagógicos" />
@@ -323,7 +333,7 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
 
               <form onSubmit={onSubmit} className="space-y-3" onChange={() => setDirty(true)}>
                 <fieldset disabled={saving} className="space-y-3">
-                <label className="block text-sm font-medium">Turma e disciplina<select value={form.turma_id + ":" + form.disciplina_id} onChange={event => { const [turma_id, disciplina_id] = event.target.value.split(":"); setForm(current => ({ ...current, turma_id: turma_id ?? "", disciplina_id: disciplina_id ?? "" })); }} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"><option value=":" disabled={embedded && Boolean(requestedTurmaId)}>{embedded && requestedTurmaId ? "Seleccione a disciplina" : "Material geral"}</option>{assignments.map(item => <option key={item.turma_id + ":" + item.disciplina_id} value={item.turma_id + ":" + item.disciplina_id}>{item.turma_nome} · {item.disciplina_nome}</option>)}</select></label>
+                {!(embedded && requestedTurmaId && requestedDisciplinaId) && <label className="block text-sm font-medium">Turma e disciplina<select value={form.turma_id + ":" + form.disciplina_id} onChange={event => { const [turma_id, disciplina_id] = event.target.value.split(":"); setForm(current => ({ ...current, turma_id: turma_id ?? "", disciplina_id: disciplina_id ?? "" })); }} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"><option value=":" disabled={embedded && Boolean(requestedTurmaId)}>{embedded && requestedTurmaId ? "Seleccione a disciplina" : "Material geral"}</option>{assignments.map(item => <option key={item.turma_id + ":" + item.disciplina_id} value={item.turma_id + ":" + item.disciplina_id}>{item.turma_nome} · {item.disciplina_nome}</option>)}</select></label>}
                 <div className="space-y-1">
                   <label className="text-xs font-black uppercase text-muted-foreground">Título do Material</label>
                   <input
@@ -391,6 +401,6 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
         )}
 
       </div>
-    </div>
+    </PortalPullToRefresh>
   );
 }

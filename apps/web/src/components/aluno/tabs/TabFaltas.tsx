@@ -1,4 +1,6 @@
 "use client";
+import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
+
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
@@ -100,7 +102,7 @@ export function TabFaltas() {
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível enviar o pedido.");
       if (currentScope.current !== query) return;
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/aluno/faltas");
       setFeedback(json.message || "Solicitação realizada. Aguardando análise da secretaria.");
       setLoading(true); setDetailOpen(false); setReason("");
       setRetry((current) => current + 1);
@@ -110,7 +112,7 @@ export function TabFaltas() {
   };
 
   return (
-    <section className="space-y-6" aria-labelledby="aluno-faltas-heading" data-testid="aluno-faltas">
+    <PortalPullToRefresh as="section" onRefresh={() => { setLoading(true); setRetry(value => value + 1); }} busy={loading} disabled={detailOpen || sending || Boolean(reason.trim())} className="space-y-6" aria-labelledby="aluno-faltas-heading" data-testid="aluno-faltas">
       <header className="space-y-1">
         <h2 id="aluno-faltas-heading" className="text-xl font-semibold text-foreground">As minhas faltas</h2>
         {safeData?.context?.anoLetivoLabel && <p className="text-xs text-muted-foreground">Ano letivo {safeData.context.anoLetivoLabel}</p>}
@@ -189,6 +191,6 @@ export function TabFaltas() {
           </p>
         </>
       )}
-    </section>
+    </PortalPullToRefresh>
   );
 }

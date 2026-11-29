@@ -7,7 +7,7 @@ import { TabNotas } from "@/components/aluno/tabs/TabNotas";
 import { TabDocumentos } from "@/components/aluno/tabs/TabDocumentos";
 import { TabFaltas } from "@/components/aluno/tabs/TabFaltas";
 import { DisciplinasList } from "@/components/aluno/disciplinas/DisciplinasList";
-import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { PortalTabActivity, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalTabs } from "@/components/portal/ui/PortalTabs";
 
 export type AcademicTab = "notas" | "disciplinas" | "faltas" | "documentos";
@@ -24,20 +24,20 @@ const sections = [
   { id: "documentos" as const, label: "Documentos", icon: <FileText className="h-4 w-4" /> },
 ];
 
-export function AcademicoWorkspace({ embedded = false, initialTab, onOpenNotices }: { embedded?: boolean; initialTab?: AcademicTab; onOpenNotices?: () => void } = {}) {
+export function AcademicoWorkspace({ embedded = false, initialTab, initialServiceCode, onOpenNotices }: { embedded?: boolean; initialTab?: AcademicTab; initialServiceCode?: string | null; onOpenNotices?: () => void } = {}) {
   const searchParams = useSearchParams();
   const navigation = usePortalDrawerNavigation();
-  const guarded = Boolean(embedded && (navigation?.busy || navigation?.dirty));
+  const guarded = Boolean(embedded && navigation?.busy);
   const selectedFromUrl = embedded ? initialTab ?? "notas" : resolveAcademicTab(searchParams?.get("aba"));
   const [activeTab, setActiveTab] = useState<AcademicTab>(selectedFromUrl);
   const [visited, setVisited] = useState<AcademicTab[]>([selectedFromUrl]);
-  const [focusService, setFocusService] = useState<string | null>(null);
+  const [focusService, setFocusService] = useState<string | null>(initialServiceCode ?? null);
 
-  const navigateTab = useCallback((tab: AcademicTab, service?: string) => {
+  const navigateTab = useCallback((tab: AcademicTab, service?: string | null) => {
     if (guarded) return;
     setActiveTab(tab);
     setVisited((current) => current.includes(tab) ? current : [...current, tab]);
-    setFocusService(tab === "documentos" ? service ?? null : null);
+    if (tab === "documentos" && service !== undefined) setFocusService(service);
     // Muda apenas o separador. Não executa navegação Next nem remonta
     // o layout servidor; preserva aluno, ano letivo e os dados já carregados.
     if (embedded) return;
@@ -72,16 +72,16 @@ export function AcademicoWorkspace({ embedded = false, initialTab, onOpenNotices
       <PortalTabs items={sections} value={activeTab} onChange={navigateTab}
         layout="compact" idPrefix="academic" label="Área académica" testId="academic-local-tabs" />
       <section id="academic-panel-notas" role="tabpanel" aria-labelledby="academic-tab-notas" hidden={activeTab !== "notas"} tabIndex={0}>
-        {(!embedded || visited.includes("notas")) && <TabNotas embedded onOpenDocuments={(serviceCode) => navigateTab("documentos", serviceCode ?? undefined)} />}
+        {visited.includes("notas") && <PortalTabActivity active={activeTab === "notas"}><TabNotas embedded onOpenDocuments={(serviceCode) => navigateTab("documentos", serviceCode ?? null)} /></PortalTabActivity>}
       </section>
       <section id="academic-panel-disciplinas" role="tabpanel" aria-labelledby="academic-tab-disciplinas" hidden={activeTab !== "disciplinas"} tabIndex={0}>
-        {visited.includes("disciplinas") && <DisciplinasList />}
+        {visited.includes("disciplinas") && <PortalTabActivity active={activeTab === "disciplinas"}><DisciplinasList /></PortalTabActivity>}
       </section>
       <section id="academic-panel-faltas" role="tabpanel" aria-labelledby="academic-tab-faltas" hidden={activeTab !== "faltas"} tabIndex={0}>
-        {visited.includes("faltas") && <TabFaltas />}
+        {visited.includes("faltas") && <PortalTabActivity active={activeTab === "faltas"}><TabFaltas /></PortalTabActivity>}
       </section>
       <section id="academic-panel-documentos" role="tabpanel" aria-labelledby="academic-tab-documentos" hidden={activeTab !== "documentos"} tabIndex={0}>
-        {visited.includes("documentos") && <TabDocumentos embedded focusServiceCode={focusService} onOpenNotas={() => navigateTab("notas")} onOpenNotices={onOpenNotices} />}
+        {visited.includes("documentos") && <PortalTabActivity active={activeTab === "documentos"}><TabDocumentos embedded active={activeTab === "documentos"} focusServiceCode={focusService} onOpenNotas={() => navigateTab("notas")} onOpenNotices={onOpenNotices} /></PortalTabActivity>}
       </section>
     </div>
   );
