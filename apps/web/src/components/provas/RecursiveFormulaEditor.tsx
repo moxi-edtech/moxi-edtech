@@ -162,6 +162,9 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
  function selectElement(at:MathPath,index:number){
   if(disabled||liveInvalid||draftError&&live)return;
   const siblings=mathAt(tree,at);const node=siblings?.[index];if(!node||!siblings)return;
+  if(!groupMode&&live&&pending===null&&selection===index&&JSON.stringify(path)===JSON.stringify(at)&&node.kind==="token"&&editableMathToken(node.value)){
+   valueInput.current?.focus({preventScroll:true});return;
+  }
   if(groupMode){
    if(!grouping||JSON.stringify(grouping.path)!==JSON.stringify(at)){setGrouping({path:at,first:index});setError("");return;}
    const next=groupMathRange(siblings,grouping.first,index),updated=next&&replaceMathAt(tree,at,next);
@@ -315,7 +318,7 @@ export default function RecursiveFormulaEditor({initial,onInsert,onBack,disabled
   <div ref={expressionRef} role="group" aria-label="Elementos da expressão" data-latex={source} className="min-w-0 overflow-x-auto rounded-xl border border-border bg-card px-2 py-3">
    <div ref={canvasRef} className="relative mx-auto w-max min-w-0 py-1">
     {renderSequence(tree,[])}
-    {editingValue&&<input aria-label="Valor ou variável" aria-description={crumbLabels[crumbLabels.length-1]??"Expressão inteira"} enterKeyHint={nextCell?"next":"done"} className="absolute z-10 rounded-xl border border-klasse-gold bg-background px-1 text-center text-base font-mono text-foreground outline-none ring-2 ring-klasse-gold/20" ref={valueInput} inputMode={keyboard} autoCapitalize="off" autoComplete="off" spellCheck={false} maxLength={16} value={atom} onFocus={e=>e.currentTarget.select()} onChange={e=>editLive(e.target.value)} onKeyDown={e=>{if(e.key!=="Enter"||e.nativeEvent.isComposing)return;e.preventDefault();if(liveInvalid||draftError)return;if(nextCell)advanceCell(nextCell);else e.currentTarget.blur();}} disabled={disabled} aria-invalid={liveInvalid||Boolean(draftError)}/>}
+    {editingValue&&<input aria-label="Valor ou variável" aria-description={crumbLabels[crumbLabels.length-1]??"Expressão inteira"} enterKeyHint={nextCell?"next":"done"} className="absolute z-10 select-text rounded-xl border border-klasse-gold bg-background px-1 text-center text-base font-mono text-foreground outline-none ring-2 ring-klasse-gold/20" ref={valueInput} inputMode={keyboard} autoCapitalize="off" autoComplete="off" spellCheck={false} maxLength={16} value={atom} onChange={e=>editLive(e.target.value)} onKeyDown={e=>{if(e.key!=="Enter"||e.nativeEvent.isComposing)return;e.preventDefault();if(liveInvalid||draftError)return;if(nextCell)advanceCell(nextCell);else e.currentTarget.blur();}} disabled={disabled} aria-invalid={liveInvalid||Boolean(draftError)}/>}
    </div>
   </div>
   {editingValue&&<div className="space-y-1">

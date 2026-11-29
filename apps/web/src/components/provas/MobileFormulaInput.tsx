@@ -24,6 +24,9 @@ function ImportedFormulaEditor({initial,onInsert,onCancel,onVisual,disabled}:{in
  function selectImportedValue(index:number){
   if(disabled)return;
   // Mount the input during the user gesture, before requesting the native keyboard.
+  if(active===index){
+   importedValueInput.current?.focus({preventScroll:true});return;
+  }
   flushSync(()=>setActive(index));
   importedValueInput.current?.focus();
   importedValueInput.current?.select();

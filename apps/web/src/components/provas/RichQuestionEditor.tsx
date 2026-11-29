@@ -14,12 +14,22 @@ import type { Bloco } from "@/lib/provas/schema";
 import { authoringProfiles } from "@/lib/provas/questionTemplates";
 const FormulaInput=dynamic(()=>import("./FormulaInput"),{ssr:false,loading:()=> <p role="status" className="text-sm text-muted-foreground">A carregar editor matemático...</p>});
 
+// Native text ranges spanning an atomic formula take precedence over a node tap.
+// Only a simple, unmodified tap on the formula itself selects the atom.
+function hasMixedTextSelection(root:HTMLElement,node:HTMLElement){
+ const selection=root.ownerDocument.getSelection();
+ if(!selection||selection.isCollapsed||!selection.anchorNode||!selection.focusNode)return false;
+ if(!root.contains(selection.anchorNode)||!root.contains(selection.focusNode))return false;
+ if(node.contains(selection.anchorNode)&&node.contains(selection.focusNode))return false;
+ const range=selection.rangeCount?selection.getRangeAt(0):null;
+ return Boolean(range&&range.intersectsNode(node));
+}
 function FormulaView({node,selected,editor,getPos}:NodeViewProps){
  const latex=String(node.attrs.latex??"");
  const html=mathMarkup(latex);
  return <NodeViewWrapper as="span" data-prova-inline-formula="" contentEditable={false}
-  onMouseDown={event=>{if(!editor.isEditable||event.button!==0)return;event.preventDefault();event.stopPropagation();}}
-  onClick={event=>{if(!editor.isEditable)return;event.stopPropagation();const pos=getPos();if(typeof pos==="number")editor.commands.setNodeSelection(pos);}} className={"inline-block max-w-full cursor-pointer overflow-x-auto rounded-xl px-1 align-middle "+(selected?"ring-2 ring-primary":"")}>
+  onMouseDown={event=>{if(!editor.isEditable||event.button!==0||editor.view.dom.hasAttribute("data-prova-native-selection"))return;event.preventDefault();event.stopPropagation();}}
+  onClick={event=>{if(!editor.isEditable)return;if(editor.view.dom.hasAttribute("data-prova-native-selection")&&(event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||hasMixedTextSelection(editor.view.dom,event.currentTarget)))return;event.stopPropagation();const pos=getPos();if(typeof pos==="number")editor.commands.setNodeSelection(pos);}} className={"inline-block max-w-full cursor-pointer overflow-x-auto rounded-xl px-1 align-middle "+(selected?"ring-2 ring-primary":"")}>
   {html?<span aria-label={latex} dangerouslySetInnerHTML={{__html:html}}/>:<span>{latex}</span>}
  </NodeViewWrapper>;
 }
@@ -120,7 +130,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  const editor=useEditor({
   immediatelyRender:false,extensions:[StarterKit.configure({blockquote:false,bulletList:false,orderedList:false,listItem:false,heading:false,codeBlock:false,code:false,strike:false,link:false,horizontalRule:false,trailingNode:false}),FormulaNode,FormulaSlot,EmptyQuestion,questionLimits(()=>setLimitNotice(true),!inline)],
   content:toEditor(block),
-  editorProps:{attributes:{...(fieldId?{id:fieldId}:{}),"aria-label":label,...(placeholder?{"aria-placeholder":placeholder}:{}),role:"textbox","aria-multiline":"true",class:"min-w-0 max-w-full break-words px-3 py-3 text-base leading-relaxed outline-none whitespace-pre-wrap sm:text-sm"}},
+  editorProps:{attributes:{...(fieldId?{id:fieldId}:{}),...(inline?{"data-prova-native-selection":""}:{}),"aria-label":label,...(placeholder?{"aria-placeholder":placeholder}:{}),role:"textbox","aria-multiline":"true",class:"min-w-0 max-w-full break-words px-3 py-3 text-base leading-relaxed outline-none whitespace-pre-wrap sm:text-sm"+(inline?" select-text":"")}},
   onCreate:({editor})=>{if(startWithFormula){const pos=editor.state.doc.content.size-1;editor.commands.setTextSelection(pos);setFormula({latex:"",from:pos,to:pos});}},
   onUpdate:({editor})=>{setLimitNotice(false);const rich=fromEditor(editor.getJSON());const formatted=rich.segments.some(s=>s.kind==="math"||s.kind==="text"&&s.marks.length>0);changeRef.current({texto:inline&&!formatted?rich.segments.map(s=>s.kind==="text"?s.text:s.kind==="break"?"\n":s.latex).join(""):richText(rich),rich:rich.segments.length&&(!inline||formatted)?rich:undefined});}
  });
@@ -209,6 +219,8 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   }}/></div>:null;
  return <div ref={surface} onDoubleClickCapture={inline?event=>{
    if(blocked||!editor.isEditable||!(event.target instanceof Element)||!event.target.closest("[data-prova-inline-formula]"))return;
+   const target=event.target.closest<HTMLElement>("[data-prova-inline-formula]");
+   if(!target||hasMixedTextSelection(editor.view.dom,target)||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey)return;
    const {from,to}=editor.state.selection,node=editor.state.doc.nodeAt(from);
    if(node?.type.name!=="formula"||to-from!==node.nodeSize)return;
    event.preventDefault();event.stopPropagation();openFormula();

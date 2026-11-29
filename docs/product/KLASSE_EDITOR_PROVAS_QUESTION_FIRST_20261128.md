@@ -151,3 +151,8 @@ Base validada: HEAD d4ce5476, 14/14 jobs e 7/7 workflows aprovados. Inclui teste
 
 ### Sincronização com main
 - Integração de `ad7882f2` na branch, preservando todas as alterações de atribuição docente da main e a edição matemática in situ. Único conflito em RichQuestionEditor: mantido o posicionamento de cancelFormula antes do efeito de registo introduzido na main, preservando a lógica do widget. CI pendente de confirmação.
+
+### Fine-tuning da selecção nativa e edição parcial
+- Seleccionar um termo matemático novo mantém a selecção inicial completa para substituição rápida. Regressar ao mesmo termo não volta a seleccionar todo o valor; removida selecção automática em cada foco do input recursivo. Cursores e selecção parcial ficam sob controlo nativo; o fallback importado preserva o intervalo ao retocar o mesmo valor. Sem novos controlos.
+- Enunciado mobile com `select-text`; não cancela mousedown em fórmulas inline, respeita selecções mistas e cliques modificados; duplo toque não abre o compositor sobre uma selecção textual mista. Desktop mantém comportamento anterior. Fórmulas continuam nós atómicos no texto; copiar/colar conteúdo matemático estruturado entre aplicações não é homologado.
+- CI anterior 19/21: postgres e testes unitários/impressão verdes. browser-print falhou na linha 1255 antes de aguardar carregamento dinâmico do editor importado; aguarda agora região visível antes de verificar a âncora. Testes acrescentados de selecção textual por teclado, edição parcial, cursor e retomar intervalo no importado. full-schema falha histórica independente em `public.configuracoes_pedagogicas` ausente (42P01), fora desta rodada. Homologação do novo head e gestos nativos físicos iOS/Android pendentes.
