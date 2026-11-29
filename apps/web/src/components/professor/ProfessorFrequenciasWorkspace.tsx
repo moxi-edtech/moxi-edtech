@@ -322,7 +322,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
             {submitStatus === 'saved' && <div className="flex items-center gap-1.5 text-emerald-700 font-bold"><CheckCircle2 size={16} /> Presenças sincronizadas com a escola.</div>}
             {submitStatus === 'pending' && <div className="flex items-center gap-1.5 text-amber-700 font-bold"><Clock size={16} /> Salvo offline (sincronizará ao reconectar).</div>}
             {submitStatus === 'failed' && <div className="flex flex-wrap items-center gap-2 text-rose-600 font-bold"><XCircle size={16} /> <span>Falha ao sincronizar.</span><button type="submit" className="rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-black uppercase text-rose-700 hover:bg-rose-200">Tentar novamente</button></div>}
-            {submitStatus === 'idle' && <div className="text-muted-foreground">Selecione a turma para iniciar o diário.</div>}
+            {submitStatus === 'idle' && !turmaId && <div className="text-muted-foreground">Selecione a turma para iniciar o diário.</div>}
           </div>
 
           {/* Relatório de Mapa de Frequência */}
@@ -456,7 +456,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
             {alunos.length === 0 ? (
               <div className="space-y-2 px-4 py-8 text-center">
                 <UserCheck size={24} className="mx-auto text-muted-foreground" aria-hidden="true" />
-                <p className="text-sm text-muted-foreground">Selecione a turma e disciplina para carregar os alunos.</p>
+                <p className="text-sm text-muted-foreground">{fixedAssignment ? "Nenhum aluno disponível para esta chamada." : "Selecione a turma e disciplina para carregar os alunos."}</p>
               </div>
             ) : filteredAlunos.length === 0 ? (
               <p role="status" className="p-5 text-center text-sm text-muted-foreground">Nenhum aluno encontrado para esta pesquisa.</p>

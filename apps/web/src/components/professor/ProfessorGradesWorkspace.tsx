@@ -1177,7 +1177,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
               </div>
             ) : (!pautaReady || data.length === 0) ? (
               <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-                {turmaId && disciplinaId && !pautaReady ? "Pauta indisponível para o contexto seleccionado. Volte a seleccionar a turma ou disciplina." : "Selecione a turma e disciplina para carregar os alunos."}
+                {fixedAssignment ? (pautaReady ? "Sem alunos na pauta desta disciplina." : "Pauta indisponível para esta disciplina e trimestre.") : turmaId && disciplinaId && !pautaReady ? "Pauta indisponível para o contexto seleccionado. Volte a seleccionar a turma ou disciplina." : "Selecione a turma e disciplina para carregar os alunos."}
               </div>
             ) : notasBloqueadas ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">

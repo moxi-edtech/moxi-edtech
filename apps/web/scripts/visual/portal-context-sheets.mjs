@@ -388,6 +388,12 @@ async function validateDashboardNavigation() {
   try {
     await page.route("**/api/**", route => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/api/professor/periodos") return route.fulfill({json:{ok:true,items:[
+        {id:"periodo-aberto",numero:2,data_inicio:"2000-01-01",data_fim:"2099-12-31",trava_notas_em:null}
+      ]}});
+      if (path === "/api/professor/pauta") return route.fulfill({json:[
+        {aluno_id:"fixture-student",matricula_id:"fixture-enrollment",nome:"Aluno sintético",numero_chamada:1,mac:12,npt:14,mt:13}
+      ],headers:{"x-klasse-grade-max":"20","x-klasse-grade-components":"MAC,NPT"}});
       const data = path.endsWith("/calendario") ? {ok:true,periodos:[],items:[{id:"evt",nome:"Reunião sintética",descricao:"Detalhe do evento",data_inicio:"2099-12-01",data_fim:"2099-12-01",tipo:"REUNIAO"}]} : path.endsWith("/avisos") ? {ok:true,avisos:[{id:"notice",titulo:"Circular sintética",resumo:"Mensagem"}]}
         : path.endsWith("/financeiro") ? {ok:true,mensalidades:[{id:"month",competencia:"2026-11",valor:500,status:"pendente"}],servicos:[{id:"service",nome:"Serviço sintético",valor:500,status:"pendente",acao:{label:"Consultar",href:"/aluno/documentos?servico=DOC"}}],movimentos:[]}
         : path.endsWith("/pauta") ? [] : {ok:true,items:[],periodos:[],eventos:[],slots:[],assignments:[]};
@@ -437,6 +443,13 @@ async function validateDashboardNavigation() {
       "/api/professor/materiais-pedagogicos","/api/professor/turmas/*"], async () => {
       for (const label of ["Chamada","Notas","Horário","Materiais","Planos"]) await tab(label);
     }, "Turma: alternância entre abas visitadas");
+    await tab("Notas");
+    const grade = dialog.locator('input[inputmode="decimal"]:visible:enabled').first();
+    await grade.fill("16");
+    await tab("Chamada");
+    await tab("Notas");
+    assert.equal(Number(await grade.inputValue()),16,"a nota por guardar perdeu-se na troca de aba");
+    await tab("Planos");
     await dialog.locator("#plan-tema").fill("Plano por guardar");
     await tab("Notas");
     assert.ok(await subject.isDisabled());
