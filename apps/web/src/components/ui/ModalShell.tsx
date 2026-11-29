@@ -14,6 +14,7 @@ type ModalShellProps = {
   description?: string;
   onClose: () => void;
   closeLabel?: string;
+  surfaceClassName?: string;
   children: ReactNode;
   footer?: ReactNode;
   size?: "default" | "wide";
@@ -30,6 +31,7 @@ export function ModalShell({
   description,
   onClose,
   closeLabel="Fechar",
+  surfaceClassName,
   children,
   footer,
   size = "default",
@@ -152,6 +154,7 @@ export function ModalShell({
             "flex w-full max-h-full min-h-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-xl",
             mobileFullscreen ? "max-sm:h-full max-sm:rounded-none max-sm:border-0" : "",
             size === "wide" ? "max-w-7xl" : "max-w-3xl",
+            surfaceClassName ?? "",
           ].join(" ")}
         >
           <div className={mobileFullscreen?"flex shrink-0 items-start justify-between gap-2 border-b border-border px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:py-4":"flex shrink-0 items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6"}>

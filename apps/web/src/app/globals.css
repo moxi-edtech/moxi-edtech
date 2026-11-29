@@ -362,3 +362,10 @@
 .prova-writing[data-prova-canvas="standard"] .tiptap { min-height: 11rem; }
 .prova-writing[data-prova-canvas="compact"] .tiptap { min-height: 4rem; }
 .prova-writing[data-prova-canvas="desktop"] .tiptap { min-height: 8rem; }
+
+/* Change proof controls and their surfaces atomically on theme changes.
+   Color interpolation against an already-switched background can temporarily
+   render otherwise valid semantic text inaccessible. Keep non-color motion. */
+.prova-authoring-surface :is(button, input, select, textarea, summary, label, a) {
+  transition-property: transform, box-shadow;
+}

@@ -30,6 +30,7 @@ const assertContrast=async(locator,label)=>{
   const a=lum(fore),b=lum(back);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
  });
  assert.ok(ratio>=4.5,label+": contrast "+ratio.toFixed(2));
+ console.log(label+": contrast "+ratio.toFixed(2));
 };
 try{
  for(const [width,height] of (isWebKit?[[390,844]]:[[320,568],[390,844],[768,1024],[1280,800]])){
@@ -162,6 +163,8 @@ try{
    if(await dialog.getByRole("button",{name:"Formatação",exact:true}).isVisible())await assertContrast(dialog.getByRole("button",{name:"Formatação",exact:true}),"dark formatting");
    await page.screenshot({path:"apps/web/visual-evidence/provas/question-first-dark-"+(isWebKit?"webkit-":"")+width+".png"});
    await page.evaluate(()=>document.documentElement.classList.remove("dark"));
+   await assertContrast(dialog.getByRole("button",{name:"Guardar rascunho",exact:true}),"light save after theme switch");
+   await assertContrast(dialog.getByRole("button",{name:"Fórmula",exact:true}),"light formula after theme switch");
    await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
    await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).fill("6");
   }else await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
