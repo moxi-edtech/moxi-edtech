@@ -67,11 +67,6 @@ export function suggestedTypes(disciplina:string):QuestionType[]{
  if(/portugues|lingua|literatura/.test(name))return ["discursiva","lacunas","alinea"];
  return ["discursiva","verdadeiro_falso","escolha","lacunas"];
 }
-export const structures=[
- {label:"Mista",types:["discursiva","verdadeiro_falso","escolha","lacunas"]},
- {label:"Cálculo e teoria",types:["calculo","calculo","discursiva"]},
- {label:"Interpretação de texto",types:["texto","discursiva","discursiva","lacunas"]},
-] as const satisfies readonly {label:string;types:readonly QuestionType[]}[];
 export function formatCotacao(cent:number){return (cent/100).toFixed(2).replace(/\.?0+$/,"").replace(".",",");}
 
 
@@ -81,9 +76,9 @@ type AuthoringProfile={score:boolean;answer:"optional"|"none"|"hidden";formula:"
 export const authoringProfiles={
  discursiva:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
  calculo:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
- escolha:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:true,canvas:"standard"},
+ escolha:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:true,canvas:"compact"},
  verdadeiro_falso:{score:true,answer:"none",formula:"more",image:true,blank:false,alternatives:false,canvas:"compact"},
- lacunas:{score:true,answer:"none",formula:"more",image:true,blank:true,alternatives:false,canvas:"standard"},
+ lacunas:{score:true,answer:"none",formula:"more",image:true,blank:true,alternatives:false,canvas:"compact"},
  desenho:{score:true,answer:"optional",formula:"more",image:true,blank:false,alternatives:false,canvas:"compact"},
  alinea:{score:true,answer:"optional",formula:"primary",image:true,blank:false,alternatives:false,canvas:"standard"},
  texto:{score:false,answer:"hidden",formula:"more",image:true,blank:false,alternatives:false,canvas:"standard"},
