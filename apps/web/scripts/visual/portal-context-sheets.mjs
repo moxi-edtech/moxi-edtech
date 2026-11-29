@@ -53,13 +53,24 @@ async function validateDrawerData() {
     await area.getByText("Disciplina sintética").waitFor();
     await page.waitForLoadState("networkidle");
     const loaded = Object.fromEntries(counts);
+    assert.equal(counts.get("/api/aluno/faltas") ?? 0, 0, "hidden attendance loaded before its first visit");
     for (const name of ["Faltas", "Documentos", "Notas", "Disciplinas"]) {
       await page.getByRole("tab", {name, exact:true}).click();
       await page.getByRole("tabpanel", {name, exact:true}).waitFor();
     }
     await area.getByText("Disciplina sintética").waitFor();
     await page.waitForLoadState("networkidle");
-    assert.deepEqual(Object.fromEntries(counts), loaded, "tab switches repeated API calls");
+    for (const resource of ["/api/aluno/disciplinas", "/api/aluno/faltas", "/api/aluno/minhas-notas", "/api/aluno/documentos/catalogo"]) {
+      assert.equal(counts.get(resource), 1, `expected one first read of ${resource} across retained tabs`);
+    }
+    const visitedCounts = Object.fromEntries(counts);
+    for (const name of ["Faltas", "Documentos", "Notas", "Disciplinas"]) {
+      await page.getByRole("tab", {name, exact:true}).click();
+      await page.getByRole("tabpanel", {name, exact:true}).waitFor();
+    }
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(Object.fromEntries(counts), visitedCounts, "revisiting retained tabs repeated API calls");
+    console.log("Student academic GET budget:", JSON.stringify({ initial:loaded, visited:visitedCounts, redundantOnRevisit:0 }));
     await open("exams");
     await page.getByRole("button",{name:"Seguinte"}).click();
     await page.getByRole("button",{name:"Anterior"}).click();
