@@ -4,6 +4,7 @@ import { authorizeTurmasManage, authorizeTeacherManage } from '@/lib/escola/disc
 import { authorizeBalcaoPendingAcademicWrite } from '@/lib/academico/authorize-balcao-academic-write'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { applyKf2ListInvariants } from '@/lib/kf2'
+import { resolveSubjectOwners } from '@/lib/professores/assignment-owners'
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters } from "@/lib/academico/read-verified-academic-trimesters";
 
@@ -276,27 +277,23 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     // Occupancy belongs to the scoped offering, not to the optional profile lookup.
     // A historic matrix attached to the same class must not hide an existing owner.
-    const ownersBySubject = new Map<string, Set<string>>()
-    for (const row of rows || []) {
-      const subject = discMap.get(row.curso_matriz_id)?.id ?? row.curso_matriz_id
-      if (!subject || !row.professor_id) continue
-      const owners = ownersBySubject.get(subject) ?? new Set<string>()
-      owners.add(row.professor_id)
-      ownersBySubject.set(subject, owners)
-    }
-    for (const row of tdpRows) {
-      if (!row.disciplina_id || !row.professor_id) continue
-      const owners = ownersBySubject.get(row.disciplina_id) ?? new Set<string>()
-      owners.add(row.professor_id)
-      ownersBySubject.set(row.disciplina_id, owners)
-    }
-    if ([...ownersBySubject.values()].some(owners => owners.size > 1)) {
+    const { owners: ownersBySubject, conflicts } = resolveSubjectOwners([
+      ...(rows || []).map((row: any) => ({
+        subjectId: discMap.get(row.curso_matriz_id)?.id ?? row.curso_matriz_id,
+        professorId: row.professor_id ?? null,
+      })),
+      ...tdpRows.map(row => ({
+        subjectId: row.disciplina_id,
+        professorId: row.professor_id ?? null,
+      })),
+    ])
+    if (conflicts.size) {
       console.warn({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, error_code: 'ASSIGNMENT_CONFLICTING_LINKS' })
       return NextResponse.json({ ok: false, code: 'ASSIGNMENT_CONFLICTING_LINKS', error: 'Existem atribuições divergentes nesta turma. Reveja os vínculos antes de alterar professores.', requestId }, { status: 409, headers })
     }
     const resolveProfessorId = (row: any): string | null => {
       const subject = discMap.get(row.curso_matriz_id)?.id ?? row.curso_matriz_id
-      return ownersBySubject.get(subject)?.values().next().value ?? null
+      return ownersBySubject.get(subject) ?? null
     }
 
     // Simple linkage checks per assignment (prefer FK columns when available)
