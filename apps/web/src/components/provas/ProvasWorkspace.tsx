@@ -180,7 +180,23 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   </label>;
  }
  function typeControl(block:Bloco,index:number,contextual=false){return <label className={singleQuestion?"grid w-full min-w-0 gap-1 text-sm":"flex w-full min-w-0 items-center gap-2 text-sm sm:w-auto"}><span className="shrink-0 font-medium text-muted-foreground">{contextual?"Alterar tipo":singleQuestion?"Tipo":isQuestion(block.tipo)?"Tipo de pergunta":"Tipo de elemento"}</span><span className="relative block min-w-0"><select id={"provas-block-type-"+index} aria-label={"Tipo do bloco "+(index+1)} className={input+" h-11 appearance-none pr-8 text-foreground"} value={block.tipo} disabled={richIndex!==null} onChange={e=>{if(contextual)closeContext(true);setQuestionType(index,e.target.value as Bloco["tipo"]);}}><optgroup label="Perguntas avaliativas">{questionTypes.map(key=><option key={key} value={key}>{tipos[key]}</option>)}</optgroup><optgroup label="Elementos de estrutura">{structureTypes.map(key=><option key={key} value={key}>{structureLabels[key]}</option>)}</optgroup></select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/></span></label>;}
- function questionScore(block:Bloco,index:number){return authoringProfiles[block.tipo].score&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?<label className="grid min-w-0 gap-1 text-sm font-medium text-muted-foreground">{singleQuestion?(block.tipo!=="alinea"&&questionFamily(form?.conteudo??[],index)?.children.length?"Cotação própria":"Cotação"):"Cotação (valores)"}<CotacaoInput label={"Cotação da "+numbering[index].label.toLowerCase()} className={input+" h-11 text-foreground font-normal"} value={block.cotacao_cent} disabled={richIndex!==null} onChange={v=>patch(index,{cotacao_cent:v})}/>{block.cotacao_cent!==undefined&&cotacaoMax!==null&&block.cotacao_cent>cotacaoMax&&<span className="text-xs text-destructive">Excede a escala da classe.</span>}</label>:null;}
+ function questionScore(block:Bloco,index:number){return block.cotacao_modo!=="alineas"&&authoringProfiles[block.tipo].score&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?<label className="grid min-w-0 gap-1 text-sm font-medium text-muted-foreground">{singleQuestion?(block.tipo!=="alinea"&&questionFamily(form?.conteudo??[],index)?.children.length?"Cotação própria":"Cotação"):"Cotação (valores)"}<CotacaoInput label={"Cotação da "+numbering[index].label.toLowerCase()} className={input+" h-11 text-foreground font-normal"} value={block.cotacao_cent} disabled={richIndex!==null} onChange={v=>patch(index,{cotacao_cent:v})}/>{block.cotacao_cent!==undefined&&cotacaoMax!==null&&block.cotacao_cent>cotacaoMax&&<span className="text-xs text-destructive">Excede a escala da classe.</span>}</label>:null;}
+ function toggleContextualParent(index:number){
+  if(!form||busy||locked.current||richIndex!==null||confirm||discard)return;
+  const block=form.conteudo[index],f=questionFamily(form.conteudo,index);
+  if(!block||!f?.children.length||f.parent!==index||!["discursiva","calculo"].includes(block.tipo))return;
+  if(block.cotacao_modo==="alineas"){
+   patch(index,{cotacao_modo:undefined,cotacao_cent:undefined});
+   return;
+  }
+  if((block.cotacao_cent!==undefined||block.linhas>0)&&!window.confirm("O enunciado ficará sem cotação e sem espaço de resposta. Distribua a cotação pelas alíneas. Continuar?"))return;
+  patch(index,{cotacao_modo:"alineas",cotacao_cent:undefined,linhas:0,resposta_formato:"nenhum"});
+ }
+ function contextualModeControl(index:number){
+  const b=form?.conteudo[index],f=questionFamily(form?.conteudo??[],index);
+  if(!b||!f?.children.length||f.parent!==index||!["discursiva","calculo"].includes(b.tipo))return null;
+  return <div className="col-span-full group-data-[keyboard-open=true]/modal:hidden"><Button type="button" variant="outline" size="sm" aria-pressed={b.cotacao_modo==="alineas"} className="w-full min-h-11 justify-start whitespace-normal text-left" disabled={busy||richIndex!==null} onClick={()=>toggleContextualParent(index)}>{b.cotacao_modo==="alineas"?"Só as alíneas têm cotação":"Distribuir cotação pelas alíneas"}</Button>{b.cotacao_modo==="alineas"&&<p className="mt-1 text-xs text-muted-foreground">Enunciado de referência · sem cotação própria</p>}</div>;
+ }
  function focusBlock(index:number,field:"heading"|"type"|"text"="heading"){
   requestAnimationFrame(()=>{
    const target=document.getElementById(field==="heading"?"provas-block-heading-"+index:field==="type"?"provas-block-type-"+index:"provas-block-"+index);
@@ -211,6 +227,8 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  function removeBlock(index:number){
   if(!form||richIndex!==null||busy||confirm||discard||form.conteudo.length<=1)return;
   const block=form.conteudo[index];if(!block)return;
+  const removeFamily=questionFamily(form.conteudo,index);
+  if(block.tipo==="alinea"&&removeFamily?.children.length===1&&form.conteudo[removeFamily.parent].cotacao_modo==="alineas"){setError("Altere a modalidade do enunciado antes de remover a última alínea.");return;}
   if(block.tipo!=="alinea"&&questionFamily(form.conteudo,index)?.children.length){setError("Remova primeiro as alíneas desta pergunta.");return;}
   if((block.texto.trim()||block.alternativas?.some(a=>a.trim())||block.cotacao_cent!==undefined||block.figuras?.length)&&!window.confirm("Remover este bloco da prova?"))return;
   change("conteudo",form.conteudo.filter((_,i)=>i!==index));
@@ -222,12 +240,15 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  function setQuestionType(index:number,tipo:Bloco["tipo"]){
   if(!form||richIndex!==null)return;
   const b=form.conteudo[index];if(!b||b.tipo===tipo)return;
+  const editFamily=questionFamily(form.conteudo,index);
+  if(b.cotacao_modo==="alineas"&&!["discursiva","calculo"].includes(tipo)){setError("Altere primeiro a modalidade do enunciado.");return;}
+  if(b.tipo==="alinea"&&editFamily?.children.length===1&&form.conteudo[editFamily.parent].cotacao_modo==="alineas"){setError("Altere a modalidade do enunciado antes de converter a última alínea.");return;}
   if(b.tipo!=="alinea"&&questionFamily(form.conteudo,index)?.children.length&&(!isQuestion(tipo)||tipo==="alinea")){setError("Remova primeiro as alíneas para alterar este tipo.");return;}
   if(tipo==="alinea"&&alineaParentIndex(form.conteudo,index)===null){setError("Adicione a alínea a partir de uma pergunta principal.");return;}
   if(b.tipo==="alinea"&&tipo!=="alinea"&&(isQuestion(tipo)||tipo==="grupo")&&questionFamily(form.conteudo,index)?.children.some(i=>i>index)){setError("A alteração separaria as alíneas seguintes da pergunta principal.");return;}
   if(!isQuestion(b.tipo)&&tipo!=="alinea"&&(tipo==="grupo"||isQuestion(tipo))&&form.conteudo.slice(index+1).find(v=>v.tipo!=="texto")?.tipo==="alinea"){setError("A alteração separaria as alíneas da pergunta principal.");return;}
   if((b.alternativas?.some(a=>a.trim())&&tipo!=="escolha"||b.cotacao_cent!==undefined&&!isQuestion(tipo)||b.figuras?.length&&tipo==="grupo")&&!window.confirm("Alterar o tipo remove dados incompatíveis. Continuar?"))return;
-  const next:Bloco={...questionTemplate(tipo),texto:tipo==="grupo"&&!b.texto.trim()?UNTITLED_GROUP:b.tipo==="grupo"&&b.texto===UNTITLED_GROUP?"":b.texto,...(b.rich?{rich:b.rich}:{}),...(b.figuras&&tipo!=="grupo"?{figuras:b.figuras}:{}),...(isQuestion(tipo)&&b.cotacao_cent!==undefined?{cotacao_cent:b.cotacao_cent}:{}),...(isQuestion(tipo)&&isQuestion(b.tipo)&&b.resposta_formato!==undefined?{resposta_formato:b.resposta_formato,linhas:b.linhas}:{})};
+  const next:Bloco={...questionTemplate(tipo),texto:tipo==="grupo"&&!b.texto.trim()?UNTITLED_GROUP:b.tipo==="grupo"&&b.texto===UNTITLED_GROUP?"":b.texto,...(b.rich?{rich:b.rich}:{}),...(b.figuras&&tipo!=="grupo"?{figuras:b.figuras}:{}),...(isQuestion(tipo)&&b.cotacao_cent!==undefined?{cotacao_cent:b.cotacao_cent}:{}),...(isQuestion(tipo)&&isQuestion(b.tipo)&&b.resposta_formato!==undefined?{resposta_formato:b.resposta_formato,linhas:b.linhas}:{}),...(b.cotacao_modo==="alineas"?{cotacao_modo:"alineas" as const,linhas:0,resposta_formato:"nenhum" as const}:{})};
   change("conteudo",form.conteudo.map((item,i)=>i===index?next:item));
   if(singleQuestion&&blockEditorKind(b.tipo)!==blockEditorKind(tipo))focusBlock(index);
  }
@@ -532,10 +553,11 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
          {[family.parent,...family.children].map(i=><Button key={i} type="button" size="sm" variant="outline" aria-pressed={i===index} className={"min-h-11 px-2 "+(i===index?"border-klasse-gold bg-klasse-gold/10 text-foreground":"")} onClick={()=>navigateBlock(i)}>{i===family.parent?"Enunciado":numbering[i].short}{i!==family.parent&&!cotacao.qualitative&&<span className="text-xs text-muted-foreground">{formatCotacao(form.conteudo[i].cotacao_cent??0)}</span>}</Button>)}
          <Button type="button" size="sm" variant="ghost" aria-label="Adicionar alínea" disabled={busy||form.conteudo.length>=80} onClick={()=>appendAlinea(index)}><Plus/> Alínea</Button>
         </div>
-        {!cotacao.qualitative&&<p className="text-xs text-muted-foreground">Enunciado {formatCotacao(family.own)} + alíneas {formatCotacao(family.childrenTotal)} val.</p>}
+        {!cotacao.qualitative&&<p className="text-xs text-muted-foreground">{form.conteudo[family.parent].cotacao_modo==="alineas"?"Cotação integral nas alíneas":"Enunciado "+formatCotacao(family.own)+" + alíneas "+formatCotacao(family.childrenTotal)+" val."}</p>}
        </div>}
-       {!inlineFormula&&(!singleQuestion||isQuestion(block.tipo))&&<div className={singleQuestion?(isQuestion(block.tipo)&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?"grid grid-cols-[minmax(0,1fr)_minmax(76px,0.38fr)] items-start gap-2":"grid gap-2"):"flex flex-wrap items-center justify-between gap-2"}>{typeControl(block,index)}
+       {!inlineFormula&&(!singleQuestion||isQuestion(block.tipo))&&<div className={singleQuestion?(isQuestion(block.tipo)&&block.cotacao_modo!=="alineas"&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?"grid grid-cols-[minmax(0,1fr)_minmax(76px,0.38fr)] items-start gap-2":"grid gap-2"):"flex flex-wrap items-center justify-between gap-2"}>{typeControl(block,index)}
        {singleQuestion&&questionScore(block,index)}
+        {contextualModeControl(index)}
        {!singleQuestion&&<details key="desktop-options" open className="col-span-full w-full sm:w-auto"><summary className={"flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm text-muted-foreground "+(singleQuestion?"":"hidden")}><Ellipsis className="size-4"/> {isQuestion(block.tipo)?"Opções da pergunta":"Opções do elemento"}</summary><div className="flex w-full flex-wrap gap-1 sm:w-auto"><Button size="sm" variant="ghost" className="text-destructive" aria-label={"Remover bloco "+(index+1)} disabled={richIndex!==null||form.conteudo.length===1} onClick={()=>removeBlock(index)}><Trash2/> Remover</Button></div></details>}
       </div>}
       {singleQuestion&&!inlineFormula&&block.tipo==="alinea"&&(()=>{const parent=alineaParentIndex(form.conteudo,index);return parent===null?<p className="text-xs text-muted-foreground">Alínea sem pergunta anterior</p>:<details data-alinea-context="" className="min-w-0 border-l-2 border-klasse-green/40 pl-3"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-xs text-muted-foreground [&::-webkit-details-marker]:hidden"><span>{"Da "+numbering[parent].label.toLocaleLowerCase("pt")+" · "+numbering[index].short}</span><ChevronDown className="size-4 shrink-0" aria-hidden="true"/></summary><div className="space-y-2 pb-2"><div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-sm text-foreground">{blockSnippet(form.conteudo[parent],numbering[parent].label)}</div><Button type="button" variant="ghost" size="sm" className="min-h-11 px-1" onClick={()=>navigateBlock(parent)}><ArrowLeft/> Ir à pergunta principal</Button></div></details>;})()}
@@ -546,7 +568,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
         {(!singleQuestion||Boolean(block.rich))&&<Button type="button" id={"provas-rich-"+index} size="sm" variant="outline" className="w-full sm:w-auto" disabled={richIndex!==null} onClick={e=>{richTrigger.current=e.currentTarget;setStartFormula(block.tipo==="calculo"&&!block.rich);setActiveBlock(index);setRichIndex(index);}}><Pencil/> {block.rich?"Editar conteúdo formatado":block.tipo==="calculo"?"Inserir fórmula" :"Formatar / inserir fórmulas"}</Button>}
        </div>}
  
-      {!inlineFormula&&isQuestion(block.tipo)&&(!singleQuestion||showAnswerSettings(block,answerOverride===index))&&(()=>{
+      {!inlineFormula&&isQuestion(block.tipo)&&block.cotacao_modo!=="alineas"&&(!singleQuestion||showAnswerSettings(block,answerOverride===index))&&(()=>{
         const answer=respostaLayout(block.tipo,block.linhas,block.resposta_formato);
         const format:RespostaFormato=answer.kind==="box"?"retangulo":answer.kind==="lines"?"linhas":"nenhum";
         const cm=(mm:number)=>(mm/10).toFixed(1).replace(".",",")+" cm";

@@ -824,3 +824,29 @@ test("compound questions derive totals and prevent silent reassignment",()=>{
  assert.equal(moveChangesAlineaParent(blocks,1,5),true);
  assert.equal(moveChangesAlineaParent(blocks,0,4),true);
 });
+
+
+test("explicit contextual prompt allocates all scoring to its children without changing legacy exams",()=>{
+ const {provaSchema}=require("../../src/lib/provas/schema.ts");
+ const {cotacaoStatus}=require("../../src/lib/provas/cotacao.ts");
+ const {groupSummaries,showAnswerSettings}=require("../../src/lib/provas/questionTemplates.ts");
+ const parent={tipo:"discursiva",texto:"Considere a questão.",linhas:0,resposta_formato:"nenhum",cotacao_modo:"alineas"};
+ const a={tipo:"alinea",texto:"Resolva A.",linhas:1,cotacao_cent:1200},b={...a,texto:"Resolva B.",cotacao_cent:800};
+ const g={tipo:"grupo",texto:"Grupo",linhas:0};
+ const blocks=[g,parent,a,b];
+ assert.equal(provaSchema.safeParse({...base,conteudo:blocks}).success,true);
+ assert.equal(cotacaoStatus(blocks,2000).ready,true);
+ assert.equal(cotacaoStatus(blocks,2000).total,2000);
+ assert.equal(groupSummaries(blocks)[0].assigned,2);
+ assert.equal(groupSummaries(blocks)[0].questions,2);
+ assert.equal(showAnswerSettings(parent,true),false);
+ const html=provaHtml({...base,conteudo:blocks},"Escola");
+ assert.equal((html.match(/class="cotacao"/g)||[]).length,2);
+ assert.match(html,/<span class="group-total"> · 20 val\./);
+ assert.equal(provaSchema.safeParse({...base,conteudo:[parent,g,a,b]}).success,false);
+ assert.equal(provaSchema.safeParse({...base,conteudo:[{...parent,cotacao_cent:0},a,b]}).success,false);
+ assert.equal(cotacaoStatus([parent,a,{...b,cotacao_cent:0}],2000).ready,false);
+ const {cotacao_modo,...legacy}=parent;
+ assert.equal(cotacaoStatus([legacy,a,b],2000).ready,false);
+ assert.equal(cotacaoStatus([parent,{...a,cotacao_cent:undefined},{...b,cotacao_cent:undefined}],0).ready,true);
+});

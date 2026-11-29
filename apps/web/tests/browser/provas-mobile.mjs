@@ -797,6 +797,10 @@ try{
    assert.equal(data.dados.conteudo.length,10);
    assert.deepEqual(data.dados.conteudo.map(b=>b.tipo),["grupo","texto","discursiva","alinea","alinea","calculo","escolha","verdadeiro_falso","lacunas","desenho"]);
    assert.equal(data.dados.conteudo[4].texto,"Justificação adicional.");
+   assert.equal(data.dados.conteudo[2].cotacao_modo,"alineas");
+   assert.equal(data.dados.conteudo[2].cotacao_cent,undefined);
+   assert.equal(data.dados.conteudo[2].linhas,0);
+   assert.equal(data.dados.conteudo[4].cotacao_cent,400);
    assert.deepEqual(data.dados.conteudo[6].alternativas,["Joule","Watt","Newton","Pascal"]);
    assert.equal(data.dados.conteudo[7].linhas,3,"explicit objective answer override is preserved");
    assert.equal(data.dados.conteudo[8].texto,"A capital de Angola é ____.");
@@ -1043,6 +1047,15 @@ try{
  await compound.getByRole("button",{name:/b\)/}).click();
  assert.equal(await typesDialog.getByRole("textbox",{name:"Enunciado b",exact:true}).textContent(),"Justificação adicional.");
  assert.equal(await typesDialog.getByLabel("Cotação da alínea b)",{exact:true}).inputValue(),"1");
+ await compound.getByRole("button",{name:"Enunciado",exact:true}).click();
+ typesPage.once("dialog",d=>d.accept());
+ await typesDialog.getByRole("button",{name:"Distribuir cotação pelas alíneas",exact:true}).click();
+ assert.equal(await typesDialog.getByRole("button",{name:"Só as alíneas têm cotação",exact:true}).getAttribute("aria-pressed"),"true");
+ assert.equal(await typesDialog.getByLabel("Cotação da pergunta 1",{exact:true}).count(),0);
+ assert.equal(await typesDialog.locator("[data-prova-answer]").count(),0);
+ await compound.getByRole("button",{name:/b\)/}).click();
+ await typesDialog.getByLabel("Cotação da alínea b)",{exact:true}).fill("4");
+ assert.match(await typesDialog.getByLabel("Cotação da pergunta composta").innerText(),/6 val/);
  await typesDialog.getByRole("button",{name:"Guardar rascunho",exact:true}).click();
  await typesDialog.getByRole("status").filter({hasText:"Prova guardada."}).waitFor();
  assert.equal(typedSaves,1);

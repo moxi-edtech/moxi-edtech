@@ -26,7 +26,7 @@ export function groupSummaries(blocks:readonly Bloco[]):GroupSummary[]{
  const result:GroupSummary[]=[];let active:GroupSummary|undefined;
  blocks.forEach((b,index)=>{
   if(b.tipo==="grupo"){if(active)active.end=index;const ordinal=result.length+1;active={ordinal,index,end:blocks.length,label:groupLabel(ordinal),title:groupHeading(ordinal,b.texto),questions:0,total:0,assigned:0,hasNumeric:false};result.push(active);}
-  else if(active&&isQuestion(b.tipo)){active.questions++;active.total+=b.cotacao_cent??0;if(b.cotacao_cent!==undefined){active.hasNumeric=true;if(b.cotacao_cent>0)active.assigned++;}}
+  else if(active&&isQuestion(b.tipo)&&b.cotacao_modo!=="alineas"){active.questions++;active.total+=b.cotacao_cent??0;if(b.cotacao_cent!==undefined){active.hasNumeric=true;if(b.cotacao_cent>0)active.assigned++;}}
  });
  return result;
 }
@@ -86,6 +86,7 @@ export const authoringProfiles={
 } as const satisfies Record<QuestionType,AuthoringProfile>;
 
 export function showAnswerSettings(block:Bloco,requested=false){
+ if(block.cotacao_modo==="alineas")return false;
  const policy=authoringProfiles[block.tipo].answer;
  return policy==="optional"||policy==="none"&&(requested||block.linhas>0&&block.resposta_formato!=="nenhum");
 }
