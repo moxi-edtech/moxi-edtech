@@ -146,6 +146,20 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   wasFormulaOpen.current=open;
  },[formula,disabled,editor,inline]);
  useEffect(()=>{if(editor&&!inline){const scroll=surface.current?.closest<HTMLElement>("[data-modal-scroll]");if(scroll)scroll.scrollTop=0;}},[editor,formula,inline]);
+ function cancelFormula(){
+  if(!editor||!formula)return;
+  if(formula.host)editor.view.dispatch(editor.state.tr.setMeta(formulaSlotKey,null).setMeta("addToHistory",false));
+  editor.setEditable(!disabled,false);
+  // Blur/hiding the contenteditable can collapse a DOM selection. Restore the
+  // original atomic node selection explicitly before returning to the toolbar.
+  const node=editor.state.doc.nodeAt(formula.from);
+  if(formula.latex&&node?.type.name==="formula"&&formula.to-formula.from===node.nodeSize&&node.attrs.latex===formula.latex){
+   editor.commands.setNodeSelection(formula.from);
+  }else if(formula.from>=0&&formula.to<=editor.state.doc.content.size){
+   editor.commands.setTextSelection({from:formula.from,to:formula.to});
+  }
+  setFormula(null);onFormulaOpenChange?.(false);
+ }
  useLayoutEffect(()=>{if(!cancelFormulaRef)return;cancelFormulaRef.current=formula?cancelFormula:null;return()=>{cancelFormulaRef.current=null;};});
  if(!editor)return <p role="status" className="text-sm text-muted-foreground">A carregar editor...</p>;
  const blocked=disabled||Boolean(formula);
@@ -167,20 +181,6 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
     editor.view.dispatch(editor.state.tr.setMeta(formulaSlotKey,draft).setMeta("addToHistory",false));
    }
    setFormula(draft);onFormulaOpenChange?.(true);
- }
- function cancelFormula(){
-  if(!editor||!formula)return;
-  if(formula.host)editor.view.dispatch(editor.state.tr.setMeta(formulaSlotKey,null).setMeta("addToHistory",false));
-  editor.setEditable(!disabled,false);
-  // Blur/hiding the contenteditable can collapse a DOM selection. Restore the
-  // original atomic node selection explicitly before returning to the toolbar.
-  const node=editor.state.doc.nodeAt(formula.from);
-  if(formula.latex&&node?.type.name==="formula"&&formula.to-formula.from===node.nodeSize&&node.attrs.latex===formula.latex){
-   editor.commands.setNodeSelection(formula.from);
-  }else if(formula.from>=0&&formula.to<=editor.state.doc.content.size){
-   editor.commands.setTextSelection({from:formula.from,to:formula.to});
-  }
-  setFormula(null);onFormulaOpenChange?.(false);
  }
  const formulaPanel=formula?<div ref={formulaEntry} role="group" aria-label="Área de edição da fórmula" tabIndex={-1} onKeyDown={event=>{
    // Scrollable previews can enter the browser's implicit tab order. From

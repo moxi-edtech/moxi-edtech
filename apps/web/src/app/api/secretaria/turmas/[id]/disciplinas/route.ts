@@ -4,6 +4,7 @@ import { authorizeTurmasManage, authorizeTeacherManage } from '@/lib/escola/disc
 import { authorizeBalcaoPendingAcademicWrite } from '@/lib/academico/authorize-balcao-academic-write'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { applyKf2ListInvariants } from '@/lib/kf2'
+import { resolveSubjectOwners } from '@/lib/professores/assignment-owners'
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters } from "@/lib/academico/read-verified-academic-trimesters";
 
@@ -14,9 +15,15 @@ export const revalidate = 0
 // GET /api/secretaria/turmas/:id/disciplinas
 // Returns assigned disciplinas for a turma with professor info and simple linkage checks
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const requestId = crypto.randomUUID()
+  const headers = new Headers({ 'X-Correlation-ID': requestId, 'Cache-Control': 'private, no-store' })
+  let scope: { escola_id?: string; turma_id?: string } = {}
+  const readFailure = (stage: string, code?: string) => {
+    console.error({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, stage, error_code: code ?? 'READ_FAILED' })
+    return NextResponse.json({ ok: false, code: 'ASSIGNMENT_READ_FAILED', error: 'Não foi possível confirmar as atribuições. Actualize a turma.', requestId }, { status: 503, headers })
+  }
   try {
     const supabase = await supabaseServerTyped<any>()
-    const headers = new Headers()
     const { data: userRes } = await supabase.auth.getUser()
     let user = userRes?.user
     if (!user) {
@@ -34,7 +41,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const { searchParams } = new URL(req.url)
     const requestedEscolaId = searchParams.get('escola_id')
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId)
-    if (!escolaId) return NextResponse.json({ ok: true, items: [], total: 0 }, { headers })
+    if (!escolaId) return NextResponse.json({ ok: false, error: 'Sem acesso à escola.' }, { status: 403, headers })
 
     const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
     if (!authz.allowed && !(await authorizeTeacherManage(supabase as any, escolaId, user.id)).allowed) {
@@ -57,6 +64,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     }
 
+    scope = { escola_id: escolaId, turma_id: turmaId }
     headers.set('Deprecation', 'true')
     headers.set('Link', `</api/escolas/${escolaId}/turmas>; rel="successor-version"`)
 
@@ -71,7 +79,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const { data: rows, error } = await query;
 
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400, headers })
+    if (error) return readFailure('turma_disciplinas', error.code)
 
     const disciplinaIds = Array.from(new Set((rows || []).map((r: any) => r.curso_matriz_id).filter(Boolean)))
 
@@ -92,6 +100,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         .maybeSingle(),
     ])
 
+    if ('error' in discRes && discRes.error) return readFailure('curso_matriz', discRes.error.code)
+    if (turmaRes.error) return readFailure('turmas', turmaRes.error.code)
+    if (!turmaRes.data) return NextResponse.json({ ok: false, error: 'Turma não encontrada.' }, { status: 404, headers })
     let anoLetivoId = turmaRes.data?.ano_letivo_id ?? null
     if (!anoLetivoId && turmaRes.data?.ano_letivo) {
       const { data: anoRow } = await supabase
@@ -103,6 +114,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       anoLetivoId = anoRow?.id ?? null
     }
 
+    const readableMatrices = new Map(((discRes as any).data || []).map((d: any) => [d.id, d.disciplina_id]))
+    if (disciplinaIds.some(id => !readableMatrices.get(id))) return readFailure('matrix_metadata_missing')
     const disciplinaCatalogIdsFromDiscRes = Array.from(
       new Set(((discRes as any).data || []).map((d: any) => d.disciplina_id).filter(Boolean))
     ) as string[]
@@ -143,13 +156,15 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
           }),
     ])
 
+    if ('error' in curriculosRes && curriculosRes.error) return readFailure('curso_curriculos', curriculosRes.error.code)
+    if ('error' in tdpRes && tdpRes.error) return readFailure('turma_disciplinas_professores', tdpRes.error.code)
     const curriculos = curriculosRes.data || []
     const draftCurriculo = curriculos.find((c: any) => c.status === 'draft')
     const activeCurriculo = draftCurriculo || curriculos
       .filter((c: any) => c.status === 'published')
       .sort((a: any, b: any) => b.version - a.version)[0]
 
-    const { data: activeMatrixRows } = activeCurriculo?.id
+    const activeMatrixResult = activeCurriculo?.id
       ? await supabase
           .from('curso_matriz')
           .select('id, disciplina_id, carga_horaria_semanal, entra_no_horario, classificacao, periodos_ativos')
@@ -157,6 +172,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
           .eq('curso_curriculo_id', activeCurriculo.id)
       : { data: [] as any[] }
 
+    if ('error' in activeMatrixResult && activeMatrixResult.error) return readFailure('active_matrix', activeMatrixResult.error.code)
+    const activeMatrixRows = activeMatrixResult.data
     const draftMatrixMap = new Map<string, any>()
     for (const row of activeMatrixRows || []) {
       if (draftCurriculo && row.disciplina_id) {
@@ -229,7 +246,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         ...(rows || []).map((row: any) => row.professor_id).filter(Boolean),
       ])
     ) as string[]
-    const { data: profRes } = professorIds.length
+    const professorResult = professorIds.length
       ? await supabase
           .from('professores')
           .select('id, profiles!professores_profile_id_fkey ( user_id, nome, email )')
@@ -237,8 +254,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
           .eq('escola_id', escolaId)
       : { data: [] as any[] }
 
+    if ('error' in professorResult && professorResult.error) {
+      console.warn({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, stage: 'professor_enrichment', error_code: professorResult.error.code })
+    }
     const profRowById = new Map<string, any>()
-    for (const r of ((profRes as any).data || [])) profRowById.set(r.id, r)
+    for (const r of (professorResult.data || [])) profRowById.set(r.id, r)
+    const unresolvedCount = professorIds.filter(id => !profRowById.has(id)).length
+    if (unresolvedCount) console.warn({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, stage: 'professor_enrichment', error_code: 'PROFESSOR_METADATA_UNAVAILABLE', count: unresolvedCount })
 
     const assignmentByDisciplina = new Map<
       string,
@@ -251,6 +273,27 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         horarios: (row as any).horarios ?? null,
         planejamento: (row as any).planejamento ?? null,
       })
+    }
+
+    // Occupancy belongs to the scoped offering, not to the optional profile lookup.
+    // A historic matrix attached to the same class must not hide an existing owner.
+    const { owners: ownersBySubject, conflicts } = resolveSubjectOwners([
+      ...(rows || []).map((row: any) => ({
+        subjectId: discMap.get(row.curso_matriz_id)?.id ?? row.curso_matriz_id,
+        professorId: row.professor_id ?? null,
+      })),
+      ...tdpRows.map(row => ({
+        subjectId: row.disciplina_id,
+        professorId: row.professor_id ?? null,
+      })),
+    ])
+    if (conflicts.size) {
+      console.warn({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, error_code: 'ASSIGNMENT_CONFLICTING_LINKS' })
+      return NextResponse.json({ ok: false, code: 'ASSIGNMENT_CONFLICTING_LINKS', error: 'Existem atribuições divergentes nesta turma. Reveja os vínculos antes de alterar professores.', requestId }, { status: 409, headers })
+    }
+    const resolveProfessorId = (row: any): string | null => {
+      const subject = discMap.get(row.curso_matriz_id)?.id ?? row.curso_matriz_id
+      return ownersBySubject.get(subject) ?? null
     }
 
     // Simple linkage checks per assignment (prefer FK columns when available)
@@ -313,12 +356,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const horarioTargets = (filteredRows)
       .map((row: any) => {
         const discInfo = discMap.get(row.curso_matriz_id)
-        const assignment = discInfo?.id ? assignmentByDisciplina.get(`${turmaId}:${discInfo.id}`) : null
-        const candidateProfessorId = assignment?.professor_id ?? row.professor_id ?? null
-        const professorId =
-          candidateProfessorId && profRowById.has(candidateProfessorId)
-            ? candidateProfessorId
-            : null
+        const professorId = resolveProfessorId(row)
         const disciplinaId = discInfo?.id ?? row.curso_matriz_id ?? null
         if (!professorId || !disciplinaId) return null
         return { professorId, disciplinaId }
@@ -350,11 +388,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       const discInfo = discMap.get(row.curso_matriz_id)
       const disciplinaNome = discInfo?.nome ?? null
       const assignment = discInfo?.id ? assignmentByDisciplina.get(`${turmaId}:${discInfo.id}`) : null
-      const candidateProfessorId = assignment?.professor_id ?? row.professor_id ?? null
-      const professorId =
-        candidateProfessorId && profRowById.has(candidateProfessorId)
-          ? candidateProfessorId
-          : null
+      const professorId = resolveProfessorId(row)
       const profRow = professorId ? profRowById.get(professorId) : null
       const profile = Array.isArray(profRow?.profiles) ? profRow?.profiles?.[0] : profRow?.profiles
       const disciplinaIdForHorario = discInfo?.id ?? row.curso_matriz_id ?? null
@@ -406,7 +440,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     if (e instanceof CanonicalPeriodReadError) {
       return NextResponse.json({ ok: false, code: e.code, error: e.message }, { status: e.status })
     }
-    const message = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ ok: false, error: message }, { status: 500 })
+    return readFailure('unexpected')
   }
 }

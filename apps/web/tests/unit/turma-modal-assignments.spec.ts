@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { planTurmaModalBatch, selectedProfessorForLegacyId } from '../../src/lib/professores/turma-modal-assignment'
+import { resolveSubjectOwners } from '../../src/lib/professores/assignment-owners'
 import type { AssignmentCandidate } from '../../src/lib/professores/assignment-candidates'
 import { DEFAULT_TEACHER_WORKLOAD, parseTeacherWorkload } from '../../src/lib/professores/teacher-workload-form'
 
@@ -235,5 +236,47 @@ describe('Cadastro docente: unidade lectiva explícita e carga contratual', () =
     assert.match(create, /carga_lectiva_limite: body\.carga_lectiva_limite/)
     assert.match(create, /carga_contratual_minutos: body\.carga_contratual_minutos \?\? null/)
     assert.match(create, /create_or_update_professor_academico/)
+  })
+})
+
+describe('Regressão: atribuição invisível e telemetria', () => {
+  it('mantém três disciplinas ocupadas mesmo sem metadados de perfil', () => {
+    const links = ['historia', 'matematica', 'quimica'].flatMap(subjectId => [
+      { subjectId, professorId: 'teacher' },
+      { subjectId, professorId: 'teacher' },
+    ])
+    const { owners, conflicts } = resolveSubjectOwners(links)
+    assert.equal(owners.size, 3)
+    for (const link of links) assert.equal(owners.get(link.subjectId), 'teacher')
+    assert.equal(conflicts.size, 0)
+    assert.equal(owners.get('fisica'), undefined)
+  })
+  it('mantém um vínculo apenas legado ou apenas canónico e não escolhe entre donos divergentes', () => {
+    const result = resolveSubjectOwners([
+      { subjectId: 'legacy-only', professorId: null },
+      { subjectId: 'legacy-only', professorId: 'teacher' },
+      { subjectId: 'canonical-only', professorId: 'teacher' },
+      { subjectId: 'conflict', professorId: 'teacher' },
+      { subjectId: 'conflict', professorId: 'other' },
+    ])
+    assert.equal(result.owners.get('legacy-only'), 'teacher')
+    assert.equal(result.owners.get('canonical-only'), 'teacher')
+    assert.deepEqual([...result.conflicts], ['conflict'])
+  })
+  it('não apaga o ID atribuído por falha de enriquecimento ou por matriz antiga', () => {
+    assert.match(readDisciplinasRoute, /resolveSubjectOwners\(\[/)
+    assert.match(readDisciplinasRoute, /ownersBySubject\.get\(subject\) \?\? null/)
+    assert.doesNotMatch(readDisciplinasRoute, /candidateProfessorId\s*&&\s*profRowById\.has/)
+    assert.match(readDisciplinasRoute, /if \(conflicts\.size\)/)
+    assert.match(readDisciplinasRoute, /ASSIGNMENT_READ_FAILED/)
+    assert.match(modal, /currentTeacher\?\.nome \|\| "Professor atribuído"/)
+  })
+  it('delega repetição à RPC e regista erros sem escrever um evento inexistente', () => {
+    assert.match(singleAssignRoute, /existingProfessorId !== professorId/)
+    assert.match(singleAssignRoute, /assign_professor_turma_disciplina_atomic/)
+    assert.match(singleAssignRoute, /rpcRow\?\.mode === 'created'/)
+    assert.match(singleAssignRoute, /console\.error\(log\)/)
+    assert.match(singleAssignRoute, /X-Correlation-ID/)
+    assert.doesNotMatch(singleAssignRoute, /emitirEvento/)
   })
 })
