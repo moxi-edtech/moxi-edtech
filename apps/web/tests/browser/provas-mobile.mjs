@@ -251,7 +251,7 @@ try{
     const restoredAnswer=dialog.locator('details[aria-label="Espaço para resposta 1"]');
     assert.equal(await restoredAnswer.isVisible(),true);
     assert.equal(await restoredAnswer.evaluate(el=>el.open),false);
-    assert.match(await restoredAnswer.locator("summary").innerText(),/7 linhas/);
+    assert.match(await restoredAnswer.locator(":scope > summary").innerText(),/7 linhas/);
   }
   const inlineSurface=width<640?await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).elementHandle():null;
   if(width<640)await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).press("End");
@@ -906,13 +906,35 @@ try{
  assert.equal(await outline.count(),0);
  assert.equal(await typesDialog.getByLabel("Tipo do bloco 4").inputValue(),"alinea");
  await typesDialog.getByText("Da pergunta 1 · a)",{exact:true}).waitFor();
- await capture("alinea");
+ const parentContext=typesDialog.locator("[data-alinea-context]");
+  assert.equal(await parentContext.evaluate(el=>el.open),false,"parent context is compact by default");
+  await parentContext.locator(":scope > summary").click();
+  assert.equal(await parentContext.getByRole("button",{name:"Ir à pergunta principal"}).isVisible(),true);
+  await parentContext.getByRole("button",{name:"Ir à pergunta principal"}).click();
+  await typesDialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).waitFor();
+  await visit(4);
+  assert.equal(await parentContext.evaluate(el=>el.open),false);
+  await capture("alinea");
  await visit(5);
  await formulaTool.waitFor({state:"visible"});
  assert.match(await answer(5).innerText(),/Rectângulo/);
  await capture("calculo");
  await visit(6);
  await typesDialog.getByLabel("Alternativa A da pergunta 3").waitFor();
+  const choiceFields=typesDialog.locator("input[data-prova-alternative]");
+  const choiceCount=await choiceFields.count();
+  assert.ok(choiceCount>=2);
+  assert.equal(await choiceFields.first().getAttribute("enterkeyhint"),"next");
+  assert.equal(await choiceFields.last().getAttribute("enterkeyhint"),"done");
+  const choiceValues=await choiceFields.evaluateAll(fields=>fields.map(field=>field.value));
+  await choiceFields.first().focus();
+  for(let i=0;i<choiceCount-1;i++){
+   await choiceFields.nth(i).press("Enter");
+   assert.equal(await choiceFields.nth(i+1).evaluate(el=>el===document.activeElement),true,"Enter advances one existing alternative");
+  }
+  await choiceFields.last().press("Enter");
+  assert.equal(await choiceFields.last().evaluate(el=>el===document.activeElement),false,"last alternative concludes editing");
+  assert.deepEqual(await choiceFields.evaluateAll(fields=>fields.map(field=>field.value)),choiceValues,"navigation never creates or alters alternatives");
  assert.equal(await answer(6).count(),0);
  assert.equal(await formulaTool.isVisible(),false);
  assert.equal(await typesDialog.getByRole("button",{name:"Remover alternativa A",exact:true}).count(),0);

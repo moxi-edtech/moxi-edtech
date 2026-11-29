@@ -16,7 +16,7 @@ const FormulaInput=dynamic(()=>import("./FormulaInput"),{ssr:false,loading:()=> 
 function FormulaView({node,selected,editor,getPos}:NodeViewProps){
  const latex=String(node.attrs.latex??"");
  const html=mathMarkup(latex);
- return <NodeViewWrapper as="span" contentEditable={false}
+ return <NodeViewWrapper as="span" data-prova-inline-formula="" contentEditable={false}
   onMouseDown={event=>{if(!editor.isEditable||event.button!==0)return;event.preventDefault();event.stopPropagation();}}
   onClick={event=>{if(!editor.isEditable)return;event.stopPropagation();const pos=getPos();if(typeof pos==="number")editor.commands.setNodeSelection(pos);}} className={"inline-block max-w-full cursor-pointer overflow-x-auto rounded-xl px-1 align-middle "+(selected?"ring-2 ring-primary":"")}>
   {html?<span aria-label={latex} dangerouslySetInnerHTML={{__html:html}}/>:<span>{latex}</span>}
@@ -137,7 +137,12 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   }
   setFormula(null);onFormulaOpenChange?.(false);
  }
- return <div ref={surface} className="min-w-0 space-y-3 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
+ return <div ref={surface} onDoubleClickCapture={inline&&block.tipo==="calculo"?event=>{
+   if(blocked||!editor.isEditable||!(event.target instanceof Element)||!event.target.closest("[data-prova-inline-formula]"))return;
+   const {from,to}=editor.state.selection,node=editor.state.doc.nodeAt(from);
+   if(node?.type.name!=="formula"||to-from!==node.nodeSize)return;
+   event.preventDefault();event.stopPropagation();openFormula();
+  }:undefined} className="min-w-0 space-y-3 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
   <div className={"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border text-foreground focus-within:ring-4 focus-within:ring-klasse-gold/20 "+(formula?"hidden":"")}>
    <div className="prova-writing relative order-first sm:order-last" data-prova-canvas={inline?profile.canvas:"desktop"}>
     {inline&&placeholder&&<span data-prova-placeholder="" aria-hidden="true" className="pointer-events-none absolute left-3 right-3 top-3 text-base leading-relaxed text-muted-foreground sm:text-sm">{placeholder}</span>}<EditorContent editor={editor}/>
@@ -174,7 +179,11 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
      // Identical updates are legitimate; a rejected transaction must leave the composer open.
      if(latex!==formula.latex){editor.setEditable(false,false);return;}
     }
-    resumeWriting.current=inline&&!formula.latex;
+    if(inline&&block.tipo==="calculo"&&formula.latex){
+      const after=formula.from+1;
+      if(after<=editor.state.doc.content.size)editor.commands.setTextSelection(after);
+     }
+     resumeWriting.current=inline&&(!formula.latex||block.tipo==="calculo");
     setFormula(null);onFormulaOpenChange?.(false);
   }}/></div>}
   {!formula&&!inline&&onDone&&<div className="flex justify-end border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"><Button type="button" className="w-full sm:w-auto" tone="gold" disabled={blocked} onClick={onDone}><Check/> Concluir edição</Button></div>}
