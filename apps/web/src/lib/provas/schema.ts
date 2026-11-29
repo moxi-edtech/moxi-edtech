@@ -5,7 +5,8 @@ import { APRESENTACOES,RESPOSTA_FORMATOS } from "./layout";
 import { FIGURE_MAX_PER_BLOCK,safeProvaFigure,contentFits } from "./figures";
 export const figureSchema=z.object({src:z.string(),alt:z.string().trim().min(1).max(160)}).strict().refine(f=>safeProvaFigure(f)!==null,"Figura PNG inválida ou demasiado grande");
 export const TIPOS = ["grupo","texto","discursiva","verdadeiro_falso","lacunas","escolha","calculo","desenho","alinea"] as const;
-export const blockSchema=z.object({tipo:z.enum(TIPOS),texto:z.string().trim().min(1).max(3000),linhas:z.number().int().min(0).max(20),resposta_formato:z.enum(RESPOSTA_FORMATOS).optional(),rich:richSchema.optional(),figuras:z.array(figureSchema).min(1).max(FIGURE_MAX_PER_BLOCK).optional(),alternativas:z.array(z.string().trim().min(1).max(500)).min(2).max(8).optional(),cotacao_cent:z.number().int().min(0).max(2000).optional()}).strict().superRefine((b,ctx)=>{
+export const blockSchema=z.object({tipo:z.enum(TIPOS),texto:z.string().trim().min(1).max(3000),linhas:z.number().int().min(0).max(20),resposta_formato:z.enum(RESPOSTA_FORMATOS).optional(),rich:richSchema.optional(),figuras:z.array(figureSchema).min(1).max(FIGURE_MAX_PER_BLOCK).optional(),alternativas:z.array(z.string().trim().min(1).max(500)).min(2).max(8).optional(),cotacao_cent:z.number().int().min(0).max(2000).optional(),cotacao_modo:z.literal("alineas").optional()}).strict().superRefine((b,ctx)=>{
+ if(b.cotacao_modo==="alineas"&&(!["discursiva","calculo"].includes(b.tipo)||b.cotacao_cent!==undefined||b.linhas!==0||b.resposta_formato!==undefined&&b.resposta_formato!=="nenhum"))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Enunciado contextual não tem cotação nem espaço de resposta próprios",path:["cotacao_modo"]});
  if(b.resposta_formato!==undefined&&(["grupo","texto"].includes(b.tipo)||((b.resposta_formato==="nenhum")!==(b.linhas===0))||(b.resposta_formato==="retangulo"&&b.linhas<3)))ctx.addIssue({code:z.ZodIssueCode.custom,message:"Formato ou dimensão da resposta inválidos",path:["resposta_formato"]});
  if(b.figuras&&b.tipo==="grupo")ctx.addIssue({code:z.ZodIssueCode.custom,message:"Figuras não pertencem ao título do grupo",path:["figuras"]});
  if(b.alternativas!==undefined&&b.tipo!=="escolha")ctx.addIssue({code:z.ZodIssueCode.custom,message:"Alternativas apenas em escolha múltipla",path:["alternativas"]});
@@ -37,6 +38,18 @@ export function tituloAoMudarTipo(previous:TitleContext,next:TipoProva):string{
  return previous.tipo_prova!=="outro"&&provaSubtitle(previous)?previous.titulo:tiposProva[next];
 }
 const dateValue=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{const d=new Date(v+"T00:00:00Z");return v>="1900-01-01"&&v<="2200-12-31"&&Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v;},"Data inválida");
+/** Explicit contextual parents must have at least one child before the next question/group. */
+export function contextualParentsValid(blocks:readonly Bloco[]):boolean{
+ let pending=false;
+ for(const b of blocks){
+  if(b.cotacao_modo==="alineas"&&(!["discursiva","calculo"].includes(b.tipo)||b.cotacao_cent!==undefined||b.linhas!==0||b.resposta_formato!==undefined&&b.resposta_formato!=="nenhum"))return false;
+  if(b.tipo==="texto")continue;
+  if(b.tipo==="alinea"){pending=false;continue;}
+  if(pending)return false;
+  pending=b.cotacao_modo==="alineas";
+ }
+ return !pending;
+}
 export const provaSchema=z.object({
  data_realizacao:dateValue.nullable().optional(),
  hora_inicio:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(?::00)?$/).nullable().optional(),
@@ -45,7 +58,7 @@ export const provaSchema=z.object({
  titulo:z.string().trim().min(1).max(160),classe:z.string().trim().min(1).max(80),disciplina:z.string().trim().min(1).max(120),
  ano_lectivo:z.string().regex(/^\d{4}\/\d{4}$/).refine(v=>[Number(v.slice(0,4)),Number(v.slice(0,4))+1].includes(Number(v.slice(5))),"Ano lectivo inválido"),
  trimestre:z.number().int().min(1).max(3),duracao:z.number().int().min(1).max(480),serie:z.string().trim().min(1).max(20),
- conteudo:z.array(blockSchema).min(1).max(80).refine(v=>v.reduce((n,b)=>n+(b.rich?.segments.filter(s=>s.kind==="math").length??0),0)<=80,"Até 80 fórmulas por prova").refine(contentFits,"A prova excede o limite de figuras ou de tamanho")
+ conteudo:z.array(blockSchema).min(1).max(80).refine(contextualParentsValid,"O enunciado contextual precisa de pelo menos uma alínea").refine(v=>v.reduce((n,b)=>n+(b.rich?.segments.filter(s=>s.kind==="math").length??0),0)<=80,"Até 80 fórmulas por prova").refine(contentFits,"A prova excede o limite de figuras ou de tamanho")
 }).strict();
 export const provaWriteSchema=provaSchema.extend({tipo_prova:z.enum(TIPOS_PROVA).default("trimestral"),apresentacao:z.enum(APRESENTACOES).optional(),ano_letivo_id:z.string().uuid(),curso_matriz_id:z.string().uuid()});
 export const mutationSchema=z.discriminatedUnion("acao",[

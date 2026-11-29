@@ -1,5 +1,35 @@
 \set ON_ERROR_STOP on
 BEGIN;
+DO $contextual_score$
+DECLARE
+ parent jsonb:='{"tipo":"discursiva","texto":"Enunciado","linhas":0,"resposta_formato":"nenhum","cotacao_modo":"alineas"}';
+ a jsonb:='{"tipo":"alinea","texto":"A","linhas":1,"cotacao_cent":1200}';
+ b jsonb:='{"tipo":"alinea","texto":"B","linhas":1,"cotacao_cent":800}';
+ legacy jsonb:='{"tipo":"discursiva","texto":"Legado","linhas":2,"cotacao_cent":800}';
+ grp jsonb:='{"tipo":"grupo","texto":"Novo grupo","linhas":0}';
+BEGIN
+ PERFORM provas_private.provas_validar_blocos(jsonb_build_array(parent,a,b));
+ PERFORM provas_private.provas_validar_cotacao(jsonb_build_array(parent,a,b),2000);
+ PERFORM provas_private.provas_validar_cotacao(jsonb_build_array(legacy,a),2000);
+ PERFORM provas_private.provas_validar_cotacao(jsonb_build_array(parent,a-'cotacao_cent',b-'cotacao_cent'),0);
+ BEGIN
+  PERFORM provas_private.provas_validar_blocos(jsonb_build_array(parent,grp,a,b));
+  RAISE EXCEPTION 'contextual parent crossed group';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM provas_private.provas_validar_blocos(jsonb_build_array(parent||'{"cotacao_cent":0}',a,b));
+  RAISE EXCEPTION 'own score accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM provas_private.provas_validar_cotacao(jsonb_build_array(parent,a,b-'cotacao_cent'),2000);
+  RAISE EXCEPTION 'missing child score accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
+  PERFORM provas_private.provas_validar_cotacao(jsonb_build_array(legacy-'cotacao_cent',a,b),2000);
+  RAISE EXCEPTION 'legacy zero score accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+END;
+$contextual_score$;
 -- Exercise the real SQL resolver adapter with synthetic canonical regimes.
 DO $scale_test$
 DECLARE sch uuid:='00000000-0000-4000-8000-000000000001'; yr uuid:='20000000-0000-4000-8000-000000000001'; mx uuid:='70000000-0000-4000-8000-000000000001';
