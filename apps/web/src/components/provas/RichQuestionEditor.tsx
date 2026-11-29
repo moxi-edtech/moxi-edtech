@@ -113,14 +113,6 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   wasFormulaOpen.current=open;
  },[formula,disabled,editor]);
  useEffect(()=>{if(editor&&(!inline||formula)){const scroll=surface.current?.closest<HTMLElement>("[data-modal-scroll]");if(scroll)scroll.scrollTop=0;}},[editor,formula,inline]);
- function openFormula(){
-  if(!editor)return;
-  setLimitNotice(false);
-  const {from,to}=editor.state.selection;
-  const selectedNode=editor.state.doc.nodeAt(from);
-  const latex=selectedNode?.type.name==="formula"&&to-from===selectedNode.nodeSize?String(selectedNode.attrs.latex??""):"";
-  setFormula({latex,from,to});onFormulaOpenChange?.(true);
- }
  function cancelFormula(){
   if(!editor||!formula)return;
   editor.setEditable(!disabled,false);
@@ -137,6 +129,15 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  useLayoutEffect(()=>{if(!cancelFormulaRef)return;cancelFormulaRef.current=formula?cancelFormula:null;return()=>{cancelFormulaRef.current=null;};});
  if(!editor)return <p role="status" className="text-sm text-muted-foreground">A carregar editor...</p>;
  const blocked=disabled||Boolean(formula);
+ function openFormula(){
+  if(!editor)return;
+  setLimitNotice(false);
+  const {from,to}=editor.state.selection;
+  const selectedNode=editor.state.doc.nodeAt(from);
+  const latex=selectedNode?.type.name==="formula"&&to-from===selectedNode.nodeSize?String(selectedNode.attrs.latex??""):"";
+  setFormula({latex,from,to});onFormulaOpenChange?.(true);
+ }
+
  return <div ref={surface} className="min-w-0 space-y-3 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
   <div className={"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border text-foreground focus-within:ring-4 focus-within:ring-klasse-gold/20 "+(formula?"hidden":"")}>
    <div className="prova-writing relative order-first sm:order-last" data-prova-canvas={inline?profile.canvas:"desktop"}>
