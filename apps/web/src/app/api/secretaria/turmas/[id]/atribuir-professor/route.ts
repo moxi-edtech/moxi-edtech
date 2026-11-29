@@ -42,7 +42,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
 
     const requestedEscolaId = ctx.escolaId ?? new URL(req.url).searchParams.get('escola_id')
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId)
-    if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
+    if (!escolaId) return NextResponse.json({ ok: false, error: 'Sem acesso à escola.' }, { status: 403, headers })
 
     // Operational diagnostics belong in the runtime log, not the business
     // event enum. Avoid raw SQL errors, personal names and other sensitive data.
@@ -230,7 +230,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
     emitObs('success', 200, {
       mode: rpcRow?.mode ?? 'updated',
       professor_id: professorId,
-      professor_profile_id: professorProfileId,
     })
     return NextResponse.json({
       ok: true,
