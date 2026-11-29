@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useMemo, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PortalTabs } from "@/components/portal/ui/PortalTabs";
 import { PortalFrameActiveContext, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { ProfessorTurmaRoster } from "./ProfessorTurmaRoster";
@@ -42,7 +42,16 @@ export function ProfessorTurmaWorkspace({ turmaId, yearId, historical, assignmen
   }] : [], [turmaId, selected]);
   const subjects = useMemo(() => links.map(item => item.disciplina), [links]);
   const prefix = "professor-turma";
+  const container = useRef<HTMLDivElement>(null);
+  const positions = useRef<Partial<Record<Section, number>>>({});
+  useLayoutEffect(() => {
+    const body = container.current?.closest<HTMLElement>("[data-portal-sheet-body]");
+    if (body) body.scrollTop = positions.current[tab] ?? 0;
+  }, [tab]);
   function activate(next: Section) {
+    if (next === tab) return;
+    const body = container.current?.closest<HTMLElement>("[data-portal-sheet-body]");
+    if (body) positions.current[tab] = body.scrollTop;
     setTab(next);
     setVisited(current => current.includes(next) ? current : [...current, next]);
   }
@@ -57,8 +66,8 @@ export function ProfessorTurmaWorkspace({ turmaId, yearId, historical, assignmen
     const props = { embedded: true, initialAgenda: agenda, requestedTurmaId: turmaId, requestedDisciplinaId: selected.disciplina.id };
     return section === "planos" ? <ProfessorPlanosWorkspace {...props} /> : <ProfessorMateriaisWorkspace {...props} />;
   }
-  return <div className="min-w-0 space-y-4">
-    <PortalTabs items={sections} value={tab} onChange={activate} idPrefix={prefix} label="Área da turma" />
+  return <div ref={container} className="min-w-0 space-y-4">
+    <PortalTabs items={sections} value={tab} onChange={activate} idPrefix={prefix} label="Área da turma" className="sticky -top-4 z-10 bg-card" />
     {tab !== "alunos" && tab !== "horario" && links.length > 1 && <label className="block text-sm font-semibold">Disciplina
       <select className="mt-1 min-h-11 w-full rounded-xl border border-border bg-card px-3" value={chosen}
         disabled={navigation?.dirty || navigation?.busy} onChange={event => setChosen(event.target.value)}>

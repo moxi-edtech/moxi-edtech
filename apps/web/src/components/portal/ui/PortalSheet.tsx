@@ -164,7 +164,7 @@ function ModalPortalSheet({ open, onClose, title, description, size = "medium", 
             </button>
           </div>
         </header>
-        <div ref={bodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">{children}</div>
+        <div ref={bodyRef} data-portal-sheet-body="" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">{children}</div>
         {footer && <footer className="shrink-0 border-t border-border p-4">{footer}</footer>}
       </DialogContent>
     </Dialog>

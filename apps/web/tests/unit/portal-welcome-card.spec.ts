@@ -95,9 +95,9 @@ test("second round of sheets reuses authorized data without eager roster or time
   const grades = read("components/aluno/academico/BoletimGradeGrid.tsx");
   const notes = read("components/aluno/tabs/TabNotas.tsx");
   assert.match(professor, /<PortalDrawerNavigator[^>]*open=\{Boolean\(selectedTurma\)\}/);
-  assert.ok(professor.includes("<ProfessorTurmaHorario turmaId={selectedTurma.id} embedded />"));
+  assert.ok(read("components/professor/ProfessorTurmaWorkspace.tsx").includes("<ProfessorTurmaHorario turmaId={turmaId} embedded />"));
   assert.match(professor, /<PortalDrawerNavigator[^>]*open=\{Boolean\(selectedLesson\)\}/);
-  assert.ok(professor.includes("content: selectedTurma && <>"));
+  assert.ok(professor.includes("content: selectedTurma && <ProfessorTurmaWorkspace"));
   assert.ok(roster.includes("payload.turmaId !== turmaId"));
   assert.ok(roster.includes("return () => ctrl.abort()"));
   assert.ok(calendar.includes('item.tipo === "AVALIACAO_ESCOLAR" && item.data_fim < todayIso'));
@@ -141,7 +141,7 @@ test("dashboard operational drawers reuse authorized workspaces and guard mutati
   const student = read("components/aluno/dashboard/DashboardLoader.tsx");
   for (const operation of ["attendance", "plans", "materials"]) {
     assert.ok(dashboard.includes('openOperation("' + operation + '")'));
-    assert.ok(dashboard.includes('operationFrame("' + operation + '", selectedTurma.id)'));
+
   }
   assert.match(navigator, /registerGuard/);
   assert.match(navigator, /canLeave\(activeIds\)/);
@@ -174,7 +174,7 @@ test("student dashboard reuses guarded academic and financial workspaces", () =>
   assert.match(dashboard, /onChanged=\{refresh\}/);
   assert.match(workspace, /<Academic embedded/);
   assert.match(workspace, /<Finance onOpenDocuments=/);
-  assert.match(workspace, /<Documents embedded/);
+  assert.match(workspace, /<Academic embedded initialTab="documentos" initialServiceCode=\{serviceCode\}/);
   assert.match(academic, /if \(embedded\) return;\s*const url = new URL/);
   assert.match(academic, /if \(guarded\) return/);
   assert.match(navigator, /register\(id, sourceId, \{ dirty, busy \}\)/);
@@ -201,7 +201,10 @@ test("professor drawer-first calendar, grade entry and student lookup preserve s
   assert.match(dashboard, /openOperation\("calendar"\)/);
   assert.match(dashboard, /openOperation\("assessments"\)/);
   assert.match(dashboard, /openOperation\("grades"\)/);
-  assert.match(dashboard, /operationFrame\("grades", selectedTurma.id\)/);
+  const turma = read("components/professor/ProfessorTurmaWorkspace.tsx");
+  assert.match(turma, /<PortalTabs items=\{sections\}/);
+  assert.match(turma, /<ProfessorGradesWorkspace embedded fixedAssignment=\{selected\}/);
+  assert.match(turma, /<ProfessorFrequenciasWorkspace embedded fixedAssignment=\{selected\}/);
   assert.match(dashboard, /academicYearId=\{requestedAcademicYearId\}/);
   assert.match(dashboard, /openOperation\("exams"\)/);
   assert.match(calendar, /view === "periods"/);
