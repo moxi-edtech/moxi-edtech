@@ -1058,8 +1058,8 @@ try{
  await flowPage.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
  await flowPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
  const writing=flow.getByRole("group",{name:"Acções durante a escrita"});
- await writing.getByRole("button",{name:"Cotar",exact:true}).click();
- await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-score-0");
+ assert.equal(await writing.getByRole("button",{name:"Cotar",exact:true}).count(),0,"no redundant score shortcut");
+ assert.equal(await writing.getByRole("button",{name:"Anterior",exact:true}).isDisabled(),true,"first block has no predecessor");
  await flow.getByLabel("Cotação da pergunta 1",{exact:true}).fill("10");
  await writing.getByRole("button",{name:"Nova pergunta",exact:true}).click();
  await flowPage.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
@@ -1068,6 +1068,29 @@ try{
  assert.equal(await flow.locator("[data-modal-scroll]").evaluate(el=>el.scrollTop),0);
  await flow.getByRole("textbox",{name:"Enunciado 2",exact:true}).fill("Indique uma unidade de energia.");
  await flow.getByLabel("Cotação da pergunta 2",{exact:true}).fill("10");
+ const shrinkKeyboard=async()=>{
+  await flowPage.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
+  await flowPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
+ };
+ const restoreKeyboard=async()=>{
+  await flowPage.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
+  await flowPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+ };
+ await shrinkKeyboard();
+ assert.equal(await writing.getByRole("button",{name:"Anterior",exact:true}).isEnabled(),true);
+ await writing.getByRole("button",{name:"Anterior",exact:true}).click();
+ await restoreKeyboard();
+ const firstQuestion=flow.getByRole("textbox",{name:"Enunciado 1",exact:true});
+ await firstQuestion.waitFor({state:"visible"});
+ assert.equal(await firstQuestion.textContent(),"Defina energia.");
+ assert.equal(await flow.getByLabel("Cotação da pergunta 1",{exact:true}).inputValue(),"10");
+ await firstQuestion.focus();await shrinkKeyboard();
+ await writing.getByRole("button",{name:"Seguinte",exact:true}).click();
+ await restoreKeyboard();
+ const secondQuestion=flow.getByRole("textbox",{name:"Enunciado 2",exact:true});
+ await secondQuestion.waitFor({state:"visible"});
+ assert.equal(await secondQuestion.textContent(),"Indique uma unidade de energia.");
+ assert.equal(await flow.getByLabel("Cotação da pergunta 2",{exact:true}).inputValue(),"10");
  assert.equal(flowWrites.length,0,"local navigation does not write");
  assert.match(await flow.getByRole("progressbar",{name:"Cotação atribuída"}).getAttribute("aria-valuetext"),/20 de 20/);
  await flow.getByRole("button",{name:"Pré-visualizar",exact:true}).click();
