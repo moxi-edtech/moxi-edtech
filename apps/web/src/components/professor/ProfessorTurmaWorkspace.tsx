@@ -1,8 +1,8 @@
 "use client";
 
-import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PortalTabs } from "@/components/portal/ui/PortalTabs";
-import { PortalFrameActiveContext, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { PortalTabActivity, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { ProfessorTurmaRoster } from "./ProfessorTurmaRoster";
 import { ProfessorTurmaHorario } from "./ProfessorTurmaHorario";
 import { ProfessorGradesWorkspace } from "./ProfessorGradesWorkspace";
@@ -29,7 +29,6 @@ export function ProfessorTurmaWorkspace({ turmaId, yearId, historical, assignmen
   turmaId: string; yearId: string; historical: boolean; assignments: ProfessorAssignment[];
 }) {
   const navigation = usePortalDrawerNavigation();
-  const visible = useContext(PortalFrameActiveContext);
   const [tab, setTab] = useState<Section>("alunos");
   const [visited, setVisited] = useState<Section[]>(["alunos"]);
   const [chosen, setChosen] = useState("");
@@ -49,7 +48,7 @@ export function ProfessorTurmaWorkspace({ turmaId, yearId, historical, assignmen
     if (body) body.scrollTop = positions.current[tab] ?? 0;
   }, [tab]);
   function activate(next: Section) {
-    if (next === tab) return;
+    if (next === tab || navigation?.busy) return;
     const body = container.current?.closest<HTMLElement>("[data-portal-sheet-body]");
     if (body) positions.current[tab] = body.scrollTop;
     setTab(next);
@@ -77,8 +76,8 @@ export function ProfessorTurmaWorkspace({ turmaId, yearId, historical, assignmen
     </label>}
     {sections.map(({ id }) => <section key={id} id={prefix + "-panel-" + id} role="tabpanel"
       aria-labelledby={prefix + "-tab-" + id} hidden={id !== tab}>
-      {visited.includes(id) && <PortalFrameActiveContext.Provider key={id === "alunos" || id === "horario" ? id : selected?.disciplina.id}
-        value={visible && id === tab}>{panel(id)}</PortalFrameActiveContext.Provider>}
+      {visited.includes(id) && <PortalTabActivity key={id === "alunos" || id === "horario" ? id : selected?.disciplina.id}
+        active={id === tab}>{panel(id)}</PortalTabActivity>}
     </section>)}
   </div>;
 }

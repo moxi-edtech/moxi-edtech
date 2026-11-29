@@ -83,3 +83,62 @@ test("pauta arrays preserve revision headers; unrelated array responses and reje
   await cache.read("/api/professor/pauta?disciplinaId=d&trimestre=1");
   assert.equal(calls, 5);
 });
+
+test("selective resource invalidation does not evict unrelated reads and notifies retained panels", async () => {
+  let calls = 0, notifications = 0;
+  const cache = createDrawerReadCache({ fetcher: async () => Response.json({ ok: true, calls: ++calls }) });
+  const unsubscribe = cache.subscribe(() => { notifications++; });
+  await cache.read("/api/professor/planos-aula?turma=1");
+  await cache.read("/api/professor/materiais-pedagogicos");
+  cache.invalidate(["/api/professor/planos-aula"]);
+  assert.equal(cache.getRevision("/api/professor/planos-aula"), 1);
+  assert.equal(cache.getRevision("/api/professor/materiais-pedagogicos"), 0);
+  assert.equal(notifications, 1);
+  assert.equal((await (await cache.read("/api/professor/materiais-pedagogicos")).json()).calls, 2);
+  assert.equal((await (await cache.read("/api/professor/planos-aula?turma=1")).json()).calls, 3);
+  unsubscribe();
+  cache.invalidate();
+  assert.equal(notifications, 1);
+  assert.equal(cache.getRevision("/api/professor/materiais-pedagogicos"), 2);
+});
+
+test("abandoned shared GET cancels its transport only after the last consumer leaves", async () => {
+  let transport: AbortSignal | null = null;
+  const cache = createDrawerReadCache({ fetcher: async (_url, init) => {
+    const signal = init?.signal as AbortSignal;
+    transport = signal;
+    return new Promise<Response>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  } });
+  const a = new AbortController(), b = new AbortController();
+  const first = cache.read("/api/fixture", { signal: a.signal });
+  const second = cache.read("/api/fixture", { signal: b.signal });
+  a.abort(); await assert.rejects(first);
+  assert.equal((transport as AbortSignal | null)?.aborted, false);
+  b.abort(); await assert.rejects(second);
+  assert.equal((transport as AbortSignal | null)?.aborted, true);
+});
+
+test("closing a drawer aborts all in-flight reads, including invalidated entries", async () => {
+  const cache = createDrawerReadCache({ fetcher: async (_url, init) => {
+    const signal = init?.signal as AbortSignal;
+    return new Promise<Response>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  } });
+  const release = cache.retain();
+  const first = cache.read("/api/fixture");
+  cache.invalidate(["/api/fixture"]);
+  const second = cache.read("/api/fixture");
+  const finished = Promise.all([assert.rejects(first), assert.rejects(second)]);
+  release();
+  await finished;
+});
+
+test("cache keys and session ownership isolate tenant, actor, turma, discipline and academic year", async () => {
+  let calls = 0;
+  const fetcher = async () => Response.json({ ok: true, calls: ++calls });
+  const a = createDrawerReadCache({ fetcher }), b = createDrawerReadCache({ fetcher }), c = createDrawerReadCache({ fetcher });
+  const url = "/api/professor/pauta?turmaId=t1&disciplinaId=d1&anoLetivoId=y1";
+  await a.read(url); await a.read(url); assert.equal(calls, 1);
+  await b.read(url); await c.read(url); assert.equal(calls, 3);
+  await a.read(url.replace("t1", "t2")); await a.read(url.replace("d1", "d2")); await a.read(url.replace("y1", "y2"));
+  assert.equal(calls, 6);
+});

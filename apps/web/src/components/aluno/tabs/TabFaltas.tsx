@@ -102,7 +102,7 @@ export function TabFaltas() {
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível enviar o pedido.");
       if (currentScope.current !== query) return;
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/aluno/faltas");
       setFeedback(json.message || "Solicitação realizada. Aguardando análise da secretaria.");
       setLoading(true); setDetailOpen(false); setReason("");
       setRetry((current) => current + 1);

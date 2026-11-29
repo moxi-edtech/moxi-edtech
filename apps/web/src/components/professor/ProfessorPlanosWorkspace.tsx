@@ -77,7 +77,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
       const response = await fetch("/api/professor/planos-aula", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, id: editingPlanId ?? undefined, status }) });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível guardar o plano.");
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/professor/planos-aula");
       setMessage(status === "enviado" ? "Plano enviado para revisão." : "Rascunho guardado.");
       setForm(emptyForm); setEditingPlanId(null); setDirty(false); await load(true);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Não foi possível guardar o plano."); }

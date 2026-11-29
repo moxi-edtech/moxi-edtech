@@ -148,7 +148,7 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Erro ao guardar material");
 
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/professor/materiais-pedagogicos");
       success("Material guardado", "O material ficou em rascunho.");
       setShowModal(false);
       setDirty(false);
@@ -173,7 +173,7 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Erro ao alterar estado");
 
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/professor/materiais-pedagogicos");
       success(newStatus === "publicado" ? "Material publicado" : "Material despublicado");
       loadData(true);
     } catch (err) {

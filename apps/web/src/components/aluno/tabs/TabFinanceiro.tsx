@@ -10,7 +10,7 @@ import { Check, Filter, Wallet, ArrowUpCircle, ArrowDownCircle, Printer, Loader2
 import { Button } from "@/components/ui/Button";
 import { StudentAppyPayButton } from "@/components/financeiro/AppyPayReferenceButton";
 import { PaymentDrawer } from "@/components/aluno/financeiro-portal/PaymentDrawer";
-import { PortalFrameActiveContext, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 import type { AlunoServicoFinanceiro } from "@/lib/financeiro/servicosPagamento";
 
@@ -185,6 +185,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       window.removeEventListener("focus", refreshVisible);
     };
   }, [frameActive, refresh]);
+  usePortalResourceRevalidation("/api/aluno/financeiro", () => { activeRequest.current?.abort(); activeRequest.current = null; void refresh(false); }, refreshing || paymentOpen);
   const ready = loadedQuery === query;
   const selectedMonthly = ready && detail?.scope === query && detail.kind === "monthly" ? rows.find(item => item.id === detail.id) : undefined;
   const selectedService = ready && detail?.scope === query && detail.kind === "service" ? servicos.find(item => item.id === detail.id) : undefined;
@@ -219,7 +220,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
     setPaymentRows(items.map(item => ({...item}))); setPaymentOpen(true);
   };
   const closePayment = () => { paymentLock.current = false; setPaymentOpen(false); };
-  const refreshAfterPayment = () => { navigation?.notifyChanged(); activeRequest.current?.abort(); activeRequest.current = null; void refresh(); };
+  const refreshAfterPayment = () => { navigation?.notifyChanged("/api/aluno/financeiro", "/api/aluno/documentos/catalogo", "/api/aluno/minhas-notas"); activeRequest.current?.abort(); activeRequest.current = null; void refresh(); };
 
   const handleReprintRecibo = (reciboId: string | null | undefined) => {
     if (!reciboId) return;

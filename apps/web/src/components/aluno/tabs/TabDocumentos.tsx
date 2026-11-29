@@ -2,7 +2,7 @@
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
-import { usePortalDrawerGuard, PortalFrameActiveContext, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { usePortalDrawerGuard, PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { useContext, useState, useEffect, useCallback, useRef } from "react";
 import { FileText, Download, Loader2, Clock, AlertCircle, Upload, ChevronRight } from "lucide-react";
 import { PortalSurface } from "@/components/portal/ui/PortalSurface";
@@ -127,6 +127,8 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
     return () => { catalogSequence.current += 1; };
   }, [fetchCatalogo]);
 
+  usePortalResourceRevalidation("/api/aluno/documentos/catalogo", () => { if (!catalogPending.current) void fetchCatalogo(true, false); }, loading !== null || !active || showDrawer);
+
   const hasPending = docs.some((item) => item.status === "pending");
   useEffect(() => {
     if (!hasPending || !frameActive || !active) return;
@@ -217,7 +219,7 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
       
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Falha ao solicitar documento');
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas");
       
       if (json.pagamento_id) {
         setSelectedDoc({ ...doc, pagamento_intent_id: json.pagamento_id });
@@ -371,11 +373,11 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
       ))}
 
       <ServicePaymentDrawer
-        onPaid={() => { navigation?.notifyChanged(); success("Pagamento confirmado", "O pagamento foi registado. Vamos atualizar o estado do pedido."); void fetchCatalogo(true); }}
+        onPaid={() => { navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas"); success("Pagamento confirmado", "O pagamento foi registado. Vamos atualizar o estado do pedido."); void fetchCatalogo(true); }}
         open={showDrawer}
         onClose={() => setShowDrawer(false)}
         onSuccess={() => {
-          navigation?.notifyChanged();
+          navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas");
           success("Comprovativo recebido", "Aguardando validação pela secretaria. Não precisas de pagar novamente.");
           void fetchCatalogo(true);
         }}

@@ -226,7 +226,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
         throw new Error(json?.error || 'Falha ao salvar presença')
       }
       setSubmitStatus('saved')
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/professor/frequencias");
       success("Presenças guardadas", "O registo de frequências foi actualizado com sucesso.")
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)

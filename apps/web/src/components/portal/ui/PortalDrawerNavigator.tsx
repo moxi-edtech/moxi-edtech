@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { PortalPresentationContext, PortalSheet } from "@/components/portal/ui/PortalSheet";
 import { createDrawerReadCache } from "./drawerReadCache";
 
@@ -14,7 +14,7 @@ export type PortalDrawerFrame = {
 
 type Entry = { frame: PortalDrawerFrame; previousScroll: number; opener: HTMLElement | null };
 type Guard = { dirty: boolean; busy: boolean };
-type Navigation = { read: ReturnType<typeof createDrawerReadCache>["read"]; push: (frame: PortalDrawerFrame) => void; registerGuard: (frameId: string, sourceId: string, guard: Guard | null) => void; notifyChanged: () => void; busy: boolean; dirty: boolean };
+type Navigation = { read: ReturnType<typeof createDrawerReadCache>["read"]; push: (frame: PortalDrawerFrame) => void; registerGuard: (frameId: string, sourceId: string, guard: Guard | null) => void; notifyChanged: (...resources: string[]) => void; cache: ReturnType<typeof createDrawerReadCache>; busy: boolean; dirty: boolean };
 export const PortalFrameActiveContext = createContext(true);
 const FrameContext = createContext<string | null>(null);
 const Context = createContext<Navigation | null>(null);
@@ -24,6 +24,31 @@ let historyOwner: string | null = null;
 
 export function usePortalDrawerNavigation() {
   return useContext(Context);
+}
+
+const emptySubscribe = () => () => {};
+/** Revalidate an affected retained panel only when visible and safe, without remounting it. */
+export function usePortalResourceRevalidation(resource: string, revalidate: () => void, blocked = false) {
+  const cache = usePortalDrawerNavigation()?.cache;
+  const active = useContext(PortalFrameActiveContext);
+  const snapshot = useCallback(() => cache?.getRevision(resource) ?? 0, [cache, resource]);
+  const revision = useSyncExternalStore(cache?.subscribe ?? emptySubscribe, snapshot, snapshot);
+  const seen = useRef({ cache, resource, revision });
+  useEffect(() => {
+    if (seen.current.cache !== cache || seen.current.resource !== resource) {
+      seen.current = { cache, resource, revision };
+      return;
+    }
+    if (!active || blocked || seen.current.revision === revision) return;
+    seen.current = { cache, resource, revision };
+    revalidate();
+  }, [active, blocked, cache, resource, revision, revalidate]);
+}
+
+/** One visibility contract for retained tabs in either portal. */
+export function PortalTabActivity({ active, children }: { active: boolean; children: ReactNode }) {
+  const parentActive = useContext(PortalFrameActiveContext);
+  return <PortalFrameActiveContext.Provider value={parentActive && active}>{children}</PortalFrameActiveContext.Provider>;
 }
 
 /** Registers an explicit mutation/unsaved-state guard in an embedded workspace. */
@@ -53,7 +78,8 @@ export function PortalDrawerNavigator({ root, open, onClose, onReopen, onChanged
   const [guards, setGuards] = useState<Record<string, Record<string, Guard>>>({});
   const changed = useRef(false);
   const readCache = useMemo(() => createDrawerReadCache(), [open, root.id]);
-  const notifyChanged = useCallback(() => { changed.current = true; readCache.invalidate(); }, [readCache]);
+  useLayoutEffect(() => readCache.retain(), [readCache]);
+  const notifyChanged = useCallback((...resources: string[]) => { changed.current = true; readCache.invalidate(resources); }, [readCache]);
   const registerGuard = useCallback((frameId: string, sourceId: string, guard: Guard | null) => {
     setGuards(current => {
       const prior = current[frameId] ?? {};
@@ -220,7 +246,7 @@ export function PortalDrawerNavigator({ root, open, onClose, onReopen, onChanged
     <PortalSheet open={open} onClose={close} title={active.title} description={active.description}
       size={root.size ?? "expanded"} busy={busy} onBack={entries.length ? back : undefined} navigationKey={active.id} bodyRef={body}>
       <PortalPresentationContext.Provider value="drawer">
-      <Context.Provider value={{ read: readCache.read, push, registerGuard, notifyChanged, busy, dirty }}>
+      <Context.Provider value={{ read: readCache.read, cache: readCache, push, registerGuard, notifyChanged, busy, dirty }}>
         <div key={root.id} hidden={entries.length > 0} className={entries.length ? "hidden" : "space-y-4"}>
           <PortalFrameActiveContext.Provider value={open && entries.length === 0}><FrameContext.Provider value={root.id}>{root.content}</FrameContext.Provider></PortalFrameActiveContext.Provider>
         </div>

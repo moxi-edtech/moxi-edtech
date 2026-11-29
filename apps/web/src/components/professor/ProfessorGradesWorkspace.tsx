@@ -314,7 +314,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       const response = await fetch("/api/professor/notas/reabertura", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: trimestreSelecionado, ano_letivo_id: anoLetivoId, motivo: requestReason.trim() }) })
       const payload = await response.json().catch(() => null)
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível enviar a solicitação.")
-      navigation?.notifyChanged()
+      navigation?.notifyChanged("/api/professor/notas/reabertura")
       setReopenRequest(payload.item)
       setRequestReason("")
       setReopenSheet(false)
@@ -479,7 +479,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         const payload = await response.json().catch(() => null)
         if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível guardar o resultado.")
       }
-      navigation?.notifyChanged()
+      navigation?.notifyChanged("/api/academico/exames", "/api/academico/raa", "/api/professor/pauta")
       setExamNotes({})
       success("Resultados guardados", `${entries.length} lançamento(s) sincronizado(s) com a escola.`)
     } catch (cause) {
@@ -540,7 +540,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       const payload = await response.json().catch(() => null)
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível enviar a reapreciação.")
       if (raaScopeRef.current !== scope) return
-      navigation?.notifyChanged()
+      navigation?.notifyChanged("/api/academico/raa")
       setReapreciacaoItem(payload.item)
       setReapreciacaoMotivo("")
       success(payload.duplicate ? "Pedido já registado" : "Reapreciação registada", `Protocolo ${payload.item?.protocolo_publico ?? "gerado"}.`)
@@ -729,7 +729,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
           gradeConflictRef.current = true; setGradeConflict(true)
           throw new Error("GRADE_REVISION_REQUIRED: confirme a gravação ao recarregar a pauta.")
         }
-        navigation?.notifyChanged()
+        navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
       }
       if (raaScopeRef.current !== raaScope) throw new Error("O contexto da pauta mudou.")
       for (const nota of notas) {
@@ -741,7 +741,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       setPauta(previous => previous.map(row => committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
     }
 
-    if (online) navigation?.notifyChanged()
+    if (online) navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
     setPauta((prev) =>
       prev.map((row) => {
         const updated = rows.find((candidate) => candidate.id === row.id)
@@ -831,7 +831,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       if (!response.ok || !payload?.ok) {
         throw new Error(payload?.error ?? "Ainda existem notas por concluir nesta pauta.")
       }
-      if (!payload.already_completed) navigation?.notifyChanged()
+      if (!payload.already_completed) navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
       setCompletedScopes((current) => ({ ...current, [completionKey]: true }))
       success(payload.already_completed ? "Lançamento já concluído" : "Lançamento concluído",
         payload.already_completed ? "A Secretaria já foi informada." : "A Secretaria e o Admin foram informados.")

@@ -7,7 +7,7 @@ import { TabNotas } from "@/components/aluno/tabs/TabNotas";
 import { TabDocumentos } from "@/components/aluno/tabs/TabDocumentos";
 import { TabFaltas } from "@/components/aluno/tabs/TabFaltas";
 import { DisciplinasList } from "@/components/aluno/disciplinas/DisciplinasList";
-import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { PortalTabActivity, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalTabs } from "@/components/portal/ui/PortalTabs";
 
 export type AcademicTab = "notas" | "disciplinas" | "faltas" | "documentos";
@@ -27,10 +27,9 @@ const sections = [
 export function AcademicoWorkspace({ embedded = false, initialTab, initialServiceCode, onOpenNotices }: { embedded?: boolean; initialTab?: AcademicTab; initialServiceCode?: string | null; onOpenNotices?: () => void } = {}) {
   const searchParams = useSearchParams();
   const navigation = usePortalDrawerNavigation();
-  const guarded = Boolean(embedded && (navigation?.busy || navigation?.dirty));
+  const guarded = Boolean(embedded && navigation?.busy);
   const selectedFromUrl = embedded ? initialTab ?? "notas" : resolveAcademicTab(searchParams?.get("aba"));
   const [activeTab, setActiveTab] = useState<AcademicTab>(selectedFromUrl);
-  const preloadAcademicTabs = embedded && initialTab !== "documentos";
   const [visited, setVisited] = useState<AcademicTab[]>([selectedFromUrl]);
   const [focusService, setFocusService] = useState<string | null>(initialServiceCode ?? null);
 
@@ -73,16 +72,16 @@ export function AcademicoWorkspace({ embedded = false, initialTab, initialServic
       <PortalTabs items={sections} value={activeTab} onChange={navigateTab}
         layout="compact" idPrefix="academic" label="Área académica" testId="academic-local-tabs" />
       <section id="academic-panel-notas" role="tabpanel" aria-labelledby="academic-tab-notas" hidden={activeTab !== "notas"} tabIndex={0}>
-        {(!embedded || preloadAcademicTabs || visited.includes("notas")) && <TabNotas embedded onOpenDocuments={(serviceCode) => navigateTab("documentos", serviceCode ?? undefined)} />}
+        {visited.includes("notas") && <PortalTabActivity active={activeTab === "notas"}><TabNotas embedded onOpenDocuments={(serviceCode) => navigateTab("documentos", serviceCode ?? undefined)} /></PortalTabActivity>}
       </section>
       <section id="academic-panel-disciplinas" role="tabpanel" aria-labelledby="academic-tab-disciplinas" hidden={activeTab !== "disciplinas"} tabIndex={0}>
-        {(preloadAcademicTabs || visited.includes("disciplinas")) && <DisciplinasList />}
+        {visited.includes("disciplinas") && <PortalTabActivity active={activeTab === "disciplinas"}><DisciplinasList /></PortalTabActivity>}
       </section>
       <section id="academic-panel-faltas" role="tabpanel" aria-labelledby="academic-tab-faltas" hidden={activeTab !== "faltas"} tabIndex={0}>
-        {(preloadAcademicTabs || visited.includes("faltas")) && <TabFaltas />}
+        {visited.includes("faltas") && <PortalTabActivity active={activeTab === "faltas"}><TabFaltas /></PortalTabActivity>}
       </section>
       <section id="academic-panel-documentos" role="tabpanel" aria-labelledby="academic-tab-documentos" hidden={activeTab !== "documentos"} tabIndex={0}>
-        {(preloadAcademicTabs || visited.includes("documentos")) && <TabDocumentos embedded active={activeTab === "documentos"} focusServiceCode={focusService} onOpenNotas={() => navigateTab("notas")} onOpenNotices={onOpenNotices} />}
+        {visited.includes("documentos") && <PortalTabActivity active={activeTab === "documentos"}><TabDocumentos embedded active={activeTab === "documentos"} focusServiceCode={focusService} onOpenNotas={() => navigateTab("notas")} onOpenNotices={onOpenNotices} /></PortalTabActivity>}
       </section>
     </div>
   );

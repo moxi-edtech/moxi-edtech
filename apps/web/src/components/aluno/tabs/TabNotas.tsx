@@ -2,12 +2,12 @@
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { Lock as LockIcon, ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 import { AcademicCarryoversCard } from "@/components/aluno/academico/AcademicCarryoversCard";
 import { BoletimGradeGrid } from "@/components/aluno/academico/BoletimGradeGrid";
@@ -101,6 +101,9 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
   const [melhoriaSaving, setMelhoriaSaving] = useState(false);
   const [melhoriaMessage, setMelhoriaMessage] = useState<string | null>(null);
   const navigation = usePortalDrawerNavigation();
+  const frameActive = useContext(PortalFrameActiveContext);
+  const read = navigation?.read;
+  usePortalResourceRevalidation("/api/aluno/minhas-notas", () => setRefreshVersion(v => v + 1), paymentBusy || reapreciacaoSaving || melhoriaSaving);
   usePortalDrawerGuard(Boolean((reapreciacaoDisc && reapreciacaoMotivo.trim()) || (melhoriaDisc && melhoriaMotivo.trim())), paymentBusy || reapreciacaoSaving || melhoriaSaving);
   const closeReapreciacao = () => { if (reapreciacaoSaving || (reapreciacaoMotivo.trim() && !window.confirm("Descartar o pedido não enviado?"))) return; setReapreciacaoDisc(null); setReapreciacaoMotivo(""); };
   const closeMelhoria = () => { if (melhoriaSaving || (melhoriaMotivo.trim() && !window.confirm("Descartar o pedido não enviado?"))) return; setMelhoriaDisc(null); setMelhoriaMotivo(""); };
@@ -117,7 +120,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
       const response = await fetch("/api/aluno/raa/reapreciacao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ disciplina_id: reapreciacaoDisc.id, motivo: reapreciacaoMotivo.trim(), idempotency_key: `aluno-raa-${reapreciacaoDisc.id}` }) });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível enviar o pedido.");
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/aluno/raa", "/api/aluno/home/raa-status");
       setReapreciacaoMessage(`Pedido ${json.item?.protocolo_publico ?? "registado"}. Prazo: ${json.item?.prazo_em ? new Date(json.item.prazo_em).toLocaleString("pt-PT") : "48 horas"}.`);
       setReapreciacaoMotivo("");
     } catch (error) {
@@ -158,7 +161,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
       const response = await fetch("/api/aluno/raa/melhoria", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exame_sessao_id: melhoriaSessaoId, disciplina_id: melhoriaDisc.id, motivo: melhoriaMotivo.trim() }) });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível enviar o pedido.");
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/aluno/raa", "/api/aluno/home/raa-status");
       setMelhoriaMessage("Pedido de melhoria registado. A secretaria fará a análise.");
       setMelhoriaMotivo("");
     } catch (error) {
@@ -215,6 +218,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
 
   // Pausa a aba oculta e limita consultas; após desbloqueio reduz o ritmo.
   useEffect(() => {
+    if (!frameActive) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
@@ -243,7 +247,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [isLiberado, studentId, accessError]);
+  }, [isLiberado, studentId, accessError, frameActive]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -267,7 +271,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
         setAcademicYear(label);
         if (json.matricula_encontrada !== false) {
           try {
-          const catalogResponse = await fetch(`/api/aluno/documentos/catalogo${bulletinQuery}`, { cache: "no-store", signal: ctrl.signal });
+          const catalogResponse = await (read ? read(`/api/aluno/documentos/catalogo${bulletinQuery}`, { signal: ctrl.signal }) : fetch(`/api/aluno/documentos/catalogo${bulletinQuery}`, { cache: "no-store", signal: ctrl.signal }));
           const catalog = await catalogResponse.json() as { ok?: boolean; error?: string; boletim_pago?: boolean; documentos?: BoletimServico[]; dados_pagamento?: { iban?: string; banco?: string; titular_conta?: string; kwik_chave?: string } };
           if (!catalogResponse.ok || !catalog.ok) throw new Error(catalog.error || "Não foi possível consultar a taxa do boletim.");
           if (!active) return;
@@ -303,7 +307,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
     };
     void load();
     return () => { active = false; ctrl.abort(); };
-  }, [studentId, bulletinQuery, refreshVersion]);
+  }, [studentId, bulletinQuery, refreshVersion, read]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -408,7 +412,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.pagamento_id) throw new Error(json?.error || "Não foi possível iniciar o pagamento.");
-      navigation?.notifyChanged();
+      navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro");
       setPaymentIntentId(json.pagamento_id);
       setPaymentOpen(true);
       setRefreshVersion(v => v + 1);
@@ -501,7 +505,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
       <ServicePaymentDrawer
         open={paymentOpen && !boletimPago && !historicalRead}
         onClose={() => setPaymentOpen(false)}
-        onSuccess={() => { navigation?.notifyChanged(); setPaymentOpen(false); setRefreshVersion(v => v + 1); }}
+        onSuccess={() => { navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas"); setPaymentOpen(false); if (!navigation) setRefreshVersion(v => v + 1); }}
         studentId={studentId}
         academicYearId={academicYearId}
         dadosPagamento={paymentDetails}
