@@ -34,7 +34,9 @@ function editable(p:Prova):ProvaInput {
 }
 type Permissions={author:boolean;admin:boolean;distribute?:boolean;userId:string};
 type Action="submeter"|"aprovar"|"devolver"|"arquivar"|"duplicar";
-async function response(r:Response){const b=await r.json();if(!r.ok)throw new Error(b.error||"Não foi possível concluir a operação.");return b;}
+type ConfirmAction=Action|"finalizar";
+class ProvaResponseError extends Error{constructor(message:string,readonly status:number){super(message);}}
+async function response(r:Response){const b=await r.json();if(!r.ok)throw new ProvaResponseError(b.error||"Não foi possível concluir a operação.",r.status);return b;}
 export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=false,onDismiss}:{escolaId:string;printOnly?:boolean;teacherWizard?:boolean;onDismiss?:()=>void}){
  const endpoint="/api/escola/"+encodeURIComponent(escolaId)+"/provas";
  const [tab,setTab]=useState<"provas"|"calendario"|"historico">("provas");
@@ -52,7 +54,9 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  const formRef=useRef(form);
  useLayoutEffect(()=>{formRef.current=form;},[form]);
  const [figureBusy,setFigureBusy]=useState<{index:number;position?:number}|null>(null);
- const [confirm,setConfirm]=useState<Action|null>(null);
+ const [confirm,setConfirm]=useState<ConfirmAction|null>(null);
+ const [uncertainCreate,setUncertainCreate]=useState(false);
+ const composing=useRef(false);
  const [richIndex,setRichIndex]=useState<number|null>(null);
  const [startFormula,setStartFormula]=useState(false);
  const [inlineFormula,setInlineFormula]=useState(false);
@@ -175,7 +179,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   </label>;
  }
  function typeControl(block:Bloco,index:number,contextual=false){return <label className={singleQuestion?"grid w-full min-w-0 gap-1 text-sm":"flex w-full min-w-0 items-center gap-2 text-sm sm:w-auto"}><span className="shrink-0 font-medium text-muted-foreground">{contextual?"Alterar tipo":singleQuestion?"Tipo":isQuestion(block.tipo)?"Tipo de pergunta":"Tipo de elemento"}</span><span className="relative block min-w-0"><select id={"provas-block-type-"+index} aria-label={"Tipo do bloco "+(index+1)} className={input+" h-11 appearance-none pr-8 text-foreground"} value={block.tipo} disabled={richIndex!==null} onChange={e=>{if(contextual)closeContext(true);setQuestionType(index,e.target.value as Bloco["tipo"]);}}><optgroup label="Perguntas avaliativas">{questionTypes.map(key=><option key={key} value={key}>{tipos[key]}</option>)}</optgroup><optgroup label="Elementos de estrutura">{structureTypes.map(key=><option key={key} value={key}>{structureLabels[key]}</option>)}</optgroup></select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/></span></label>;}
- function questionScore(block:Bloco,index:number){return authoringProfiles[block.tipo].score&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?<label className="grid min-w-0 gap-1 text-sm font-medium text-muted-foreground">{singleQuestion?"Cotação":"Cotação (valores)"}<CotacaoInput label={"Cotação da "+numbering[index].label.toLowerCase()} className={input+" h-11 text-foreground font-normal"} value={block.cotacao_cent} disabled={richIndex!==null} onChange={v=>patch(index,{cotacao_cent:v})}/>{block.cotacao_cent!==undefined&&cotacaoMax!==null&&block.cotacao_cent>cotacaoMax&&<span className="text-xs text-destructive">Excede a escala da classe.</span>}</label>:null;}
+ function questionScore(block:Bloco,index:number){return authoringProfiles[block.tipo].score&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?<label className="grid min-w-0 gap-1 text-sm font-medium text-muted-foreground">{singleQuestion?"Cotação":"Cotação (valores)"}<CotacaoInput id={"provas-score-"+index} label={"Cotação da "+numbering[index].label.toLowerCase()} className={input+" h-11 text-foreground font-normal"} value={block.cotacao_cent} disabled={richIndex!==null} onChange={v=>patch(index,{cotacao_cent:v})}/>{block.cotacao_cent!==undefined&&cotacaoMax!==null&&block.cotacao_cent>cotacaoMax&&<span className="text-xs text-destructive">Excede a escala da classe.</span>}</label>:null;}
  function focusBlock(index:number,field:"heading"|"type"|"text"="heading"){
   requestAnimationFrame(()=>{
    const target=document.getElementById(field==="heading"?"provas-block-heading-"+index:field==="type"?"provas-block-type-"+index:"provas-block-"+index);
@@ -237,8 +241,8 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   setOrganizing(false);setStep("questions");
   if(singleQuestion)focusBlock(currentBlock);
  }
- function close(force=false){if(locked.current)return;if((dirty||richIndex!==null)&&!force){setDiscard(true);return;}defaultYearPending.current=false;defaultMatrixPending.current=false;resumeDraftPending.current=false;setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setInlineFormula(false);setRichIndex(null);setOrganizing(false);setDistribution(false);setForm(null);setSelected(null);setDirty(false);setDiscard(false);setConfirm(null);setError("");if(onDismiss)restoreFocus();}
- function create(){if(printOnly||locked.current)return;const contextual=teacherWizard&&window.matchMedia("(max-width: 639px)").matches;defaultYearPending.current=contextual;defaultMatrixPending.current=contextual;resumeDraftPending.current=false;setAnos([]);setContextos([]);setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setCollapsedGroups([]);setRichIndex(null);setSelected(null);setDistribution(false);setForm(fresh());setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(false);setError("");setNotice("");}
+ function close(force=false){if(locked.current)return;if((dirty||richIndex!==null)&&!force){setDiscard(true);return;}defaultYearPending.current=false;defaultMatrixPending.current=false;resumeDraftPending.current=false;setUncertainCreate(false);composing.current=false;setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setInlineFormula(false);setRichIndex(null);setOrganizing(false);setDistribution(false);setForm(null);setSelected(null);setDirty(false);setDiscard(false);setConfirm(null);setError("");if(onDismiss)restoreFocus();}
+ function create(){if(printOnly||locked.current)return;setUncertainCreate(false);composing.current=false;const contextual=teacherWizard&&window.matchMedia("(max-width: 639px)").matches;defaultYearPending.current=contextual;defaultMatrixPending.current=contextual;resumeDraftPending.current=false;setAnos([]);setContextos([]);setAnswerOverride(null);setAlternativeEdit(null);setContextPanel(null);setCollapsedGroups([]);setRichIndex(null);setSelected(null);setDistribution(false);setForm(fresh());setHeaderExpanded(true);setStep("header");setOrganizing(false);setActiveBlock(0);setDirty(false);setPreview(false);setError("");setNotice("");}
  async function open(id:string,print=false){
   if(locked.current)return;locked.current=true;setBusy(true);setListError("");setNotice("");
   const c=new AbortController();request.current=c;
@@ -258,14 +262,18 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
    setOffset(0);setRevision(v=>v+1);
   }finally{if(request.current===c){request.current=null;locked.current=false;setBusy(false);}}
  }
- async function mutate(action:"criar"|"guardar"|Action){
+ async function mutate(action:"criar"|"guardar"|ConfirmAction){
   closeContext();
   if(printOnly||locked.current||!form||richIndex!==null)return;
+  const finalizing=action==="finalizar";
+  const write=finalizing?(selected?"guardar":"criar"):action;
+  if(write==="criar"&&uncertainCreate)return;
+  if(finalizing&&(!teacherWizard||!singleQuestion||!preview||!canEdit||permissions?.admin||!contextReady||contextLoading||!cotacao.ready||emptyGroups.length)){setConfirm(null);setError("Verifique o contexto, as perguntas e a cotação antes de enviar.");return;}
   let dados:ProvaInput|undefined;
-  if(action==="criar"||action==="guardar"){
+  if(write==="criar"||write==="guardar"){
    const validated=provaWriteSchema.safeParse(form);
    if(!validated.success){
-    setOrganizing(false);
+    setConfirm(null);setOrganizing(false);
     const issues=validated.error.issues;
     const invalid=issues.find(i=>i.path[0]==="conteudo"&&typeof i.path[1]==="number");
     if(teacherWizard){
@@ -278,14 +286,36 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   }else if(!selected||dirty)return;
   if((action==="submeter"||action==="aprovar")&&emptyGroups.length){setError("Adicione perguntas a "+emptyGroups.map(g=>g.label).join(", ")+" antes de continuar.");setConfirm(null);return;}
   if((action==="submeter"||action==="aprovar")&&(!cotacao.ready||contextLoading)){setError(cotacao.message);setConfirm(null);return;}
-  const payload={acao:action,...(action==="criar"?{}:{id:selected?.id,versao:selected?.versao}),...(dados?{dados}:{})};
+  const payload={acao:write,...(write==="criar"?{}:{id:selected?.id,versao:selected?.versao}),...(dados?{dados}:{})};
   locked.current=true;setBusy(true);setError("");setConfirm(null);
   const c=new AbortController();request.current=c;
+  let createUnconfirmed=write==="criar",draftSaved=false;
+  const post=async(data:unknown)=>response(await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),cache:"no-store",signal:c.signal}));
+  function adopt(saved:Prova,noticeText:string,keepPreview:boolean){
+   setOrganizing(false);if(action==="duplicar")setActiveBlock(0);setDistribution(false);setSelected(saved);setEditorEpoch(n=>n+1);setForm(editable(saved));setDirty(false);setPreview(saved.estado!=="rascunho"||keepPreview);setNotice(noticeText);setOffset(0);setRevision(v=>v+1);
+  }
   try{
-   const b=await response(await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),cache:"no-store",signal:c.signal}));
+   const b=await post(payload);
    if(c.signal.aborted)return;
-   const saved=b.prova as Prova;setOrganizing(false);if(action==="duplicar")setActiveBlock(0);setDistribution(false);setSelected(saved);setEditorEpoch(n=>n+1);setForm(editable(saved));setDirty(false);setPreview(saved.estado!=="rascunho"||(action==="criar"||action==="guardar")&&preview);setNotice(action==="criar"||action==="guardar"?"Prova guardada.":action==="duplicar"?"Cópia criada como rascunho.":"Estado atualizado.");setOffset(0);setRevision(v=>v+1);
-  }catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:"Erro ao guardar.");}
+   const saved=b.prova as Prova;
+   if(!saved?.id||!Number.isInteger(saved.versao))throw new Error("Resposta de gravação incompleta.");
+   createUnconfirmed=false;
+   if(finalizing){
+    // Preserve the confirmed draft before submitting its exact server version.
+    adopt(saved,"Prova guardada.",true);draftSaved=true;
+    const submitted=await post({acao:"submeter",id:saved.id,versao:saved.versao});
+    if(c.signal.aborted)return;
+    if(!submitted.prova?.id||!Number.isInteger(submitted.prova.versao))throw new Error("Resposta de envio incompleta.");
+    adopt(submitted.prova as Prova,"Estado atualizado.",true);
+   }else adopt(saved,write==="criar"||write==="guardar"?"Prova guardada.":action==="duplicar"?"Cópia criada como rascunho.":"Estado atualizado.",(write==="criar"||write==="guardar")&&preview);
+  }catch(e){
+   if(!c.signal.aborted){
+    const message=e instanceof Error?e.message:"Erro ao guardar.";
+    if(createUnconfirmed&&!(e instanceof ProvaResponseError&&e.status>=400&&e.status<500)){
+     setUncertainCreate(true);setError("Não foi possível confirmar a criação. Verifique a lista de provas antes de criar novamente.");
+    }else setError(draftSaved?"Rascunho guardado. "+message:message);
+   }
+  }
   finally{if(request.current===c){request.current=null;locked.current=false;setBusy(false);}}
  }
  const canEdit=Boolean(permissions?.author&&(!selected||selected.estado==="rascunho"&&(permissions.admin||selected.autor_id===null||selected.autor_id===permissions.userId)));
@@ -346,7 +376,17 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   }
  }
  const mobileBlockNavigation=Boolean(form&&canEdit&&singleQuestion&&!preview&&!organizing&&step==="questions"&&richIndex===null);
- const actionLabels:Record<Action,string>={submeter:"Enviar para revisão",aprovar:"Publicar prova",devolver:"Devolver para edição",arquivar:"Arquivar",duplicar:"Duplicar"};
+ const coordinatedReview=Boolean(singleQuestion&&teacherWizard&&preview&&canEdit&&!permissions?.admin&&!organizing&&(!selected||dirty));
+ const canFinish=contextReady&&!contextLoading&&cotacao.ready&&emptyGroups.length===0&&!uncertainCreate;
+ const lastBlock=Boolean(form&&currentBlock===form.conteudo.length-1);
+ const hasKeyboardScore=Boolean(form&&authoringProfiles[form.conteudo[currentBlock]?.tipo??"grupo"].score&&(!cotacao.qualitative||form.conteudo[currentBlock]?.cotacao_cent!==undefined));
+ function keyboardAdvance(){
+  if(composing.current||locked.current||busy||confirm||discard||contextPanel||!form)return;
+  if(lastBlock&&!canFinish&&form.conteudo.length>=80)return;
+  if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
+  if(!lastBlock)navigateBlock(currentBlock+1);else if(canFinish)togglePreview();else appendBlock("discursiva",true);
+ }
+ const actionLabels:Record<ConfirmAction,string>={finalizar:"Guardar e enviar para revisão",submeter:"Enviar para revisão",aprovar:"Publicar prova",devolver:"Devolver para edição",arquivar:"Arquivar",duplicar:"Duplicar"};
  const listBody=(header?: (column:ProvasColumn,compact?:boolean)=>ReactNode)=>(  <div className="overflow-hidden rounded-xl border border-border bg-card">
    <div>{header&&<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)] gap-2 border-b border-border bg-muted/40 px-3 py-1 md:hidden">{(["Prova","Classe","Estado"] as const).map(h=><div key={h}>{header(h,true)}</div>)}</div>}<ul aria-label="Provas" className="divide-y divide-border md:hidden">{(loading?[]:rows).map(p=><li key={p.id} className="min-w-0 space-y-2 p-3"><div className={header?"grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)] items-start gap-2":"flex flex-wrap items-start justify-between gap-2"}><div className="min-w-0 flex-1"><p className="break-words font-medium">{p.tipo_prova==="outro"?p.titulo:tiposProva[p.tipo_prova]??p.titulo}</p><p className="break-words text-sm text-muted-foreground">{p.disciplina}{!header&&" · "+formatClasseProva(p.classe)}</p></div>{header&&<p className="min-w-0 break-words text-sm">{formatClasseProva(p.classe)}</p>}<ProvaEstadoBadge key={p.id+":"+p.versao} prova={p} admin={Boolean(permissions?.admin&&!printOnly)} busy={busy||loading} onChange={mutateRowStatus}/></div><p className="text-xs text-muted-foreground">{p.ano_lectivo} · {p.trimestre}.º trimestre · Série {p.serie}{p.autor_id===null?" · Sistema KLASSE":""}{p.data_realizacao?" · "+p.data_realizacao.split("-").reverse().join("/")+(p.hora_inicio?" "+p.hora_inicio.slice(0,5):""):" · Por agendar"}</p><div className="flex flex-wrap gap-2"><Button variant="outline" className="flex-1" disabled={busy} onClick={e=>{rememberOpener(e.currentTarget);open(p.id);}}>{p.estado==="rascunho"?<Pencil/>:<Eye/>}{p.estado==="rascunho"?"Editar":"Consultar"}</Button>{p.estado==="aprovada"&&(permissions?.distribute?<Button tone="gold" className="flex-1" disabled={busy} onClick={e=>{rememberOpener(e.currentTarget);open(p.id,true);}}><Printer/> Imprimir</Button>:<Button asChild tone="gold" className="flex-1"><a href={endpoint+"/print?prova="+encodeURIComponent(p.id)} target="_blank" rel="noopener noreferrer"><Printer/> Imprimir</a></Button>)}</div></li>)}</ul><div className="hidden overflow-x-auto md:block"><table className="w-full text-left text-sm"><thead className="border-b border-border bg-muted/40 text-xs text-muted-foreground"><tr>{(["Prova","Classe","Período","Estado","Ações"] as const).map(h=><th key={h} scope="col" className="px-4 py-1 font-medium">{header&&h!=="Ações"?header(h):h}</th>)}</tr></thead><tbody className="divide-y divide-border">{(loading?[]:rows).map(p=><tr key={p.id}><td className="px-4 py-3"><p className="font-medium">{p.tipo_prova==="outro"?p.titulo:tiposProva[p.tipo_prova]??p.titulo} · {p.disciplina}</p><p className="text-xs text-muted-foreground">Série {p.serie}{p.autor_id===null?" · Sistema KLASSE":""}{p.data_realizacao?" · "+p.data_realizacao.split("-").reverse().join("/")+(p.hora_inicio?" "+p.hora_inicio.slice(0,5):""):" · Por agendar"}</p></td><td className="px-4 py-3">{formatClasseProva(p.classe)}</td><td className="px-4 py-3 whitespace-nowrap">{p.ano_lectivo} · {p.trimestre}.º trim.</td><td className="px-4 py-3"><ProvaEstadoBadge key={p.id+":"+p.versao} prova={p} admin={Boolean(permissions?.admin&&!printOnly)} busy={busy||loading} onChange={mutateRowStatus}/></td><td className="px-4 py-3"><div className="flex flex-wrap gap-1"><Button size="sm" variant="ghost" disabled={busy} onClick={e=>{rememberOpener(e.currentTarget);open(p.id);}}>{p.estado==="rascunho"?<Pencil/>:<Eye/>}{p.estado==="rascunho"?"Editar":"Consultar"}</Button>{p.estado==="aprovada"&&(permissions?.distribute?<Button size="sm" variant="ghost" disabled={busy} onClick={e=>{rememberOpener(e.currentTarget);open(p.id,true);}}><Printer/> Imprimir</Button>:<a href={endpoint+"/print?prova="+encodeURIComponent(p.id)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium hover:bg-muted"><Printer className="h-4 w-4"/> Imprimir</a>)}</div></td></tr>)}</tbody></table></div>{loading&&<p role="status" className="p-5 text-sm text-muted-foreground">A carregar provas...</p>}{!loading&&!rows.length&&!listError&&<div className="p-8 text-center"><ClipboardList className="mx-auto mb-3 h-7 w-7 text-muted-foreground"/><p className="font-medium">{Object.keys(filters).length?"Nenhuma prova corresponde aos filtros.":tab==="historico"?"Nenhuma prova arquivada.":permissions?.author?"Ainda não existem provas.":"Nenhuma prova aprovada."}</p></div>}</div>
    {(offset>0||rows.length===30)&&<div className="flex justify-end gap-2 border-t border-border p-3"><Button variant="outline" disabled={loading||busy||offset===0} onClick={()=>setOffset(o=>Math.max(0,o-30))}>Anterior</Button><Button variant="outline" disabled={loading||busy||rows.length<30||offset>=9990} onClick={()=>setOffset(o=>o+30)}>Seguinte</Button></div>}
@@ -367,11 +407,14 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   {canHistory&&<div id="central-provas-panel-historico" role="tabpanel" aria-labelledby="central-provas-tab-historico" hidden={tab!=="historico"}>{tab==="historico"&&listing}</div>}
   {canCalendar&&<div id="central-provas-panel-calendario" role="tabpanel" aria-labelledby="central-provas-tab-calendario" hidden={tab!=="calendario"}>{calendarVisited&&<CalendarioAvaliacoesClient escolaId={escolaId} embedded active={tab==="calendario"}/>}</div>}
  </div>;
- return <section className="min-w-0 space-y-4 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
+ return <section onCompositionStartCapture={()=>{composing.current=true;}} onCompositionEndCapture={()=>{composing.current=false;}} className="min-w-0 space-y-4 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
   {!onDismiss&&workspace}
-  <ModalShell surfaceClassName="prova-authoring-surface" open={Boolean(form)||Boolean(onDismiss)} title={inlineFormula?"Expressão matemática":richIndex!==null?"Editar "+(numbering[richIndex]?.label.toLocaleLowerCase("pt")??"conteúdo"):form?(selected?provaDisplayTitle(form):"Nova prova"):"Central de provas"} description={inlineFormula?undefined:richIndex!==null?(form?.conteudo[richIndex]?.tipo==="texto"?"Conteúdo de referência":form?.conteudo[richIndex]?.tipo==="grupo"?"Título da secção":"Enunciado e expressões matemáticas"):form?selected?estados[selected.estado]:undefined:undefined} size="wide" mobileFullscreen keyboardAware onRestoreFocus={onDismiss?undefined:restoreFocus} closeLabel={inlineFormula?"Voltar à pergunta":contextPanel?"Voltar à edição":undefined} onClose={()=>{if(contextPanel){closeContext(true);return;}if(inlineFormula){if(window.confirm("Sair da expressão sem aplicar as alterações?"))formulaCancel.current?.();return;}if(form)close();else onDismiss?.();}}
+  <ModalShell surfaceClassName="prova-authoring-surface" open={Boolean(form)||Boolean(onDismiss)} title={inlineFormula?"Expressão matemática":richIndex!==null?"Editar "+(numbering[richIndex]?.label.toLocaleLowerCase("pt")??"conteúdo"):form?(selected?provaDisplayTitle(form):"Nova prova"):"Central de provas"} description={inlineFormula?undefined:richIndex!==null?(form?.conteudo[richIndex]?.tipo==="texto"?"Conteúdo de referência":form?.conteudo[richIndex]?.tipo==="grupo"?"Título da secção":"Enunciado e expressões matemáticas"):form?selected?estados[selected.estado]:undefined:undefined} size="wide" mobileFullscreen keyboardAware keyboardActions={mobileBlockNavigation&&!contextPanel&&!confirm&&!discard?<>
+      {hasKeyboardScore&&<Button type="button" variant="outline" size="sm" className="min-h-11 px-2 text-xs" disabled={busy} onPointerDown={e=>e.preventDefault()} onClick={()=>{if(!composing.current)document.getElementById("provas-score-"+currentBlock)?.focus();}}>Cotar</Button>}
+      <Button type="button" tone="gold" size="sm" className="min-h-11 px-2 text-xs" disabled={busy||lastBlock&&!canFinish&&form!.conteudo.length>=80} onPointerDown={e=>e.preventDefault()} onClick={keyboardAdvance}>{lastBlock?(canFinish?"Rever":"Nova pergunta"):"Seguinte"}</Button>
+     </>:undefined} onRestoreFocus={onDismiss?undefined:restoreFocus} closeLabel={inlineFormula?"Voltar à pergunta":contextPanel?"Voltar à edição":undefined} onClose={()=>{if(contextPanel){closeContext(true);return;}if(inlineFormula){if(window.confirm("Sair da expressão sem aplicar as alterações?"))formulaCancel.current?.();return;}if(form)close();else onDismiss?.();}}
     footer={distribution||richIndex!==null&&!discard&&!confirm?undefined:form?<div className="min-w-0 space-y-1 text-foreground [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
-     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-foreground">{notice}</p>}
+     {uncertainCreate&&<p role="alert" className="text-sm text-destructive">Criação por confirmar. Confira a lista de provas antes de tentar novamente. As alterações continuam neste ecrã.</p>}{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-foreground">{notice}</p>}
      {discard?<div className="flex flex-wrap items-center gap-2"><p className="mr-auto text-sm">Descartar as alterações não guardadas?</p><Button variant="outline" onClick={()=>setDiscard(false)}>Continuar edição</Button><Button variant="destructive" onClick={()=>close(true)}>Descartar</Button></div>:confirm?<div className="flex flex-wrap items-center gap-2"><p className="mr-auto text-sm">Confirmar: {actionLabels[confirm]}?</p><Button variant="outline" onClick={()=>setConfirm(null)}>Cancelar</Button><Button tone="gold" disabled={busy} onClick={()=>mutate(confirm)}>Confirmar</Button></div>:<div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
        {mobileBlockNavigation&&<div role="group" aria-label="Avançar na elaboração" className="col-span-2 grid grid-cols-2 gap-2 sm:hidden [&_button]:shadow-none">
       <Button type="button" variant="outline" disabled={busy||richIndex!==null||currentBlock===0} onClick={()=>navigateBlock(currentBlock-1)}><ArrowLeft/> Anterior</Button>
@@ -381,7 +424,8 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
        {canEdit&&organizing&&<Button variant="outline" disabled={busy} onClick={backToQuestions}><ArrowLeft/> Voltar às perguntas</Button>}
        {canEdit&&!organizing&&form.conteudo.length>1&&(!singleQuestion||preview)&&<Button type="button" variant="outline" className={teacherWizard&&!preview&&step==="header"?"hidden sm:inline-flex":undefined} disabled={busy||richIndex!==null} onClick={showOrder}><ListOrdered/> Organizar perguntas</Button>}
        {canEdit&&<Button variant={organizing?"default":mobileBlockNavigation?"ghost":"outline"} tone={organizing?"gold":undefined} className={mobileBlockNavigation?"text-foreground px-1 text-xs":undefined} disabled={busy||richIndex!==null} onClick={togglePreview}>{preview?<Pencil/>:<Eye/>}{preview?"Editar":"Pré-visualizar"}</Button>}
-       {canEdit&&!organizing&&(!selected||dirty)&&<Button tone={singleQuestion&&!preview?undefined:"gold"} variant={singleQuestion&&!preview?"ghost":"default"} className={teacherWizard&&step==="header"&&!preview?"hidden sm:inline-flex":mobileBlockNavigation?"text-foreground px-1 text-xs":undefined} disabled={busy||richIndex!==null||!contextReady||contextLoading} onClick={()=>mutate(selected?"guardar":"criar")}>Guardar rascunho</Button>}
+       {canEdit&&!organizing&&(!selected||dirty)&&<Button tone={singleQuestion&&(!preview||coordinatedReview)?undefined:"gold"} variant={singleQuestion&&(!preview||coordinatedReview)?"ghost":"default"} className={teacherWizard&&step==="header"&&!preview?"hidden sm:inline-flex":mobileBlockNavigation?"text-foreground px-1 text-xs":undefined} disabled={busy||richIndex!==null||!contextReady||contextLoading||(!selected&&uncertainCreate)} onClick={()=>mutate(selected?"guardar":"criar")}>Guardar rascunho</Button>}
+        {coordinatedReview&&<Button tone="gold" disabled={busy||!canFinish} onClick={()=>setConfirm("finalizar")}>Enviar para revisão</Button>}
        {canManage&&!organizing&&selected&&!dirty&&selected.estado==="rascunho"&&(!singleQuestion||preview)&&<Button tone="gold" disabled={busy||richIndex!==null||!contextReady||contextLoading||!cotacao.ready||emptyGroups.length>0} onClick={()=>setConfirm(permissions?.admin?"aprovar":"submeter")}>{permissions?.admin?"Publicar prova":"Enviar para revisão"}</Button>}
        {permissions?.admin&&selected?.estado==="em_revisao"&&<><Button variant="outline" disabled={busy} onClick={()=>setConfirm("devolver")}>Devolver</Button><Button tone="gold" disabled={busy||contextLoading||!cotacao.ready||emptyGroups.length>0} onClick={()=>setConfirm("aprovar")}>Publicar prova</Button></>}
        {canOwn&&!organizing&&selected&&!dirty&&(!singleQuestion||!canEdit||preview)&&<Button variant="ghost" disabled={busy||richIndex!==null} onClick={()=>setConfirm("duplicar")}><Copy/> Duplicar</Button>}

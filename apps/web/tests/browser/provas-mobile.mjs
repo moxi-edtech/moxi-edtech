@@ -1025,7 +1025,7 @@ try{
  // one save, no bounce back to editing, explicit submission, no duplicate writes.
  const flowPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  const flowErrors=[];flowPage.on("pageerror",e=>flowErrors.push(e.message));
- let flowSaved=null;const flowWrites=[];
+ let flowSaved=null;let submitAttempts=0;const flowWrites=[];
  await flowPage.route("**/api/escola/**/provas**",async route=>{
   const req=route.request(),url=new URL(req.url());
   if(req.method()==="POST"){
@@ -1037,6 +1037,7 @@ try{
     flowSaved={...base,...payload.dados,estado:"rascunho",versao:1};
    }else if(payload.acao==="submeter"){
     assert.equal(payload.id,flowSaved.id);assert.equal(payload.versao,1);
+    if(++submitAttempts===1)return route.fulfill({status:400,json:{error:"Revisão temporariamente recusada."}});
     flowSaved={...flowSaved,estado:"em_revisao",versao:2};
    }else throw Error("Unexpected write "+payload.acao);
    return route.fulfill({json:{prova:flowSaved}});
@@ -1054,9 +1055,16 @@ try{
  await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-0");
  assert.equal(await flow.locator("[data-modal-footer]").getByRole("group",{name:"Avançar na elaboração"}).count(),1);
  await flow.getByRole("textbox",{name:"Enunciado 1",exact:true}).fill("Defina energia.");
- await flow.getByLabel("Cotação da pergunta 1", {exact:true}).fill("10");
- await flow.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
- await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-1");
+ await flowPage.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
+ await flowPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
+ const writing=flow.getByRole("group",{name:"Acções durante a escrita"});
+ await writing.getByRole("button",{name:"Cotar",exact:true}).click();
+ await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-score-0");
+ await flow.getByLabel("Cotação da pergunta 1",{exact:true}).fill("10");
+ await writing.getByRole("button",{name:"Nova pergunta",exact:true}).click();
+ await flowPage.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
+ await flowPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+ await flow.getByRole("textbox",{name:"Enunciado 2",exact:true}).waitFor({state:"visible"});
  assert.equal(await flow.locator("[data-modal-scroll]").evaluate(el=>el.scrollTop),0);
  await flow.getByRole("textbox",{name:"Enunciado 2",exact:true}).fill("Indique uma unidade de energia.");
  await flow.getByLabel("Cotação da pergunta 2",{exact:true}).fill("10");
@@ -1066,16 +1074,16 @@ try{
  const review=flow.frameLocator('iframe[title="Pré-visualização A4 da prova"]');
  await review.locator(".questao").first().waitFor();
  assert.equal(await review.locator(".questao").count(),2);
- await flow.getByRole("button",{name:"Guardar rascunho",exact:true}).click();
- await flow.getByRole("status").filter({hasText:"Prova guardada."}).waitFor();
- assert.equal(await flow.getByRole("button",{name:"Editar",exact:true}).count(),1,"save preserves review");
- assert.equal(await review.locator(".questao").count(),2);
- assert.equal(await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).isEnabled(),true);
  await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).click();
- assert.deepEqual(flowWrites,["criar"],"submission requires confirmation");
+ assert.deepEqual(flowWrites,[],"confirmation precedes both writes");
+ await flow.getByRole("button",{name:"Confirmar",exact:true}).click();
+ await flow.getByRole("alert").filter({hasText:"Rascunho guardado."}).waitFor();
+ assert.deepEqual(flowWrites,["criar","submeter"]);
+ assert.equal(await review.locator(".questao").count(),2);
+ await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).click();
  await flow.getByRole("button",{name:"Confirmar",exact:true}).click();
  await flow.getByRole("status").filter({hasText:"Estado atualizado."}).waitFor();
- assert.deepEqual(flowWrites,["criar","submeter"]);
+ assert.deepEqual(flowWrites,["criar","submeter","submeter"],"retry must not create or save again");
  assert.equal(await flow.getByRole("button",{name:"Editar",exact:true}).count(),0);
  assert.equal(await review.locator(".questao").count(),2);
  assert.equal(flowErrors.length,0,flowErrors.join("\n"));
