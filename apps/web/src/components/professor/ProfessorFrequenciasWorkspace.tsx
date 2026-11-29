@@ -36,11 +36,11 @@ function academicContextNextStep(message: string) {
   return 'Atualize a página. Se continuar, confirme com a secretaria o ano letivo e a atribuição da disciplina.'
 }
 
-export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcademicYearId = "", urlTurmaId = null, urlDisciplinaId = null }: { embedded?: boolean; requestedAcademicYearId?: string; urlTurmaId?: string | null; urlDisciplinaId?: string | null }) {
+export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcademicYearId = "", urlTurmaId = null, urlDisciplinaId = null, fixedAssignment, historicalContext = false }: { fixedAssignment?: Atrib; historicalContext?: boolean; embedded?: boolean; requestedAcademicYearId?: string; urlTurmaId?: string | null; urlDisciplinaId?: string | null }) {
   const { success, error, warning } = useToast();
-  const [atribs, setAtribs] = useState<Atrib[]>([])
-  const [turmaId, setTurmaId] = useState('')
-  const [disciplinaId, setDisciplinaId] = useState('')
+  const [atribs, setAtribs] = useState<Atrib[]>(fixedAssignment ? [fixedAssignment] : [])
+  const [turmaId, setTurmaId] = useState(fixedAssignment?.turma.id ?? '')
+  const [disciplinaId, setDisciplinaId] = useState(fixedAssignment?.disciplina.id ?? '')
   const [alunos, setAlunos] = useState<Aluno[]>([])
   const [searchFilter, setSearchFilter] = useState('')
   const [openActionsId, setOpenActionsId] = useState<string | null>(null)
@@ -49,7 +49,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
   const [contextOpen, setContextOpen] = useState(false)
   const mobile = usePortalMobile()
   const [studentsLoading, setStudentsLoading] = useState(false)
-  const [assignmentsLoading, setAssignmentsLoading] = useState(true)
+  const [assignmentsLoading, setAssignmentsLoading] = useState(!fixedAssignment)
   const [assignmentsRefresh, setAssignmentsRefresh] = useState(0)
   const [rosterRefresh, setRosterRefresh] = useState(0)
   const [loadedRosterKey, setLoadedRosterKey] = useState("")
@@ -57,7 +57,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'pending' | 'saved' | 'failed'>('idle')
   const [reportMonth, setReportMonth] = useState(() => (new Date().getMonth() + 1).toString().padStart(2, '0'))
   const { online } = useOfflineStatus()
-  const [historical, setHistorical] = useState(false)
+  const [historical, setHistorical] = useState(historicalContext)
   const [academicYearId, setAcademicYearId] = useState(requestedAcademicYearId)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [studentsError, setStudentsError] = useState<string | null>(null)
@@ -65,6 +65,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
   const navigation = usePortalDrawerNavigation();
   const read = navigation?.read;
   useEffect(() => {
+    if (fixedAssignment) return
     const controller = new AbortController()
     ;(async () => {
       try {
@@ -93,7 +94,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
       } finally { if (!controller.signal.aborted) setAssignmentsLoading(false) }
     })()
     return () => controller.abort()
-  }, [embedded, urlTurmaId, urlDisciplinaId, requestedAcademicYearId, read, assignmentsRefresh])
+  }, [embedded, urlTurmaId, urlDisciplinaId, requestedAcademicYearId, read, assignmentsRefresh, fixedAssignment])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -237,7 +238,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
   }
 
   const contextControls = (<div className="space-y-2">
-              <select aria-label="Turma" disabled={contextLocked}
+              {!fixedAssignment && <><select aria-label="Turma" disabled={contextLocked}
                 value={turmaId}
                 onChange={(e) => {
                   setTurmaId(e.target.value)
@@ -270,7 +271,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
                     {a.disciplina.nome || a.disciplina.id}
                   </option>
                 ))}
-              </select>
+              </select></>}
 
               <input
                 type="date" aria-label="Data da chamada" disabled={contextLocked}
@@ -311,7 +312,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
             <PortalSheet open={contextOpen} onClose={()=>setContextOpen(false)} title="Contexto da chamada" description="Selecciona turma, disciplina e data." size="expanded" footer={<button type="button" onClick={()=>setContextOpen(false)} className="klasse-portal-press min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">Concluir selecção</button>}>
               {contextControls}
             </PortalSheet>
-          </> : <div className="space-y-3 rounded-xl border border-border bg-card p-4"><h2 className="text-sm font-semibold">Turma e disciplina</h2>{contextControls}</div>}
+          </> : <div className="space-y-3 rounded-xl border border-border bg-card p-4"><h2 className="text-sm font-semibold">{fixedAssignment ? "Data da chamada" : "Turma e disciplina"}</h2>{contextControls}</div>}
           {attendanceDirty && <p className="text-xs text-muted-foreground">Guarda ou limpa a chamada antes de mudar de contexto.</p>}
           {studentsLoading && <p role="status" className="text-sm text-muted-foreground">A carregar alunos…</p>}
 

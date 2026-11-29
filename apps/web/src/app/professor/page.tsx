@@ -7,8 +7,7 @@ import { ProfessorAgendaSkeleton, ProfessorSkeletonBone, ProfessorTurmasSkeleton
 import ProfessorReopeningRequests from "@/components/professor/ProfessorReopeningRequests";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { PortalDrawerNavigator, PortalDrawerPushButton, type PortalDrawerFrame } from "@/components/portal/ui/PortalDrawerNavigator";
-import { ProfessorTurmaHorario } from "@/components/professor/ProfessorTurmaHorario";
-import { ProfessorTurmaRoster } from "@/components/professor/ProfessorTurmaRoster";
+import { ProfessorTurmaWorkspace, type ProfessorAssignment } from "@/components/professor/ProfessorTurmaWorkspace";
 import { ProfessorFrequenciasWorkspace as AttendanceWorkspace } from "@/components/professor/ProfessorFrequenciasWorkspace";
 import { ProfessorPlanosWorkspace as PlansWorkspace } from "@/components/professor/ProfessorPlanosWorkspace";
 import { ProfessorMateriaisWorkspace as MaterialsWorkspace } from "@/components/professor/ProfessorMateriaisWorkspace";
@@ -25,10 +24,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 
-type AtribItem = {
-  turma: { id: string; nome: string | null };
-  disciplina: { id: string | null; nome: string | null };
-};
+type AtribItem = ProfessorAssignment;
 
 type AgendaItem = {
   id?: string | null;
@@ -644,17 +640,9 @@ export default function Page() {
           id: `${escolaParam ?? "default"}:turma:${selectedTurma?.id ?? "closed"}`,
           title: selectedTurma ? formatTurmaDisplayName({ nome: selectedTurma.nome }) : "Perfil da turma",
           description: "Disciplinas atribuídas e operações pedagógicas.",
-          content: selectedTurma && <>
-            <p className="text-sm text-muted-foreground">{selectedTurma.disciplinas.join(" · ")}</p>
-            <div className="grid grid-cols-2 gap-2">
-                        <PortalDrawerPushButton frame={operationFrame("attendance", selectedTurma.id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-klasse-gold px-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95">Chamada</PortalDrawerPushButton>
-                        <PortalDrawerPushButton frame={operationFrame("grades", selectedTurma.id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-muted px-2 text-xs font-semibold text-foreground hover:brightness-95">Notas</PortalDrawerPushButton>
-                        <PortalDrawerPushButton frame={operationFrame("plans", selectedTurma.id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-muted px-2 text-xs font-semibold text-foreground hover:brightness-95">Plano de aula</PortalDrawerPushButton>
-                        <PortalDrawerPushButton frame={operationFrame("materials", selectedTurma.id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-muted px-2 text-xs font-semibold text-foreground hover:brightness-95">Materiais</PortalDrawerPushButton>
-                        <PortalDrawerPushButton frame={{ id: `${escolaParam ?? "default"}:horario:${selectedTurma.id}`, title: "Horário da turma", description: formatTurmaDisplayName({ nome: selectedTurma.nome }), content: <ProfessorTurmaHorario turmaId={selectedTurma.id} embedded /> }} className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-2 text-xs font-semibold text-foreground hover:bg-muted">Horário da turma</PortalDrawerPushButton>
-            </div>
-            <ProfessorTurmaRoster key={`${operationScope}:${selectedTurma.id}`} turmaId={selectedTurma.id} academicYearId={requestedAcademicYearId} subjects={Array.from(new Map(atribs.filter(item => item.turma.id === selectedTurma.id && item.disciplina.id).map(item => [item.disciplina.id!, { id: item.disciplina.id!, nome: item.disciplina.nome }])).values())} />
-          </>,
+          content: selectedTurma && <ProfessorTurmaWorkspace key={JSON.stringify([operationScope, lessonYearId, selectedTurma.id])}
+            turmaId={selectedTurma.id} yearId={requestedAcademicYearId || lessonYearId || ""}
+            historical={historical} assignments={atribs} />,
         }} />
         <PortalDrawerNavigator key={`${operationScope}:lesson`} open={Boolean(selectedLesson)} onReopen={() => setSelectedLessonKey(selectedLessonKey)} onClose={() => setSelectedLessonKey(null)} onChanged={loadAgain} root={{ id: `${operationScope}:lesson:${selectedLessonKey ?? "closed"}`, title: selectedLesson?.disciplina_nome ?? "Detalhes da aula", description: "Consulta da agenda de hoje.", size: "medium", content: selectedLesson && <>
             <dl className="grid grid-cols-2 gap-3 text-sm">

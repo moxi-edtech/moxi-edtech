@@ -138,7 +138,8 @@ function friendlyGradeError(cause: unknown) {
   return raw || "Verifique os dados e tente novamente."
 }
 
-export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoId = "", requestedTurmaId = "", requestedDisciplinaId = "", requestedTerm = null, highlightAlunoId = null }: {
+export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoId = "", requestedTurmaId = "", requestedDisciplinaId = "", requestedTerm = null, highlightAlunoId = null, fixedAssignment }: {
+  fixedAssignment?: Atrib;
   embedded?: boolean; requestedAnoLetivoId?: string; requestedTurmaId?: string; requestedDisciplinaId?: string; requestedTerm?: string | null; highlightAlunoId?: string | null;
 }) {
   const navigation = usePortalDrawerNavigation()
@@ -146,12 +147,12 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const frameActive = useContext(PortalFrameActiveContext)
   const reopenLoadedKey = useRef<string | null>(null)
   const [anoLetivoId, setAnoLetivoId] = useState(requestedAnoLetivoId)
-  const [atribs, setAtribs] = useState<Atrib[]>([])
-  const [loadingAtribs, setLoadingAtribs] = useState(true)
-  const [turmaId, setTurmaId] = useState("")
-  const [disciplinaId, setDisciplinaId] = useState("")
-  const [turmaDisciplinaId, setTurmaDisciplinaId] = useState<string | null>(null)
-  const [disciplinaNome, setDisciplinaNome] = useState<string | null>(null)
+  const [atribs, setAtribs] = useState<Atrib[]>(fixedAssignment ? [fixedAssignment] : [])
+  const [loadingAtribs, setLoadingAtribs] = useState(!fixedAssignment)
+  const [turmaId, setTurmaId] = useState(fixedAssignment?.turma.id ?? "")
+  const [disciplinaId, setDisciplinaId] = useState(fixedAssignment?.disciplina.id ?? "")
+  const [turmaDisciplinaId, setTurmaDisciplinaId] = useState<string | null>(fixedAssignment?.turma_disciplina_id ?? null)
+  const [disciplinaNome, setDisciplinaNome] = useState<string | null>(fixedAssignment?.disciplina.nome ?? null)
   const saveControl = useRef<(() => Promise<void>) | null>(null)
   const [loadedRows, setLoadedRows] = useState<StudentGradeRow[]>([])
   const baselines = useRef(new Map<string, GradeBaseline>())
@@ -224,6 +225,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const { gerarMiniPauta } = useOfficialDocs()
 
   useEffect(() => {
+    if (fixedAssignment) return
     let active = true
     const load = async () => {
       setLoadingAtribs(true)
@@ -248,7 +250,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     return () => {
       active = false
     }
-  }, [requestedAnoLetivoId, requestedTurmaId, requestedDisciplinaId, embedded, read])
+  }, [requestedAnoLetivoId, requestedTurmaId, requestedDisciplinaId, embedded, read, fixedAssignment])
 
   const atribsByTurma = useMemo(() => {
     return atribs.reduce((acc, a) => {
@@ -922,6 +924,35 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   })
   const notasBloqueadas = !gradeAvailability.canWrite
 
+  const termControls = <>
+    <label htmlFor="turma-notas-trimestre" className="text-sm font-semibold">Trimestre</label>
+                  <select id="turma-notas-trimestre" aria-label="Trimestre"
+                    value={trimestreSelecionado}
+                    onChange={(event) => setTrimestreSelecionado(Number(event.target.value) as 1 | 2 | 3)}
+                    className="w-full cursor-pointer rounded-xl border border-border bg-card px-3 py-3 text-sm outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
+                    disabled={!turmaId || loadingPeriodos || periodosAtivos.length === 0 || contextLocked}
+                  >
+                    {loadingPeriodos && <option value={trimestreSelecionado}>A carregar trimestres...</option>}
+                    {!loadingPeriodos && periodosAtivos.length === 0 && <option value={trimestreSelecionado}>Nenhum trimestre configurado</option>}
+                    {periodosAtivos.map((periodo) => (
+                      <option key={periodo} value={periodo}>
+                        {`Trimestre ${periodo}`}
+                      </option>
+                    ))}
+                  </select>
+                  {turmaId && periodosError && (
+                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 sm:col-span-2">
+                      <p>{periodosError}</p>
+                      <button type="button" onClick={() => setPeriodosRetry((value) => value + 1)} className="mt-2 font-bold underline">
+                        Tentar novamente
+                      </button>
+                    </div>
+                  )}
+                  {turmaId && !loadingPeriodos && !periodosError && periodosAtivos.length === 0 && (
+                    <p className="text-xs text-muted-foreground sm:col-span-2">A secretaria precisa configurar os trimestres deste ano letivo antes do lançamento.</p>
+                  )}
+</>;
+
   return (
     <PortalPullToRefresh onRefresh={() => { setLoading(true); setPautaReload(value => value + 1); }} busy={loading || loadingPeriodos || loadingAtribs} disabled={embedded || !selectedPeriodReady || !turmaId || !disciplinaId || contextLocked || contextOpen || reopenSheet || exportOpen || raaOpen || loadingRaa} className={embedded ? "min-w-0" : "min-h-screen bg-background"}>
       <div className={embedded ? "min-w-0 space-y-4" : `${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-4 sm:space-y-6`}>
@@ -1047,6 +1078,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
+                  {fixedAssignment ? <div className="grid gap-2">{termControls}</div> : <>
                   <button type="button" onClick={() => setContextOpen(true)} disabled={contextLocked} aria-haspopup="dialog" aria-expanded={contextOpen}
                     className="klasse-portal-press flex min-h-14 min-w-0 items-center gap-3 rounded-xl border border-border bg-card p-3 text-left disabled:opacity-50 sm:col-span-2">
                     <SlidersHorizontal className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
@@ -1097,33 +1129,10 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                         </option>
                       ))}
                   </select>
-                  <select aria-label="Trimestre"
-                    value={trimestreSelecionado}
-                    onChange={(event) => setTrimestreSelecionado(Number(event.target.value) as 1 | 2 | 3)}
-                    className="w-full cursor-pointer rounded-xl border border-border bg-card px-3 py-3 text-sm outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
-                    disabled={!turmaId || loadingPeriodos || periodosAtivos.length === 0 || contextLocked}
-                  >
-                    {loadingPeriodos && <option value={trimestreSelecionado}>A carregar trimestres...</option>}
-                    {!loadingPeriodos && periodosAtivos.length === 0 && <option value={trimestreSelecionado}>Nenhum trimestre configurado</option>}
-                    {periodosAtivos.map((periodo) => (
-                      <option key={periodo} value={periodo}>
-                        {`Trimestre ${periodo}`}
-                      </option>
-                    ))}
-                  </select>
-                  {turmaId && periodosError && (
-                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 sm:col-span-2">
-                      <p>{periodosError}</p>
-                      <button type="button" onClick={() => setPeriodosRetry((value) => value + 1)} className="mt-2 font-bold underline">
-                        Tentar novamente
-                      </button>
-                    </div>
-                  )}
-                  {turmaId && !loadingPeriodos && !periodosError && periodosAtivos.length === 0 && (
-                    <p className="text-xs text-muted-foreground sm:col-span-2">A secretaria precisa configurar os trimestres deste ano letivo antes do lançamento.</p>
-                  )}
-</div>
-                  </PortalSheet>
+                  {termControls}
+                  </div>
+                  </PortalSheet></>}
+
                   <button
                     type="button"
                     onClick={handleSaveNow}

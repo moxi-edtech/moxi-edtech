@@ -24,14 +24,14 @@ const sections = [
   { id: "documentos" as const, label: "Documentos", icon: <FileText className="h-4 w-4" /> },
 ];
 
-export function AcademicoWorkspace({ embedded = false, initialTab, onOpenNotices }: { embedded?: boolean; initialTab?: AcademicTab; onOpenNotices?: () => void } = {}) {
+export function AcademicoWorkspace({ embedded = false, initialTab, initialServiceCode, onOpenNotices }: { embedded?: boolean; initialTab?: AcademicTab; initialServiceCode?: string | null; onOpenNotices?: () => void } = {}) {
   const searchParams = useSearchParams();
   const navigation = usePortalDrawerNavigation();
   const guarded = Boolean(embedded && (navigation?.busy || navigation?.dirty));
   const selectedFromUrl = embedded ? initialTab ?? "notas" : resolveAcademicTab(searchParams?.get("aba"));
   const [activeTab, setActiveTab] = useState<AcademicTab>(selectedFromUrl);
   const [visited, setVisited] = useState<AcademicTab[]>([selectedFromUrl]);
-  const [focusService, setFocusService] = useState<string | null>(null);
+  const [focusService, setFocusService] = useState<string | null>(initialServiceCode ?? null);
 
   const navigateTab = useCallback((tab: AcademicTab, service?: string) => {
     if (guarded) return;

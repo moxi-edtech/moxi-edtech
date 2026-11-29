@@ -73,11 +73,13 @@ if (typeof window !== "undefined" && new URLSearchParams(window.location.search)
       "/api/professor/atribuicoes": { ok: true, context: { anoLetivoId: "00000000-0000-4000-8000-000000000404", mode: "CURRENT", anoLetivoLabel: "2026/2027" }, items: [
         { turma: { id: "turma-fixture", nome: "7ª Classe A" }, disciplina: { id: "disc-mat", nome: "Matemática" } },
         { turma: { id: "turma-fixture", nome: "7ª Classe A" }, disciplina: { id: "disc-por", nome: "Língua Portuguesa" } },
+        { turma: { id: "turma-manha", nome: "8ª Classe Manhã" }, disciplina: { id: "disc-bio", nome: "Biologia" } },
       ] },
       "/api/professor/agenda": { ok: true, items: [{
         turma_id: "turma-fixture", disciplina_id: "disc-mat", turma_nome: "7ª Classe A", disciplina_nome: "Matemática",
         sala_nome: "Sala sintética", dia_semana: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Luanda", weekday: "short" }).format(new Date())) || 7, inicio: "08:00", fim: "08:45",
       }] },
+      "/api/professor/turmas/turma-manha/alunos": { ok: true, items: [{ matricula_id: "mat-manha", id: "aluno-manha", nome: "Aluno da manhã" }] },
       "/api/professor/turmas/turma-fixture/alunos": { ok: true, turmaId: "turma-fixture", items: [{ matricula_id: "fixture-enrollment", id: "fixture-student", nome: "Aluno sintético" }] },
       "/api/aluno/horario": { ok: true, version: "fixture-version", slots: [{ id: "fixture-slot", dia_semana: 1, ordem: 1, inicio: "08:00", fim: "08:45", is_intervalo: false }], assignments: [{ slot_id: "fixture-slot", disciplina: "Matemática sintética", professor: "Professor sintético", sala: "Sala sintética" }] },
       "/api/professor/aulas": { ok: true, items: [] },

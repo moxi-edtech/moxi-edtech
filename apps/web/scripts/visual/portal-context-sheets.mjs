@@ -421,16 +421,41 @@ async function validateDashboardNavigation() {
     await visit("professor-com-turmas");
     const turma = page.getByRole("button",{name:/Matemática.*Língua Portuguesa/}).first();
     await turma.click();
-    for (const [label,title] of [["Chamada","Registar chamada"],["Notas","Lançamento de notas"],["Plano de aula","Planos de aula"],["Materiais","Materiais pedagógicos"],["Horário da turma","Horário da turma"],["Aluno sintético","Aluno sintético"]]) await child(label,title);
-    for (const [label,title,paths] of [
-      ["Chamada","Registar chamada",["/api/professor/atribuicoes","/api/professor/turmas/*"]],
-      ["Notas","Lançamento de notas",["/api/professor/atribuicoes"]],
-      ["Plano de aula","Planos de aula",["/api/professor/planos-aula","/api/professor/agenda"]],
-      ["Materiais","Materiais pedagógicos",["/api/professor/materiais-pedagogicos","/api/professor/agenda"]],
-      ["Horário da turma","Horário da turma",["/api/professor/turmas/*"]],
-      ["Aluno sintético","Aluno sintético",["/api/professor/periodos"]],
-    ]) await assertNoRepeat(paths, () => child(label,title), `Turma: reentrada em ${title}`);
-    assert.equal(await count("/api/professor/agenda"),0);
+    const tab = label => dialog.getByRole("tab", { name:label, exact:true }).click();
+    const shell = await dialog.elementHandle();
+    await tab("Notas");
+    const subject = dialog.getByRole("combobox", {name:"Disciplina",exact:true});
+    await subject.selectOption("disc-mat");
+    await dialog.getByRole("combobox", {name:"Trimestre"}).waitFor();
+    await tab("Chamada");
+    await dialog.getByLabel("Data da chamada").waitFor();
+    assert.equal(await subject.inputValue(), "disc-mat");
+    assert.equal(await dialog.getByRole("combobox", {name:"Turma",exact:true}).count(), 0);
+    for (const label of ["Planos","Materiais","Horário","Alunos"]) await tab(label);
+    await child("Aluno sintético","Aluno sintético");
+    await assertNoRepeat(["/api/professor/atribuicoes","/api/professor/agenda","/api/professor/planos-aula",
+      "/api/professor/materiais-pedagogicos","/api/professor/turmas/*"], async () => {
+      for (const label of ["Chamada","Notas","Horário","Materiais","Planos"]) await tab(label);
+    }, "Turma: alternância entre abas visitadas");
+    await dialog.locator("#plan-tema").fill("Plano por guardar");
+    await tab("Notas");
+    assert.ok(await subject.isDisabled());
+    await tab("Planos");
+    assert.equal(await dialog.locator("#plan-tema").inputValue(),"Plano por guardar");
+    assert.ok(await shell.evaluate(node => node === document.querySelector('[role="dialog"]')));
+    assert.equal(await count("/api/professor/atribuicoes"),0);
+    page.once("dialog", prompt => prompt.accept());
+    await close();
+    await page.getByRole("button",{name:/Biologia/}).first().click();
+    await dialog.getByText("Aluno da manhã",{exact:true}).waitFor();
+    assert.equal(await dialog.getByText("Aluno sintético",{exact:true}).count(),0);
+    const singleDepth = await page.evaluate(() => history.length);
+    await tab("Chamada");
+    await dialog.getByLabel("Data da chamada").waitFor();
+    assert.equal(await dialog.getByRole("combobox",{name:"Disciplina"}).count(),0);
+    await tab("Planos");
+    assert.equal(await dialog.locator("#plan-tema").inputValue(),"");
+    assert.equal(await page.evaluate(() => history.length),singleDepth);
     await close();
     await page.locator('button[aria-expanded][aria-haspopup="dialog"]').filter({hasText:"08:00"}).first().click();
     for (const [label,title] of [["Chamada","Registar chamada"],["Notas","Lançamento de notas"],["Plano de aula","Planos de aula"]]) await child(label,title);
