@@ -168,10 +168,16 @@ try{
    assert.equal(await dialog.getByLabel("Etapas de elaboração").count(),0);
    assert.equal(await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).isVisible(),false);
    const canvas=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
-   await canvas.press("Home");
-   for(let i=0;i<7;i++)await canvas.press("Shift+ArrowRight");
-   assert.equal(await canvas.evaluate(el=>el.ownerDocument.getSelection()?.toString()),"Calcula","native text selection by character");
-   await canvas.press("ArrowRight");
+   await canvas.focus();
+   // Home is platform-dependent; set the initial caret explicitly, then exercise native keys.
+   await canvas.evaluate(el=>{const node=el.querySelector("p").firstChild;const selection=el.ownerDocument.getSelection();selection.collapse(node,node.textContent.length);});
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   for(let i=0;i<5;i++){
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.waitForFunction(n=>window.getSelection()?.toString().length===n,i+1);
+   }
+   assert.equal(await canvas.evaluate(el=>el.ownerDocument.getSelection()?.toString()),"soma.","native text selection by character");
+   await page.keyboard.press("ArrowRight");
    assert.equal(await canvas.evaluate(el=>el.ownerDocument.getSelection()?.isCollapsed),true,"native caret returns after selection");
    assert.equal(await dialog.locator("[data-prova-placeholder]").isVisible(),false,"existing content must never overlap placeholder");
    const typeBox=await dialog.getByLabel("Tipo do bloco 1").boundingBox(),scoreBox=await dialog.getByLabel("Cotação da pergunta 1").boundingBox();
