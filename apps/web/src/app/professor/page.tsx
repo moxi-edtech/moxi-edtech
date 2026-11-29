@@ -354,7 +354,7 @@ export default function Page() {
   const selectedTurma = !loading && !loadError ? turmaMap.find(turma => turma.id === expandedTurmaId) : undefined;
   const selectedLesson = !loading && !loadError ? (agendaByDay.get(todayKey) ?? []).find(item => `${getSchoolNow(new Date(nowTick)).date}:${item.turma_id}:${item.disciplina_id}:${item.slot_id ?? item.inicio}` === selectedLessonKey) : undefined;
   const lessonQuery = selectedLesson?.turma_id && selectedLesson.disciplina_id ? `?turma_id=${encodeURIComponent(selectedLesson.turma_id)}&disciplina_id=${encodeURIComponent(selectedLesson.disciplina_id)}` : null;
-  const operationScope = JSON.stringify([escolaParam ?? "", requestedAcademicYearId]);
+  const operationScope = JSON.stringify([escolaParam ?? "", requestedAcademicYearId, lessonYearId]);
   useEffect(() => {
     setExpandedTurmaId(null);
     setSelectedLessonKey(null);
@@ -637,7 +637,7 @@ export default function Page() {
           </section>
         </div>
         <PortalDrawerNavigator key={`${operationScope}:turma`} open={Boolean(selectedTurma)} onReopen={() => setExpandedTurmaId(expandedTurmaId)} onClose={() => setExpandedTurmaId(null)} onChanged={loadAgain} root={{
-          id: `${escolaParam ?? "default"}:turma:${selectedTurma?.id ?? "closed"}`,
+          id: `${operationScope}:turma:${selectedTurma?.id ?? "closed"}`,
           title: selectedTurma ? formatTurmaDisplayName({ nome: selectedTurma.nome }) : "Perfil da turma",
           description: "Disciplinas atribuídas e operações pedagógicas.",
           content: selectedTurma && <ProfessorTurmaWorkspace key={JSON.stringify([operationScope, lessonYearId, selectedTurma.id])}

@@ -3,8 +3,9 @@ import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh"
 
 
 import { loadAgendaAssignments, type AgendaAssignment } from "./agendaAssignments";
-import React, { useEffect, useState, useMemo } from "react";
-import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
+import { usePortalDrawerGuard, usePortalDrawerNavigation, usePortalResourceRevalidation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { matchesProfessorResourceQuery } from "@/lib/professor/resource-search";
@@ -56,6 +57,7 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
 
   const [dirty, setDirty] = useState(false);
   const navigation = usePortalDrawerNavigation();
+  const { begin, cancel, isCurrent, finish } = usePortalLatestRead();
   usePortalDrawerGuard(dirty, saving || updatingId !== null);
   const [form, setForm] = useState({
     titulo: "",
@@ -72,16 +74,20 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
     setDirty(false);
     setForm(current => ({ ...current, titulo: "", descricao: "", conteudo: "", arquivo_url: "" }));
   };
-  const loadData = async (fresh = false) => {
+  const read = navigation?.read;
+  const loadData = useCallback(async (fresh = false) => {
+    const controller = begin();
+    if (!controller) return;
     try {
       setLoading(true);
       setLoadError(null);
       const [mRes, agendaItems] = await Promise.all([
-        (navigation ? navigation.read("/api/professor/materiais-pedagogicos", { fresh }) : fetch("/api/professor/materiais-pedagogicos", { cache: "no-store" })),
-        loadAgendaAssignments(initialAgenda),
+        (read ? read("/api/professor/materiais-pedagogicos", { fresh, signal: controller.signal }) : fetch("/api/professor/materiais-pedagogicos", { cache: "no-store", signal: controller.signal })),
+        loadAgendaAssignments(initialAgenda, controller.signal),
       ]);
 
       const mJson = await mRes.json();
+      if (!isCurrent(controller)) return;
 
       if (!mRes.ok || !mJson?.ok) throw new Error(mJson?.error || "Não foi possível carregar os materiais.");
       setMateriais(Array.isArray(mJson.items) ? mJson.items : []);
@@ -108,15 +114,17 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
         if (requestedAssignment) setForm((current) => current.turma_id ? current : { ...current, turma_id: requestedAssignment.turma_id, disciplina_id: requestedAssignment.disciplina_id });
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Não foi possível carregar os materiais.");
+      if (isCurrent(controller)) setLoadError(err instanceof Error ? err.message : "Não foi possível carregar os materiais.");
     } finally {
-      setLoading(false);
+      if (finish(controller)) setLoading(false);
     }
-  };
+  }, [read, initialAgenda, embedded, requestedTurmaId, requestedDisciplinaId, begin, isCurrent, finish]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    void loadData();
+    return cancel;
+  }, [loadData, cancel]);
+  usePortalResourceRevalidation("/api/professor/materiais-pedagogicos", () => { void loadData(false); }, loading || dirty || saving || updatingId !== null);
 
   const filteredMateriais = useMemo(() => {
     return materiais.filter((item) => (!embedded || ((!requestedTurmaId || item.turma_id === requestedTurmaId) && (!requestedDisciplinaId || item.disciplina_id === requestedDisciplinaId))) && matchesProfessorResourceQuery(searchTerm, item.titulo, item.descricao));

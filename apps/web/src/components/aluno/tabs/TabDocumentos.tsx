@@ -4,6 +4,7 @@ import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh"
 
 import { usePortalDrawerGuard, PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { useContext, useState, useEffect, useCallback, useRef } from "react";
+import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
 import { FileText, Download, Loader2, Clock, AlertCircle, Upload, ChevronRight } from "lucide-react";
 import { PortalSurface } from "@/components/portal/ui/PortalSurface";
 import { PortalEmptyState } from "@/components/portal/ui/PortalEmptyState";
@@ -89,6 +90,8 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
   const navigation = usePortalDrawerNavigation();
   const read = navigation?.read;
   const catalogSequence = useRef(0);
+  const { begin, cancel, isCurrent, finish } = usePortalLatestRead();
+  const [catalogReading, setCatalogReading] = useState(false);
   usePortalDrawerGuard(false, loading !== null);
   const visibleDocs = docs.filter((doc) =>
     (!serviceCode || doc.codigo === serviceCode)
@@ -96,38 +99,41 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
 
   const catalogPending = useRef(0);
   const fetchCatalogo = useCallback(async (quiet = false, fresh = true) => {
+    const controller = begin();
+    if (!controller) return false;
+    setCatalogReading(true);
     catalogPending.current += 1;
     const sequence = ++catalogSequence.current;
     setCatalogError(null);
     if (!quiet) setFetching(true);
     try {
-      const res = await (read ? read(`/api/aluno/documentos/catalogo${query}`, { fresh }) : fetch(`/api/aluno/documentos/catalogo${query}`, { cache: "no-store" }));
+      const res = await (read ? read(`/api/aluno/documentos/catalogo${query}`, { fresh, signal: controller.signal }) : fetch(`/api/aluno/documentos/catalogo${query}`, { cache: "no-store", signal: controller.signal }));
       const json = await res.json();
-      if (sequence !== catalogSequence.current) return false;
+      if (sequence !== catalogSequence.current || !isCurrent(controller)) return false;
       if (!res.ok || !json.ok) throw new Error(json.error || "Não foi possível carregar a Secretaria Digital.");
       setDocs(json.documentos ?? []);
       setDadosPagamento(json.dados_pagamento ?? null);
       return true;
     } catch (err) {
-      if (sequence !== catalogSequence.current) return false;
+      if (sequence !== catalogSequence.current || !isCurrent(controller)) return false;
       if (!quiet) setDocs([]);
       setCatalogError(err instanceof Error ? err.message : "Não foi possível carregar os serviços.");
       return false;
     } finally {
       catalogPending.current -= 1;
-      if (sequence === catalogSequence.current) setFetching(false);
+      if (sequence === catalogSequence.current && finish(controller)) { setFetching(false); setCatalogReading(false); }
     }
-  }, [query, read]);
+  }, [query, read, begin, isCurrent, finish]);
 
   useEffect(() => {
     setDocs([]);
     setSelectedDoc(null);
     setShowDrawer(false);
     void fetchCatalogo(false, false);
-    return () => { catalogSequence.current += 1; };
-  }, [fetchCatalogo]);
+    return () => { catalogSequence.current += 1; cancel(); };
+  }, [fetchCatalogo, cancel]);
 
-  usePortalResourceRevalidation("/api/aluno/documentos/catalogo", () => { if (!catalogPending.current) void fetchCatalogo(true, false); }, loading !== null || !active || showDrawer);
+  usePortalResourceRevalidation("/api/aluno/documentos/catalogo", () => { void fetchCatalogo(true, false); }, catalogReading || loading !== null || !active || showDrawer);
 
   const hasPending = docs.some((item) => item.status === "pending");
   useEffect(() => {

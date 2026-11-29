@@ -33,11 +33,11 @@ export function AcademicoWorkspace({ embedded = false, initialTab, initialServic
   const [visited, setVisited] = useState<AcademicTab[]>([selectedFromUrl]);
   const [focusService, setFocusService] = useState<string | null>(initialServiceCode ?? null);
 
-  const navigateTab = useCallback((tab: AcademicTab, service?: string) => {
+  const navigateTab = useCallback((tab: AcademicTab, service?: string | null) => {
     if (guarded) return;
     setActiveTab(tab);
     setVisited((current) => current.includes(tab) ? current : [...current, tab]);
-    setFocusService(tab === "documentos" ? service ?? null : null);
+    if (tab === "documentos" && service !== undefined) setFocusService(service);
     // Muda apenas o separador. Não executa navegação Next nem remonta
     // o layout servidor; preserva aluno, ano letivo e os dados já carregados.
     if (embedded) return;
@@ -72,7 +72,7 @@ export function AcademicoWorkspace({ embedded = false, initialTab, initialServic
       <PortalTabs items={sections} value={activeTab} onChange={navigateTab}
         layout="compact" idPrefix="academic" label="Área académica" testId="academic-local-tabs" />
       <section id="academic-panel-notas" role="tabpanel" aria-labelledby="academic-tab-notas" hidden={activeTab !== "notas"} tabIndex={0}>
-        {visited.includes("notas") && <PortalTabActivity active={activeTab === "notas"}><TabNotas embedded onOpenDocuments={(serviceCode) => navigateTab("documentos", serviceCode ?? undefined)} /></PortalTabActivity>}
+        {visited.includes("notas") && <PortalTabActivity active={activeTab === "notas"}><TabNotas embedded onOpenDocuments={(serviceCode) => navigateTab("documentos", serviceCode ?? null)} /></PortalTabActivity>}
       </section>
       <section id="academic-panel-disciplinas" role="tabpanel" aria-labelledby="academic-tab-disciplinas" hidden={activeTab !== "disciplinas"} tabIndex={0}>
         {visited.includes("disciplinas") && <PortalTabActivity active={activeTab === "disciplinas"}><DisciplinasList /></PortalTabActivity>}

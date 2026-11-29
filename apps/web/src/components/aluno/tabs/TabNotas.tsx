@@ -103,7 +103,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
   const navigation = usePortalDrawerNavigation();
   const frameActive = useContext(PortalFrameActiveContext);
   const read = navigation?.read;
-  usePortalResourceRevalidation("/api/aluno/minhas-notas", () => setRefreshVersion(v => v + 1), paymentBusy || reapreciacaoSaving || melhoriaSaving);
+  usePortalResourceRevalidation("/api/aluno/minhas-notas", () => setRefreshVersion(v => v + 1), paymentOpen || paymentBusy || reapreciacaoSaving || melhoriaSaving);
   usePortalDrawerGuard(Boolean((reapreciacaoDisc && reapreciacaoMotivo.trim()) || (melhoriaDisc && melhoriaMotivo.trim())), paymentBusy || reapreciacaoSaving || melhoriaSaving);
   const closeReapreciacao = () => { if (reapreciacaoSaving || (reapreciacaoMotivo.trim() && !window.confirm("Descartar o pedido não enviado?"))) return; setReapreciacaoDisc(null); setReapreciacaoMotivo(""); };
   const closeMelhoria = () => { if (melhoriaSaving || (melhoriaMotivo.trim() && !window.confirm("Descartar o pedido não enviado?"))) return; setMelhoriaDisc(null); setMelhoriaMotivo(""); };
@@ -284,6 +284,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
           setPaymentIntentId(servico?.pagamento_intent_id ?? null);
           setBoletimPago(Boolean(catalog.boletim_pago));
           } catch {
+            if (!active) return;
             // A autorização de consulta vem do servidor, não do catálogo.
             // Sem confirmação do catálogo, manter o PDF indisponível.
             setBoletimPago(false);
@@ -319,9 +320,8 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
     setCurriculumError(null);
     void (async () => {
       try {
-        const response = await fetch(`/api/aluno/disciplinas${bulletinQuery}`, {
-          cache: "no-store", signal: controller.signal,
-        });
+        const url = `/api/aluno/disciplinas${bulletinQuery}`;
+        const response = await (read ? read(url, { signal: controller.signal, fresh: curriculumRefresh > 0 }) : fetch(url, { cache: "no-store", signal: controller.signal }));
         const json = await response.json() as {
           ok?: boolean; error?: string; disciplinas?: Array<{ id: string; nome: string; periodos_ativos?: number[] | null }>;
           context?: { anoLetivoLabel?: string | null };
@@ -349,7 +349,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
       }
     })();
     return () => { active = false; controller.abort(); };
-  }, [bulletinQuery, curriculumRefresh]);
+  }, [bulletinQuery, curriculumRefresh, read]);
 
   // Fail closed synchronously on student/year change, before effects clear prior state.
   const safeIsLiberado = loadedScope === bulletinQuery && isLiberado;

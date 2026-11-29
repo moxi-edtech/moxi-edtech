@@ -3,7 +3,8 @@ import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh"
 
 
 import { loadAgendaAssignments, type AgendaAssignment } from "./agendaAssignments";
-import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { usePortalDrawerGuard, usePortalDrawerNavigation, usePortalResourceRevalidation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileText, Send, Save, Pencil } from "lucide-react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
@@ -35,6 +36,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const navigation = usePortalDrawerNavigation();
+  const { begin, cancel, isCurrent, finish } = usePortalLatestRead();
   const read = navigation?.read;
   usePortalDrawerGuard(dirty, saving);
   const [message, setMessage] = useState<string | null>(null);
@@ -43,10 +45,13 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async (fresh = false) => {
+    const controller = begin();
+    if (!controller) return;
     setLoading(true); setLoadError(null);
     try {
-      const [agendaItems, plansRes] = await Promise.all([loadAgendaAssignments(initialAgenda), (read ? read("/api/professor/planos-aula", { fresh }) : fetch("/api/professor/planos-aula", { cache: "no-store" }))]);
+      const [agendaItems, plansRes] = await Promise.all([loadAgendaAssignments(initialAgenda, controller.signal), (read ? read("/api/professor/planos-aula", { fresh, signal: controller.signal }) : fetch("/api/professor/planos-aula", { cache: "no-store", signal: controller.signal }))]);
       const planData = await plansRes.json().catch(() => null);
+      if (!isCurrent(controller)) return;
       if (!plansRes.ok || !planData?.ok) throw new Error(planData?.error ?? "Não foi possível carregar os planos.");
       const map = new Map<string, Assignment>();
       for (const item of agendaItems) {
@@ -60,11 +65,12 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
       const matching = nextAssignments.filter((item) => item.turma_id === requestedTurmaId && (!requestedDisciplinaId || item.disciplina_id === requestedDisciplinaId));
       const requestedAssignment = matching.length === 1 ? matching[0] : undefined;
       if (requestedAssignment) setForm((current) => current.turma_id ? current : { ...current, turma_id: requestedAssignment.turma_id, disciplina_id: requestedAssignment.disciplina_id });
-    } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos."); }
-    finally { setLoading(false); }
-  }, [embedded, requestedTurmaId, requestedDisciplinaId, initialAgenda, read]);
+    } catch (cause) { if (isCurrent(controller)) setLoadError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos."); }
+    finally { if (finish(controller)) setLoading(false); }
+  }, [embedded, requestedTurmaId, requestedDisciplinaId, initialAgenda, read, begin, isCurrent, finish]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return cancel; }, [load, cancel]);
+  usePortalResourceRevalidation("/api/professor/planos-aula", () => { void load(false); }, loading || dirty || saving);
 
   const selectedAssignment = useMemo(() => assignments.find((item) => item.turma_id === form.turma_id && item.disciplina_id === form.disciplina_id), [assignments, form.disciplina_id, form.turma_id]);
   const update = (key: keyof typeof emptyForm, value: string) => { setDirty(true); setForm((current) => ({ ...current, [key]: value })); };

@@ -88,7 +88,10 @@ export function PortalDrawerNavigator({ root, open, onClose, onReopen, onChanged
       const next = { ...prior };
       if (guard) next[sourceId] = guard;
       else delete next[sourceId];
-      return { ...current, [frameId]: next };
+      if (Object.keys(next).length) return { ...current, [frameId]: next };
+      const remaining = { ...current };
+      delete remaining[frameId];
+      return remaining;
     });
   }, []);
   const activeIds = [root.id, ...entries.map(entry => entry.frame.id)];
