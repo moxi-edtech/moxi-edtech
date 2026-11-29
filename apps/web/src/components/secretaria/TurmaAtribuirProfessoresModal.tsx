@@ -100,8 +100,11 @@ export default function TurmaAtribuirProfessoresModal({
     const res = await fetch(`/api/secretaria/turmas/${turma.id}/disciplinas?escola_id=${escolaId}`, { cache: "no-store" });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok || !Array.isArray(json.items)) {
-      throw new Error(json?.error || "Não foi possível carregar as disciplinas da turma.");
+      const message = json?.error || "Não foi possível carregar as disciplinas da turma.";
+      setLoadError(message);
+      throw new Error(message);
     }
+    setLoadError(null);
     setDisciplinas(json.items);
     return json.items as DisciplinaItem[];
   }, [escolaId, turma.id]);
@@ -307,7 +310,7 @@ export default function TurmaAtribuirProfessoresModal({
     if (!professor.user_id || disc.professor?.id || savingId || bulkSaving) return;
     setSavingId(disc.curso_matriz_id);
     try {
-      const res = await fetch(`/api/secretaria/turmas/${turma.id}/atribuir-professor`, {
+      const res = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/atribuir-professor`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -536,7 +539,7 @@ export default function TurmaAtribuirProfessoresModal({
                     </div>
                     <p className={`mt-1 flex items-center gap-1 text-xs ${hasProf ? "text-klasse-green" : "text-amber-700"}`}>
                       {hasProf ? <UserCheck size={13}/> : <UserX size={13}/>}
-                      {hasProf ? disc.professor?.nome || "Professor atribuído" : "Sem professor"}
+                      {hasProf ? disc.professor?.nome || currentTeacher?.nome || "Professor atribuído" : "Sem professor"}
                     </p>
                   </div>
                   {!expanded && !hasProf && isPublished && (
@@ -579,7 +582,7 @@ export default function TurmaAtribuirProfessoresModal({
                   <div className="mt-3 space-y-3 rounded-xl border border-border bg-muted p-3">
                     <p className="text-sm font-semibold text-foreground">Substituir professor · {disc.disciplina?.nome}</p>
                     <p className="text-xs text-muted-foreground">
-                      Atual: <strong>{disc.professor?.nome || "Professor atribuído"}</strong>
+                      Atual: <strong>{disc.professor?.nome || currentTeacher?.nome || "Professor atribuído"}</strong>
                     </p>
                     <label className="block space-y-1">
                       <span className="text-xs font-semibold text-foreground">Novo professor</span>
