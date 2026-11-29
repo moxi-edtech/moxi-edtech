@@ -1,9 +1,10 @@
 "use client";
 import { useEffect,useLayoutEffect,useRef,useState,type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { createPortal } from "react-dom";
 import { EditorContent,Extension,Node,NodeViewWrapper,ReactNodeViewRenderer,useEditor,useEditorState,type JSONContent,type NodeViewProps } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin,PluginKey } from "@tiptap/pm/state";
 import { Decoration,DecorationSet } from "@tiptap/pm/view";
 import { Bold,Italic,Underline,Sigma,Check,Undo2,Redo2,SlidersHorizontal,TextCursorInput } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -29,7 +30,33 @@ const FormulaNode=Node.create({
  renderHTML({node}){return ["span",{"data-prova-formula":""},String(node.attrs.latex??"")];},
  addNodeView(){return ReactNodeViewRenderer(FormulaView);}
 });
-const markNames=["bold","italic","underline"] as const;
+// A UI-only widget: no placeholder node or draft formula enters the document,
+ // history, JSON, printing or the persistence callback. ProseMirror owns its
+ // position; React owns the composer mounted inside its non-editable host.
+ type FormulaDraft={latex:string;from:number;to:number;host?:HTMLElement};
+ const formulaSlotKey=new PluginKey<DecorationSet>("provaFormulaSlot");
+ const FormulaSlot=Extension.create({name:"provaFormulaSlot",addProseMirrorPlugins(){
+  return [new Plugin<DecorationSet>({
+   key:formulaSlotKey,
+   state:{
+    init:()=>DecorationSet.empty,
+    apply(tr,previous){
+     const draft=tr.getMeta(formulaSlotKey) as FormulaDraft|null|undefined;
+     if(draft===null)return DecorationSet.empty;
+     if(!draft?.host)return previous.map(tr.mapping,tr.doc);
+     const host=draft.host;
+     const decorations=[Decoration.widget(draft.from,()=>host,{side:-1,key:"prova-formula-draft",stopEvent:()=>true,ignoreSelection:true})];
+     const node=tr.doc.nodeAt(draft.from);
+     if(draft.latex&&node?.type.name==="formula"&&draft.to-draft.from===node.nodeSize){
+      decorations.push(Decoration.node(draft.from,draft.to,{style:"display:none","aria-hidden":"true","data-prova-formula-replaced":""}));
+     }
+     return DecorationSet.create(tr.doc,decorations);
+    }
+   },
+   props:{decorations(state){return formulaSlotKey.getState(state)??DecorationSet.empty;}}
+  })];
+ }});
+ const markNames=["bold","italic","underline"] as const;
 function toEditor(block:Bloco):JSONContent{
  const segments:RichSegment[]=block.rich?.segments??block.texto.split("\n").flatMap((text,index)=>[...(index?[{kind:"break" as const}]:[]),...(text?[{kind:"text" as const,text,marks:[]}]:[])]);
  const content:JSONContent[]=[{type:"paragraph",content:[]}];
@@ -83,7 +110,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  const profile=authoringProfiles[block.tipo];
  const changeRef=useRef(onChange);
  useLayoutEffect(()=>{changeRef.current=onChange;},[onChange]);
- const [formula,setFormula]=useState<{latex:string;from:number;to:number}|null>(null);
+ const [formula,setFormula]=useState<FormulaDraft|null>(null);
  const [formattingOpen,setFormattingOpen]=useState(false);
  const [limitNotice,setLimitNotice]=useState(false);
  const surface=useRef<HTMLDivElement>(null);
@@ -91,7 +118,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
  const wasFormulaOpen=useRef(false);
  const resumeWriting=useRef(false);
  const editor=useEditor({
-  immediatelyRender:false,extensions:[StarterKit.configure({blockquote:false,bulletList:false,orderedList:false,listItem:false,heading:false,codeBlock:false,code:false,strike:false,link:false,horizontalRule:false,trailingNode:false}),FormulaNode,EmptyQuestion,questionLimits(()=>setLimitNotice(true),!inline)],
+  immediatelyRender:false,extensions:[StarterKit.configure({blockquote:false,bulletList:false,orderedList:false,listItem:false,heading:false,codeBlock:false,code:false,strike:false,link:false,horizontalRule:false,trailingNode:false}),FormulaNode,FormulaSlot,EmptyQuestion,questionLimits(()=>setLimitNotice(true),!inline)],
   content:toEditor(block),
   editorProps:{attributes:{...(fieldId?{id:fieldId}:{}),"aria-label":label,...(placeholder?{"aria-placeholder":placeholder}:{}),role:"textbox","aria-multiline":"true",class:"min-w-0 max-w-full break-words px-3 py-3 text-base leading-relaxed outline-none whitespace-pre-wrap sm:text-sm"}},
   onCreate:({editor})=>{if(startWithFormula){const pos=editor.state.doc.content.size-1;editor.commands.setTextSelection(pos);setFormula({latex:"",from:pos,to:pos});}},
@@ -109,15 +136,8 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   // not in a delayed callback that depends on the interim active element.
   const open=Boolean(formula);
   if(open&&!wasFormulaOpen.current){
-   // Reveal the original selection inside the compact, read-only context.
-    if(inline&&editor&&formula){
-     const canvas=surface.current?.querySelector<HTMLElement>("[data-prova-formula-context]");
-     if(canvas){
-      const anchor=editor.view.coordsAtPos(formula.from);
-      const bounds=canvas.getBoundingClientRect();
-      if(anchor.top<bounds.top||anchor.bottom>bounds.bottom)canvas.scrollTop+=anchor.top-bounds.top-16;
-     }
-    }
+   // The compositor is mounted at the actual cursor/node position.
+    if(inline)formulaEntry.current?.scrollIntoView({block:"nearest",inline:"nearest"});
     formulaEntry.current?.focus({preventScroll:true});
   }else if(!open&&wasFormulaOpen.current&&!disabled){
    if(resumeWriting.current&&editor){resumeWriting.current=false;editor.view.focus();}
@@ -137,10 +157,20 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   const selectedNode=editor.state.doc.nodeAt(from);
   const latex=selectedNode?.type.name==="formula"&&to-from===selectedNode.nodeSize?String(selectedNode.attrs.latex??""):"";
   editor.setEditable(false,false);
-   setFormula({latex,from,to});onFormulaOpenChange?.(true);
+   const draft:FormulaDraft={latex,from,to};
+   if(inline){
+    const host=document.createElement("span");
+    host.className="not-prose my-2 block w-full min-w-0 max-w-full align-middle";
+    host.contentEditable="false";
+    host.setAttribute("data-prova-formula-slot","");
+    draft.host=host;
+    editor.view.dispatch(editor.state.tr.setMeta(formulaSlotKey,draft).setMeta("addToHistory",false));
+   }
+   setFormula(draft);onFormulaOpenChange?.(true);
  }
  function cancelFormula(){
   if(!editor||!formula)return;
+  if(formula.host)editor.view.dispatch(editor.state.tr.setMeta(formulaSlotKey,null).setMeta("addToHistory",false));
   editor.setEditable(!disabled,false);
   // Blur/hiding the contenteditable can collapse a DOM selection. Restore the
   // original atomic node selection explicitly before returning to the toolbar.
@@ -152,14 +182,39 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
   }
   setFormula(null);onFormulaOpenChange?.(false);
  }
- return <div ref={surface} onDoubleClickCapture={inline&&block.tipo==="calculo"?event=>{
+ const formulaPanel=formula?<div ref={formulaEntry} role="group" aria-label="Área de edição da fórmula" tabIndex={-1} onKeyDown={event=>{
+   // Scrollable previews can enter the browser's implicit tab order. From
+   // the entry landmark only, advance to the first actual editing action.
+   // All subsequent Tab/Shift+Tab navigation remains native.
+   if(event.key!=="Tab"||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.target!==event.currentTarget)return;
+   const first=event.currentTarget.querySelector<HTMLButtonElement>('button[data-formula-entry-action="true"]:not(:disabled)');
+   if(!first)return;
+   first.focus();
+   if(document.activeElement===first)event.preventDefault();
+  }} className={"min-w-0 rounded-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 "+(inline?"space-y-2 border border-border bg-card p-2":"")}>{inline&&<p className="text-xs font-medium text-muted-foreground">{formula.latex?"Editar expressão":"Inserir expressão no enunciado"}</p>}<FormulaInput initial={formula.latex} disabled={disabled} onCancel={cancelFormula} onInsert={latex=>{
+    if(disabled)return;
+    editor.setEditable(true,false);
+    const previous=editor.state.doc;
+    if(!editor.chain().insertContentAt({from:formula.from,to:formula.to},{type:"formula",attrs:{latex}}).run()||editor.state.doc===previous){
+     // Identical updates are legitimate; a rejected transaction must leave the composer open.
+     if(latex!==formula.latex){editor.setEditable(false,false);return;}
+    }
+    if(formula.host)editor.view.dispatch(editor.state.tr.setMeta(formulaSlotKey,null).setMeta("addToHistory",false));
+    if(inline&&formula.latex){
+      const after=formula.from+1;
+      if(after<=editor.state.doc.content.size)editor.commands.setTextSelection(after);
+     }
+     resumeWriting.current=inline;
+    setFormula(null);onFormulaOpenChange?.(false);
+  }}/></div>:null;
+ return <div ref={surface} onDoubleClickCapture={inline?event=>{
    if(blocked||!editor.isEditable||!(event.target instanceof Element)||!event.target.closest("[data-prova-inline-formula]"))return;
    const {from,to}=editor.state.selection,node=editor.state.doc.nodeAt(from);
    if(node?.type.name!=="formula"||to-from!==node.nodeSize)return;
    event.preventDefault();event.stopPropagation();openFormula();
   }:undefined} className="min-w-0 space-y-3 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
   <div className={"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border text-foreground focus-within:ring-4 focus-within:ring-klasse-gold/20 "+(formula&&!inline?"hidden":"")}>
-   <div className={"prova-writing relative order-first sm:order-last "+(inline&&formula?"max-h-32 overflow-y-auto bg-card group-data-[keyboard-open=true]/modal:max-h-24":"")} data-prova-canvas={inline&&formula?"formula-context":inline?profile.canvas:"desktop"} data-prova-formula-context={inline&&formula?"":undefined}>
+   <div className={"prova-writing relative order-first sm:order-last "+(inline&&formula?"bg-card":"")} data-prova-canvas={inline&&formula?"formula-context":inline?profile.canvas:"desktop"} data-prova-formula-context={inline&&formula?"":undefined}>
     {inline&&placeholder&&!formula&&<span data-prova-placeholder="" aria-hidden="true" className="pointer-events-none absolute left-3 right-3 top-3 text-base leading-relaxed text-muted-foreground sm:text-sm">{placeholder}</span>}<EditorContent editor={editor}/>
    </div>
    <div role="group" aria-label="Formatação do enunciado" className={(formula?"hidden":"flex")+" flex-wrap items-center gap-1 border-t border-border p-1 sm:order-first sm:border-b sm:border-t-0 sm:p-2 "+(inline?"bg-card":"bg-muted/30")}>
@@ -177,30 +232,7 @@ export default function RichQuestionEditor({block,onChange,onDone,disabled,label
    </div>
   </div>
   {limitNotice&&<p role="status" className="text-xs text-destructive">Limite da pergunta atingido: 3000 caracteres, 200 segmentos formatados ou 12 fórmulas.</p>}
-  {formula&&<div ref={formulaEntry} role="group" aria-label="Área de edição da fórmula" tabIndex={-1} onKeyDown={event=>{
-   // Scrollable previews can enter the browser's implicit tab order. From
-   // the entry landmark only, advance to the first actual editing action.
-   // All subsequent Tab/Shift+Tab navigation remains native.
-   if(event.key!=="Tab"||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.target!==event.currentTarget)return;
-   const first=event.currentTarget.querySelector<HTMLButtonElement>('button[data-formula-entry-action="true"]:not(:disabled)');
-   if(!first)return;
-   first.focus();
-   if(document.activeElement===first)event.preventDefault();
-  }} className={"min-w-0 rounded-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 "+(inline?"space-y-2 border border-border bg-card p-2":"")}>{inline&&<p className="text-xs font-medium text-muted-foreground">{formula.latex?"Editar expressão":"Inserir expressão no enunciado"}</p>}<FormulaInput initial={formula.latex} disabled={disabled} onCancel={cancelFormula} onInsert={latex=>{
-    if(disabled)return;
-    editor.setEditable(true,false);
-    const previous=editor.state.doc;
-    if(!editor.chain().insertContentAt({from:formula.from,to:formula.to},{type:"formula",attrs:{latex}}).run()||editor.state.doc===previous){
-     // Identical updates are legitimate; a rejected transaction must leave the composer open.
-     if(latex!==formula.latex){editor.setEditable(false,false);return;}
-    }
-    if(inline&&formula.latex){
-      const after=formula.from+1;
-      if(after<=editor.state.doc.content.size)editor.commands.setTextSelection(after);
-     }
-     resumeWriting.current=inline;
-    setFormula(null);onFormulaOpenChange?.(false);
-  }}/></div>}
+  {formulaPanel&&(formula?.host?createPortal(formulaPanel,formula.host):formulaPanel)}
   {!formula&&!inline&&onDone&&<div className="flex justify-end border-t border-border bg-card pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2"><Button type="button" className="w-full sm:w-auto" tone="gold" disabled={blocked} onClick={onDone}><Check/> Concluir edição</Button></div>}
  </div>;
 }

@@ -266,6 +266,9 @@ try{
    assert.equal(await prompt.isVisible(),true,"enunciado stays visible in formula mode");
    assert.equal(await prompt.getAttribute("contenteditable"),"false");
    assert.equal(await prompt.getAttribute("aria-readonly"),"true");
+   const slot=prompt.locator("[data-prova-formula-slot]");
+   assert.equal(await slot.getByRole("group",{name:"Área de edição da fórmula"}).count(),1,"composer occupies the original document position");
+   assert.equal(await slot.evaluate(el=>el.parentElement?.tagName==="P"),true,"inline widget is inside the original paragraph");
    assert.equal(await prompt.evaluate((el,previous)=>el===previous,inlineSurface),true,"no duplicate or remounted writing surface");
    assert.match(await prompt.textContent(),/Calcula a soma/);
    assert.equal(await math.getByLabel("Categoria de modelos").count(),0,"catalog is opt-in");
@@ -375,6 +378,7 @@ try{
    await dialog.getByRole("group",{name:"Formatação do enunciado"}).waitFor();
    assert.equal(await inlineQuestion.evaluate(el=>el===document.activeElement),true,"existing expression resumes writing");
    assert.equal(await inlineQuestion.getAttribute("aria-readonly"),"false");
+   assert.equal(await inlineQuestion.locator("[data-prova-formula-slot]").count(),0,"no ephemeral widget after apply");
    assert.equal(await dialog.getByRole("textbox",{name:"Enunciado 1"}).locator("math").count(),1,"update replaces, never duplicates");
   }
   if(width>=640)await dialog.getByRole("button",{name:"Concluir edição"}).click();
@@ -936,10 +940,12 @@ try{
   await alineaMath.waitFor();
   assert.equal(await alineaPrompt.isVisible(),true);
   assert.equal(await alineaPrompt.getAttribute("aria-readonly"),"true");
+   assert.equal(await alineaPrompt.locator("[data-prova-formula-slot]").getByRole("region",{name:"Editor matemático"}).count(),1);
   assert.equal(await typesDialog.getByRole("heading",{name:"Pergunta 1 · a)",exact:true}).isVisible(),true);
   assert.equal(await alineaPrompt.evaluate((el,previous)=>el===previous,alineaElement),true);
   await alineaMath.getByRole("button",{name:"Cancelar",exact:true}).click();
   assert.equal(await alineaPrompt.textContent(),alineaOriginal);
+   assert.equal(await alineaPrompt.locator("[data-prova-formula-slot]").count(),0,"cancel removes only the transient widget");
   assert.equal(await alineaPrompt.getAttribute("aria-readonly"),"false");
   assert.equal(await alineaPrompt.evaluate((el,previous)=>el===previous,alineaElement),true);
   await alineaElement.dispose();
@@ -1242,7 +1248,12 @@ try{
  const importPreview=fallback.getByLabel("Pré-visualização da expressão");
  assert.equal(await importedQuestion.isVisible(),true);
  assert.equal(await importedQuestion.getAttribute("aria-readonly"),"true");
- assert.equal(await importedQuestion.locator("annotation").textContent(),importedLatex,"original expression remains intact while editing draft");
+ const originalNode=importedQuestion.locator("[data-prova-inline-formula]");
+ assert.equal(await originalNode.locator("annotation").textContent(),importedLatex,"original document remains intact while editing draft");
+ assert.equal(await originalNode.isVisible(),false,"the original formula is visually replaced, not duplicated");
+ const importedSlot=importedQuestion.locator("[data-prova-formula-slot]");
+ assert.equal(await importedSlot.getByRole("region",{name:"Editor matemático",exact:true}).count(),1);
+ assert.equal(await importedSlot.evaluate(el=>el.parentElement?.tagName==="P"),true);
  assert.equal(await importPreview.locator("annotation").textContent(),importedLatex);
  await importPage.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="Área de edição da fórmula");
  assert.equal(await fallback.getByRole("textbox").count(),0,"opening imported editor must not mount an editable field");
