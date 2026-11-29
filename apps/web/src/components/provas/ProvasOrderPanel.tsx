@@ -3,7 +3,7 @@ import { useRef,useState } from "react";
 import { DndContext,DragOverlay,PointerSensor,useSensor,useSensors,useDraggable,useDroppable,closestCenter,type DragEndEvent } from "@dnd-kit/core";
 import { GripVertical,ChevronDown,FileText,Heading } from "lucide-react";
 import { tipos,type Bloco } from "@/lib/provas/schema";
-import { blockNumbering,groupSummaries,formatCotacao,moveChangesGroup } from "@/lib/provas/questionTemplates";
+import { blockNumbering,groupSummaries,formatCotacao,moveChangesGroup,moveChangesAlineaParent } from "@/lib/provas/questionTemplates";
 
 function excerpt(block:Bloco){
  const normalized=block.texto.replace(/\s+/g," ").trim();
@@ -38,7 +38,8 @@ export default function ProvasOrderPanel({blocks,disabled,onMove}:{blocks:readon
  const sensors=useSensors(useSensor(PointerSensor,{activationConstraint:{distance:6}}));
  function move(from:number,to:number){
   if(disabled||from===to||!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=blocks.length||to>=blocks.length)return;
-  if(moveChangesGroup(blocks,from,to)&&!window.confirm("Esta mudança altera a associação de perguntas ou textos de apoio aos grupos. Continuar?"))return;
+  if(moveChangesAlineaParent(blocks,from,to)){setAnnouncement("Mantenha as alíneas junto da pergunta principal.");return;}
+   if(moveChangesGroup(blocks,from,to)&&!window.confirm("Esta mudança altera a associação de perguntas ou textos de apoio aos grupos. Continuar?"))return;
   setExpandedRow(null);
   onMove(from,to);
   setAnnouncement("Bloco "+(from+1)+" movido para a posição "+(to+1)+".");
@@ -55,6 +56,6 @@ export default function ProvasOrderPanel({blocks,disabled,onMove}:{blocks:readon
    <ol aria-label="Ordem dos blocos" className="min-w-0 space-y-2">{blocks.map((block,index)=><Row key={rowKeys.get(block)??index} rowId={rowKeys.get(block)??index} block={block} numbering={numbering[index]} summary={block.tipo==="grupo"?groups[numbering[index].group-1]:undefined} index={index} total={blocks.length} disabled={disabled||blocks.length<2} expanded={expandedRow===(rowKeys.get(block)??index)} onToggle={()=>setExpandedRow(v=>v===(rowKeys.get(block)??index)?null:(rowKeys.get(block)??index))} onMove={move}/>)}</ol>
    <DragOverlay dropAnimation={null}>{dragIndex!==null&&blocks[dragIndex]?<div className="max-w-[280px] truncate rounded-xl border border-klasse-gold bg-card p-3 text-sm font-medium shadow-sm">{excerpt(blocks[dragIndex])}</div>:null}</DragOverlay>
   </DndContext>
-  <p role="status" className="sr-only">{announcement}</p>
+  <p role="status" className={announcement.startsWith("Mantenha")?"text-sm text-destructive":"sr-only"}>{announcement}</p>
  </section>;
 }

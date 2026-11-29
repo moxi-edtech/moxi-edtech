@@ -1028,10 +1028,21 @@ try{
   await noOverflow(typesPage,"figura contextual "+tipo);
  }
  await visit(3);
+ const compound=typesDialog.getByRole("group",{name:"Partes da pergunta"});
+ assert.match(await typesDialog.getByLabel("Cotação da pergunta composta").innerText(),/5 val/);
+ await compound.getByRole("button",{name:/a\)/}).click();
+ await typesDialog.getByRole("textbox",{name:"Enunciado a",exact:true}).waitFor();
+ assert.equal(await compound.getByRole("button",{name:/a\)/}).getAttribute("aria-pressed"),"true");
  await typesDialog.getByRole("button",{name:"Adicionar alínea",exact:true}).click();
  await typesDialog.getByText("Da pergunta 1 · b)",{exact:true}).waitFor();
  await typesDialog.getByRole("textbox",{name:"Enunciado b",exact:true}).fill("Justificação adicional.");
  await typesDialog.getByLabel("Cotação da alínea b)",{exact:true}).fill("1");
+ assert.match(await typesDialog.getByLabel("Cotação da pergunta composta").innerText(),/6 val/);
+ await compound.getByRole("button",{name:"Enunciado",exact:true}).click();
+ assert.equal(await typesDialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).textContent(),"Explique a energia.");
+ await compound.getByRole("button",{name:/b\)/}).click();
+ assert.equal(await typesDialog.getByRole("textbox",{name:"Enunciado b",exact:true}).textContent(),"Justificação adicional.");
+ assert.equal(await typesDialog.getByLabel("Cotação da alínea b)",{exact:true}).inputValue(),"1");
  await typesDialog.getByRole("button",{name:"Guardar rascunho",exact:true}).click();
  await typesDialog.getByRole("status").filter({hasText:"Prova guardada."}).waitFor();
  assert.equal(typedSaves,1);

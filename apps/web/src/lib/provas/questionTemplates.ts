@@ -100,6 +100,29 @@ export function alineaParentIndex(blocks:readonly Bloco[],index:number):number|n
  }
  return null;
 }
+/** Derived presentation; never persist or double count the subtotal. */
+export function questionFamily(blocks:readonly Bloco[],index:number){
+ const block=blocks[index];if(!block||!isQuestion(block.tipo))return null;
+ const parent=block.tipo==="alinea"?alineaParentIndex(blocks,index):index;
+ if(parent===null)return null;
+ const children:number[]=[];
+ for(let i=parent+1;i<blocks.length;i++){
+  const tipo=blocks[i].tipo;
+  if(tipo==="grupo"||isQuestion(tipo)&&tipo!=="alinea")break;
+  if(tipo==="alinea")children.push(i);
+ }
+ const own=blocks[parent].cotacao_cent??0;
+ const childrenTotal=children.reduce((total,i)=>total+(blocks[i].cotacao_cent??0),0);
+ return {parent,children,own,childrenTotal,total:own+childrenTotal};
+}
+export function moveChangesAlineaParent(blocks:readonly Bloco[],from:number,to:number):boolean{
+ const next=[...blocks];const [moved]=next.splice(from,1);if(!moved)return false;next.splice(to,0,moved);
+ return blocks.some((b,i)=>{
+  if(b.tipo!=="alinea")return false;
+  const before=alineaParentIndex(blocks,i),after=alineaParentIndex(next,next.indexOf(b));
+  return (before===null?null:blocks[before])!==(after===null?null:next[after]);
+ });
+}
 export function alineaInsertionIndex(blocks:readonly Bloco[],index:number):number|null{
  const block=blocks[index];if(!block||!isQuestion(block.tipo))return null;
  const parent=block.tipo==="alinea"?alineaParentIndex(blocks,index):index;

@@ -812,3 +812,15 @@ test("figure mutations work across all eight eligible block types and preserve c
  assert.equal(replaced[0].figuras[5].alt,"Substituída");
  assert.equal(figureCount(mutateBlockFigure(replaced,0,{kind:"remove",position:5})),FIGURE_MAX_PER_EXAM-1);
 });
+
+
+test("compound questions derive totals and prevent silent reassignment",()=>{
+ const {questionFamily,moveChangesAlineaParent,questionTemplate}=require("../../src/lib/provas/questionTemplates.ts");
+ const blocks=["discursiva","alinea","texto","alinea","calculo","alinea","grupo","alinea"].map(questionTemplate);
+ blocks[0].cotacao_cent=300;blocks[1].cotacao_cent=200;blocks[3].cotacao_cent=100;
+ assert.deepEqual(questionFamily(blocks,3),{parent:0,children:[1,3],own:300,childrenTotal:300,total:600});
+ assert.equal(questionFamily(blocks,7),null);
+ assert.equal(moveChangesAlineaParent(blocks,1,3),false);
+ assert.equal(moveChangesAlineaParent(blocks,1,5),true);
+ assert.equal(moveChangesAlineaParent(blocks,0,4),true);
+});

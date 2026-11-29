@@ -13,7 +13,7 @@ import { mathMarkup } from "@/lib/provas/math";
 import { formatClasseProva } from "@/lib/provas/academicLabels";
 import { safeLogoData } from "@/lib/provas/branding";
 import { PROVA_PAPER,respostaLayout,apresentacoes,type Apresentacao,type RespostaFormato } from "@/lib/provas/layout";
-import { questionTemplate,placeholders,suggestedTypes,isQuestion,formatCotacao,blockNumbering,blockFieldLabel,questionTypes,structureTypes,structureLabels,structureHelp,groupSummaries,groupTitleInput,UNTITLED_GROUP,authoringProfiles,showAnswerSettings,alineaParentIndex,alineaInsertionIndex,blockEditorKind,questionInsertionIndex,supportInsertionIndex } from "@/lib/provas/questionTemplates";
+import { questionTemplate,placeholders,suggestedTypes,isQuestion,formatCotacao,blockNumbering,blockFieldLabel,questionTypes,structureTypes,structureLabels,structureHelp,groupSummaries,groupTitleInput,UNTITLED_GROUP,authoringProfiles,showAnswerSettings,alineaParentIndex,alineaInsertionIndex,questionFamily,moveChangesAlineaParent,blockEditorKind,questionInsertionIndex,supportInsertionIndex } from "@/lib/provas/questionTemplates";
 import { cotacaoStatus } from "@/lib/provas/cotacao";
 import CotacaoInput from "./CotacaoInput";
 import ProvasFilters,{type ProvasColumn} from "./ProvasFilters";
@@ -89,6 +89,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  const currentBlock=Math.max(0,Math.min(activeBlock,(form?.conteudo.length??1)-1));
  const currentKind=blockEditorKind(form?.conteudo[currentBlock]?.tipo??"discursiva");
  const numbering=blockNumbering(form?.conteudo??[]);
+ const family=questionFamily(form?.conteudo??[],currentBlock);
  const groups=groupSummaries(form?.conteudo??[]);
  const emptyGroups=groups.filter(g=>g.questions===0);
  const groupAt=(index:number)=>groups[(numbering[index]?.group??0)-1];
@@ -179,7 +180,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   </label>;
  }
  function typeControl(block:Bloco,index:number,contextual=false){return <label className={singleQuestion?"grid w-full min-w-0 gap-1 text-sm":"flex w-full min-w-0 items-center gap-2 text-sm sm:w-auto"}><span className="shrink-0 font-medium text-muted-foreground">{contextual?"Alterar tipo":singleQuestion?"Tipo":isQuestion(block.tipo)?"Tipo de pergunta":"Tipo de elemento"}</span><span className="relative block min-w-0"><select id={"provas-block-type-"+index} aria-label={"Tipo do bloco "+(index+1)} className={input+" h-11 appearance-none pr-8 text-foreground"} value={block.tipo} disabled={richIndex!==null} onChange={e=>{if(contextual)closeContext(true);setQuestionType(index,e.target.value as Bloco["tipo"]);}}><optgroup label="Perguntas avaliativas">{questionTypes.map(key=><option key={key} value={key}>{tipos[key]}</option>)}</optgroup><optgroup label="Elementos de estrutura">{structureTypes.map(key=><option key={key} value={key}>{structureLabels[key]}</option>)}</optgroup></select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/></span></label>;}
- function questionScore(block:Bloco,index:number){return authoringProfiles[block.tipo].score&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?<label className="grid min-w-0 gap-1 text-sm font-medium text-muted-foreground">{singleQuestion?"Cotação":"Cotação (valores)"}<CotacaoInput label={"Cotação da "+numbering[index].label.toLowerCase()} className={input+" h-11 text-foreground font-normal"} value={block.cotacao_cent} disabled={richIndex!==null} onChange={v=>patch(index,{cotacao_cent:v})}/>{block.cotacao_cent!==undefined&&cotacaoMax!==null&&block.cotacao_cent>cotacaoMax&&<span className="text-xs text-destructive">Excede a escala da classe.</span>}</label>:null;}
+ function questionScore(block:Bloco,index:number){return authoringProfiles[block.tipo].score&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?<label className="grid min-w-0 gap-1 text-sm font-medium text-muted-foreground">{singleQuestion?(block.tipo!=="alinea"&&questionFamily(form?.conteudo??[],index)?.children.length?"Cotação própria":"Cotação"):"Cotação (valores)"}<CotacaoInput label={"Cotação da "+numbering[index].label.toLowerCase()} className={input+" h-11 text-foreground font-normal"} value={block.cotacao_cent} disabled={richIndex!==null} onChange={v=>patch(index,{cotacao_cent:v})}/>{block.cotacao_cent!==undefined&&cotacaoMax!==null&&block.cotacao_cent>cotacaoMax&&<span className="text-xs text-destructive">Excede a escala da classe.</span>}</label>:null;}
  function focusBlock(index:number,field:"heading"|"type"|"text"="heading"){
   requestAnimationFrame(()=>{
    const target=document.getElementById(field==="heading"?"provas-block-heading-"+index:field==="type"?"provas-block-type-"+index:"provas-block-"+index);
@@ -210,6 +211,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  function removeBlock(index:number){
   if(!form||richIndex!==null||busy||confirm||discard||form.conteudo.length<=1)return;
   const block=form.conteudo[index];if(!block)return;
+  if(block.tipo!=="alinea"&&questionFamily(form.conteudo,index)?.children.length){setError("Remova primeiro as alíneas desta pergunta.");return;}
   if((block.texto.trim()||block.alternativas?.some(a=>a.trim())||block.cotacao_cent!==undefined||block.figuras?.length)&&!window.confirm("Remover este bloco da prova?"))return;
   change("conteudo",form.conteudo.filter((_,i)=>i!==index));
   const next=currentBlock>index?currentBlock-1:Math.min(currentBlock,form.conteudo.length-2);
@@ -220,6 +222,10 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  function setQuestionType(index:number,tipo:Bloco["tipo"]){
   if(!form||richIndex!==null)return;
   const b=form.conteudo[index];if(!b||b.tipo===tipo)return;
+  if(b.tipo!=="alinea"&&questionFamily(form.conteudo,index)?.children.length&&(!isQuestion(tipo)||tipo==="alinea")){setError("Remova primeiro as alíneas para alterar este tipo.");return;}
+  if(tipo==="alinea"&&alineaParentIndex(form.conteudo,index)===null){setError("Adicione a alínea a partir de uma pergunta principal.");return;}
+  if(b.tipo==="alinea"&&tipo!=="alinea"&&(isQuestion(tipo)||tipo==="grupo")&&questionFamily(form.conteudo,index)?.children.some(i=>i>index)){setError("A alteração separaria as alíneas seguintes da pergunta principal.");return;}
+  if(!isQuestion(b.tipo)&&tipo!=="alinea"&&(tipo==="grupo"||isQuestion(tipo))&&form.conteudo.slice(index+1).find(v=>v.tipo!=="texto")?.tipo==="alinea"){setError("A alteração separaria as alíneas da pergunta principal.");return;}
   if((b.alternativas?.some(a=>a.trim())&&tipo!=="escolha"||b.cotacao_cent!==undefined&&!isQuestion(tipo)||b.figuras?.length&&tipo==="grupo")&&!window.confirm("Alterar o tipo remove dados incompatíveis. Continuar?"))return;
   const next:Bloco={...questionTemplate(tipo),texto:tipo==="grupo"&&!b.texto.trim()?UNTITLED_GROUP:b.tipo==="grupo"&&b.texto===UNTITLED_GROUP?"":b.texto,...(b.rich?{rich:b.rich}:{}),...(b.figuras&&tipo!=="grupo"?{figuras:b.figuras}:{}),...(isQuestion(tipo)&&b.cotacao_cent!==undefined?{cotacao_cent:b.cotacao_cent}:{}),...(isQuestion(tipo)&&isQuestion(b.tipo)&&b.resposta_formato!==undefined?{resposta_formato:b.resposta_formato,linhas:b.linhas}:{})};
   change("conteudo",form.conteudo.map((item,i)=>i===index?next:item));
@@ -227,6 +233,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  }
  function reorder(from:number,to:number){
   if(!form||richIndex!==null||busy||confirm||discard||!Number.isInteger(from)||!Number.isInteger(to)||from===to||from<0||to<0||from>=form.conteudo.length||to>=form.conteudo.length)return;
+  if(moveChangesAlineaParent(form.conteudo,from,to)){setError("Mantenha as alíneas junto da pergunta principal.");return;}
   const blocks=[...form.conteudo],active=blocks[currentBlock];
   const [moved]=blocks.splice(from,1);
   blocks.splice(to,0,moved);
@@ -485,7 +492,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
       {!singleQuestion&&<p className="text-sm text-muted-foreground">{form.conteudo.filter(b=>isQuestion(b.tipo)).length} pergunta(s)</p>}
      {singleQuestion&&!inlineFormula&&<div className="space-y-2 group-data-[keyboard-open=true]/modal:hidden">
       <div className="flex flex-wrap items-center justify-between gap-2">
-       <p role="status" id={"provas-block-heading-"+currentBlock} tabIndex={-1} className="text-sm font-semibold text-foreground">{mixed?numbering[currentBlock]?.label:"Pergunta "+(currentBlock+1)+" de "+form.conteudo.length}</p>
+       <p role="status" id={"provas-block-heading-"+currentBlock} tabIndex={-1} className="text-sm font-semibold text-foreground">{family&&family.children.length?numbering[family.parent].label+(currentBlock!==family.parent?" · "+numbering[currentBlock].short:""):mixed?numbering[currentBlock]?.label:"Pergunta "+(currentBlock+1)+" de "+form.conteudo.length}</p>
        {currentKind==="question"&&cotacaoMax!==null&&cotacaoMax>0&&<span aria-live="polite" aria-label="Cotação total" className={"ml-auto whitespace-nowrap text-sm font-semibold tabular-nums "+(cotacao.total>cotacaoMax?"text-destructive":"text-foreground")}>{formatCotacao(cotacao.total)} / {formatCotacao(cotacaoMax)}</span>}
        <Button ref={contextTrigger} type="button" variant="ghost" size="sm" aria-label={isQuestion(form.conteudo[currentBlock].tipo)?"Opções da pergunta":"Opções do elemento"} aria-expanded={contextPanel!==null} aria-controls="provas-context-panel" className="min-h-11 shrink-0 gap-1 px-2 text-xs text-muted-foreground" onClick={()=>setContextPanel(v=>v?null:"options")}><Ellipsis className="size-4"/> {contextPanel?"Fechar":"Opções"}</Button>
       </div>
@@ -498,7 +505,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
           {structureTypes.map(tipo=><Button key={tipo} type="button" size="sm" variant="ghost" className="w-full justify-start" disabled={busy||form.conteudo.length>=80} onClick={()=>appendBlock(tipo,tipo==="texto")}><Plus/> {structureLabels[tipo]}</Button>)}
           {currentKind!=="question"&&typeControl(form.conteudo[currentBlock],currentBlock,true)}
           {form.conteudo.length>1&&<Button type="button" size="sm" variant="ghost" className="w-full justify-start" onClick={()=>setContextPanel("outline")}><ListOrdered/> Estrutura da prova</Button>}
-          {!["discursiva","calculo"].includes(form.conteudo[currentBlock].tipo)&&!form.conteudo.some((child,j)=>child.tipo==="alinea"&&alineaParentIndex(form.conteudo,j)===currentBlock)&&alineaInsertionIndex(form.conteudo,currentBlock)!==null&&<Button type="button" size="sm" variant="ghost" className="w-full justify-start" disabled={busy||form.conteudo.length>=80} onClick={()=>appendAlinea(currentBlock)}><Plus/> Adicionar alínea</Button>}
+          {!family?.children.length&&!["discursiva","calculo","alinea"].includes(form.conteudo[currentBlock].tipo)&&alineaInsertionIndex(form.conteudo,currentBlock)!==null&&<Button type="button" size="sm" variant="ghost" className="w-full justify-start" disabled={busy||form.conteudo.length>=80} onClick={()=>appendAlinea(currentBlock)}><Plus/> Adicionar alínea</Button>}
           {authoringProfiles[form.conteudo[currentBlock].tipo].answer==="none"&&!showAnswerSettings(form.conteudo[currentBlock],answerOverride===currentBlock)&&<Button type="button" size="sm" variant="ghost" className="w-full justify-start" disabled={busy} onClick={()=>{closeContext(true);setAnswerOverride(currentBlock);}}><Plus/> Configurar espaço de resposta</Button>}
           {form.conteudo.length>1&&<Button type="button" size="sm" variant="ghost" className="w-full justify-start" disabled={busy} onClick={showOrder}><ListOrdered/> Organizar perguntas</Button>}
           <Button type="button" size="sm" variant="ghost" className="w-full justify-start text-destructive" aria-label={"Remover bloco "+(currentBlock+1)} disabled={busy||form.conteudo.length===1} onClick={()=>{closeContext(true);removeBlock(currentBlock);}}><Trash2/> Remover</Button>
@@ -519,7 +526,15 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
        <div>{!singleQuestion&&<p className="text-xs text-muted-foreground">{groupAt(index).label}</p>}<p className="text-sm font-semibold">{groupAt(index).questions} pergunta(s){!cotacao.qualitative?" · "+formatCotacao(groupAt(index).total)+" val.":""}</p>{!cotacao.qualitative&&groupAt(index).questions>0&&groupAt(index).assigned<groupAt(index).questions&&<p className="text-xs text-muted-foreground">{groupAt(index).questions-groupAt(index).assigned} sem cotação positiva</p>}</div>
        {!singleQuestion&&<Button type="button" size="sm" variant="outline" aria-expanded={!collapsedGroups.includes(numbering[index].group)} onClick={()=>setCollapsedGroups(old=>old.includes(numbering[index].group)?old.filter(v=>v!==numbering[index].group):[...old,numbering[index].group])}>{collapsedGroups.includes(numbering[index].group)?<><ChevronDown/> Expandir perguntas</>:<><ChevronUp/> Recolher perguntas</>}</Button>}
       </div>}
-      {!inlineFormula&&(!singleQuestion||isQuestion(block.tipo))&&<div className={singleQuestion?(isQuestion(block.tipo)&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?"grid grid-cols-[minmax(0,1fr)_minmax(76px,0.38fr)] items-start gap-2":"grid gap-2"):"flex flex-wrap items-center justify-between gap-2"}>{typeControl(block,index)}
+      {singleQuestion&&!inlineFormula&&family&&family.children.length>0&&<div aria-label="Alíneas da pergunta" className="space-y-1.5 border-b border-border pb-2 group-data-[keyboard-open=true]/modal:hidden">
+        <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium text-muted-foreground">{family.children.length} {family.children.length===1?"alínea":"alíneas"}</span>{!cotacao.qualitative&&<span aria-label="Cotação da pergunta composta" className="text-xs font-semibold tabular-nums">{formatCotacao(family.total)} val.</span>}</div>
+        <div role="group" aria-label="Partes da pergunta" className="flex flex-wrap gap-1">
+         {[family.parent,...family.children].map(i=><Button key={i} type="button" size="sm" variant="outline" aria-pressed={i===index} className={"min-h-11 px-2 "+(i===index?"border-klasse-gold bg-klasse-gold/10 text-foreground":"")} onClick={()=>navigateBlock(i)}>{i===family.parent?"Enunciado":numbering[i].short}{i!==family.parent&&!cotacao.qualitative&&<span className="text-xs text-muted-foreground">{formatCotacao(form.conteudo[i].cotacao_cent??0)}</span>}</Button>)}
+         <Button type="button" size="sm" variant="ghost" aria-label="Adicionar alínea" disabled={busy||form.conteudo.length>=80} onClick={()=>appendAlinea(index)}><Plus/> Alínea</Button>
+        </div>
+        {!cotacao.qualitative&&<p className="text-xs text-muted-foreground">Enunciado {formatCotacao(family.own)} + alíneas {formatCotacao(family.childrenTotal)} val.</p>}
+       </div>}
+       {!inlineFormula&&(!singleQuestion||isQuestion(block.tipo))&&<div className={singleQuestion?(isQuestion(block.tipo)&&(!cotacao.qualitative||block.cotacao_cent!==undefined)?"grid grid-cols-[minmax(0,1fr)_minmax(76px,0.38fr)] items-start gap-2":"grid gap-2"):"flex flex-wrap items-center justify-between gap-2"}>{typeControl(block,index)}
        {singleQuestion&&questionScore(block,index)}
        {!singleQuestion&&<details key="desktop-options" open className="col-span-full w-full sm:w-auto"><summary className={"flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm text-muted-foreground "+(singleQuestion?"":"hidden")}><Ellipsis className="size-4"/> {isQuestion(block.tipo)?"Opções da pergunta":"Opções do elemento"}</summary><div className="flex w-full flex-wrap gap-1 sm:w-auto"><Button size="sm" variant="ghost" className="text-destructive" aria-label={"Remover bloco "+(index+1)} disabled={richIndex!==null||form.conteudo.length===1} onClick={()=>removeBlock(index)}><Trash2/> Remover</Button></div></details>}
       </div>}
@@ -584,11 +599,8 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
       </div>}
       {!inlineFormula&&block.tipo==="verdadeiro_falso"&&<p className="text-sm text-muted-foreground" aria-label="Formato verdadeiro ou falso">○ V &nbsp; ○ F</p>}
       {!inlineFormula&&!singleQuestion&&block.tipo==="lacunas"&&<p className="text-xs text-muted-foreground">Utilize ____ no enunciado para indicar cada lacuna.</p>}
-      {singleQuestion&&!inlineFormula&&isQuestion(block.tipo)&&block.tipo!=="alinea"&&(block.tipo==="discursiva"||block.tipo==="calculo"||form.conteudo.some((child,j)=>child.tipo==="alinea"&&alineaParentIndex(form.conteudo,j)===index))&&<div className="space-y-1" aria-label="Alíneas da pergunta">
-       {form.conteudo.map((child,j)=>child.tipo==="alinea"&&alineaParentIndex(form.conteudo,j)===index?<Button key={j} type="button" variant="ghost" className="h-auto w-full justify-start whitespace-normal px-1 text-left" onClick={()=>navigateBlock(j)}><span className="shrink-0 text-muted-foreground">{numbering[j].short}</span><span className="min-w-0 flex-1 break-words">{blockSnippet(child,"Editar alínea")}</span></Button>:null)}
-       {alineaInsertionIndex(form.conteudo,index)!==null&&<Button type="button" variant="ghost" size="sm" className="text-foreground px-1" aria-label="Adicionar alínea" disabled={busy||form.conteudo.length>=80} onClick={()=>appendAlinea(index)}><Plus/> Alínea</Button>}
-      </div>}
-       {!singleQuestion&&questionScore(block,index)}
+      {singleQuestion&&!inlineFormula&&isQuestion(block.tipo)&&block.tipo!=="alinea"&&!family?.children.length&&(block.tipo==="discursiva"||block.tipo==="calculo")&&<div className="group-data-[keyboard-open=true]/modal:hidden"><Button type="button" variant="ghost" size="sm" className="text-foreground px-1" aria-label="Adicionar alínea" disabled={busy||form.conteudo.length>=80} onClick={()=>appendAlinea(index)}><Plus/> Alínea</Button></div>}
+        {!singleQuestion&&questionScore(block,index)}
       {!singleQuestion&&isQuestion(block.tipo)&&<div className="min-w-0">{!block.rich&&richIndex===null&&["calculo","discursiva","alinea"].includes(block.tipo)&&<details key={singleQuestion?"mobile-symbols":"desktop-symbols"} open={!singleQuestion}><summary className={"min-h-11 cursor-pointer py-2 text-sm text-muted-foreground "+(singleQuestion?"":"hidden")}>Símbolos matemáticos</summary><div className="flex flex-wrap gap-1">{["²","³","√","×","÷","π","½","¼","≤","≥","∪","∩"].map(symbol=><button key={symbol} type="button" aria-label={"Adicionar "+symbol} className="min-h-11 min-w-11 rounded-xl border border-border px-2 py-1 text-base hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20" disabled={block.texto.length>=3000} onClick={()=>patch(index,{texto:block.texto+symbol})}>{symbol}</button>)}</div></details>}</div>}
      </div>)}
      {!singleQuestion&&<div className="space-y-2 rounded-xl border border-dashed border-border bg-card p-4">
