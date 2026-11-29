@@ -95,3 +95,9 @@ Base validada: HEAD d4ce5476, 14/14 jobs e 7/7 workflows aprovados. Inclui teste
 - `browser-print` falhou com 1,31:1 imediatamente após trocar para Escuro. Diagnóstico no Chromium: tokens e fundo já escuros, mas `transition-colors` do Button interpolava a cor anterior por 150 ms; após estabilização o contraste era correcto.
 - A superfície ModalShell das provas opta por transições de transform/box-shadow, sem interpolar cores. Sem alteração aos tokens globais ou aos restantes modais. A regressão mede imediatamente a mudança de tema nos dois sentidos, mantendo o limiar de 4,5:1.
 - Verificado localmente em Chromium 320/390 e WebKit 390: Guardar rascunho 14,50:1, Fórmula e Formatação 17,18:1 em Escuro; Guardar rascunho 18,16:1 e Fórmula 19,80:1 ao voltar para Claro. Capturas de 320/390 confirmam acções legíveis. CI integral do novo HEAD e homologação física continuam necessários.
+
+### Navegação contextual — estabilização
+- Opções e Estrutura da prova usam um único estado React mutuamente exclusivo; o painel fica no fluxo do modal, sem `details.open` imperativo, sobreposição absoluta ou scroll aninhado.
+- O editor permanece montado e oculto enquanto o painel contextual está activo. Voltar à edição/Escape fecha apenas o painel; saltar para um bloco (inclusive o próprio), alterar estrutura, abrir cabeçalho, pré-visualizar e organizar limpam o contexto. O compositor matemático mantém o regresso à pergunta.
+- Regresso de foco, alvos de 44 px e regressões para alternância repetida, selecção do bloco actual e preservação do DOM/conteúdo. Sem alterações de API, esquema ou RLS.
+- Validação local: typecheck aprovado; fluxos principais Chromium 320/390 e WebKit 390 aprovados; nove capturas contextuais WebKit geradas. Validação integral do novo HEAD pelo CI ainda necessária.

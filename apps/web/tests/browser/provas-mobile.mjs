@@ -15,9 +15,15 @@ const noOverflow=async(page,label)=>{
 };
 const openOutline=async(dialog)=>{
  const menu=dialog.getByLabel(/^(Opções da pergunta|Opções do elemento)$/);
+ assert.equal(await menu.getAttribute("aria-expanded"),"false","no stale contextual panel");
  await menu.click();
+ assert.equal(await menu.getAttribute("aria-expanded"),"true");
+ await dialog.getByRole("group",{name:"Acções do conteúdo"}).waitFor();
  await dialog.getByRole("button",{name:"Estrutura da prova",exact:true}).click();
- return dialog.getByRole("navigation",{name:"Estrutura da prova"});
+ assert.equal(await dialog.getByRole("group",{name:"Acções do conteúdo"}).count(),0,"options and outline are mutually exclusive");
+ const outline=dialog.getByRole("navigation",{name:"Estrutura da prova"});
+ await outline.waitFor();
+ return outline;
 };
 const assertContrast=async(locator,label)=>{
  const ratio=await locator.evaluate(el=>{
@@ -782,6 +788,7 @@ try{
   await (await openOutline(typesDialog)).getByRole("button",{name:new RegExp("^Ir para bloco "+n+"(?: —|$)")}).click();
   await typesDialog.getByLabel("Tipo do bloco "+n,{exact:true}).waitFor({state:"attached"});
   assert.equal(await typesDialog.locator("[data-block-editor]").count(),1,"one active block screen");
+  assert.equal(await typesDialog.locator("#provas-context-panel").count(),0,"direct jump resets contextual navigation");
  };
  const answer=(n)=>typesDialog.locator('details[aria-label="Espaço para resposta '+n+'"]');
  const formulaTool=typesDialog.getByRole("button",{name:"Fórmula",exact:true});
@@ -831,6 +838,23 @@ try{
  assert.equal(await answer(3).evaluate(el=>el.open),false);
  assert.equal(await typesDialog.getByLabel("Alíneas da pergunta").getByRole("button",{name:/a\)/}).count(),1);
  await capture("discursiva");
+ const contextMenu=typesDialog.getByLabel("Opções da pergunta",{exact:true});
+ const retained=await typesDialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).elementHandle();
+ for(let i=0;i<3;i++){
+  await contextMenu.click();
+  assert.equal(await contextMenu.getAttribute("aria-expanded"),"true");
+  assert.equal(await typesDialog.getByRole("group",{name:"Acções do conteúdo"}).isVisible(),true);
+  await typesDialog.getByRole("button",{name:"Voltar à edição",exact:true}).click();
+  assert.equal(await contextMenu.getAttribute("aria-expanded"),"false");
+  assert.equal(await retained.evaluate(el=>el.isConnected&&el.textContent==="Explique a energia."),true,"context never remounts the active editor");
+ }
+ await contextMenu.click();
+ await typesPage.keyboard.press("Escape");
+ assert.equal(await contextMenu.getAttribute("aria-expanded"),"false","Escape closes only contextual panel");
+ assert.equal(await typesDialog.isVisible(),true);
+ await (await openOutline(typesDialog)).getByRole("button",{name:/Ir para bloco 3/}).click();
+ assert.equal(await contextMenu.getAttribute("aria-expanded"),"false","selecting the current block also resets context");
+ assert.equal(await retained.evaluate(el=>el.isConnected),true);
  await typesDialog.getByLabel("Opções da pergunta",{exact:true}).click();
  await typesDialog.getByRole("button",{name:"Estrutura da prova",exact:true}).click();
  const outline=typesDialog.getByRole("navigation",{name:"Estrutura da prova"});
