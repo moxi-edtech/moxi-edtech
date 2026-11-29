@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { TabFinanceiro } from "../src/components/aluno/tabs/TabFinanceiro";
 import { TabFaltas } from "../src/components/aluno/tabs/TabFaltas";
 import { EstadoVitalBanner } from "../src/components/layout/escola-admin/EstadoVitalBanner";
-import { PortalDrawerNavigator } from "../src/components/portal/ui/PortalDrawerNavigator";
+import { PortalDrawerNavigator, usePortalDrawerNavigation } from "../src/components/portal/ui/PortalDrawerNavigator";
 import { PortalPullToRefresh } from "../src/components/portal/ui/PortalPullToRefresh";
 import { AcademicoWorkspace } from "../src/components/aluno/academico/AcademicoWorkspace";
 import { RematriculaBanner } from "../src/components/aluno/home/RematriculaBanner";
@@ -417,6 +417,34 @@ function PortalPaymentSheetFixture() {
       dadosPagamento={null} studentId="00000000-0000-4000-8000-000000000402" />
   </main>;
 }
+const drawerScopes = [
+  ["school-a","actor-a","turma-a","disc-a","year-a"],
+  ["school-b","actor-a","turma-a","disc-a","year-a"],
+  ["school-b","actor-b","turma-a","disc-a","year-a"],
+  ["school-b","actor-b","turma-b","disc-a","year-a"],
+  ["school-b","actor-b","turma-b","disc-b","year-a"],
+  ["school-b","actor-b","turma-b","disc-b","year-b"],
+];
+function ScopedDrawerRead({ advance }: { advance: () => void }) {
+  const read = usePortalDrawerNavigation()?.read;
+  const [value, setValue] = useState("");
+  React.useEffect(() => {
+    const controller = new AbortController();
+    if (read) void read("/api/fixture/scoped-read", { signal: controller.signal }).then(response => response.json()).then(body => {
+      if (!controller.signal.aborted) setValue(body.value);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [read]);
+  return <><button type="button" onClick={advance}>Mudar contexto</button><p data-testid="scoped-value">{value || "A carregar contexto"}</p></>;
+}
+function DrawerScopeFixture() {
+  const [index, setIndex] = useState(0);
+  const [open, setOpen] = useState(true);
+  return <PortalDrawerNavigator open={open} root={{
+    id: JSON.stringify(drawerScopes[index]), title: "Contexto sintético", description: "Isolamento de sessão",
+    content: <ScopedDrawerRead advance={() => setIndex(current => Math.min(current + 1, drawerScopes.length - 1))} />,
+  }} onClose={() => setOpen(false)} onReopen={() => setOpen(true)} />;
+}
 function DrawerDataFixture() {
   const [open, setOpen] = useState(false);
   const flow = new URLSearchParams(location.search).get("flow");
@@ -435,6 +463,7 @@ function DrawerDataFixture() {
 }
 if (target && name === "pull-to-refresh") createRoot(target).render(<PullRefreshFixture />);
 else if (target && name === "drawer-data") createRoot(target).render(<DrawerDataFixture />);
+else if (target && name === "drawer-scope") createRoot(target).render(<DrawerScopeFixture />);
 else if (target && name === "dashboard-dialog-geometry") createRoot(target).render(<DashboardDialogFixture />);
 else if (target && name === "portal-finance-context") createRoot(target).render(<main className="klasse-portal-theme klasse-academic-mobile min-h-screen p-4"><TabFinanceiro /></main>);
 else if (target && name === "portal-absence-context") createRoot(target).render(<main className="klasse-portal-theme klasse-academic-mobile min-h-screen p-4"><TabFaltas /></main>);

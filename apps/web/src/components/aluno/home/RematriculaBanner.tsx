@@ -150,7 +150,7 @@ export function RematriculaBanner({ embedded = false, onFinance }: { embedded?: 
       setReviewing(false)
       success('Rematrícula iniciada', 'Confira os dados de pagamento e envie o comprovativo desta transação.')
       setSelectedServices([])
-      navigation?.notifyChanged()
+      navigation?.notifyChanged("/api/aluno/rematricula/status", "/api/aluno/financeiro", "/api/aluno/documentos/catalogo")
       await fetchStatus()
     } catch (err: unknown) {
       const message = err instanceof Error
@@ -185,7 +185,7 @@ export function RematriculaBanner({ embedded = false, onFinance }: { embedded?: 
     try {
       const json = await uploadWithProgress('/api/aluno/documentos/comprovativo', formData, setUploadProgress)
       if (!json?.ok) throw new Error(json?.error || 'Falha ao enviar comprovativo')
-      navigation?.notifyChanged()
+      navigation?.notifyChanged("/api/aluno/rematricula/status", "/api/aluno/financeiro", "/api/aluno/documentos/catalogo")
       setEvidenceMessage('')
       success('Comprovativo enviado', 'A secretaria irá validar o pagamento e liberar o recibo financeiro.')
       await fetchStatus()

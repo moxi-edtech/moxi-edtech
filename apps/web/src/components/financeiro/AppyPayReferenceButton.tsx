@@ -63,7 +63,7 @@ function ReferenceDialog({ escolaId, mensalidadeId, alunoNome, descricao, onPaid
     locked.current = true; setBusy('create'); setError(''); setNotice('');
     try {
       const body = await requestJson(paths.issue, escolaId, { method: 'POST', body: JSON.stringify({ ...paths.issueBody, expectedAmount: preview.amount }) });
-      if (mounted.current) { navigation?.notifyChanged(); setPreview({ ...preview, canIssue: false, reference: body.reference }); }
+      if (mounted.current) { navigation?.notifyChanged("/api/aluno/financeiro"); setPreview({ ...preview, canIssue: false, reference: body.reference }); }
     } catch (e) {
       if (mounted.current) { setUncertain(true); setError(`${e instanceof Error ? e.message : 'Emissão indisponível.'} Consulte o estado antes de voltar a emitir.`); }
     } finally { locked.current = false; if (mounted.current) setBusy(null); }
@@ -76,7 +76,7 @@ function ReferenceDialog({ escolaId, mensalidadeId, alunoNome, descricao, onPaid
       if (!mounted.current) return;
       if (body.status === 'reconciled') {
         setPreview({ ...preview, reference: { ...preview.reference, status: 'paid' } });
-        setNotice('Pagamento confirmado e registado.'); navigation?.notifyChanged(); onPaid?.(mensalidadeId); if (!navigation) router.refresh();
+        setNotice('Pagamento confirmado e registado.'); navigation?.notifyChanged('/api/aluno/financeiro', '/api/aluno/documentos/catalogo', '/api/aluno/minhas-notas', '/api/aluno/rematricula/status'); onPaid?.(mensalidadeId); if (!navigation) router.refresh();
       } else setNotice(body.status === 'manual_review' ? 'O pagamento precisa de conferência pela tesouraria.' : 'O pagamento ainda não foi confirmado.');
     } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : 'Verificação indisponível.'); }
     finally { locked.current = false; if (mounted.current) setBusy(null); }

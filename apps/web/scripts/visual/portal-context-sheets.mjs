@@ -20,7 +20,7 @@ async function validateDrawerData() {
     [roster]: { ok: true, items: [{id:"fixture-student", nome:"Aluno sintético", matricula_id:"fixture-enrollment"}] },
     "/api/aluno/rematricula/status": { ok: true, eligible: true, nextAno: 2027, rematricula: { service: { nome: "Rematrícula", valor: 2500 }, services: [] } },
     "/api/aluno/disciplinas": { ok: true, disciplinas: [{ id: "disc", nome: "Disciplina sintética", periodos_ativos: [1] }] },
-    "/api/aluno/faltas": { ok: true, resumo: {faltas: 0, presencas: 1, atrasos: 0}, items: [] },
+    "/api/aluno/faltas": { ok: true, can_submit:true, resumo: {faltas: 1, presencas: 1, atrasos: 0}, items: [{id:"fixture-absence",data:"2026-11-20",disciplina_nome:"Matemática",periodo_letivo_id:null,justificacao:null}],has_more:false,taxa:null },
     "/api/aluno/minhas-notas": { ok: true, matricula_encontrada: true, is_liberado: true, disciplinas: [] },
     "/api/aluno/documentos/catalogo": { ok: true, documentos: [], boletim_pago: true },
   };
@@ -71,6 +71,17 @@ async function validateDrawerData() {
     await page.waitForLoadState("networkidle");
     assert.deepEqual(Object.fromEntries(counts), visitedCounts, "revisiting retained tabs repeated API calls");
     console.log("Student academic GET budget:", JSON.stringify({ initial:loaded, visited:visitedCounts, redundantOnRevisit:0 }));
+    await page.getByRole("tab",{name:"Faltas",exact:true}).click();
+    await page.getByRole("button",{name:"Solicitar justificação"}).click();
+    const draft = page.getByRole("textbox",{name:"Motivo da ausência"});
+    await draft.fill("Justificação sintética por guardar");
+    await page.getByRole("tab",{name:"Notas",exact:true}).click();
+    await page.getByRole("tab",{name:"Faltas",exact:true}).click();
+    assert.equal(await draft.inputValue(),"Justificação sintética por guardar");
+    assert.deepEqual(Object.fromEntries(counts),visitedCounts,"draft navigation repeated reads");
+    page.once("dialog", prompt=>prompt.accept());
+    await page.getByRole("region",{name:"Matemática"}).getByRole("button",{name:"Voltar",exact:true}).click();
+    await draft.waitFor({state:"hidden"});
     await open("exams");
     await page.getByRole("button",{name:"Seguinte"}).click();
     await page.getByRole("button",{name:"Anterior"}).click();
@@ -106,8 +117,35 @@ async function validateDrawerData() {
     await page.close();
   }
 }
+async function validateDrawerScope() {
+  const page = await browser.newPage();
+  let calls = 0, release;
+  const hold = new Promise(resolve => { release = resolve; });
+  try {
+    await page.route("**/api/fixture/scoped-read", async route => {
+      const sequence = ++calls;
+      if (sequence === 1) await hold;
+      await route.fulfill({json:{ok:true,value:`scope-${sequence}`}}).catch(()=>{});
+    });
+    const first = page.waitForRequest("**/api/fixture/scoped-read");
+    await page.goto(base+"/?story=drawer-scope");
+    await first;
+    await page.getByRole("button",{name:"Mudar contexto"}).click();
+    await page.getByTestId("scoped-value").getByText("scope-2",{exact:true}).waitFor();
+    release();
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.getByTestId("scoped-value").textContent(),"scope-2","late response crossed school scope");
+    for (const sequence of [3,4,5,6]) {
+      await page.getByRole("button",{name:"Mudar contexto"}).click();
+      await page.getByTestId("scoped-value").getByText(`scope-${sequence}`,{exact:true}).waitFor();
+    }
+    assert.equal(calls,6,"scope switches reused a prior session read");
+    console.log("Drawer scope: school, actor, turma, discipline and year changes isolate same-URL reads; late response discarded");
+  } finally { release(); await page.close(); }
+}
 try {
   await validateDrawerData();
+  await validateDrawerScope();
   await validateDashboardNavigation();
   await validateGradeAndPaymentRequests();
   await validatePullToRefresh();
