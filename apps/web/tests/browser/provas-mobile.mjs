@@ -119,7 +119,8 @@ try{
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
    assert.equal(await dialog.locator("[data-modal-footer]").count(),0);
    assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
-   await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35)+"Última linha.");
+   assert.equal(await dialog.locator("[data-prova-answer]").isVisible(),false,"answer settings are hidden during writing");
+    await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35)+"Última linha.");
    // Place a real collapsed DOM selection at the end of the final text node.
    // End alone is line-relative, and WebKit can return an empty caret rectangle.
    await plain.evaluate(el=>{
@@ -143,6 +144,9 @@ try{
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
    assert.equal(await plain.textContent(),"Calcula a soma.");
+    const answerSettings=dialog.locator('details[aria-label="Espaço para resposta 1"]');
+    assert.equal(await answerSettings.isVisible(),true,"answer settings return when the keyboard closes");
+    assert.equal(await answerSettings.evaluate(el=>el.open),false,"answer settings return collapsed");
    await dialog.getByLabel("Opções da pergunta",{exact:true}).click();
    await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).click();
    if(!await dialog.getByLabel("Apresentação da folha").isVisible())await dialog.getByText(/Opções avançadas/).click();
@@ -197,7 +201,21 @@ try{
   if(width<640&&!await dialog.getByRole("button",{name:"Aumentar espaço da resposta 1"}).isVisible())await dialog.getByText("Medidas exactas",{exact:true}).click();
   await dialog.getByRole("button",{name:"Aumentar espaço da resposta 1"}).click();
   assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).inputValue(),"7");
-  await noOverflow(page,"editor "+width);
+  if(width<640){
+    const exactLines=dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"});
+    await exactLines.focus();
+    await page.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
+    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
+    assert.equal(await exactLines.isVisible(),true,"numeric answer adjustment must not hide its focused input");
+    assert.equal(await exactLines.evaluate(el=>document.activeElement===el),true);
+    assert.equal(await dialog.getByTestId("provas-resposta-0").isVisible(),false,"paper preview is secondary during numeric editing");
+    await exactLines.fill("8");await exactLines.fill("7");
+    await dialog.getByRole("button",{name:"Concluir escrita",exact:true}).click();
+    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
+    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+    assert.equal(await exactLines.inputValue(),"7","numeric adjustment survives keyboard close");
+   }
+   await noOverflow(page,"editor "+width);
   if(width<640){
    const box=await dialog.getByRole("button",{name:"Guardar rascunho"}).boundingBox();
    assert.ok(box&&box.height>=43,"save touch target too small");
@@ -222,12 +240,18 @@ try{
    assert.equal(await dialog.getByRole("group",{name:"Navegar pelo conteúdo"}).isVisible(),false);
    assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
    assert.equal(await enunciado.isVisible(),true);
+    assert.equal(await dialog.locator("[data-prova-answer]").isVisible(),false,"expanded answer settings do not consume the writing viewport");
+    assert.equal(await dialog.locator('details[aria-label="Espaço para resposta 1"]').evaluate(el=>el.open),false,"returning to writing collapses answer settings");
    const bounds=await dialog.locator("[data-modal-scroll]").boundingBox();
    assert.ok(bounds&&bounds.height>120,"typing surface must retain usable height");
    await noOverflow(page,"native keyboard "+width);
    await page.screenshot({path:"apps/web/visual-evidence/provas/teclado-"+(isWebKit?"webkit-":"")+width+".png"});
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+    const restoredAnswer=dialog.locator('details[aria-label="Espaço para resposta 1"]');
+    assert.equal(await restoredAnswer.isVisible(),true);
+    assert.equal(await restoredAnswer.evaluate(el=>el.open),false);
+    assert.match(await restoredAnswer.locator("summary").innerText(),/7 linhas/);
   }
   const inlineSurface=width<640?await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).elementHandle():null;
   if(width<640)await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).press("End");
@@ -922,7 +946,16 @@ try{
  assert.match(await answer(9).innerText(),/Espaço para desenho.*Rectângulo/);
  assert.equal(await typesDialog.getByTestId("provas-resposta-8").isVisible(),true,"drawing rectangle is visible without expanding settings");
  assert.equal(await answer(9).evaluate(el=>el.open),false);
- await capture("desenho");
+ await typesDialog.getByRole("textbox",{name:"Enunciado 6",exact:true}).focus();
+  await typesPage.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
+  await typesPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
+  assert.equal(await answer(9).isVisible(),false);
+  assert.equal(await typesDialog.getByTestId("provas-resposta-8").isVisible(),false,"drawing preview is hidden during writing");
+  await typesDialog.getByRole("button",{name:"Concluir escrita",exact:true}).click();
+  await typesPage.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
+  await typesPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+  assert.equal(await typesDialog.getByTestId("provas-resposta-8").isVisible(),true,"drawing preview returns after writing");
+  await capture("desenho");
  // Every eligible type uses the same real upload, replacement and removal.
  // Generate distinct local rasters in the browser, rather than relying on
  // external assets; exercise PNG, JPEG and WebP when supported by canvas.
