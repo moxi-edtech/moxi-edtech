@@ -80,8 +80,16 @@ try{
   await create.click();
   const dialog=page.getByRole("dialog");await dialog.waitFor();
   await dialog.getByRole("combobox",{name:"Ano lectivo",exact:true}).waitFor();
-  await dialog.getByLabel("Ano lectivo",{exact:true}).selectOption(year);
-  await dialog.getByLabel("Classe e disciplina").selectOption(matrix);
+  if(width<640){
+   await page.waitForFunction(({year,matrix})=>document.querySelector('[aria-label="Ano lectivo"]')?.value===year&&document.querySelector('[aria-label="Classe e disciplina"]')?.value===matrix,{year,matrix});
+   assert.equal(await dialog.getByLabel("Data de realização").isVisible(),false,"optional scheduling is collapsed");
+   await dialog.getByText(/^Agendamento/).click();
+   assert.equal(await dialog.getByLabel("Data de realização").isVisible(),true);
+   await dialog.getByText(/^Agendamento/).click();
+  }else{
+   await dialog.getByLabel("Ano lectivo",{exact:true}).selectOption(year);
+   await dialog.getByLabel("Classe e disciplina").selectOption(matrix);
+  }
   assert.equal(await dialog.getByLabel("Título da prova",{exact:true}).count(),0);
   assert.equal(await dialog.getByLabel("Título automático",{exact:true}).innerText(),"Prova Trimestral de Física");
   await dialog.getByLabel("Tipo de prova",{exact:true}).selectOption("recurso");
@@ -111,7 +119,8 @@ try{
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
    assert.equal(await dialog.locator("[data-modal-footer]").count(),0);
    assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
-   await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35)+"Última linha.");
+   assert.equal(await dialog.locator("[data-prova-answer]").isVisible(),false,"answer settings are hidden during writing");
+    await plain.fill("Calcula a soma.\n"+"Linha longa para testar escrita.\n".repeat(35)+"Última linha.");
    // Place a real collapsed DOM selection at the end of the final text node.
    // End alone is line-relative, and WebKit can return an empty caret rectangle.
    await plain.evaluate(el=>{
@@ -135,6 +144,9 @@ try{
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
    assert.equal(await plain.textContent(),"Calcula a soma.");
+    const answerSettings=dialog.locator('details[aria-label="Espaço para resposta 1"]');
+    assert.equal(await answerSettings.isVisible(),true,"answer settings return when the keyboard closes");
+    assert.equal(await answerSettings.evaluate(el=>el.open),false,"answer settings return collapsed");
    await dialog.getByLabel("Opções da pergunta",{exact:true}).click();
    await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).click();
    if(!await dialog.getByLabel("Apresentação da folha").isVisible())await dialog.getByText(/Opções avançadas/).click();
@@ -156,6 +168,17 @@ try{
    assert.equal(await dialog.getByLabel("Etapas de elaboração").count(),0);
    assert.equal(await dialog.getByRole("button",{name:"Cabeçalho",exact:true}).isVisible(),false);
    const canvas=dialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
+   await canvas.focus();
+   // Home is platform-dependent; set the initial caret explicitly, then exercise native keys.
+   await canvas.evaluate(el=>{const node=el.querySelector("p").firstChild;const selection=el.ownerDocument.getSelection();selection.collapse(node,node.textContent.length);});
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   for(let i=0;i<5;i++){
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.waitForFunction(n=>window.getSelection()?.toString().length===n,i+1);
+   }
+   assert.equal(await canvas.evaluate(el=>el.ownerDocument.getSelection()?.toString()),"soma.","native text selection by character");
+   await page.keyboard.press("ArrowRight");
+   assert.equal(await canvas.evaluate(el=>el.ownerDocument.getSelection()?.isCollapsed),true,"native caret returns after selection");
    assert.equal(await dialog.locator("[data-prova-placeholder]").isVisible(),false,"existing content must never overlap placeholder");
    const typeBox=await dialog.getByLabel("Tipo do bloco 1").boundingBox(),scoreBox=await dialog.getByLabel("Cotação da pergunta 1").boundingBox();
    assert.ok(Math.abs(typeBox.height-scoreBox.height)<=2,"native select and score have equal heights");
@@ -172,7 +195,9 @@ try{
    await assertContrast(dialog.getByRole("button",{name:"Guardar rascunho",exact:true}),"light save after theme switch");
    await assertContrast(dialog.getByRole("button",{name:"Fórmula",exact:true}),"light formula after theme switch");
    await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
-   await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).fill("6");
+   assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).isVisible(),false,"exact measures are secondary");
+   await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
+   await dialog.getByText("Medidas exactas",{exact:true}).click();
   }else await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
   const formatGroup=dialog.getByRole("group",{name:"Formato da resposta 1"});
   await formatGroup.getByRole("button",{name:"Rectângulo",exact:true}).click();
@@ -184,9 +209,24 @@ try{
   assert.equal(await dialog.getByTestId("provas-resposta-0").count(),0);
   await formatGroup.getByRole("button",{name:"Linhas",exact:true}).click();
   await dialog.getByRole("group",{name:"Espaço da resposta 1"}).getByRole("button",{name:/Médio/}).click();
+  if(width<640&&!await dialog.getByRole("button",{name:"Aumentar espaço da resposta 1"}).isVisible())await dialog.getByText("Medidas exactas",{exact:true}).click();
   await dialog.getByRole("button",{name:"Aumentar espaço da resposta 1"}).click();
   assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).inputValue(),"7");
-  await noOverflow(page,"editor "+width);
+  if(width<640){
+    const exactLines=dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"});
+    await exactLines.focus();
+    await page.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
+    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
+    assert.equal(await exactLines.isVisible(),true,"numeric answer adjustment must not hide its focused input");
+    assert.equal(await exactLines.evaluate(el=>document.activeElement===el),true);
+    assert.equal(await dialog.getByTestId("provas-resposta-0").isVisible(),false,"paper preview is secondary during numeric editing");
+    await exactLines.fill("8");await exactLines.fill("7");
+    await dialog.getByRole("button",{name:"Concluir escrita",exact:true}).click();
+    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
+    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+    assert.equal(await exactLines.inputValue(),"7","numeric adjustment survives keyboard close");
+   }
+   await noOverflow(page,"editor "+width);
   if(width<640){
    const box=await dialog.getByRole("button",{name:"Guardar rascunho"}).boundingBox();
    assert.ok(box&&box.height>=43,"save touch target too small");
@@ -211,12 +251,18 @@ try{
    assert.equal(await dialog.getByRole("group",{name:"Navegar pelo conteúdo"}).isVisible(),false);
    assert.equal(await dialog.getByLabel("Etapas de elaboração").isVisible(),false);
    assert.equal(await enunciado.isVisible(),true);
+    assert.equal(await dialog.locator("[data-prova-answer]").isVisible(),false,"expanded answer settings do not consume the writing viewport");
+    assert.equal(await dialog.locator('details[aria-label="Espaço para resposta 1"]').evaluate(el=>el.open),false,"returning to writing collapses answer settings");
    const bounds=await dialog.locator("[data-modal-scroll]").boundingBox();
    assert.ok(bounds&&bounds.height>120,"typing surface must retain usable height");
    await noOverflow(page,"native keyboard "+width);
    await page.screenshot({path:"apps/web/visual-evidence/provas/teclado-"+(isWebKit?"webkit-":"")+width+".png"});
    await page.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
    await page.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+    const restoredAnswer=dialog.locator('details[aria-label="Espaço para resposta 1"]');
+    assert.equal(await restoredAnswer.isVisible(),true);
+    assert.equal(await restoredAnswer.evaluate(el=>el.open),false);
+    assert.match(await restoredAnswer.locator(":scope > summary").innerText(),/7 linhas/);
   }
   const inlineSurface=width<640?await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).elementHandle():null;
   if(width<640)await dialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).press("End");
@@ -226,6 +272,16 @@ try{
   assert.equal(await dialog.getByRole("button",{name:"Guardar rascunho"}).count(),0,"proof footer is absent during math editing");
   assert.equal(await dialog.getByRole("group",{name:"Formatação do enunciado"}).isVisible(),false);
   if(width<640){
+   const context=dialog.locator("[data-prova-formula-context]");
+   const prompt=context.getByRole("textbox",{name:"Enunciado 1",exact:true});
+   assert.equal(await prompt.isVisible(),true,"enunciado stays visible in formula mode");
+   assert.equal(await prompt.getAttribute("contenteditable"),"false");
+   assert.equal(await prompt.getAttribute("aria-readonly"),"true");
+   const slot=prompt.locator("[data-prova-formula-slot]");
+   assert.equal(await slot.getByRole("group",{name:"Área de edição da fórmula"}).count(),1,"composer occupies the original document position");
+   assert.equal(await slot.evaluate(el=>el.parentElement?.tagName==="P"),true,"inline widget is inside the original paragraph");
+   assert.equal(await prompt.evaluate((el,previous)=>el===previous,inlineSurface),true,"no duplicate or remounted writing surface");
+   assert.match(await prompt.textContent(),/Calcula a soma/);
    assert.equal(await math.getByLabel("Categoria de modelos").count(),0,"catalog is opt-in");
    await math.getByRole("button",{name:"Modelos matemáticos",exact:true}).click();
   }
@@ -247,6 +303,13 @@ try{
     const a=el.getBoundingClientRect(),b=target.getBoundingClientRect();
     return Math.abs(a.left-b.left)<2&&Math.abs(a.top-b.top)<2&&Math.abs(a.width-b.width)<2&&Math.abs(a.height-b.height)<2;
    }),true,"the native input replaces the selected term in place");
+   await value.fill("125");
+   await value.evaluate(el=>el.setSelectionRange(1,2));
+   await value.press("Backspace");
+   assert.equal(await value.inputValue(),"15","native partial deletion changes only the selected digit");
+   await value.evaluate(el=>el.setSelectionRange(1,1));
+   await value.press("ArrowRight");
+   assert.equal(await value.evaluate(el=>el.selectionStart),2,"native cursor movement is preserved");
    await value.fill("7");
    assert.match(await previewMath.getAttribute("data-latex"),/\\frac\{7\}\{4\}/);
    const sharedInput=await value.elementHandle();
@@ -331,6 +394,9 @@ try{
    await value.fill("7");
    await visual.getByRole("button",{name:"Actualizar fórmula",exact:true}).click();
    await dialog.getByRole("group",{name:"Formatação do enunciado"}).waitFor();
+   assert.equal(await inlineQuestion.evaluate(el=>el===document.activeElement),true,"existing expression resumes writing");
+   assert.equal(await inlineQuestion.getAttribute("aria-readonly"),"false");
+   assert.equal(await inlineQuestion.locator("[data-prova-formula-slot]").count(),0,"no ephemeral widget after apply");
    assert.equal(await dialog.getByRole("textbox",{name:"Enunciado 1"}).locator("math").count(),1,"update replaces, never duplicates");
   }
   if(width>=640)await dialog.getByRole("button",{name:"Concluir edição"}).click();
@@ -366,6 +432,8 @@ try{
   if(width<640){
    await dialog.getByRole("button",{name:"Anterior",exact:true}).click();
    await dialog.locator('details[aria-label="Espaço para resposta 1"] > summary').click();
+   assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).isVisible(),false);
+   await dialog.getByText("Medidas exactas",{exact:true}).click();
    assert.equal(await dialog.getByRole("spinbutton",{name:"Linhas para resposta 1"}).inputValue(),"7");
    assert.equal(await dialog.getByLabel("Enunciado 2",{exact:true}).count(),0);
    await dialog.getByRole("button",{name:"Próxima",exact:true}).click();
@@ -760,6 +828,10 @@ try{
    assert.equal(data.dados.conteudo.length,10);
    assert.deepEqual(data.dados.conteudo.map(b=>b.tipo),["grupo","texto","discursiva","alinea","alinea","calculo","escolha","verdadeiro_falso","lacunas","desenho"]);
    assert.equal(data.dados.conteudo[4].texto,"Justificação adicional.");
+   assert.equal(data.dados.conteudo[2].cotacao_modo,"alineas");
+   assert.equal(data.dados.conteudo[2].cotacao_cent,undefined);
+   assert.equal(data.dados.conteudo[2].linhas,0);
+   assert.equal(data.dados.conteudo[4].cotacao_cent,400);
    assert.deepEqual(data.dados.conteudo[6].alternativas,["Joule","Watt","Newton","Pascal"]);
    assert.equal(data.dados.conteudo[7].linhas,3,"explicit objective answer override is preserved");
    assert.equal(data.dados.conteudo[8].texto,"A capital de Angola é ____.");
@@ -783,7 +855,8 @@ try{
  await typesPage.goto("http://127.0.0.1:6006/provas.html");
  await typesPage.getByRole("list",{name:"Provas",exact:true}).getByRole("button",{name:"Editar",exact:true}).click();
  const typesDialog=typesPage.getByRole("dialog");
- await typesDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
+ await typesDialog.locator("[data-block-editor]").waitFor({state:"visible"});
+ assert.equal(await typesDialog.getByRole("button",{name:"Perguntas",exact:true}).count(),0,"authorized saved draft resumes directly in authoring");
  const visit=async(n)=>{
   await (await openOutline(typesDialog)).getByRole("button",{name:new RegExp("^Ir para bloco "+n+"(?: —|$)")}).click();
   // Structural controls are mounted only while Options is open. The heading
@@ -868,13 +941,53 @@ try{
  assert.equal(await outline.count(),0);
  assert.equal(await typesDialog.getByLabel("Tipo do bloco 4").inputValue(),"alinea");
  await typesDialog.getByText("Da pergunta 1 · a)",{exact:true}).waitFor();
- await capture("alinea");
+ const parentContext=typesDialog.locator("[data-alinea-context]");
+  assert.equal(await parentContext.evaluate(el=>el.open),false,"parent context is compact by default");
+  await parentContext.locator(":scope > summary").click();
+  assert.equal(await parentContext.getByRole("button",{name:"Ir à pergunta principal"}).isVisible(),true);
+  await parentContext.getByRole("button",{name:"Ir à pergunta principal"}).click();
+  await typesDialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).waitFor();
+  await visit(4);
+  assert.equal(await parentContext.evaluate(el=>el.open),false);
+  const alineaPrompt=typesDialog.getByRole("textbox",{name:"Enunciado a",exact:true});
+  const alineaOriginal=await alineaPrompt.textContent();
+  const alineaElement=await alineaPrompt.elementHandle();
+  await alineaPrompt.press("End");
+  await formulaTool.click();
+  const alineaMath=typesDialog.getByRole("region",{name:"Editor matemático",exact:true});
+  await alineaMath.waitFor();
+  assert.equal(await alineaPrompt.isVisible(),true);
+  assert.equal(await alineaPrompt.getAttribute("aria-readonly"),"true");
+   assert.equal(await alineaPrompt.locator("[data-prova-formula-slot]").getByRole("region",{name:"Editor matemático"}).count(),1);
+  assert.equal(await typesDialog.getByRole("heading",{name:"Pergunta 1 · a)",exact:true}).isVisible(),true);
+  assert.equal(await alineaPrompt.evaluate((el,previous)=>el===previous,alineaElement),true);
+  await alineaMath.getByRole("button",{name:"Cancelar",exact:true}).click();
+  assert.equal(await alineaPrompt.textContent(),alineaOriginal);
+   assert.equal(await alineaPrompt.locator("[data-prova-formula-slot]").count(),0,"cancel removes only the transient widget");
+  assert.equal(await alineaPrompt.getAttribute("aria-readonly"),"false");
+  assert.equal(await alineaPrompt.evaluate((el,previous)=>el===previous,alineaElement),true);
+  await alineaElement.dispose();
+  await capture("alinea");
  await visit(5);
  await formulaTool.waitFor({state:"visible"});
  assert.match(await answer(5).innerText(),/Rectângulo/);
  await capture("calculo");
  await visit(6);
  await typesDialog.getByLabel("Alternativa A da pergunta 3").waitFor();
+  const choiceFields=typesDialog.locator("input[data-prova-alternative]");
+  const choiceCount=await choiceFields.count();
+  assert.ok(choiceCount>=2);
+  assert.equal(await choiceFields.first().getAttribute("enterkeyhint"),"next");
+  assert.equal(await choiceFields.last().getAttribute("enterkeyhint"),"done");
+  const choiceValues=await choiceFields.evaluateAll(fields=>fields.map(field=>field.value));
+  await choiceFields.first().focus();
+  for(let i=0;i<choiceCount-1;i++){
+   await choiceFields.nth(i).press("Enter");
+   assert.equal(await choiceFields.nth(i+1).evaluate(el=>el===document.activeElement),true,"Enter advances one existing alternative");
+  }
+  await choiceFields.last().press("Enter");
+  assert.equal(await choiceFields.last().evaluate(el=>el===document.activeElement),false,"last alternative concludes editing");
+  assert.deepEqual(await choiceFields.evaluateAll(fields=>fields.map(field=>field.value)),choiceValues,"navigation never creates or alters alternatives");
  assert.equal(await answer(6).count(),0);
  assert.equal(await formulaTool.isVisible(),false);
  assert.equal(await typesDialog.getByRole("button",{name:"Remover alternativa A",exact:true}).count(),0);
@@ -889,6 +1002,8 @@ try{
  await typesDialog.getByLabel("Opções da pergunta",{exact:true}).click();
  await typesDialog.getByRole("button",{name:"Configurar espaço de resposta",exact:true}).click();
  await typesDialog.getByRole("group",{name:"Formato da resposta 7"}).getByRole("button",{name:"Linhas",exact:true}).click();
+ assert.equal(await typesDialog.getByLabel("Linhas para resposta 7").isVisible(),false);
+ await typesDialog.getByText("Medidas exactas",{exact:true}).click();
  assert.equal(await typesDialog.getByLabel("Linhas para resposta 7").inputValue(),"3");
  await visit(8);
  const blankField=typesDialog.getByRole("textbox",{name:"Enunciado 5",exact:true});
@@ -906,7 +1021,16 @@ try{
  assert.match(await answer(9).innerText(),/Espaço para desenho.*Rectângulo/);
  assert.equal(await typesDialog.getByTestId("provas-resposta-8").isVisible(),true,"drawing rectangle is visible without expanding settings");
  assert.equal(await answer(9).evaluate(el=>el.open),false);
- await capture("desenho");
+ await typesDialog.getByRole("textbox",{name:"Enunciado 6",exact:true}).focus();
+  await typesPage.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
+  await typesPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
+  assert.equal(await answer(9).isVisible(),false);
+  assert.equal(await typesDialog.getByTestId("provas-resposta-8").isVisible(),false,"drawing preview is hidden during writing");
+  await typesDialog.getByRole("button",{name:"Concluir escrita",exact:true}).click();
+  await typesPage.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
+  await typesPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+  assert.equal(await typesDialog.getByTestId("provas-resposta-8").isVisible(),true,"drawing preview returns after writing");
+  await capture("desenho");
  // Every eligible type uses the same real upload, replacement and removal.
  // Generate distinct local rasters in the browser, rather than relying on
  // external assets; exercise PNG, JPEG and WebP when supported by canvas.
@@ -957,10 +1081,30 @@ try{
   await noOverflow(typesPage,"figura contextual "+tipo);
  }
  await visit(3);
+ const compound=typesDialog.getByRole("group",{name:"Partes da pergunta"});
+ assert.match(await typesDialog.getByLabel("Cotação da pergunta composta").innerText(),/5 val/);
+ await compound.getByRole("button",{name:/a\)/}).click();
+ await typesDialog.getByRole("textbox",{name:"Enunciado a",exact:true}).waitFor();
+ assert.equal(await compound.getByRole("button",{name:/a\)/}).getAttribute("aria-pressed"),"true");
  await typesDialog.getByRole("button",{name:"Adicionar alínea",exact:true}).click();
  await typesDialog.getByText("Da pergunta 1 · b)",{exact:true}).waitFor();
  await typesDialog.getByRole("textbox",{name:"Enunciado b",exact:true}).fill("Justificação adicional.");
  await typesDialog.getByLabel("Cotação da alínea b)",{exact:true}).fill("1");
+ assert.match(await typesDialog.getByLabel("Cotação da pergunta composta").innerText(),/6 val/);
+ await compound.getByRole("button",{name:"Enunciado",exact:true}).click();
+ assert.equal(await typesDialog.getByRole("textbox",{name:"Enunciado 1",exact:true}).textContent(),"Explique a energia.");
+ await compound.getByRole("button",{name:/b\)/}).click();
+ assert.equal(await typesDialog.getByRole("textbox",{name:"Enunciado b",exact:true}).textContent(),"Justificação adicional.");
+ assert.equal(await typesDialog.getByLabel("Cotação da alínea b)",{exact:true}).inputValue(),"1");
+ await compound.getByRole("button",{name:"Enunciado",exact:true}).click();
+ typesPage.once("dialog",d=>d.accept());
+ await typesDialog.getByRole("button",{name:"Distribuir cotação pelas alíneas",exact:true}).click();
+ assert.equal(await typesDialog.getByRole("button",{name:"Só as alíneas têm cotação",exact:true}).getAttribute("aria-pressed"),"true");
+ assert.equal(await typesDialog.getByLabel("Cotação da pergunta 1",{exact:true}).count(),0);
+ assert.equal(await typesDialog.locator("[data-prova-answer]").count(),0);
+ await compound.getByRole("button",{name:/b\)/}).click();
+ await typesDialog.getByLabel("Cotação da alínea b)",{exact:true}).fill("4");
+ assert.match(await typesDialog.getByLabel("Cotação da pergunta composta").innerText(),/6 val/);
  await typesDialog.getByRole("button",{name:"Guardar rascunho",exact:true}).click();
  await typesDialog.getByRole("status").filter({hasText:"Prova guardada."}).waitFor();
  assert.equal(typedSaves,1);
@@ -1009,7 +1153,7 @@ try{
  // one save, no bounce back to editing, explicit submission, no duplicate writes.
  const flowPage=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  const flowErrors=[];flowPage.on("pageerror",e=>flowErrors.push(e.message));
- let flowSaved=null;const flowWrites=[];
+ let flowSaved=null;let submitAttempts=0;const flowWrites=[];
  await flowPage.route("**/api/escola/**/provas**",async route=>{
   const req=route.request(),url=new URL(req.url());
   if(req.method()==="POST"){
@@ -1021,6 +1165,7 @@ try{
     flowSaved={...base,...payload.dados,estado:"rascunho",versao:1};
    }else if(payload.acao==="submeter"){
     assert.equal(payload.id,flowSaved.id);assert.equal(payload.versao,1);
+    if(++submitAttempts===1)return route.fulfill({status:400,json:{error:"Revisão temporariamente recusada."}});
     flowSaved={...flowSaved,estado:"em_revisao",versao:2};
    }else throw Error("Unexpected write "+payload.acao);
    return route.fulfill({json:{prova:flowSaved}});
@@ -1033,34 +1178,63 @@ try{
  await flowPage.goto("http://127.0.0.1:6006/provas.html");
  await flowPage.getByRole("button",{name:"Nova prova",exact:true}).click();
  const flow=flowPage.getByRole("dialog");
- await flow.getByLabel("Ano lectivo",{exact:true}).selectOption(year);
- await flow.getByLabel("Classe e disciplina").selectOption(matrix);
+ await flowPage.waitForFunction(({year,matrix})=>document.querySelector('[aria-label="Ano lectivo"]')?.value===year&&document.querySelector('[aria-label="Classe e disciplina"]')?.value===matrix,{year,matrix});
  await flow.getByRole("button",{name:"Perguntas",exact:true}).click();
  await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-0");
  assert.equal(await flow.locator("[data-modal-footer]").getByRole("group",{name:"Avançar na elaboração"}).count(),1);
  await flow.getByRole("textbox",{name:"Enunciado 1",exact:true}).fill("Defina energia.");
- await flow.getByLabel("Cotação da pergunta 1", {exact:true}).fill("10");
- await flow.getByRole("button",{name:"Adicionar pergunta",exact:true}).click();
- await flowPage.waitForFunction(()=>document.activeElement?.id==="provas-block-heading-1");
+ await flowPage.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
+ await flowPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
+ const writing=flow.getByRole("group",{name:"Acções durante a escrita"});
+ assert.equal(await writing.getByRole("button",{name:"Cotar",exact:true}).count(),0,"no redundant score shortcut");
+ assert.equal(await writing.getByRole("button",{name:"Anterior",exact:true}).isDisabled(),true,"first block has no predecessor");
+ await flow.getByLabel("Cotação da pergunta 1",{exact:true}).fill("10");
+ await writing.getByRole("button",{name:"Nova pergunta",exact:true}).click();
+ await flowPage.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
+ await flowPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+ await flow.getByRole("textbox",{name:"Enunciado 2",exact:true}).waitFor({state:"visible"});
  assert.equal(await flow.locator("[data-modal-scroll]").evaluate(el=>el.scrollTop),0);
  await flow.getByRole("textbox",{name:"Enunciado 2",exact:true}).fill("Indique uma unidade de energia.");
  await flow.getByLabel("Cotação da pergunta 2",{exact:true}).fill("10");
+ const shrinkKeyboard=async()=>{
+  await flowPage.evaluate(()=>{const vv=window.visualViewport;Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
+  await flowPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");
+ };
+ const restoreKeyboard=async()=>{
+  await flowPage.evaluate(()=>{const vv=window.visualViewport;Reflect.deleteProperty(vv,"height");vv.dispatchEvent(new Event("resize"));});
+  await flowPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="false");
+ };
+ await shrinkKeyboard();
+ assert.equal(await writing.getByRole("button",{name:"Anterior",exact:true}).isEnabled(),true);
+ await writing.getByRole("button",{name:"Anterior",exact:true}).click();
+ await restoreKeyboard();
+ const firstQuestion=flow.getByRole("textbox",{name:"Enunciado 1",exact:true});
+ await firstQuestion.waitFor({state:"visible"});
+ assert.equal(await firstQuestion.textContent(),"Defina energia.");
+ assert.equal(await flow.getByLabel("Cotação da pergunta 1",{exact:true}).inputValue(),"10");
+ await firstQuestion.focus();await shrinkKeyboard();
+ await writing.getByRole("button",{name:"Seguinte",exact:true}).click();
+ await restoreKeyboard();
+ const secondQuestion=flow.getByRole("textbox",{name:"Enunciado 2",exact:true});
+ await secondQuestion.waitFor({state:"visible"});
+ assert.equal(await secondQuestion.textContent(),"Indique uma unidade de energia.");
+ assert.equal(await flow.getByLabel("Cotação da pergunta 2",{exact:true}).inputValue(),"10");
  assert.equal(flowWrites.length,0,"local navigation does not write");
  assert.match(await flow.getByRole("progressbar",{name:"Cotação atribuída"}).getAttribute("aria-valuetext"),/20 de 20/);
  await flow.getByRole("button",{name:"Pré-visualizar",exact:true}).click();
  const review=flow.frameLocator('iframe[title="Pré-visualização A4 da prova"]');
  await review.locator(".questao").first().waitFor();
  assert.equal(await review.locator(".questao").count(),2);
- await flow.getByRole("button",{name:"Guardar rascunho",exact:true}).click();
- await flow.getByRole("status").filter({hasText:"Prova guardada."}).waitFor();
- assert.equal(await flow.getByRole("button",{name:"Editar",exact:true}).count(),1,"save preserves review");
- assert.equal(await review.locator(".questao").count(),2);
- assert.equal(await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).isEnabled(),true);
  await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).click();
- assert.deepEqual(flowWrites,["criar"],"submission requires confirmation");
+ assert.deepEqual(flowWrites,[],"confirmation precedes both writes");
+ await flow.getByRole("button",{name:"Confirmar",exact:true}).click();
+ await flow.getByRole("alert").filter({hasText:"Rascunho guardado."}).waitFor();
+ assert.deepEqual(flowWrites,["criar","submeter"]);
+ assert.equal(await review.locator(".questao").count(),2);
+ await flow.getByRole("button",{name:"Enviar para revisão",exact:true}).click();
  await flow.getByRole("button",{name:"Confirmar",exact:true}).click();
  await flow.getByRole("status").filter({hasText:"Estado atualizado."}).waitFor();
- assert.deepEqual(flowWrites,["criar","submeter"]);
+ assert.deepEqual(flowWrites,["criar","submeter","submeter"],"retry must not create or save again");
  assert.equal(await flow.getByRole("button",{name:"Editar",exact:true}).count(),0);
  assert.equal(await review.locator(".questao").count(),2);
  assert.equal(flowErrors.length,0,flowErrors.join("\n"));
@@ -1083,13 +1257,22 @@ try{
  await importPage.goto("http://127.0.0.1:6006/provas.html");
  await importPage.getByRole("list",{name:"Provas",exact:true}).getByRole("button",{name:"Editar",exact:true}).click();
  const importDialog=importPage.getByRole("dialog");
- await importDialog.getByRole("button",{name:"Perguntas",exact:true}).click();
+ await importDialog.locator("[data-block-editor]").waitFor({state:"visible"});
  assert.equal(await importDialog.getByRole("button",{name:"Editar conteúdo formatado",exact:true}).count(),0);
  const importedQuestion=importDialog.getByRole("textbox",{name:"Enunciado 1",exact:true});
  await importedQuestion.locator("math").click();
  await importDialog.getByRole("button",{name:"Editar fórmula",exact:true}).click();
  const fallback=importDialog.getByRole("region",{name:"Editor matemático",exact:true});
  const importPreview=fallback.getByLabel("Pré-visualização da expressão");
+ assert.equal(await importedQuestion.isVisible(),true);
+ assert.equal(await importedQuestion.getAttribute("aria-readonly"),"true");
+ const originalNode=importedQuestion.locator("[data-prova-inline-formula]");
+ assert.equal(await originalNode.locator("annotation").textContent(),importedLatex,"original document remains intact while editing draft");
+ assert.equal(await originalNode.isVisible(),false,"the original formula is visually replaced, not duplicated");
+ const importedSlot=importedQuestion.locator("[data-prova-formula-slot]");
+ await importedSlot.getByRole("region",{name:"Editor matemático",exact:true}).waitFor({state:"visible"});
+ assert.equal(await importedSlot.getByRole("region",{name:"Editor matemático",exact:true}).count(),1);
+ assert.equal(await importedSlot.evaluate(el=>el.parentElement?.tagName==="P"),true);
  assert.equal(await importPreview.locator("annotation").textContent(),importedLatex);
  await importPage.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="Área de edição da fórmula");
  assert.equal(await fallback.getByRole("textbox").count(),0,"opening imported editor must not mount an editable field");
@@ -1112,9 +1295,12 @@ try{
  assert.equal(await secondImportedValue.evaluate((el,previous)=>el===previous,stableImportedInput),true,"changing value must preserve the native input element");
  await stableImportedInput.dispose();
  assert.equal(await secondImportedValue.evaluate(el=>document.activeElement===el&&el.selectionStart===0&&el.selectionEnd===el.value.length),true,"switching imported values must transfer focus and select");
- await secondImportedValue.fill("9");
- await fallback.getByRole("button",{name:"Valor 2: 9",exact:true}).tap();
- assert.equal(await secondImportedValue.evaluate(el=>document.activeElement===el&&el.selectionStart===0&&el.selectionEnd===el.value.length),true,"retapping the active value must restore focus and selection");
+ await secondImportedValue.fill("91");
+ await secondImportedValue.evaluate(el=>el.setSelectionRange(1,2));
+ await fallback.getByRole("button",{name:"Valor 2: 91",exact:true}).tap();
+ assert.equal(await secondImportedValue.evaluate(el=>document.activeElement===el&&el.selectionStart===1&&el.selectionEnd===2),true,"retapping the active value preserves the partial selection");
+ await secondImportedValue.press("Backspace");
+ assert.equal(await secondImportedValue.inputValue(),"9","partial deletion in imported value preserves other digits");
  await secondImportedValue.fill("3");
  await importPage.evaluate(()=>{const vv=window.visualViewport;if(!vv)throw Error("Missing visual viewport");Object.defineProperty(vv,"height",{configurable:true,value:Math.max(220,vv.height-270)});vv.dispatchEvent(new Event("resize"));});
  await importPage.waitForFunction(()=>document.querySelector("[role=dialog]")?.getAttribute("data-keyboard-open")==="true");

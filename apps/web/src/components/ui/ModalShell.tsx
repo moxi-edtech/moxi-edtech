@@ -21,6 +21,7 @@ type ModalShellProps = {
   mobileFullscreen?: boolean;
   /** Opt in to a compact writing layout while the mobile software keyboard is visible. */
   keyboardAware?: boolean;
+  keyboardActions?: ReactNode;
   onRestoreFocus?: () => void;
 };
 
@@ -37,6 +38,7 @@ export function ModalShell({
   size = "default",
   mobileFullscreen = false,
   keyboardAware = false,
+  keyboardActions,
   onRestoreFocus,
 }: ModalShellProps) {
   const scrollRef=useRef<HTMLDivElement>(null);
@@ -158,14 +160,16 @@ export function ModalShell({
           ].join(" ")}
         >
           <div className={mobileFullscreen?"flex shrink-0 items-start justify-between gap-2 border-b border-border px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:py-4":"flex shrink-0 items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6"}>
-            <div className="min-w-0">
+            <div className={keyboardOpen&&keyboardActions?"sr-only":"min-w-0"}>
               <DialogTitle className="break-words text-lg font-semibold text-foreground">{title}</DialogTitle>
               <DialogDescription className={description&&!keyboardOpen ? "mt-1 text-xs text-muted-foreground" : "sr-only"}>
                 {description ?? title}
               </DialogDescription>
             </div>
+            {keyboardOpen&&keyboardActions&&<div role="group" aria-label="Acções durante a escrita" className="flex min-w-0 flex-1 items-center gap-1">{keyboardActions}</div>}
             <button
               type="button"
+              onPointerDown={keyboardOpen?event=>event.preventDefault():undefined}
               onClick={keyboardOpen?()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();}:onClose}
               className="min-h-11 shrink-0 rounded-xl border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
             >
