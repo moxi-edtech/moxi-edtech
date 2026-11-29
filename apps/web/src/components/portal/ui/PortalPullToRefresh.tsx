@@ -36,14 +36,29 @@ export function PortalPullToRefresh({ onRefresh, busy = false, disabled = false,
   }, [onRefresh, busy, enabled]);
   const inFlight = useRef(false);
   const [phase, setPhase] = useState<Phase>("idle");
-
+  const [requestPending, setRequestPending] = useState(false);
+  const alive = useRef(false);
   useEffect(() => {
-    if (phase === "refreshing" && !busy && !inFlight.current) setPhase("idle");
-  }, [busy, phase]);
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
+  // A synchronous onRefresh may schedule the parent loader without returning
+  // its promise. Release the gesture lock only after React commits both the
+  // callback settlement and the parent busy state, never from a stale ref.
+  useLayoutEffect(() => {
+    if (phase === "refreshing" && !busy && !requestPending) {
+      inFlight.current = false;
+      setPhase("idle");
+    }
+  }, [busy, phase, requestPending]);
 
   useEffect(() => {
     const root = surface.current;
-    if (!root || !enabled) { setPhase("idle"); return; }
+    if (!root || !enabled) {
+      setPhase(previous => previous === "refreshing" ? previous : "idle");
+      return;
+    }
     let gesture: { id: number; x: number; y: number; target: Element; distance: number; claimed: boolean } | null = null;
     let mounted = true;
     const reset = () => { gesture = null; if (!inFlight.current) setPhase(previous => previous === "refreshing" ? previous : "idle"); };
@@ -78,11 +93,13 @@ export function PortalPullToRefresh({ onRefresh, busy = false, disabled = false,
       gesture = null;
       if (!armed || !canStart()) { reset(); return; }
       inFlight.current = true;
+      setRequestPending(true);
       setPhase("refreshing");
       // The existing loader owns authorization, request cancellation and error feedback.
       void Promise.resolve().then(() => mounted && current.current.enabled && !current.current.busy && !modalOpen() ? current.current.onRefresh() : undefined).catch(() => undefined).finally(() => {
-        inFlight.current = false;
-        if (mounted && !current.current.busy) setPhase("idle");
+        // Disabling the gesture (e.g. opening a drawer) tears down listeners,
+        // not the refresh lifecycle. Let the committed busy state settle it.
+        if (alive.current) setRequestPending(false);
       });
     };
     root.addEventListener("touchstart", start, { passive: true });
