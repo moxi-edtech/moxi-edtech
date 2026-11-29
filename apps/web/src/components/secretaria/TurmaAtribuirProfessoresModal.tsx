@@ -97,7 +97,11 @@ export default function TurmaAtribuirProfessoresModal({
   const classBusy = savingId === "class";
 
   const refreshDisciplinas = useCallback(async () => {
-    const res = await fetch(`/api/secretaria/turmas/${turma.id}/disciplinas?escola_id=${escolaId}`, { cache: "no-store" });
+    const res = await fetch(`/api/secretaria/turmas/${turma.id}/disciplinas?escola_id=${escolaId}`, { cache: "no-store" }).catch(() => {
+      const message = "Não foi possível confirmar as atribuições. Actualize a turma.";
+      setLoadError(message);
+      throw new Error(message);
+    });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok || !Array.isArray(json.items)) {
       const message = json?.error || "Não foi possível carregar as disciplinas da turma.";
