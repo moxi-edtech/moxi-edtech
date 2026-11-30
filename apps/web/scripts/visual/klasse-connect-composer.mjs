@@ -21,7 +21,9 @@ async function geometry(page){
 }
 try{
  for(const viewport of viewports){
-  for(const direct of [false,true]){
+  for(const kind of ["student","classroom","class","course"]){
+   const direct=kind==="student";
+   const audience={student:"Aluno sintético",classroom:"Turma 10.ª A — Informática",class:"10.ª Classe",course:"Curso de Informática"}[kind];
    const page=await browser.newPage({viewport});
    const calls=[];
    let quota=0;
@@ -31,11 +33,11 @@ try{
     const body=route.request().postDataJSON();calls.push(body);
     assert.ok(["search","preview","enqueue","history"].includes(body.action));
     if(body.action==="search"){
-      assert.equal(body.kind,"classroom");
-      await route.fulfill({json:{ok:true,data:{items:[{id:classroom,label:"Turma 10.ª A — Informática"}]}}});
+      assert.equal(body.kind,kind);
+      await route.fulfill({json:{ok:true,data:{items:[{id:classroom,label:audience}]}}});
     }else if(body.action==="preview"){
       assert.equal(body.scope,direct?student:classroom);
-      assert.equal(body.kind,direct?"student":"classroom");
+      assert.equal(body.kind,kind);
       const total=size;
       await route.fulfill({json:{ok:true,data:{total,remaining:quota,preview:"a".repeat(64),body:"KLASSE: novo comunicado da escola. Consulte o portal.",can_send:quota===null||quota>=total}}});
     }else if(body.action==="enqueue"){
@@ -46,7 +48,7 @@ try{
       await route.fulfill({json:{ok:true,data:{items:[{id:"fixture-batch",template_key:"notice",total:size,created_at:"2026-11-30T10:00:00Z",accepted:0,pending:size,uncertain:0,not_sent:0}]}}});
     }
    });
-   const prefix=dir+"/sms-"+viewport.width+(direct?"-individual":"-collective");
+   const prefix=dir+"/sms-"+viewport.width+"-"+kind;
    await page.goto(base+"/?story=sms-composer"+(direct?"&student=1":""));
    await page.getByRole("heading",{name:"Enviar SMS",exact:true}).waitFor();
    assert.equal(calls.filter(x=>x.action==="enqueue").length,0,"no automatic enqueue");
@@ -54,10 +56,10 @@ try{
      await page.getByText("Aluno sintético com nome de teste longo",{exact:true}).waitFor();
      assert.equal(await page.getByRole("textbox",{name:"Pesquisar destinatários"}).count(),0);
    }else{
-     await page.getByLabel("Destinatários",{exact:true}).selectOption("classroom");
-     await page.getByRole("textbox",{name:"Pesquisar destinatários"}).fill("Turma");
+     await page.getByLabel("Destinatários",{exact:true}).selectOption(kind);
+     await page.getByRole("textbox",{name:"Pesquisar destinatários"}).fill(audience);
      await page.getByRole("button",{name:"Pesquisar",exact:true}).click();
-     await page.getByRole("button",{name:"Turma 10.ª A — Informática"}).click();
+     await page.getByRole("button",{name:audience}).click();
    }
    const send=page.getByRole("button",{name:"Enviar SMS",exact:true});
    await page.getByText("O limite de consumo definido pela escola não permite este envio.",{exact:true}).waitFor();
@@ -90,7 +92,7 @@ try{
    await page.getByText(/SMS registados/).waitFor();
    await geometry(page);
    await page.screenshot({path:prefix+"-history.png",fullPage:true});
-   results.push({viewport,scope:direct?"individual":"collective",requests:calls.map(x=>x.action),passed:true});
+   results.push({viewport,scope:kind,requests:calls.map(x=>x.action),passed:true});
    await page.close();
   }
  }

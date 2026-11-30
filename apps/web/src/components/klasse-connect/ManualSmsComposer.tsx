@@ -73,7 +73,7 @@ export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:
   }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Sem confirmação. Repita o mesmo pedido.");}
   finally{lock.current=false;if(!controller.signal.aborted)setBusy(false);}
  }
- function reset(){setPending(null);setError("");}
+ function reset(){setPending(null);setError("");setMessage("");}
  function search(){setItems([]);setSelected(null);setSearched(false);reset();void run({action:"search",kind,search:query.trim()},d=>{setItems(d.items??[]);setSearched(true);});}
  function enqueue(){
   if(lock.current||!selected||(!pending&&!preview?.can_send))return;
