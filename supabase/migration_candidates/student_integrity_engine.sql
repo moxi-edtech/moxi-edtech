@@ -153,7 +153,7 @@ REVOKE ALL ON FUNCTION internal.process_student_integrity(integer) FROM PUBLIC,a
 -- They persist in a separate transaction after a rejected operation rolls back.
 CREATE TABLE internal.student_integrity_operation_reports(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid NOT NULL,
- source text NOT NULL CHECK(source IN ('registration','admission','import','restore','edit')),
+ source text NOT NULL CHECK(source IN ('registration','admission','import','restore','edit','archive')),
  context_id uuid NOT NULL, actor_id uuid NOT NULL, occurrences bigint NOT NULL DEFAULT 1,
  last_seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(escola_id,source,context_id,actor_id)
@@ -167,12 +167,12 @@ BEGIN
  IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin','financeiro','diretor']::text[]),false) THEN
    RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
  END IF;
- IF p_source NOT IN ('registration','admission','import','restore','edit') OR p_source IS NULL THEN RAISE EXCEPTION 'INVALID_SOURCE' USING ERRCODE='22023'; END IF;
+ IF p_source NOT IN ('registration','admission','import','restore','edit','archive') OR p_source IS NULL THEN RAISE EXCEPTION 'INVALID_SOURCE' USING ERRCODE='22023'; END IF;
  -- Bound untrusted context identifiers to real tenant resources.
  IF p_source='registration' THEN v_context:='00000000-0000-0000-0000-000000000000'::uuid;
  ELSIF p_source='admission' AND NOT EXISTS(SELECT 1 FROM public.candidaturas WHERE id=p_context_id AND escola_id=p_escola_id) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
  ELSIF p_source='import' AND NOT EXISTS(SELECT 1 FROM public.import_migrations WHERE id=p_context_id AND escola_id=p_escola_id) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
- ELSIF p_source IN ('restore','edit') AND NOT EXISTS(SELECT 1 FROM public.alunos WHERE id=p_context_id AND escola_id=p_escola_id) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
+ ELSIF p_source IN ('restore','edit','archive') AND NOT EXISTS(SELECT 1 FROM public.alunos WHERE id=p_context_id AND escola_id=p_escola_id) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
  END IF;
  INSERT INTO internal.student_integrity_operation_reports AS r(escola_id,source,context_id,actor_id)
  VALUES(p_escola_id,p_source,v_context,auth.uid())
