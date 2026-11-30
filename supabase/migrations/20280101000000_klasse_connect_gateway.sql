@@ -2,7 +2,7 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
--- SOURCE: gateway.sql SHA256 8bd832c4471eea6a83e703c70e1c3e5a51f6f3c1d009e283c80663b347cb0701
+-- SOURCE: gateway.sql SHA256 4e1d34ee143d8aba7a006963dbfb106b539cd588f2ac9610da3ea356989921eb
 -- Candidate migration; apply only in disposable DB until registered in ledger.
 CREATE SCHEMA klasse_connect_private;
 REVOKE ALL ON SCHEMA klasse_connect_private FROM PUBLIC, anon, authenticated;
@@ -155,6 +155,33 @@ REVOKE ALL ON FUNCTION public.klasse_connect_pair(text,text) FROM PUBLIC,anon,au
 REVOKE ALL ON FUNCTION public.klasse_connect_heartbeat(text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_pair(text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_heartbeat(text,text,text) TO service_role;
+-- Reuse the platform's transactional rate limiter; no rows keyed by arbitrary tokens.
+-- ACK has its own budget so poll traffic cannot consume confirmation capacity.
+CREATE FUNCTION public.klasse_connect_request_limit(p_ip_hash text,p_token_hash text,p_action text,p_pair_hash text DEFAULT NULL)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE gid uuid; lane text; budget integer;
+BEGIN
+ IF p_ip_hash IS NULL OR p_ip_hash !~ '^[a-f0-9]{64}$' OR p_token_hash IS NULL OR p_token_hash !~ '^[a-f0-9]{64}$'
+ OR p_action IS NULL OR p_action NOT IN ('pair','heartbeat','claim','start','ack') THEN RETURN 'unauthorized'; END IF;
+ lane:=CASE p_action WHEN 'ack' THEN 'ack' WHEN 'pair' THEN 'pair' ELSE 'work' END;
+ IF (public.check_public_rate_limit('klasse_connect_ip_'||lane,p_ip_hash,
+    CASE WHEN lane='pair' THEN 30 ELSE 600 END,60,60)->>'allowed') IS DISTINCT FROM 'true'
+ THEN RETURN 'limited'; END IF;
+ IF p_action='pair' THEN
+  SELECT id INTO gid FROM klasse_connect_private.gateways WHERE pairing_hash=p_pair_hash
+   AND pairing_expires_at>clock_timestamp() AND paired_at IS NULL AND revoked_at IS NULL;
+  budget:=10;
+ ELSE
+  SELECT id INTO gid FROM klasse_connect_private.gateways WHERE token_hash=p_token_hash AND paired_at IS NOT NULL AND revoked_at IS NULL;
+  budget:=30;
+ END IF;
+ IF gid IS NULL THEN RETURN 'unauthorized'; END IF;
+ IF (public.check_public_rate_limit('klasse_connect_device_'||lane,gid::text,budget,60,60)->>'allowed') IS DISTINCT FROM 'true'
+ THEN RETURN 'limited'; END IF;
+ RETURN 'allowed';
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_connect_request_limit(text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_request_limit(text,text,text,text) TO service_role;
 -- Append only on exceptional paths; no contention on an aggregate counter.
 CREATE TABLE klasse_connect_private.sms_prequeue_faults (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -914,7 +941,7 @@ $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_automation_enqueue(uuid,text,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_automation_enqueue(uuid,text,uuid[]) TO service_role;
 
--- SOURCE: operational_automations.sql SHA256 d42e908b086aa21f9a78627dd26543294665729e78a488296524919652b6ad93
+-- SOURCE: operational_automations.sql SHA256 84e40ef7cb173f9467aec72603714bbef8d0d49994cbe33e2a980bc9389e92c8
 -- Candidate after automations.sql. Capture committed canonical transitions only.
 CREATE TABLE klasse_connect_private.sms_source_signals (
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
@@ -932,23 +959,98 @@ ALTER TABLE klasse_connect_private.sms_source_signals ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE klasse_connect_private.sms_source_signals FROM PUBLIC,anon,authenticated,service_role;
 CREATE INDEX sms_source_pending_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at,event_key,source_id) WHERE processed_at IS NULL;
 
+-- Durable fallback only for an event actually observed and authorized at capture.
+-- The original timestamp and versioned source identifier are never regenerated.
+CREATE TABLE klasse_connect_private.sms_capture_recovery (
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ event_key text NOT NULL REFERENCES klasse_connect_private.sms_event_catalog(key),
+ source_id uuid NOT NULL,
+ captured_at timestamptz NOT NULL,
+ attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 5),
+ next_attempt_at timestamptz NOT NULL,
+ last_sqlstate text NOT NULL CHECK(last_sqlstate ~ '^[0-9A-Z]{5}$'),
+ PRIMARY KEY(escola_id,event_key,source_id)
+);
+ALTER TABLE klasse_connect_private.sms_capture_recovery ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_capture_recovery FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX sms_capture_recovery_ready_idx ON klasse_connect_private.sms_capture_recovery(escola_id,next_attempt_at,captured_at) WHERE attempts<5;
 -- Only callable by the canonical source triggers (owner); no payload, phone or body.
 CREATE FUNCTION klasse_connect_private.capture_sms_signal(p_school uuid,p_event text,p_source uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE n timestamptz:=clock_timestamp(); err text;
 BEGIN
  IF p_source IS NULL OR NOT EXISTS(
  SELECT 1 FROM klasse_connect_private.school_modem m JOIN klasse_connect_private.sms_event_preferences p
  ON p.escola_id=m.escola_id AND p.event_key=p_event AND p.enabled
  JOIN klasse_connect_private.sms_event_catalog c ON c.key=p.event_key AND c.implemented
  WHERE m.escola_id=p_school AND m.automation_enabled) THEN RETURN; END IF;
+ BEGIN
  INSERT INTO klasse_connect_private.sms_source_signals AS s(escola_id,event_key,source_id,captured_at)
- VALUES(p_school,p_event,p_source,clock_timestamp())
+ VALUES(p_school,p_event,p_source,n)
  ON CONFLICT(escola_id,event_key,source_id) DO UPDATE SET captured_at=excluded.captured_at,processed_at=NULL,attempts=0,next_attempt_at=NULL,outcome=NULL,last_sqlstate=NULL
  WHERE p_event='attendance.limit' AND s.processed_at IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation'
  AND o.automation_event=p_event AND o.automation_source=p_source);
+ EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS err=RETURNED_SQLSTATE;
+  INSERT INTO klasse_connect_private.sms_capture_recovery(escola_id,event_key,source_id,captured_at,next_attempt_at,last_sqlstate)
+   VALUES(p_school,p_event,p_source,n,n,err)
+   ON CONFLICT(escola_id,event_key,source_id) DO NOTHING;
+  PERFORM klasse_connect_private.record_sms_prequeue_fault(p_school,CASE
+    WHEN p_event IN ('attendance.absence','attendance.limit') THEN 'attendance.capture'
+    WHEN p_event IN ('admission.decision','admission.documents') THEN 'admission.capture'
+    WHEN p_event IN ('document.available','service.completed') THEN 'secretary.document'
+    ELSE p_event END,'capture',err);
+ END;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.capture_sms_signal(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Bounded recovery before normal drain. Never recreates an already captured signal.
+-- Expired, disabled or no-longer-implemented sources cannot be revived.
+CREATE FUNCTION klasse_connect_private.recover_sms_captures(p_school uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r record; n timestamptz:=clock_timestamp(); total integer:=0; err text;
+BEGIN
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND THEN RETURN 0; END IF;
+ FOR r IN SELECT * FROM klasse_connect_private.sms_capture_recovery
+  WHERE escola_id=p_school AND attempts<5 AND next_attempt_at<=n
+  ORDER BY next_attempt_at,captured_at,event_key,source_id LIMIT 10 FOR UPDATE SKIP LOCKED LOOP
+  IF r.captured_at<=n-interval '6 hours' OR (r.captured_at AT TIME ZONE 'Africa/Luanda')::date<>(n AT TIME ZONE 'Africa/Luanda')::date
+   OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.school_modem m JOIN klasse_connect_private.sms_event_preferences p
+      ON p.escola_id=m.escola_id AND p.event_key=r.event_key AND p.enabled
+      JOIN klasse_connect_private.sms_event_catalog e ON e.key=p.event_key AND e.implemented
+      WHERE m.escola_id=p_school AND m.automation_enabled)
+  THEN
+   DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=p_school AND event_key=r.event_key AND source_id=r.source_id;
+   CONTINUE;
+  END IF;
+  BEGIN
+   INSERT INTO klasse_connect_private.sms_source_signals(escola_id,event_key,source_id,captured_at)
+    VALUES(p_school,r.event_key,r.source_id,r.captured_at) ON CONFLICT(escola_id,event_key,source_id) DO NOTHING;
+   DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=p_school AND event_key=r.event_key AND source_id=r.source_id;
+   total:=total+1;
+  EXCEPTION WHEN OTHERS THEN
+   GET STACKED DIAGNOSTICS err=RETURNED_SQLSTATE;
+   UPDATE klasse_connect_private.sms_capture_recovery SET attempts=r.attempts+1,last_sqlstate=err,
+    next_attempt_at=n+make_interval(secs=>30*(1<<r.attempts))
+    WHERE escola_id=p_school AND event_key=r.event_key AND source_id=r.source_id;
+  END;
+ END LOOP;
+ RETURN total;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.recover_sms_captures(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Prefer safety/attendance and verified financial events to informational traffic
+-- within the existing per-contact and school quota. No extra quota is created.
+CREATE FUNCTION klasse_connect_private.sms_signal_priority(p_event text)
+RETURNS integer LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $$
+ SELECT CASE p_event WHEN 'attendance.limit' THEN 0 WHEN 'attendance.absence' THEN 1
+ WHEN 'payment.confirmed' THEN 2 WHEN 'receipt.available' THEN 3
+ WHEN 'admission.documents' THEN 4 WHEN 'enrollment.confirmed' THEN 4
+ ELSE 5 END;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_signal_priority(text) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION klasse_connect_private.capture_payment_sms()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -1120,9 +1222,10 @@ BEGIN
  -- Same lock order as worker claim, including trusted direct invocation.
  PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
  IF NOT FOUND THEN RETURN 0; END IF;
+ PERFORM klasse_connect_private.recover_sms_captures(p_school);
  FOR s IN SELECT event_key,source_id,captured_at,attempts FROM klasse_connect_private.sms_source_signals
  WHERE escola_id=p_school AND processed_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at<=n)
- ORDER BY CASE event_key WHEN 'attendance.limit' THEN 0 ELSE 1 END,captured_at,event_key,source_id
+ ORDER BY klasse_connect_private.sms_signal_priority(event_key),captured_at,event_key,source_id
  LIMIT 20 FOR UPDATE SKIP LOCKED LOOP
    IF s.captured_at<=n-interval '6 hours' OR (s.captured_at AT TIME ZONE 'Africa/Luanda')::date<>d THEN
      UPDATE klasse_connect_private.sms_source_signals SET processed_at=n,outcome='expired'
@@ -2354,7 +2457,7 @@ END $$;
 
 -- Candidate remains unavailable outside disposable tests until homologated.
 
--- SOURCE: observability.sql SHA256 44849765672615ea206dd76a84526a187c75f45bf0615544895659683fecf909
+-- SOURCE: observability.sql SHA256 31d5d6d7c4c04eab9ea8549ef85fc6a81ac01386828e5f3122515d5a54a831f1
 -- School-scoped operational diagnostics, after all source adapters.
 CREATE INDEX sms_signal_school_recent_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at DESC);
 CREATE FUNCTION klasse_connect_private.sms_school_health(p_school uuid)
@@ -2371,7 +2474,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
  'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
  'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,
- 'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying,'prequeue_failed_24h',f.total)
+ 'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying,'prequeue_failed_24h',f.total,
+ 'capture_recovery_pending',r.pending,'capture_recovery_exhausted',r.exhausted)
  FROM public.escolas e LEFT JOIN klasse_connect_private.school_modem m ON m.escola_id=e.id
  CROSS JOIN LATERAL (
  SELECT count(*) FILTER(WHERE g.paired_at IS NOT NULL) AS paired,
@@ -2397,6 +2501,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  FROM klasse_connect_private.sms_source_signals WHERE escola_id=e.id AND captured_at>=statement_timestamp()-interval '24 hours'
  ) s
  CROSS JOIN LATERAL (SELECT count(*) AS total FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=e.id AND f.occurred_at>=statement_timestamp()-interval '24 hours') f
+ CROSS JOIN LATERAL (SELECT count(*) FILTER(WHERE attempts<5) AS pending,count(*) FILTER(WHERE attempts=5) AS exhausted
+ FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=e.id) r
  WHERE e.id=p_school AND (m.escola_id IS NOT NULL OR h.paired>0);
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_school_health(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -2438,6 +2544,10 @@ BEGIN
  UNION ALL
  SELECT f.id::text,f.operation,f.stage,'prequeue_fault','failed',f.occurred_at,f.sqlstate,0::smallint,NULL::text
  FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=p_school AND f.occurred_at>=n-interval '24 hours'
+ UNION ALL
+ SELECT r.source_id::text,r.event_key,'capture',CASE WHEN r.attempts=5 THEN 'capture_recovery_exhausted' ELSE 'capture_recovery_pending' END,
+ CASE WHEN r.attempts=5 THEN 'failed' ELSE 'retrying' END,r.captured_at,r.last_sqlstate,r.attempts,NULL::text
+ FROM klasse_connect_private.sms_capture_recovery r WHERE r.escola_id=p_school AND r.captured_at>=n-interval '24 hours'
  )
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,id,operation,stage,reason),'[]'::jsonb) INTO items FROM
  (SELECT * FROM incidents ORDER BY occurred_at DESC,id,operation,stage,reason LIMIT 50) x;
@@ -2462,5 +2572,49 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_super_admin_diagnostics(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_super_admin_diagnostics(uuid,uuid,integer) TO service_role;
+-- Candidate retention for technical telemetry only; never delete business
+-- idempotency, source signals, outbox payloads, or uncertain job evidence.
+CREATE INDEX sms_transitions_retention_idx ON klasse_connect_private.sms_transitions(occurred_at,id);
+CREATE INDEX sms_prequeue_fault_retention_idx ON klasse_connect_private.sms_prequeue_faults(occurred_at,id);
+CREATE FUNCTION klasse_connect_private.cleanup_sms_telemetry()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE n timestamptz:=clock_timestamp(); a integer; b integer; c integer; d integer;
+BEGIN
+ WITH old AS (
+  SELECT t.id FROM klasse_connect_private.sms_transitions t
+  WHERE t.occurred_at<n-interval '90 days' AND NOT EXISTS(
+   SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.id=t.job_id AND o.escola_id=t.escola_id
+   AND o.state IN ('queued','leased','sending','uncertain'))
+  ORDER BY t.occurred_at,t.id LIMIT 500 FOR UPDATE OF t SKIP LOCKED
+ ) DELETE FROM klasse_connect_private.sms_transitions t USING old WHERE t.id=old.id;
+ GET DIAGNOSTICS a=ROW_COUNT;
+ WITH old AS (
+  SELECT id FROM klasse_connect_private.sms_prequeue_faults WHERE occurred_at<n-interval '90 days'
+  ORDER BY occurred_at,id LIMIT 500 FOR UPDATE SKIP LOCKED
+ ) DELETE FROM klasse_connect_private.sms_prequeue_faults f USING old WHERE f.id=old.id;
+ GET DIAGNOSTICS b=ROW_COUNT;
+ WITH old AS (
+  SELECT escola_id,event_key,source_id FROM klasse_connect_private.sms_capture_recovery WHERE captured_at<n-interval '90 days'
+  ORDER BY captured_at,escola_id,event_key,source_id LIMIT 500 FOR UPDATE SKIP LOCKED
+ ) DELETE FROM klasse_connect_private.sms_capture_recovery r USING old
+ WHERE r.escola_id=old.escola_id AND r.event_key=old.event_key AND r.source_id=old.source_id;
+ GET DIAGNOSTICS c=ROW_COUNT;
+ WITH old AS (
+  SELECT scope,key FROM public.public_rate_limits WHERE scope IN ('klasse_connect_ip_ack','klasse_connect_ip_pair','klasse_connect_ip_work','klasse_connect_device_ack','klasse_connect_device_pair','klasse_connect_device_work')
+  AND updated_at<n-interval '7 days' AND (blocked_until IS NULL OR blocked_until<n)
+  ORDER BY updated_at,scope,key LIMIT 500 FOR UPDATE SKIP LOCKED
+ ) DELETE FROM public.public_rate_limits r USING old WHERE r.scope=old.scope AND r.key=old.key;
+ GET DIAGNOSTICS d=ROW_COUNT;
+ RETURN jsonb_build_object('transitions',a,'faults',b,'recoveries',c,'rate_limits',d);
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.cleanup_sms_telemetry() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.cleanup_sms_telemetry() TO service_role;
+CREATE FUNCTION public.klasse_connect_cleanup_telemetry()
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.cleanup_sms_telemetry();
+$$;
+REVOKE ALL ON FUNCTION public.klasse_connect_cleanup_telemetry() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_cleanup_telemetry() TO service_role;
+-- Scheduling is a separate approval: retention period and legal holds must be agreed.
 
 COMMIT;

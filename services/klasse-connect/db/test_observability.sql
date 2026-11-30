@@ -61,3 +61,44 @@ BEGIN
  IF jsonb_array_length(x->'transitions')>50 THEN RAISE EXCEPTION 'unbounded transition history'; END IF;
 END $$;
 RESET ROLE;
+
+-- The original failed capture must be recoverable exactly once, preserving time.
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; src uuid:='70000000-0000-4000-8000-000000000098'; captured timestamptz;
+BEGIN
+ SELECT captured_at INTO captured FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=s AND event_key='payment.confirmed' AND source_id=src;
+ IF captured IS NULL THEN RAISE EXCEPTION 'capture recovery missing'; END IF;
+ PERFORM klasse_connect_private.recover_sms_captures(s);
+ PERFORM klasse_connect_private.recover_sms_captures(s);
+ IF (SELECT count(*) FROM klasse_connect_private.sms_source_signals WHERE escola_id=s AND source_id=src AND captured_at=captured)<>1
+ OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=s AND source_id=src)
+ THEN RAISE EXCEPTION 'capture recovery timestamp or dedupe'; END IF;
+ IF has_table_privilege('authenticated','klasse_connect_private.sms_capture_recovery','SELECT') OR has_function_privilege('authenticated','klasse_connect_private.recover_sms_captures(uuid)','EXECUTE') THEN RAISE EXCEPTION 'recovery exposed'; END IF;
+ IF klasse_connect_private.sms_signal_priority('attendance.limit')>=klasse_connect_private.sms_signal_priority('payment.confirmed')
+ OR klasse_connect_private.sms_signal_priority('payment.confirmed')>=klasse_connect_private.sms_signal_priority('receipt.available')
+ THEN RAISE EXCEPTION 'priority order'; END IF;
+END $$;
+-- Maintenance only deletes stale technical records, not job or source identity.
+BEGIN;
+INSERT INTO klasse_connect_private.sms_prequeue_faults(escola_id,operation,stage,sqlstate,occurred_at)
+ VALUES('10000000-0000-4000-8000-000000000001','payment.confirmed','capture','23514',clock_timestamp()-interval '91 days');
+INSERT INTO klasse_connect_private.sms_transitions(escola_id,job_id,state,occurred_at)
+ VALUES('10000000-0000-4000-8000-000000000001',gen_random_uuid(),'accepted',clock_timestamp()-interval '91 days');
+UPDATE klasse_connect_private.sms_transitions t SET occurred_at=clock_timestamp()-interval '91 days'
+ WHERE EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.id=t.job_id AND o.state='queued');
+INSERT INTO public.public_rate_limits(scope,key,window_start,count,updated_at)
+ VALUES('klasse_connect_ip_work','fixture-old',now()-interval '8 days',1,now()-interval '8 days'),('unrelated','fixture-old',now()-interval '8 days',1,now()-interval '8 days');
+SET LOCAL ROLE service_role;
+DO $$ DECLARE r jsonb:=public.klasse_connect_cleanup_telemetry();
+BEGIN
+ IF (r->>'faults')::int<1 OR (r->>'transitions')::int<1 OR (r->>'rate_limits')::int<>1 THEN RAISE EXCEPTION 'retention no-op'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.public_rate_limits WHERE scope='unrelated' AND key='fixture-old')
+ OR EXISTS(SELECT 1 FROM public.public_rate_limits WHERE scope='klasse_connect_ip_work' AND key='fixture-old')
+ OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_transitions t JOIN klasse_connect_private.sms_outbox o ON o.id=t.job_id WHERE o.state='queued' AND t.occurred_at<now()-interval '90 days')
+ OR has_function_privilege('authenticated','public.klasse_connect_cleanup_telemetry()','EXECUTE')
+ THEN RAISE EXCEPTION 'unsafe retention'; END IF;
+END $$;
+ROLLBACK;

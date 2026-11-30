@@ -15,7 +15,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
  'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
  'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,
- 'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying,'prequeue_failed_24h',f.total)
+ 'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying,'prequeue_failed_24h',f.total,
+ 'capture_recovery_pending',r.pending,'capture_recovery_exhausted',r.exhausted)
  FROM public.escolas e LEFT JOIN klasse_connect_private.school_modem m ON m.escola_id=e.id
  CROSS JOIN LATERAL (
  SELECT count(*) FILTER(WHERE g.paired_at IS NOT NULL) AS paired,
@@ -41,6 +42,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  FROM klasse_connect_private.sms_source_signals WHERE escola_id=e.id AND captured_at>=statement_timestamp()-interval '24 hours'
  ) s
  CROSS JOIN LATERAL (SELECT count(*) AS total FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=e.id AND f.occurred_at>=statement_timestamp()-interval '24 hours') f
+ CROSS JOIN LATERAL (SELECT count(*) FILTER(WHERE attempts<5) AS pending,count(*) FILTER(WHERE attempts=5) AS exhausted
+ FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=e.id) r
  WHERE e.id=p_school AND (m.escola_id IS NOT NULL OR h.paired>0);
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_school_health(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -82,6 +85,10 @@ BEGIN
  UNION ALL
  SELECT f.id::text,f.operation,f.stage,'prequeue_fault','failed',f.occurred_at,f.sqlstate,0::smallint,NULL::text
  FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=p_school AND f.occurred_at>=n-interval '24 hours'
+ UNION ALL
+ SELECT r.source_id::text,r.event_key,'capture',CASE WHEN r.attempts=5 THEN 'capture_recovery_exhausted' ELSE 'capture_recovery_pending' END,
+ CASE WHEN r.attempts=5 THEN 'failed' ELSE 'retrying' END,r.captured_at,r.last_sqlstate,r.attempts,NULL::text
+ FROM klasse_connect_private.sms_capture_recovery r WHERE r.escola_id=p_school AND r.captured_at>=n-interval '24 hours'
  )
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,id,operation,stage,reason),'[]'::jsonb) INTO items FROM
  (SELECT * FROM incidents ORDER BY occurred_at DESC,id,operation,stage,reason LIMIT 50) x;
@@ -106,4 +113,48 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_super_admin_diagnostics(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_super_admin_diagnostics(uuid,uuid,integer) TO service_role;
+-- Candidate retention for technical telemetry only; never delete business
+-- idempotency, source signals, outbox payloads, or uncertain job evidence.
+CREATE INDEX sms_transitions_retention_idx ON klasse_connect_private.sms_transitions(occurred_at,id);
+CREATE INDEX sms_prequeue_fault_retention_idx ON klasse_connect_private.sms_prequeue_faults(occurred_at,id);
+CREATE FUNCTION klasse_connect_private.cleanup_sms_telemetry()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE n timestamptz:=clock_timestamp(); a integer; b integer; c integer; d integer;
+BEGIN
+ WITH old AS (
+  SELECT t.id FROM klasse_connect_private.sms_transitions t
+  WHERE t.occurred_at<n-interval '90 days' AND NOT EXISTS(
+   SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.id=t.job_id AND o.escola_id=t.escola_id
+   AND o.state IN ('queued','leased','sending','uncertain'))
+  ORDER BY t.occurred_at,t.id LIMIT 500 FOR UPDATE OF t SKIP LOCKED
+ ) DELETE FROM klasse_connect_private.sms_transitions t USING old WHERE t.id=old.id;
+ GET DIAGNOSTICS a=ROW_COUNT;
+ WITH old AS (
+  SELECT id FROM klasse_connect_private.sms_prequeue_faults WHERE occurred_at<n-interval '90 days'
+  ORDER BY occurred_at,id LIMIT 500 FOR UPDATE SKIP LOCKED
+ ) DELETE FROM klasse_connect_private.sms_prequeue_faults f USING old WHERE f.id=old.id;
+ GET DIAGNOSTICS b=ROW_COUNT;
+ WITH old AS (
+  SELECT escola_id,event_key,source_id FROM klasse_connect_private.sms_capture_recovery WHERE captured_at<n-interval '90 days'
+  ORDER BY captured_at,escola_id,event_key,source_id LIMIT 500 FOR UPDATE SKIP LOCKED
+ ) DELETE FROM klasse_connect_private.sms_capture_recovery r USING old
+ WHERE r.escola_id=old.escola_id AND r.event_key=old.event_key AND r.source_id=old.source_id;
+ GET DIAGNOSTICS c=ROW_COUNT;
+ WITH old AS (
+  SELECT scope,key FROM public.public_rate_limits WHERE scope IN ('klasse_connect_ip_ack','klasse_connect_ip_pair','klasse_connect_ip_work','klasse_connect_device_ack','klasse_connect_device_pair','klasse_connect_device_work')
+  AND updated_at<n-interval '7 days' AND (blocked_until IS NULL OR blocked_until<n)
+  ORDER BY updated_at,scope,key LIMIT 500 FOR UPDATE SKIP LOCKED
+ ) DELETE FROM public.public_rate_limits r USING old WHERE r.scope=old.scope AND r.key=old.key;
+ GET DIAGNOSTICS d=ROW_COUNT;
+ RETURN jsonb_build_object('transitions',a,'faults',b,'recoveries',c,'rate_limits',d);
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.cleanup_sms_telemetry() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.cleanup_sms_telemetry() TO service_role;
+CREATE FUNCTION public.klasse_connect_cleanup_telemetry()
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.cleanup_sms_telemetry();
+$$;
+REVOKE ALL ON FUNCTION public.klasse_connect_cleanup_telemetry() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_cleanup_telemetry() TO service_role;
+-- Scheduling is a separate approval: retention period and legal holds must be agreed.
 COMMIT;

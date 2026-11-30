@@ -49,6 +49,12 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_gateway.sql
+      - name: Install exact existing platform rate-limit fixture and test Connect guard
+        env:
+          PGPASSWORD: test-only
+        run: |
+          python3 services/klasse-connect/db/prepare_rate_limit_fixture.py | psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1
+          psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_request_limit.sql
       - name: Queue contract
         env:
           PGPASSWORD: test-only

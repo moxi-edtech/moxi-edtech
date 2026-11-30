@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
@@ -52,8 +53,20 @@ export async function POST(request: Request) {
     // Temporary untyped RPC until the candidate migration is registered and types regenerated.
     const db = supabaseServerRole<any>();
     const input = parsed.data;
+    const queueAction = input.action === "claim" || input.action === "start" || input.action === "ack";
+    if (queueAction && process.env.KLASSE_CONNECT_QUEUE_ENABLED !== "true") return reply(404, false);
+    // Only trust the platform-owned IP header. No caller-supplied fallback.
+    const ip = request.headers.get("x-vercel-forwarded-for")?.trim() ?? "";
+    if (process.env.VERCEL === "1" && !isIP(ip)) return reply(503, false);
+    const guard = await db.rpc("klasse_connect_request_limit",{
+      p_ip_hash:digest(process.env.VERCEL === "1" ? ip : "local-connect"),
+      p_token_hash:hash,p_action:input.action,p_pair_hash:input.action==="pair"?digest(input.code):null,
+    });
+    if (guard.error) return reply(503,false);
+    if (guard.data==="limited") return NextResponse.json({ok:false},{status:429,headers:{"Cache-Control":"no-store","Retry-After":"60"}});
+    if (guard.data==="unauthorized") return reply(401,false);
+    if (guard.data!=="allowed") return reply(503,false);
     if (input.action === "claim" || input.action === "start" || input.action === "ack") {
-      if (process.env.KLASSE_CONNECT_QUEUE_ENABLED !== "true") return reply(404, false);
       if(input.action === "ack" && input.modem_code && !input.diagnostic_reason) return reply(400,false);
       const result = input.action === "ack" && input.diagnostic_reason
         ? await db.rpc("klasse_sms_ack_diagnosed",{p_token_hash:hash,p_job:input.id,p_lease:input.lease,p_result:input.result,p_reference:input.reference,p_diagnostic_reason:input.diagnostic_reason,p_modem_code:input.modem_code??null})

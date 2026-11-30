@@ -4,7 +4,7 @@ import { Eye, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { Button } from "@/components/ui/Button";
 
-type Health = {school_id:string;school_name:string;modem_status:string;last_seen_at:string|null;hosts_online:number;hosts_paired:number;automation_enabled:boolean;daily_limit:number|null;daily_remaining:number|null;queue_pending:number;oldest_pending_at:string|null;not_sent_24h:number;uncertain_24h:number;expired_24h:number;accepted_24h:number;invalidated_24h:number;signal_failed_24h:number;signal_retrying_24h:number;prequeue_failed_24h:number};
+type Health = {school_id:string;school_name:string;modem_status:string;last_seen_at:string|null;hosts_online:number;hosts_paired:number;automation_enabled:boolean;daily_limit:number|null;daily_remaining:number|null;queue_pending:number;oldest_pending_at:string|null;not_sent_24h:number;uncertain_24h:number;expired_24h:number;accepted_24h:number;invalidated_24h:number;signal_failed_24h:number;signal_retrying_24h:number;prequeue_failed_24h:number;capture_recovery_pending?:number;capture_recovery_exhausted?:number};
 type Incident={id:string;operation:string;stage:string;reason:string;status:string;occurred_at:string;sqlstate:string|null;attempts:number;modem_code?:string|null};
 type Transition={transition_id:string;job_id:string;gateway_id:string|null;epoch:string|null;operation:string;previous_state:string|null;state:string;reason:string|null;modem_code:string|null;occurred_at:string};
 type Payload={ok:boolean;schools?:Health[];next_cursor?:string|null;school?:Health;incidents?:Incident[];transitions?:Transition[];error?:string};
@@ -18,6 +18,8 @@ const reasons:Record<string,[string,string]> = {
  prequeue_fault:["Falha antes de criar a mensagem","Consultar SQLSTATE e origem; não existe SMS para reenviar."],
  signal_failed:["Tentativas de processamento esgotadas","Consultar SQLSTATE e adaptador."],
  signal_retrying:["Falha transitória no processamento","Acompanhar nova tentativa automática."],
+ capture_recovery_pending:["Falha de captura com recuperação pendente","Acompanhar recuperação automática da origem."],
+ capture_recovery_exhausted:["Recuperação da captura esgotada","Investigar a fonte e SQLSTATE; não reenviar SMS."],
  unknown:["Motivo não registado","Correlacionar o ID com os logs."],
 };
 const detailed:Record<string,string>={invalid_payload:"Conteúdo incompatível com o transporte SMS",authorization_expired:"Autorização expirou antes da submissão",port_open_failed:"Não foi possível abrir a porta do modem",submit_missing_reference:"Modem não devolveu referência válida após submissão"};
@@ -77,7 +79,7 @@ export function ConnectDiagnostics(){
     </>}
     {school&&data?.school&&<>
      <div className="grid grid-cols-2 gap-2">
-      {[["Modem",modem[data.school.modem_status]??data.school.modem_status],["Computadores activos",data.school.hosts_online+"/"+data.school.hosts_paired],["Último heartbeat",fmt(data.school.last_seen_at)],["Fila pendente",data.school.queue_pending],["Mais antigo",fmt(data.school.oldest_pending_at)],["Quota restante",data.school.daily_remaining??"—"],["Falhas antes da fila (24h)",data.school.prequeue_failed_24h??0],["Cancelados pela política (24h)",data.school.invalidated_24h],["Aceites pelo modem (24h)",data.school.accepted_24h]].map(([k,v])=><div key={k} className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="font-medium break-words">{v}</p></div>)}
+      {[["Modem",modem[data.school.modem_status]??data.school.modem_status],["Computadores activos",data.school.hosts_online+"/"+data.school.hosts_paired],["Último heartbeat",fmt(data.school.last_seen_at)],["Fila pendente",data.school.queue_pending],["Mais antigo",fmt(data.school.oldest_pending_at)],["Quota restante",data.school.daily_remaining??"—"],["Falhas antes da fila (24h)",data.school.prequeue_failed_24h??0],["Capturas a recuperar",data.school.capture_recovery_pending??0],["Recuperações esgotadas",data.school.capture_recovery_exhausted??0],["Cancelados pela política (24h)",data.school.invalidated_24h],["Aceites pelo modem (24h)",data.school.accepted_24h]].map(([k,v])=><div key={k} className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="font-medium break-words">{v}</p></div>)}
      </div>
      <h3 className="font-semibold">Incidentes recentes</h3>
      <div className="divide-y divide-border">

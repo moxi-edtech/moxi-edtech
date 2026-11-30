@@ -151,6 +151,33 @@ REVOKE ALL ON FUNCTION public.klasse_connect_pair(text,text) FROM PUBLIC,anon,au
 REVOKE ALL ON FUNCTION public.klasse_connect_heartbeat(text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_pair(text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_heartbeat(text,text,text) TO service_role;
+-- Reuse the platform's transactional rate limiter; no rows keyed by arbitrary tokens.
+-- ACK has its own budget so poll traffic cannot consume confirmation capacity.
+CREATE FUNCTION public.klasse_connect_request_limit(p_ip_hash text,p_token_hash text,p_action text,p_pair_hash text DEFAULT NULL)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE gid uuid; lane text; budget integer;
+BEGIN
+ IF p_ip_hash IS NULL OR p_ip_hash !~ '^[a-f0-9]{64}$' OR p_token_hash IS NULL OR p_token_hash !~ '^[a-f0-9]{64}$'
+ OR p_action IS NULL OR p_action NOT IN ('pair','heartbeat','claim','start','ack') THEN RETURN 'unauthorized'; END IF;
+ lane:=CASE p_action WHEN 'ack' THEN 'ack' WHEN 'pair' THEN 'pair' ELSE 'work' END;
+ IF (public.check_public_rate_limit('klasse_connect_ip_'||lane,p_ip_hash,
+    CASE WHEN lane='pair' THEN 30 ELSE 600 END,60,60)->>'allowed') IS DISTINCT FROM 'true'
+ THEN RETURN 'limited'; END IF;
+ IF p_action='pair' THEN
+  SELECT id INTO gid FROM klasse_connect_private.gateways WHERE pairing_hash=p_pair_hash
+   AND pairing_expires_at>clock_timestamp() AND paired_at IS NULL AND revoked_at IS NULL;
+  budget:=10;
+ ELSE
+  SELECT id INTO gid FROM klasse_connect_private.gateways WHERE token_hash=p_token_hash AND paired_at IS NOT NULL AND revoked_at IS NULL;
+  budget:=30;
+ END IF;
+ IF gid IS NULL THEN RETURN 'unauthorized'; END IF;
+ IF (public.check_public_rate_limit('klasse_connect_device_'||lane,gid::text,budget,60,60)->>'allowed') IS DISTINCT FROM 'true'
+ THEN RETURN 'limited'; END IF;
+ RETURN 'allowed';
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_connect_request_limit(text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_request_limit(text,text,text,text) TO service_role;
 -- Append only on exceptional paths; no contention on an aggregate counter.
 CREATE TABLE klasse_connect_private.sms_prequeue_faults (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
