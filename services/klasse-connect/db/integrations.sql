@@ -6,7 +6,7 @@ ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_aluno uuid;
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_day date;
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN approved_by uuid REFERENCES auth.users(id) ON DELETE SET NULL;
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN consent_at timestamptz;
-ALTER TABLE klasse_connect_private.sms_outbox ADD CHECK (
+ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_outbox_origin_contract CHECK (
  (origin_kind IS NULL AND origin_matricula IS NULL AND origin_aluno IS NULL AND origin_day IS NULL AND consent_at IS NULL)
  OR (origin_kind='finance_charge' AND origin_matricula IS NOT NULL AND origin_aluno IS NOT NULL AND origin_day IS NOT NULL AND consent_at IS NOT NULL AND NOT is_test)
  OR (origin_kind='automation' AND origin_matricula IS NULL AND origin_aluno IS NOT NULL AND origin_day IS NOT NULL AND consent_at IS NULL AND NOT is_test)

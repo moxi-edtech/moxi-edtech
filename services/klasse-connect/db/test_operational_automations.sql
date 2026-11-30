@@ -131,3 +131,5 @@ BEGIN
 END $$;
 
 \ir test_candidate_consent.sql
+
+\ir test_admission_automations.sql

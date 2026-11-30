@@ -78,7 +78,7 @@ CREATE TRIGGER klasse_sms_attendance_capture AFTER INSERT OR UPDATE OF status ON
 
 -- Official enrollment activation only, never a pending reservation.
 CREATE FUNCTION klasse_connect_private.capture_enrollment_sms()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  IF NEW.status::text IS DISTINCT FROM 'ativo' OR NEW.ativo IS DISTINCT FROM true OR NEW.aluno_id IS NULL THEN RETURN NEW; END IF;
  IF TG_OP='UPDATE' THEN
@@ -89,7 +89,7 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
  RAISE WARNING 'klasse_sms_capture_enrollment_failed: %',SQLSTATE;
  RETURN NEW;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.capture_enrollment_sms() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER klasse_sms_enrollment_capture AFTER INSERT OR UPDATE OF status,ativo ON public.matriculas FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_enrollment_sms();
 
