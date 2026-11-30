@@ -1,0 +1,72 @@
+\set ON_ERROR_STOP on
+-- Existing fixture has the full Connect SQL stack and synthetic tenants.
+ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS nome text,ADD COLUMN IF NOT EXISTS nome_completo text;
+ALTER TABLE public.turmas ADD COLUMN IF NOT EXISTS nome text;
+CREATE TABLE IF NOT EXISTS public.cursos(id uuid PRIMARY KEY,escola_id uuid,nome text);
+\ir manual_communications.sql
+DO $$ BEGIN
+ IF has_table_privilege('authenticated','klasse_connect_private.sms_manual_batches','SELECT')
+ OR has_function_privilege('authenticated','klasse_connect_private.manual_sms_recipients(uuid,text,uuid,timestamptz)','EXECUTE')
+ OR has_function_privilege('anon','public.klasse_sms_manual(uuid,text,text,uuid,text,text,uuid,text)','EXECUTE')
+ OR EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE manual_sms_enabled)
+ THEN RAISE EXCEPTION 'manual default or ACL'; END IF;
+END $$;
+BEGIN;
+-- All test reservations and mutations roll back.
+UPDATE public.anos_letivos SET ativo=false WHERE escola_id='10000000-0000-4000-8000-000000000001';
+INSERT INTO public.anos_letivos(id,escola_id,ano,ativo,data_inicio) VALUES('a1000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',2027,true,current_date);
+INSERT INTO public.cursos(id,escola_id,nome) VALUES('a1000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','Curso Manual');
+INSERT INTO public.classes(id,escola_id,curso_id,numero,nome) VALUES('a1000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000002',7,'Classe Manual');
+INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,session_id,ano_letivo_id,status_validacao,nome) VALUES('a1000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000002','a1000000-0000-4000-8000-000000000003','a1000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000001','ativo','Turma Manual');
+INSERT INTO public.alunos(id,escola_id,telefone_responsavel,nome)
+SELECT ('a2000000-0000-4000-8000-00000000000'||i)::uuid,'10000000-0000-4000-8000-000000000001',CASE WHEN i<=2 THEN '929555001' ELSE '92955500'||i END,'Aluno Manual '||i FROM generate_series(1,4) i;
+INSERT INTO public.matriculas(id,escola_id,aluno_id,status,ativo,ano_letivo,turma_id,session_id)
+SELECT ('a3000000-0000-4000-8000-00000000000'||i)::uuid,'10000000-0000-4000-8000-000000000001',('a2000000-0000-4000-8000-00000000000'||i)::uuid,'ativo',true,2027,'a1000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000001' FROM generate_series(1,4) i;
+-- Fourth student has no evidence and must be excluded.
+INSERT INTO klasse_connect_private.sms_guardian_consent(escola_id,aluno_id,phone,evidence_id,recorded_at,expires_at)
+SELECT escola_id,id,klasse_connect_private.angola_mobile(telefone_responsavel),gen_random_uuid(),now()-interval '1 day',now()+interval '1 day'
+FROM public.alunos WHERE id IN ('a2000000-0000-4000-8000-000000000001','a2000000-0000-4000-8000-000000000002','a2000000-0000-4000-8000-000000000003');
+UPDATE klasse_connect_private.school_modem SET automation_enabled=true,manual_sms_enabled=true,automation_daily_ceiling=500,automation_daily_limit=500,automation_priority_reserve_percent=0 WHERE escola_id='10000000-0000-4000-8000-000000000001';
+INSERT INTO auth.users VALUES('a4000000-0000-4000-8000-000000000001');
+INSERT INTO public.profiles VALUES('a4000000-0000-4000-8000-000000000001',NULL);
+INSERT INTO public.escola_users VALUES('10000000-0000-4000-8000-000000000001','a4000000-0000-4000-8000-000000000001','k12','secretaria',NULL);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','a4000000-0000-4000-8000-000000000001',true);
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; t uuid:='a1000000-0000-4000-8000-000000000004'; p jsonb; a jsonb; k uuid:=gen_random_uuid(); search_result jsonb;
+BEGIN
+ search_result:=public.klasse_sms_manual(s,'search','student',NULL,NULL,'Aluno Manual');
+ IF jsonb_array_length(search_result->'items')<>4 OR search_result::text LIKE '%929555%' THEN RAISE EXCEPTION 'search privacy or scope'; END IF;
+ IF jsonb_array_length(public.klasse_sms_manual(s,'search','course',NULL,NULL,'Curso Manual')->'items')<>1 THEN RAISE EXCEPTION 'course search'; END IF;
+ IF public.klasse_sms_manual(s,'preview','class','a1000000-0000-4000-8000-000000000003','notice')->>'total' IS DISTINCT FROM '2' THEN RAISE EXCEPTION 'class preview'; END IF;
+ IF public.klasse_sms_manual(s,'preview','course','a1000000-0000-4000-8000-000000000002','notice')->>'total' IS DISTINCT FROM '2' THEN RAISE EXCEPTION 'course preview'; END IF;
+ IF public.klasse_sms_manual(s,'preview','student','a2000000-0000-4000-8000-000000000004','notice')->>'total' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'missing consent allowed'; END IF;
+ p:=public.klasse_sms_manual(s,'preview','classroom',t,'notice');
+ IF p->>'total' IS DISTINCT FROM '2' OR p->>'can_send' IS DISTINCT FROM 'true' OR p::text LIKE '%929555%' THEN RAISE EXCEPTION 'preview dedup or privacy'; END IF;
+ BEGIN PERFORM public.klasse_sms_manual(s,'enqueue','classroom',t,'notice',NULL,k,repeat('0',64)); RAISE EXCEPTION 'stale preview accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ a:=public.klasse_sms_manual(s,'enqueue','classroom',t,'notice',NULL,k,p->>'preview');
+ IF a->>'total' IS DISTINCT FROM '2' OR a->>'existing' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'manual enqueue'; END IF;
+ IF public.klasse_sms_manual(s,'enqueue','classroom',t,'notice',NULL,k,p->>'preview')->>'existing' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'manual replay'; END IF;
+ IF public.klasse_sms_manual(s,'preview','classroom',t,'notice')->>'total' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'duplicate template contact'; END IF;
+ IF (public.klasse_sms_manual(s,'preview','classroom',t,'meeting')->>'remaining')::int<>(p->>'remaining')::int-2 THEN RAISE EXCEPTION 'shared budget'; END IF;
+ BEGIN PERFORM public.klasse_sms_manual('10000000-0000-4000-8000-000000000002','search','student',NULL,NULL,'Aluno'); RAISE EXCEPTION 'cross tenant'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_connect_manage(s,'issue','not allowed'); RAISE EXCEPTION 'secretaria gained modem privilege'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; j uuid;
+BEGIN
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE origin_kind='manual')<>2 THEN RAISE EXCEPTION 'duplicate physical job'; END IF;
+ SELECT id INTO j FROM klasse_connect_private.sms_outbox WHERE origin_kind='manual' AND origin_aluno='a2000000-0000-4000-8000-000000000001';
+ IF j IS NULL OR NOT klasse_connect_private.manual_sms_still_valid(s,j) THEN RAISE EXCEPTION 'manual START predicate'; END IF;
+ UPDATE klasse_connect_private.sms_guardian_consent SET revoked_at=now() WHERE escola_id=s AND aluno_id='a2000000-0000-4000-8000-000000000001';
+ IF klasse_connect_private.manual_sms_still_valid(s,j) THEN RAISE EXCEPTION 'revoked consent START'; END IF;
+ UPDATE public.escola_users SET papel='professor' WHERE escola_id=s AND user_id='a4000000-0000-4000-8000-000000000001';
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.origin_kind='manual' AND klasse_connect_private.manual_sms_still_valid(s,o.id)) THEN RAISE EXCEPTION 'revoked role START'; END IF;
+END $$;
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN
+ BEGIN PERFORM public.klasse_sms_manual('10000000-0000-4000-8000-000000000001','search','student',NULL,NULL,'Aluno'); RAISE EXCEPTION 'teacher manual access'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+ROLLBACK;

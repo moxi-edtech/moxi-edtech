@@ -4,7 +4,7 @@ ALTER TABLE klasse_connect_private.school_modem ADD COLUMN manual_sms_enabled bo
 CREATE TABLE klasse_connect_private.sms_manual_batches (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
- requested_by uuid NOT NULL REFERENCES auth.users(id),
+ requested_by uuid NOT NULL, -- immutable audit actor; account deletion must not be blocked
  request_key uuid NOT NULL,
  scope_kind text NOT NULL CHECK(scope_kind IN ('student','classroom','class','course')),
  scope_id uuid NOT NULL,
@@ -88,6 +88,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  AND (SELECT count(*) FROM public.anos_letivos z WHERE z.escola_id=p_school AND z.ativo)=1
  AND klasse_connect_private.manual_sms_actor(p_school,b.requested_by)
  AND klasse_connect_private.student_sms_policy_allowed(p_school,o.origin_aluno,o.destination)
+ AND o.approved_by=b.requested_by
  AND CASE b.scope_kind WHEN 'student' THEN m.aluno_id=b.scope_id WHEN 'classroom' THEN t.id=b.scope_id WHEN 'class' THEN t.classe_id=b.scope_id WHEN 'course' THEN t.curso_id=b.scope_id ELSE false END)
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.manual_sms_still_valid(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -97,7 +98,7 @@ CREATE FUNCTION klasse_connect_private.manual_sms_request(p_school uuid,p_action
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE u uuid:=auth.uid(); n timestamptz:=clock_timestamp(); d date; body_text text;
  modrow klasse_connect_private.school_modem%ROWTYPE; batch klasse_connect_private.sms_manual_batches%ROWTYPE;
- rows_json jsonb; total_count integer; budget integer; digest_value text; j uuid; r record;
+ rows_json jsonb; total_count integer; raw_count integer; budget integer; digest_value text; j uuid; r record;
 BEGIN
  IF NOT klasse_connect_private.manual_sms_actor(p_school,u) THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF p_action IS NULL OR p_action NOT IN ('search','preview','enqueue') OR p_kind IS NULL OR p_kind NOT IN ('student','classroom','class','course') THEN RAISE EXCEPTION 'INVALID_REQUEST' USING ERRCODE='22023'; END IF;
@@ -114,7 +115,7 @@ BEGIN
  candidates AS (
  SELECT CASE p_kind WHEN 'student' THEN a.id WHEN 'classroom' THEN t.id WHEN 'class' THEN t.classe_id ELSE t.curso_id END AS id,
  CASE p_kind WHEN 'student' THEN coalesce(nullif(a.nome_completo,''),a.nome) WHEN 'classroom' THEN t.nome
- WHEN 'class' THEN cl.nome ELSE coalesce(to_jsonb(cr)->>'nome',to_jsonb(cr)->>'nome_completo') END AS label
+ WHEN 'class' THEN concat_ws(' · ',cl.nome,coalesce(to_jsonb(cr)->>'nome',to_jsonb(cr)->>'nome_completo')) ELSE coalesce(to_jsonb(cr)->>'nome',to_jsonb(cr)->>'nome_completo') END AS label
  FROM active y JOIN public.matriculas m ON m.escola_id=p_school AND m.session_id=y.id AND m.status='ativo' AND m.ativo IS TRUE
  JOIN public.turmas t ON t.escola_id=p_school AND t.id=m.turma_id AND t.session_id=y.id AND t.status_validacao='ativo'
  JOIN public.alunos a ON a.escola_id=p_school AND a.id=m.aluno_id AND a.deleted_at IS NULL
@@ -136,11 +137,12 @@ BEGIN
  END IF;
  END IF;
  -- Same phone + same template within Luanda day is suppressed, even after failure.
- SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.phone),'[]'::jsonb),count(*)::int INTO rows_json,total_count
- FROM (SELECT c.* FROM klasse_connect_private.manual_sms_recipients(p_school,p_kind,p_scope,n) c
- WHERE NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='manual' AND o.origin_day=d AND o.destination=c.phone AND o.body=body_text)) x;
+ WITH recipients AS MATERIALIZED (SELECT * FROM klasse_connect_private.manual_sms_recipients(p_school,p_kind,p_scope,n)),
+ eligible AS (SELECT c.* FROM recipients c
+ WHERE NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='manual' AND o.origin_day=d AND o.destination=c.phone AND o.body=body_text))
+ SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.phone),'[]'::jsonb),count(*)::int,(SELECT count(*)::int FROM recipients) INTO rows_json,total_count,raw_count FROM eligible x;
  -- A raw audience beyond 100 must be split explicitly, never silently truncated.
- IF (SELECT count(*) FROM klasse_connect_private.manual_sms_recipients(p_school,p_kind,p_scope,n))>100 THEN RAISE EXCEPTION 'AUDIENCE_TOO_LARGE' USING ERRCODE='22023'; END IF;
+ IF raw_count>100 THEN RAISE EXCEPTION 'AUDIENCE_TOO_LARGE' USING ERRCODE='22023'; END IF;
  budget:=klasse_connect_private.sms_event_budget(p_school,d,'manual.notice');
  digest_value:=encode(sha256(convert_to(jsonb_build_array(p_school,u,p_kind,p_scope,p_template,d,rows_json)::text,'UTF8')),'hex');
  IF p_action='preview' THEN RETURN jsonb_build_object('total',total_count,'remaining',budget,'preview',digest_value,'body',body_text,'can_send',total_count>0 AND total_count<=budget); END IF;

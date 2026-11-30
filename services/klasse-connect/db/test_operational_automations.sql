@@ -147,3 +147,5 @@ END $$;
 \ir test_signal_retry.sql
 
 \ir test_observability.sql
+
+\ir test_manual_communications.sql
