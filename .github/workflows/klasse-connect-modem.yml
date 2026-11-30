@@ -115,33 +115,13 @@ jobs:
           python-version: '3.10'
       - run: python -m pip install -r requirements.txt -r requirements-build.txt
       - run: python -m unittest -v test_windows_store
-      - name: Build unsigned pilot binaries
+      - name: Build internal unsigned installer candidate
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --name KLASSE-Connect windows_app.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name KLASSE-Background windows_background.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name KLASSE-Setup windows_setup.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $smoke = Start-Process -FilePath .\dist\KLASSE-Setup\KLASSE-Setup.exe -ArgumentList '--self-test' -Wait -PassThru
-          if ($smoke.ExitCode -ne 0) { exit $smoke.ExitCode }
-          & .\dist\KLASSE-Connect\KLASSE-Connect.exe --help
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Assemble pilot package
-        run: |
-          New-Item -ItemType Directory -Path pilot\app -Force | Out-Null
-          Copy-Item dist\KLASSE-Connect,dist\KLASSE-Background,dist\KLASSE-Setup -Destination pilot\app -Recurse
-          Copy-Item windows\*.ps1,windows\*.cmd -Destination pilot
-          Copy-Item PILOT.md -Destination pilot
-          foreach ($script in (Get-ChildItem pilot\*.ps1)) {
-            $tokens = $null; $errors = $null
-            [System.Management.Automation.Language.Parser]::ParseFile($script.FullName,[ref]$tokens,[ref]$errors) | Out-Null
-            if ($errors.Count) { throw 'Invalid PowerShell package script' }
-          }
-          Copy-Item README.md -Destination pilot
-          Get-ChildItem pilot -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash) $($_.Path.Substring((Resolve-Path pilot).Path.Length+1))" } | Set-Content pilot\SHA256SUMS.txt
+          ./windows/Build-Installer.ps1 -Phase Payload
+          ./windows/Build-Installer.ps1 -Phase Installer
       - uses: actions/upload-artifact@v4
         with:
-          name: klasse-connect-windows-unsigned-pilot
-          path: services/klasse-connect/pilot/
+          name: klasse-connect-windows-unsigned-candidate
+          path: services/klasse-connect/dist/KLASSE-Connect-Setup.exe
+          if-no-files-found: error
           retention-days: 7

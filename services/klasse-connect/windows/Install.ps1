@@ -1,8 +1,22 @@
-# Current-user pilot installation. Never elevate or bypass execution policy.
+# Current-user installation. Never elevate or bypass execution policy.
 [CmdletBinding()]
 param([switch]$AllowUnsignedPilot)
 $ErrorActionPreference = 'Stop'
-if (-not $AllowUnsignedPilot) { throw 'Unsigned pilot. Explicit approval required.' }
+# Official path requires trusted, timestamped signatures before any mutation.
+$src = Join-Path $PSScriptRoot 'app'
+$executables = @('KLASSE-Connect\KLASSE-Connect.exe','KLASSE-Background\KLASSE-Background.exe','KLASSE-Setup\KLASSE-Setup.exe')
+function Assert-ReleaseSignature([string]$Path,[string]$Subject) {
+    $sig=Get-AuthenticodeSignature -LiteralPath $Path
+    if ($sig.Status -ne 'Valid' -or -not $sig.TimeStamperCertificate -or
+        ($Subject -and $sig.SignerCertificate.Subject -cne $Subject)) { throw 'Assinatura digital invalida.' }
+    return $sig.SignerCertificate.Subject
+}
+if (-not $AllowUnsignedPilot) {
+    $publisher = Assert-ReleaseSignature $PSCommandPath ''
+    foreach ($exe in $executables) {
+        $null = Assert-ReleaseSignature (Join-Path $src $exe) $publisher
+    }
+}
 $root = Join-Path $env:LOCALAPPDATA 'KLASSE Connect'
 $app = Join-Path $root 'app'
 $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -17,6 +31,16 @@ try {
     if (-not $held) { throw 'Outra instalacao esta em andamento.' }
 if (Test-Path $app) {
     if ((Test-Path $wizard) -and (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+        if (-not $AllowUnsignedPilot) {
+            foreach ($exe in $executables) {
+                $installedPath=Join-Path $app $exe
+                $null=Assert-ReleaseSignature $installedPath $publisher
+                if ((Get-FileHash -LiteralPath $installedPath -Algorithm SHA256).Hash -ne
+                    (Get-FileHash -LiteralPath (Join-Path $src $exe) -Algorithm SHA256).Hash) {
+                    throw 'Actualizacao requer homologacao; dados preservados.'
+                }
+            }
+        }
         Start-Process -FilePath $wizard
         return
     }

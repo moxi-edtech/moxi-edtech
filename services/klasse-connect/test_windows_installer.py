@@ -1,0 +1,44 @@
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+import windows_installer as installer
+
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        for name in installer.REQUIRED:
+            p = self.root / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.touch()
+
+    def test_missing_payload_never_runs(self):
+        (self.root / installer.REQUIRED[1]).unlink()
+        run = Mock()
+        with self.assertRaises(OSError):
+            installer.install(self.root, Path("setup.exe"), run=run)
+        run.assert_not_called()
+
+    def test_invalid_signature_never_installs(self):
+        run = Mock(return_value=SimpleNamespace(returncode=1))
+        with self.assertRaises(OSError):
+            installer.install(self.root, Path("setup.exe"), run=run)
+        self.assertEqual(run.call_count, 1)
+
+    def test_valid_signature_invokes_script_without_bypass(self):
+        run = Mock(return_value=SimpleNamespace(returncode=0))
+        installer.install(self.root, Path("setup.exe"), run=run)
+        self.assertEqual(run.call_count, 2)
+        args, kwargs = run.call_args
+        self.assertEqual(args[0][-2:], ["-File", str(self.root / "Install.ps1")])
+        self.assertFalse(kwargs["shell"])
+        self.assertNotIn("-ExecutionPolicy", args[0])
+        self.assertNotIn("-AllowUnsignedPilot", args[0])
+
+    def test_script_failure_is_not_success(self):
+        run = Mock(side_effect=[SimpleNamespace(returncode=0), SimpleNamespace(returncode=1)])
+        with self.assertRaises(OSError):
+            installer.install(self.root, Path("setup.exe"), run=run)

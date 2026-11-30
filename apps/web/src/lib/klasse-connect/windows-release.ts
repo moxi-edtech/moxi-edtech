@@ -5,7 +5,7 @@ export function approvedWindowsRelease(raw:string|undefined,sha256:string|undefi
  try{
   const url=new URL(raw);
   if(url.protocol!=="https:"||url.hostname!=="downloads.klasse.ao"||url.port||url.username||url.password||url.search||url.hash||
-     url.pathname!=="/connect/"+version+"/KLASSE-Connect-Windows.zip")return null;
+     url.pathname!=="/connect/"+version+"/KLASSE-Connect-Setup.exe")return null;
   return {url:url.href,sha256,version};
  }catch{return null;}
 }
