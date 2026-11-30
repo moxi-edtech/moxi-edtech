@@ -97,13 +97,28 @@ export async function POST(
       return NextResponse.json(buildPlanLimitError(resolvedEscolaId, limitCheck), { status: 403 })
     }
 
+    // Reject conflicts before provisioning an Auth account. The final alunos write
+    // is protected independently by the transactional identity trigger.
+    const identityCheck = await (s as any).rpc('student_identity_check_new', {
+      p_escola_id: resolvedEscolaId,
+      p_nome: body.nome,
+      p_birth: body.data_nascimento || null,
+      p_bi: body.bi_numero || null,
+    })
+    if (identityCheck.error || identityCheck.data?.ok !== true) {
+      const identityConflict = identityCheck.error?.message === 'IDENTITY_REVIEW_REQUIRED'
+      return NextResponse.json({ ok: false, code: identityConflict ? 'IDENTITY_REVIEW_REQUIRED' : 'IDENTITY_CHECK_UNAVAILABLE',
+        error: identityConflict ? 'Já existe uma identidade que precisa de revisão. Consulte a Reconciliação de alunos.' : 'Não foi possível validar a identidade.' },
+        { status: identityConflict ? 409 : identityCheck.error?.code === '42501' ? 403 : identityCheck.error?.code === '22007' ? 400 : 503 })
+    }
+
     const admin = await supabaseServer()
 
     // 2. Preparação do Payload
     const insertPayload: any = {
       escola_id: resolvedEscolaId,
       nome: body.nome,
-      deleted_at: null, // GARANTE REATIVAÇÃO se for soft-deleted
+      deleted_at: null, // Existing identities must use the explicit review/restore flow.
     }
 
     // 3. Lógica de Auth Idempotente
@@ -183,6 +198,9 @@ export async function POST(
       .single()
 
     if (alunoErr) {
+      if (alunoErr.message === 'IDENTITY_REVIEW_REQUIRED' || alunoErr.message === 'IDENTITY_ARCHIVE_LINK_ACTIVE') {
+        return NextResponse.json({ ok: false, code: 'IDENTITY_REVIEW_REQUIRED', error: 'Identidade em conflito. Consulte a Reconciliação de alunos.' }, { status: 409 })
+      }
       return NextResponse.json(
         { ok: false, error: alunoErr.message || 'Falha ao criar/atualizar aluno' },
         { status: 400 },
