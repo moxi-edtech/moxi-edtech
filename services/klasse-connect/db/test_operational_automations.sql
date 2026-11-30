@@ -129,3 +129,5 @@ BEGIN
  UPDATE public.matriculas SET status='cancelada',ativo=false WHERE id='50000000-0000-4000-8000-000000000006';
  IF klasse_connect_private.automation_still_valid(s,q) THEN RAISE EXCEPTION 'cancelled enrollment allowed'; END IF;
 END $$;
+
+\ir test_candidate_consent.sql
