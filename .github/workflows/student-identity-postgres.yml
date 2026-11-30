@@ -44,6 +44,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_review.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_integrity_engine.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_contract.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_extended_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_integrity_atomic_edit.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_integrity_evidence.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_integrity_auth.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_extended_contract.sql
       - name: Concurrent identity writes cannot both commit
         shell: bash
         run: |
