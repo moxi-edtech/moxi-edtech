@@ -108,11 +108,15 @@ export default function StudentIdentityReviewModal({ escolaId, onClose, onChange
     if (!restore && (!selection || !preview?.archive_allowed || preview.source_id !== selection.sourceId || preview.canonical_id !== selection.canonicalId)) return;
     const payload = restore ? {action:"restore",archiveId:restore.archive_id,reason:reason.trim()} : {action:"archive",sourceId:selection!.sourceId,canonicalId:selection!.canonicalId,reason:reason.trim()};
     const fingerprint = JSON.stringify(payload);
-    if (pendingOperation.current?.fingerprint !== fingerprint) pendingOperation.current = {fingerprint,id:crypto.randomUUID()};
+    let operation = pendingOperation.current;
+    if (!operation || operation.fingerprint !== fingerprint) {
+      operation = {fingerprint,id:crypto.randomUUID()};
+      pendingOperation.current = operation;
+    }
     mutationInFlight.current = true;
     setMutating(true); setError(null);
     try {
-      const res = await fetch(url({}), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,operationId:pendingOperation.current.id}),cache:"no-store"});
+      const res = await fetch(url({}), {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...payload,operationId:operation.id}),cache:"no-store"});
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error ?? "A operação não foi confirmada.");
       clearSelection(); setCursor(""); setHistory([]); setRevision(v=>v+1); onChanged();
