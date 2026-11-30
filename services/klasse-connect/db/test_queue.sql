@@ -8,11 +8,12 @@ INSERT INTO klasse_connect_private.gateways(id,escola_id,label,pairing_expires_a
 UPDATE klasse_connect_private.gateways SET modem_fingerprint=repeat('f',64) WHERE token_hash IN (repeat('c',64),repeat('d',64));
 UPDATE klasse_connect_private.gateways SET modem_fingerprint=repeat('9',64) WHERE token_hash=repeat('e',64);
 SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','20000000-0000-4000-8000-000000000001',false);
 SELECT public.klasse_connect_manage('10000000-0000-4000-8000-000000000001','bind_modem',repeat('f',64));
 RESET ROLE;
 INSERT INTO klasse_connect_private.school_modem(escola_id,fingerprint) VALUES ('10000000-0000-4000-8000-000000000002',repeat('9',64));
 SET ROLE service_role;
-DO $
+DO $$
 DECLARE a uuid; b uuid; k uuid:=gen_random_uuid(); exp timestamptz:=now()+interval '1 day'; x jsonb; lease uuid; other_lease uuid;
 BEGIN
  a:=public.klasse_sms_enqueue('10000000-0000-4000-8000-000000000001',k,'+244923000001','Teste',exp);
@@ -44,11 +45,11 @@ BEGIN
  IF NOT (public.klasse_sms_worker(repeat('d',64),'ack',a,other_lease,'accepted',42)->>'ok')::boolean THEN RAISE EXCEPTION 'ack failed'; END IF;
  IF NOT (public.klasse_sms_worker(repeat('d',64),'ack',a,other_lease,'accepted',42)->>'ok')::boolean THEN RAISE EXCEPTION 'ack replay failed'; END IF;
  IF (public.klasse_sms_worker(repeat('d',64),'ack',a,other_lease,'uncertain')->>'ok')::boolean THEN RAISE EXCEPTION 'terminal mutation'; END IF;
-END $;
+END $$;
 RESET ROLE;
 UPDATE klasse_connect_private.gateways SET modem_state='ready_for_test',modem_fingerprint=repeat('f',64),last_seen_at=now() WHERE token_hash IN (repeat('c',64),repeat('d',64));
 UPDATE klasse_connect_private.school_modem SET active_gateway=NULL;
-DO $ BEGIN
+DO $$ BEGIN
  IF has_table_privilege('authenticated','klasse_connect_private.sms_outbox','SELECT') OR
  has_function_privilege('authenticated','public.klasse_sms_worker(text,text,uuid,uuid,text,integer)','EXECUTE') OR
  has_function_privilege('anon','public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz)','EXECUTE')

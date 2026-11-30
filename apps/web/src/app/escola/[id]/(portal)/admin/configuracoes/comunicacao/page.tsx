@@ -194,6 +194,7 @@ export default function ComunicacaoConfigPage({ params }: Props) {
               Configure o canal WAHA da escola e acompanhe o QR Code de pareamento da sessão.
             </p>
           </div>
+          <Button asChild variant="outline"><Link href={buildContextualPortalHref(escolaParam, "/admin/comunicacao/sms", pathname)}>Central de SMS</Link></Button>
           <Badge className={`${statusBadgeClass} border text-[10px] font-bold uppercase tracking-widest`}>
             {qrStatus || formData.status}
           </Badge>

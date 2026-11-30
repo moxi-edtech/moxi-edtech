@@ -1,0 +1,176 @@
+"use client";
+
+import { use, useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { ArrowLeft, Check, Copy, Laptop, Plus, RadioTower, RefreshCw, Send, Usb, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { ModalShell } from "@/components/ui/ModalShell";
+import { fieldControlClass, fieldFocusClass } from "@/components/ui/fieldStyles";
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
+import { buildContextualPortalHref } from "@/lib/navigation";
+
+type Host = {id:string;label:string;connection_state:string;modem_state:string;active_host:boolean;last_seen_at:string|null};
+type Job = {id:string;state:string;recipient:string;created_at:string;finished_at:string|null;host:string|null;is_test:boolean};
+type Data = {items:Host[];queue:Job[];modem_bound:boolean;test_enabled:boolean;as_of:string};
+type Modal = "setup"|"test"|"revoke"|null;
+const labels:Record<string,string> = {
+  online:"Online",offline:"Offline",pending:"Por associar",expired:"Expirado",revoked:"Revogado",
+  ready_for_test:"Detectado",absent:"Sem modem",unverified:"Por verificar",not_ready:"Indisponível",
+  queued:"Na fila",leased:"Reservado",sending:"Em processamento",accepted:"Aceite pelo modem",
+  uncertain:"Resultado incerto",not_sent:"Não enviado",
+};
+const stateLabel=(s:string)=>labels[s]??s;
+const date=(s:string|null)=>s?new Intl.DateTimeFormat("pt-PT",{dateStyle:"short",timeStyle:"short",timeZone:"Africa/Luanda"}).format(new Date(s)):"—";
+const field=fieldControlClass+" "+fieldFocusClass;
+const phonePattern=/^\+2449[0-9]{8}$/;
+const fpPattern=/^[a-f0-9]{64}$/;
+
+export default function SmsPage({params}:{params:Promise<{id:string}>}) {
+  const {id}=use(params);
+  // Tenant changes unmount all transient pairing codes, drafts and requests.
+  return <SmsCentral key={id} id={id}/>;
+}
+
+function SmsCentral({id}:{id:string}) {
+  const pathname=usePathname();
+  const url="/api/escola/"+encodeURIComponent(id)+"/admin/comunicacao/sms";
+  const configHref=buildContextualPortalHref(id,"/admin/configuracoes/comunicacao",pathname);
+  const [data,setData]=useState<Data|null>(null);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [loading,setLoading]=useState(true);
+  const [busy,setBusy]=useState(false);
+  const [modal,setModal]=useState<Modal>(null);
+  const [step,setStep]=useState(0);
+  const [name,setName]=useState("");
+  const [fingerprint,setFingerprint]=useState("");
+  const [pair,setPair]=useState<{pairing_code:string;expires_at:string}|null>(null);
+  const [phone,setPhone]=useState("+244");
+  const [consent,setConsent]=useState(false);
+  const [key,setKey]=useState("");
+  const [attempted,setAttempted]=useState(false);
+  const [target,setTarget]=useState<Host|null>(null);
+  const [filter,setFilter]=useState("all");
+  const activeRequest=useRef<AbortController|null>(null);
+  const mutation=useRef(false);
+  const alive=useRef(true);
+  const refresh=useCallback(async()=>{
+    if(activeRequest.current)return;
+    const controller=new AbortController();
+    activeRequest.current=controller;
+    try {
+      const res=await fetch(url,{cache:"no-store",signal:controller.signal});
+      const json=await res.json();
+      if(controller.signal.aborted)return;
+      if(!res.ok||!json.ok) {
+        setError(json.error??"Central indisponível.");
+        setData(null);
+        return;
+      }
+      setData(json.data);
+      setError("");
+    } catch {
+      if(!controller.signal.aborted){setError("Não foi possível actualizar.");setData(null);}
+    } finally {
+      if(activeRequest.current===controller)activeRequest.current=null;
+      if(!controller.signal.aborted)setLoading(false);
+    }
+  },[url]);
+  useEffect(()=>{
+    alive.current=true;
+    void refresh();
+    const tick=()=>{if(document.visibilityState==="visible"&&!mutation.current)void refresh();};
+    const timer=window.setInterval(tick,30000);
+    document.addEventListener("visibilitychange",tick);
+    return()=>{alive.current=false;clearInterval(timer);document.removeEventListener("visibilitychange",tick);activeRequest.current?.abort();activeRequest.current=null;};
+  },[refresh]);
+  useEffect(()=>{
+    if(!pair)return;
+    const delay=Math.max(0,new Date(pair.expires_at).getTime()-Date.now());
+    const timer=window.setTimeout(()=>setPair(null),delay);
+    return()=>clearTimeout(timer);
+  },[pair]);
+  async function act(payload:Record<string,unknown>){
+    if(mutation.current)return null;
+    mutation.current=true;setBusy(true);setNotice("");
+    try {
+      const res=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),cache:"no-store"});
+      const json=await res.json();
+      if(!alive.current)return null;
+      if(!res.ok||!json.ok){setNotice(json.error??"Operação indisponível.");return null;}
+      activeRequest.current?.abort();activeRequest.current=null;
+      await refresh();
+      return json.data??{};
+    } catch {if(alive.current)setNotice("Sem confirmação. Verifique o estado antes de repetir.");return null;}
+    finally{mutation.current=false;if(alive.current)setBusy(false);}
+  }
+  function close(){
+    if(mutation.current)return;
+    setModal(null);setPair(null);setNotice("");setTarget(null);
+  }
+  function setup(){setStep(data?.modem_bound?1:0);setName("");setFingerprint("");setPair(null);setNotice("");setModal("setup");}
+  function openTest(){setPhone("+244");setConsent(false);setKey(crypto.randomUUID());setAttempted(false);setNotice("");setModal("test");}
+  const host=data?.items.find(h=>h.active_host);
+  const ready=data?.items.some(h=>h.connection_state==="online"&&h.modem_state==="ready_for_test");
+  const jobs=data?.queue.filter(j=>filter==="all"||j.state===filter)??[];
+  return <main className={PORTAL_PAGE_INSET+" space-y-6"}>
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-2">
+        <Link href={configHref} className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ArrowLeft className="size-4"/> Comunicação</Link>
+        <h1 className="text-2xl font-semibold text-klasse-green">Central de SMS</h1>
+      </div>
+      <Button variant="outline" onClick={()=>void refresh()} disabled={busy}><RefreshCw/> Actualizar</Button>
+    </header>
+    {loading&&!data?<p role="status" className="text-sm text-muted-foreground">A carregar...</p>:error&&!data?<Card><CardContent className="pt-6"><p role="alert">{error}</p></CardContent></Card>:data&&<>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><RadioTower className="size-5 text-klasse-green"/> Modem da escola</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            <Badge variant="outline">{host?"Activo":!data.modem_bound?"Por configurar":ready?"A verificar":"Indisponível"}</Badge>
+            <p className="text-sm text-muted-foreground">{host?host.label:data.modem_bound?"Conecte o modem num computador autorizado.":"Associe o modem e os computadores da escola."}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button tone="gold" onClick={setup}><Plus/> {data.modem_bound?"Associar computador":"Configurar"}</Button>
+              <Button variant="outline" disabled={!data.test_enabled||!data.modem_bound||!ready} onClick={openTest}><Send/> SMS de teste</Button>
+            </div>
+          </CardContent>
+        </Card>
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Laptop className="size-5 text-klasse-green"/> Computadores</CardTitle></CardHeader>
+          <CardContent><div className="text-3xl font-semibold tabular-nums">{data.items.filter(h=>h.connection_state==="online").length}</div><p className="text-sm text-muted-foreground">Online · {data.items.filter(h=>!["revoked","expired"].includes(h.connection_state)).length} registados</p></CardContent>
+        </Card>
+      </div>
+      <Card><CardHeader><CardTitle>Computadores autorizados</CardTitle></CardHeader><CardContent className="divide-y divide-border">
+        {!data.items.length&&<p className="text-sm text-muted-foreground">Nenhum computador associado.</p>}
+        {data.items.map(h=><div key={h.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="min-w-0"><p className="flex items-center gap-2 font-medium"><Laptop className="size-4 shrink-0 text-muted-foreground"/><span className="break-all">{h.label}</span></p><p className="text-xs text-muted-foreground">{date(h.last_seen_at)} · {stateLabel(h.modem_state)}</p></div>
+          <div className="flex flex-wrap items-center gap-2"><Badge variant="outline">{h.active_host?"Modem activo":stateLabel(h.connection_state)}</Badge>
+            {!["revoked","expired"].includes(h.connection_state)&&<Button variant="outline" tone="red" size="sm" onClick={()=>{setTarget(h);setNotice("");setModal("revoke");}}><Trash2/> Revogar</Button>}
+          </div>
+        </div>)}
+      </CardContent></Card>
+      <Card><CardHeader className="flex-row flex-wrap items-center justify-between gap-3"><CardTitle>Mensagens recentes</CardTitle>
+        <label className="text-sm">Estado <select className={field+" ml-2 max-w-48"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos</option>{["queued","leased","sending","accepted","uncertain","not_sent","expired"].map(s=><option key={s} value={s}>{stateLabel(s)}</option>)}</select></label>
+      </CardHeader><CardContent>
+        {!jobs.length?<p className="text-sm text-muted-foreground">Nenhuma mensagem neste estado.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="py-2 pr-3">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{j.is_test&&<span className="block font-sans text-xs text-muted-foreground">Teste</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{stateLabel(j.state)}</Badge></td><td className="py-3 pr-3">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
+        <p className="mt-3 text-xs text-muted-foreground">Últimos 50 registos · Actualizado {date(data.as_of)}</p>
+      </CardContent></Card>
+    </>}
+    <ModalShell open={modal!==null} title={modal==="setup"?"Configuração do KLASSE Connect":modal==="test"?"Enviar SMS de teste":"Revogar computador"} onClose={close}>
+      <div className="space-y-4 text-sm">
+        {modal==="setup"&&<>
+          <p className="text-xs text-muted-foreground">Passo {step+1} de 3</p>
+          {step===0?<><h2 className="font-semibold">Identificar o modem</h2><p>Conecte o modem num computador autorizado. No agente piloto, execute a identificação do hardware e copie o fingerprint apresentado.</p><label className="block">Fingerprint<input className={field+" mt-2 w-full font-mono"} value={fingerprint} maxLength={64} onChange={e=>setFingerprint(e.target.value.trim())}/></label><Button tone="gold" loading={busy} disabled={!fpPattern.test(fingerprint)} onClick={async()=>{if(await act({action:"bind_modem",fingerprint}))setStep(1);}}><Usb/> Associar modem</Button></>:step===1?<><h2 className="font-semibold">Associar computador</h2><p>Instale o pacote piloto autorizado no Windows. Identifique este computador para gerar um código de associação.</p><label className="block">Nome do computador<input className={field+" mt-2 w-full"} value={name} maxLength={80} onChange={e=>setName(e.target.value)} placeholder="Secretaria"/></label><Button tone="gold" loading={busy} disabled={!name.trim()} onClick={async()=>{const r=await act({action:"issue",label:name.trim()});if(r?.pairing_code){setPair(r);setStep(2);}}}>Gerar código</Button></>:<><h2 className="font-semibold">Concluir associação</h2>{pair?<><p>Introduza o código no assistente Windows. Expira às {date(pair.expires_at)}.</p><div className="break-all rounded-xl border border-border p-3 font-mono select-all">{pair.pairing_code}</div><Button variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(pair.pairing_code);setNotice("Código copiado.");}catch{setNotice("Seleccione o código para copiar.");}}}><Copy/> Copiar código</Button></>:<p>O código expirou. Revogue o registo pendente e gere outro código.</p>}<Button tone="gold" onClick={close}><Check/> Concluir</Button></>}
+        </>}
+        {modal==="test"&&<>
+          <p>Mensagem: KLASSE: teste de SMS da escola.</p>
+          <label className="block">Número angolano<input className={field+" mt-2 w-full"} type="tel" value={phone} onChange={e=>setPhone(e.target.value)} maxLength={13} disabled={busy||attempted}/></label>
+          <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy||attempted}/> Confirmo que este número autorizou o envio de teste.</label>
+          <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||!data?.test_enabled} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
+        </>}
+        {modal==="revoke"&&target&&<><p>O computador {target.label} deixará de poder processar novas mensagens. A fila da escola será preservada.</p><Button tone="red" loading={busy} onClick={async()=>{if(await act({action:"revoke",id:target.id}))close();}}><Trash2/> Confirmar revogação</Button></>}
+        {notice&&<p role="status" className="text-muted-foreground">{notice}</p>}
+      </div>
+    </ModalShell>
+  </main>;
+}
