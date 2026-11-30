@@ -130,7 +130,6 @@ function SmsCentral({id}:{id:string}) {
   const eventLabels=new Map(data?.automations?.events.map(e=>[e.key,e.label])??[]);
   const jobs=filterSmsHistory(data?.queue??[],filter,search,eventLabels);
   const metrics=smsWindowMetrics(data?.metrics_24h);
-  const remaining=data?.automations?.daily_limit==null?null:Math.max(0,data.automations.daily_limit-data.automations.used_today);
   return <main className={PORTAL_PAGE_INSET+" space-y-6"}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="space-y-2">
@@ -146,7 +145,7 @@ function SmsCentral({id}:{id:string}) {
           <Badge variant="outline">{host?"Modem activo":!data.modem_bound?"Por configurar":ready?"A verificar":"Indisponível"}</Badge>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[[metrics.pending,"Em processamento"],[metrics.uncertain,"Por confirmar"],[metrics.notSent+metrics.expired,"Não enviados"],[remaining??"—","Quota partilhada restante hoje"]].map(([value,label])=><div key={label} className="rounded-xl border border-border p-3"><p className="text-lg font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{label}</p></div>)}
+          {[[metrics.pending,"Em processamento"],[metrics.uncertain,"Por confirmar"],[metrics.notSent+metrics.expired,"Não enviados"],[data.automations?.used_today??"—","SMS reservados hoje"]].map(([value,label])=><div key={label} className="rounded-xl border border-border p-3"><p className="text-lg font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{label}</p></div>)}
         </div>
         <p className="text-xs text-muted-foreground">Mensagens registadas nas últimas 24h. Aceitação pelo modem não confirma entrega ao destinatário.</p>
         {!data.modem_bound&&<Button tone="gold" onClick={()=>{setView("equipment");setup();}}><Usb/> Configurar SMS</Button>}
@@ -210,8 +209,8 @@ function SmsCentral({id}:{id:string}) {
           <Button tone="gold" loading={busy} aria-describedby="sms-test-consent" disabled={!phonePattern.test(phone)||(!attempted && (!data?.test_enabled || !ready))} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent:true})){close();if(alive.current){setFeedback("SMS de teste registado na fila. Consulte o histórico para acompanhar o resultado.");setView("history");}}}}><Send/> {attempted?"Repetir pedido":"Enviar SMS"}</Button>
         </>}
         {modal==="automations"&&data?.automations&&<>
-          <p className="text-sm font-medium">{data.automations.pilot_enabled?"Automações disponíveis":"Automações ainda não libertadas para envio"}</p><p className="text-sm text-muted-foreground">{data.automations.used_today} / {data.automations.daily_limit??"—"} SMS automáticos e manuais reservados hoje</p>
-          {data.automations.daily_limit!==null&&<label className="block">Limite diário<select className={field+" mt-2 w-full"} value={data.automations.daily_limit} disabled={busy} onChange={e=>void act({action:"automation_limit",limit:Number(e.target.value)})}>{Array.from({length:data.automations.daily_ceiling??20},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}</select></label>}
+          <p className="text-sm font-medium">{data.automations.pilot_enabled?"Automações disponíveis":"Automações ainda não libertadas para envio"}</p><p className="text-sm text-muted-foreground">{data.automations.used_today} SMS reservados hoje</p>
+          <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer font-medium">Controlo de consumo (opcional)</summary><p className="mt-2 text-xs text-muted-foreground">Por defeito não há limite diário. O saldo do SIM e o consumo são da responsabilidade da escola.</p><form key={String(data.automations.daily_limit)} className="mt-3 flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const raw=String(new FormData(e.currentTarget).get("limit")??"").trim();const value=raw===""?null:Number(raw);if(value!==null&&(!Number.isInteger(value)||value<1||value>2147483647))return;void act({action:"automation_limit",limit:value});}}><label className="min-w-0 flex-1 text-sm">Limite diário<input name="limit" type="number" min={1} max={2147483647} step={1} placeholder="Sem limite" defaultValue={data.automations.daily_limit??""} className={field+" mt-1 w-full"} disabled={busy}/></label><Button type="submit" variant="outline" loading={busy}>Guardar</Button></form>{data.automations.daily_limit!==null&&<Button type="button" variant="outline" className="mt-2" disabled={busy} onClick={()=>void act({action:"automation_limit",limit:null})}>Remover limite</Button>}</details>
           {["financeiro","academico","secretaria","operacional"].map(category=><section key={category} className="space-y-2"><h3 className="font-semibold capitalize">{category==="academico"?"Académico":category}</h3>
             {data.automations!.events.filter(e=>e.category===category).map(e=><label key={e.key} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span>{e.label}{!e.implemented&&<span className="block text-xs text-muted-foreground">Ainda não disponível</span>}</span><input type="checkbox" checked={e.enabled&&e.implemented} disabled={busy||!e.implemented} onChange={event=>void act({action:"automation",event:e.key,enabled:event.target.checked})} aria-label={e.label}/></label>)}
           </section>)}

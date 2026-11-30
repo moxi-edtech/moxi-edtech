@@ -28,7 +28,7 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
   const d=p.data;
   const result=await db.rpc("klasse_sms_manual",{p_school:school,p_action:d.action,p_kind:d.kind,p_scope:d.action==="preview"||d.action==="enqueue"?d.scope:null,p_template:d.action==="preview"||d.action==="enqueue"?d.template:null,p_search:d.action==="search"?d.search:null,p_key:d.action==="enqueue"?d.key:null,p_preview:d.action==="enqueue"?d.preview:null});
   if(result.error){
-   const messages:Record<string,string>={MANUAL_SMS_DISABLED:"Envio manual ainda não disponibilizado para esta escola.",AUDIENCE_TOO_LARGE:"Mais de 100 contactos. Seleccione uma turma ou um grupo menor.",AUDIENCE_CHANGED:"Os destinatários ou as autorizações mudaram. Reveja a pré-visualização.",MANUAL_SMS_BUDGET:"Não há capacidade suficiente para todos os destinatários.",IDEMPOTENCY_CONFLICT:"Este pedido já foi utilizado."};
+   const messages:Record<string,string>={MANUAL_SMS_DISABLED:"Envio manual ainda não disponibilizado para esta escola.",AUDIENCE_CHANGED:"Os destinatários ou as autorizações mudaram. Reveja a pré-visualização.",MANUAL_SMS_BUDGET:"Sem contactos elegíveis ou limite de consumo definido pela escola atingido.",IDEMPOTENCY_CONFLICT:"Este pedido já foi utilizado."};
    return reply(result.error.code==="42501"?403:result.error.code==="22023"?409:503,{ok:false,error:messages[result.error.message]??"Não foi possível concluir o pedido."});
   }
   return reply(200,{ok:true,data:result.data});

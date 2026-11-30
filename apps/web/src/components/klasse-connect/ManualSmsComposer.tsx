@@ -11,7 +11,7 @@ type Kind="student"|"classroom"|"class"|"course";
 type Template="notice"|"meeting"|"contact";
 export type SmsRecipientItem={id:string;label:string};
 type Item=SmsRecipientItem;
-type Preview={total:number;remaining:number;preview:string;body:string;can_send:boolean};
+type Preview={total:number;remaining:number|null;preview:string;body:string;can_send:boolean};
 type Batch={id:string;template_key:string;total:number;created_at:string;accepted:number;pending:number;uncertain:number;not_sent:number};
 const templates:Record<string,string>={notice:"Novo comunicado",meeting:"Convocatória de reunião",contact:"Contactar a secretaria"};
 const field=fieldControlClass+" "+fieldFocusClass;
@@ -53,7 +53,7 @@ export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:
     const payload=await response.json();
     if(!response.ok||!payload.ok)throw new Error(payload.error??"Não foi possível calcular o consumo.");
     const value=payload.data as Preview;
-    if(!value||!Number.isSafeInteger(value.total)||value.total<0||!Number.isSafeInteger(value.remaining)||value.remaining<0||typeof value.body!=="string"||typeof value.can_send!=="boolean"||typeof value.preview!=="string"||!/^[a-f0-9]{64}$/.test(value.preview))throw new Error("Estimativa indisponível.");
+    if(!value||!Number.isSafeInteger(value.total)||value.total<0||(value.remaining!==null&&(!Number.isSafeInteger(value.remaining)||value.remaining<0))||typeof value.body!=="string"||typeof value.can_send!=="boolean"||typeof value.preview!=="string"||!/^[a-f0-9]{64}$/.test(value.preview))throw new Error("Estimativa indisponível.");
     if(!controller.signal.aborted)setEstimate({identity,value});
    }catch(e){if(!controller.signal.aborted)setEstimateError(e instanceof Error?e.message:"Estimativa indisponível.");}
    finally{if(!controller.signal.aborted)setEstimateBusy(false);}
@@ -79,7 +79,7 @@ export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:
   if(lock.current||!selected||(!pending&&!preview?.can_send))return;
   const request=pending??{kind,scope:selected.id,template,key:crypto.randomUUID(),preview:preview!.preview};
   setPending(request);
-  void run({action:"enqueue",...request},d=>{reset();setSelected(initialStudent);setItems([]);setSearched(false);setHistory(null);setQuery("");setRevision(v=>v+1);setMessage(d.total+" SMS registado(s) na fila. Ainda não confirma entrega.");},status=>{
+  void run({action:"enqueue",...request},d=>{reset();setSelected(initialStudent);setItems([]);setSearched(false);setHistory(null);setQuery("");setRevision(v=>v+1);setMessage(d.total+" SMS registado(s) na fila de processamento. Ainda não confirma entrega.");},status=>{
    // 409 is a definitive DB rejection (no transaction committed). For
    // uncertain network/5xx outcomes preserve the exact key and digest.
    if(status===409){setPending(null);setRevision(v=>v+1);}
@@ -106,8 +106,8 @@ export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:
    </fieldset>
    {selected&&<div className="space-y-3 rounded-xl bg-muted p-3" aria-live="polite">
     {preview?<><p className="break-words text-sm">{preview.body}</p>
-     <dl className="grid grid-cols-2 gap-3 text-sm"><div><dt className="text-muted-foreground">Consumo previsto</dt><dd className="text-lg font-semibold">{preview.total} SMS</dd></div><div><dt className="text-muted-foreground">Quota disponível</dt><dd className="text-lg font-semibold">{preview.remaining}</dd></div></dl>
-     {!preview.can_send&&!pending&&<p role="status" className="text-sm">{preview.total===0?"Sem contactos elegíveis ou já avisados.":"Quota insuficiente. Seleccione um grupo menor."}</p>}
+     <dl className="grid grid-cols-2 gap-3 text-sm"><div><dt className="text-muted-foreground">Consumo previsto</dt><dd className="text-lg font-semibold">{preview.total} SMS</dd></div>{preview.remaining!==null&&<div><dt className="text-muted-foreground">Limite da escola · restante</dt><dd className="text-lg font-semibold">{preview.remaining}</dd></div>}</dl>
+     {!preview.can_send&&!pending&&<p role="status" className="text-sm">{preview.total===0?"Sem contactos elegíveis ou já avisados.":"O limite de consumo definido pela escola não permite este envio."}</p>}
     </>:<p className="text-sm text-muted-foreground">{estimateBusy?"A calcular destinatários e consumo…":estimateError||"A calcular consumo…"}</p>}
     {!pending&&!estimateBusy&&(!preview||!preview.can_send)&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>setRevision(v=>v+1)}>Actualizar disponibilidade</Button>}
    </div>}

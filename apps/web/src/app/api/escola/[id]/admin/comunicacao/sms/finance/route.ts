@@ -30,7 +30,7 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
    const d=p.data;
    const r=await db.rpc("klasse_connect_finance",{p_school:school,p_action:d.action,p_matricula:d.matriculaId,p_contact_version:d.action==="enqueue"?d.contactVersion:null,p_consent:d.action==="enqueue"});
    if(r.error){
-     const messages:Record<string,string>={FINANCE_SMS_DISABLED:"SMS financeiro ainda não habilitado para esta escola.",CONTACT_OR_DEBT_UNAVAILABLE:"Sem propina em atraso ou contacto válido do encarregado.",CONSENT_REQUIRED:"Confirme o contacto autorizado.",FINANCE_SMS_LIMIT:"Limite diário de SMS atingido."};
+     const messages:Record<string,string>={FINANCE_SMS_DISABLED:"SMS financeiro ainda não habilitado para esta escola.",CONTACT_OR_DEBT_UNAVAILABLE:"Sem propina em atraso ou contacto válido do encarregado.",CONSENT_REQUIRED:"Confirme o contacto autorizado.",FINANCE_SMS_LIMIT:"Limite de consumo definido pela escola atingido."};
      return reply(r.error.code==="42501"?403:r.error.code==="22023"?409:503,{ok:false,error:messages[r.error.message]??"Operação indisponível."});
    }
    return reply(200,{ok:true,data:r.data});

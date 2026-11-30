@@ -25,6 +25,7 @@ try{
    const page=await browser.newPage({viewport});
    const calls=[];
    let quota=0;
+   const size=direct?1:850;
    let failOnce=true;
    await page.route("**/api/escola/fixture/admin/comunicacao/sms/manual",async route=>{
     const body=route.request().postDataJSON();calls.push(body);
@@ -35,14 +36,14 @@ try{
     }else if(body.action==="preview"){
       assert.equal(body.scope,direct?student:classroom);
       assert.equal(body.kind,direct?"student":"classroom");
-      const total=direct?1:2;
-      await route.fulfill({json:{ok:true,data:{total,remaining:quota,preview:"a".repeat(64),body:"KLASSE: novo comunicado da escola. Consulte o portal.",can_send:quota>=total}}});
+      const total=size;
+      await route.fulfill({json:{ok:true,data:{total,remaining:quota,preview:"a".repeat(64),body:"KLASSE: novo comunicado da escola. Consulte o portal.",can_send:quota===null||quota>=total}}});
     }else if(body.action==="enqueue"){
       assert.equal(body.scope,direct?student:classroom);
       if(failOnce){failOnce=false;await route.fulfill({status:503,json:{ok:false,error:"Sem confirmação. Repita o mesmo pedido."}});return;}
-      await route.fulfill({json:{ok:true,data:{total:direct?1:2,existing:true,id:"fixture-batch"}}});
+      await route.fulfill({json:{ok:true,data:{total:size,existing:true,id:"fixture-batch"}}});
     }else{
-      await route.fulfill({json:{ok:true,data:{items:[{id:"fixture-batch",template_key:"notice",total:direct?1:2,created_at:"2026-11-30T10:00:00Z",accepted:0,pending:direct?1:2,uncertain:0,not_sent:0}]}}});
+      await route.fulfill({json:{ok:true,data:{items:[{id:"fixture-batch",template_key:"notice",total:size,created_at:"2026-11-30T10:00:00Z",accepted:0,pending:size,uncertain:0,not_sent:0}]}}});
     }
    });
    const prefix=dir+"/sms-"+viewport.width+(direct?"-individual":"-collective");
@@ -59,18 +60,20 @@ try{
      await page.getByRole("button",{name:"Turma 10.ª A — Informática"}).click();
    }
    const send=page.getByRole("button",{name:"Enviar SMS",exact:true});
-   await page.getByText("Quota insuficiente. Seleccione um grupo menor.",{exact:true}).waitFor();
+   await page.getByText("O limite de consumo definido pela escola não permite este envio.",{exact:true}).waitFor();
    assert.equal(await send.isDisabled(),true);
    assert.equal(calls.filter(x=>x.action==="enqueue").length,0);
    assert.equal(await page.getByRole("dialog").count(),0);
    await geometry(page);
    await page.screenshot({path:prefix+"-quota.png",fullPage:true});
-   quota=direct?1:2;
+   quota=null;
    await page.getByRole("button",{name:"Actualizar disponibilidade",exact:true}).click();
    await page.getByText("KLASSE: novo comunicado da escola. Consulte o portal.",{exact:true}).waitFor();
    // Wait for the fresh, enabled estimate, rather than the old blocked one.
    await page.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(b=>b.textContent?.trim()==="Enviar SMS"&&!b.disabled));
    assert.equal(calls.filter(x=>x.action==="enqueue").length,0,"preview must never enqueue");
+   assert.equal(await page.getByText("Limite da escola · restante",{exact:true}).count(),0);
+   await page.getByText(size+" SMS",{exact:true}).waitFor();
    await geometry(page);
    await page.screenshot({path:prefix+"-compose.png",fullPage:true});
    assert.equal(await page.getByRole("button",{name:"Rever envio",exact:true}).count(),0);
@@ -78,7 +81,7 @@ try{
    await page.getByRole("alert").waitFor();
    assert.equal(await page.getByRole("dialog").count(),0,"no confirmation modal");
    await page.getByRole("button",{name:"Repetir pedido",exact:true}).click();
-   await page.getByText(/SMS registado\(s\) na fila/).waitFor();
+   await page.getByText(/SMS registado\(s\) na fila de processamento/).waitFor();
    const writes=calls.filter(x=>x.action==="enqueue");
    assert.equal(writes.length,2);
    assert.deepEqual(writes[0],writes[1],"retry lost immutable request identity");

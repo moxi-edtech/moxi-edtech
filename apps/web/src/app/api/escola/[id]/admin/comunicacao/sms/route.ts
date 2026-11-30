@@ -10,7 +10,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("issue"), label: z.string().trim().min(1).max(80) }).strict(),
   z.object({ action: z.literal("bind_modem"), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
   z.object({ action: z.literal("revoke"), id: z.string().uuid() }).strict(),
-  z.object({ action: z.literal("automation_limit"), limit: z.number().int().min(1).max(500) }).strict(),
+  z.object({ action: z.literal("automation_limit"), limit: z.number().int().min(1).max(2147483647).nullable() }).strict(),
   z.object({ action: z.literal("automation"), event: z.string().regex(/^[a-z_]+\.[a-z_0-9]+$/).max(64), enabled: z.boolean() }).strict(),
   z.object({ action: z.literal("test"), key: z.string().uuid(), phone: z.string().regex(/^\+2449[0-9]{8}$/), consent: z.literal(true) }).strict(),
 ]);
