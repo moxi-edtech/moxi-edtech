@@ -47,6 +47,7 @@ export function selectTeacherCanonicalAssignments(scope: {
   const names = new Map(scope.subjects.map((subject) => [subject.id, subject.nome]));
   const alternate = new Set(scope.alternate.map((row) => `${row.turma_id}:${row.disciplina_id}`));
   const unique = new Map<string, TeacherAcademicAssignment>();
+  const seenCanonical = new Map<string, string>();
   const ambiguous = new Set<string>();
 
   for (const link of scope.links) {
@@ -55,19 +56,20 @@ export function selectTeacherCanonicalAssignments(scope: {
     if (!turma || !matrix || !matrix.disciplina_id || !matrix.curso_curriculo_id) continue;
     if (turma.curso_id !== matrix.curso_id || turma.classe_id !== matrix.classe_id) continue;
     if (!scope.publishedCurriculumIds.has(matrix.curso_curriculo_id)) continue;
-    if (link.professor_id !== scope.professorId &&
-        !alternate.has(`${turma.id}:${matrix.disciplina_id}`)) continue;
-
     const key = `${turma.id}:${matrix.disciplina_id}`;
     if (ambiguous.has(key)) continue;
-    const current = unique.get(key);
-    // Se a mesma disciplina aponta para matrizes diferentes no mesmo ano,
-    // não seleccionar arbitrariamente qual pauta publicar.
-    if (current && current.curso_matriz_id !== matrix.id) {
+    // Detect duplicate offerings before checking teacher ownership. A competing
+    // owner must never become invisible just because it is not the current user.
+    const previous = seenCanonical.get(key);
+    if (previous && previous !== link.id) {
       ambiguous.add(key);
       unique.delete(key);
       continue;
     }
+    seenCanonical.set(key, link.id);
+    // Legacy-only ownership is compatible only if the canonical offering has no
+    // explicit owner. A stale alternate link cannot grant access to another teacher.
+    if (link.professor_id ? link.professor_id !== scope.professorId : !alternate.has(key)) continue;
     unique.set(key, {
       id: link.id,
       turma_disciplina_id: link.id,
