@@ -1398,7 +1398,7 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
 
   return (
     <>
-      {identityReviewOpen && <StudentIdentityReviewModal escolaId={escolaId} onClose={() => setIdentityReviewOpen(false)} onChanged={() => handleArchiveSuccess("Processos actualizados.")} />}
+      {identityReviewOpen && <StudentIdentityReviewModal key={escolaId ?? "current"} escolaId={escolaId} onClose={() => setIdentityReviewOpen(false)} onChanged={() => handleArchiveSuccess("Processos actualizados.")} />}
       {archiveTarget && (
         <ArchiveModal
           aluno={archiveTarget}
