@@ -79,8 +79,9 @@ UPDATE public.avaliacoes SET ano_letivo=2025,periodo_letivo_id=aid(41) WHERE id=
 DO $$ DECLARE r record; BEGIN
  SELECT * INTO r FROM public.curriculo_publish(aid(1),aid(30),aid(10),2,true,aid(31));
  IF r.ok OR r.message<>'CURRICULUM_DESTRUCTIVE_REBUILD_FORBIDDEN' THEN RAISE EXCEPTION 'REBUILD_NOT_BLOCKED'; END IF;
- SELECT * INTO r FROM public.curriculo_publish(aid(1),aid(30),aid(10),2,false,aid(31));
- IF NOT r.ok THEN RAISE EXCEPTION 'PUBLISH_FAILED'; END IF;
+ SELECT * INTO r FROM public.curriculo_publish_atomic_v2(aid(1),aid(30),aid(10),2,false,aid(31));
+ IF NOT r.ok OR (r.sync_summary->>'updated')::integer<>2 OR (r.sync_summary->>'inserted')::integer<>2
+ OR (r.sync_summary->>'archived_retained')::integer<>1 THEN RAISE EXCEPTION 'PUBLISH_OR_SUMMARY_FAILED'; END IF;
  IF (SELECT curso_matriz_id FROM public.turma_disciplinas WHERE id=aid(90))<>aid(61)
  OR (SELECT professor_id FROM public.turma_disciplinas WHERE id=aid(90))<>aid(100)
  OR (SELECT turma_disciplina_id FROM public.avaliacoes WHERE id=aid(200))<>aid(90)
@@ -90,6 +91,17 @@ DO $$ DECLARE r record; BEGIN
  THEN RAISE EXCEPTION 'ATOMIC_MATERIALIZATION_FAILED'; END IF;
  SELECT * INTO r FROM public.curriculo_publish(aid(1),aid(30),aid(10),2,false,aid(31));
  IF NOT r.ok OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id=aid(20))<>3 THEN RAISE EXCEPTION 'IDEMPOTENCY_FAILED'; END IF;
+ SELECT * INTO r FROM public.curriculo_publish_single(aid(1),aid(30),aid(10),2,false,aid(31));
+ IF NOT r.ok THEN RAISE EXCEPTION 'LEGACY_SINGLE_FAILED'; END IF;
+ SELECT * INTO r FROM public.curriculo_publish_legacy(aid(1),aid(30),aid(10),2,false);
+ IF NOT r.ok THEN RAISE EXCEPTION 'LEGACY_PUBLISH_FAILED'; END IF;
+ SELECT * INTO r FROM public.curriculo_publish(aid(1),aid(30),aid(10),2,false);
+ IF NOT r.ok THEN RAISE EXCEPTION 'FIVE_ARG_PUBLISH_FAILED'; END IF;
+ PERFORM public.curriculo_rebuild_turma_disciplinas(aid(1),aid(30),aid(10),aid(31));
+ PERFORM public.curriculo_rebuild_turma_disciplinas(aid(1),aid(30),aid(10));
+ IF (SELECT professor_id FROM public.turma_disciplinas WHERE id=aid(90))<>aid(100)
+ OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id=aid(20))<>3
+ THEN RAISE EXCEPTION 'LEGACY_REBUILD_DESTRUCTIVE'; END IF;
  -- Second class rejects publication; first class must roll back too.
  SELECT * INTO r FROM public.curriculo_publish(aid(1),aid(30),aid(10),3,false,NULL);
  IF r.ok OR r.message<>'synthetic validation failure' OR (SELECT status FROM public.curso_curriculos WHERE id=aid(51))<>'published'
@@ -114,6 +126,8 @@ DO $$ BEGIN
  OR (SELECT curso_matriz_id FROM public.turma_disciplinas WHERE id=aid(92))<>aid(68)
  OR has_function_privilege('authenticated','internal.guard_assessment_academic_context()','EXECUTE')
  OR has_function_privilege('anon','public.curriculo_sync_published_offerings(uuid,uuid,uuid,uuid)','EXECUTE')
+ OR has_function_privilege('anon','public.curriculo_publish_atomic_v2(uuid,uuid,uuid,integer,boolean,uuid)','EXECUTE')
+ OR has_function_privilege('anon','internal.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid)','EXECUTE')
  THEN RAISE EXCEPTION 'NOTES_OR_SECURITY_CHANGED'; END IF;
 END $$;
 SELECT 'academic_integrity_cases OK' result;
