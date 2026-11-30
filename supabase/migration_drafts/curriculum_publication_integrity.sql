@@ -350,7 +350,7 @@ $$;
 REVOKE ALL ON FUNCTION public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid) TO authenticated,service_role;
 
-CREATE OR REPLACE FUNCTION public.curriculo_publish_legacy(p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_version integer,p_rebuild_turmas boolean)
+CREATE OR REPLACE FUNCTION public.curriculo_publish_legacy(p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_version integer,p_rebuild_turmas boolean DEFAULT true)
 RETURNS TABLE(ok boolean,message text,published_curriculo_id uuid,previous_published_curriculo_id uuid,pendencias jsonb,pendencias_count integer)
 LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  SELECT r.ok,r.message,r.published_curriculo_id,r.previous_published_curriculo_id,r.pendencias,r.pendencias_count
@@ -360,8 +360,11 @@ REVOKE ALL ON FUNCTION public.curriculo_publish_legacy(uuid,uuid,uuid,integer,bo
 GRANT EXECUTE ON FUNCTION public.curriculo_publish_legacy(uuid,uuid,uuid,integer,boolean) TO authenticated,service_role;
 -- Old rebuild callers retain the signature, but no longer delete academic
 -- offerings. They run the same safe materializer and assessment generator.
-CREATE OR REPLACE FUNCTION public.curriculo_rebuild_turma_disciplinas(
- p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_classe_id uuid DEFAULT NULL)
+-- The existing default on the four-argument overload makes the three-argument
+-- legacy call ambiguous. Drop without CASCADE; recreate both exact contracts.
+DROP FUNCTION IF EXISTS public.curriculo_rebuild_turma_disciplinas(uuid,uuid,uuid,uuid);
+CREATE FUNCTION public.curriculo_rebuild_turma_disciplinas(
+ p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_classe_id uuid)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 BEGIN
  PERFORM public.curriculo_sync_published_offerings(p_escola_id,p_curso_id,p_ano_letivo_id,p_classe_id);
