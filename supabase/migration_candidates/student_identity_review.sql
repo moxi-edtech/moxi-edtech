@@ -34,7 +34,7 @@ REVOKE ALL ON internal.student_identity_archive_links,internal.student_identity_
 CREATE FUNCTION internal.identity_school_authorize(p_escola_id uuid) RETURNS void
 LANGUAGE plpgsql STABLE SET search_path='' AS $$
 BEGIN
-  IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin']::text[]),false) THEN
+  IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin']::text[]),false) THEN
     RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
   END IF;
 END $$;
