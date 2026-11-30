@@ -78,3 +78,19 @@ test("installation flow checks the issued gateway, not any online host",()=>{
  assert.match(source,/if\(pairingConfirmed\)setPair\(null\)/);
  assert.match(source,/pairingConfirmed\?"Concluir":"Fechar"/);
 });
+
+test("Windows download is exposed only for explicitly approved immutable release metadata",async()=>{
+ const {approvedWindowsRelease}=await import("../../src/lib/klasse-connect/windows-release");
+ const url="https://downloads.klasse.ao/connect/1.2.3/KLASSE-Connect-Windows.zip",hash="a".repeat(64);
+ assert.deepEqual(approvedWindowsRelease(url,hash,"1.2.3"),{url,sha256:hash,version:"1.2.3"});
+ for(const invalid of [undefined,"http://downloads.klasse.ao/connect/1.2.3/KLASSE-Connect-Windows.zip",url+"?token=secret",url+"#x",url.replace("downloads.klasse.ao","downloads.klasse.ao.evil.example"),url.replace("downloads.klasse.ao","user@downloads.klasse.ao"),url.replace("1.2.3","latest")])assert.equal(approvedWindowsRelease(invalid,hash,"1.2.3"),null);
+ assert.equal(approvedWindowsRelease(url,"bad","1.2.3"),null);
+ assert.equal(approvedWindowsRelease(url,hash,"2.0.0"),null);
+});
+
+test("school setup uses a single code and no manual modem field",()=>{
+ const source=readFileSync(new URL("../../src/app/escola/[id]/(portal)/admin/comunicacao/sms/page.tsx",import.meta.url),"utf8");
+ assert.match(source,/action:"issue_setup"/);
+ assert.doesNotMatch(source,/setFingerprint|action:"bind_modem"/);
+ assert.match(source,/data\?\.windows_release/);
+});
