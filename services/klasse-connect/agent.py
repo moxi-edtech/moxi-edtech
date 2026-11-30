@@ -36,8 +36,13 @@ def post(token, payload, opener=None):
         method="POST")
     try:
         with opener.open(request, timeout=10) as res:
-            if res.status != 200 or json.loads(res.read(1025)) != {"ok": True}:
+            data = res.read(4097)
+            if len(data) > 4096:
+                raise OSError("oversized cloud response")
+            result = json.loads(data)
+            if res.status != 200 or not isinstance(result, dict) or result.get("ok") is not True:
                 raise OSError("invalid cloud response")
+            return result
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
             raise Unauthorized() from None

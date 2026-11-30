@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 import urllib.error
 
 from agent import modem_state, post, Unauthorized, ENDPOINT, NoRedirect
@@ -24,7 +24,7 @@ class AgentTests(unittest.TestCase):
         opener.assert_not_called()
 
     def test_token_in_header_not_body(self):
-        opener = Mock()
+        opener = MagicMock()
         res = opener.open.return_value.__enter__.return_value
         res.status = 200
         res.read.return_value = b'{"ok":true}'

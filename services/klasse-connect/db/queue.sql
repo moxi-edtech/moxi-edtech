@@ -1,0 +1,123 @@
+-- Candidate SQL, after gateway.sql; never apply directly to production.
+BEGIN;
+ALTER TABLE klasse_connect_private.gateways ADD CONSTRAINT connect_gateway_school_unique UNIQUE(escola_id,id);
+CREATE TABLE klasse_connect_private.sms_outbox (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ idempotency_key uuid NOT NULL,
+ destination text NOT NULL CHECK(destination ~ '^\+[1-9][0-9]{6,14}$'),
+ body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70 AND btrim(body)<>''),
+ created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+ expires_at timestamptz NOT NULL,
+ state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','leased','sending','accepted','not_sent','uncertain')),
+ gateway_id uuid,
+ lease_id uuid,
+ lease_until timestamptz,
+ started_at timestamptz,
+ finished_at timestamptz,
+ reference integer CHECK(reference BETWEEN 0 AND 255),
+ UNIQUE(escola_id,idempotency_key),
+ FOREIGN KEY(escola_id,gateway_id) REFERENCES klasse_connect_private.gateways(escola_id,id),
+ CHECK((state='queued' AND gateway_id IS NULL AND lease_id IS NULL AND lease_until IS NULL AND started_at IS NULL AND finished_at IS NULL)
+ OR (state='leased' AND gateway_id IS NOT NULL AND lease_id IS NOT NULL AND lease_until IS NOT NULL AND started_at IS NULL AND finished_at IS NULL)
+ OR (state='sending' AND gateway_id IS NOT NULL AND lease_id IS NOT NULL AND lease_until IS NULL AND started_at IS NOT NULL AND finished_at IS NULL)
+ OR (state IN ('accepted','not_sent','uncertain') AND gateway_id IS NOT NULL AND lease_id IS NOT NULL AND lease_until IS NULL AND started_at IS NOT NULL AND finished_at IS NOT NULL)),
+ CHECK((state='accepted')=(reference IS NOT NULL))
+);
+ALTER TABLE klasse_connect_private.sms_outbox ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_outbox FROM PUBLIC,anon,authenticated;
+GRANT SELECT,INSERT,UPDATE ON TABLE klasse_connect_private.sms_outbox TO service_role;
+CREATE INDEX sms_queue_ready_idx ON klasse_connect_private.sms_outbox(escola_id,created_at,id) WHERE state='queued';
+CREATE INDEX sms_queue_lease_idx ON klasse_connect_private.sms_outbox(escola_id,lease_until,created_at,id) WHERE state='leased';
+-- One outstanding pre-submit lease or in-flight send per gateway.
+CREATE UNIQUE INDEX sms_gateway_inflight_idx ON klasse_connect_private.sms_outbox(gateway_id) WHERE state IN ('leased','sending');
+
+-- Trusted server producer only. No public arbitrary recipient endpoint.
+-- The caller must already authorize the school/recipient/event/consent.
+CREATE FUNCTION public.klasse_sms_enqueue(p_school uuid,p_key uuid,p_destination text,p_body text,p_expires timestamptz)
+RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE j klasse_connect_private.sms_outbox%ROWTYPE; i integer;
+BEGIN
+ IF p_school IS NULL OR p_key IS NULL OR p_destination IS NULL OR p_destination !~ '^\+[1-9][0-9]{6,14}$'
+ OR p_body IS NULL OR char_length(p_body) NOT BETWEEN 1 AND 70 OR p_body !~ '[^[:space:]]'
+ OR p_expires IS NULL OR p_expires<=statement_timestamp() OR p_expires>statement_timestamp()+interval '7 days'
+ THEN RAISE EXCEPTION 'INVALID_SMS' USING ERRCODE='22023'; END IF;
+ FOR i IN 1..char_length(p_body) LOOP
+   IF ascii(substr(p_body,i,1))>65535 OR (ascii(substr(p_body,i,1))<32 AND ascii(substr(p_body,i,1)) NOT IN (10,13))
+      OR ascii(substr(p_body,i,1)) BETWEEN 127 AND 159
+   THEN RAISE EXCEPTION 'INVALID_SMS' USING ERRCODE='22023'; END IF;
+ END LOOP;
+ INSERT INTO klasse_connect_private.sms_outbox(escola_id,idempotency_key,destination,body,expires_at)
+ VALUES(p_school,p_key,p_destination,p_body,p_expires)
+ ON CONFLICT(escola_id,idempotency_key) DO NOTHING RETURNING * INTO j;
+ IF NOT FOUND THEN
+  SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND idempotency_key=p_key;
+  IF NOT FOUND OR j.destination IS DISTINCT FROM p_destination OR j.body IS DISTINCT FROM p_body OR j.expires_at IS DISTINCT FROM p_expires
+    THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='22023'; END IF;
+ END IF;
+ RETURN j.id;
+END $$;
+
+-- Single RPC: gateway identity always resolved from token; row lock serializes
+-- claim/start/ack with revocation and other calls from this same gateway.
+CREATE FUNCTION public.klasse_sms_worker(p_token_hash text,p_action text,p_job uuid DEFAULT NULL,p_lease uuid DEFAULT NULL,p_result text DEFAULT NULL,p_reference integer DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE g klasse_connect_private.gateways%ROWTYPE; j klasse_connect_private.sms_outbox%ROWTYPE;
+ n timestamptz; 
+BEGIN
+ SELECT * INTO g FROM klasse_connect_private.gateways WHERE token_hash=p_token_hash AND paired_at IS NOT NULL AND revoked_at IS NULL FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','unauthorized'); END IF;
+ n:=clock_timestamp();
+ IF p_action='claim' THEN
+   IF g.modem_state<>'ready_for_test' OR g.last_seen_at IS NULL OR g.last_seen_at<=n-interval '3 minutes'
+     THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   -- Recover a lost ACK without re-authorizing physical send.
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='sending' FOR UPDATE;
+   IF FOUND THEN
+     IF j.started_at>n-interval '5 minutes' THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+     RETURN jsonb_build_object('ok',true,'reconcile',jsonb_build_object('id',j.id,'lease',j.lease_id));
+   END IF;
+   -- Release only own expired pre-submit leases, never sending rows.
+   UPDATE klasse_connect_private.sms_outbox SET state='queued',gateway_id=NULL,lease_id=NULL,lease_until=NULL
+   WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='leased' AND (lease_until<=n OR expires_at<=n);
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='leased' FOR UPDATE;
+   IF FOUND THEN
+     RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id));
+   END IF;
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox
+     WHERE escola_id=g.escola_id AND expires_at>n AND (state='queued' OR (state='leased' AND lease_until<=n))
+     ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
+   IF NOT FOUND THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   UPDATE klasse_connect_private.sms_outbox SET state='leased',gateway_id=g.id,lease_id=gen_random_uuid(),lease_until=n+interval '45 seconds'
+     WHERE id=j.id RETURNING * INTO j;
+   RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id));
+ ELSIF p_action='start' THEN
+   -- One successful start ever; losing this response must not cause a resend.
+   UPDATE klasse_connect_private.sms_outbox SET state='sending',lease_until=NULL,started_at=n
+    WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease
+      AND state='leased' AND lease_until>n AND expires_at>n
+      AND g.modem_state='ready_for_test' AND g.last_seen_at>n-interval '3 minutes'
+    RETURNING * INTO j;
+   IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
+   RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id,'destination',j.destination,'body',j.body));
+ ELSIF p_action='ack' THEN
+   IF p_result IS NULL OR p_result NOT IN ('accepted','not_sent','uncertain')
+      OR (p_result='accepted' AND (p_reference IS NULL OR p_reference NOT BETWEEN 0 AND 255))
+      OR (p_result<>'accepted' AND p_reference IS NOT NULL)
+      THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
+   UPDATE klasse_connect_private.sms_outbox SET state=p_result,reference=p_reference,finished_at=n
+    WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease AND state='sending'
+    RETURNING * INTO j;
+   IF FOUND THEN RETURN jsonb_build_object('ok',true); END IF;
+   IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id
+      AND lease_id=p_lease AND state=p_result AND reference IS NOT DISTINCT FROM p_reference)
+     THEN RETURN jsonb_build_object('ok',true); END IF;
+   RETURN jsonb_build_object('ok',false,'code','conflict');
+ END IF;
+ RETURN jsonb_build_object('ok',false,'code','invalid');
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) TO service_role;
+COMMIT;

@@ -1,0 +1,48 @@
+\set ON_ERROR_STOP on
+-- Run after test_gateway.sql in the same disposable database.
+\ir queue.sql
+INSERT INTO klasse_connect_private.gateways(id,escola_id,label,pairing_expires_at,token_hash,paired_at,last_seen_at,modem_state) VALUES
+('30000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','A',now(),repeat('c',64),now(),now(),'ready_for_test'),
+('30000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','B',now(),repeat('d',64),now(),now(),'ready_for_test'),
+('30000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000002','C',now(),repeat('e',64),now(),now(),'ready_for_test');
+SET ROLE service_role;
+DO $$
+DECLARE a uuid; b uuid; k uuid:=gen_random_uuid(); exp timestamptz:=now()+interval '1 day'; x jsonb; lease uuid; other_lease uuid;
+BEGIN
+ a:=public.klasse_sms_enqueue('10000000-0000-4000-8000-000000000001',k,'+244923000001','Teste',exp);
+ b:=public.klasse_sms_enqueue('10000000-0000-4000-8000-000000000001',k,'+244923000001','Teste',exp);
+ IF a<>b THEN RAISE EXCEPTION 'duplicate enqueue'; END IF;
+ BEGIN
+  PERFORM public.klasse_sms_enqueue('10000000-0000-4000-8000-000000000001',k,'+244923000001','Other',exp);
+  RAISE EXCEPTION 'payload mutation allowed';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ x:=public.klasse_sms_worker(repeat('e',64),'claim');
+ IF x->'job' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'cross school claim'; END IF;
+ x:=public.klasse_sms_worker(repeat('c',64),'claim');
+ lease:=(x->'job'->>'lease')::uuid;
+ IF lease IS NULL OR (x->'job') ? 'body' THEN RAISE EXCEPTION 'lease invalid'; END IF;
+ x:=public.klasse_sms_worker(repeat('d',64),'claim');
+ IF x->'job' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'double lease'; END IF;
+ UPDATE klasse_connect_private.sms_outbox SET lease_until=now()-interval '1 second' WHERE id=a;
+ x:=public.klasse_sms_worker(repeat('d',64),'claim');
+ other_lease:=(x->'job'->>'lease')::uuid;
+ IF other_lease IS NULL OR other_lease=lease THEN RAISE EXCEPTION 'lease recovery failed'; END IF;
+ IF (public.klasse_sms_worker(repeat('c',64),'start',a,lease)->>'ok')::boolean THEN RAISE EXCEPTION 'stale lease started'; END IF;
+ x:=public.klasse_sms_worker(repeat('d',64),'start',a,other_lease);
+ IF x->'job'->>'body' IS DISTINCT FROM 'Teste' THEN RAISE EXCEPTION 'start failed'; END IF;
+ IF (public.klasse_sms_worker(repeat('d',64),'start',a,other_lease)->>'ok')::boolean THEN RAISE EXCEPTION 'start replay'; END IF;
+ UPDATE klasse_connect_private.sms_outbox SET started_at=now()-interval '6 minutes' WHERE id=a;
+ IF public.klasse_sms_worker(repeat('c',64),'claim')->'job' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'in-flight reassigned'; END IF;
+ IF public.klasse_sms_worker(repeat('d',64),'claim')->'reconcile'->>'id' IS DISTINCT FROM a::text THEN RAISE EXCEPTION 'reconcile absent'; END IF;
+ IF (public.klasse_sms_worker(repeat('e',64),'ack',a,other_lease,'accepted',42)->>'ok')::boolean THEN RAISE EXCEPTION 'foreign ack'; END IF;
+ IF NOT (public.klasse_sms_worker(repeat('d',64),'ack',a,other_lease,'accepted',42)->>'ok')::boolean THEN RAISE EXCEPTION 'ack failed'; END IF;
+ IF NOT (public.klasse_sms_worker(repeat('d',64),'ack',a,other_lease,'accepted',42)->>'ok')::boolean THEN RAISE EXCEPTION 'ack replay failed'; END IF;
+ IF (public.klasse_sms_worker(repeat('d',64),'ack',a,other_lease,'uncertain')->>'ok')::boolean THEN RAISE EXCEPTION 'terminal mutation'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+ IF has_table_privilege('authenticated','klasse_connect_private.sms_outbox','SELECT') OR
+ has_function_privilege('authenticated','public.klasse_sms_worker(text,text,uuid,uuid,text,integer)','EXECUTE') OR
+ has_function_privilege('anon','public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz)','EXECUTE')
+ THEN RAISE EXCEPTION 'queue privilege leak'; END IF;
+END $$;

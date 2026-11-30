@@ -128,6 +128,11 @@ class Ledger:
                 raise ValueError("job ID reused with different payload")
             return {"state": row[1], "reference": row[2], "replayed": True}
 
+    def result(self, job_id):
+        with self.connect() as db:
+            row = db.execute("SELECT state,reference FROM sms_attempt WHERE id=?", (str(UUID(job_id)),)).fetchone()
+        return {"state": row[0], "reference": row[1]} if row else {"state": "uncertain", "reference": None}
+
     def finish(self, job_id, state, reference=None):
         with self.connect() as db:
             cursor = db.execute(

@@ -6,9 +6,13 @@ import { supabaseServerRole } from "@/lib/supabaseServerRole";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const token = z.string().regex(/^[a-f0-9]{64}$/);
+const job = z.string().uuid();
 const payload = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pair"), code: token }).strict(),
   z.object({ action: z.literal("heartbeat"), state: z.enum(["absent","unverified","not_ready","ready_for_test"]) }).strict(),
+  z.object({ action: z.literal("claim") }).strict(),
+  z.object({ action: z.literal("start"), id: job, lease: job }).strict(),
+  z.object({ action: z.literal("ack"), id: job, lease: job, result: z.enum(["accepted","not_sent","uncertain"]), reference: z.number().int().min(0).max(255).nullable() }).strict(),
 ]);
 const digest = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
 const reply = (status: number, ok: boolean) =>
@@ -46,6 +50,20 @@ export async function POST(request: Request) {
     // The service key stays server-side; SQL resolves the gateway from its digest.
     // Temporary untyped RPC until the candidate migration is registered and types regenerated.
     const db = supabaseServerRole<any>();
+    const input = parsed.data;
+    if (input.action === "claim" || input.action === "start" || input.action === "ack") {
+      if (process.env.KLASSE_CONNECT_QUEUE_ENABLED !== "true") return reply(404, false);
+      const result = await db.rpc("klasse_sms_worker", {
+        p_token_hash: hash, p_action: input.action,
+        p_job: input.action === "claim" ? null : input.id,
+        p_lease: input.action === "claim" ? null : input.lease,
+        p_result: input.action === "ack" ? input.result : null,
+        p_reference: input.action === "ack" ? input.reference : null,
+      });
+      if (result.error || !result.data || typeof result.data.ok !== "boolean") return reply(503, false);
+      const status = result.data.ok ? 200 : result.data.code === "unauthorized" ? 401 : 409;
+      return NextResponse.json(result.data, { status, headers: { "Cache-Control": "no-store" } });
+    }
     const result = parsed.data.action === "pair"
       ? await db.rpc("klasse_connect_pair", { p_pair_hash: digest(parsed.data.code), p_token_hash: hash })
       : await db.rpc("klasse_connect_heartbeat", { p_token_hash: hash, p_state: parsed.data.state });
