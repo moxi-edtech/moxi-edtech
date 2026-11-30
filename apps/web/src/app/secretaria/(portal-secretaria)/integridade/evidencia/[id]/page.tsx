@@ -5,9 +5,10 @@ import { Check,Loader2 } from "lucide-react";
 type Item={id:string;kind:"identity"|"academic";status:"requested"|"received";processes:(string|null)[];response:string|null;document_reference:string|null};
 export default function EvidencePage(){
  const params=useParams<{id:string}>();
- const id=params.id;
+ const id=params?.id;
  const [item,setItem]=useState<Item|null>(null),[loading,setLoading]=useState(true),[sending,setSending]=useState(false),[error,setError]=useState(""),[response,setResponse]=useState(""),[reference,setReference]=useState("");
  useEffect(()=>{
+  if(!id){setLoading(false);setItem(null);return;}
   const abort=new AbortController();setLoading(true);setItem(null);setError("");setResponse("");setReference("");
   void fetch("/api/secretaria/integridade/evidencia?id="+encodeURIComponent(id),{cache:"no-store",signal:abort.signal}).then(async r=>{
    const data=await r.json();if(!r.ok||!data.ok)throw new Error(data.error??"Pedido indisponível.");
@@ -15,7 +16,7 @@ export default function EvidencePage(){
   }).catch(e=>{if(!abort.signal.aborted)setError(e instanceof Error?e.message:"Pedido indisponível.");}).finally(()=>{if(!abort.signal.aborted)setLoading(false);});
   return()=>abort.abort();
  },[id]);
- async function submit(e:React.FormEvent){e.preventDefault();if(sending||!item||item.status==="received")return;setSending(true);setError("");
+ async function submit(e:React.FormEvent){e.preventDefault();if(!id||sending||!item||item.status==="received")return;setSending(true);setError("");
   try{const r=await fetch("/api/secretaria/integridade/evidencia",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,response,documentReference:reference})});const data=await r.json();if(!r.ok||!data.ok)throw new Error(data.error??"Não foi possível enviar.");setItem(v=>v?{...v,status:"received"}:v);}
   catch(e){setError(e instanceof Error?e.message:"Não foi possível enviar.");}finally{setSending(false);}
  }
