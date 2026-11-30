@@ -3,12 +3,49 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 const web = path => readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
 const sql = path => readFileSync(new URL("../../../../supabase/migration_candidates/"+path,import.meta.url),"utf8");
-test("registration reuses canonical student before creating external auth account",()=>{
+test("registration and its durable Auth event commit in one transaction",()=>{
  const route=web("app/api/escolas/[id]/alunos/novo/route.ts");
- assert.ok(route.indexOf("student_identity_check_new")<route.indexOf("callAuthAdminJob(req, 'createUser'"));
- assert.ok(route.indexOf("identityCheck.data?.reused")<route.indexOf("checkAlunoPlanLimit(s as any"));
- assert.doesNotMatch(route,/findUserByEmail/);
- assert.match(route,/\.from\('alunos'\)\s*\.insert\(insertPayload\)/);
+ const auth=sql("student_integrity_auth.sql");
+ assert.match(route,/student_integrity_register/);
+ assert.doesNotMatch(route,/callAuthAdminJob|findUserByEmail/);
+ assert.match(auth,/INSERT INTO public\.alunos/);
+ assert.match(auth,/INSERT INTO public\.outbox_events/);
+ assert.match(auth,/INSERT INTO internal\.student_integrity_auth_requests/);
+ assert.match(auth,/raw_app_meta_data->>'student_integrity_event_id'/);
+ assert.match(auth,/GRANT EXECUTE ON FUNCTION public\.student_integrity_auth_context\(uuid\),public\.student_integrity_auth_bind\(uuid,uuid\) TO service_role/);
+ const worker=web("app/api/jobs/outbox/route.ts");
+ assert.match(worker,/processTopic\("auth_provision_student_registration"/);
+ assert.match(worker,/student_integrity_auth_bind/);
+ assert.match(sql("student_integrity_outbox_ownership.sql"),/event_type IN \('pagamento_registrado','nota_lancada','presenca_lancada','matricula_criada'\)/);
+});
+test("student edits have one database transaction and preserve Auth login email",()=>{
+ const route=web("app/api/secretaria/alunos/[id]/route.ts");
+ const edit=sql("student_integrity_atomic_edit.sql");
+ assert.match(route,/rpc\('student_integrity_edit'/);
+ assert.doesNotMatch(route,/\.from\('profiles'\)\.update/);
+ assert.match(edit,/corrigir_nome_aluno_balcao/);
+ assert.match(edit,/UPDATE public\.alunos/);
+ assert.match(edit,/UPDATE public\.profiles/);
+ assert.doesNotMatch(edit,/UPDATE public\.profiles[^;]*\bemail\s*=/);
+});
+test("school receives evidence only, with deduplicated requests and role scoped replies",()=>{
+ const evidence=sql("student_integrity_evidence.sql");
+ assert.match(evidence,/UNIQUE\(case_id,kind\)/);
+ assert.match(evidence,/INSERT INTO public\.notifications/);
+ assert.match(evidence,/identity_review_authorize/);
+ assert.match(evidence,/user_has_role_in_school\(e\.escola_id/);
+ assert.match(web("app/api/super-admin/integridade/evidencias/route.ts"),/requireSuperAdminRoute/);
+ assert.match(web("app/api/secretaria/integridade/evidencia/route.ts"),/student_integrity_submit_evidence/);
+ assert.doesNotMatch(evidence,/UPDATE public\.(notas|pagamentos|financeiro_ledger)/);
+});
+test("nonempty academic candidate retains enrollment identity and financial diagnosis does not mutate ledger",()=>{
+ const academic=sql("student_integrity_academic_move.sql");
+ assert.match(academic,/UPDATE public\.matriculas SET aluno_id=t\.id/);
+ assert.match(academic,/IDENTITY_MOVE_POSTCONDITION/);
+ assert.match(academic,/IDENTITY_MOVE_RESTORE_REQUIRED/);
+ const financial=sql("student_integrity_financial_diagnosis.sql");
+ assert.match(financial,/overlapping_competences/);
+ assert.doesNotMatch(financial,/UPDATE public\.|DELETE FROM public\.|INSERT INTO public\./);
 });
 test("admission and import use canonical resolver",()=>{
  const source=sql("student_identity_rpc_integration.sql");
