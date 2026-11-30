@@ -59,7 +59,7 @@ function Get-ConnectTask {
         throw 'Tarefa existente inesperada. Dados preservados.'
     }
     $principalSid=if ($task.Principal.UserId -match '^S-1-') { $task.Principal.UserId } else {
-        (New-Object System.Security.Principal.NTAccount($task.Principal.UserId)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+        ([System.Security.Principal.NTAccount]::new([string]$task.Principal.UserId)).Translate([System.Security.Principal.SecurityIdentifier]).Value
     }
     if ($principalSid -ne $sid) { throw 'Tarefa de outro utilizador.' }
     return $task
@@ -134,6 +134,10 @@ function Recover-Upgrade {
             throw 'Versão anterior incompleta; dados preservados.'
         }
         Restore-Task $state
+    }
+    # Delete payloads before metadata; a crash during cleanup remains recoverable.
+    foreach ($path in @($backup,$candidate)) {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
     Remove-Item -LiteralPath $journal -Recurse -Force
 }

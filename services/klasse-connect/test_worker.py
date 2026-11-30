@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from sms import Ledger
-from worker import process_one
+from worker import process_one, pause
 
 
 class WorkerTests(unittest.TestCase):
@@ -15,6 +15,18 @@ class WorkerTests(unittest.TestCase):
         self.ledger=Ledger(Path(tmp.name)/"ledger.db")
         self.ident={"id":str(uuid4()),"lease":str(uuid4())}
         self.payload={**self.ident,"destination":"+244923000001","body":"Teste"}
+
+    def test_upgrade_pause_stops_without_full_backoff(self):
+        now=[0.0]
+        def sleep(seconds):
+            now[0]+=seconds
+        pause(60,lambda:now[0]>=2,clock=lambda:now[0],sleep=sleep)
+        self.assertEqual(now[0],2)
+
+    def test_upgrade_pause_respects_normal_deadline(self):
+        now=[0.0]
+        pause(2.5,lambda:False,clock=lambda:now[0],sleep=lambda seconds:now.__setitem__(0,now[0]+seconds))
+        self.assertEqual(now[0],2.5)
 
     def test_empty(self):
         send=Mock(return_value={"ok":True,"job":None})

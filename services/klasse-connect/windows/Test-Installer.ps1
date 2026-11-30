@@ -47,10 +47,45 @@ try {
     Set-Content -LiteralPath $sentinel -Value 'preserve-on-reinstall'
     Invoke-Installer
     if ((Get-Content -LiteralPath $sentinel) -ne 'preserve-on-reinstall') { throw 'Reinstall changed local data' }
+    # Upgrade a synthetic legacy installation without initiating any cloud request.
+    python windows_upgrade_fixture.py seed
+    if ($LASTEXITCODE -ne 0) { throw 'Synthetic DPAPI/SQLite seed failed' }
+    $data=Join-Path $root 'data'
+    $config=Join-Path $data 'config.dpapi'
+    $ledger=Join-Path $data 'attempts.db'
+    $configHash=(Get-FileHash -LiteralPath $config -Algorithm SHA256).Hash
+    $ledgerHash=(Get-FileHash -LiteralPath $ledger -Algorithm SHA256).Hash
+    function Assert-LocalData {
+        if ((Get-FileHash -LiteralPath $config -Algorithm SHA256).Hash -ne $configHash -or
+            (Get-FileHash -LiteralPath $ledger -Algorithm SHA256).Hash -ne $ledgerHash) {
+            throw 'Upgrade modified credentials or attempt ledger'
+        }
+    }
+    Remove-Item -LiteralPath (Join-Path $app 'graceful-upgrade-v1') -Force
+    Invoke-Installer
+    if (-not (Test-Path -LiteralPath (Join-Path $app 'graceful-upgrade-v1'))) { throw 'Different payload was not upgraded' }
+    Assert-LocalData
+    # Simulate a power cut between renames: previous payload and journal remain.
+    $journal=Join-Path $root '.upgrade-state'
+    New-Item -ItemType Directory -Path $journal | Out-Null
+    Set-Content -LiteralPath (Join-Path $journal 'task.json') -Value '{"enabled":true,"running":false}' -Encoding Ascii
+    Disable-ScheduledTask -TaskName $taskName | Out-Null
+    New-Item -ItemType File -Path (Join-Path $journal 'stop') | Out-Null
+    Move-Item -LiteralPath $app -Destination (Join-Path $journal 'previous')
+    New-Item -ItemType Directory -Path $app | Out-Null
+    Set-Content -LiteralPath (Join-Path $app 'incomplete.txt') -Value 'synthetic interrupted swap'
+    Invoke-Installer
+    if ((Test-Path -LiteralPath $journal) -or (Test-Path -LiteralPath (Join-Path $app 'incomplete.txt')) -or
+        -not (Get-ScheduledTask -TaskName $taskName).Settings.Enabled) { throw 'Interrupted upgrade was not recovered' }
+    Assert-LocalData
+    python windows_upgrade_fixture.py verify
+    if ($LASTEXITCODE -ne 0) { throw 'Association or ledger replay contract changed' }
+    Write-Host 'WINDOWS_UPGRADE_DPAPI_LEDGER_ROLLBACK_OK'
     & "$PSScriptRoot\Uninstall.ps1"
     if ((Test-Path $app) -or (Test-Path $shortcut) -or
         (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) -or
         (Get-Content -LiteralPath $sentinel) -ne 'preserve-on-reinstall') { throw 'Uninstall contract failed' }
+    Assert-LocalData
     Write-Host 'WINDOWS_INSTALL_REOPEN_UNINSTALL_OK'
 } finally {
     Stop-Wizard

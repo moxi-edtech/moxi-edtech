@@ -47,6 +47,11 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(kwargs["shell"])
         self.assertNotIn("-ExecutionPolicy", args[0])
 
+    def test_active_legacy_agent_is_distinct_from_install_failure(self):
+        run = Mock(side_effect=[SimpleNamespace(returncode=10), SimpleNamespace(returncode=20)])
+        with self.assertRaises(installer.UpgradeBusy):
+            installer.install(self.root, Path("setup.exe"), run=run)
+
     def test_unsigned_script_failure_is_not_success(self):
         run = Mock(side_effect=[SimpleNamespace(returncode=10), SimpleNamespace(returncode=1)])
         with self.assertRaises(OSError):
