@@ -1,0 +1,46 @@
+name: Academic integrity PG17
+on:
+  pull_request:
+    paths:
+      - 'supabase/migration_drafts/academic_assessment_context_guard.sql'
+      - 'supabase/migration_drafts/curriculum_publication_integrity.sql'
+      - 'supabase/ops/tests/academic_integrity_pg17*'
+      - '.github/workflows/academic-integrity-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  academic-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: academic_integrity
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test
+      PGDATABASE: academic_integrity
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install disposable schema and exact candidate SQL
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_integrity_pg17_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migration_drafts/academic_assessment_context_guard.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migration_drafts/curriculum_publication_integrity.sql
+      - name: Verify academic context, tenant boundaries and atomic publication
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_integrity_pg17_cases.sql
+      - name: Verify competing identity writes in separate sessions
+        run: bash supabase/ops/tests/academic_integrity_pg17_concurrency.sh
