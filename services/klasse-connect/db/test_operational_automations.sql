@@ -86,3 +86,46 @@ BEGIN
  IF klasse_connect_private.automation_still_valid(s,p) OR klasse_connect_private.automation_still_valid(s,r) OR klasse_connect_private.automation_still_valid(s,f) OR klasse_connect_private.automation_still_valid(s,l) THEN RAISE EXCEPTION 'stale source allowed'; END IF;
  IF has_function_privilege('authenticated','klasse_connect_private.capture_sms_signal(uuid,text,uuid)','EXECUTE') OR has_function_privilege('authenticated','klasse_connect_private.drain_sms_signals(uuid)','EXECUTE') THEN RAISE EXCEPTION 'source bypass'; END IF;
 END $$;
+
+-- Enrollment: capture only official activation; validate current source before start.
+INSERT INTO public.alunos(id,escola_id,telefone_responsavel)
+VALUES('40000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000001','923000006');
+SET ROLE authenticated;
+SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-000000000001','enrollment.confirmed',true);
+RESET ROLE;
+SET ROLE service_role;
+SELECT public.klasse_sms_record_consent('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000006',gen_random_uuid(),now()+interval '10 days',false);
+RESET ROLE;
+INSERT INTO public.matriculas(id,escola_id,aluno_id,status,ativo,ano_letivo)
+VALUES('50000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000006','pendente',false,2026);
+DO $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_source_signals WHERE event_key='enrollment.confirmed') THEN RAISE EXCEPTION 'reservation captured'; END IF;
+END $$;
+UPDATE public.matriculas SET status='ativo' WHERE id='50000000-0000-4000-8000-000000000006';
+DO $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_source_signals WHERE event_key='enrollment.confirmed') THEN RAISE EXCEPTION 'inactive enrollment captured'; END IF;
+END $$;
+UPDATE public.matriculas SET ativo=true WHERE id='50000000-0000-4000-8000-000000000006';
+UPDATE public.matriculas SET status='ativo',ativo=true WHERE id='50000000-0000-4000-8000-000000000006';
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; m uuid:='50000000-0000-4000-8000-000000000006';
+BEGIN
+ IF (SELECT count(*) FROM klasse_connect_private.sms_source_signals WHERE event_key='enrollment.confirmed')<>1 THEN RAISE EXCEPTION 'enrollment capture/dedupe'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.automation_source(s,'enrollment.confirmed',m)) THEN RAISE EXCEPTION 'valid enrollment missing'; END IF;
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.automation_source('10000000-0000-4000-8000-000000000002','enrollment.confirmed',m)) THEN RAISE EXCEPTION 'cross tenant enrollment'; END IF;
+ IF has_function_privilege('authenticated','klasse_connect_private.capture_enrollment_sms()','EXECUTE') THEN RAISE EXCEPTION 'enrollment bypass'; END IF;
+END $$;
+SET ROLE service_role;
+SELECT klasse_connect_private.drain_sms_signals('10000000-0000-4000-8000-000000000001');
+SELECT klasse_connect_private.drain_sms_signals('10000000-0000-4000-8000-000000000001');
+RESET ROLE;
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; q uuid;
+BEGIN
+ SELECT id INTO q FROM klasse_connect_private.sms_outbox WHERE automation_event='enrollment.confirmed';
+ IF q IS NULL OR (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='enrollment.confirmed')<>1 OR NOT klasse_connect_private.automation_still_valid(s,q) THEN RAISE EXCEPTION 'enrollment queue invalid'; END IF;
+ UPDATE public.matriculas SET status='cancelada',ativo=false WHERE id='50000000-0000-4000-8000-000000000006';
+ IF klasse_connect_private.automation_still_valid(s,q) THEN RAISE EXCEPTION 'cancelled enrollment allowed'; END IF;
+END $$;

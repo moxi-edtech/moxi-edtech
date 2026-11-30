@@ -75,6 +75,24 @@ CREATE TRIGGER klasse_sms_payment_capture AFTER INSERT OR UPDATE OF status ON pu
 CREATE TRIGGER klasse_sms_receipt_capture AFTER INSERT ON public.documentos_emitidos FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_receipt_sms();
 CREATE TRIGGER klasse_sms_attendance_capture AFTER INSERT OR UPDATE OF status ON public.frequencias FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_attendance_sms();
 
+
+-- Official enrollment activation only, never a pending reservation.
+CREATE FUNCTION klasse_connect_private.capture_enrollment_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+BEGIN
+ IF NEW.status::text IS DISTINCT FROM 'ativo' OR NEW.ativo IS DISTINCT FROM true OR NEW.aluno_id IS NULL THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' THEN
+   IF OLD.status::text='ativo' AND OLD.ativo IS TRUE THEN RETURN NEW; END IF;
+ END IF;
+ PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'enrollment.confirmed',NEW.id);
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_enrollment_failed: %',SQLSTATE;
+ RETURN NEW;
+END $;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_enrollment_sms() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER klasse_sms_enrollment_capture AFTER INSERT OR UPDATE OF status,ativo ON public.matriculas FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_enrollment_sms();
+
 -- Receipt eligibility: exact settled service payment, or a simple fully paid
 -- mensalidade with a current settled payment and no reversal after issue.
 -- Consolidated receipts require per-line validation and are deliberately excluded.
@@ -141,6 +159,9 @@ RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET
       AND f.data=(s.captured_at AT TIME ZONE 'Africa/Luanda')::date AND f.status::text='falta'
       AND NOT EXISTS(SELECT 1 FROM public.aluno_falta_justificacoes j WHERE j.escola_id=f.escola_id
         AND j.matricula_id=f.matricula_id AND j.frequencia_id=f.id AND j.data_falta=f.data AND j.status='approved'))
+   UNION ALL
+   SELECT m.aluno_id FROM public.matriculas m WHERE p_event='enrollment.confirmed'
+    AND m.escola_id=p_school AND m.id=p_source AND m.status::text='ativo' AND m.ativo IS TRUE
  ) src ON true
  JOIN public.alunos a ON a.escola_id=s.escola_id AND a.id=src.aluno_id
  JOIN klasse_connect_private.sms_guardian_consent c ON c.escola_id=a.escola_id AND c.aluno_id=a.id
@@ -166,7 +187,7 @@ RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET
  AND p.effective_from<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date AND (p.effective_until IS NULL OR p.effective_until>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date))
  UNION ALL
  SELECT o.aluno_id,o.phone FROM klasse_connect_private.operational_sms_source(p_school,p_event,p_source) o
- WHERE p_event IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit');
+ WHERE p_event IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit','enrollment.confirmed');
 $$;
 
 -- Only the existing authenticated gateway claim calls this, after acquiring
@@ -188,6 +209,6 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.drain_sms_signals(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.drain_sms_signals(uuid) TO service_role;
-UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit');
+UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit','enrollment.confirmed');
 UPDATE klasse_connect_private.sms_event_catalog SET label='Aviso preventivo de 3 faltas' WHERE key='attendance.limit';
 COMMIT;
