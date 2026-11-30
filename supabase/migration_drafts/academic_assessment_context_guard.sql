@@ -98,7 +98,7 @@ RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path='pg_catalog','
 DECLARE v_school uuid:=public.current_tenant_escola_id(); v_rows integer;
 BEGIN
   IF v_school IS NULL OR p_escola_id IS DISTINCT FROM v_school OR NOT coalesce(
-    public.user_has_role_in_school(v_school,ARRAY['admin_escola','secretaria','admin']),false)
+    public.user_has_role_in_school(v_school,ARRAY['admin_escola','admin','admin_financeiro','admin_secretaria','diretor','super_admin','global_admin']),false)
   THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_FORBIDDEN' USING ERRCODE='42501'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=p_ano_letivo_id AND y.escola_id=v_school)
   THEN RAISE EXCEPTION 'ASSESSMENT_ACADEMIC_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
