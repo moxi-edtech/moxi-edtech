@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 -- Disposable source contract. Real RAA, data policy and pricing replay is a release gate.
 ALTER TABLE public.alunos ADD COLUMN deleted_at timestamptz;
-ALTER TABLE public.matriculas ADD COLUMN turma_id uuid,ADD COLUMN created_at timestamptz DEFAULT now(),ADD COLUMN numero_matricula text;
+ALTER TABLE public.matriculas ADD COLUMN turma_id uuid,ADD COLUMN created_at timestamptz DEFAULT now(),ADD COLUMN numero_matricula text,ADD COLUMN status_fecho_origem text;
 ALTER TABLE public.candidaturas ADD COLUMN ano_letivo integer,ADD COLUMN source text;
 ALTER TABLE public.servico_pedidos ADD COLUMN contexto jsonb,ADD COLUMN created_at timestamptz DEFAULT now();
 ALTER TABLE public.mensalidades ADD COLUMN matricula_id uuid,ADD COLUMN ano_referencia integer;
@@ -20,7 +20,48 @@ CREATE SCHEMA IF NOT EXISTS internal;
 CREATE FUNCTION internal.klasse_grade_portal_owner(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
  SELECT auth.uid()='20000000-0000-4000-8000-000000000002'::uuid AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=$1 AND m.id=$2 AND m.aluno_id='40000000-0000-4000-8000-000000000012');
 $$;
+CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$
+ SELECT CASE WHEN auth.uid() IN ('20000000-0000-4000-8000-000000000001'::uuid,'20000000-0000-4000-8000-000000000002'::uuid) THEN '10000000-0000-4000-8000-000000000001'::uuid END
+$$;
+CREATE FUNCTION public.resolve_regime_academico(uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$
+ SELECT jsonb_build_object('classe_num',7)
+$$;
 \ir renewal_automations.sql
+-- Test actual START and policy revocation with a fixture lease, not physical SMS.
+-- Each subtransaction rolls back all temporary state, even on successful checks.
+CREATE FUNCTION pg_temp.assert_candidate_start(p_event text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; j uuid; l uuid; g uuid; e bigint; x jsonb; deny boolean;
+BEGIN
+ SELECT id INTO j FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=s AND o.automation_event=p_event AND o.state='queued'
+ AND klasse_connect_private.automation_still_valid(s,o.id) ORDER BY o.created_at,o.id LIMIT 1;
+ IF j IS NULL THEN RAISE EXCEPTION 'candidate % positive fixture missing',p_event; END IF;
+ FOREACH deny IN ARRAY ARRAY[false,true] LOOP
+  BEGIN
+   DELETE FROM klasse_connect_private.sms_outbox WHERE escola_id=s AND state IN ('leased','sending') AND id<>j;
+   UPDATE klasse_connect_private.gateways SET last_seen_at=clock_timestamp(),modem_state='ready_for_test',modem_fingerprint=repeat('f',64)
+    WHERE escola_id=s AND token_hash=repeat('c',64) AND revoked_at IS NULL RETURNING id INTO g;
+   IF g IS NULL THEN RAISE EXCEPTION 'fixture gateway missing'; END IF;
+   UPDATE klasse_connect_private.school_modem SET active_gateway=g,epoch=epoch+1 WHERE escola_id=s RETURNING epoch INTO e;
+   l:=gen_random_uuid();
+   UPDATE klasse_connect_private.sms_outbox SET state='leased',gateway_id=g,lease_id=l,lease_epoch=e,lease_until=clock_timestamp()+interval '45 seconds' WHERE id=j;
+   IF deny THEN
+    UPDATE klasse_connect_private.sms_event_preferences SET enabled=false WHERE escola_id=s AND event_key=p_event;
+   END IF;
+   x:=public.klasse_sms_worker(repeat('c',64),'start',j,l);
+   IF deny THEN
+    IF x->>'ok' IS DISTINCT FROM 'false' OR x ? 'job' OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id=j AND state='not_sent' AND failure_reason='business_invalidated')
+    THEN RAISE EXCEPTION 'candidate % policy revocation failed',p_event; END IF;
+   ELSE
+    IF x->>'ok' IS DISTINCT FROM 'true' OR x->'job'->>'id' IS DISTINCT FROM j::text OR NOT (x->'job' ? 'body')
+    THEN RAISE EXCEPTION 'candidate % START failed',p_event; END IF;
+    x:=public.klasse_sms_worker(repeat('c',64),'start',j,l);
+    IF x->>'ok' IS DISTINCT FROM 'false' OR x ? 'job' THEN RAISE EXCEPTION 'candidate % duplicate START',p_event; END IF;
+   END IF;
+   RAISE EXCEPTION USING ERRCODE='PZ001',MESSAGE='rollback fixture';
+  EXCEPTION WHEN SQLSTATE 'PZ001' THEN NULL;
+  END;
+ END LOOP;
+END $$;
 INSERT INTO public.anos_letivos VALUES ('c0000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',2026,true);
 INSERT INTO public.rematricula_janelas VALUES ('c0000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001',2027,true,now()-interval '1 hour',now()+interval '1 hour');
 INSERT INTO public.classes VALUES
@@ -57,7 +98,20 @@ DO $$ BEGIN
  IF public.klasse_rematricula_eligible('10000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000012') THEN RAISE EXCEPTION 'portal tenant leak'; END IF;
 END $$;
 SELECT set_config('request.jwt.claim.sub','20000000-0000-4000-8000-000000000001',false);
+DO $$ BEGIN
+ IF public.klasse_rematricula_eligible('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000012') IS DISTINCT FROM true
+ OR public.klasse_rematricula_eligible('10000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000012')
+ THEN RAISE EXCEPTION 'staff eligibility scope'; END IF;
+END $$;
 RESET ROLE;
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='40000000-0000-4000-8000-000000000012'; w uuid:='c0000000-0000-4000-8000-000000000002';
+BEGIN
+ UPDATE public.matriculas SET status_fecho_origem='override_admin' WHERE escola_id=s AND aluno_id=a;
+ IF klasse_connect_private.renewal_sms_eligible(s,a,w) IS NULL OR klasse_connect_private.renewal_sms_invitation_source(s,a,w) IS NOT NULL
+ THEN RAISE EXCEPTION 'historical context-dependent RAA invitation'; END IF;
+ UPDATE public.matriculas SET status_fecho_origem=NULL WHERE escola_id=s AND aluno_id=a;
+END $$;
 -- Fail closed for an incomplete RAA result, explicit zero price, and a pending request.
 DO $$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='40000000-0000-4000-8000-000000000012'; w uuid:='c0000000-0000-4000-8000-000000000002';
@@ -90,6 +144,7 @@ BEGIN
  SELECT id INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=s AND automation_event='enrollment.renewal';
  IF j IS NULL OR NOT klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'renewal discovery failed'; END IF;
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE escola_id=s AND automation_event='enrollment.renewal')<>1 THEN RAISE EXCEPTION 'duplicate'; END IF;
+ PERFORM pg_temp.assert_candidate_start('enrollment.renewal');
  UPDATE public.rematricula_janelas SET ativa=false WHERE escola_id=s;
  IF klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'closed window allowed'; END IF;
  UPDATE public.rematricula_janelas SET ativa=true WHERE escola_id=s;

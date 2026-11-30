@@ -34,6 +34,7 @@ DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; j uuid;
 BEGIN
  SELECT id INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=s AND automation_event='teacher.assignment' AND origin_professor='e0000000-0000-4000-8000-000000000001' AND origin_aluno IS NULL AND origin_candidatura IS NULL;
  IF j IS NULL OR klasse_connect_private.automation_still_valid(s,j) IS DISTINCT FROM true THEN RAISE EXCEPTION 'teacher typed recipient invalid'; END IF;
+ PERFORM pg_temp.assert_candidate_start('teacher.assignment');
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='teacher.assignment')<>1 THEN RAISE EXCEPTION 'teacher duplicate'; END IF;
  IF klasse_connect_private.automation_still_valid('10000000-0000-4000-8000-000000000002',j) THEN RAISE EXCEPTION 'teacher tenant leak'; END IF;
  UPDATE public.turma_disciplinas_professores SET professor_id='e0000000-0000-4000-8000-000000000002' WHERE id='e0000000-0000-4000-8000-000000000008';

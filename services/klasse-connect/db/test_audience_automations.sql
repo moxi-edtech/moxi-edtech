@@ -58,6 +58,7 @@ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='exam.scheduled')<>2 THEN RAISE EXCEPTION 'exam audience or deduplication'; END IF;
  SELECT id INTO j FROM klasse_connect_private.sms_outbox WHERE automation_event='exam.scheduled' LIMIT 1;
  IF NOT klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'published exam START invalid'; END IF;
+ PERFORM pg_temp.assert_candidate_start('exam.scheduled');
  IF klasse_connect_private.automation_still_valid('10000000-0000-4000-8000-000000000002',j) THEN RAISE EXCEPTION 'exam tenant leak'; END IF;
  UPDATE public.calendario_avaliacoes SET estado='cancelado' WHERE id='d0000000-0000-4000-8000-000000000005';
  IF klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'canceled exam START accepted'; END IF;
@@ -70,6 +71,7 @@ SELECT klasse_connect_private.discover_sms_audiences('10000000-0000-4000-8000-00
 RESET ROLE;
 DO $$ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='results.published')<>2 THEN RAISE EXCEPTION 'result audience'; END IF;
+ PERFORM pg_temp.assert_candidate_start('results.published');
 END $$;
 UPDATE klasse_connect_private.sms_outbox SET origin_day=origin_day-1 WHERE origin_kind='automation';
 INSERT INTO public.reapreciacao_pedidos VALUES ('d0000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000006','50000000-0000-4000-8000-000000000013','40000000-0000-4000-8000-000000000013','d0000000-0000-4000-8000-000000000002','pendente',NULL,NULL,now());
@@ -81,6 +83,7 @@ DO $$ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='review.decision')<>1
  OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE automation_event='review.decision' AND origin_aluno='40000000-0000-4000-8000-000000000013')
  THEN RAISE EXCEPTION 'review recipient scope'; END IF;
+ PERFORM pg_temp.assert_candidate_start('review.decision');
 END $$;
 UPDATE klasse_connect_private.sms_outbox SET origin_day=origin_day-1 WHERE origin_kind='automation';
 INSERT INTO public.horario_versoes VALUES ('d0000000-0000-4000-8000-000000000008','10000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000006','draft',NULL);
@@ -91,6 +94,7 @@ SELECT klasse_connect_private.discover_sms_audiences('10000000-0000-4000-8000-00
 RESET ROLE;
 DO $$ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='schedule.changed')<>2 THEN RAISE EXCEPTION 'schedule audience'; END IF;
+ PERFORM pg_temp.assert_candidate_start('schedule.changed');
 END $$;
 UPDATE klasse_connect_private.sms_outbox SET origin_day=origin_day-1 WHERE origin_kind='automation';
 INSERT INTO public.calendario_eventos VALUES ('d0000000-0000-4000-8000-000000000009','10000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001','d0000000-0000-4000-8000-000000000004','EVENTO_GERAL',NULL,current_date+1,current_date+2);
@@ -99,6 +103,7 @@ SELECT klasse_connect_private.discover_sms_audiences('10000000-0000-4000-8000-00
 RESET ROLE;
 DO $$ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='calendar.changed')<>2 THEN RAISE EXCEPTION 'calendar audience'; END IF;
+ PERFORM pg_temp.assert_candidate_start('calendar.changed');
 END $$;
 UPDATE klasse_connect_private.sms_outbox SET origin_day=origin_day-1 WHERE origin_kind='automation';
 INSERT INTO public.notices VALUES ('d0000000-0000-4000-8000-000000000010','10000000-0000-4000-8000-000000000001','professores',now());
@@ -111,6 +116,7 @@ SELECT klasse_connect_private.discover_sms_audiences('10000000-0000-4000-8000-00
 RESET ROLE;
 DO $$ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='announcement.published')<>2 THEN RAISE EXCEPTION 'notice audience'; END IF;
+ PERFORM pg_temp.assert_candidate_start('announcement.published');
  IF has_function_privilege('authenticated','klasse_connect_private.discover_sms_audiences(uuid)','EXECUTE') OR has_table_privilege('authenticated','klasse_connect_private.sms_audience_targets','SELECT') THEN RAISE EXCEPTION 'audience exposure'; END IF;
 END $$;
 

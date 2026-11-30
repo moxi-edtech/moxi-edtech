@@ -118,10 +118,24 @@ GRANT EXECUTE ON FUNCTION public.klasse_sms_super_admin_diagnostics(uuid,uuid,in
 -- idempotency, source signals, outbox payloads, or uncertain job evidence.
 CREATE INDEX sms_transitions_retention_idx ON klasse_connect_private.sms_transitions(occurred_at,id);
 CREATE INDEX sms_prequeue_fault_retention_idx ON klasse_connect_private.sms_prequeue_faults(occurred_at,id);
+-- Singleton pause gate serializes cleanup and allows preservation for investigation.
+CREATE TABLE klasse_connect_private.sms_retention_control (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ enabled boolean NOT NULL DEFAULT true,
+ last_run_at timestamptz,
+ last_result jsonb
+);
+INSERT INTO klasse_connect_private.sms_retention_control(singleton) VALUES(true);
+ALTER TABLE klasse_connect_private.sms_retention_control ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_retention_control FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX sms_capture_recovery_retention_idx ON klasse_connect_private.sms_capture_recovery(captured_at,escola_id,event_key,source_id);
+
 CREATE FUNCTION klasse_connect_private.cleanup_sms_telemetry()
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE n timestamptz:=clock_timestamp(); a integer; b integer; c integer; d integer;
+DECLARE n timestamptz:=clock_timestamp(); a integer; b integer; c integer; d integer; result jsonb; active boolean;
 BEGIN
+ SELECT enabled INTO active FROM klasse_connect_private.sms_retention_control WHERE singleton FOR UPDATE SKIP LOCKED;
+ IF NOT FOUND OR active IS DISTINCT FROM true THEN RETURN jsonb_build_object('skipped',true); END IF;
  WITH old AS (
   SELECT t.id FROM klasse_connect_private.sms_transitions t
   WHERE t.occurred_at<n-interval '90 days' AND NOT EXISTS(
@@ -147,7 +161,9 @@ BEGIN
   ORDER BY updated_at,scope,key LIMIT 500 FOR UPDATE SKIP LOCKED
  ) DELETE FROM public.public_rate_limits r USING old WHERE r.scope=old.scope AND r.key=old.key;
  GET DIAGNOSTICS d=ROW_COUNT;
- RETURN jsonb_build_object('transitions',a,'faults',b,'recoveries',c,'rate_limits',d);
+ result:=jsonb_build_object('transitions',a,'faults',b,'recoveries',c,'rate_limits',d);
+ UPDATE klasse_connect_private.sms_retention_control SET last_run_at=clock_timestamp(),last_result=result WHERE singleton;
+ RETURN result;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.cleanup_sms_telemetry() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.cleanup_sms_telemetry() TO service_role;
@@ -157,5 +173,28 @@ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.klasse_connect_cleanup_telemetry() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_cleanup_telemetry() TO service_role;
--- Scheduling is a separate approval: retention period and legal holds must be agreed.
+-- Platform-only pause; wait for a running batch to commit before acknowledging.
+CREATE FUNCTION klasse_connect_private.set_sms_retention(p_enabled boolean)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF p_enabled IS NULL THEN RAISE EXCEPTION 'INVALID_RETENTION_SWITCH' USING ERRCODE='22023'; END IF;
+ UPDATE klasse_connect_private.sms_retention_control SET enabled=p_enabled WHERE singleton;
+ RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.set_sms_retention(boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.set_sms_retention(boolean) TO service_role;
+CREATE FUNCTION public.klasse_connect_set_retention(p_enabled boolean)
+RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.set_sms_retention(p_enabled);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_connect_set_retention(boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_set_retention(boolean) TO service_role;
+-- Existing Supabase pg_cron, no extra Vercel cron or external service.
+-- Installs only when the candidate migration is applied. Fixture has no pg_cron.
+DO $$
+BEGIN
+ IF to_regprocedure('cron.schedule(text,text,text)') IS NOT NULL THEN
+  EXECUTE $sql$SELECT cron.schedule('klasse-connect-telemetry-retention','17 * * * *','SELECT public.klasse_connect_cleanup_telemetry();')$sql$;
+ END IF;
+END $$;
 COMMIT;

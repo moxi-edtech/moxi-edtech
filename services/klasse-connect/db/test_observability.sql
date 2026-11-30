@@ -132,3 +132,24 @@ BEGIN
  IF has_function_privilege('authenticated','public.klasse_sms_set_priority_reserve(uuid,integer)','EXECUTE') THEN RAISE EXCEPTION 'reserve privilege leak'; END IF;
 END $$;
 ROLLBACK;
+
+-- Automatic maintenance has a platform-only pause and atomic last-run result.
+BEGIN;
+SET LOCAL ROLE service_role;
+DO $$ DECLARE r jsonb;
+BEGIN
+ IF NOT public.klasse_connect_set_retention(false) THEN RAISE EXCEPTION 'retention pause failed'; END IF;
+ r:=public.klasse_connect_cleanup_telemetry();
+ IF r->>'skipped' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'paused maintenance ran'; END IF;
+ IF NOT public.klasse_connect_set_retention(true) THEN RAISE EXCEPTION 'retention resume failed'; END IF;
+ r:=public.klasse_connect_cleanup_telemetry();
+ IF NOT r ? 'transitions' THEN RAISE EXCEPTION 'retention resume no-op'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_retention_control WHERE singleton AND enabled AND last_run_at IS NOT NULL AND last_result ? 'rate_limits')
+ OR has_function_privilege('authenticated','public.klasse_connect_set_retention(boolean)','EXECUTE')
+ OR has_table_privilege('authenticated','klasse_connect_private.sms_retention_control','SELECT')
+ THEN RAISE EXCEPTION 'retention state or ACL'; END IF;
+END $$;
+ROLLBACK;
