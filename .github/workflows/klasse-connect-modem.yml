@@ -72,6 +72,11 @@ jobs:
           PGPASSWORD: test-only
         run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_automations.sql
 
+      - name: Payment, receipt and attendance automation source contracts
+        env:
+          PGPASSWORD: test-only
+        run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_operational_automations.sql
+
   windows-pilot-package:
     runs-on: windows-latest
     defaults:

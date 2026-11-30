@@ -1,0 +1,193 @@
+-- Candidate after automations.sql. Capture committed canonical transitions only.
+BEGIN;
+CREATE TABLE klasse_connect_private.sms_source_signals (
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ event_key text NOT NULL REFERENCES klasse_connect_private.sms_event_catalog(key),
+ source_id uuid NOT NULL,
+ captured_at timestamptz NOT NULL,
+ processed_at timestamptz,
+ PRIMARY KEY(escola_id,event_key,source_id)
+);
+ALTER TABLE klasse_connect_private.sms_source_signals ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_source_signals FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX sms_source_pending_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at,event_key,source_id) WHERE processed_at IS NULL;
+
+-- Only callable by the canonical source triggers (owner); no payload, phone or body.
+CREATE FUNCTION klasse_connect_private.capture_sms_signal(p_school uuid,p_event text,p_source uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF p_source IS NULL OR NOT EXISTS(
+ SELECT 1 FROM klasse_connect_private.school_modem m JOIN klasse_connect_private.sms_event_preferences p
+ ON p.escola_id=m.escola_id AND p.event_key=p_event AND p.enabled
+ JOIN klasse_connect_private.sms_event_catalog c ON c.key=p.event_key AND c.implemented
+ WHERE m.escola_id=p_school AND m.automation_enabled) THEN RETURN; END IF;
+ INSERT INTO klasse_connect_private.sms_source_signals AS s(escola_id,event_key,source_id,captured_at)
+ VALUES(p_school,p_event,p_source,clock_timestamp())
+ ON CONFLICT(escola_id,event_key,source_id) DO UPDATE SET captured_at=excluded.captured_at,processed_at=NULL
+ WHERE p_event='attendance.limit' AND s.processed_at IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation'
+ AND o.automation_event=p_event AND o.automation_source=p_source);
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_sms_signal(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.capture_payment_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.status IN ('settled','concluido') AND NEW.aluno_id IS NOT NULL AND NEW.valor_pago>0 THEN
+   IF TG_OP='INSERT' THEN
+     PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'payment.confirmed',NEW.id);
+   ELSIF OLD.status IS DISTINCT FROM NEW.status AND OLD.status NOT IN ('settled','concluido') THEN
+     PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'payment.confirmed',NEW.id);
+   END IF;
+ END IF;
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_payment_failed: %',SQLSTATE;
+ RETURN NEW;
+END $$;
+CREATE FUNCTION klasse_connect_private.capture_receipt_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.tipo::text='recibo' AND NEW.revoked_at IS NULL THEN
+   PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'receipt.available',NEW.id);
+ END IF;
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_receipt_failed: %',SQLSTATE;
+ RETURN NEW;
+END $$;
+CREATE FUNCTION klasse_connect_private.capture_attendance_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.status::text<>'falta' OR NEW.data<>(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' THEN
+   IF OLD.status IS NOT DISTINCT FROM NEW.status THEN RETURN NEW; END IF;
+ END IF;
+ PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'attendance.absence',NEW.id);
+ PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'attendance.limit',NEW.matricula_id);
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_attendance_failed: %',SQLSTATE;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_payment_sms(),klasse_connect_private.capture_receipt_sms(),klasse_connect_private.capture_attendance_sms() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER klasse_sms_payment_capture AFTER INSERT OR UPDATE OF status ON public.pagamentos FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_payment_sms();
+CREATE TRIGGER klasse_sms_receipt_capture AFTER INSERT ON public.documentos_emitidos FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_receipt_sms();
+CREATE TRIGGER klasse_sms_attendance_capture AFTER INSERT OR UPDATE OF status ON public.frequencias FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_attendance_sms();
+
+-- Receipt eligibility: exact settled service payment, or a simple fully paid
+-- mensalidade with a current settled payment and no reversal after issue.
+-- Consolidated receipts require per-line validation and are deliberately excluded.
+CREATE FUNCTION klasse_connect_private.receipt_sms_valid(p_school uuid,p_doc uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM public.documentos_emitidos r
+ WHERE r.escola_id=p_school AND r.id=p_doc AND r.tipo::text='recibo' AND r.revoked_at IS NULL
+ AND CASE WHEN jsonb_typeof(r.dados_snapshot->'itens_pagamento')='array' THEN jsonb_array_length(r.dados_snapshot->'itens_pagamento')<=1
+          ELSE NOT (r.dados_snapshot ? 'itens_pagamento') END
+ AND (
+ (r.mensalidade_id IS NULL AND EXISTS(SELECT 1 FROM public.pagamentos p
+  WHERE p.escola_id=r.escola_id AND p.aluno_id=r.aluno_id AND p.id::text=r.dados_snapshot->>'pagamento_id'
+  AND p.mensalidade_id IS NULL AND p.status IN ('settled','concluido') AND p.valor_pago>0))
+ OR
+ (r.mensalidade_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.mensalidades d
+  WHERE d.escola_id=r.escola_id AND d.id=r.mensalidade_id AND d.aluno_id=r.aluno_id
+  AND d.status::text IN ('pago','paga') AND coalesce(d.valor_previsto,d.valor,0)>0
+  AND coalesce(d.valor_pago_total,0)>=coalesce(d.valor_previsto,d.valor,0))
+  AND EXISTS(SELECT 1 FROM public.pagamentos p WHERE p.escola_id=r.escola_id AND p.aluno_id=r.aluno_id
+    AND p.mensalidade_id=r.mensalidade_id AND p.status IN ('settled','concluido') AND p.valor_pago>0
+    AND coalesce(p.settled_at,p.created_at)<=r.created_at
+    AND (r.dados_snapshot->>'pagamento_id' IS NULL OR p.id::text=r.dados_snapshot->>'pagamento_id'))
+  AND NOT EXISTS(SELECT 1 FROM public.pagamentos p WHERE p.escola_id=r.escola_id AND p.aluno_id=r.aluno_id
+    AND p.mensalidade_id=r.mensalidade_id AND p.status IN ('voided','estornado') AND coalesce(p.updated_at,p.created_at)>=r.created_at))
+ ));
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.receipt_sms_valid(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Same preventive threshold as professor portal, not a legal failure rule.
+-- Use current matrícula and exclude approved justifications.
+CREATE FUNCTION klasse_connect_private.unexcused_absences(p_school uuid,p_matricula uuid)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT count(*)::integer FROM (
+ SELECT 1 FROM public.frequencias f WHERE f.escola_id=p_school AND f.matricula_id=p_matricula
+ AND f.status::text='falta' AND f.data<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
+ AND NOT EXISTS(SELECT 1 FROM public.aluno_falta_justificacoes j WHERE j.escola_id=f.escola_id
+ AND j.matricula_id=f.matricula_id AND j.frequencia_id=f.id AND j.data_falta=f.data AND j.status='approved')
+ LIMIT 3) q;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.unexcused_absences(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.operational_sms_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM klasse_connect_private.sms_source_signals s
+ JOIN LATERAL (
+   SELECT p.aluno_id FROM public.pagamentos p WHERE p_event='payment.confirmed' AND p.escola_id=p_school AND p.id=p_source
+    AND p.status IN ('settled','concluido') AND p.valor_pago>0
+   UNION ALL
+   SELECT r.aluno_id FROM public.documentos_emitidos r WHERE p_event='receipt.available' AND r.escola_id=p_school AND r.id=p_source
+    AND klasse_connect_private.receipt_sms_valid(p_school,r.id)
+   UNION ALL
+   SELECT m.aluno_id FROM public.frequencias f JOIN public.matriculas m ON m.escola_id=f.escola_id AND m.id=f.matricula_id
+   WHERE p_event='attendance.absence' AND f.escola_id=p_school AND f.id=p_source
+    AND f.data=(s.captured_at AT TIME ZONE 'Africa/Luanda')::date AND f.status::text='falta'
+    AND m.status::text IN ('ativo','ativa','active')
+    AND NOT EXISTS(SELECT 1 FROM public.aluno_falta_justificacoes j WHERE j.escola_id=f.escola_id
+      AND j.matricula_id=f.matricula_id AND j.frequencia_id=f.id AND j.data_falta=f.data AND j.status='approved')
+   UNION ALL
+   SELECT m.aluno_id FROM public.matriculas m WHERE p_event='attendance.limit' AND m.escola_id=p_school AND m.id=p_source
+    AND m.status::text IN ('ativo','ativa','active')
+    AND klasse_connect_private.unexcused_absences(p_school,m.id)>=3
+    AND EXISTS(SELECT 1 FROM public.frequencias f WHERE f.escola_id=m.escola_id AND f.matricula_id=m.id
+      AND f.data=(s.captured_at AT TIME ZONE 'Africa/Luanda')::date AND f.status::text='falta'
+      AND NOT EXISTS(SELECT 1 FROM public.aluno_falta_justificacoes j WHERE j.escola_id=f.escola_id
+        AND j.matricula_id=f.matricula_id AND j.frequencia_id=f.id AND j.data_falta=f.data AND j.status='approved'))
+ ) src ON true
+ JOIN public.alunos a ON a.escola_id=s.escola_id AND a.id=src.aluno_id
+ JOIN klasse_connect_private.sms_guardian_consent c ON c.escola_id=a.escola_id AND c.aluno_id=a.id
+   AND c.recorded_at<=s.captured_at AND c.revoked_at IS NULL AND c.expires_at>statement_timestamp()
+   AND c.phone=klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ WHERE s.escola_id=p_school AND s.event_key=p_event AND s.source_id=p_source
+ AND s.captured_at>statement_timestamp()-interval '6 hours'
+ AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.operational_sms_source(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM public.mensalidades d JOIN public.alunos a ON a.escola_id=d.escola_id AND a.id=d.aluno_id
+ WHERE d.id=p_source AND d.escola_id=p_school
+ AND ((p_event='tuition.due_3d' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date+3)
+ OR (p_event='tuition.overdue' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date-1))
+ AND lower(d.status::text) IN ('pendente','pago_parcial') AND coalesce(d.valor_previsto,d.valor,0)>coalesce(d.valor_pago_total,0)
+ AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=d.escola_id AND m.aluno_id=a.id AND m.ano_letivo::text=d.ano_letivo
+ AND (lower(coalesce(m.status::text,'')) IN ('ativo','ativa','active') OR m.ativo IS TRUE))
+ AND EXISTS(SELECT 1 FROM public.school_operating_profiles p WHERE p.school_id=d.escola_id AND p.status='active' AND p.finance_model='tuition'
+ AND p.effective_from<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date AND (p.effective_until IS NULL OR p.effective_until>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date))
+ UNION ALL
+ SELECT o.aluno_id,o.phone FROM klasse_connect_private.operational_sms_source(p_school,p_event,p_source) o
+ WHERE p_event IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit');
+$$;
+
+-- Only the existing authenticated gateway claim calls this, after acquiring
+-- school_modem lock. Bounded work; no extra scheduler or polling request.
+CREATE FUNCTION klasse_connect_private.drain_sms_signals(p_school uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE s record; r jsonb; total integer:=0;
+BEGIN
+ FOR s IN SELECT event_key,source_id FROM klasse_connect_private.sms_source_signals
+ WHERE escola_id=p_school AND processed_at IS NULL
+ ORDER BY CASE event_key WHEN 'attendance.limit' THEN 0 ELSE 1 END,captured_at,event_key,source_id
+ LIMIT 20 FOR UPDATE SKIP LOCKED LOOP
+   r:=klasse_connect_private.automation_enqueue(p_school,s.event_key,ARRAY[s.source_id]);
+   UPDATE klasse_connect_private.sms_source_signals SET processed_at=clock_timestamp()
+   WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+   total:=total+coalesce((r->>'queued')::integer,0);
+ END LOOP;
+ RETURN total;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.drain_sms_signals(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.drain_sms_signals(uuid) TO service_role;
+UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit');
+UPDATE klasse_connect_private.sms_event_catalog SET label='Aviso preventivo de 3 faltas' WHERE key='attendance.limit';
+COMMIT;

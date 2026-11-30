@@ -100,6 +100,14 @@ BEGIN
    IF FOUND THEN
      RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id));
    END IF;
+   -- Optional operational source adapter, installed after base automation policy.
+   IF to_jsonb(m)->>'automation_enabled'='true' AND to_regprocedure('klasse_connect_private.drain_sms_signals(uuid)') IS NOT NULL THEN
+     BEGIN
+       PERFORM klasse_connect_private.drain_sms_signals(g.escola_id);
+     EXCEPTION WHEN OTHERS THEN
+       RAISE WARNING 'klasse_sms_signal_drain_failed: %',SQLSTATE;
+     END;
+   END IF;
    SELECT * INTO j FROM klasse_connect_private.sms_outbox
      WHERE escola_id=g.escola_id AND expires_at>n AND (state='queued' OR (state='leased' AND lease_until<=n))
      ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;

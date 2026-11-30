@@ -50,7 +50,7 @@ DELETE FROM klasse_connect_private.sms_outbox WHERE origin_kind IS DISTINCT FROM
 UPDATE klasse_connect_private.school_modem SET active_gateway=NULL WHERE escola_id='10000000-0000-4000-8000-000000000001';
 UPDATE klasse_connect_private.gateways SET last_seen_at=now(),modem_state='ready_for_test',modem_fingerprint=repeat('f',64) WHERE token_hash=repeat('c',64);
 SET ROLE service_role;
-DO $
+DO $$
 DECLARE x jsonb; jid uuid; lease uuid;
 BEGIN
  x:=public.klasse_sms_worker(repeat('c',64),'claim');
@@ -59,9 +59,9 @@ BEGIN
  x:=public.klasse_sms_worker(repeat('c',64),'start',jid,lease);
  IF x->>'ok' IS DISTINCT FROM 'false' OR x ? 'job' THEN RAISE EXCEPTION 'revoked consent leaked payload'; END IF;
  IF (SELECT state FROM klasse_connect_private.sms_outbox WHERE id=jid) IS DISTINCT FROM 'not_sent' THEN RAISE EXCEPTION 'revoked job not cancelled'; END IF;
-END $;
+END $$;
 RESET ROLE;
-DO $ BEGIN
+DO $$ BEGIN
  IF has_function_privilege('authenticated','public.klasse_sms_automation_enqueue(uuid,text,uuid[])','EXECUTE') OR
  has_function_privilege('authenticated','public.klasse_sms_record_consent(uuid,uuid,uuid,timestamptz,boolean)','EXECUTE') OR
  has_table_privilege('authenticated','klasse_connect_private.sms_guardian_consent','SELECT')
