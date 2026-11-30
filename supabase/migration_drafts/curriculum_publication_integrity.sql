@@ -133,7 +133,7 @@ GRANT EXECUTE ON FUNCTION public.curriculo_sync_published_offerings(uuid,uuid,uu
 -- The checks are deferred so the existing publisher can archive, publish and
 -- materialize in one transaction. No caller-controlled bypass flag.
 CREATE FUNCTION internal.assert_published_curriculum_materialized()
-RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE v_school uuid; v_course uuid; v_year uuid; v_class uuid;
 BEGIN
  IF TG_OP='DELETE' THEN
@@ -175,7 +175,7 @@ BEGIN
        WHERE td.escola_id=t.escola_id AND td.turma_id=t.id AND td.curso_matriz_id=cm.id)
  ) THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
  RETURN NULL;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION internal.assert_published_curriculum_materialized() FROM PUBLIC,anon,authenticated,service_role;
 CREATE CONSTRAINT TRIGGER trg_curriculum_publication_materialized
 AFTER INSERT OR UPDATE OR DELETE ON public.curso_curriculos
