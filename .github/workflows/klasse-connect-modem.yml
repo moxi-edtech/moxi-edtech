@@ -57,3 +57,36 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: python3 services/klasse-connect/db/test_concurrency.py
+
+  windows-pilot-package:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: services/klasse-connect
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python -m pip install -r requirements.txt -r requirements-build.txt
+      - run: python -m unittest -v test_windows_store
+      - name: Build unsigned pilot binaries
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --name KLASSE-Connect windows_app.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name KLASSE-Background windows_background.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\dist\KLASSE-Connect\KLASSE-Connect.exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Assemble pilot package
+        run: |
+          New-Item -ItemType Directory -Path pilot\app -Force | Out-Null
+          Copy-Item dist\KLASSE-Connect,dist\KLASSE-Background -Destination pilot\app -Recurse
+          Copy-Item windows\*.ps1 -Destination pilot
+          Copy-Item README.md -Destination pilot
+          Get-ChildItem pilot -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash) $($_.Path.Substring((Resolve-Path pilot).Path.Length+1))" } | Set-Content pilot\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klasse-connect-windows-unsigned-pilot
+          path: services/klasse-connect/pilot/
+          retention-days: 7

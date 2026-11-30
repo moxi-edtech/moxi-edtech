@@ -45,14 +45,14 @@ def process_one(send, ledger, open_port):
     return True
 
 
-def main():
+def main(argv=None, *, credential=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--usb-id", type=usb_id, action="append", required=True)
     parser.add_argument("--fingerprint", required=True, help="school-bound modem fingerprint")
     parser.add_argument("--ledger", required=True)
     parser.add_argument("--enable-pilot-send", action="store_true", required=True)
-    args = parser.parse_args()
-    token = os.environ.get("KLASSE_CONNECT_TOKEN", "")
+    args = parser.parse_args(argv)
+    token = credential if credential is not None else os.environ.get("KLASSE_CONNECT_TOKEN", "")
     if not TOKEN.fullmatch(token) or not TOKEN.fullmatch(args.fingerprint):
         parser.exit(2, "Device credential missing.\n")
     import serial
