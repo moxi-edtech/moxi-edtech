@@ -7,12 +7,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const token = z.string().regex(/^[a-f0-9]{64}$/);
 const job = z.string().uuid();
+const diagnosticReason = z.enum(["invalid_payload","authorization_expired","port_open_failed","setup_timeout","setup_rejected","setup_io_error","setup_protocol_error","prompt_timeout","prompt_rejected","prompt_io_error","prompt_protocol_error","submit_timeout","submit_rejected","submit_io_error","submit_protocol_error","submit_missing_reference"]);
 const payload = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pair"), code: token }).strict(),
   z.object({ action: z.literal("heartbeat"), state: z.enum(["absent","unverified","not_ready","ready_for_test"]), fingerprint: token.nullable().optional() }).strict(),
   z.object({ action: z.literal("claim") }).strict(),
   z.object({ action: z.literal("start"), id: job, lease: job }).strict(),
-  z.object({ action: z.literal("ack"), id: job, lease: job, result: z.enum(["accepted","not_sent","uncertain"]), reference: z.number().int().min(0).max(255).nullable() }).strict(),
+  z.object({ action: z.literal("ack"), id: job, lease: job, result: z.enum(["accepted","not_sent","uncertain"]), reference: z.number().int().min(0).max(255).nullable(), diagnostic_reason: diagnosticReason.optional(), modem_code: z.string().regex(/^(CMS|CME):[0-9]{1,4}$/).optional() }).strict(),
 ]);
 const digest = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
 const reply = (status: number, ok: boolean) =>
@@ -53,7 +54,10 @@ export async function POST(request: Request) {
     const input = parsed.data;
     if (input.action === "claim" || input.action === "start" || input.action === "ack") {
       if (process.env.KLASSE_CONNECT_QUEUE_ENABLED !== "true") return reply(404, false);
-      const result = await db.rpc("klasse_sms_worker", {
+      if(input.action === "ack" && input.modem_code && !input.diagnostic_reason) return reply(400,false);
+      const result = input.action === "ack" && input.diagnostic_reason
+        ? await db.rpc("klasse_sms_ack_diagnosed",{p_token_hash:hash,p_job:input.id,p_lease:input.lease,p_result:input.result,p_reference:input.reference,p_diagnostic_reason:input.diagnostic_reason,p_modem_code:input.modem_code??null})
+        : await db.rpc("klasse_sms_worker", {
         p_token_hash: hash, p_action: input.action,
         p_job: input.action === "claim" ? null : input.id,
         p_lease: input.action === "claim" ? null : input.lease,

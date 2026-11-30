@@ -42,6 +42,12 @@ class WorkerTests(unittest.TestCase):
             modem.assert_not_called()
         self.assertEqual(send.call_args.args[0],{"action":"ack",**self.ident,"result":"uncertain","reference":None})
 
+    def test_diagnostic_ack(self):
+        send=Mock(side_effect=[{"job":self.ident},{"job":self.payload},{"ok":True}])
+        with patch("worker.submit_once",return_value={"state":"uncertain","reference":None,"diagnostic_reason":"submit_rejected","modem_code":"CMS:500"}):
+            self.assertTrue(process_one(send,self.ledger,Mock()))
+        self.assertEqual(send.call_args.args[0],{"action":"ack",**self.ident,"result":"uncertain","reference":None,"diagnostic_reason":"submit_rejected","modem_code":"CMS:500"})
+
     def test_invalid_start_identity(self):
         send=Mock(side_effect=[{"job":self.ident},{"job":{**self.payload,"id":str(uuid4())}}])
         with patch("worker.submit_once") as modem:

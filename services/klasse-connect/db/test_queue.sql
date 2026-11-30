@@ -55,3 +55,23 @@ DO $$ BEGIN
  has_function_privilege('anon','public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz)','EXECUTE')
  THEN RAISE EXCEPTION 'queue privilege leak'; END IF;
 END $$;
+
+SET ROLE service_role;
+DO $$
+DECLARE jid uuid; l uuid; x jsonb;
+BEGIN
+ jid:=public.klasse_sms_enqueue('10000000-0000-4000-8000-000000000001',gen_random_uuid(),'+244923000001','Diag',now()+interval '1 day');
+ x:=public.klasse_sms_worker(repeat('c',64),'claim');
+ l:=(x->'job'->>'lease')::uuid;
+ IF x->'job'->>'id' IS DISTINCT FROM jid::text THEN RAISE EXCEPTION 'diagnostic lease'; END IF;
+ PERFORM public.klasse_sms_worker(repeat('c',64),'start',jid,l);
+ IF public.klasse_sms_ack_diagnosed(repeat('e',64),jid,l,'uncertain',NULL,'submit_rejected','CMS:500')->>'ok'='true' THEN RAISE EXCEPTION 'foreign evidence'; END IF;
+ IF public.klasse_sms_ack_diagnosed(repeat('c',64),jid,l,'not_sent',NULL,'submit_rejected','CMS:500')->>'ok'='true' THEN RAISE EXCEPTION 'invalid evidence state'; END IF;
+ IF public.klasse_sms_ack_diagnosed(repeat('c',64),jid,l,'uncertain',NULL,'submit_rejected','CMS:500')->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'diagnostic ack'; END IF;
+ PERFORM public.klasse_sms_ack_diagnosed(repeat('c',64),jid,l,'uncertain',NULL,'submit_rejected','CMS:300');
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.id=jid AND o.diagnostic_reason='submit_rejected' AND o.modem_code='CMS:500' AND o.state='uncertain') THEN RAISE EXCEPTION 'evidence lost or mutated'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+ IF has_function_privilege('authenticated','public.klasse_sms_ack_diagnosed(text,uuid,uuid,text,integer,text,text)','EXECUTE') THEN RAISE EXCEPTION 'diagnostic ack exposed'; END IF;
+END $$;

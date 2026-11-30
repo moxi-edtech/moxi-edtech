@@ -68,7 +68,11 @@ def response(port, timeout, *, prompt=False, echo=None):
         if not item or item == echo:
             continue
         if FINAL_ERROR.fullmatch(item):
-            raise ATRejected("modem rejected command")
+            error = ATRejected("modem rejected command")
+            numeric = re.fullmatch(r"\+(CMS|CME) ERROR:\s*([0-9]{1,4})", item)
+            if numeric:
+                error.modem_code = numeric[1] + ":" + numeric[2]
+            raise error
         if item == "OK":
             if prompt:
                 raise ATError("expected SMS prompt")
@@ -96,11 +100,16 @@ class Ledger:
             raise ValueError("persistent ledger required")
         self.path = Path(path)
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""CREATE TABLE IF NOT EXISTS sms_attempt (
                 id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
                 state TEXT NOT NULL CHECK(state IN ('uncertain','not_sent','accepted')),
-                reference INTEGER
+                reference INTEGER, diagnostic_reason TEXT, modem_code TEXT
             )""")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(sms_attempt)")}
+            for name in ("diagnostic_reason", "modem_code"):
+                if name not in columns:
+                    db.execute("ALTER TABLE sms_attempt ADD COLUMN " + name + " TEXT")
 
     def connect(self):
         from contextlib import contextmanager
@@ -118,26 +127,34 @@ class Ledger:
     def reserve(self, job_id, fingerprint):
         with self.connect() as db:
             cursor = db.execute(
-                "INSERT INTO sms_attempt VALUES (?, ?, 'uncertain', NULL) "
+                "INSERT INTO sms_attempt(id,fingerprint,state,reference) VALUES (?, ?, 'uncertain', NULL) "
                 "ON CONFLICT(id) DO NOTHING", (job_id, fingerprint))
             if cursor.rowcount == 1:
                 return None
-            row = db.execute("SELECT fingerprint,state,reference FROM sms_attempt WHERE id=?",
+            row = db.execute("SELECT fingerprint,state,reference,diagnostic_reason,modem_code FROM sms_attempt WHERE id=?",
                              (job_id,)).fetchone()
             if row[0] != fingerprint:
                 raise ValueError("job ID reused with different payload")
-            return {"state": row[1], "reference": row[2], "replayed": True}
+            return self.evidence({"state": row[1], "reference": row[2], "replayed": True}, row[3], row[4])
+
+    @staticmethod
+    def evidence(result, reason, modem_code):
+        if reason is not None:
+            result["diagnostic_reason"] = reason
+        if modem_code is not None:
+            result["modem_code"] = modem_code
+        return result
 
     def result(self, job_id):
         with self.connect() as db:
-            row = db.execute("SELECT state,reference FROM sms_attempt WHERE id=?", (str(UUID(job_id)),)).fetchone()
-        return {"state": row[0], "reference": row[1]} if row else {"state": "uncertain", "reference": None}
+            row = db.execute("SELECT state,reference,diagnostic_reason,modem_code FROM sms_attempt WHERE id=?", (str(UUID(job_id)),)).fetchone()
+        return self.evidence({"state": row[0], "reference": row[1]}, row[2], row[3]) if row else {"state": "uncertain", "reference": None}
 
-    def finish(self, job_id, state, reference=None):
+    def finish(self, job_id, state, reference=None, diagnostic_reason=None, modem_code=None):
         with self.connect() as db:
             cursor = db.execute(
-                "UPDATE sms_attempt SET state=?,reference=? WHERE id=? AND state='uncertain'",
-                (state, reference, job_id))
+                "UPDATE sms_attempt SET state=?,reference=?,diagnostic_reason=?,modem_code=? WHERE id=? AND state='uncertain'",
+                (state, reference, diagnostic_reason, modem_code, job_id))
             if cursor.rowcount != 1:
                 raise RuntimeError("invalid attempt transition")
 
@@ -153,13 +170,18 @@ def submit_once(ledger, job_id, number, body, open_port, *, deadline=None):
     # Reservation commits before opening the serial port. After a crash, no
     # retry is allowed, even if the modem never actually saw the submission.
     state, reference = "not_sent", None
+    reason, modem_code = None, None
+    stage = "authorization"
     try:
         if deadline is not None and time.monotonic()>=deadline:
             raise ATTimeout("authorization expired")
+        stage = "port"
         with open_port() as port:
+            stage = "setup"
             # Only a dedicated modem with an idle AT session may be used.
             setup(port, "AT")
             setup(port, "AT+CMGF=0")
+            stage = "prompt"
             cmd = "AT+CMGS=" + str(pdu.tpdu_length)
             write_all(port, (cmd + "\r").encode("ascii"))
             try:
@@ -174,12 +196,14 @@ def submit_once(ledger, job_id, number, body, open_port, *, deadline=None):
             # From this boundary onwards even an explicit modem error may
             # follow an actual submit. Never auto-retry.
             if deadline is not None and time.monotonic()>=deadline:
+                stage = "authorization"
                 try:
                     write_all(port,b"\x1b")
                 except (ATError,OSError):
                     pass
                 raise ATTimeout("authorization expired")
             state = "uncertain"
+            stage = "submit"
             write_all(port, pdu.hex.encode("ascii") + b"\x1a")
             lines = response(port, 90)
             refs = [re.fullmatch(r"\+CMGS:\s*(\d+)(?:,.*)?", s) for s in lines]
@@ -187,10 +211,22 @@ def submit_once(ledger, job_id, number, body, open_port, *, deadline=None):
             if len(refs) == 1 and 0 <= refs[0] <= 255:
                 reference = refs[0]
                 state = "accepted"
-    except (ATError, OSError):
-        pass
-    # Failure to persist must propagate; the durable reservation remains
-    # uncertain, protecting against a second submission.
-    if state != "uncertain":
-        ledger.finish(job_id, state, reference)
-    return {"state": state, "reference": reference, "replayed": False}
+            else:
+                reason = "submit_missing_reference"
+    except (ATError, OSError) as error:
+        if state == "accepted":
+            # A serial close failure after +CMGS/OK is not evidence of failed submission.
+            reason = None
+        elif stage == "authorization":
+            reason = "authorization_expired"
+        elif stage == "port":
+            reason = "port_open_failed"
+        else:
+            suffix = ("timeout" if isinstance(error, ATTimeout) else
+                      "rejected" if isinstance(error, ATRejected) else "io_error" if isinstance(error, OSError) else "protocol_error")
+            reason = stage + "_" + suffix
+            modem_code = getattr(error, "modem_code", None) if suffix == "rejected" else None
+    # Persist the exact observed reason before ACK, including uncertain outcomes.
+    # A crash before this update leaves the original uncertain reservation.
+    ledger.finish(job_id, state, reference, reason, modem_code)
+    return Ledger.evidence({"state": state, "reference": reference, "replayed": False}, reason, modem_code)

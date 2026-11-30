@@ -16,7 +16,8 @@ def identity(value):
 
 
 def acknowledge(send, ident, result):
-    return send({"action":"ack", **ident, "result":result["state"], "reference":result["reference"]})
+    evidence = {key: result[key] for key in ("diagnostic_reason","modem_code") if result.get(key) is not None}
+    return send({"action":"ack", **ident, "result":result["state"], "reference":result["reference"], **evidence})
 
 
 def process_one(send, ledger, open_port):
@@ -37,7 +38,7 @@ def process_one(send, ledger, open_port):
     try:
         encode_submit(authorized["destination"], authorized["body"])
     except (ValueError, KeyError, TypeError):
-        acknowledge(send, ident, {"state":"not_sent","reference":None})
+        acknowledge(send, ident, {"state":"not_sent","reference":None,"diagnostic_reason":"invalid_payload"})
         return True
     result = submit_once(ledger, ident["id"], authorized["destination"],
                          authorized["body"], open_port, deadline=started+20)

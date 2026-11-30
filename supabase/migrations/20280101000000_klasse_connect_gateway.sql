@@ -179,7 +179,7 @@ END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) TO service_role;
 
--- SOURCE: queue.sql SHA256 da34b3f3a1e87e0ee8be41b46f9a682667b43d10b39b67c1ab8896ba184e1b59
+-- SOURCE: queue.sql SHA256 6478211b4d1dc81daea9491fd5a57dc6880eb87f0391416cbf474b0ae6009196
 -- Candidate SQL, after gateway.sql; never apply directly to production.
 CREATE TABLE klasse_connect_private.sms_outbox (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -190,6 +190,10 @@ CREATE TABLE klasse_connect_private.sms_outbox (
  body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70 AND btrim(body)<>''),
  created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
  expires_at timestamptz NOT NULL,
+ diagnostic_reason text CHECK(diagnostic_reason IN ('invalid_payload','authorization_expired','port_open_failed','setup_timeout','setup_rejected','setup_io_error','setup_protocol_error','prompt_timeout','prompt_rejected','prompt_io_error','prompt_protocol_error','submit_timeout','submit_rejected','submit_io_error','submit_protocol_error','submit_missing_reference')),
+ modem_code text CHECK(modem_code ~ '^(CMS|CME):[0-9]{1,4}$'),
+ CHECK(diagnostic_reason IS NULL OR (state='not_sent' AND diagnostic_reason NOT LIKE 'submit_%') OR (state='uncertain' AND diagnostic_reason LIKE 'submit_%')),
+ CHECK(modem_code IS NULL OR (diagnostic_reason IS NOT NULL AND diagnostic_reason LIKE '%_rejected')),
  failure_reason text CHECK(failure_reason IN ('business_invalidated','orphaned_sending','modem_not_sent','modem_uncertain')),
  state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','leased','sending','accepted','not_sent','uncertain')),
  gateway_id uuid,
@@ -365,7 +369,29 @@ END $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz) TO service_role;
-GRANT EXECUTE ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) TO service_role;-- Optional evidence ACK wrapper; the original RPC and agent contract remain valid.
+-- Evidence is restricted to typed codes, bound to the same token/job/lease,
+-- and written atomically with ACK. The first recorded evidence is immutable.
+CREATE FUNCTION public.klasse_sms_ack_diagnosed(p_token_hash text,p_job uuid,p_lease uuid,p_result text,p_reference integer,p_diagnostic_reason text,p_modem_code text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE ack jsonb;
+BEGIN
+ IF p_diagnostic_reason IS NULL OR p_diagnostic_reason NOT IN ('invalid_payload','authorization_expired','port_open_failed','setup_timeout','setup_rejected','setup_io_error','setup_protocol_error','prompt_timeout','prompt_rejected','prompt_io_error','prompt_protocol_error','submit_timeout','submit_rejected','submit_io_error','submit_protocol_error','submit_missing_reference')
+ OR p_result IS NULL OR NOT ((p_result='not_sent' AND p_diagnostic_reason NOT LIKE 'submit_%') OR (p_result='uncertain' AND p_diagnostic_reason LIKE 'submit_%'))
+ OR (p_modem_code IS NOT NULL AND (p_modem_code !~ '^(CMS|CME):[0-9]{1,4}$' OR p_diagnostic_reason NOT LIKE '%_rejected'))
+ THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
+ ack:=public.klasse_sms_worker(p_token_hash,'ack',p_job,p_lease,p_result,p_reference);
+ IF ack->>'ok' IS DISTINCT FROM 'true' THEN RETURN ack; END IF;
+ UPDATE klasse_connect_private.sms_outbox o SET diagnostic_reason=p_diagnostic_reason,modem_code=p_modem_code
+ FROM klasse_connect_private.gateways g
+ WHERE o.id=p_job AND o.lease_id=p_lease AND o.state=p_result AND o.gateway_id=g.id AND o.escola_id=g.escola_id
+ AND g.token_hash=p_token_hash AND g.revoked_at IS NULL AND g.paired_at IS NOT NULL
+ AND o.failure_reason IN ('modem_not_sent','modem_uncertain') AND o.diagnostic_reason IS NULL;
+ -- An idempotent ACK must never change the first observed terminal evidence.
+ RETURN ack;
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_sms_ack_diagnosed(text,uuid,uuid,text,integer,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_ack_diagnosed(text,uuid,uuid,text,integer,text,text) TO service_role;
 
 -- SOURCE: central.sql SHA256 7cf74b6bd5a137bae7c97bde550ee71cd3f97f5bce548a51a9b79499f7af0e92
 -- Candidate, after gateway.sql and queue.sql.
@@ -2259,7 +2285,7 @@ END $$;
 
 -- Candidate remains unavailable outside disposable tests until homologated.
 
--- SOURCE: observability.sql SHA256 259ebac3386a47fe5ddfe1765737b2b709c00eff4a917b29160a13a30bff7814
+-- SOURCE: observability.sql SHA256 c1fc6504592973942ecfc087ad538297b416a0f284448313ba78abcef4ec1483
 -- School-scoped operational diagnostics, after all source adapters.
 CREATE INDEX sms_signal_school_recent_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at DESC);
 CREATE FUNCTION klasse_connect_private.sms_school_health(p_school uuid)
@@ -2330,18 +2356,18 @@ BEGIN
  CASE WHEN o.failure_reason='business_invalidated' THEN 'start'
  WHEN o.failure_reason='orphaned_sending' THEN 'reconciliation'
  WHEN o.state IN ('queued','leased') THEN 'queue' ELSE 'ack' END AS stage,
- coalesce(o.failure_reason,CASE WHEN o.state IN ('queued','leased') THEN 'expired' ELSE 'unknown' END) AS reason,
+ coalesce(o.diagnostic_reason,o.failure_reason,CASE WHEN o.state IN ('queued','leased') THEN 'expired' ELSE 'unknown' END) AS reason,
  CASE WHEN o.state IN ('queued','leased') THEN 'expired' ELSE o.state END AS status,
- coalesce(o.finished_at,o.expires_at) AS occurred_at,NULL::text AS sqlstate,0::smallint AS attempts
+ coalesce(o.finished_at,o.expires_at) AS occurred_at,NULL::text AS sqlstate,0::smallint AS attempts,o.modem_code
  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.created_at>=n-interval '24 hours'
  AND (o.state IN ('not_sent','uncertain') OR o.state IN ('queued','leased') AND o.expires_at<=n)
  UNION ALL
  SELECT s.source_id::text,s.event_key,'enqueue',CASE WHEN s.outcome='failed' THEN 'signal_failed' ELSE 'signal_retrying' END,
- CASE WHEN s.outcome='failed' THEN 'failed' ELSE 'retrying' END,coalesce(s.processed_at,s.captured_at),s.last_sqlstate,s.attempts
+ CASE WHEN s.outcome='failed' THEN 'failed' ELSE 'retrying' END,coalesce(s.processed_at,s.captured_at),s.last_sqlstate,s.attempts,NULL::text
  FROM klasse_connect_private.sms_source_signals s WHERE s.escola_id=p_school AND s.captured_at>=n-interval '24 hours'
  AND (s.outcome='failed' OR s.processed_at IS NULL AND s.attempts>0)
  UNION ALL
- SELECT f.id::text,f.operation,f.stage,'prequeue_fault','failed',f.occurred_at,f.sqlstate,0::smallint
+ SELECT f.id::text,f.operation,f.stage,'prequeue_fault','failed',f.occurred_at,f.sqlstate,0::smallint,NULL::text
  FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=p_school AND f.occurred_at>=n-interval '24 hours'
  )
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,id,operation,stage,reason),'[]'::jsonb) INTO items FROM

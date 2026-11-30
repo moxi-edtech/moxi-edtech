@@ -72,6 +72,14 @@ class SmsTests(unittest.TestCase):
         self.assertEqual(replay, {"state":"accepted", "reference":42, "replayed":True})
         self.assertEqual(sum(w.endswith(b"\x1a") for w in port.writes), 1)
 
+    def test_existing_ledger_upgrade(self):
+        import sqlite3
+        path = Path(self.tmp.name) / "legacy.db"
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE sms_attempt(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,state TEXT NOT NULL,reference INTEGER)")
+            db.execute("INSERT INTO sms_attempt VALUES(?,?,?,?)",(self.id,"old","uncertain",None))
+        self.assertEqual(Ledger(path).result(self.id),{"state":"uncertain","reference":None})
+
     def test_payload_conflict(self):
         port = Port()
         self.send(port)
@@ -80,8 +88,14 @@ class SmsTests(unittest.TestCase):
 
     def test_error_after_submit_is_uncertain(self):
         port = Port(final=b"\r\n+CMS ERROR: 500\r\n")
-        self.assertEqual(self.send(port)["state"], "uncertain")
-        self.assertTrue(self.send(port)["replayed"])
+        result = self.send(port)
+        self.assertEqual(result["state"], "uncertain")
+        self.assertEqual(result["diagnostic_reason"], "submit_rejected")
+        self.assertEqual(result["modem_code"], "CMS:500")
+        self.ledger = Ledger(self.path)
+        replay = self.send(port)
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(replay["modem_code"], "CMS:500")
         self.assertEqual(sum(w.endswith(b"\x1a") for w in port.writes), 1)
 
     def test_ok_without_reference_is_uncertain(self):
@@ -89,7 +103,9 @@ class SmsTests(unittest.TestCase):
 
     def test_no_prompt_no_payload(self):
         port = Port(prompt=b"\r\nERROR\r\n")
-        self.assertEqual(self.send(port)["state"], "not_sent")
+        result = self.send(port)
+        self.assertEqual(result["state"], "not_sent")
+        self.assertEqual(result["diagnostic_reason"], "prompt_rejected")
         self.assertFalse(any(w.endswith(b"\x1a") for w in port.writes))
 
     def test_timeout_after_submit(self):

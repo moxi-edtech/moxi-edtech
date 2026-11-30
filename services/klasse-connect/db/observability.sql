@@ -69,18 +69,18 @@ BEGIN
  CASE WHEN o.failure_reason='business_invalidated' THEN 'start'
  WHEN o.failure_reason='orphaned_sending' THEN 'reconciliation'
  WHEN o.state IN ('queued','leased') THEN 'queue' ELSE 'ack' END AS stage,
- coalesce(o.failure_reason,CASE WHEN o.state IN ('queued','leased') THEN 'expired' ELSE 'unknown' END) AS reason,
+ coalesce(o.diagnostic_reason,o.failure_reason,CASE WHEN o.state IN ('queued','leased') THEN 'expired' ELSE 'unknown' END) AS reason,
  CASE WHEN o.state IN ('queued','leased') THEN 'expired' ELSE o.state END AS status,
- coalesce(o.finished_at,o.expires_at) AS occurred_at,NULL::text AS sqlstate,0::smallint AS attempts
+ coalesce(o.finished_at,o.expires_at) AS occurred_at,NULL::text AS sqlstate,0::smallint AS attempts,o.modem_code
  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.created_at>=n-interval '24 hours'
  AND (o.state IN ('not_sent','uncertain') OR o.state IN ('queued','leased') AND o.expires_at<=n)
  UNION ALL
  SELECT s.source_id::text,s.event_key,'enqueue',CASE WHEN s.outcome='failed' THEN 'signal_failed' ELSE 'signal_retrying' END,
- CASE WHEN s.outcome='failed' THEN 'failed' ELSE 'retrying' END,coalesce(s.processed_at,s.captured_at),s.last_sqlstate,s.attempts
+ CASE WHEN s.outcome='failed' THEN 'failed' ELSE 'retrying' END,coalesce(s.processed_at,s.captured_at),s.last_sqlstate,s.attempts,NULL::text
  FROM klasse_connect_private.sms_source_signals s WHERE s.escola_id=p_school AND s.captured_at>=n-interval '24 hours'
  AND (s.outcome='failed' OR s.processed_at IS NULL AND s.attempts>0)
  UNION ALL
- SELECT f.id::text,f.operation,f.stage,'prequeue_fault','failed',f.occurred_at,f.sqlstate,0::smallint
+ SELECT f.id::text,f.operation,f.stage,'prequeue_fault','failed',f.occurred_at,f.sqlstate,0::smallint,NULL::text
  FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=p_school AND f.occurred_at>=n-interval '24 hours'
  )
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,id,operation,stage,reason),'[]'::jsonb) INTO items FROM

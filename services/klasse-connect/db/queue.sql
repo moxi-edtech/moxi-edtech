@@ -9,6 +9,10 @@ CREATE TABLE klasse_connect_private.sms_outbox (
  body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70 AND btrim(body)<>''),
  created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
  expires_at timestamptz NOT NULL,
+ diagnostic_reason text CHECK(diagnostic_reason IN ('invalid_payload','authorization_expired','port_open_failed','setup_timeout','setup_rejected','setup_io_error','setup_protocol_error','prompt_timeout','prompt_rejected','prompt_io_error','prompt_protocol_error','submit_timeout','submit_rejected','submit_io_error','submit_protocol_error','submit_missing_reference')),
+ modem_code text CHECK(modem_code ~ '^(CMS|CME):[0-9]{1,4}$'),
+ CHECK(diagnostic_reason IS NULL OR (state='not_sent' AND diagnostic_reason NOT LIKE 'submit_%') OR (state='uncertain' AND diagnostic_reason LIKE 'submit_%')),
+ CHECK(modem_code IS NULL OR (diagnostic_reason IS NOT NULL AND diagnostic_reason LIKE '%_rejected')),
  failure_reason text CHECK(failure_reason IN ('business_invalidated','orphaned_sending','modem_not_sent','modem_uncertain')),
  state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','leased','sending','accepted','not_sent','uncertain')),
  gateway_id uuid,
@@ -184,5 +188,27 @@ END $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz) TO service_role;
-GRANT EXECUTE ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) TO service_role;-- Optional evidence ACK wrapper; the original RPC and agent contract remain valid.
+-- Evidence is restricted to typed codes, bound to the same token/job/lease,
+-- and written atomically with ACK. The first recorded evidence is immutable.
+CREATE FUNCTION public.klasse_sms_ack_diagnosed(p_token_hash text,p_job uuid,p_lease uuid,p_result text,p_reference integer,p_diagnostic_reason text,p_modem_code text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE ack jsonb;
+BEGIN
+ IF p_diagnostic_reason IS NULL OR p_diagnostic_reason NOT IN ('invalid_payload','authorization_expired','port_open_failed','setup_timeout','setup_rejected','setup_io_error','setup_protocol_error','prompt_timeout','prompt_rejected','prompt_io_error','prompt_protocol_error','submit_timeout','submit_rejected','submit_io_error','submit_protocol_error','submit_missing_reference')
+ OR p_result IS NULL OR NOT ((p_result='not_sent' AND p_diagnostic_reason NOT LIKE 'submit_%') OR (p_result='uncertain' AND p_diagnostic_reason LIKE 'submit_%'))
+ OR (p_modem_code IS NOT NULL AND (p_modem_code !~ '^(CMS|CME):[0-9]{1,4}$' OR p_diagnostic_reason NOT LIKE '%_rejected'))
+ THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
+ ack:=public.klasse_sms_worker(p_token_hash,'ack',p_job,p_lease,p_result,p_reference);
+ IF ack->>'ok' IS DISTINCT FROM 'true' THEN RETURN ack; END IF;
+ UPDATE klasse_connect_private.sms_outbox o SET diagnostic_reason=p_diagnostic_reason,modem_code=p_modem_code
+ FROM klasse_connect_private.gateways g
+ WHERE o.id=p_job AND o.lease_id=p_lease AND o.state=p_result AND o.gateway_id=g.id AND o.escola_id=g.escola_id
+ AND g.token_hash=p_token_hash AND g.revoked_at IS NULL AND g.paired_at IS NOT NULL
+ AND o.failure_reason IN ('modem_not_sent','modem_uncertain') AND o.diagnostic_reason IS NULL;
+ -- An idempotent ACK must never change the first observed terminal evidence.
+ RETURN ack;
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_sms_ack_diagnosed(text,uuid,uuid,text,integer,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_ack_diagnosed(text,uuid,uuid,text,integer,text,text) TO service_role;
 COMMIT;
