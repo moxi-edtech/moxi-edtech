@@ -24,7 +24,7 @@ export default async function CommunicationsPage({params}:{params:Promise<{id:st
   // Channel cards link to existing, independently authorized operations.
   const items=[
     ...(enabled&&access.smsManagement?[{title:"SMS",description:"Automações, histórico e equipamento da escola.",icon:RadioTower,path:"/operacoes/comunicacao/sms"}]:[]),
-    ...(financeEnabled&&access.finance?[{title:"Cobranças por SMS",description:"Seleccione o aluno na carteira e confirme o contacto autorizado.",icon:Wallet,path:"/financeiro/cobrancas"}]:[]),
+    ...(financeEnabled&&access.finance?[{title:"Cobranças por SMS",description:"Seleccione o aluno na carteira e confirme o contacto autorizado.",icon:Wallet,path:"/operacoes/financeiro/cobrancas"}]:[]),
     ...(access.notices?[{title:"Avisos no portal",description:"Publique avisos para a comunidade escolar.",icon:Megaphone,path:"/operacoes/avisos/novo"}]:[]),
     {title:"WhatsApp",description:"Consulte a central de conversas existente.",icon:MessageSquare,path:"/operacoes/comunicacao/whatsapp"}
   ];
