@@ -53,6 +53,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
       .from('alunos')
       .update({ deleted_at: null, deleted_by: null, deletion_reason: null, status: 'ativo' } as any)
       .eq('id', alunoId)
+    if (updErr?.message === 'IDENTITY_ARCHIVE_LINK_ACTIVE' || updErr?.message === 'IDENTITY_REVIEW_REQUIRED') return NextResponse.json({ ok: false, code: 'IDENTITY_REVIEW_REQUIRED', error: 'Este processo deve ser restaurado pela Central de Reconciliação.' }, { status: 409 })
     if (updErr) return NextResponse.json({ ok: false, error: updErr.message }, { status: 400 })
 
     try {
