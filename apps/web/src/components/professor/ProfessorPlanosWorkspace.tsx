@@ -70,7 +70,7 @@ export function ProfessorPlanosWorkspace({ embedded = false, requestedTurmaId = 
   }, [embedded, requestedTurmaId, requestedDisciplinaId, initialAgenda, read, begin, isCurrent, finish]);
 
   useEffect(() => { void load(); return cancel; }, [load, cancel]);
-  usePortalResourceRevalidation("/api/professor/planos-aula", () => { void load(false); }, loading || dirty || saving);
+  usePortalResourceRevalidation("/api/professor/planos-aula", () => { void load(false); }, loading || dirty || saving, Boolean(embedded && requestedTurmaId && requestedDisciplinaId));
 
   const selectedAssignment = useMemo(() => assignments.find((item) => item.turma_id === form.turma_id && item.disciplina_id === form.disciplina_id), [assignments, form.disciplina_id, form.turma_id]);
   const update = (key: keyof typeof emptyForm, value: string) => { setDirty(true); setForm((current) => ({ ...current, [key]: value })); };

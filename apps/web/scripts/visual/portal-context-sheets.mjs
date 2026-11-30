@@ -490,27 +490,26 @@ async function validateDashboardNavigation() {
     await visit("professor-com-turmas");
     const turma = page.getByRole("button",{name:/Matemática.*Língua Portuguesa/}).first();
     await turma.click();
-    const tab = label => dialog.getByRole("tab", { name:label, exact:true }).click();
+    const tab = label => dialog.getByRole("button", { name:label, exact:true }).click();
     const shell = await dialog.elementHandle();
     await dialog.getByText("Aluno sintético",{exact:true}).waitFor();
-    assert.equal(await count("/api/professor/planos-aula"),0,"first visit loaded hidden plans");
-    assert.equal(await count("/api/professor/materiais-pedagogicos"),0,"first visit loaded hidden materials");
-    assert.equal(await count("/api/professor/pauta"),0,"first visit loaded hidden grades");
+    await page.waitForLoadState("networkidle");
+    await assertNoRepeat(["/api/*"], () => tab("Notas"), "Primeira entrada em Notas antes de escolher disciplina");
     const footprint = async () => page.evaluate(()=>({nodes:document.querySelectorAll("*").length,heapBytes:performance.memory?.usedJSHeapSize??null,reads:window.drawerRequests.filter(r=>r.key.startsWith("GET ")).length}));
     const initialFootprint = await footprint();
-    await tab("Notas");
     const subject = dialog.getByRole("combobox", {name:"Disciplina",exact:true});
     await subject.selectOption("disc-mat");
     await dialog.getByRole("combobox", {name:"Trimestre"}).waitFor();
-    await tab("Chamada");
+    await assertNoRepeat(["/api/*"], () => tab("Chamada"), "Primeira chamada com a disciplina preparada");
     await dialog.getByLabel("Data da chamada").waitFor();
     assert.equal(await subject.inputValue(), "disc-mat");
     assert.equal(await dialog.getByRole("combobox", {name:"Turma",exact:true}).count(), 0);
-    for (const label of ["Planos","Materiais","Horário","Alunos"]) await tab(label);
+    await assertNoRepeat(["/api/*"], async () => {
+      for (const label of ["Plano de aula","Materiais","Horário da turma","Alunos da turma"]) await tab(label);
+    }, "Primeira entrada em cada operação");
     await child("Aluno sintético","Aluno sintético");
-    await assertNoRepeat(["/api/professor/atribuicoes","/api/professor/agenda","/api/professor/planos-aula",
-      "/api/professor/materiais-pedagogicos","/api/professor/turmas/*"], async () => {
-      for (const label of ["Chamada","Notas","Horário","Materiais","Planos"]) await tab(label);
+    await assertNoRepeat(["/api/*"], async () => {
+      for (const label of ["Chamada","Notas","Horário da turma","Materiais","Plano de aula"]) await tab(label);
     }, "Turma: alternância entre abas visitadas");
     await tab("Notas");
     const grade = dialog.locator('input[inputmode="decimal"]:visible:enabled').first();
@@ -518,11 +517,11 @@ async function validateDashboardNavigation() {
     await tab("Chamada");
     await tab("Notas");
     assert.equal(Number(await grade.inputValue()),16,"a nota por guardar perdeu-se na troca de aba");
-    await tab("Planos");
+    await tab("Plano de aula");
     await dialog.locator("#plan-tema").fill("Plano por guardar");
     await tab("Notas");
     assert.ok(await subject.isDisabled());
-    await tab("Planos");
+    await tab("Plano de aula");
     assert.equal(await dialog.locator("#plan-tema").inputValue(),"Plano por guardar");
     assert.ok(await shell.evaluate(node => node === document.querySelector('[role="dialog"]')));
     assert.equal(await count("/api/professor/atribuicoes"),0);
@@ -534,10 +533,10 @@ async function validateDashboardNavigation() {
     await dialog.getByText("Aluno da manhã",{exact:true}).waitFor();
     assert.equal(await dialog.getByText("Aluno sintético",{exact:true}).count(),0);
     const singleDepth = await page.evaluate(() => history.length);
-    await tab("Chamada");
+    await assertNoRepeat(["/api/*"], () => tab("Chamada"), "Primeira entrada na turma com disciplina única");
     await dialog.getByLabel("Data da chamada").waitFor();
     assert.equal(await dialog.getByRole("combobox",{name:"Disciplina"}).count(),0);
-    await tab("Planos");
+    await tab("Plano de aula");
     assert.equal(await dialog.locator("#plan-tema").inputValue(),"");
     assert.equal(await page.evaluate(() => history.length),singleDepth);
     await close();

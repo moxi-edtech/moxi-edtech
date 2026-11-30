@@ -145,6 +145,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const navigation = usePortalDrawerNavigation()
   const read = navigation?.read
   const frameActive = useContext(PortalFrameActiveContext)
+  const visibleForPolling = useRef(frameActive);
+  useLayoutEffect(() => { visibleForPolling.current = frameActive }, [frameActive])
   const reopenLoadedKey = useRef<string | null>(null)
   const [anoLetivoId, setAnoLetivoId] = useState(requestedAnoLetivoId)
   const [atribs, setAtribs] = useState<Atrib[]>(fixedAssignment ? [fixedAssignment] : [])
@@ -278,13 +280,12 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       setReopenHistory([])
       return
     }
-    if (!frameActive) return
     const controller = new AbortController()
     const params = new URLSearchParams({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: String(trimestreSelecionado), ano_letivo_id: anoLetivoId })
     const key = params.toString()
     let inFlight = false
     const loadReopenRequests = async (fresh = false) => {
-      if (document.hidden || controller.signal.aborted || inFlight) return
+      if (document.hidden || (fresh && !visibleForPolling.current) || controller.signal.aborted || inFlight) return
       inFlight = true
       try {
         const response = await (read ? read(`/api/professor/notas/reabertura?${key}`, { fresh, signal: controller.signal }) : fetch(`/api/professor/notas/reabertura?${key}`, { cache: "no-store", signal: controller.signal }))
@@ -301,7 +302,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     if (reopenLoadedKey.current !== key) void loadReopenRequests()
     const timer = window.setInterval(() => void loadReopenRequests(true), 30_000)
     return () => { controller.abort(); window.clearInterval(timer) }
-  }, [turmaId, disciplinaId, trimestreSelecionado, anoLetivoId, frameActive, read, selectedPeriodReady])
+  }, [turmaId, disciplinaId, trimestreSelecionado, anoLetivoId, read, selectedPeriodReady])
 
   const handleRequestReopen = async () => {
     if (requestingReopen) return
