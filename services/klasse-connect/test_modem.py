@@ -81,7 +81,7 @@ class ProbeTests(unittest.TestCase):
     def test_timeout_aborts(self):
         replies = good()
         replies["AT+CPIN?"] = b""
-        with patch("modem.time.monotonic", side_effect=range(1000)):
+        with patch("modem.time.monotonic", side_effect=(i / 100 for i in range(10000))):
             status, port = self.run_probe(replies)
         self.assertEqual(status.state, "unverified")
         self.assertEqual(port.commands, ["AT", "AT+CPIN?"])

@@ -1,4 +1,4 @@
-# KLASSE Connect — fase 1: qualificação do modem
+# KLASSE Connect — fases 1 e 2: qualificação e transporte SMS
 
 Prova de conceito local, isolada do monorepo web. Requer Python 3.10+ e um modem com interface serial AT. Windows primeiro; não é ainda um instalador nem um serviço permanente.
 
@@ -19,7 +19,9 @@ O probe não envia mensagens, desbloqueia SIM, muda configuração do modem ou r
 ## Handoff
 
 - Implementado: enumeração serial, filtro USB aprovado, sondagem AT com timeouts e limites, verificação SIM/rede/sinal/capacidade de texto, testes simulados.
-- Pendente P0: homologar modem e SIM Unitel/Africell, envio de teste explícito com destinatário autorizado, codificação GSM/PDU e relatório de entrega; sem retries automáticos após resultado incerto.
+- Implementado fase 2: transporte PDU UCS-2 de segmento único (até 70 caracteres BMP), destino E.164, pedido de relatório de entrega, confirmação do modem separada de entrega, reserva SQLite persistente e bloqueio de replay, incluindo concorrência e falhas após submissão. API interna Python, não exposta à UI nem à cloud.
+- Pendente P0: homologar modem e SIM Unitel/Africell, porta PDU dedicada, envio de teste explícito autorizado, recepção/correlação de relatórios, GSM-7 e concatenação, consulta de saldo específica da operadora. Não há retries automáticos. Uma falha antes do payload é not_sent, após o payload é uncertain, +CMGS e OK é accepted. O ledger é por agente, não garante deduplicação entre dispositivos nem após eliminação do ficheiro. Fingerprints não são anonimização; guardar o DB em pasta de acesso restrito. Uma reserva órfã permanece uncertain. A cloud deve preservar o mesmo ID e nunca redistribuir automaticamente um resultado ambíguo.
+- CI anterior: 2/4; corrigido relógio simulado que expirava antes de consumir AT. Nova execução necessária.
 - Pendente P0 cloud: pairing de utilização única, credencial revogável por gateway, heartbeat derivado do servidor e expiração; nenhum service_role no cliente. RLS e operações atómicas de claim/ack, isolamento por escola, limites e consentimento. Não confiar em escola_id enviado pelo agente.
 - Pendente: integrar campanhas e modelos existentes (financeiro/cobrancas), preservar estados reais e impedir que uma cobrança registada como enviada sem disparo físico seja tratada como comprovativo de SMS. Não alterar os fluxos actuais nesta fase.
 - Pendente: instalador Windows assinado, arranque automático, fila durável, recuperação e reconexão; monitorização no Super Admin e UI de configuração da escola.
