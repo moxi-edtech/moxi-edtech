@@ -2,16 +2,19 @@
 [CmdletBinding()]
 param([switch]$AllowUnsignedPilot)
 $ErrorActionPreference = 'Stop'
+# Use inbox Windows PowerShell modules, never inherited PowerShell 7/user modules.
+Import-Module "$PSHOME\Modules\ScheduledTasks\ScheduledTasks.psd1" -ErrorAction Stop
 # Signed releases require trusted signatures; unsigned pilot is explicitly selected by the embedded launcher.
 $src = Join-Path $PSScriptRoot 'app'
 $executables = @('KLASSE-Connect\KLASSE-Connect.exe','KLASSE-Background\KLASSE-Background.exe','KLASSE-Setup\KLASSE-Setup.exe')
 function Assert-ReleaseSignature([string]$Path,[string]$Subject) {
-    $sig=Get-AuthenticodeSignature -LiteralPath $Path
+    $sig=Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $Path
     if ($sig.Status -ne 'Valid' -or -not $sig.TimeStamperCertificate -or
         ($Subject -and $sig.SignerCertificate.Subject -cne $Subject)) { throw 'Assinatura digital invalida.' }
     return $sig.SignerCertificate.Subject
 }
 if (-not $AllowUnsignedPilot) {
+    Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1" -ErrorAction Stop
     $publisher = Assert-ReleaseSignature $PSCommandPath ''
     foreach ($exe in $executables) {
         $null = Assert-ReleaseSignature (Join-Path $src $exe) $publisher

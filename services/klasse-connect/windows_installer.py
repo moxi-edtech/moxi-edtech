@@ -1,5 +1,6 @@
 """Single-file Windows installer entry point; no elevation or policy bypass."""
 import os
+import ntpath
 from pathlib import Path
 import subprocess
 import tempfile
@@ -40,6 +41,19 @@ def child_environment():
         # Do not leak the one-file Tcl/Tk bundle paths to the installed wizard.
         for name in ("TCL_LIBRARY", "TK_LIBRARY"):
             env.pop(name, None)
+    if sys.platform == "win32":
+        # A process launched from pwsh 7 can inherit its PSModulePath and
+        # module analysis cache. Windows PowerShell 5.1 cannot load those
+        # .NET modules. This installer uses only the inbox Windows modules.
+        # Keep the parent environment untouched and do not search user modules.
+        system_root = os.environ.get("SystemRoot", r"C:\Windows")
+        system32 = ntpath.join(system_root, "System32")
+        ps_home = ntpath.join(system32, "WindowsPowerShell", "v1.0")
+        for name in tuple(env):
+            if name.upper() in ("PSMODULEPATH", "PSMODULEANALYSISCACHEPATH", "PATH"):
+                env.pop(name)
+        env["PSModulePath"] = ntpath.join(ps_home, "Modules")
+        env["PATH"] = ";".join((system32, system_root, ntpath.join(system32, "Wbem"), ps_home))
     return env
 
 def run_external(args, **kwargs):
@@ -67,13 +81,14 @@ def verify(root, installer, *, run=run_external, diagnostic=None):
     diagnostic_line(diagnostic, "stage=signature_verification")
     command = r"""
 $ErrorActionPreference='Stop'
-$a=Get-AuthenticodeSignature -LiteralPath $env:KLASSE_SETUP_EXE
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1" -ErrorAction Stop
+$a=Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $env:KLASSE_SETUP_EXE
 $files=@($env:KLASSE_INSTALL_SCRIPT)
 foreach ($name in @('KLASSE-Connect','KLASSE-Background','KLASSE-Setup')) {
     $files += Join-Path $env:KLASSE_PAYLOAD_ROOT "app\$name\$name.exe"
 }
 $sigs=@($a)
-foreach ($file in $files) { $sigs += Get-AuthenticodeSignature -LiteralPath $file }
+foreach ($file in $files) { $sigs += Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $file }
 if (@($sigs | Where-Object { $_.Status -ne 'NotSigned' }).Count -eq 0) { exit 10 }
 foreach ($sig in $sigs) {
     if ($sig.Status -ne 'Valid' -or -not $sig.TimeStamperCertificate -or

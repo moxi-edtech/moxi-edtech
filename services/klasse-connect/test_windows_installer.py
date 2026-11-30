@@ -1,8 +1,9 @@
 import tempfile
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import windows_installer as installer
 
 class InstallerTests(unittest.TestCase):
@@ -14,6 +15,31 @@ class InstallerTests(unittest.TestCase):
             p = self.root / name
             p.parent.mkdir(parents=True, exist_ok=True)
             p.touch()
+
+    def test_native_windows_modules_ignore_inherited_pwsh_environment(self):
+        inherited = {
+            "SystemRoot": r"D:\Windows",
+            "PSModulePath": r"C:\Program Files\PowerShell\7\Modules",
+            "PSModuleAnalysisCachePath": r"C:\pwsh7\cache",
+            "PATH": r"C:\Program Files\PowerShell\7",
+            "LOCALAPPDATA": r"C:\Users\fixture\AppData\Local",
+        }
+        with patch.dict(os.environ, inherited, clear=True), patch.object(installer.sys,"platform","win32"):
+            child = installer.child_environment()
+            self.assertEqual(child["PSModulePath"],r"D:\Windows\System32\WindowsPowerShell\v1.0\Modules")
+            self.assertEqual(child["PATH"],r"D:\Windows\System32;D:\Windows;D:\Windows\System32\Wbem;D:\Windows\System32\WindowsPowerShell\v1.0")
+            self.assertNotIn("PSModuleAnalysisCachePath",child)
+            self.assertEqual(child["LOCALAPPDATA"],inherited["LOCALAPPDATA"])
+            self.assertEqual(os.environ["PSModulePath"],inherited["PSModulePath"])
+
+    def test_native_signature_module_import_is_explicit_and_fail_closed(self):
+        run=Mock(return_value=SimpleNamespace(returncode=1))
+        with self.assertRaises(OSError):
+            installer.install(self.root,Path("setup.exe"),run=run)
+        command=run.call_args.args[0][-1]
+        self.assertIn(r'Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1" -ErrorAction Stop',command)
+        self.assertIn(r"Microsoft.PowerShell.Security\Get-AuthenticodeSignature",command)
+        run.assert_called_once()
 
     def test_ci_diagnostic_captures_signature_failure_before_install(self):
         log=self.root/"smoke.log"
