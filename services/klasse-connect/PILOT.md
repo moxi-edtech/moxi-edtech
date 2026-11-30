@@ -13,6 +13,16 @@ Estado: candidato, não activado. Não executar SQL de candidato directamente no
 
 ## Gate 2 — Windows e equipamento
 
+Requisito: internet própria da escola por Wi-Fi/cabo, sem rota padrão pelo modem. Preferir modo só-serial sem interface de dados, quando suportado. Homologar a configuração por modelo/firmware; não aplicar comandos AT genéricos nem desactivar o dispositivo USB completo (a porta COM deve permanecer disponível).
+
+### Checklist de rota segura (sem SMS, presença apenas)
+
+- [ ] Medir velocidade e latência na internet da escola com o modem desligado, usando os mesmos destinos e método em todas as medições.
+- [ ] Ligar o modem e repetir as medições; verificar diferenças, consumo do SIM e continuidade da conexão.
+- [ ] Executar `route print` e `ipconfig /all` localmente: confirmar a rota padrão IPv4 no Wi-Fi/cabo e verificar DNS; comparar métricas e confirmar que nenhuma rota padrão móvel fica como recurso. Inspeccionar IPv6 e rotas específicas manualmente. Não anexar saídas brutas que contenham IPs, MAC ou dados pessoais.
+- [ ] Identificar adaptadores de rede criados pelo modem, documentar por modelo se devem permanecer desactivados ou ter métrica ajustada por TI autorizado. Preferir desactivar apenas a interface de dados quando possível, preservando a porta COM. O probe apenas observa, nunca modifica.
+- [ ] Manter o agente de presença em heartbeat por uma hora, com associação e endpoint piloto previamente autorizados; registar heartbeats esperados/recebidos, perdas, latência e mudança de rota. Sem executar worker de envio, sem `--enable-pilot-send`, sem SMS, sem activar flags nesta tarefa. Teste físico futuro, não executado nesta rodada.
+
 - [ ] Obter pacote CI da revisão exacta; validar hash e assinar binários e instalador com certificado de distribuição aprovado. Não distribuir o pacote unsigned como produção.
 - [ ] Instalar em conta Windows dedicada de privilégio limitado; execução agendada no login é a capacidade actual. Serviço antes do login e recuperação automática ainda exigem homologação; não copiar credencial DPAPI entre contas/máquinas.
 - [ ] Identificar VID:PID e porta AT de modem dedicado com probe.py; validar fingerprint, SIM, registo de rede e transporte PDU. Não sondar USB desconhecido.

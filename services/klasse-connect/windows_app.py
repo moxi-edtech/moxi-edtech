@@ -11,6 +11,7 @@ from pathlib import Path
 from agent import post, Unauthorized, TOKEN
 from windows_store import data_dir, load, save, validate
 import worker
+from setup_wizard import select_modem
 
 
 @contextmanager
@@ -48,9 +49,13 @@ def configure(root):
         except Unauthorized:
             pass
     else:
+        selected=select_modem()
+        if selected is None:
+            print("Configuração não concluída. Nenhuma associação criada.")
+            return 2
         cfg=validate({"token":secrets.token_hex(32),
-                      "fingerprint":input("Fingerprint do modem: ").strip(),
-                      "usb_ids":input("USB VID:PID (separados por espaco): ").split(),
+                      "fingerprint":selected.fingerprint,
+                      "usb_ids":list(selected.usb_ids),
                       "paired":False})
         save(cfg,root)
     code=getpass.getpass("Codigo de associacao: ").strip()

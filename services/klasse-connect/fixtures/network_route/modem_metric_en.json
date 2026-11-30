@@ -1,0 +1,50 @@
+{
+  "adapters": [
+    {
+      "index": 7,
+      "description": "Intel Wi-Fi 6 AX201",
+      "type": 71,
+      "medium": 9,
+      "vid": null,
+      "pid": null,
+      "physical": true
+    },
+    {
+      "index": 18,
+      "description": "HUAWEI Mobile Connect - Network Card",
+      "type": 6,
+      "medium": 0,
+      "vid": "12d1",
+      "pid": "1506",
+      "physical": true
+    }
+  ],
+  "interfaces": [
+    {
+      "index": 7,
+      "metric": 25,
+      "connected": true
+    },
+    {
+      "index": 18,
+      "metric": 5,
+      "connected": true
+    }
+  ],
+  "routes": [
+    {
+      "index": 7,
+      "metric": 0
+    }
+  ],
+  "dns": [
+    {
+      "index": 7,
+      "configured": true
+    },
+    {
+      "index": 18,
+      "configured": false
+    }
+  ]
+}

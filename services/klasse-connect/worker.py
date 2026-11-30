@@ -1,5 +1,6 @@
 """Opt-in pilot queue consumer. No local listener and no automatic SMS retry."""
 import argparse
+import logging
 import os
 import random
 import time
@@ -8,6 +9,7 @@ from uuid import UUID
 from agent import post, TOKEN, Unauthorized
 from hardware import discover, fingerprint
 from probe import usb_id
+from network_route import RouteMonitor
 from sms import Ledger, SubmissionWindow, encode_submit, submit_once
 
 
@@ -67,11 +69,13 @@ def main(argv=None, *, credential=None):
                              exclusive=True if os.name=="posix" else None)
     ledger = Ledger(args.ledger)
     send = lambda payload: post(token, payload)
+    route = RouteMonitor(approved)
     delay=5
     while True:
         try:
             state, hw, port=discover(list_ports.comports(),approved,open_checked,args.fingerprint)
-            send({"action":"heartbeat","state":state,"fingerprint":hw})
+            send({"action":"heartbeat","state":state,"fingerprint":hw,
+                  "network_route":route.status()})
             # Even absent hosts may reconcile an old authorization. They cannot claim new work.
             processed = process_one(send, ledger, lambda: open_checked(port))
             delay=5
@@ -85,4 +89,5 @@ def main(argv=None, *, credential=None):
 
 
 if __name__=="__main__":
+    logging.basicConfig(level=logging.INFO)
     main()

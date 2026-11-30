@@ -11,7 +11,8 @@ const job = z.string().uuid();
 const diagnosticReason = z.enum(["invalid_payload","authorization_expired","port_open_failed","setup_timeout","setup_rejected","setup_io_error","setup_protocol_error","prompt_timeout","prompt_rejected","prompt_io_error","prompt_protocol_error","submit_timeout","submit_rejected","submit_io_error","submit_protocol_error","submit_missing_reference"]);
 const payload = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pair"), code: token }).strict(),
-  z.object({ action: z.literal("heartbeat"), state: z.enum(["absent","unverified","not_ready","ready_for_test"]), fingerprint: token.nullable().optional() }).strict(),
+  // Diagnostic only; accepted from new agents, never passed into queue/heartbeat SQL.
+  z.object({ action: z.literal("heartbeat"), state: z.enum(["absent","unverified","not_ready","ready_for_test"]), fingerprint: token.nullable().optional(), network_route: z.enum(["route_ok","modem_default_route","modem_metric_lower","route_unknown"]).optional() }).strict(),
   z.object({ action: z.literal("claim") }).strict(),
   z.object({ action: z.literal("start"), id: job, lease: job }).strict(),
   z.object({ action: z.literal("ack"), id: job, lease: job, result: z.enum(["accepted","not_sent","uncertain"]), reference: z.number().int().min(0).max(255).nullable(), diagnostic_reason: diagnosticReason.optional(), modem_code: z.string().regex(/^(CMS|CME):[0-9]{1,4}$/).optional() }).strict(),

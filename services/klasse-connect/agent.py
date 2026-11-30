@@ -2,6 +2,7 @@
 import argparse
 import getpass
 import json
+import logging
 import os
 import random
 import re
@@ -12,6 +13,7 @@ import urllib.request
 from modem import probe
 from probe import usb_id
 from hardware import discover
+from network_route import RouteMonitor
 
 ENDPOINT = "https://app.klasse.ao/api/workers/klasse-connect"
 TOKEN = re.compile(r"[a-f0-9]{64}")
@@ -95,6 +97,7 @@ def main():
             parser.exit(1, "Pairing not confirmed. Try heartbeat with the same token before issuing another code.\n")
         print("Pairing confirmed. Start the worker separately.")
         return 0
+    route = RouteMonitor(set(args.usb_id))
     delay = 5
     while True:
         try:
@@ -105,7 +108,8 @@ def main():
                     name,baudrate=115200,timeout=0.1,write_timeout=1,exclusive=True if os.name=="posix" else None))
             except (OSError, ImportError):
                 state, hw = "unverified", None
-            post(token, {"action": "heartbeat", "state": state, "fingerprint": hw})
+            post(token, {"action": "heartbeat", "state": state, "fingerprint": hw,
+                         "network_route": route.status()})
             print("Heartbeat:", state, flush=True)
             delay = 5
             time.sleep(60 + random.uniform(0, 5))
@@ -118,4 +122,5 @@ def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()

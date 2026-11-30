@@ -1,5 +1,25 @@
 # KLASSE Connect — fases 1 e 2: qualificação e transporte SMS
 
+
+## Requisito operacional — internet própria e rota IPv4 segura (candidato)
+
+O computador deve aceder à cloud KLASSE pela internet da escola (Wi-Fi ou cabo). O modem USB deve servir o transporte serial AT/PDU, não a ligação de dados do computador. O modo recomendado é só-serial, sem interface de dados, quando o modelo o permite; o procedimento é específico do modelo/firmware e deve ser homologado. Não se prescrevem comandos AT de mudança de modo.
+
+O diagnóstico Windows usa `Get-NetAdapter`, `Get-NetIPInterface`, `Get-NetRoute` e `Get-DnsClientServerAddress` (API CIM/NetTCPIP, somente leitura; saída JSON independente do idioma). Verifica a rota IPv4 activa `0.0.0.0/0`, soma da métrica da rota e da interface, métricas de interfaces conectadas e presença de DNS. Identifica adaptadores por VID/PID aprovado, descrição/fabricante e tipo de rede; a identificação por descrição é heurística, não prova de identidade física. Interface USB/RNDIS ambígua, dados incompletos e rotas preferenciais desconhecidas não recebem confirmação de segurança.
+
+| Estado | Significado |
+|---|---|
+| `route_ok` | Wi-Fi/cabo preferencial, sem rota padrão móvel activa nem métrica móvel inferior detectada. Não certifica DNS, IPv6 ou o caminho de cada pedido HTTPS. |
+| `modem_default_route` | Adaptador móvel com rota padrão activa, mesmo secundária/de recurso ou empatada. |
+| `modem_metric_lower` | Adaptador móvel conectado sem rota padrão activa, mas com métrica de interface inferior à melhor interface Wi-Fi/cabo conectada. |
+| `route_unknown` | Dados ausentes/ambíguos, falha/timeout da consulta, rota preferencial desconhecida ou plataforma não Windows. |
+
+`probe.py` apresenta a mensagem de rota em stderr e acrescenta `network_route` ao JSON de sondagem. `--list` conserva o array JSON original em stdout, colocando o relatório de rota em stderr. Os códigos de saída do probe continuam a reflectir apenas a sondagem do modem. O relatório usa rótulos de tipo e `ifIndex` (não nomes personalizados), métricas e indicador booleano/nulo de DNS; não devolve IPs, servidores DNS, MAC, SSID ou serial USB. DNS configurado no adaptador móvel produz aviso mesmo com `route_ok`. Confirmar manualmente a configuração e o DNS antes do piloto.
+
+O agente de presença e o worker Windows verificam no arranque e actualizam a observação junto dos heartbeats, no máximo uma vez por 120 s após cada consulta, com timeout de 8 s, fora de claim/START/ACK. A alteração é apenas diagnóstica: não bloqueia nem autoriza SMS, não muda estados, flags, fila, rede ou regras. O logger existente regista mudança de diagnóstico; o heartbeat envia apenas o enum opcional `network_route`. A API candidata aceita o enum, sem persistência SQL nem exposição no Super Admin nesta rodada. Publicar primeiro o contrato da API antes de distribuir o novo agente; servidores antigos rejeitam campos novos devido ao schema estrito. Não há novos pedidos HTTP.
+
+A verificação é um snapshot IPv4 e não garante tráfego efectivo por destino, DNS efectivo, IPv6, VPN, rotas mais específicas, proxy ou comportamento após hotplug. A identificação e os cmdlets exigem homologação física no Windows. Ver checklist de rota no `PILOT.md`. Testes simulados usam fixtures de texto JSON em português e inglês, sem comandos reais, rede, porta COM ou SMS.
+
 Prova de conceito local, isolada do monorepo web. Requer Python 3.10+ e um modem com interface serial AT. Windows primeiro; não é ainda um instalador nem um serviço permanente.
 
 ```sh
@@ -151,3 +171,7 @@ Novo teacher_automations.sql depois de audience_automations.sql. Terceiro domín
 Telemetria privada append-only em sms_prequeue_faults, grava somente escola, operação permitida, etapa, SQLSTATE e data; captura nos handlers de pagamentos, recibos, frequência, matrícula, documentos, bolsas, admissões, audiências e docente, e handlers de descoberta/drenagem no worker. Admissões passam a preservar a operação original perante falha de captura; nenhum reenvio. Diagnóstico lê contador e incidentes por escola (24h), sem conteúdo livre. Teste injecta erro de captura e exige pagamento confirmado, ausência de sinal parcial, incidente e isolamento ACL/tenant. Ainda não recupera automaticamente origem perdida; falhas de transacção inteira ou indisponibilidade do próprio banco não garantem persistência e devem ser correlacionadas nos logs. Retenção pendente. Não altera gates, sem produção. CI pendente.
 
 - Diagnóstico físico tipado: agente distingue autorização expirada, payload incompatível, abertura serial, setup, prompt e submissão (timeout/rejeição/I/O/protocolo), ausência de referência +CMGS e CMS/CME numérico observado. SQLite migra schema de forma transaccional, persiste evidência antes do ACK inclusive uncertain, sem retry físico. RPC ACK adicional service_role usa autenticação/lease e terminalidade existentes, enumeração, código numérico e imutabilidade da primeira evidência; clientes antigos mantêm ACK original. Super Admin mostra motivo específico se existir, nunca deduz saldo ou SIM a partir de código genérico. Testes de legado, replay, ACK tenant/state e evidência física. CI pendente e hardware não homologado. Flags mantidas, sem produção.
+
+## Fase 29 — componentes dos sprints 1–3
+
+Ver [SPRINTS.md](SPRINTS.md). Diagnóstico de rede somente leitura no probe e agente, aceitação opcional no heartbeat sem persistência SQL, configuração CLI guiada e planeador GSM-7/UCS-2 multipart isolado do envio. Testes locais 79 aprovados, 2 DPAPI ignorados. CI novo pendente. Paridade RAA histórica não encerrada; nenhuma flag alterada, sem produção.

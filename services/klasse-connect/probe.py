@@ -2,8 +2,10 @@
 import argparse
 import json
 import re
+import sys
 
 from modem import probe
+from network_route import check_network_route
 
 
 def usb_id(value):
@@ -29,17 +31,23 @@ def main():
         parser.exit(2, "Install dependencies from requirements.txt first.\n")
 
     ports = list(list_ports.comports())
+    approved = set(args.usb_id or ())
+    if args.port:
+        approved.update((p.vid, p.pid) for p in ports
+                        if p.device == args.port and p.vid is not None and p.pid is not None)
+    route = check_network_route(approved)
+    print(route.message(), file=sys.stderr)
     if args.list:
+        print(json.dumps({"network_route": route.as_dict()}, ensure_ascii=False), file=sys.stderr)
         print(json.dumps([{"port": p.device, "vid": p.vid, "pid": p.pid}
                           for p in ports]))
         return 0
     if args.port:
         candidates = [args.port]
     else:
-        approved = set(args.usb_id)
         candidates = sorted({p.device for p in ports if (p.vid, p.pid) in approved})
     if not candidates:
-        print(json.dumps({"state": "absent", "modems": []}))
+        print(json.dumps({"state": "absent", "modems": [], "network_route": route.as_dict()}))
         return 1
 
     def open_port(name):
@@ -49,7 +57,7 @@ def main():
                              write_timeout=1, exclusive=True if os.name == "posix" else None)
 
     statuses = [probe(name, open_port) for name in candidates]
-    print(json.dumps({"modems": [status.as_dict() for status in statuses]}))
+    print(json.dumps({"modems": [status.as_dict() for status in statuses], "network_route": route.as_dict()}))
     return 0 if any(s.state == "ready_for_test" for s in statuses) else 1
 
 
