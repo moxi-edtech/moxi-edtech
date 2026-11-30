@@ -31,6 +31,22 @@ DO $$ BEGIN
  IF klasse_connect_private.renewal_sms_eligible('10000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000012','c0000000-0000-4000-8000-000000000002') IS NOT NULL THEN RAISE EXCEPTION 'tenant bypass'; END IF;
  IF klasse_connect_private.renewal_sms_eligible('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000012','c0000000-0000-4000-8000-000000000002') IS DISTINCT FROM '50000000-0000-4000-8000-000000000012'::uuid THEN RAISE EXCEPTION 'valid source rejected'; END IF;
 END $$;
+-- Fail closed for an incomplete RAA result, explicit zero price, and a pending request.
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='40000000-0000-4000-8000-000000000012'; w uuid:='c0000000-0000-4000-8000-000000000002';
+BEGIN
+ UPDATE public.fixture_renewal_raa SET decision='pendente';
+ IF klasse_connect_private.renewal_sms_eligible(s,a,w) IS NOT NULL THEN RAISE EXCEPTION 'pending RAA accepted'; END IF;
+ UPDATE public.fixture_renewal_raa SET decision='transitou';
+ INSERT INTO public.financeiro_tabelas(id,escola_id,ano_letivo,classe_id,valor_confirmacao) VALUES
+ ('c0000000-0000-4000-8000-000000000008',s,2027,'c0000000-0000-4000-8000-000000000004',0);
+ IF klasse_connect_private.renewal_sms_eligible(s,a,w) IS NOT NULL THEN RAISE EXCEPTION 'explicit zero price accepted'; END IF;
+ DELETE FROM public.financeiro_tabelas WHERE id='c0000000-0000-4000-8000-000000000008';
+ INSERT INTO public.candidaturas(id,escola_id,aluno_id,ano_letivo,source,status,nome_candidato,dados_candidato)
+ VALUES('c0000000-0000-4000-8000-000000000009',s,a,2027,'PORTAL_ALUNO_REMATRICULA','submetida','Fixture','{}');
+ IF klasse_connect_private.renewal_sms_eligible(s,a,w) IS NOT NULL THEN RAISE EXCEPTION 'pending candidature accepted'; END IF;
+ DELETE FROM public.candidaturas WHERE id='c0000000-0000-4000-8000-000000000009';
+END $$;
 -- No individual consent fixture: the school policy must discover the student.
 UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key='enrollment.renewal';
 SET ROLE authenticated;

@@ -13,13 +13,10 @@ INSERT INTO public.matriculas(id,escola_id,aluno_id,status,ativo,ano_letivo) VAL
 SET ROLE authenticated;
 SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-000000000001','scholarship.changed',true);
 RESET ROLE;
-SET ROLE service_role;
-SELECT public.klasse_sms_record_consent('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000010',gen_random_uuid(),now()+interval '1 day',false);
-SELECT public.klasse_sms_record_consent('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000011',gen_random_uuid(),now()+interval '1 day',false);
-RESET ROLE;
+-- No individual opt-in required by school policy.
 UPDATE public.matriculas SET bolsa_integral=true,bolsa_integral_inicio=current_date WHERE id='50000000-0000-4000-8000-000000000010';
 UPDATE public.matriculas SET bolsa_parcial_percentagem=50,bolsa_parcial_periodos='[{"inicio":"2026-01-01","percentagem":50}]' WHERE id='50000000-0000-4000-8000-000000000011';
-UPDATE public.matriculas SET bolsa_parcial_percentagem=50 WHERE id='50000000-0000-4000-8000-000000000011';
+UPDATE public.matriculas SET bolsa_parcial_percentagem=50.00 WHERE id='50000000-0000-4000-8000-000000000011';
 SET ROLE service_role;
 SELECT klasse_connect_private.drain_sms_signals('10000000-0000-4000-8000-000000000001');
 SELECT klasse_connect_private.drain_sms_signals('10000000-0000-4000-8000-000000000001');
@@ -29,7 +26,11 @@ DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid; b uuid;
 BEGIN
  SELECT id INTO a FROM klasse_connect_private.sms_outbox WHERE automation_event='scholarship.changed' AND origin_aluno='40000000-0000-4000-8000-000000000010';
  SELECT id INTO b FROM klasse_connect_private.sms_outbox WHERE automation_event='scholarship.changed' AND origin_aluno='40000000-0000-4000-8000-000000000011';
- IF a IS NULL OR b IS NULL OR NOT klasse_connect_private.automation_still_valid(s,a) OR NOT klasse_connect_private.automation_still_valid(s,b) THEN RAISE EXCEPTION 'scholarship queue invalid'; END IF;
+ IF a IS NULL OR b IS NULL THEN RAISE EXCEPTION 'scholarship queue missing (integral %, partial %)',a IS NOT NULL,b IS NOT NULL; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.scholarship_sms_source(s,'50000000-0000-4000-8000-000000000010')) THEN RAISE EXCEPTION 'scholarship integral source invalid'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.scholarship_sms_source(s,'50000000-0000-4000-8000-000000000011')) THEN RAISE EXCEPTION 'scholarship partial source invalid'; END IF;
+ IF klasse_connect_private.automation_still_valid(s,a) IS DISTINCT FROM true THEN RAISE EXCEPTION 'scholarship integral START invalid'; END IF;
+ IF klasse_connect_private.automation_still_valid(s,b) IS DISTINCT FROM true THEN RAISE EXCEPTION 'scholarship partial START invalid'; END IF;
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='scholarship.changed')<>2 THEN RAISE EXCEPTION 'duplicate scholarship'; END IF;
  IF klasse_connect_private.automation_still_valid('10000000-0000-4000-8000-000000000002',a) THEN RAISE EXCEPTION 'cross tenant scholarship'; END IF;
  UPDATE public.matriculas SET bolsa_integral=false,bolsa_integral_inicio=NULL WHERE id='50000000-0000-4000-8000-000000000010';

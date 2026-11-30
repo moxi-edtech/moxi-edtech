@@ -4,8 +4,8 @@ BEGIN;
 -- Strip free text from the competence chronology before deriving a version.
 CREATE FUNCTION klasse_connect_private.scholarship_sms_version(p_integral boolean,p_inicio date,p_percent numeric,p_periodos jsonb)
 RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path='' AS $$
- SELECT md5(jsonb_build_array(coalesce(p_integral,false),p_inicio,coalesce(p_percent,0),
- coalesce((SELECT jsonb_agg(jsonb_build_array(item->>'inicio',item->'percentagem') ORDER BY n)
+ SELECT md5(jsonb_build_array(coalesce(p_integral,false),p_inicio,trim_scale(coalesce(p_percent,0)),
+ coalesce((SELECT jsonb_agg(jsonb_build_array(item->>'inicio',trim_scale((item->>'percentagem')::numeric)) ORDER BY n)
  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_periodos)='array' THEN p_periodos ELSE '[]'::jsonb END) WITH ORDINALITY AS q(item,n)), '[]'::jsonb))::text);
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.scholarship_sms_version(boolean,date,numeric,jsonb) FROM PUBLIC,anon,authenticated,service_role;

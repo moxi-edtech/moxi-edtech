@@ -57,10 +57,10 @@ BEGIN
  WHERE t.escola_id=p_school AND t.id=origin.turma_id;
  IF NOT FOUND OR turma.curso_id IS NULL THEN RETURN NULL; END IF;
  raa:=public.resolve_raa_progression_for_matricula(p_school,origin.id);
- IF raa IS NULL OR coalesce(raa->>'efetivacao_matricula_bloqueada','false')<>'false' THEN RETURN NULL; END IF;
+ IF raa IS NULL OR raa->>'decision' IS NULL OR raa->>'destino' IS NULL OR coalesce(raa->>'efetivacao_matricula_bloqueada','false')<>'false' THEN RETURN NULL; END IF;
  IF NOT ((raa->>'decision' IN ('transitou','inscricao_condicional') AND raa->>'destino'='proxima_etapa')
  OR (raa->>'decision'='retido' AND raa->>'destino'='mesma_etapa')) IS TRUE THEN RETURN NULL; END IF;
- target_number:=coalesce(nullif((raa->'regime'->>'classe_num')::integer,0),
+ target_number:=coalesce((raa->'regime'->>'classe_num')::integer,
  CASE WHEN turma.numero>0 THEN turma.numero ELSE substring(turma.nome from '[0-9]{1,2}')::integer END);
  IF target_number IS NULL OR target_number<1 THEN RETURN NULL; END IF;
  IF raa->>'destino'='proxima_etapa' THEN target_number:=target_number+1; END IF;
@@ -84,7 +84,8 @@ BEGIN
  IF coalesce(fee,svc.valor_base,0)<=0 THEN RETURN NULL; END IF;
  RETURN origin.id;
 EXCEPTION WHEN OTHERS THEN
- -- Missing/changed schema or inaccessible policy cannot authorize START.
+ -- Fail closed and surface a non-PII diagnostic, rather than silently treating schema failures as ordinary ineligibility.
+ RAISE WARNING 'klasse_sms_renewal_eligibility_failed: %',SQLSTATE;
  RETURN NULL;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_eligible(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
