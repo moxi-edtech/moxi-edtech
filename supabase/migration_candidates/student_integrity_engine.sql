@@ -191,10 +191,14 @@ BEGIN
    RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
  END IF;
  SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.id),'[]'::jsonb) INTO v FROM (
-   SELECT c.id,c.escola_id,c.left_id,c.right_id,c.reason,c.detected_at,c.checked_at,'detected'::text AS origin,NULL::text AS source,NULL::uuid AS context_id,NULL::bigint AS occurrences
-   FROM internal.student_integrity_cases c WHERE c.status='open' AND (p_after IS NULL OR c.id>p_after)
+   SELECT c.id,c.escola_id,c.left_id,c.right_id,c.reason,c.detected_at,c.checked_at,'detected'::text AS origin,NULL::text AS source,NULL::uuid AS context_id,NULL::bigint AS occurrences,
+     a.numero_processo AS left_processo,b.numero_processo AS right_processo
+   FROM internal.student_integrity_cases c
+   LEFT JOIN public.alunos a ON a.id=c.left_id AND a.escola_id=c.escola_id
+   LEFT JOIN public.alunos b ON b.id=c.right_id AND b.escola_id=c.escola_id
+   WHERE c.status='open' AND (p_after IS NULL OR c.id>p_after)
    UNION ALL
-   SELECT r.id,r.escola_id,NULL::uuid,NULL::uuid,'operation_report',r.last_seen_at,r.last_seen_at,'reported',r.source,nullif(r.context_id,'00000000-0000-0000-0000-000000000000'::uuid),r.occurrences
+   SELECT r.id,r.escola_id,NULL::uuid,NULL::uuid,'operation_report',r.last_seen_at,r.last_seen_at,'reported',r.source,nullif(r.context_id,'00000000-0000-0000-0000-000000000000'::uuid),r.occurrences,NULL::text,NULL::text
    FROM internal.student_integrity_operation_reports r WHERE (p_after IS NULL OR r.id>p_after)
    ORDER BY id LIMIT greatest(1,least(coalesce(p_limit,25),50))
  ) q;
