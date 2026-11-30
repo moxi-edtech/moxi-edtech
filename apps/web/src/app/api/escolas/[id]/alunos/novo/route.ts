@@ -141,18 +141,12 @@ export async function POST(
       }
 
       if (!(createdUser as any)?.user?.id) {
-        // SE o erro for "usuário já existe", nós recuperamos ele em vez de falhar
-        // Isso permite recadastrar alunos antigos
-        const existing = await callAuthAdminJob(req, 'findUserByEmail', { email: body.email })
-        const existingId = (existing as any)?.user?.id as string | undefined
-        if (existingId) {
-          targetUserId = existingId
-        } else {
-          return NextResponse.json({ ok: false, error: 'Email já registrado mas usuário não encontrado.' }, { status: 400 })
-        }
-      } else {
-        targetUserId = (createdUser as any)?.user?.id
+        // A shared/reused email is not proof that the existing Auth identity is this student.
+        // Never relink another profile or reactivate an archived student implicitly.
+        return NextResponse.json({ ok: false, code: 'STUDENT_ACCOUNT_REVIEW_REQUIRED',
+          error: 'Não foi possível criar a conta. Verifique se o e-mail já está associado a outro utilizador.' }, { status: 409 })
       }
+      targetUserId = (createdUser as any).user.id
 
       // Se temos um User ID (novo ou existente), vinculamos
       if (targetUserId) {
@@ -186,14 +180,10 @@ export async function POST(
       if (body[key] != null) insertPayload[key] = body[key]
     }
 
-    // 4. A CORREÇÃO PRINCIPAL: UPSERT NO ALUNO
-    // Substituímos .insert() por .upsert()
+    // Creation is distinct from editing/reactivating an existing identity.
     const { data: alunoData, error: alunoErr } = await (admin as any)
       .from('alunos')
-      .upsert(insertPayload, { 
-        onConflict: 'profile_id, escola_id', // A constraint que estava falhando
-        ignoreDuplicates: false // False = Faz UPDATE se existir
-      })
+      .insert(insertPayload)
       .select('id')
       .single()
 
