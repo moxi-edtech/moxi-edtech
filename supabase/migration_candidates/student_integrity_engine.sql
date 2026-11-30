@@ -34,6 +34,7 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $$
      WHERE kv.value NOT IN ('null'::jsonb,'""'::jsonb,'{}'::jsonb,'[]'::jsonb)
        AND kv.value IS DISTINCT FROM to_jsonb(t)->kv.key
    )
+   AND (s.status IS NOT DISTINCT FROM t.status OR t.status='ativo')
    AND cardinality(internal.student_identity_dependencies(s.id))=0
    AND NOT EXISTS(SELECT 1 FROM internal.student_identity_archive_links l WHERE l.escola_id=s.escola_id AND l.canonical_id=s.id)
 $$;
@@ -61,12 +62,12 @@ BEGIN
    UPDATE internal.student_integrity_cases SET status='resolved',checked_at=clock_timestamp() WHERE escola_id=p_school AND left_id=least(p_left,p_right) AND right_id=greatest(p_left,p_right);
    RETURN 'resolved';
  END IF;
- SELECT array_agg(x.aluno_id) INTO v_ids FROM (SELECT aluno_id FROM internal.student_identity_candidates(p_school,coalesce(a.nome,a.nome_completo),a.data_nascimento,a.bi_numero,a.numero_documento) LIMIT 3) x;
- SELECT array_agg(x.aluno_id) INTO v_other FROM (SELECT aluno_id FROM internal.student_identity_candidates(p_school,coalesce(b.nome,b.nome_completo),b.data_nascimento,b.bi_numero,b.numero_documento) LIMIT 3) x;
- IF NOT coalesce(b.id=ANY(v_ids),false) OR NOT coalesce(a.id=ANY(v_other),false) THEN
+ IF NOT EXISTS(SELECT 1 FROM internal.student_identity_candidates(p_school,coalesce(a.nome,a.nome_completo),a.data_nascimento,a.bi_numero,a.numero_documento) x WHERE x.aluno_id=b.id) THEN
    UPDATE internal.student_integrity_cases SET status='resolved',checked_at=clock_timestamp() WHERE escola_id=p_school AND left_id=least(p_left,p_right) AND right_id=greatest(p_left,p_right);
    RETURN 'resolved';
  END IF;
+ SELECT array_agg(x.aluno_id) INTO v_ids FROM (SELECT aluno_id FROM internal.student_identity_candidates(p_school,coalesce(a.nome,a.nome_completo),a.data_nascimento,a.bi_numero,a.numero_documento) LIMIT 3) x;
+ SELECT array_agg(x.aluno_id) INTO v_other FROM (SELECT aluno_id FROM internal.student_identity_candidates(p_school,coalesce(b.nome,b.nome_completo),b.data_nascimento,b.bi_numero,b.numero_documento) LIMIT 3) x;
  IF EXISTS(SELECT 1 FROM internal.student_identity_archive_events e WHERE e.escola_id=p_school AND e.action='restore' AND least(e.source_id,e.canonical_id)=least(a.id,b.id) AND greatest(e.source_id,e.canonical_id)=greatest(a.id,b.id)) THEN
    PERFORM internal.student_integrity_case(p_school,a.id,b.id,'restored_by_admin'); RETURN 'exception';
  END IF;
@@ -119,7 +120,7 @@ BEGIN
  IF v_school IS NULL THEN SELECT escola_id INTO v_school FROM public.alunos WHERE deleted_at IS NULL AND escola_id IS NOT NULL ORDER BY escola_id LIMIT 1; END IF;
  IF v_school IS NULL THEN RETURN jsonb_build_object('checked',0,'archived',0,'exceptions',0,'failures',0); END IF;
  FOR r IN SELECT id,nome,nome_completo,data_nascimento,bi_numero,numero_documento FROM public.alunos
-   WHERE escola_id=v_school AND deleted_at IS NULL AND (v_after IS NULL OR id>v_after)
+   WHERE escola_id=v_school AND (deleted_at IS NULL OR EXISTS(SELECT 1 FROM internal.student_integrity_cases c WHERE c.escola_id=v_school AND c.left_id=public.alunos.id AND c.status='open')) AND (v_after IS NULL OR id>v_after)
    ORDER BY id LIMIT greatest(1,least(coalesce(p_limit,50),100))
  LOOP
    v_last:=r.id; v_checked:=v_checked+1;
