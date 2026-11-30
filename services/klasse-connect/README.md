@@ -237,3 +237,7 @@ A acção Enviar SMS abre um modal sobre a ficha autorizada. Usa o mesmo composi
 ## Fase 36 — experiência de instalação Windows
 
 Pacote piloto ganha launcher Instalar.cmd (aprovação explícita do pacote unsigned, sem bypass de política), atalho Menu Iniciar e assistente nativo Tk, sem terminal no percurso normal. Instalação current-user cria tarefa existente e abre assistente. Detecta grupos USB, oculta identidades ambíguas, sondagem AT de leitura apenas após escolha explícita e revalidação do fingerprint; não envia SMS de teste. Mostra código do modem copiável e aviso de rede, aceita código temporário, reutiliza credencial DPAPI persistida para recuperar respostas perdidas e solicita arranque da tarefa após associação. Não indica online até confirmação no portal. Instalação repetida abre assistente se a instalação actual estiver completa; não faz upgrade destrutivo; falhas de instalação preservam config/ledger. CLI original preservada. Serviço antes do login, assinatura e distribuição pública continuam pendentes; não activa flags nem altera SQL/produção. CI compila executável gráfico e executa smoke sem associação, rede, comandos AT ou envio; testes unitários simulados. Ainda requer ensaio físico e verificação de UI no Windows.
+
+### Cobrança individual no Radar
+
+O Radar e a Carteira partilham o botão de cobrança financeira na linha. O Radar associa a acção a uma matrícula activa inequívoca na escola e no ano da consulta. A acção preserva filtros e selecção e valida o contacto antes de reservar o SMS na fila financeira existente.
