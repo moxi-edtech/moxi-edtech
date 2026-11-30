@@ -80,7 +80,7 @@ export function ManualSmsComposer({school,initialStudent=null,backHref,dialog}:{
   if(lock.current||!selected||(!pending&&!preview?.can_send))return;
   const request=pending??{kind,scope:selected.id,template,key:crypto.randomUUID(),preview:preview!.preview};
   setPending(request);
-  void run({action:"enqueue",...request},d=>{reset();setSelected(initialStudent);setItems([]);setSearched(false);setHistory(null);setQuery("");setRevision(v=>v+1);if(dialog){dialog.onQueued();return;}setMessage(d.total+" SMS registado(s) na fila de processamento. Ainda não confirma entrega.");},status=>{
+  void run({action:"enqueue",...request},d=>{reset();setSelected(initialStudent);setItems([]);setSearched(false);setHistory(null);setQuery("");setRevision(v=>v+1);if(dialog){dialog.onQueued();return;}setMessage(d.total+" SMS na fila.");},status=>{
    // 409 is a definitive DB rejection (no transaction committed). For
    // uncertain network/5xx outcomes preserve the exact key and digest.
    if(status===409){setPending(null);setRevision(v=>v+1);}
@@ -99,7 +99,7 @@ export function ManualSmsComposer({school,initialStudent=null,backHref,dialog}:{
       {items.map(item=><button key={item.id} type="button" aria-pressed={selected?.id===item.id} onClick={()=>{setSelected(item);reset();}} className={"flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left text-sm "+(selected?.id===item.id?"border-klasse-gold bg-muted":"border-border")}>{item.label}{selected?.id===item.id&&<Check className="size-4 shrink-0 text-klasse-green"/>}</button>)}
     </div>}
     {searched&&!items.length&&<p role="status" className="text-sm text-muted-foreground">Nenhum destinatário encontrado.</p>}
-    {selected&&<p className="text-sm font-medium break-words">Seleccionado: {selected.label}</p>}</>}
+    </>}
     <label className="block text-sm font-medium">Modelo<select className={field+" mt-1 w-full"} value={template} onChange={e=>{setTemplate(e.target.value as Template);reset();}}><option value="notice">Novo comunicado</option><option value="meeting">Convocatória de reunião</option><option value="contact">Contactar a secretaria</option></select></label>
    </fieldset>
    {selected&&<div className="space-y-3 rounded-xl bg-muted p-3" aria-live="polite">
@@ -112,10 +112,10 @@ export function ManualSmsComposer({school,initialStudent=null,backHref,dialog}:{
    <Button className="min-h-11 w-full sm:w-auto" tone="gold" loading={busy} disabled={!selected||busy||(!pending&&(estimateBusy||!preview?.can_send))} onClick={enqueue}><Send/> {pending?"Repetir pedido":"Enviar SMS"}</Button>
    {message&&<p role="status" className="text-sm">{message}</p>}
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-   {pending&&!busy&&<p className="text-xs text-muted-foreground">Sem confirmação do resultado. Repita o mesmo pedido para evitar duplicações.</p>}
+   {pending&&!busy&&<p className="text-xs text-muted-foreground">Resultado por confirmar.</p>}
   </section>;
  if(dialog)return <>{dialog.render(form)}</>;
- return <main className={PORTAL_PAGE_INSET+" space-y-4"}>
+ return <main className={PORTAL_PAGE_INSET+" mx-auto w-full max-w-3xl space-y-4"}>
   <Link href={back} className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ArrowLeft className="size-4"/> {initialStudent?"Ficha do aluno":"Comunicações"}</Link>
   <h1 className="text-2xl font-semibold text-klasse-green">Enviar SMS</h1>
   {form}

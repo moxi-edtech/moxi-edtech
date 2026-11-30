@@ -48,6 +48,6 @@ export function FinanceSmsButton({ school, matricula, phone, disabled }: Props) 
       className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold hover:bg-muted disabled:opacity-60">
       <Send className="size-4" /> Enviar SMS
     </button>
-    <span id={description} className="max-w-56 text-xs text-muted-foreground">1 SMS · ••••{contact.slice(-4)}. Ao enviar, confirma autorização deste contacto.</span>
+    <span id={description} className="max-w-56 text-xs text-muted-foreground">Contacto autorizado · ••••{contact.slice(-4)}</span>
   </div>;
 }

@@ -83,7 +83,7 @@ try{
    await page.getByRole("alert").waitFor();
    assert.equal(await page.getByRole("dialog").count(),0,"no confirmation modal");
    await page.getByRole("button",{name:"Repetir pedido",exact:true}).click();
-   await page.getByText(/SMS registado\(s\) na fila de processamento/).waitFor();
+   await page.getByText(/SMS na fila\./).waitFor();
    const writes=calls.filter(x=>x.action==="enqueue");
    assert.equal(writes.length,2);
    assert.deepEqual(writes[0],writes[1],"retry lost immutable request identity");

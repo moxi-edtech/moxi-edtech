@@ -67,7 +67,7 @@ test("SMS one-click views retain no redundant confirmation and keep explicit con
  assert.match(handler,/preview.contact_version !== expected/);
  assert.match(handler,/consent: true/);
  const central=readFileSync(new URL(root+"app/escola/[id]/(portal)/admin/comunicacao/sms/page.tsx",import.meta.url),"utf8");
- assert.match(central,/Ao enviar, confirma que este número autorizou/);
+ assert.match(central,/Número autorizado para o teste<input/);
  assert.match(central,/action:"test",key,phone,consent:true/);
 });
 
@@ -81,7 +81,7 @@ test("installation flow checks the issued gateway, not any online host",()=>{
 
 test("Windows download is exposed only for explicitly approved immutable release metadata",async()=>{
  const {approvedWindowsRelease}=await import("../../src/lib/klasse-connect/windows-release");
- const url="https://downloads.klasse.ao/connect/1.2.3/KLASSE-Connect-Windows.zip",hash="a".repeat(64);
+ const url="https://downloads.klasse.ao/connect/1.2.3/KLASSE-Connect-Setup.exe",hash="a".repeat(64);
  assert.deepEqual(approvedWindowsRelease(url,hash,"1.2.3"),{url,sha256:hash,version:"1.2.3"});
  for(const invalid of [undefined,"http://downloads.klasse.ao/connect/1.2.3/KLASSE-Connect-Windows.zip",url+"?token=secret",url+"#x",url.replace("downloads.klasse.ao","downloads.klasse.ao.evil.example"),url.replace("downloads.klasse.ao","user@downloads.klasse.ao"),url.replace("1.2.3","latest")])assert.equal(approvedWindowsRelease(invalid,hash,"1.2.3"),null);
  assert.equal(approvedWindowsRelease(url,"bad","1.2.3"),null);

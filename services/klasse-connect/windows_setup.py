@@ -129,8 +129,7 @@ def main(*, self_test=False):
     style.configure("TButton", padding=(12,8))
     panel = ttk.Frame(window, padding=24)
     panel.pack(fill="both", expand=True)
-    ttk.Label(panel, text="KLASSE Connect", style="Brand.TLabel").pack(anchor="w")
-    ttk.Label(panel, text="Configuração do computador da escola").pack(anchor="w", pady=(0,20))
+    ttk.Label(panel, text="KLASSE Connect", style="Brand.TLabel").pack(anchor="w", pady=(0,16))
     viewport = ttk.Frame(panel)
     viewport.pack(fill="both", expand=True)
     canvas = tk.Canvas(viewport,highlightthickness=0,background=style.lookup("TFrame","background") or "#f0f0f0")
@@ -220,7 +219,6 @@ def main(*, self_test=False):
             else:
                 restart.state(["disabled"])
             window.after(2000,refresh_status)
-        text("O envio de SMS é gerido na Central de SMS do KLASSE.")
         restart = button("Iniciar agente",start)
         button("Fechar e manter em segundo plano",lambda:None if busy else window.destroy(),True)
         refresh_status()
@@ -228,10 +226,10 @@ def main(*, self_test=False):
     def code_page(hw, warning=""):
         clear()
         text("2. Associar à escola",True)
-        text("Modem identificado automaticamente. Na Central de SMS, autorize este computador e copie o código temporário.")
+        text("Na Central de SMS, escolha «Autorizar computador» e copie o código.")
         if warning:
             text(warning)
-        text("Código temporário do computador")
+        text("Código de associação")
         code = ttk.Entry(body,show="•")
         code.pack(fill="x")
         def submit():
@@ -244,7 +242,7 @@ def main(*, self_test=False):
                 ready()
                 start()
             task(lambda:associate(root,value),paired,
-                "Associação não confirmada. Verifique a internet ou gere um novo código. Pode repetir sem perder a credencial.")
+                "Verifique a ligação à internet e tente associar novamente.")
         button("Associar e iniciar",submit,True)
         code.bind("<Return>",lambda _:submit())
         code.focus_set()
@@ -264,7 +262,7 @@ def main(*, self_test=False):
                 options[:] = rows
                 select.delete(0,"end")
                 for _,_,label,count in rows:
-                    select.insert("end",f"{label} ({count} porta(s))")
+                    select.insert("end",label)
                 if len(rows)==1:
                     select.selection_set(0)
                 feedback.set("" if rows else "Nenhum modem identificável. Ligue o modem e actualize.")
@@ -283,7 +281,7 @@ def main(*, self_test=False):
             task(run,lambda result:code_page(*result),
                 "Modem não qualificado. Verifique o SIM, a rede e se há outro dispositivo igual ligado.")
         button("Actualizar dispositivos",refresh)
-        button("Continuar com este modem",verify,True)
+        button("Continuar",verify,True)
         def detect_again():
             if select.winfo_exists():
                 if not busy and not options:

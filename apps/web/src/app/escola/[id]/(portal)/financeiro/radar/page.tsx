@@ -384,7 +384,7 @@ export default function SistemaCobrancas() {
                   </div>}
                 </div>
 
-                {novaCampanha.canal==="sms" && <p className="text-xs text-muted-foreground">Ao enviar, confirma a autorização dos contactos seleccionados.</p>}
+                {novaCampanha.canal==="sms" && <p className="text-xs text-muted-foreground">{selecionadosRadar.length} {selecionadosRadar.length === 1 ? "aluno" : "alunos"} · contactos autorizados</p>}
                 <div className="pt-2">
                   <button
                     type="submit"
