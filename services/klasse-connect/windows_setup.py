@@ -11,6 +11,7 @@ from hardware import fingerprint
 from setup_wizard import select_modem
 from windows_app import exclusive, prepare_configuration, recover_pairing, complete_pairing
 from windows_store import data_dir, load
+from windows_status import MESSAGES, read_status
 
 
 def devices(ports):
@@ -117,7 +118,13 @@ def main(*, self_test=False):
     window.minsize(400, 360)
     window.geometry("560x580")
     style = ttk.Style(window)
-    style.configure("Brand.TLabel", foreground="#1F6B3B", font=("Segoe UI", 19, "bold"))
+    style.theme_use("clam")
+    window.configure(background="#FFFFFF")
+    style.configure("TFrame", background="#FFFFFF")
+    style.configure("TLabel", background="#FFFFFF", foreground="#334155", font=("Segoe UI", 10))
+    style.configure("Brand.TLabel", foreground="#1F6B3B", font=("Segoe UI", 22, "bold"))
+    style.configure("Primary.TButton", background="#E3B23C", foreground="#020617", padding=(16,10), font=("Segoe UI", 10, "bold"))
+    style.map("Primary.TButton", background=[("active","#D5A32D"),("disabled","#E2E8F0")])
     style.configure("Heading.TLabel", font=("Segoe UI", 13, "bold"))
     style.configure("TButton", padding=(12,8))
     panel = ttk.Frame(window, padding=24)
@@ -156,8 +163,8 @@ def main(*, self_test=False):
         label.pack(anchor="w",fill="x",pady=(0,10))
         label.bind("<Configure>",lambda event:label.configure(wraplength=max(250,event.width-4)))
 
-    def button(label, action):
-        control = ttk.Button(body,text=label,command=action)
+    def button(label, action, primary=False):
+        control = ttk.Button(body,text=label,command=action,style="Primary.TButton" if primary else "TButton")
         control.pack(anchor="w",pady=(3,3))
         return control
 
@@ -197,10 +204,26 @@ def main(*, self_test=False):
     def ready(started=False):
         clear()
         text("Computador associado",True)
-        text("Arranque solicitado. Confirme na Central de SMS se o computador está online e o modem disponível."
-            if started else "Este computador já está associado à escola. Inicie o agente se necessário.")
-        button("Iniciar agente" if not started else "Tentar novamente",start)
-        button("Fechar",lambda:None if busy else window.destroy())
+        status_title = ttk.Label(body,style="Heading.TLabel")
+        status_title.pack(anchor="w",pady=(6,4))
+        status_detail = ttk.Label(body,wraplength=420,justify="left")
+        status_detail.pack(anchor="w",fill="x",pady=(0,16))
+        def refresh_status():
+            if not status_title.winfo_exists():
+                return
+            state = read_status(root) if root is not None else "stale"
+            label, detail = MESSAGES[state]
+            status_title.configure(text=label,foreground="#1F6B3B" if state=="ready" else "#92400E")
+            status_detail.configure(text=detail)
+            if state in ("stale","starting","offline"):
+                restart.state(["!disabled"])
+            else:
+                restart.state(["disabled"])
+            window.after(2000,refresh_status)
+        text("O envio de SMS é gerido na Central de SMS do KLASSE.")
+        restart = button("Iniciar agente",start)
+        button("Fechar e manter em segundo plano",lambda:None if busy else window.destroy(),True)
+        refresh_status()
 
     def code_page(hw, warning=""):
         clear()
@@ -222,13 +245,14 @@ def main(*, self_test=False):
                 start()
             task(lambda:associate(root,value),paired,
                 "Associação não confirmada. Verifique a internet ou gere um novo código. Pode repetir sem perder a credencial.")
-        button("Associar e iniciar",submit)
+        button("Associar e iniciar",submit,True)
+        code.bind("<Return>",lambda _:submit())
         code.focus_set()
 
     def list_page():
         clear()
         text("1. Ligar o modem",True)
-        text("Ligue o modem USB com o cartão SIM. Utilize o Wi-Fi ou cabo da escola para a internet.")
+        text("Ligue o modem USB com o cartão SIM. Utilize a internet da escola.")
         select = tk.Listbox(body,height=5,exportselection=False)
         select.pack(fill="x",pady=(0,8))
         options = []
@@ -259,10 +283,15 @@ def main(*, self_test=False):
             task(run,lambda result:code_page(*result),
                 "Modem não qualificado. Verifique o SIM, a rede e se há outro dispositivo igual ligado.")
         button("Actualizar dispositivos",refresh)
-        text("Verificar realiza apenas uma sondagem de leitura no dispositivo seleccionado.")
-        button("Verificar modem",verify)
+        button("Continuar com este modem",verify,True)
+        def detect_again():
+            if select.winfo_exists():
+                if not busy and not options:
+                    refresh()
+                window.after(3000,detect_again)
         if not self_test:
             refresh()
+            window.after(3000,detect_again)
 
     def initial(result):
         state,hw=result

@@ -11,6 +11,7 @@ from pathlib import Path
 from agent import post, Unauthorized, TOKEN
 from windows_store import data_dir, load, save, validate
 import worker
+from windows_status import write_status
 from setup_wizard import select_modem
 
 
@@ -110,11 +111,17 @@ def run_background():
                 args.extend(["--usb-id",value])
             logger.info("Agent started.")
             # Capture exit only; no exception payload or secret in log.
+            from windows_tray import start_tray
+            write_status(root,"starting")
+            tray_stop = start_tray(root)
             try:
-                return worker.main(args,credential=cfg["token"]) or 0
+                return worker.main(args,credential=cfg["token"],
+                                   report=lambda state:write_status(root,state)) or 0
             except SystemExit as exc:
                 logger.warning("Agent stopped (code %s).",exc.code if isinstance(exc.code,int) else 1)
                 return exc.code if isinstance(exc.code,int) else 1
+            finally:
+                tray_stop.set()
     except (OSError,ValueError,RuntimeError):
         logger.warning("Agent unavailable: configuration, local lock or storage error.")
         return 2

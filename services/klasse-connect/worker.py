@@ -48,7 +48,7 @@ def process_one(send, ledger, open_port):
     return True
 
 
-def main(argv=None, *, credential=None):
+def main(argv=None, *, credential=None, report=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--usb-id", type=usb_id, action="append", required=True)
     parser.add_argument("--fingerprint", required=True, help="school-bound modem fingerprint")
@@ -71,18 +71,26 @@ def main(argv=None, *, credential=None):
     send = lambda payload: post(token, payload)
     route = RouteMonitor(approved)
     delay=5
+    def observe(state):
+        if report is not None:
+            report(state)
     while True:
         try:
             state, hw, port=discover(list_ports.comports(),approved,open_checked,args.fingerprint)
+            network = route.status()
             send({"action":"heartbeat","state":state,"fingerprint":hw,
-                  "network_route":route.status()})
+                  "network_route":network})
+            observe("network_warning" if network in ("modem_default_route", "modem_metric_lower")
+                    else "ready" if state == "ready_for_test" else state)
             # Even absent hosts may reconcile an old authorization. They cannot claim new work.
             processed = process_one(send, ledger, lambda: open_checked(port))
             delay=5
             time.sleep(10 if processed else 15+random.uniform(0,3))
         except Unauthorized:
+            observe("revoked")
             parser.exit(1,"Device revoked or not paired.\n")
         except (OSError, ValueError, KeyError, TypeError):
+            observe("offline")
             print("Queue unavailable; retrying polling, never a physical submission.",flush=True)
             time.sleep(delay+random.uniform(0,3))
             delay=min(delay*2,60)

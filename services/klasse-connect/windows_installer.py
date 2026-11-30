@@ -69,15 +69,59 @@ def main():
             return 1
     if sys.platform != "win32" or not getattr(sys, "frozen", False) or sys.argv[1:]:
         return 1
-    try:
-        install(root, Path(sys.executable))
-        return 0
-    except (OSError, subprocess.SubprocessError):
-        import ctypes
-        ctypes.windll.user32.MessageBoxW(None,
-            "Não foi possível concluir a instalação. Utilize o instalador oficial e contacte o suporte KLASSE se o problema persistir.",
-            "KLASSE Connect", 0x10)
-        return 1
+    return show_install(root, Path(sys.executable))
+
+def show_install(root, executable):
+    import tkinter as tk
+    from tkinter import ttk
+    import threading
+    import queue
+    window = tk.Tk()
+    window.title("KLASSE Connect — Instalação")
+    window.geometry("460x265")
+    window.resizable(False, False)
+    window.configure(bg="#FFFFFF")
+    panel = tk.Frame(window, bg="#FFFFFF", padx=28, pady=26)
+    panel.pack(fill="both", expand=True)
+    tk.Label(panel,text="KLASSE Connect",bg="#FFFFFF",fg="#1F6B3B",
+             font=("Segoe UI",22,"bold")).pack(anchor="w")
+    message = tk.StringVar(value="A instalar o KLASSE Connect…")
+    tk.Label(panel,textvariable=message,bg="#FFFFFF",fg="#334155",
+             font=("Segoe UI",11),wraplength=400,justify="left").pack(anchor="w",pady=16)
+    style=ttk.Style(window)
+    style.theme_use("clam")
+    style.configure("Install.Horizontal.TProgressbar",background="#E3B23C",troughcolor="#E2E8F0")
+    progress=ttk.Progressbar(panel,mode="indeterminate",style="Install.Horizontal.TProgressbar")
+    progress.pack(fill="x")
+    progress.start(12)
+    result=queue.Queue()
+    code=1
+    def perform():
+        try:
+            install(root,executable)
+            result.put(0)
+        except Exception:
+            result.put(1)
+    def poll():
+        nonlocal code
+        try:
+            code=result.get_nowait()
+        except queue.Empty:
+            window.after(100,poll)
+            return
+        progress.stop()
+        if code==0:
+            window.destroy()
+        else:
+            progress.pack_forget()
+            message.set("Não foi possível concluir a instalação. Utilize o instalador oficial ou contacte o suporte KLASSE.")
+            ttk.Button(panel,text="Fechar",command=window.destroy).pack(anchor="e")
+            window.protocol("WM_DELETE_WINDOW",window.destroy)
+    window.protocol("WM_DELETE_WINDOW",lambda:None)
+    threading.Thread(target=perform,daemon=True).start()
+    window.after(100,poll)
+    window.mainloop()
+    return code
 
 if __name__ == "__main__":
     raise SystemExit(main())
