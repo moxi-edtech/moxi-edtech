@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { manualSmsEnabled, canComposeSms, communicationAccess, filterSmsHistory, smsStateLabel, smsWindowMetrics } from "../../src/lib/klasse-connect/communication-view";
+import { normalizeSmsGuardianPhone, smsFinanceContactVersion, manualSmsEnabled, canComposeSms, communicationAccess, filterSmsHistory, smsStateLabel, smsWindowMetrics } from "../../src/lib/klasse-connect/communication-view";
 test("communication cards respect the separate existing role boundaries",()=>{
  assert.deepEqual(communicationAccess("admin","k12"),{smsManagement:true,finance:true,notices:true});
  assert.deepEqual(communicationAccess("secretaria","k12"),{smsManagement:false,finance:false,notices:true});
@@ -40,4 +40,14 @@ test("manual SMS role remains separate from modem administration and finance",()
 test("manual SMS gate only accepts explicit true from a structured RPC response",()=>{
  for(const value of [undefined,null,false,true,"true",{}, {enabled:false},{enabled:"true"}])assert.equal(manualSmsEnabled(value),false);
  assert.equal(manualSmsEnabled({enabled:true}),true);
+});
+
+test("finance one-click consent binds the actual displayed guardian contact",async()=>{
+ assert.equal(normalizeSmsGuardianPhone("923 123 456"),"+244923123456");
+ assert.equal(normalizeSmsGuardianPhone("+244 (923) 123-456"),"+244923123456");
+ for(const invalid of [null,"","92312345","123456789","+5511999999999","923123456x"])assert.equal(normalizeSmsGuardianPhone(invalid),null);
+ const school="10000000-0000-4000-8000-000000000001",matricula="50000000-0000-4000-8000-000000000001";
+ const {createHash}=await import("node:crypto");
+ assert.equal(await smsFinanceContactVersion(school,matricula,"+244923123456"),createHash("sha256").update(school+":"+matricula+":+244923123456").digest("hex"));
+ assert.notEqual(await smsFinanceContactVersion(school,matricula,"+244923123456"),await smsFinanceContactVersion(school,matricula,"+244924123456"));
 });

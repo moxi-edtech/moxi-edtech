@@ -51,7 +51,6 @@ function SmsCentral({id}:{id:string}) {
   const [fingerprint,setFingerprint]=useState("");
   const [pair,setPair]=useState<{pairing_code:string;expires_at:string}|null>(null);
   const [phone,setPhone]=useState("+244");
-  const [consent,setConsent]=useState(false);
   const [key,setKey]=useState("");
   const [attempted,setAttempted]=useState(false);
   const [target,setTarget]=useState<Host|null>(null);
@@ -77,7 +76,7 @@ function SmsCentral({id}:{id:string}) {
           setPair(null);
           setTarget(null);
           setPhone("+244");
-          setConsent(false);
+          
           setNotice("");setFeedback("");setSearch("");setFilter("all");setView("history");
         }
         setData(null);
@@ -125,7 +124,7 @@ function SmsCentral({id}:{id:string}) {
     setModal(null);setPair(null);setNotice("");setTarget(null);
   }
   function setup(){setStep(data?.modem_bound?1:0);setName("");setFingerprint("");setPair(null);setNotice("");setModal("setup");}
-  function openTest(){setPhone("+244");setConsent(false);setKey(crypto.randomUUID());setAttempted(false);setNotice("");setModal("test");}
+  function openTest(){setPhone("+244");setKey(crypto.randomUUID());setAttempted(false);setNotice("");setModal("test");}
   const host=data?.items.find(h=>h.active_host);
   const ready=data?.items.some(h=>h.connection_state==="online"&&h.modem_state==="ready_for_test");
   const eventLabels=new Map(data?.automations?.events.map(e=>[e.key,e.label])??[]);
@@ -207,8 +206,8 @@ function SmsCentral({id}:{id:string}) {
         {modal==="test"&&<>
           <p>Mensagem: KLASSE: teste de SMS da escola.</p>
           <label className="block">Número angolano<input className={field+" mt-2 w-full"} type="tel" value={phone} onChange={e=>setPhone(e.target.value)} maxLength={13} disabled={busy||attempted}/></label>
-          <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy||attempted}/> Confirmo que este número autorizou o envio de teste.</label>
-          <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||(!attempted && (!data?.test_enabled || !ready))} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();if(alive.current){setFeedback("SMS de teste registado na fila. Consulte o histórico para acompanhar o resultado.");setView("history");}}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
+          <p id="sms-test-consent" className="text-xs text-muted-foreground">Ao enviar, confirma que este número autorizou o SMS de teste.</p>
+          <Button tone="gold" loading={busy} aria-describedby="sms-test-consent" disabled={!phonePattern.test(phone)||(!attempted && (!data?.test_enabled || !ready))} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent:true})){close();if(alive.current){setFeedback("SMS de teste registado na fila. Consulte o histórico para acompanhar o resultado.");setView("history");}}}}><Send/> {attempted?"Repetir pedido":"Enviar SMS"}</Button>
         </>}
         {modal==="automations"&&data?.automations&&<>
           <p className="text-sm font-medium">{data.automations.pilot_enabled?"Automações disponíveis":"Automações ainda não libertadas para envio"}</p><p className="text-sm text-muted-foreground">{data.automations.used_today} / {data.automations.daily_limit??"—"} SMS automáticos e manuais reservados hoje</p>

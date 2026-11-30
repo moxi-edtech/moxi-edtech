@@ -17,6 +17,7 @@ import {
   WalletCards,
 } from "lucide-react";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
+import { normalizeSmsGuardianPhone, smsFinanceContactVersion } from "@/lib/klasse-connect/communication-view";
 import { ModalPagamentoRapido } from "@/components/secretaria/ModalPagamentoRapido";
 
 type FinancialStatus = "sem_lancamentos" | "regular" | "pendente" | "atrasado";
@@ -290,7 +291,8 @@ export default function CarteiraCobrancasClient() {
   };
 
   const handleCobrarSms = async (item: PortfolioItem) => {
-    if (!escolaId || smsMutation.current) return;
+    const phone=normalizeSmsGuardianPhone(item.telefone);
+    if (!escolaId || smsMutation.current || !phone) return;
     smsMutation.current=true;
     setSmsBusy(true);
     const endpoint="/api/escola/"+encodeURIComponent(escolaId)+"/admin/comunicacao/sms/finance";
@@ -302,12 +304,10 @@ export default function CarteiraCobrancasClient() {
     };
     try {
       const preview=await send({action:"preview",matriculaId:item.matricula_id});
-      const approved=await confirm({
-        title:"Cobrança via SMS",
-        message:"Destinatário: encarregado de "+item.nome_aluno+" ("+preview.recipient+"). Consumo previsto: 1 SMS. O aviso indica que deve consultar o portal, sem divulgar valores. Confirma que o contacto autorizou a recepção?",
-        confirmLabel:"Confirmar e enviar",
-      });
-      if(!approved)return;
+      // Clicking the visible action attests consent for the displayed contact,
+      // not for a newly changed number returned by the server.
+      const expected=await smsFinanceContactVersion(item.escola_id,item.matricula_id,phone);
+      if(preview.contact_version!==expected)throw new Error("O contacto mudou. Actualize a carteira antes de enviar.");
       const result=await send({action:"enqueue",matriculaId:item.matricula_id,contactVersion:preview.contact_version,consent:true});
       success(result.existing?"Pedido já registado":"SMS na fila",result.existing?"Já existe um pedido para este aluno hoje. Consulte a Central de SMS.":"A mensagem aguarda processamento pelo modem da escola.");
     }catch(err){showError("SMS indisponível",err instanceof Error?err.message:"Sem confirmação. Consulte a Central antes de repetir.");}
@@ -559,7 +559,7 @@ export default function CarteiraCobrancasClient() {
                           {sendingWhatsappAlunoId === item.aluno_id ? "A enviar…" : "Cobrar"}
                         </button>
                       ) : null}
-                      {smsEnabled&&Number(item.valor_em_atraso)>0&&<button type="button" disabled={smsBusy} onClick={()=>void handleCobrarSms(item)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60"><MessageSquare className="h-4 w-4"/> Avisar por SMS</button>}
+                      {smsEnabled&&Number(item.valor_em_atraso)>0&&normalizeSmsGuardianPhone(item.telefone)&&<div className="flex min-w-0 flex-col gap-1"><button type="button" aria-describedby={"sms-consent-"+item.matricula_id} disabled={smsBusy} onClick={()=>void handleCobrarSms(item)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60"><MessageSquare className="h-4 w-4"/> Enviar SMS</button><span id={"sms-consent-"+item.matricula_id} className="max-w-56 text-xs text-muted-foreground">1 SMS · ••••{normalizeSmsGuardianPhone(item.telefone)?.slice(-4)}. Ao enviar, confirma autorização deste contacto.</span></div>}
                       <button
                         type="button"
                         disabled={loadingPaymentAlunoId === item.aluno_id}

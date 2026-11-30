@@ -6,6 +6,19 @@ export function canComposeSms(role:string|null|undefined,tenant:string|null|unde
 export function manualSmsEnabled(value:unknown):boolean {
  return typeof value==="object"&&value!==null&&"enabled" in value&&value.enabled===true;
 }
+// Mirrors angola_mobile for the already-displayed portfolio number.
+export function normalizeSmsGuardianPhone(value:string|null|undefined):string|null {
+ if(!value||!/^[+0-9 ()-]+$/.test(value))return null;
+ const n=value.trim().replace(/[ ()-]/g,"");
+ if(/^\+2449[0-9]{8}$/.test(n))return n;
+ if(/^2449[0-9]{8}$/.test(n))return "+"+n;
+ if(/^9[0-9]{8}$/.test(n))return "+244"+n;
+ return null;
+}
+export async function smsFinanceContactVersion(school:string,matricula:string,phone:string):Promise<string> {
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(school.toLowerCase()+":"+matricula.toLowerCase()+":"+phone));
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
 const NOTICE = new Set(["admin_escola","secretaria","admin","staff_admin","admin_financeiro"]);
 export function communicationAccess(role: string | null | undefined, tenantType: string | null | undefined) {
   const value = (role ?? "").trim().toLowerCase();
