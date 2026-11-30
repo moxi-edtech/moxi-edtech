@@ -6,7 +6,10 @@ on:
       - 'supabase/ops/tests/super_admin_diagnostics*'
       - 'supabase/ops/tests/balcao*replay*.py'
       - 'supabase/ops/tests/balcao_full_ci_*.sql'
+      - 'supabase/ops/tests/balcao_finance_full_*'
       - 'supabase/ops/tests/super_admin_operational*'
+      - 'supabase/ops/tests/schema_replay_*'
+      - 'docs/database/schema-fingerprint-production-*.json'
       - '.github/workflows/super-admin-diagnostics-full-schema.yml'
 permissions:
   contents: read
@@ -63,11 +66,66 @@ jobs:
             psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/super_admin_diagnostics_rpc_access.sql
           done
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+      - name: Capture pristine catalog fingerprint before synthetic fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/historical-schema-evidence"
+          psql "$PGURL" -XqAt -v ON_ERROR_STOP=1 -f supabase/ops/tests/schema_replay_fingerprint.sql > "$RUNNER_TEMP/historical-schema-evidence/catalog-fingerprint.json"
       - name: Verify PostgREST access with synthetic authenticated users
         run: python3 supabase/ops/tests/super_admin_diagnostics_postgrest.py
+      - name: Verify real GoTrue sessions, global guards and two-school RLS isolation
+        run: python3 supabase/ops/tests/schema_replay_auth_contract.py
+      - name: Financial proof, settlement, receipt and two-school RLS contract on full replay
+        run: psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/balcao_finance_full_migrations.sql
+      - name: Race approval versus rejection on actual migrated finance RPCs
+        run: bash supabase/ops/tests/balcao_finance_full_concurrency.sh
+      - name: Preserve replay transformation manifest and catalog evidence
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/historical-schema-evidence"
+          if test -f supabase/balcao_replay_manifest.json; then
+            cp supabase/balcao_replay_manifest.json "$RUNNER_TEMP/historical-schema-evidence/"
+          fi
+      - name: Upload replay evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-schema-evidence
+          path: ${{ runner.temp }}/historical-schema-evidence
+          if-no-files-found: warn
       - name: Stop disposable services
         if: always()
         run: supabase stop --no-backup
+  schema-parity:
+    needs: full-schema
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: historical-schema-evidence
+          path: replay-evidence
+      - name: Require completed replay catalog and reject unexplained differences
+        run: |
+          test -s replay-evidence/catalog-fingerprint.json || { echo "Replay catalog missing; parity cannot be established"; exit 1; }
+          python3 supabase/ops/tests/schema_replay_compare.py \
+            --baseline docs/database/schema-fingerprint-production-20261128.json \
+            --catalog-input replay-evidence/catalog-fingerprint.json \
+            --actual replay-evidence/local-catalog.json \
+            --report replay-evidence/catalog-diff.json
+      - name: Upload strict parity report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: schema-parity-evidence
+          path: replay-evidence/
+          if-no-files-found: warn
   operational-reports:
     runs-on: ubuntu-latest
     services:

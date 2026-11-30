@@ -1,0 +1,583 @@
+{
+  "captured_on": "2026-11-28",
+  "engine": "PostgreSQL 17.6.1.003",
+  "scope": "metadata only; strict representation fingerprints; not restorable DDL",
+  "categories": [
+    {
+      "kind": "column",
+      "objects": 278,
+      "fingerprint": "72448e3f875bfc6d3fe4350f53d43c67",
+      "schema_name": "auth"
+    },
+    {
+      "kind": "constraint",
+      "objects": 110,
+      "fingerprint": "a864dea1d8b5c11098175c92fd339d11",
+      "schema_name": "auth"
+    },
+    {
+      "kind": "default_acl",
+      "objects": 3,
+      "fingerprint": "40031e8f89c304825ee771c7c417b6d2",
+      "schema_name": "auth"
+    },
+    {
+      "kind": "enum",
+      "objects": 9,
+      "fingerprint": "06c1692e0dbea9fda75cda59618724dd",
+      "schema_name": "auth"
+    },
+    {
+      "kind": "index",
+      "objects": 108,
+      "fingerprint": "b5eca236baa4245089192ebdb2e71a0d",
+      "schema_name": "auth"
+    },
+    {
+      "kind": "relation",
+      "objects": 28,
+      "fingerprint": "c083e688a4c73fbb7de4259228ec0a49",
+      "schema_name": "auth"
+    },
+    {
+      "kind": "routine",
+      "objects": 4,
+      "fingerprint": "ea77bc060da3299f83e485728a570ce4",
+      "schema_name": "auth"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "bea9448d945cf1e2b0dcecd769eb7fb0",
+      "schema_name": "auth"
+    },
+    {
+      "kind": "trigger",
+      "objects": 1,
+      "fingerprint": "3f0b2f998947cec7b4c1e8ca1cdf7b01",
+      "schema_name": "auth"
+    },
+    {
+      "kind": "column",
+      "objects": 3,
+      "fingerprint": "ac4165fbc3f4e4165b0527c6973de7f9",
+      "schema_name": "cc_security"
+    },
+    {
+      "kind": "constraint",
+      "objects": 2,
+      "fingerprint": "d641aaef845188b4bbea22feb337c3b1",
+      "schema_name": "cc_security"
+    },
+    {
+      "kind": "index",
+      "objects": 1,
+      "fingerprint": "6f598b9d61f485a09a0a68234e7add68",
+      "schema_name": "cc_security"
+    },
+    {
+      "kind": "relation",
+      "objects": 1,
+      "fingerprint": "a567fbcaa79de1a6adf5f18f28678e18",
+      "schema_name": "cc_security"
+    },
+    {
+      "kind": "routine",
+      "objects": 4,
+      "fingerprint": "f9d0a874808d96d77d3267602231a15d",
+      "schema_name": "cc_security"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "c089a5ab1814dd24c7b864fb9334d455",
+      "schema_name": "cc_security"
+    },
+    {
+      "kind": "column",
+      "objects": 25,
+      "fingerprint": "ffe65010746f5c42448c98aa4e2eabb5",
+      "schema_name": "cron"
+    },
+    {
+      "kind": "constraint",
+      "objects": 3,
+      "fingerprint": "3dab8715eaf2992a4cf7863d5e73a0b7",
+      "schema_name": "cron"
+    },
+    {
+      "kind": "default_acl",
+      "objects": 3,
+      "fingerprint": "64037f1c38090d7d95e12e7d3ab728b8",
+      "schema_name": "cron"
+    },
+    {
+      "kind": "index",
+      "objects": 3,
+      "fingerprint": "beb2d88bde73cce8c564fb1d71f6a9e5",
+      "schema_name": "cron"
+    },
+    {
+      "kind": "policy",
+      "objects": 2,
+      "fingerprint": "f748d41a62a10fe9b5ec2692ce27d22e",
+      "schema_name": "cron"
+    },
+    {
+      "kind": "relation",
+      "objects": 4,
+      "fingerprint": "8427757da8b9ab453c8314952ebce36c",
+      "schema_name": "cron"
+    },
+    {
+      "kind": "routine",
+      "objects": 7,
+      "fingerprint": "f5c6230dbe5c923bfe60076e61e25a0a",
+      "schema_name": "cron"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "10e3be7397ae8d6be069a0d2c761d189",
+      "schema_name": "cron"
+    },
+    {
+      "kind": "trigger",
+      "objects": 1,
+      "fingerprint": "b56e5ff480f30a4aa85b16180dd67f71",
+      "schema_name": "cron"
+    },
+    {
+      "kind": "column",
+      "objects": 51,
+      "fingerprint": "6ac852db8c8d91e2612dc93c2861f5ca",
+      "schema_name": "extensions"
+    },
+    {
+      "kind": "default_acl",
+      "objects": 3,
+      "fingerprint": "64037f1c38090d7d95e12e7d3ab728b8",
+      "schema_name": "extensions"
+    },
+    {
+      "kind": "extension",
+      "objects": 7,
+      "fingerprint": "3c70ac296614a90dc40ccb41245bb40e",
+      "schema_name": "extensions"
+    },
+    {
+      "kind": "relation",
+      "objects": 2,
+      "fingerprint": "3ce5d0603cc2950500e7ff8cefc20e7b",
+      "schema_name": "extensions"
+    },
+    {
+      "kind": "routine",
+      "objects": 365,
+      "fingerprint": "346652134023d20de1672f50f3444643",
+      "schema_name": "extensions"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "4b80b3dfc7d8baf8c232eba2d328a57c",
+      "schema_name": "extensions"
+    },
+    {
+      "kind": "routine",
+      "objects": 1,
+      "fingerprint": "6a73104fa3ca9b2a335a2995d9179c00",
+      "schema_name": "financeiro"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "4dc27f3da5663b1e947191ab593ac935",
+      "schema_name": "financeiro"
+    },
+    {
+      "kind": "default_acl",
+      "objects": 3,
+      "fingerprint": "99d4e222027cd0ed6b0d677520d4afa9",
+      "schema_name": "graphql"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "4f724552dce73541ccf2db64f51868cd",
+      "schema_name": "graphql"
+    },
+    {
+      "kind": "default_acl",
+      "objects": 3,
+      "fingerprint": "99d4e222027cd0ed6b0d677520d4afa9",
+      "schema_name": "graphql_public"
+    },
+    {
+      "kind": "routine",
+      "objects": 1,
+      "fingerprint": "d47eeb18dba3fbc40cd2ab7556e87320",
+      "schema_name": "graphql_public"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "0cd8152c5d32cce09899b03ec3dcedef",
+      "schema_name": "graphql_public"
+    },
+    {
+      "kind": "column",
+      "objects": 470,
+      "fingerprint": "877ffcf21485cc66434a5b51e7bd5f55",
+      "schema_name": "internal"
+    },
+    {
+      "kind": "constraint",
+      "objects": 16,
+      "fingerprint": "2f007bcc935f20ecfd94f456c789cb57",
+      "schema_name": "internal"
+    },
+    {
+      "kind": "default_acl",
+      "objects": 1,
+      "fingerprint": "1f008e6ddbd11fe4696ec5a29f5b8ff7",
+      "schema_name": "internal"
+    },
+    {
+      "kind": "index",
+      "objects": 64,
+      "fingerprint": "d0020348c2326bee78596a1e3602d70d",
+      "schema_name": "internal"
+    },
+    {
+      "kind": "policy",
+      "objects": 1,
+      "fingerprint": "2f4cbb9423c2614186b9fb3f19692bb5",
+      "schema_name": "internal"
+    },
+    {
+      "kind": "relation",
+      "objects": 60,
+      "fingerprint": "a3657e022158288cc53c4a7b892f76c0",
+      "schema_name": "internal"
+    },
+    {
+      "kind": "routine",
+      "objects": 51,
+      "fingerprint": "efc1a899cdc97161e3cb34b08f9152e7",
+      "schema_name": "internal"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "67232d2f1c9f8cab0497b34427327ccd",
+      "schema_name": "internal"
+    },
+    {
+      "kind": "column",
+      "objects": 2,
+      "fingerprint": "8fd23978c277b4830be29035cf55f2b4",
+      "schema_name": "klasse_presence_private"
+    },
+    {
+      "kind": "constraint",
+      "objects": 2,
+      "fingerprint": "0cc3d49f71f0b370e4d630abf6c06a10",
+      "schema_name": "klasse_presence_private"
+    },
+    {
+      "kind": "index",
+      "objects": 2,
+      "fingerprint": "69b980862bc254de8497017584de63be",
+      "schema_name": "klasse_presence_private"
+    },
+    {
+      "kind": "relation",
+      "objects": 1,
+      "fingerprint": "b09db03ef57172be393cf33edfe42226",
+      "schema_name": "klasse_presence_private"
+    },
+    {
+      "kind": "routine",
+      "objects": 3,
+      "fingerprint": "4025feb043a421ef52417515c39f7cdb",
+      "schema_name": "klasse_presence_private"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "9b420613389c1502dd20f311ccfef426",
+      "schema_name": "klasse_presence_private"
+    },
+    {
+      "kind": "routine",
+      "objects": 1,
+      "fingerprint": "7f3d83784431efbeee7f314603e76e67",
+      "schema_name": "pgbouncer"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "e7bcdddb9e3adf49958b989bb2df42c3",
+      "schema_name": "pgbouncer"
+    },
+    {
+      "kind": "routine",
+      "objects": 15,
+      "fingerprint": "4cf93820c8dcb626c69e555f6d82584b",
+      "schema_name": "provas_private"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "a397b3613de3c2be96180403fd84c63c",
+      "schema_name": "provas_private"
+    },
+    {
+      "kind": "column",
+      "objects": 5514,
+      "fingerprint": "c043072ba1f7981d26a4176213070acd",
+      "schema_name": "public"
+    },
+    {
+      "kind": "constraint",
+      "objects": 1792,
+      "fingerprint": "a762bf27c9cc9b668b4edb8135ea1c74",
+      "schema_name": "public"
+    },
+    {
+      "kind": "default_acl",
+      "objects": 6,
+      "fingerprint": "bdd686c1ea254f47111ad118de0b20d5",
+      "schema_name": "public"
+    },
+    {
+      "kind": "enum",
+      "objects": 22,
+      "fingerprint": "9fe231eead198d483fb52d11c7a5b48b",
+      "schema_name": "public"
+    },
+    {
+      "kind": "index",
+      "objects": 1456,
+      "fingerprint": "6b6e8f683dae98d2dee3455038309546",
+      "schema_name": "public"
+    },
+    {
+      "kind": "policy",
+      "objects": 792,
+      "fingerprint": "0c9bc8490bed13554155539a4bf6c0ae",
+      "schema_name": "public"
+    },
+    {
+      "kind": "relation",
+      "objects": 479,
+      "fingerprint": "cf65098ac592fd59d07c5e8f71ac9f24",
+      "schema_name": "public"
+    },
+    {
+      "kind": "routine",
+      "objects": 840,
+      "fingerprint": "7d4a598c67e903b98cb8b75db445c903",
+      "schema_name": "public"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "0a1abb74f6968cc10c0834d0310fec8b",
+      "schema_name": "public"
+    },
+    {
+      "kind": "trigger",
+      "objects": 767,
+      "fingerprint": "c3032b3b3ccca0894316de6ca3078bb3",
+      "schema_name": "public"
+    },
+    {
+      "kind": "column",
+      "objects": 102,
+      "fingerprint": "89aa2d734fdea9a4c4904638b2d2b879",
+      "schema_name": "realtime"
+    },
+    {
+      "kind": "constraint",
+      "objects": 19,
+      "fingerprint": "088650b093c452f7db0db9cb16355f57",
+      "schema_name": "realtime"
+    },
+    {
+      "kind": "default_acl",
+      "objects": 3,
+      "fingerprint": "9a361d1f0fee714f18a5270fcace6e5d",
+      "schema_name": "realtime"
+    },
+    {
+      "kind": "enum",
+      "objects": 2,
+      "fingerprint": "37eee2ee4673784e90e143cc825194a9",
+      "schema_name": "realtime"
+    },
+    {
+      "kind": "index",
+      "objects": 20,
+      "fingerprint": "f78c22e680a9966185b314e3d19ae672",
+      "schema_name": "realtime"
+    },
+    {
+      "kind": "relation",
+      "objects": 11,
+      "fingerprint": "23616a2d32d43fde96759c046005c815",
+      "schema_name": "realtime"
+    },
+    {
+      "kind": "routine",
+      "objects": 19,
+      "fingerprint": "3ecf4c85ff4dda541e0341cbfb905294",
+      "schema_name": "realtime"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "94721e0630c6203736c7da3ad6f4052c",
+      "schema_name": "realtime"
+    },
+    {
+      "kind": "trigger",
+      "objects": 1,
+      "fingerprint": "129d0a386a175716e3d598877288c458",
+      "schema_name": "realtime"
+    },
+    {
+      "kind": "column",
+      "objects": 91,
+      "fingerprint": "12a1bb3b3f1cf98613ff5ccebffc2b6d",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "constraint",
+      "objects": 26,
+      "fingerprint": "adc9d3798ed8b5a4c4fb1d329278e54f",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "default_acl",
+      "objects": 3,
+      "fingerprint": "df28f69438dca2c67f3695b0788fa30f",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "enum",
+      "objects": 1,
+      "fingerprint": "21723b342c055d31cb4f1410878f496c",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "index",
+      "objects": 27,
+      "fingerprint": "f6616baabd5fe5d683e721d7d164f0cc",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "policy",
+      "objects": 33,
+      "fingerprint": "873ca55d4108940cb66a6f512fded691",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "relation",
+      "objects": 10,
+      "fingerprint": "87638f7c543c8da0b78ab1cf6bd8778b",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "routine",
+      "objects": 24,
+      "fingerprint": "57362d283405a36dc0743a326c6af298",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "d6242544a6ec49afce0b4aa4de50a87f",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "trigger",
+      "objects": 11,
+      "fingerprint": "9f8f42c1fed9dfc4f4f378d2e7861f15",
+      "schema_name": "storage"
+    },
+    {
+      "kind": "column",
+      "objects": 8,
+      "fingerprint": "d42872c7443d6258226f1e82647fce8d",
+      "schema_name": "supabase_migrations"
+    },
+    {
+      "kind": "constraint",
+      "objects": 3,
+      "fingerprint": "2ff3e8ed65feef61f1659139c9d31457",
+      "schema_name": "supabase_migrations"
+    },
+    {
+      "kind": "index",
+      "objects": 3,
+      "fingerprint": "045fac3a5078fc060e9b1308b994ecd5",
+      "schema_name": "supabase_migrations"
+    },
+    {
+      "kind": "relation",
+      "objects": 2,
+      "fingerprint": "ffec41ba3350e4d76c764d1503f43be7",
+      "schema_name": "supabase_migrations"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "2c879699d5abbd3691c8b28f89be51ee",
+      "schema_name": "supabase_migrations"
+    },
+    {
+      "kind": "column",
+      "objects": 17,
+      "fingerprint": "48251964025071c9d64c4a10fb862521",
+      "schema_name": "vault"
+    },
+    {
+      "kind": "constraint",
+      "objects": 1,
+      "fingerprint": "a2dc378e1f9ee6ff80feaeddd0f698bb",
+      "schema_name": "vault"
+    },
+    {
+      "kind": "extension",
+      "objects": 1,
+      "fingerprint": "2b7bd806b2be66bf853e6635877f92f7",
+      "schema_name": "vault"
+    },
+    {
+      "kind": "index",
+      "objects": 2,
+      "fingerprint": "e6497c2eee558ed9bc3688f299f0e7db",
+      "schema_name": "vault"
+    },
+    {
+      "kind": "relation",
+      "objects": 2,
+      "fingerprint": "5e01ba10de465dfa94a36f26a79778d9",
+      "schema_name": "vault"
+    },
+    {
+      "kind": "routine",
+      "objects": 5,
+      "fingerprint": "07cb06ee21a43d55bc5f7f75e3874b93",
+      "schema_name": "vault"
+    },
+    {
+      "kind": "schema",
+      "objects": 1,
+      "fingerprint": "86f44709b2f6384e821ee3c33753acff",
+      "schema_name": "vault"
+    }
+  ]
+}

@@ -9,6 +9,9 @@ import sys
 
 root = Path(sys.argv[1]).resolve()
 assert root.name == "migrations" and root.is_dir(), root
+import hashlib
+import json
+original_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.glob("*.sql")}
 def once(filename: str, old: str, new: str) -> None:
     path = root / filename
     text = path.read_text()
@@ -469,6 +472,323 @@ assert not any(root.glob("20260815135900_*.sql")), "Unexpected migration version
 )
 print("STAGED-COMPAT restore verified legacy exam-class column before academic regime resolver")
 
+# August RAA policy requires the actual pedagogical configuration table
+# introduced in December. Copy only its canonical DDL and enable RLS
+# before the first consumer. Keep original December policy and RPCs intact.
+pedagogical_source = (root / "20261218090000_harden_mapa_aproveitamento_rpc.sql").read_text()
+pedagogical_start = "CREATE TABLE IF NOT EXISTS public.configuracoes_pedagogicas ("
+pedagogical_end = "DROP POLICY IF EXISTS configuracoes_pedagogicas_select"
+assert pedagogical_source.count(pedagogical_start) == 1
+assert pedagogical_source.count(pedagogical_end) == 1
+pedagogical_ddl = pedagogical_source[
+    pedagogical_source.index(pedagogical_start):pedagogical_source.index(pedagogical_end)
+].strip()
+assert pedagogical_ddl.endswith("ALTER TABLE public.configuracoes_pedagogicas ENABLE ROW LEVEL SECURITY;")
+assert not any(root.glob("20260815215900_*.sql")), "Unexpected migration version collision"
+(root / "20260815215900_ci_only_early_pedagogical_settings.sql").write_text(
+    pedagogical_ddl + "\nREVOKE TRUNCATE ON TABLE public.configuracoes_pedagogicas FROM PUBLIC, anon, authenticated;\n"
+)
+print("STAGED-COMPAT original pedagogical settings table, RLS enabled before RAA policy")
+
+# The Supabase CLI prepared-statement splitter incorrectly submits the
+# historical function + following ACL commands together. Preserve each
+# statement byte-for-byte inside a single transactional DO on the empty DB.
+assignment_path = root / "20260827170001_fix_assignment_disciplina_ambiguity.sql"
+if not assignment_path.exists():
+    assignment_path = root / "20260827170000_fix_assignment_disciplina_ambiguity.sql"
+assignment_source = assignment_path.read_text()
+assignment_start = "CREATE OR REPLACE FUNCTION public.assign_professor_turma_disciplina_atomic("
+assignment_end = "\n$function$;"
+assignment_owner = "ALTER FUNCTION public.assign_professor_turma_disciplina_atomic(uuid, uuid, uuid, uuid, jsonb, jsonb) OWNER TO postgres;"
+assignment_grant = "GRANT EXECUTE ON FUNCTION public.assign_professor_turma_disciplina_atomic(uuid, uuid, uuid, uuid, jsonb, jsonb) TO authenticated;"
+assert assignment_source.count(assignment_start) == 1
+assert assignment_source.count(assignment_end) == 1
+assignment_begin = assignment_source.index(assignment_start)
+assignment_finish = assignment_source.index(assignment_end, assignment_begin) + len(assignment_end)
+assignment_function = assignment_source[assignment_begin:assignment_finish]
+assert assignment_source[:assignment_begin].startswith("BEGIN;")
+assert assignment_source[assignment_finish:].split() == (assignment_owner + " " + assignment_grant + " COMMIT;").split()
+def quote_sql_literal(sql: str) -> str:
+    return "'" + sql.replace("'", "''") + "'"
+assignment_staged = (
+    "DO $ci_assignment$\nBEGIN\n" +
+    "".join("  EXECUTE " + quote_sql_literal(stmt) + ";\n" for stmt in
+            (assignment_function, assignment_owner, assignment_grant)) +
+    "END;\n$ci_assignment$;\n"
+)
+assert "$ci_assignment$" not in assignment_source
+assignment_path.write_text(assignment_staged)
+print("STAGED-COMPAT exact assignment function and ACL in one atomic statement")
+
+# This is an historical psql incident-repair script, not a portable migration:
+# its data assertions require specific production accounts and payments.
+# Replay only its original RPC DDL and exact structural predicates; never
+# fabricate production identities, copy backup rows, or mark the live data
+# remediation as tested. The original incident script remains unchanged.
+incident_path = root / "20260924000000_fix_registrar_pagamento_ledger_pago.sql"
+incident_source = incident_path.read_text()
+incident_start = "CREATE OR REPLACE FUNCTION public.registrar_pagamento("
+incident_end = "\n$function$;"
+incident_assert_start = "  -- A função tem de ter o predicado novo."
+incident_assert_end = "  -- As duas da Caroline têm de estar pagas."
+assert incident_source.count(incident_start) == 1
+assert incident_source.count(incident_end) == 1
+assert incident_source.count(incident_assert_start) == 1
+assert incident_source.count(incident_assert_end) == 1
+assert incident_source.count("\\set ON_ERROR_STOP on") == 1
+assert incident_source.count("\\echo ") == 2
+incident_function = incident_source[
+    incident_source.index(incident_start):incident_source.index(incident_end) + len(incident_end)
+]
+incident_assertions = incident_source[
+    incident_source.index(incident_assert_start):incident_source.index(incident_assert_end)
+].strip()
+assert incident_assertions.count("RAISE EXCEPTION") == 2
+incident_path.write_text(
+    "-- CI-only replay of the exact DDL, not a replay of production-specific DML.\n" +
+    "DO $ci_payment$\nDECLARE v_def text;\nBEGIN\n" +
+    "  IF EXISTS (SELECT FROM public.mensalidades) THEN\n"
+    "    RAISE EXCEPTION 'CI incident replay requires empty monthly fees';\n"
+    "  END IF;\n" +
+    "  EXECUTE " + quote_sql_literal(incident_function) + ";\n  " +
+    incident_assertions + "\nEND;\n$ci_payment$;\n"
+)
+print("STAGED-COMPAT incident RPC DDL + structural predicates; production-specific DML NOT TESTED")
+
+# Companion incident script: keep the exact five-argument RPC and both
+# structural assertions. Live school/turma smoke tests cannot run on an
+# empty database; they must be replaced by independent synthetic tests.
+price_path = root / "20260924010000_fix_gerar_mensalidades_preco_zero.sql"
+price_source = price_path.read_text()
+price_start = "CREATE OR REPLACE FUNCTION public.gerar_mensalidades_lote("
+price_end = "\n$function$;"
+price_assert_start = "DO $verif$"
+price_assert_end = "  -- ------------------------------------------------ CONSERVACAO (nada tocado) --"
+price_post_start = "DO $pos$"
+for marker in (price_start, price_end, price_assert_start, price_assert_end, price_post_start, "\\set ON_ERROR_STOP on"):
+    assert price_source.count(marker) == 1, marker
+price_function = price_source[price_source.index(price_start):price_source.index(price_end) + len(price_end)]
+price_assertions = price_source[price_source.index(price_assert_start):price_source.index(price_assert_end)].strip()
+assert price_assertions.count("RAISE EXCEPTION") == 4
+price_post = price_source[price_source.index(price_post_start):].strip()
+assert price_post.endswith("END $pos$;")
+price_path.write_text(
+    "-- CI-only RPC DDL and structural checks; live-data smoke tests NOT TESTED.\n" +
+    "DO $ci_price$\nBEGIN\n" +
+    "  IF EXISTS (SELECT FROM public.mensalidades) THEN\n"
+    "    RAISE EXCEPTION 'CI price incident replay requires empty monthly fees';\n"
+    "  END IF;\n" +
+    "  EXECUTE " + quote_sql_literal(price_function) + ";\nEND;\n$ci_price$;\n" +
+    price_assertions + "\nEND $verif$;\n" + price_post + "\n"
+)
+print("STAGED-COMPAT exact price-guard RPC and structural checks; live-data smoke tests NOT TESTED")
+
+# The original audit DDL uses two backslashes as ESCAPE, invalid with
+# standard_conforming_strings=on. Use an unambiguous one-character escape
+# and preserve all three literal-underscore exclusion patterns.
+audit_migration = "20261006205358_standardize_updated_by_and_full_audit_history.sql"
+for old_pattern, new_pattern in ((r"\\_bk\\_%", "!_bk!_%"), (r"%\\_archive", "%!_archive"), (r"%\\_audit", "%!_audit")):
+    once(audit_migration,
+         "c.relname not like '" + old_pattern + "' escape '" + r"\\" + "'",
+         "c.relname not like '" + new_pattern + "' escape '!'")
+
+# A later teacher-allocation migration again groups two dollar-quoted RPCs
+# with adjacent DDL in the CLI splitter. Preserve both bodies and the
+# original trigger/function drops and column comment in one atomic DO.
+decouple_path = root / "20261117195228_decouple_teacher_academic_assignment_from_timetable_publication_20261117.sql"
+decouple_source = decouple_path.read_text()
+decouple_start = "CREATE OR REPLACE FUNCTION public.assign_professor_turma_disciplina_atomic("
+swap_start = "CREATE OR REPLACE FUNCTION public.trocar_professor_turma_disciplina_atomic("
+decouple_end = "\n$function$\n;"
+drop_trigger = "DROP TRIGGER IF EXISTS trg_validate_quadro_docente_alocacao ON public.quadro_horarios;"
+drop_function = "DROP FUNCTION IF EXISTS public.trg_validate_quadro_docente_alocacao();"
+comment_start = "COMMENT ON COLUMN public.quadro_horarios.professor_id IS"
+for marker in (decouple_start,swap_start,drop_trigger,drop_function,comment_start):
+    assert decouple_source.count(marker) == 1, marker
+assert decouple_source.count(decouple_end) == 2
+first_start = decouple_source.index(decouple_start)
+first_end = decouple_source.index(decouple_end,first_start)+len(decouple_end)
+second_start = decouple_source.index(swap_start)
+second_end = decouple_source.index(decouple_end,second_start)+len(decouple_end)
+assert not decouple_source[first_end:second_start].strip()
+assert not decouple_source[second_end:decouple_source.index(comment_start)].strip()
+prefix = decouple_source[:first_start]
+assert [line for line in prefix.splitlines() if line.strip() and not line.startswith("--")] == [drop_trigger,drop_function]
+column_comment = decouple_source[decouple_source.index(comment_start):].strip()
+assert column_comment == "COMMENT ON COLUMN public.quadro_horarios.professor_id IS\n  'Optional professor chosen for this scheduled lesson; independent of academic turma-disciplina allocations.';"
+decouple_statements = (drop_trigger,drop_function,decouple_source[first_start:first_end],
+                       decouple_source[second_start:second_end],column_comment)
+decouple_path.write_text("DO $ci_decouple$\nBEGIN\n" +
+    "".join("  EXECUTE " + quote_sql_literal(stmt) + ";\n" for stmt in decouple_statements) +
+    "END;\n$ci_decouple$;\n")
+print("STAGED-COMPAT exact later teacher allocation/swap bodies and DDL in one atomic statement")
+
+# November renames an OUT column: CREATE OR REPLACE cannot do this.
+# Recreate only the exact signature, RESTRICT (never CASCADE), retaining
+# the owner and complete effective EXECUTE ACL, including grant options.
+profile_path = root / "20261128020002_fix_tenant_profiles_by_ids_role_cast.sql"
+profile_source = profile_path.read_text()
+assert profile_source.lower().startswith("create or replace function public.tenant_profiles_by_ids(")
+assert profile_source.count("numero_login text,") == 1
+assert profile_source.count("as " + "$" * 2) == 1 and profile_source.rstrip().endswith("$" * 2 + ";")
+assert "$ci_profiles$" not in profile_source
+profile_wrapper = """
+DO $ci_profiles$
+DECLARE
+    old_oid oid := 'public.tenant_profiles_by_ids(uuid[])'::regprocedure;
+    old_owner oid;
+    old_acl aclitem[];
+    old_comment text;
+    new_oid oid;
+    entry record;
+    grantee_sql text;
+BEGIN
+    SELECT proowner, coalesce(proacl, acldefault('f', proowner))
+      INTO STRICT old_owner, old_acl FROM pg_proc WHERE oid = old_oid;
+    old_comment := obj_description(old_oid, 'pg_proc');
+    IF old_owner <> (SELECT oid FROM pg_roles WHERE rolname = current_user)
+       OR EXISTS (SELECT FROM aclexplode(old_acl) a WHERE a.grantor <> old_owner)
+    THEN RAISE EXCEPTION 'Unexpected owner or delegated ACL: tenant_profiles_by_ids'; END IF;
+    IF pg_get_function_result(old_oid) <> 'TABLE(user_id uuid, nome text, email text, telefone text, role text, numero_processo_login text, escola_id uuid, current_escola_id uuid, created_at timestamp with time zone, last_login timestamp with time zone)'
+    THEN RAISE EXCEPTION 'Unexpected historical result: %', pg_get_function_result(old_oid); END IF;
+    DROP FUNCTION public.tenant_profiles_by_ids(uuid[]) RESTRICT;
+    EXECUTE """ + quote_sql_literal(profile_source) + """;
+    new_oid := 'public.tenant_profiles_by_ids(uuid[])'::regprocedure;
+    FOR entry IN SELECT DISTINCT a.grantee FROM pg_proc p,
+         LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+         WHERE p.oid = new_oid LOOP
+        grantee_sql := CASE WHEN entry.grantee = 0 THEN 'PUBLIC'
+                           ELSE quote_ident(pg_get_userbyid(entry.grantee)) END;
+        EXECUTE 'REVOKE ALL ON FUNCTION public.tenant_profiles_by_ids(uuid[]) FROM ' || grantee_sql;
+    END LOOP;
+    FOR entry IN SELECT * FROM aclexplode(old_acl) LOOP
+        IF entry.privilege_type <> 'EXECUTE' THEN RAISE EXCEPTION 'Unexpected ACL privilege'; END IF;
+        grantee_sql := CASE WHEN entry.grantee = 0 THEN 'PUBLIC'
+                           ELSE quote_ident(pg_get_userbyid(entry.grantee)) END;
+        EXECUTE 'GRANT EXECUTE ON FUNCTION public.tenant_profiles_by_ids(uuid[]) TO ' || grantee_sql ||
+            CASE WHEN entry.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END;
+    END LOOP;
+    IF (SELECT proowner FROM pg_proc WHERE oid = new_oid) <> old_owner
+       OR EXISTS (
+           (SELECT * FROM aclexplode(old_acl)
+            EXCEPT SELECT a.* FROM pg_proc p, LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid = new_oid)
+           UNION ALL
+           (SELECT a.* FROM pg_proc p, LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid = new_oid
+            EXCEPT SELECT * FROM aclexplode(old_acl))
+       )
+    THEN RAISE EXCEPTION 'Owner/ACL changed during replay'; END IF;
+    IF old_comment IS NOT NULL THEN
+        EXECUTE format('COMMENT ON FUNCTION public.tenant_profiles_by_ids(uuid[]) IS %L', old_comment);
+    END IF;
+END;
+$ci_profiles$;
+"""
+profile_path.write_text(profile_wrapper)
+print("STAGED-COMPAT tenant profile OUT rename, RESTRICT and verified ACL preservation")
+
+# The empty replay creates this genuine MV WITH NO DATA, so its December
+# downstream KPI rebuild cannot read it. Populate the existing definition,
+# not a stand-in table or view; no grants, SQL definition or data are changed.
+kpi_path = "20261201210000_update_financeiro_kpis_realistic.sql"
+kpi_source = (root / kpi_path).read_text()
+assert kpi_source.startswith("BEGIN;\n")
+assert kpi_source.count("FROM internal.mv_secretaria_matriculas_status s") == 1
+once(kpi_path, "BEGIN;\n", """BEGIN;
+DO $ci_kpi_mv$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                 WHERE n.nspname='internal' AND c.relname='mv_secretaria_matriculas_status' AND c.relkind='m')
+  THEN RAISE EXCEPTION 'Missing historical materialized view'; END IF;
+  IF EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+             WHERE n.nspname='internal' AND c.relname='mv_secretaria_matriculas_status' AND NOT c.relispopulated)
+  THEN REFRESH MATERIALIZED VIEW internal.mv_secretaria_matriculas_status; END IF;
+END $ci_kpi_mv$;
+""")
+
+# The December RAA seed reads the school product discriminator introduced in
+# April. Stage the exact school-only foundation on an empty replay; no
+# membership schema or security policy is synthesized.
+tenant_file = "20270407194500_tenant_type_foundation.sql"
+tenant_source = (root / tenant_file).read_text()
+tenant_start = "-- 1) SSOT de tipo de tenant no nível da escola/produto."
+tenant_end = "-- 2) Persistência de tenant_type em memberships para hardening de guardas de API."
+assert tenant_source.count(tenant_start) == tenant_source.count(tenant_end) == 1
+tenant_ddl = tenant_source[tenant_source.index(tenant_start):tenant_source.index(tenant_end)]
+assert "ADD COLUMN IF NOT EXISTS tenant_type text;" in tenant_ddl
+assert "CHECK (tenant_type IN ('k12', 'formacao'));" in tenant_ddl
+# Version 20261218100000 is occupied by the map refinement; use a free
+# preceding version instead of shifting any real migration.
+tenant_stage = root / "20261218085959_ci_only_early_school_tenant_type.sql"
+assert not any(root.glob("20261218085959_*.sql")), "Unexpected tenant prerequisite version collision"
+tenant_stage.write_text(
+    "BEGIN;\nDO $ci_empty_school$ BEGIN IF EXISTS (SELECT FROM public.escolas) THEN "
+    "RAISE EXCEPTION 'CI tenant foundation requires an empty school table'; END IF; END $ci_empty_school$;\n"
+    + tenant_ddl + "\nCOMMIT;\n"
+)
+# Reapplying the original April migration must not silently leave a school
+# misclassified due to the earlier default. Fail closed if replay seed rows
+# appear between the two versions and disagree with the original rule.
+once(tenant_file, "BEGIN;\n", """BEGIN;
+DO $ci_tenant_classification$
+BEGIN
+ IF EXISTS (
+   SELECT FROM public.escolas e
+   WHERE e.tenant_type IS DISTINCT FROM CASE WHEN EXISTS (
+     SELECT FROM public.escola_users eu
+     WHERE eu.escola_id=e.id AND eu.papel IN ('formacao_admin','formacao_secretaria','formacao_financeiro','formador','formando')
+   ) THEN 'formacao' ELSE 'k12' END
+ ) THEN RAISE EXCEPTION 'Earlier tenant foundation would change historical classification'; END IF;
+END $ci_tenant_classification$;
+""")
+print("STAGED-COMPAT exact school tenant_type foundation before historical RAA seed")
+
+# The April teacher responsible/assignment migration also hits the CLI
+# multi-command prepared statement bug. Preserve every original statement,
+# including table/index, triggers and all three grants. No CASCADE or stubs.
+responsible_path = root / "20270403180000_curso_professor_responsavel_and_atribuicao_atomic.sql"
+responsible_source = responsible_path.read_text()
+assert responsible_source.startswith("BEGIN;\n") and responsible_source.rstrip().endswith("COMMIT;")
+responsible_names = (
+    "set_updated_at_curso_professor_responsavel()",
+    "set_curso_professor_responsavel(",
+    "get_curso_professor_responsavel_map(",
+    "assign_professor_turma_disciplina_atomic(",
+)
+responsible_sql = responsible_source[len("BEGIN;"):responsible_source.rindex("COMMIT;")]
+responsible_parts = []
+cursor = 0
+for name in responsible_names:
+    start_marker = "CREATE OR REPLACE FUNCTION public." + name
+    assert responsible_sql.count(start_marker) == 1
+    start = responsible_sql.index(start_marker,cursor)
+    prefix = responsible_sql[cursor:start]
+    responsible_parts.extend(x.strip()+";" for x in prefix.split(";") if x.strip())
+    delimiter = "\n" + "$" * 2 + ";"
+    finish = responsible_sql.index(delimiter,start)+len(delimiter)
+    responsible_parts.append(responsible_sql[start:finish])
+    cursor = finish
+responsible_parts.extend(x.strip()+";" for x in responsible_sql[cursor:].split(";") if x.strip())
+assert len(responsible_parts) == 11
+assert [x.split()[0] for x in responsible_parts] == [
+    "CREATE","CREATE","CREATE","DROP","CREATE","CREATE","CREATE","CREATE","GRANT","GRANT","GRANT"
+]
+assert responsible_sql.count("\n" + "$" * 2 + ";") == 4
+assert "$ci_responsible$" not in responsible_source
+responsible_path.write_text("DO $ci_responsible$\nBEGIN\n" +
+    "".join("  EXECUTE " + quote_sql_literal(stmt) + ";\n" for stmt in responsible_parts) +
+    "END;\n$ci_responsible$;\n")
+print("STAGED-COMPAT exact teacher responsible/assignment statements in one atomic DO")
+
+
+
+
+
+
+
+
+
+
+
 
 
 print("STAGED-COMPAT 20271231000000_ci_only_attach_pautas_archive.sql")
@@ -518,4 +838,17 @@ if rollback.is_file():
 manifest.append({"original": rollback.name, "staged": None, "reason": "rollback-not-forward", "sha256": rollback_digest})
 print("STAGED-COMPAT excluded explicit rollback artifact", rollback.name)
 manifest_path = root.parent / "balcao_replay_manifest.json"
-manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
+staged_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.glob("*.sql")}
+transformations = [
+    {"filename": name, "original_sha256": original_hashes.get(name), "staged_sha256": staged_hashes.get(name)}
+    for name in sorted(original_hashes.keys() | staged_hashes.keys())
+    if original_hashes.get(name) != staged_hashes.get(name)
+]
+manifest_path.write_text(json.dumps({
+    "renames_and_exclusions": manifest,
+    "transformations": transformations,
+    "data_dependent_not_replayed": [
+        {"filename": incident_path.name, "reason": "live incident rows and psql-only commands; exact RPC and structural checks retained; independent financial behavior tests required"},
+        {"filename": price_path.name, "reason": "live school/turma smoke tests and psql-only commands; exact RPC and structural checks retained; independent financial behavior tests required"}
+    ]
+}, indent=2) + "\n")
