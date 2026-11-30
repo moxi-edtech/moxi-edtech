@@ -241,3 +241,5 @@ Pacote piloto ganha launcher Instalar.cmd (aprovação explícita do pacote unsi
 ### Cobrança individual no Radar
 
 O Radar e a Carteira partilham o botão de cobrança financeira na linha. O Radar associa a acção a uma matrícula activa inequívoca na escola e no ano da consulta. A acção preserva filtros e selecção e valida o contacto antes de reservar o SMS na fila financeira existente.
+
+- Reforço: lock do worker durante toda a sondagem local; dispositivo alterado ou configuração concorrente aborta sem abrir porta. Assistente com área de scroll e smoke nas três vistas, inicialização da tarefa com comando fixo sem shell. Mutex de instalação impede duas execuções simultâneas. Nove testes unitários simulam escolha ambígua, troca USB, worker ocupado, recuperação após perda de resposta, indisponibilidade e falha de tarefa. Nenhum teste chama worker real. CI pendente.

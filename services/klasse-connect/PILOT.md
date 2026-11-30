@@ -33,7 +33,7 @@ Requisito: internet própria da escola por Wi-Fi/cabo, sem rota padrão pelo mod
 ## Gate 3 — activação controlada
 
 - [ ] Staging com flags cloud desligadas por defeito; autorizar somente escola/modem/teste piloto. Aprovação operacional e monitorização da Central/Super Admin.
-- [ ] Testar limite inicial de 20 reservas/dia/escola, uma por contacto/dia, volume/latência e critérios de expiração. Não aumentar tecto sem orçamento de SIM e capacidade medida; avisos colectivos podem não cobrir todos os destinatários.
+- [ ] Testar consumo sem quota comercial, limite opcional definido pela escola, deduplicação por evento/contacto/dia, expansão gradual, volume/latência e critérios de expiração. Medir a capacidade do modem e saldo do SIM; avisos colectivos podem não cobrir todos os destinatários dentro da validade.
 - [ ] Activar somente eventos individualmente homologados. Oito adaptadores candidatos permanecem indisponíveis até gate específico.
 - [ ] Runbook de incidentes: desligar flags cloud e automações da escola por operador autorizado, revogar gateway comprometido, preservar IDs e ledger; nunca reencaminhar job já autorizado. Não eliminar histórico/credenciais sem política de retenção e investigação.
 - [ ] Registar versão, evidências de CI, escola, hardware, operadora, resultados e responsável técnico. Aprovar merge e deploy separadamente.

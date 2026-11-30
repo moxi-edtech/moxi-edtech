@@ -10,6 +10,11 @@ $taskName = "KLASSE Connect $sid"
 $wizard = Join-Path $app 'KLASSE-Setup\KLASSE-Setup.exe'
 $background = Join-Path $app 'KLASSE-Background\KLASSE-Background.exe'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'KLASSE Connect.lnk'
+$mutex = New-Object System.Threading.Mutex($false, ("Local\KLASSEConnectInstall-" + $sid))
+$held = $false
+try {
+    try { $held = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+    if (-not $held) { throw 'Outra instalacao esta em andamento.' }
 if (Test-Path $app) {
     if ((Test-Path $wizard) -and (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
         Start-Process -FilePath $wizard
@@ -56,3 +61,8 @@ try {
 # Wizard starts the existing worker only after confirmed pairing. No test SMS.
 Start-Process -FilePath $wizard
 Write-Host 'KLASSE Connect instalado. Conclua a associacao no assistente.'
+
+} finally {
+    if ($held) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
+}

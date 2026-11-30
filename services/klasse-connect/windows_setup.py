@@ -32,6 +32,14 @@ def devices(ports):
 
 
 def qualify(root, choice, *, enumerate_ports, serial_open, route_check=None):
+    # Serialize qualification with the worker, not just credential writes.
+    with exclusive(root):
+        if (root/"config.dpapi").exists():
+            raise ValueError("existing association")
+        return _qualify(root,choice,enumerate_ports,serial_open,route_check)
+
+
+def _qualify(root, choice, enumerate_ports, serial_open, route_check):
     # Bind user selection to identity, not to a changing COM number or list index.
     snapshot = list(enumerate_ports())
     key, expected, _, _ = choice
@@ -56,10 +64,9 @@ def qualify(root, choice, *, enumerate_ports, serial_open, route_check=None):
         read=lambda _:next(answers), show=messages.append, **kwargs)
     if selected is None or selected.fingerprint != expected:
         raise ValueError("modem not qualified")
-    with exclusive(root):
-        cfg = prepare_configuration(root, selected)
-        if cfg["fingerprint"] != selected.fingerprint:
-            raise ValueError("existing association")
+    cfg = prepare_configuration(root, selected)
+    if cfg["fingerprint"] != selected.fingerprint:
+        raise ValueError("existing association")
     # Only the human-readable network observation; no raw identifiers or command output.
     warning = next((line for line in messages if line.startswith("Atenção") or
         line.startswith("Rota") or line.startswith("Não foi possível verificar")), "")
@@ -107,8 +114,8 @@ def main(*, self_test=False):
 
     window = tk.Tk()
     window.title("KLASSE Connect")
-    window.minsize(480, 440)
-    window.geometry("560x490")
+    window.minsize(400, 360)
+    window.geometry("560x580")
     style = ttk.Style(window)
     style.configure("Brand.TLabel", foreground="#1F6B3B", font=("Segoe UI", 19, "bold"))
     style.configure("Heading.TLabel", font=("Segoe UI", 13, "bold"))
@@ -117,8 +124,20 @@ def main(*, self_test=False):
     panel.pack(fill="both", expand=True)
     ttk.Label(panel, text="KLASSE Connect", style="Brand.TLabel").pack(anchor="w")
     ttk.Label(panel, text="Configuração do computador da escola").pack(anchor="w", pady=(0,20))
-    body = ttk.Frame(panel)
-    body.pack(fill="both", expand=True)
+    viewport = ttk.Frame(panel)
+    viewport.pack(fill="both", expand=True)
+    canvas = tk.Canvas(viewport,highlightthickness=0,background=style.lookup("TFrame","background") or "#f0f0f0")
+    scrollbar = ttk.Scrollbar(viewport,orient="vertical",command=canvas.yview)
+    canvas.configure(yscrollcommand=scrollbar.set)
+    scrollbar.pack(side="right",fill="y")
+    canvas.pack(side="left",fill="both",expand=True)
+    body = ttk.Frame(canvas)
+    frame_id=canvas.create_window((0,0),window=body,anchor="nw")
+    body.bind("<Configure>",lambda _:canvas.configure(scrollregion=canvas.bbox("all")))
+    canvas.bind("<Configure>",lambda event:canvas.itemconfigure(frame_id,width=event.width))
+    def scroll(event):
+        canvas.yview_scroll(-int(event.delta/120),"units")
+    window.bind("<MouseWheel>",scroll,add="+")
     feedback = tk.StringVar()
     ttk.Label(panel,textvariable=feedback,wraplength=500).pack(anchor="w",fill="x",pady=(8,0))
     events = queue.Queue()
@@ -129,10 +148,13 @@ def main(*, self_test=False):
         for child in body.winfo_children():
             child.destroy()
         feedback.set("")
+        canvas.yview_moveto(0)
 
     def text(value, heading=False):
-        ttk.Label(body,text=value,style="Heading.TLabel" if heading else "TLabel",
-            wraplength=490,justify="left").pack(anchor="w",fill="x",pady=(0,10))
+        label=ttk.Label(body,text=value,style="Heading.TLabel" if heading else "TLabel",
+            wraplength=max(250,canvas.winfo_width()-12),justify="left")
+        label.pack(anchor="w",fill="x",pady=(0,10))
+        label.bind("<Configure>",lambda event:label.configure(wraplength=max(250,event.width-4)))
 
     def button(label, action):
         control = ttk.Button(body,text=label,command=action)
@@ -178,7 +200,7 @@ def main(*, self_test=False):
         text("Arranque solicitado. Confirme na Central de SMS se o computador está online e o modem disponível."
             if started else "Este computador já está associado à escola. Inicie o agente se necessário.")
         button("Iniciar agente" if not started else "Tentar novamente",start)
-        button("Fechar",window.destroy)
+        button("Fechar",lambda:None if busy else window.destroy())
 
     def code_page(hw, warning=""):
         clear()
@@ -276,6 +298,12 @@ def main(*, self_test=False):
         list_page()
         window.update_idletasks()
         window.update()
+        code_page("a"*64,"Atenção: verifique a rota de rede.")
+        window.update_idletasks()
+        window.update()
+        ready(True)
+        window.update_idletasks()
+        window.update()
         assert window.winfo_exists()
         window.destroy()
         return 0
@@ -286,4 +314,10 @@ def main(*, self_test=False):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(self_test=sys.argv[1:]==["--self-test"]))
+    if sys.argv[1:]==["--self-test"]:
+        try:
+            code=main(self_test=True)
+        except Exception:
+            code=1
+        raise SystemExit(code)
+    raise SystemExit(main())
