@@ -100,3 +100,9 @@ Por decisão do proprietário, replay histórico não é requisito desta rodada 
 - [ ] Copiar código do modem apenas na primeira associação; colar código temporário do computador e solicitar arranque automático após confirmação. Verificar presença real na Central (arranque solicitado não prova ligação).
 - [ ] Simular resposta de associação perdida, código inválido/expirado, internet indisponível, modem ambíguo, tarefa falhada, fechar/reabrir assistente e instalação repetida. Confirmar que não se perde credencial, ledger ou associação.
 - [ ] Homologar sessão Windows dedicada e login; serviço anterior ao login não implementado nesta fase. Assinatura digital, pacote público e testes físicos continuam pendentes. Nenhuma flag activada.
+
+### Associação autónoma (Fase 37)
+
+- [ ] Publicar pacote assinado, verificar SHA256, disponibilizar release imutável em domínio controlado, configurar metadados no servidor e confirmar download pela Central. Sem distribuir unsigned como release oficial.
+- [ ] Instalar, ligar modem, autorizar computador no portal e colar um único código no assistente. Confirmar vínculo inicial atómico e ausência de cópia de fingerprint.
+- [ ] Verificar expiração, revogação do administrador, código reutilizado, outro modem, outro tenant, resposta perdida, segundo computador com o mesmo modem e ausência de SMS sem flags. Homologar antes de publicar.

@@ -56,10 +56,13 @@ def recover_pairing(root, cfg):
     return True
 
 
-def complete_pairing(root, cfg, code):
+def complete_pairing(root, cfg, code, *, automatic_modem=False):
     if cfg["paired"] or not TOKEN.fullmatch(code):
         raise ValueError("invalid pairing request")
-    post(cfg["token"],{"action":"pair","code":code})
+    payload={"action":"pair","code":code}
+    if automatic_modem:
+        payload["fingerprint"]=cfg["fingerprint"]
+    post(cfg["token"],payload)
     save({**cfg,"paired":True},root)
 
 

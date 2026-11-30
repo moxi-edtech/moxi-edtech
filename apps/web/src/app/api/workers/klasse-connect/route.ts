@@ -10,7 +10,7 @@ const token = z.string().regex(/^[a-f0-9]{64}$/);
 const job = z.string().uuid();
 const diagnosticReason = z.enum(["invalid_payload","authorization_expired","port_open_failed","setup_timeout","setup_rejected","setup_io_error","setup_protocol_error","prompt_timeout","prompt_rejected","prompt_io_error","prompt_protocol_error","submit_timeout","submit_rejected","submit_io_error","submit_protocol_error","submit_missing_reference"]);
 const payload = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("pair"), code: token }).strict(),
+  z.object({ action: z.literal("pair"), code: token, fingerprint: token.optional() }).strict(),
   // Diagnostic only; accepted from new agents, never passed into queue/heartbeat SQL.
   z.object({ action: z.literal("heartbeat"), state: z.enum(["absent","unverified","not_ready","ready_for_test"]), fingerprint: token.nullable().optional(), network_route: z.enum(["route_ok","modem_default_route","modem_metric_lower","route_unknown"]).optional() }).strict(),
   z.object({ action: z.literal("claim") }).strict(),
@@ -83,7 +83,9 @@ export async function POST(request: Request) {
       return NextResponse.json(result.data, { status, headers: { "Cache-Control": "no-store" } });
     }
     const result = input.action === "pair"
-      ? await db.rpc("klasse_connect_pair", { p_pair_hash: digest(input.code), p_token_hash: hash })
+      ? input.fingerprint
+        ? await db.rpc("klasse_connect_pair_setup", { p_pair_hash: digest(input.code), p_token_hash: hash, p_fingerprint: input.fingerprint })
+        : await db.rpc("klasse_connect_pair", { p_pair_hash: digest(input.code), p_token_hash: hash })
       : input.action === "heartbeat"
         ? await db.rpc("klasse_connect_heartbeat", { p_token_hash: hash, p_state: input.state, p_fingerprint: input.fingerprint ?? null })
         : null;

@@ -93,7 +93,7 @@ def associate(root, code):
         cfg = load(root)
         # Recover a lost pairing response before consuming another code.
         if not recover_pairing(root,cfg):
-            complete_pairing(root,cfg,code)
+            complete_pairing(root,cfg,code,automatic_modem=True)
     return True
 
 
@@ -205,17 +205,7 @@ def main(*, self_test=False):
     def code_page(hw, warning=""):
         clear()
         text("2. Associar à escola",True)
-        text("Na Central de SMS, associe o código do modem (apenas na primeira instalação) e gere um código para este computador.")
-        value = tk.StringVar(value=hw)
-        ttk.Entry(body,textvariable=value,state="readonly").pack(fill="x",pady=(0,4))
-        def copy():
-            try:
-                window.clipboard_clear()
-                window.clipboard_append(hw)
-                feedback.set("Código do modem copiado.")
-            except tk.TclError:
-                feedback.set("Seleccione e copie o código do modem.")
-        button("Copiar código do modem",copy)
+        text("Modem identificado automaticamente. Na Central de SMS, autorize este computador e copie o código temporário.")
         if warning:
             text(warning)
         text("Código temporário do computador")

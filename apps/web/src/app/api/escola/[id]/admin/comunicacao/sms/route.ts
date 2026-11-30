@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readSmsJson } from "@/lib/klasse-connect/read-sms-json";
 import { z } from "zod";
+import { approvedWindowsRelease } from "@/lib/klasse-connect/windows-release";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
@@ -8,6 +9,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("issue"), label: z.string().trim().min(1).max(80) }).strict(),
+  z.object({ action: z.literal("issue_setup"), label: z.string().trim().min(1).max(80) }).strict(),
   z.object({ action: z.literal("bind_modem"), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
   z.object({ action: z.literal("revoke"), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("automation_limit"), limit: z.number().int().min(1).max(2147483647).nullable() }).strict(),
@@ -39,7 +41,7 @@ export async function GET(_:Request,ctx:Context) {
     const automation = process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED==="true"
       ?await a.db.rpc("klasse_sms_automation_settings",{p_school:a.school}):null;
     if(automation?.error)return failure(automation.error);
-    return reply(200,{ok:true,data:{...r.data,automations:automation?.data??null,test_enabled:r.data?.test_enabled===true&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"}});
+    return reply(200,{ok:true,data:{...r.data,windows_release:approvedWindowsRelease(process.env.KLASSE_CONNECT_WINDOWS_RELEASE_URL,process.env.KLASSE_CONNECT_WINDOWS_RELEASE_SHA256,process.env.KLASSE_CONNECT_WINDOWS_RELEASE_VERSION),automations:automation?.data??null,test_enabled:r.data?.test_enabled===true&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"}});
   } catch {return reply(503,{ok:false,error:"Operação indisponível."});}
 }
 export async function POST(request:Request,ctx:Context) {
@@ -65,7 +67,7 @@ export async function POST(request:Request,ctx:Context) {
     }
     const r=d.action==="test"
       ?await a.db.rpc("klasse_connect_central",{p_school:a.school,p_action:"test",p_key:d.key,p_phone:d.phone,p_consent:d.consent})
-      :await a.db.rpc("klasse_connect_manage",{p_school:a.school,p_action:d.action,p_label:d.action==="issue"?d.label:d.action==="bind_modem"?d.fingerprint:null,p_gateway:d.action==="revoke"?d.id:null});
+      :await a.db.rpc("klasse_connect_manage",{p_school:a.school,p_action:d.action,p_label:d.action==="issue"||d.action==="issue_setup"?d.label:d.action==="bind_modem"?d.fingerprint:null,p_gateway:d.action==="revoke"?d.id:null});
     if(r.error) return failure(r.error);
     return reply(200,{ok:true,data:r.data});
   }catch{return reply(503,{ok:false,error:"Operação indisponível."});}

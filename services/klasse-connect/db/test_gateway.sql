@@ -82,3 +82,41 @@ DO $$ BEGIN
   IF public.klasse_connect_heartbeat(repeat('a',64),'ready_for_test') THEN RAISE EXCEPTION 'revoked token accepted'; END IF;
 END $$;
 RESET ROLE;
+
+-- The new install path is isolated from the existing gateway fixture.
+BEGIN;
+INSERT INTO public.escola_users VALUES('10000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000001','k12','admin',NULL);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','20000000-0000-4000-8000-000000000001',true);
+SELECT set_config('test.setup1',public.klasse_connect_manage('10000000-0000-4000-8000-000000000001','issue_setup','Setup 1')::text,true);
+SELECT set_config('test.setup2',public.klasse_connect_manage('10000000-0000-4000-8000-000000000001','issue_setup','Setup 2')::text,true);
+SELECT set_config('test.setup3',public.klasse_connect_manage('10000000-0000-4000-8000-000000000002','issue_setup','Other school')::text,true);
+SELECT set_config('test.legacy',public.klasse_connect_manage('10000000-0000-4000-8000-000000000002','issue','Legacy')::text,true);
+DO $$ BEGIN
+ IF has_function_privilege('authenticated','public.klasse_connect_pair_setup(text,text,text)','EXECUTE') OR has_function_privilege('anon','public.klasse_connect_pair_setup(text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'setup ACL'; END IF;
+END $$;
+RESET ROLE;
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE h1 text:=encode(sha256(convert_to(current_setting('test.setup1')::jsonb->>'pairing_code','UTF8')),'hex');
+ h2 text:=encode(sha256(convert_to(current_setting('test.setup2')::jsonb->>'pairing_code','UTF8')),'hex');
+ h3 text:=encode(sha256(convert_to(current_setting('test.setup3')::jsonb->>'pairing_code','UTF8')),'hex');
+ hl text:=encode(sha256(convert_to(current_setting('test.legacy')::jsonb->>'pairing_code','UTF8')),'hex');
+BEGIN
+ IF public.klasse_connect_pair(h1,repeat('1',64)) THEN RAISE EXCEPTION 'setup code downgraded'; END IF;
+ IF public.klasse_connect_pair_setup(hl,repeat('1',64),repeat('d',64)) THEN RAISE EXCEPTION 'legacy code allowed bind'; END IF;
+ IF NOT public.klasse_connect_pair_setup(h1,repeat('1',64),repeat('d',64)) THEN RAISE EXCEPTION 'first setup failed'; END IF;
+ IF public.klasse_connect_pair_setup(h1,repeat('2',64),repeat('d',64)) THEN RAISE EXCEPTION 'setup replay'; END IF;
+ IF public.klasse_connect_pair_setup(h2,repeat('2',64),repeat('e',64)) THEN RAISE EXCEPTION 'modem replaced'; END IF;
+ IF NOT public.klasse_connect_pair_setup(h2,repeat('2',64),repeat('d',64)) THEN RAISE EXCEPTION 'second computer rejected'; END IF;
+ IF public.klasse_connect_pair_setup(h3,repeat('3',64),repeat('d',64)) THEN RAISE EXCEPTION 'cross school modem'; END IF;
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE escola_id='10000000-0000-4000-8000-000000000002') THEN RAISE EXCEPTION 'failed setup left modem'; END IF;
+END $$;
+RESET ROLE;
+UPDATE public.escola_users SET papel='professor' WHERE escola_id='10000000-0000-4000-8000-000000000002' AND user_id='20000000-0000-4000-8000-000000000001';
+SET LOCAL ROLE service_role;
+DO $$ BEGIN
+ IF public.klasse_connect_pair_setup(encode(sha256(convert_to(current_setting('test.setup3')::jsonb->>'pairing_code','UTF8')),'hex'),repeat('3',64),repeat('e',64)) THEN RAISE EXCEPTION 'revoked issuer authorized'; END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;

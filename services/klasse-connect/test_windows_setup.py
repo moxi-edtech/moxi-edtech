@@ -69,7 +69,7 @@ class WindowsSetupTests(unittest.TestCase):
         load.return_value=config()
         self.assertTrue(setup.associate(Path("fixture"),"c"*64))
         self.assertEqual(post.call_args_list[0].args,("a"*64,{"action":"heartbeat","state":"unverified"}))
-        self.assertEqual(post.call_args_list[1].args,("a"*64,{"action":"pair","code":"c"*64}))
+        self.assertEqual(post.call_args_list[1].args,("a"*64,{"action":"pair","code":"c"*64,"fingerprint":"b"*64}))
         self.assertEqual(save.call_args.args[0],config(True))
 
     @patch("windows_setup.exclusive",side_effect=lambda _:nullcontext())
