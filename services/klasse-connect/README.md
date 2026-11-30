@@ -94,6 +94,10 @@ Novo db/audience_automations.sql após renewal_automations.sql: seis fontes veri
 
 CI 5f48740 reported both scholarship outbox IDs missing despite two jobs queued. Fixture created two active enrolments while enrollment.confirmed was still enabled from the preceding suite; enrollment signals are earlier and compete for the one-message-per-contact/day cap. Isolate the scholarship source fixture by disabling enrollment before creating fixture enrolments; keep assertions and actual quota intact. New CI required. This also demonstrates the product limitation of a shared daily contact cap; operational priority and capacity must be addressed before group notifications are enabled.
 
+### Fase 20 — atribuição docente
+
+Novo teacher_automations.sql depois de audience_automations.sql. Terceiro domínio da fila (origin_professor), CHECK de exclusividade entre aluno, candidatura e professor, mesma escola, política escolar, telefone canónico teachers.telefone_principal ligado inequivocamente a professores.profile_id, membership k12 e perfil não excluído. Captura primária turma_disciplinas.professor_id e revalida vínculo compartilhado turma_disciplinas_professores, oferta e currículo publicados, ano e turma activos. Sem deduzir atribuição de horário. Alteração invalida sinal anterior e cria uma ocorrência nova; notifica o docente de destino, não o removido. Recusa via serviço usa lock da escola. Fixture cobre sem opt-in, no-op, divergência, troca, tenant, recusa e ACL. Não marcado implementado até CI/replay. Com este candidato existem 20/20 entradas com código, 12 marcadas implementadas, 8 bloqueadas por homologação; cobertura parcial de calendário, comunicados e serviços. Nenhuma migração real aplicada.
+
 ## Handoff
 
 - Implementado: enumeração serial, filtro USB aprovado, sondagem AT com timeouts e limites, verificação SIM/rede/sinal/capacidade de texto, testes simulados.
