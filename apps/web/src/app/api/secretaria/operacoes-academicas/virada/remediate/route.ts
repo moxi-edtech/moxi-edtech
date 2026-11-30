@@ -120,7 +120,7 @@ async function runPublishPendingCurriculos(
       continue;
     }
 
-    const { data, error } = await supabase.rpc("curriculo_publish", {
+    const { data, error } = await (supabase as any).rpc("curriculo_publish_atomic_v2", {
       p_escola_id: escolaId,
       p_curso_id: cursoId,
       p_ano_letivo_id: anoAtivo.id,
