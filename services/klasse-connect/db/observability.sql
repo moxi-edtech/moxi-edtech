@@ -1,0 +1,94 @@
+-- School-scoped operational diagnostics, after all source adapters.
+BEGIN;
+CREATE INDEX sms_signal_school_recent_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at DESC);
+CREATE FUNCTION klasse_connect_private.sms_school_health(p_school uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT jsonb_build_object(
+ 'school_id',e.id,'school_name',e.nome,
+ 'modem_status',CASE WHEN m.escola_id IS NULL THEN 'unbound'
+ WHEN h.ready>0 THEN 'ready' WHEN h.online=0 THEN 'offline'
+ WHEN h.wrong_fingerprint>0 THEN 'fingerprint_mismatch'
+ WHEN h.absent>0 THEN 'modem_absent' ELSE 'modem_not_ready' END,
+ 'last_seen_at',h.last_seen,'hosts_online',h.online,'hosts_paired',h.paired,
+ 'automation_enabled',coalesce(m.automation_enabled,false),
+ 'daily_limit',m.automation_daily_limit,'daily_remaining',CASE WHEN m.automation_enabled THEN klasse_connect_private.sms_daily_budget(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date) END,
+ 'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
+ 'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
+ 'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,
+ 'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying)
+ FROM public.escolas e LEFT JOIN klasse_connect_private.school_modem m ON m.escola_id=e.id
+ CROSS JOIN LATERAL (
+ SELECT count(*) FILTER(WHERE g.paired_at IS NOT NULL) AS paired,
+ count(*) FILTER(WHERE g.paired_at IS NOT NULL AND g.last_seen_at>statement_timestamp()-interval '90 seconds') AS online,
+ count(*) FILTER(WHERE g.paired_at IS NOT NULL AND g.last_seen_at>statement_timestamp()-interval '90 seconds' AND g.modem_state='ready_for_test' AND g.modem_fingerprint=m.fingerprint) AS ready,
+ count(*) FILTER(WHERE g.paired_at IS NOT NULL AND g.last_seen_at>statement_timestamp()-interval '90 seconds' AND g.modem_state='ready_for_test' AND g.modem_fingerprint IS DISTINCT FROM m.fingerprint) AS wrong_fingerprint,
+ count(*) FILTER(WHERE g.paired_at IS NOT NULL AND g.last_seen_at>statement_timestamp()-interval '90 seconds' AND g.modem_state='absent') AS absent,
+ max(g.last_seen_at) AS last_seen FROM klasse_connect_private.gateways g WHERE g.escola_id=e.id AND g.revoked_at IS NULL
+ ) h
+ CROSS JOIN LATERAL (
+ SELECT count(*) FILTER(WHERE o.state IN ('queued','leased') AND o.expires_at>statement_timestamp() OR o.state='sending') AS pending,
+ min(o.created_at) FILTER(WHERE o.state IN ('queued','leased') AND o.expires_at>statement_timestamp() OR o.state='sending') AS oldest_pending,
+ count(*) FILTER(WHERE o.created_at>=statement_timestamp()-interval '24 hours' AND o.state='not_sent' AND o.failure_reason IS DISTINCT FROM 'business_invalidated') AS not_sent,
+ count(*) FILTER(WHERE o.created_at>=statement_timestamp()-interval '24 hours' AND o.state='uncertain') AS uncertain,
+ count(*) FILTER(WHERE o.created_at>=statement_timestamp()-interval '24 hours' AND o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp()) AS expired,
+ count(*) FILTER(WHERE o.created_at>=statement_timestamp()-interval '24 hours' AND o.state='accepted') AS accepted,
+ count(*) FILTER(WHERE o.created_at>=statement_timestamp()-interval '24 hours' AND o.failure_reason='business_invalidated') AS invalidated
+ FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=e.id
+ AND (o.created_at>=statement_timestamp()-interval '24 hours' OR o.state IN ('queued','leased','sending') AND (o.expires_at>statement_timestamp() OR o.state='sending'))
+ ) q
+ CROSS JOIN LATERAL (
+ SELECT count(*) FILTER(WHERE outcome='failed') AS failed,count(*) FILTER(WHERE processed_at IS NULL AND attempts>0) AS retrying
+ FROM klasse_connect_private.sms_source_signals WHERE escola_id=e.id AND captured_at>=statement_timestamp()-interval '24 hours'
+ ) s
+ WHERE e.id=p_school AND (m.escola_id IS NOT NULL OR h.paired>0);
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_school_health(uuid) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION klasse_connect_private.sms_super_admin_diagnostics(p_school uuid,p_after uuid,p_limit integer)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE items jsonb; health jsonb; n timestamptz:=statement_timestamp();
+BEGIN
+ IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 25 OR (p_school IS NOT NULL AND p_after IS NOT NULL) THEN
+ RAISE EXCEPTION 'INVALID_DIAGNOSTICS_FILTER' USING ERRCODE='22023'; END IF;
+ IF p_school IS NULL THEN
+   WITH candidates AS (
+     SELECT escola_id FROM klasse_connect_private.school_modem WHERE p_after IS NULL OR escola_id>p_after
+     UNION
+     SELECT escola_id FROM klasse_connect_private.gateways WHERE paired_at IS NOT NULL AND revoked_at IS NULL AND (p_after IS NULL OR escola_id>p_after)
+   ), page AS (SELECT escola_id FROM candidates ORDER BY escola_id LIMIT p_limit+1)
+   SELECT jsonb_build_object('schools',coalesce(jsonb_agg(klasse_connect_private.sms_school_health(escola_id) ORDER BY escola_id) FILTER(WHERE rn<=p_limit),'[]'::jsonb),
+   'next_cursor',CASE WHEN count(*)>p_limit THEN (array_agg(escola_id ORDER BY escola_id))[p_limit] END,'as_of',n)
+   INTO items FROM (SELECT escola_id,row_number() OVER(ORDER BY escola_id) rn FROM page) x;
+   RETURN items;
+ END IF;
+ health:=klasse_connect_private.sms_school_health(p_school);
+ IF health IS NULL THEN RETURN NULL; END IF;
+ -- Explicit projection: no destination, body, token, lease or student ID.
+ WITH incidents AS (
+ SELECT o.id::text AS id,coalesce(o.automation_event,CASE WHEN o.is_test THEN 'sms.test' WHEN o.origin_kind='finance_charge' THEN 'finance.charge' ELSE 'sms.manual' END) AS operation,
+ CASE WHEN o.failure_reason='business_invalidated' THEN 'start'
+ WHEN o.failure_reason='orphaned_sending' THEN 'reconciliation'
+ WHEN o.state IN ('queued','leased') THEN 'queue' ELSE 'ack' END AS stage,
+ coalesce(o.failure_reason,CASE WHEN o.state IN ('queued','leased') THEN 'expired' ELSE 'unknown' END) AS reason,
+ CASE WHEN o.state IN ('queued','leased') THEN 'expired' ELSE o.state END AS status,
+ coalesce(o.finished_at,o.expires_at) AS occurred_at,NULL::text AS sqlstate,0::smallint AS attempts
+ FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.created_at>=n-interval '24 hours'
+ AND (o.state IN ('not_sent','uncertain') OR o.state IN ('queued','leased') AND o.expires_at<=n)
+ UNION ALL
+ SELECT s.source_id::text,s.event_key,'enqueue',CASE WHEN s.outcome='failed' THEN 'signal_failed' ELSE 'signal_retrying' END,
+ CASE WHEN s.outcome='failed' THEN 'failed' ELSE 'retrying' END,coalesce(s.processed_at,s.captured_at),s.last_sqlstate,s.attempts
+ FROM klasse_connect_private.sms_source_signals s WHERE s.escola_id=p_school AND s.captured_at>=n-interval '24 hours'
+ AND (s.outcome='failed' OR s.processed_at IS NULL AND s.attempts>0)
+ )
+ SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,id,operation,stage,reason),'[]'::jsonb) INTO items FROM
+ (SELECT * FROM incidents ORDER BY occurred_at DESC,id,operation,stage,reason LIMIT 50) x;
+ RETURN jsonb_build_object('school',health,'incidents',items,'as_of',n);
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_super_admin_diagnostics(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.sms_super_admin_diagnostics(uuid,uuid,integer) TO service_role;
+CREATE FUNCTION public.klasse_sms_super_admin_diagnostics(p_school uuid DEFAULT NULL,p_after uuid DEFAULT NULL,p_limit integer DEFAULT 20)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.sms_super_admin_diagnostics(p_school,p_after,p_limit);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_super_admin_diagnostics(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_super_admin_diagnostics(uuid,uuid,integer) TO service_role;
+COMMIT;
