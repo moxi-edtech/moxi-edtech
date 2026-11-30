@@ -424,7 +424,7 @@ declare
   v_existing_turmas_count int := 0;
   v_existing_classes_count int := 0;
 begin
-  IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin']::text[]),false) THEN
+  IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin']::text[]),false) THEN
     RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
   END IF;
   PERFORM 1 FROM public.import_migrations i WHERE i.id=p_import_id AND i.escola_id=p_escola_id FOR UPDATE;
