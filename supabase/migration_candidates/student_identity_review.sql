@@ -40,12 +40,12 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION internal.identity_school_authorize(uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION internal.identity_review_authorize(p_escola_id uuid) RETURNS void
-LANGUAGE plpgsql STABLE SET search_path='' AS $
+LANGUAGE plpgsql STABLE SET search_path='' AS $$
 BEGIN
   IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT EXISTS(
     SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND p.deleted_at IS NULL AND p.role='super_admin'
   ) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION internal.identity_review_authorize(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Exclude only reviewed aliases, never ordinary archived or ambiguous historical records.
