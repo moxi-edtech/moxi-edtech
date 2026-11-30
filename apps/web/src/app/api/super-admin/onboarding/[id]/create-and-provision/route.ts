@@ -96,6 +96,7 @@ export async function POST(
 
     const anoLetivoId = (payload?.provision as any)?.ano_letivo_id;
 
+    let curriculumProvisioning: { ok: boolean; status: 'not_requested' | 'pending' | 'published'; message?: string } = { ok: true, status: 'not_requested' };
     const staffProvisioning: Array<Awaited<ReturnType<typeof provisionStaffContact>>> = [];
 
     // Apply curriculum preset automatically if defined in the onboarding request
@@ -147,6 +148,7 @@ export async function POST(
         const presetKey = (reqData as any)?.curriculum_preset || (reqData as any)?.financeiro?.curriculum_preset;
 
         if (presetKey) {
+          curriculumProvisioning = { ok: false, status: 'pending', message: 'Currículo ainda não publicado.' };
           const { data: anoLetivoRow } = await auth.supabase
             .from("anos_letivos")
             .select("ano")
@@ -166,18 +168,21 @@ export async function POST(
           });
 
           if (applyResult?.curriculo?.id) {
-            const { error: publishError } = await auth.supabase.rpc("curriculo_publish", {
+            const { data: publicationRows, error: publishError } = await (auth.supabase as any).rpc("curriculo_publish_atomic_v2", {
               p_escola_id: escolaId,
               p_curso_id: applyResult.curso.id,
               p_ano_letivo_id: anoLetivoId,
               p_version: applyResult.curriculo.version,
-              p_rebuild_turmas: true,
+              p_rebuild_turmas: false,
               p_classe_id: null,
             });
 
-            if (publishError) {
+            const publication = Array.isArray(publicationRows) ? publicationRows[0] : publicationRows;
+            if (publishError || publication?.ok !== true) {
+              curriculumProvisioning = { ok: false, status: 'pending', message: publishError?.message ?? publication?.message ?? 'Publicação não confirmada.' };
               console.error("[onboarding.create-and-provision] Falha ao publicar curriculo auto-instalado:", publishError);
             } else {
+              curriculumProvisioning = { ok: true, status: "published" };
               // Rebuild the dashboard counts and curriculum stats
               try {
                 await auth.supabase.rpc("refresh_mv_escola_cursos_stats");
@@ -186,6 +191,7 @@ export async function POST(
           }
         }
       } catch (err) {
+        if (curriculumProvisioning.status === 'pending') curriculumProvisioning = { ok: false, status: 'pending', message: 'Instalação curricular não concluída; retome a configuração da escola.' };
         console.error("[onboarding.create-and-provision] Erro ao auto-instalar preset curricular:", err);
       }
     }
@@ -196,6 +202,7 @@ export async function POST(
       escola: payload?.escola ?? null,
       provision: payload?.provision ?? null,
       staffProvisioning,
+      curriculumProvisioning,
       ...effects,
     });
   } catch (err) {
