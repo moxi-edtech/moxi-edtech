@@ -58,6 +58,17 @@ ALTER TABLE klasse_connect_private.sms_event_preferences ENABLE ROW LEVEL SECURI
 ALTER TABLE klasse_connect_private.sms_guardian_consent ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE klasse_connect_private.sms_event_catalog,klasse_connect_private.sms_event_preferences,klasse_connect_private.sms_guardian_consent FROM PUBLIC,anon,authenticated,service_role;
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_event text REFERENCES klasse_connect_private.sms_event_catalog(key);
+-- Assign from the single event policy at every producer's origin-binding UPDATE.
+-- Manual/test traffic keeps normal FIFO; already leased/sending jobs are never preempted.
+CREATE FUNCTION klasse_connect_private.assign_sms_dispatch_priority()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ NEW.dispatch_priority:=CASE WHEN NEW.origin_kind='automation' THEN coalesce(klasse_connect_private.sms_signal_priority(NEW.automation_event),5) ELSE 5 END;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.assign_sms_dispatch_priority() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER sms_dispatch_priority BEFORE INSERT OR UPDATE OF origin_kind,automation_event,dispatch_priority ON klasse_connect_private.sms_outbox
+ FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.assign_sms_dispatch_priority();
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_source uuid;
 -- School policy is an operational authorization basis, NOT individual consent.
 CREATE TABLE klasse_connect_private.sms_contact_opt_out (

@@ -1,5 +1,16 @@
 -- Candidate SQL, after gateway.sql; never apply directly to production.
 BEGIN;
+-- Prefer safety/attendance and verified financial events to informational traffic
+-- within the existing per-contact and school quota. No extra quota is created.
+CREATE FUNCTION klasse_connect_private.sms_signal_priority(p_event text)
+RETURNS integer LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $$
+ SELECT CASE p_event WHEN 'attendance.limit' THEN 0 WHEN 'attendance.absence' THEN 1
+ WHEN 'payment.confirmed' THEN 2 WHEN 'receipt.available' THEN 3
+ WHEN 'admission.documents' THEN 4 WHEN 'enrollment.confirmed' THEN 4
+ ELSE 5 END;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_signal_priority(text) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE TABLE klasse_connect_private.sms_outbox (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
@@ -7,6 +18,7 @@ CREATE TABLE klasse_connect_private.sms_outbox (
  origin_kind text CHECK(origin_kind IN ('finance_charge','automation')),
  destination text NOT NULL CHECK(destination ~ '^\+[1-9][0-9]{6,14}$'),
  body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70 AND btrim(body)<>''),
+ dispatch_priority smallint NOT NULL DEFAULT 5 CHECK(dispatch_priority BETWEEN 0 AND 5),
  created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
  expires_at timestamptz NOT NULL,
  diagnostic_reason text CHECK(diagnostic_reason IN ('invalid_payload','authorization_expired','port_open_failed','setup_timeout','setup_rejected','setup_io_error','setup_protocol_error','prompt_timeout','prompt_rejected','prompt_io_error','prompt_protocol_error','submit_timeout','submit_rejected','submit_io_error','submit_protocol_error','submit_missing_reference')),
@@ -35,7 +47,7 @@ CREATE TABLE klasse_connect_private.sms_outbox (
 ALTER TABLE klasse_connect_private.sms_outbox ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE klasse_connect_private.sms_outbox FROM PUBLIC,anon,authenticated;
 GRANT SELECT,INSERT,UPDATE ON TABLE klasse_connect_private.sms_outbox TO service_role;
-CREATE INDEX sms_queue_ready_idx ON klasse_connect_private.sms_outbox(escola_id,created_at,id) WHERE state='queued';
+CREATE INDEX sms_queue_ready_idx ON klasse_connect_private.sms_outbox(escola_id,dispatch_priority,created_at,id) WHERE state='queued';
 CREATE INDEX sms_queue_lease_idx ON klasse_connect_private.sms_outbox(escola_id,lease_until,created_at,id) WHERE state='leased';
 -- One outstanding pre-submit lease or in-flight send per SCHOOL.
 CREATE UNIQUE INDEX sms_school_inflight_idx ON klasse_connect_private.sms_outbox(escola_id) WHERE state IN ('leased','sending');
@@ -189,7 +201,7 @@ BEGIN
    IF g.last_seen_at<=n-interval '90 seconds' THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
    SELECT * INTO j FROM klasse_connect_private.sms_outbox
      WHERE escola_id=g.escola_id AND expires_at>n AND (state='queued' OR (state='leased' AND lease_until<=n))
-     ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
+     ORDER BY dispatch_priority,created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
    IF NOT FOUND THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
    UPDATE klasse_connect_private.sms_outbox SET state='leased',gateway_id=g.id,lease_id=gen_random_uuid(),lease_epoch=m.epoch,lease_until=n+interval '45 seconds'
      WHERE id=j.id RETURNING * INTO j;

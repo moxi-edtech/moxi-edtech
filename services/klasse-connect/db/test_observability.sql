@@ -102,3 +102,17 @@ DO $$ BEGIN
  THEN RAISE EXCEPTION 'unsafe retention'; END IF;
 END $$;
 ROLLBACK;
+
+-- Verify every already-bound automation inherits the shared policy, regardless
+-- of producer, and ordinary/manual work cannot assign itself an urgent rank.
+DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.dispatch_priority IS DISTINCT FROM
+ CASE WHEN o.origin_kind='automation' THEN klasse_connect_private.sms_signal_priority(o.automation_event) ELSE 5 END)
+ THEN RAISE EXCEPTION 'dispatch priority drift'; END IF;
+END $$;
+BEGIN;
+UPDATE klasse_connect_private.sms_outbox SET dispatch_priority=0 WHERE origin_kind IS NULL;
+DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE origin_kind IS NULL AND dispatch_priority<>5) THEN RAISE EXCEPTION 'manual priority override'; END IF;
+END $$;
+ROLLBACK;

@@ -22,6 +22,10 @@ CREATE TABLE klasse_connect_private.sms_capture_recovery (
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
  event_key text NOT NULL REFERENCES klasse_connect_private.sms_event_catalog(key),
  source_id uuid NOT NULL,
+ entity_id uuid,
+ source_version text,
+ CHECK((entity_id IS NULL)=(source_version IS NULL)),
+ CHECK(entity_id IS NULL OR event_key IN ('admission.decision','admission.documents','scholarship.changed')),
  captured_at timestamptz NOT NULL,
  attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 5),
  next_attempt_at timestamptz NOT NULL,
@@ -31,6 +35,7 @@ CREATE TABLE klasse_connect_private.sms_capture_recovery (
 ALTER TABLE klasse_connect_private.sms_capture_recovery ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE klasse_connect_private.sms_capture_recovery FROM PUBLIC,anon,authenticated,service_role;
 CREATE INDEX sms_capture_recovery_ready_idx ON klasse_connect_private.sms_capture_recovery(escola_id,next_attempt_at,captured_at) WHERE attempts<5;
+CREATE UNIQUE INDEX sms_capture_recovery_entity_idx ON klasse_connect_private.sms_capture_recovery(escola_id,event_key,entity_id) WHERE entity_id IS NOT NULL;
 -- Only callable by the canonical source triggers (owner); no payload, phone or body.
 CREATE FUNCTION klasse_connect_private.capture_sms_signal(p_school uuid,p_event text,p_source uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -83,8 +88,23 @@ BEGIN
    CONTINUE;
   END IF;
   BEGIN
-   INSERT INTO klasse_connect_private.sms_source_signals(escola_id,event_key,source_id,captured_at)
-    VALUES(p_school,r.event_key,r.source_id,r.captured_at) ON CONFLICT(escola_id,event_key,source_id) DO NOTHING;
+   -- Restore the exact original opaque occurrence, never invent a new version.
+   IF r.entity_id IS NOT NULL THEN
+    INSERT INTO klasse_connect_private.sms_versioned_occurrences(id,escola_id,event_key,entity_id,source_version)
+     VALUES(r.source_id,p_school,r.event_key,r.entity_id,r.source_version) ON CONFLICT DO NOTHING;
+    IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_versioned_occurrences v
+      WHERE v.id=r.source_id AND v.escola_id=p_school AND v.event_key=r.event_key
+       AND v.entity_id=r.entity_id AND v.source_version=r.source_version AND v.invalidated_at IS NULL) THEN
+     DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=p_school AND event_key=r.event_key AND source_id=r.source_id;
+     CONTINUE;
+    END IF;
+   END IF;
+   INSERT INTO klasse_connect_private.sms_source_signals AS s(escola_id,event_key,source_id,captured_at)
+    VALUES(p_school,r.event_key,r.source_id,r.captured_at)
+    ON CONFLICT(escola_id,event_key,source_id) DO UPDATE SET captured_at=excluded.captured_at,processed_at=NULL,attempts=0,next_attempt_at=NULL,outcome=NULL,last_sqlstate=NULL
+    WHERE r.event_key='attendance.limit' AND s.processed_at IS NOT NULL AND s.captured_at<excluded.captured_at
+    AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox j WHERE j.escola_id=p_school AND j.origin_kind='automation'
+     AND j.automation_event=r.event_key AND j.automation_source=r.source_id);
    DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=p_school AND event_key=r.event_key AND source_id=r.source_id;
    total:=total+1;
   EXCEPTION WHEN OTHERS THEN
@@ -97,17 +117,6 @@ BEGIN
  RETURN total;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.recover_sms_captures(uuid) FROM PUBLIC,anon,authenticated,service_role;
-
--- Prefer safety/attendance and verified financial events to informational traffic
--- within the existing per-contact and school quota. No extra quota is created.
-CREATE FUNCTION klasse_connect_private.sms_signal_priority(p_event text)
-RETURNS integer LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $$
- SELECT CASE p_event WHEN 'attendance.limit' THEN 0 WHEN 'attendance.absence' THEN 1
- WHEN 'payment.confirmed' THEN 2 WHEN 'receipt.available' THEN 3
- WHEN 'admission.documents' THEN 4 WHEN 'enrollment.confirmed' THEN 4
- ELSE 5 END;
-$$;
-REVOKE ALL ON FUNCTION klasse_connect_private.sms_signal_priority(text) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION klasse_connect_private.capture_payment_sms()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$

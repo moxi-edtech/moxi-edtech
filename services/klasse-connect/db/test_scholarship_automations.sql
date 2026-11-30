@@ -52,3 +52,39 @@ DO $$ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='scholarship.changed')<>4 THEN RAISE EXCEPTION 'scholarship recurrence missing'; END IF;
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.automation_event='scholarship.changed' AND klasse_connect_private.automation_still_valid(o.escola_id,o.id))<>2 THEN RAISE EXCEPTION 'obsolete scholarship revived'; END IF;
 END $$;
+
+-- Fail at the earlier versioned-occurrence insert, not at the signal insert.
+-- Roll back the fixture so later adapter suites keep their independent quotas.
+BEGIN;
+CREATE FUNCTION pg_temp.fail_occurrence_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NEW.event_key='scholarship.changed' THEN RAISE EXCEPTION 'fixture occurrence failure' USING ERRCODE='40001'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER fixture_occurrence_insert BEFORE INSERT ON klasse_connect_private.sms_versioned_occurrences
+ FOR EACH ROW EXECUTE FUNCTION pg_temp.fail_occurrence_insert();
+UPDATE public.matriculas SET bolsa_parcial_percentagem=35 WHERE id='50000000-0000-4000-8000-000000000011';
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; ent uuid:='50000000-0000-4000-8000-000000000011'; first_id uuid;
+BEGIN
+ SELECT source_id INTO first_id FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=s AND entity_id=ent AND event_key='scholarship.changed';
+ IF first_id IS NULL OR (SELECT bolsa_parcial_percentagem FROM public.matriculas WHERE id=ent)<>35 THEN RAISE EXCEPTION 'business rollback or occurrence lost'; END IF;
+ UPDATE public.matriculas SET bolsa_parcial_percentagem=45 WHERE id=ent;
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_capture_recovery WHERE source_id=first_id)
+ OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=s AND entity_id=ent AND event_key='scholarship.changed' AND source_id<>first_id)
+ THEN RAISE EXCEPTION 'superseded recovery still active'; END IF;
+END $$;
+DROP TRIGGER fixture_occurrence_insert ON klasse_connect_private.sms_versioned_occurrences;
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; ent uuid:='50000000-0000-4000-8000-000000000011'; r record;
+BEGIN
+ SELECT * INTO r FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=s AND entity_id=ent AND event_key='scholarship.changed';
+ PERFORM klasse_connect_private.recover_sms_captures(s);
+ PERFORM klasse_connect_private.recover_sms_captures(s);
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_versioned_occurrences v WHERE v.id=r.source_id AND v.source_version=r.source_version AND v.invalidated_at IS NULL)
+ OR (SELECT count(*) FROM klasse_connect_private.sms_source_signals WHERE escola_id=s AND source_id=r.source_id AND captured_at=r.captured_at)<>1
+ OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.scholarship_sms_source(s,r.source_id))
+ OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_capture_recovery WHERE source_id=r.source_id)
+ THEN RAISE EXCEPTION 'versioned recovery invalid'; END IF;
+END $$;
+ROLLBACK;

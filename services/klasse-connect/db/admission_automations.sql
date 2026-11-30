@@ -30,23 +30,36 @@ REVOKE ALL ON TABLE klasse_connect_private.sms_versioned_occurrences FROM PUBLIC
 
 CREATE FUNCTION klasse_connect_private.capture_sms_occurrence(p_school uuid,p_event text,p_entity uuid,p_version text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE x uuid;
+DECLARE x uuid:=gen_random_uuid(); inserted uuid; n timestamptz:=clock_timestamp(); err text;
 BEGIN
  IF p_version IS NULL OR NOT EXISTS(
  SELECT 1 FROM klasse_connect_private.school_modem m JOIN klasse_connect_private.sms_event_preferences p
  ON p.escola_id=m.escola_id AND p.event_key=p_event AND p.enabled
  JOIN klasse_connect_private.sms_event_catalog e ON e.key=p.event_key AND e.implemented
  WHERE m.escola_id=p_school AND m.automation_enabled) THEN RETURN; END IF;
- INSERT INTO klasse_connect_private.sms_versioned_occurrences(escola_id,event_key,entity_id,source_version)
- VALUES(p_school,p_event,p_entity,p_version)
- ON CONFLICT(escola_id,event_key,entity_id) WHERE invalidated_at IS NULL DO NOTHING RETURNING id INTO x;
- IF x IS NOT NULL THEN
-   PERFORM klasse_connect_private.capture_sms_signal(p_school,p_event,x);
+ BEGIN
+  INSERT INTO klasse_connect_private.sms_versioned_occurrences(id,escola_id,event_key,entity_id,source_version)
+   VALUES(x,p_school,p_event,p_entity,p_version)
+   ON CONFLICT(escola_id,event_key,entity_id) WHERE invalidated_at IS NULL DO NOTHING RETURNING id INTO inserted;
+ EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS err=RETURNED_SQLSTATE;
+  INSERT INTO klasse_connect_private.sms_capture_recovery(escola_id,event_key,source_id,entity_id,source_version,captured_at,next_attempt_at,last_sqlstate)
+   VALUES(p_school,p_event,x,p_entity,p_version,n,n,err)
+   ON CONFLICT DO NOTHING;
+  PERFORM klasse_connect_private.record_sms_prequeue_fault(p_school,
+   CASE WHEN p_event='scholarship.changed' THEN p_event ELSE 'admission.capture' END,'capture',err);
+  RETURN;
+ END;
+ IF inserted IS NOT NULL THEN
+   PERFORM klasse_connect_private.capture_sms_signal(p_school,p_event,inserted);
  END IF;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.capture_sms_occurrence(uuid,text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION klasse_connect_private.invalidate_sms_occurrence(p_school uuid,p_event text,p_entity uuid)
 RETURNS void LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path='' AS $$
+ -- Same order as recovery: pending record first, then occurrence.
+ DELETE FROM klasse_connect_private.sms_capture_recovery
+ WHERE escola_id=p_school AND event_key=p_event AND entity_id=p_entity;
  UPDATE klasse_connect_private.sms_versioned_occurrences SET invalidated_at=clock_timestamp()
  WHERE escola_id=p_school AND event_key=p_event AND entity_id=p_entity AND invalidated_at IS NULL;
 $$;

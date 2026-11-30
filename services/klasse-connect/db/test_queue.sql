@@ -117,3 +117,28 @@ DO $$ BEGIN
  IF has_table_privilege('authenticated','klasse_connect_private.sms_transitions','SELECT') OR has_table_privilege('service_role','klasse_connect_private.sms_transitions','UPDATE') THEN RAISE EXCEPTION 'transition privilege leak'; END IF;
 END $$;
 ROLLBACK;
+
+-- Priority belongs to unreserved work only. Existing lease must not be displaced.
+BEGIN;
+UPDATE klasse_connect_private.gateways SET modem_state='ready_for_test',modem_fingerprint=repeat('f',64),last_seen_at=clock_timestamp()
+ WHERE token_hash IN (repeat('c',64),repeat('d',64));
+UPDATE klasse_connect_private.school_modem SET active_gateway=NULL WHERE escola_id='10000000-0000-4000-8000-000000000001';
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; low uuid; high uuid; later uuid; x jsonb; l uuid;
+BEGIN
+ low:=public.klasse_sms_enqueue(s,gen_random_uuid(),'+244923000001','Normal',clock_timestamp()+interval '1 day');
+ high:=public.klasse_sms_enqueue(s,gen_random_uuid(),'+244923000002','Urgent',clock_timestamp()+interval '1 day');
+ -- The priority assignment trigger is installed by automations.sql; this base
+ -- queue fixture tests selection before that module exists.
+ UPDATE klasse_connect_private.sms_outbox SET dispatch_priority=0 WHERE id=high;
+ x:=public.klasse_sms_worker(repeat('c',64),'claim');
+ l:=(x->'job'->>'lease')::uuid;
+ IF x->'job'->>'id' IS DISTINCT FROM high::text THEN RAISE EXCEPTION 'priority ignored'; END IF;
+ later:=public.klasse_sms_enqueue(s,gen_random_uuid(),'+244923000003','Another urgent',clock_timestamp()+interval '1 day');
+ UPDATE klasse_connect_private.sms_outbox SET dispatch_priority=0 WHERE id=later;
+ x:=public.klasse_sms_worker(repeat('c',64),'claim');
+ IF x->'job'->>'id' IS DISTINCT FROM high::text OR x->'job'->>'lease' IS DISTINCT FROM l::text THEN RAISE EXCEPTION 'reserved job preempted'; END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;
