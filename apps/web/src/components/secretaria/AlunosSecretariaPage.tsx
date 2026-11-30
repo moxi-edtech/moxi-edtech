@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { StatusPill as StatusBadge } from "@/components/ui/StatusPill";
-import StudentIdentityReviewModal from "@/components/secretaria/StudentIdentityReviewModal";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { downloadAlunosExport } from "@/lib/services/alunosExportDownload.client";
 import { formatTurmaDisplayName } from "@/utils/formatters";
@@ -1111,7 +1110,6 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
   const [profileTarget, setProfileTarget] = useState<Aluno | null>(null);
   const [drawerAluno, setDrawerAluno] = useState<Aluno | null>(null);
   const [bulkArchiveOpen, setBulkArchiveOpen] = useState(false);
-  const [identityReviewOpen, setIdentityReviewOpen] = useState(false);
   const [bulkArchiveLoading, setBulkArchiveLoading] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showExport, setShowExport] = useState(false);
@@ -1398,7 +1396,6 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
 
   return (
     <>
-      {identityReviewOpen && <StudentIdentityReviewModal key={escolaId ?? "current"} escolaId={escolaId} onClose={() => setIdentityReviewOpen(false)} onChanged={() => handleArchiveSuccess("Processos actualizados.")} />}
       {archiveTarget && (
         <ArchiveModal
           aluno={archiveTarget}
@@ -1447,8 +1444,6 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" onClick={() => setIdentityReviewOpen(true)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"><UserCheck size={16} /> Reconciliação</button>
           <Link
             href={`${secretariaBase}/admissoes/nova`}
             className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-5 py-2.5 text-sm font-bold text-klasse-gold-900 transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
@@ -1456,7 +1451,6 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
             <Plus size={14} />
             Nova Admissão
           </Link>
-          </div>
         </div>
 
         <OfflineBanner fromCache={offlineMeta.fromCache} updatedAt={offlineMeta.updatedAt} />
