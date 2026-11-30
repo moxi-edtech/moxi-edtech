@@ -80,8 +80,10 @@ test("academic and teacher tabs share retained activity; actor and canonical yea
   const dashboard = await source("app/professor/page.tsx");
   for (const workspace of [academic, teacher]) {
     assert.match(workspace, /PortalTabActivity/);
-    assert.match(workspace, /visited\.includes/);
+
   }
+  assert.match(academic, /visited\.includes/);
+  assert.doesNotMatch(teacher, /setVisited|visited\.includes/);
   assert.doesNotMatch(academic, /preloadAcademicTabs/);
   assert.match(academic, /guarded = Boolean\(embedded && navigation\?\.busy\)/);
   assert.match(nav, /parentActive && active/);

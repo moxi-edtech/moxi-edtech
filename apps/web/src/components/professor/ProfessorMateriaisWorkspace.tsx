@@ -124,7 +124,7 @@ export function ProfessorMateriaisWorkspace({ embedded = false, requestedTurmaId
     void loadData();
     return cancel;
   }, [loadData, cancel]);
-  usePortalResourceRevalidation("/api/professor/materiais-pedagogicos", () => { void loadData(false); }, loading || dirty || saving || updatingId !== null);
+  usePortalResourceRevalidation("/api/professor/materiais-pedagogicos", () => { void loadData(false); }, loading || dirty || saving || updatingId !== null, Boolean(embedded && requestedTurmaId && requestedDisciplinaId));
 
   const filteredMateriais = useMemo(() => {
     return materiais.filter((item) => (!embedded || ((!requestedTurmaId || item.turma_id === requestedTurmaId) && (!requestedDisciplinaId || item.disciplina_id === requestedDisciplinaId))) && matchesProfessorResourceQuery(searchTerm, item.titulo, item.descricao));

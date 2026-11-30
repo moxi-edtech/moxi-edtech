@@ -202,7 +202,7 @@ test("professor drawer-first calendar, grade entry and student lookup preserve s
   assert.match(dashboard, /openOperation\("assessments"\)/);
   assert.match(dashboard, /openOperation\("grades"\)/);
   const turma = read("components/professor/ProfessorTurmaWorkspace.tsx");
-  assert.match(turma, /<PortalTabs items=\{sections\}/);
+  assert.match(turma, /aria-label="Operações da turma"/);
   assert.match(turma, /<ProfessorGradesWorkspace embedded fixedAssignment=\{selected\}/);
   assert.match(turma, /<ProfessorFrequenciasWorkspace embedded fixedAssignment=\{selected\}/);
   assert.match(dashboard, /academicYearId=\{requestedAcademicYearId\}/);

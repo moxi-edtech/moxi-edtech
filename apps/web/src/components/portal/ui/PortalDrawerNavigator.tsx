@@ -28,7 +28,7 @@ export function usePortalDrawerNavigation() {
 
 const emptySubscribe = () => () => {};
 /** Revalidate an affected retained panel only when visible and safe, without remounting it. */
-export function usePortalResourceRevalidation(resource: string, revalidate: () => void, blocked = false) {
+export function usePortalResourceRevalidation(resource: string, revalidate: () => void, blocked = false, retainFresh = false) {
   const cache = usePortalDrawerNavigation()?.cache;
   const active = useContext(PortalFrameActiveContext);
   const snapshot = useCallback(() => cache?.getRevision(resource) ?? 0, [cache, resource]);
@@ -39,10 +39,10 @@ export function usePortalResourceRevalidation(resource: string, revalidate: () =
       seen.current = { cache, resource, revision };
       return;
     }
-    if (!active || blocked || seen.current.revision === revision) return;
+    if ((!active && !retainFresh) || blocked || seen.current.revision === revision) return;
     seen.current = { cache, resource, revision };
     revalidate();
-  }, [active, blocked, cache, resource, revision, revalidate]);
+  }, [active, blocked, cache, resource, revision, revalidate, retainFresh]);
 }
 
 /** One visibility contract for retained tabs in either portal. */
