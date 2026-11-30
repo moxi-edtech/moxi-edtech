@@ -1,0 +1,21 @@
+# Academic integrity — handoff 2026-11-30
+
+## Verified production reconciliation
+- Escola KLASSE: 1,328 assessments with period UUID/year 2026 but class year 2025. 682 had an exact unique historical period, no target-key collision, no notes (including legacy and backup), no official class publication, and an unlocked target period. Repaired in place; all other columns preserved.
+- Curtume: 126 active-year links to archived curriculum. 108 had exactly one semantically equivalent published matrix, with no dependencies in the inspected academic tables. Rebound the matrix ID only; the existing link ID and assigned teacher were preserved.
+- Executed `supabase/operations/20261130_reconcile_academic_context.sql` first in rollback mode (DRY_RUN_OK), then in commit mode; verified 682 + 108 audit records and 646 + 18 remaining. No assessment/grade/discipline deletions, no new migration installed.
+- Remaining 646 assessments: 527 collisions (9 notes) and 119 non-colliding with notes or official class publications (31 notes in the non-colliding groups; 108 rows from classes with official publications). 40 note records in total remain preserved. Must establish exact authoritative note values, historical publication hashes/snapshots and assessment identity before changing any of them. Never delete or silently merge on type/trimestre alone.
+- Remaining 18 Curtume links: Educação Física and Empreendedorismo absent from published curriculum in nine classes; no teacher, legacy allocation, published schedule or inspected dependent record. Retain until review of curriculum intent and all operational consumers.
+
+## Candidate SQL in this branch (NOT installed)
+- `academic_assessment_context_guard.sql`: exact school, class/session/year UUID, year number and trimester; parent-side guards and row locks; generation scoped to published active matrix; no new data correction.
+- `curriculum_publication_integrity.sql`: six-argument current publication contract, equivalent matrix rebind preserving offering ID, new offerings and assessment generation in same transaction; bulk failure rollback; refuses destructive rebuild and changed semantics; retains archived links.
+- PG17 fixture exercises the exact candidate SQL with synthetic RLS; existing publication validator is stubbed to test the wrapper transaction boundary. Full replay, real RLS roles and all publication entrypoints must still be verified.
+
+## Cutover blockers — do not promote blindly
+1. Candidate SQL remains in migration_drafts until CLI-created migration, full PostgreSQL 17 schema replay and advisors. Existing frontend still performs post-publication additive/reconcile writes; replace with a versioned atomic RPC contract (no fallback to old mutation after missing RPC), read-only publication summary and explicit pending state. Do not silently change reconcile/remove UX or automatically delete archived offerings.
+2. Inventory/restrict legacy five-argument publication, publish_single, publish_legacy, rebuild and direct status/DML entrypoints; the six-argument candidate alone does not close them.
+3. PR #516 timetable-sync candidate rejects a matrix-ID change with assigned professor. Align both branches to permit only proven same school/course/class/year/subject, equivalent matrix rebind (with workload and timetable locks) before combined activation.
+4. Real permissions, actor/audit identity, locks against curriculum editing, stale versions, concurrent assignments and notes, legacy school-wide curricula, canonical assessment models/period offerings and all school roles need full-schema tests. Test fixture is not production certification.
+5. Remaining route backlog: professor aulas/planos-aula/aulas-iniciar/pendencias/presencas/pauta, aluno disciplinas, Secretaria official timetable reads. Financial 478 divergent charges require classification by historical vs operational attribution; 19 active enrollments, 8 with rectification audit. Never overwrite paid or fiscal records. Add Super Admin operational inconsistency diagnostics after canonical contracts settle.
+6. Guard only validates future assessment identity writes; existing 646 inconsistent assessments must also be excluded from active/official calculations until reconciled. Audit grade writes and historical-grade workflows without weakening existing period locks.
