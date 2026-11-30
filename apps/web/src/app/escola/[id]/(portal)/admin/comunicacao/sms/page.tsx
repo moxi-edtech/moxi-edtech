@@ -49,7 +49,8 @@ function SmsCentral({id}:{id:string}) {
   const [step,setStep]=useState(0);
   const [name,setName]=useState("");
   const [fingerprint,setFingerprint]=useState("");
-  const [pair,setPair]=useState<{pairing_code:string;expires_at:string}|null>(null);
+  const [pair,setPair]=useState<{pairing_code:string;expires_at:string;gateway_id:string}|null>(null);
+  const [pairHostId,setPairHostId]=useState<string|null>(null);
   const [phone,setPhone]=useState("+244");
   const [key,setKey]=useState("");
   const [attempted,setAttempted]=useState(false);
@@ -73,7 +74,7 @@ function SmsCentral({id}:{id:string}) {
         setError(json.error??"Central indisponível.");
         if ([401, 403, 404].includes(res.status)) {
           setModal(null);
-          setPair(null);
+          setPair(null);setPairHostId(null);
           setTarget(null);
           setPhone("+244");
           
@@ -121,10 +122,15 @@ function SmsCentral({id}:{id:string}) {
   }
   function close(){
     if(mutation.current)return;
-    setModal(null);setPair(null);setNotice("");setTarget(null);
+    setModal(null);setPair(null);setPairHostId(null);setNotice("");setTarget(null);
   }
-  function setup(){setStep(data?.modem_bound?1:0);setName("");setFingerprint("");setPair(null);setNotice("");setModal("setup");}
+  function setup(){setStep(data?.modem_bound?1:0);setName("");setFingerprint("");setPair(null);setPairHostId(null);setNotice("");setModal("setup");}
   function openTest(){setPhone("+244");setKey(crypto.randomUUID());setAttempted(false);setNotice("");setModal("test");}
+  const pairingHost=data?.items.find(h=>h.id===pairHostId);
+  const pairingConfirmed=pairingHost?.connection_state==="online"||pairingHost?.connection_state==="offline";
+  const pairingReady=pairingHost?.connection_state==="online"&&pairingHost.modem_state==="ready_for_test";
+  // Remove the consumed code from the UI; keep the gateway identity to display its actual status.
+  useEffect(()=>{if(pairingConfirmed)setPair(null);},[pairingConfirmed]);
   const host=data?.items.find(h=>h.active_host);
   const ready=data?.items.some(h=>h.connection_state==="online"&&h.modem_state==="ready_for_test");
   const eventLabels=new Map(data?.automations?.events.map(e=>[e.key,e.label])??[]);
@@ -200,7 +206,9 @@ function SmsCentral({id}:{id:string}) {
       <div className="space-y-4 text-sm">
         {modal==="setup"&&<>
           <p className="text-xs text-muted-foreground">Passo {step+1} de 3</p>
-          {step===0?<><h2 className="font-semibold">Identificar o modem</h2><p>Ligue o modem ao computador. Abra o assistente KLASSE Connect e copie o código de identificação apresentado.</p><label className="block">Código do modem<input className={field+" mt-2 w-full font-mono"} value={fingerprint} maxLength={64} onChange={e=>setFingerprint(e.target.value.trim())}/></label><Button tone="gold" loading={busy} disabled={!fpPattern.test(fingerprint)} onClick={async()=>{if(await act({action:"bind_modem",fingerprint}))setStep(1);}}><Usb/> Associar modem</Button></>:step===1?<><h2 className="font-semibold">Associar computador</h2><p>Instale o KLASSE Connect no computador. Dê-lhe um nome fácil de reconhecer na escola.</p><label className="block">Nome do computador<input className={field+" mt-2 w-full"} value={name} maxLength={80} onChange={e=>setName(e.target.value)} placeholder="Secretaria"/></label><Button tone="gold" loading={busy} disabled={!name.trim()} onClick={async()=>{const r=await act({action:"issue",label:name.trim()});if(r?.pairing_code){setPair(r);setStep(2);}}}>Gerar código</Button></>:<><h2 className="font-semibold">Concluir associação</h2>{pair?<><p>Introduza o código no assistente Windows. Expira às {date(pair.expires_at)}.</p><div className="break-all rounded-xl border border-border p-3 font-mono select-all">{pair.pairing_code}</div><Button variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(pair.pairing_code);setNotice("Código copiado.");}catch{setNotice("Seleccione o código para copiar.");}}}><Copy/> Copiar código</Button></>:<p>O código expirou. Na lista de computadores, remova a associação pendente e gere outro código.</p>}<Button tone="gold" onClick={close}><Check/> Concluir</Button></>}
+          {step===0?<><h2 className="font-semibold">Identificar o modem</h2><p>Abra o pacote Windows fornecido pelo suporte KLASSE e execute Instalar.cmd. Ligue o modem, escolha o dispositivo no assistente e clique em Copiar código do modem. Cole-o abaixo.</p><label className="block">Código do modem<input className={field+" mt-2 w-full font-mono"} value={fingerprint} maxLength={64} onChange={e=>setFingerprint(e.target.value.trim())}/></label><Button tone="gold" loading={busy} disabled={!fpPattern.test(fingerprint)} onClick={async()=>{if(await act({action:"bind_modem",fingerprint}))setStep(1);}}><Usb/> Associar modem</Button></>:step===1?<><h2 className="font-semibold">Associar computador</h2><p>Abra o KLASSE Connect no computador que pretende associar. Dê-lhe um nome fácil de reconhecer na escola.</p><label className="block">Nome do computador<input className={field+" mt-2 w-full"} value={name} maxLength={80} onChange={e=>setName(e.target.value)} placeholder="Secretaria"/></label><Button tone="gold" loading={busy} disabled={!name.trim()} onClick={async()=>{const r=await act({action:"issue",label:name.trim()});if(r?.pairing_code&&r?.gateway_id){setPair(r);setPairHostId(r.gateway_id);setStep(2);}}}>Gerar código</Button></>:<><h2 className="font-semibold">Ligar o computador</h2>
+          {pairingConfirmed?<div className="space-y-2 rounded-xl border border-border p-3"><p className="flex items-center gap-2 font-medium"><Check className="size-4 text-klasse-green"/> Computador associado</p><p className="text-sm text-muted-foreground">{pairingReady?"Computador online e modem detectado.":pairingHost?.connection_state==="online"?"Computador online. Ligue o modem da escola se pretender utilizá-lo neste computador.":"Associação confirmada. Abra o assistente Windows para iniciar o agente."}</p></div>:pair?<><p>Copie o código para o assistente Windows e clique em «Associar e iniciar». Expira às {date(pair.expires_at)}.</p><div className="break-all rounded-xl border border-border p-3 font-mono select-all">{pair.pairing_code}</div><Button variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(pair.pairing_code);setNotice("Código copiado.");}catch{setNotice("Seleccione o código para copiar.");}}}><Copy/> Copiar código</Button><p role="status" className="text-xs text-muted-foreground">À espera da associação do computador. A ligação é verificada automaticamente.</p></>:<p>{pairingHost?.connection_state==="revoked"?"A associação foi revogada.":"Código expirado ou indisponível."} Consulte os computadores e gere outro código, se necessário.</p>}
+          <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw/> Verificar ligação</Button><Button tone="gold" onClick={close}>{pairingConfirmed?"Concluir":"Fechar"}</Button></div></>}
         </>}
         {modal==="test"&&<>
           <p>Mensagem: KLASSE: teste de SMS da escola.</p>

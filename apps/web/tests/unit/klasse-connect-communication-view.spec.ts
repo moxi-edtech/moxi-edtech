@@ -70,3 +70,11 @@ test("SMS one-click views retain no redundant confirmation and keep explicit con
  assert.match(central,/Ao enviar, confirma que este número autorizou/);
  assert.match(central,/action:"test",key,phone,consent:true/);
 });
+
+test("installation flow checks the issued gateway, not any online host",()=>{
+ const source=readFileSync(new URL("../../src/app/escola/[id]/(portal)/admin/comunicacao/sms/page.tsx",import.meta.url),"utf8");
+ assert.match(source,/items.find\(h=>h.id===pairHostId\)/);
+ assert.match(source,/setPairHostId\(r.gateway_id\)/);
+ assert.match(source,/if\(pairingConfirmed\)setPair\(null\)/);
+ assert.match(source,/pairingConfirmed\?"Concluir":"Fechar"/);
+});
