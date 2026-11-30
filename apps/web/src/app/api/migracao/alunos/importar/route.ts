@@ -6,7 +6,6 @@ import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 import { buildPlanLimitError, checkAlunoPlanLimit } from "@/lib/plan/limits";
 import { dispatchSecretariaNotificacao } from "@/lib/notificacoes/dispatchSecretariaNotificacao";
 import { recordAuditServer } from "@/lib/audit";
-import { findImportIdentityBlocks, type StagedIdentity, type StudentIdentity } from "@/lib/migracao/student-identity-preflight";
 
 import type { Database } from "~types/supabase";
 import type { ImportResult } from "~types/migracao";
@@ -95,50 +94,7 @@ export async function POST(request: Request) {
   const sameEscola = await importBelongsToEscola(supabase, importId, escolaId);
   if (!sameEscola) return NextResponse.json({ error: "Importação não pertence à escola" }, { status: 403 });
 
-  // Read only the identity fields; paginate deterministically so the PostgREST
-  // row cap cannot hide a conflicting student. Fail closed on read errors.
-  // This is a preflight, not the transactional DB invariant.
-  try {
-    const pageSize = 500;
-    const maxRows = 20000;
-    async function readPages<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>): Promise<T[]> {
-      const rows: T[] = [];
-      while (true) {
-        const { data, error } = await page(rows.length, rows.length + pageSize - 1);
-        if (error || !data) throw new Error("Falha na consulta de identidades");
-        if (!data.length) return rows;
-        if (rows.length + data.length > maxRows) throw new Error("Limite de pré-validação atingido");
-        rows.push(...(data as T[]));
-      }
-    }
-    const staged = await readPages<StagedIdentity>((from, to) =>
-      supabase.from("staging_alunos")
-        .select("row_number,nome,data_nascimento,bi_numero,numero_processo,raw_data")
-        .eq("escola_id", escolaId).eq("import_id", importId).order("id").range(from, to));
-    const existing = await readPages<StudentIdentity>((from, to) =>
-      supabase.from("alunos")
-        .select("nome,nome_completo,data_nascimento,bi_numero,numero_documento,numero_processo_legado,deleted_at")
-        .eq("escola_id", escolaId).order("id").range(from, to));
-    const blocks = findImportIdentityBlocks(staged, existing);
-    if (blocks.length) {
-      return NextResponse.json({
-        ok: false, code: "IMPORT_IDENTITY_CONFLICT",
-        error: "Existem identidades que precisam de revisão. Nenhum aluno deste lote foi importado.",
-        bloqueios_importacao: {
-          total: blocks.length,
-          itens: blocks.slice(0, 50).map(({ linha, codigo }) => ({
-            id: String(linha), mensagem: `Linha ${linha}: ${codigo}`, raw_value: null,
-          })),
-        },
-      }, { status: 409 });
-    }
-  } catch {
-    return NextResponse.json({
-      ok: false, code: "IMPORT_IDENTITY_CHECK_UNAVAILABLE",
-      error: "Não foi possível validar as identidades. Divida o lote ou tente novamente.",
-    }, { status: 503 });
-  }
-
+  // Identity is validated for the complete batch inside importar_alunos_v4, under the database write fence.
   const { count: stagedCount } = await supabase
     .from("staging_alunos")
     .select("id", { count: "exact", head: true })
@@ -189,6 +145,11 @@ export async function POST(request: Request) {
   const { data, error } = await (supabase as any).rpc("importar_alunos_v4", params);
 
   if (error) {
+    if (error.message === "IDENTITY_REVIEW_REQUIRED") {
+      return NextResponse.json({ ok: false, code: "IMPORT_IDENTITY_CONFLICT", error: "Identidades em conflito. Reveja o lote e a Central de Reconciliação antes de importar." }, { status: 409 });
+    }
+    if (error.code === "42501") return NextResponse.json({ ok: false, error: "Sem permissão para importar nesta escola." }, { status: 403 });
+    if (error.code === "40001" || error.code === "40P01") return NextResponse.json({ ok: false, code: "IMPORT_RETRY", error: "Outra operação alterou as identidades. Tente novamente." }, { status: 409 });
     console.error("[importar_alunos_v4] rpc error", error);
     return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   }
@@ -273,6 +234,8 @@ export async function POST(request: Request) {
       throw new Error("ano_letivo não encontrado na staging_alunos para este importId");
     }
 
+    // Never apply batch financial exemptions after a partial or rejected import.
+    if (!okImportacao) throw new Error("Importação com bloqueios; contexto financeiro não aplicado.");
     financeResult = await aplicarContextoFinanceiro({
       supabase,
       escolaId,
