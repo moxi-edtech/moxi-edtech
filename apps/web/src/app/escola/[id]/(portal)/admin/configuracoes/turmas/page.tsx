@@ -440,18 +440,20 @@ export default function TurmasConfiguracoesPage() {
     const existingSync = json?.sync_existing_turmas;
     const existingSyncExecuted = Boolean(existingSync?.executed);
     const existingSyncInserted = Number(existingSync?.inserted ?? 0);
+    const existingSyncUpdated = Number(existingSync?.updated ?? 0);
+    const retained = Number(existingSync?.obsolete_count ?? 0);
     const draftScheduleCount = Number(json?.silent_schedule?.draft_turmas?.length ?? 0);
 
     const baseMessage = syncInfo
       ? `Sincronização: ${syncInfo?.rebuild_executado ? "rebuild executado" : "sem rebuild"} · turmas afetadas: ${turmasAfetadas}.`
       : "";
     const syncMessage = existingSyncExecuted
-      ? `${baseMessage}${baseMessage ? " " : ""}Turmas existentes sincronizadas: ${existingSyncInserted} vínculo(s) atualizado(s).`
+      ? `${baseMessage}${baseMessage ? " " : ""}Turmas existentes: ${existingSyncInserted} vínculo(s) criado(s), ${existingSyncUpdated} actualizado(s).`
       : baseMessage;
     const scheduleMessage = draftScheduleCount > 0
       ? `${syncMessage ? `${syncMessage} ` : ""}Proposta de horário criada para ${draftScheduleCount} turma(s); revise antes de publicar.`
       : "";
-    return scheduleMessage || undefined;
+    return [scheduleMessage || syncMessage, retained > 0 ? `${retained} vínculo(s) arquivado(s) preservado(s) para revisão.` : '', json?.pending?.auto_generate ? 'Currículo publicado; a geração de turmas ficou pendente.' : ''].filter(Boolean).join(' ') || undefined;
   };
 
   const resolvePublishNetworkIssue = (err: unknown) => {
