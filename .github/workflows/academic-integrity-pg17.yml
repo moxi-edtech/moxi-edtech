@@ -42,5 +42,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/migration_drafts/curriculum_publication_integrity.sql
       - name: Verify academic context, tenant boundaries and atomic publication
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_integrity_pg17_cases.sql
+      - name: Verify real role predicates and direct matrix writes
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_integrity_pg17_roles.sql
       - name: Verify competing identity writes in separate sessions
         run: bash supabase/ops/tests/academic_integrity_pg17_concurrency.sh
