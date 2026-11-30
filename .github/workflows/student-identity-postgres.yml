@@ -1,0 +1,73 @@
+name: Student identity PostgreSQL contract
+on:
+  pull_request:
+    paths:
+      - 'supabase/migration_candidates/student_identity_*.sql'
+      - 'supabase/tests/student_identity_*.sql'
+      - '.github/workflows/student-identity-postgres.yml'
+permissions:
+  contents: read
+jobs:
+  disposable-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: identity_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: identity_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - name: Apply candidate on isolated synthetic fixture
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_guard.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_contract.sql
+      - name: Concurrent identity writes cannot both commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 > /tmp/identity-first.log 2>&1 <<'SQL' &
+          BEGIN;
+          INSERT INTO public.alunos(id,escola_id,nome,data_nascimento,bi_numero)
+            VALUES('90000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Concurrent Test','2010-01-01','CONC-123');
+          SELECT pg_sleep(3);
+          COMMIT;
+          SQL
+          first_pid=$!
+          # Wait until the first session has passed its insert and holds its fence.
+          for n in $(seq 1 30); do
+            if grep -q 'INSERT 0 1' /tmp/identity-first.log; then break; fi
+            sleep 0.1
+          done
+          grep -q 'INSERT 0 1' /tmp/identity-first.log
+          if psql -v ON_ERROR_STOP=1 > /tmp/identity-second.log 2>&1 <<'SQL'
+          INSERT INTO public.alunos(id,escola_id,nome,data_nascimento,bi_numero)
+            VALUES('90000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','Concurrent Test','2010-01-01','CONC123');
+          SQL
+          then
+            echo 'Second identity unexpectedly committed'
+            exit 1
+          fi
+          wait "$first_pid"
+          grep -q IDENTITY_REVIEW_REQUIRED /tmp/identity-second.log
+          test "$(psql -Atc "select count(*) from public.alunos where nome='Concurrent Test'")" = 1
