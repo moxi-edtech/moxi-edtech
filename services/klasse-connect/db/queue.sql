@@ -108,6 +108,14 @@ BEGIN
        RAISE WARNING 'klasse_sms_signal_drain_failed: %',SQLSTATE;
      END;
    END IF;
+   -- Bounded consent-first discovery, optional until the renewal adapter is installed.
+   IF to_jsonb(m)->>'automation_enabled'='true' AND to_regprocedure('klasse_connect_private.discover_renewal_sms(uuid)') IS NOT NULL THEN
+     BEGIN
+       PERFORM klasse_connect_private.discover_renewal_sms(g.escola_id);
+     EXCEPTION WHEN OTHERS THEN
+       RAISE WARNING 'klasse_sms_renewal_discovery_failed: %',SQLSTATE;
+     END;
+   END IF;
    SELECT * INTO j FROM klasse_connect_private.sms_outbox
      WHERE escola_id=g.escola_id AND expires_at>n AND (state='queued' OR (state='leased' AND lease_until<=n))
      ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
@@ -124,17 +132,19 @@ BEGIN
       AND g.modem_state='ready_for_test' AND g.last_seen_at>n-interval '90 seconds' FOR UPDATE;
    IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
    IF j.origin_kind='finance_charge' THEN
-     IF NOT klasse_connect_private.finance_still_valid(g.escola_id,j.id) THEN
+     IF klasse_connect_private.finance_still_valid(g.escola_id,j.id) IS DISTINCT FROM true THEN
        UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n WHERE id=j.id;
        RETURN jsonb_build_object('ok',false,'code','conflict');
      END IF;
    END IF;
    IF j.origin_kind='automation' THEN
-     IF NOT klasse_connect_private.automation_still_valid(g.escola_id,j.id) THEN
+     IF klasse_connect_private.automation_still_valid(g.escola_id,j.id) IS DISTINCT FROM true THEN
        UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n WHERE id=j.id;
        RETURN jsonb_build_object('ok',false,'code','conflict');
      END IF;
    END IF;
+   -- Refresh time after live business checks, which may be expensive.
+   n:=clock_timestamp();
    -- One successful start ever; losing this response must not cause a resend.
    UPDATE klasse_connect_private.sms_outbox SET state='sending',lease_until=NULL,started_at=n
     WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease
