@@ -15,6 +15,28 @@ class InstallerTests(unittest.TestCase):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.touch()
 
+    def test_ci_diagnostic_captures_signature_failure_before_install(self):
+        log=self.root/"smoke.log"
+        run=Mock(return_value=SimpleNamespace(returncode=1,stdout=b"signature rejected",stderr=b"fixture error"))
+        with self.assertRaises(OSError):
+            installer.install(self.root,Path("setup.exe"),run=run,diagnostic=log)
+        content=log.read_text(encoding="utf-8")
+        self.assertIn("stage=signature_verification",content)
+        self.assertIn("signature_exit=1",content)
+        self.assertIn("fixture error",content)
+        self.assertNotIn("stage=install_script",content)
+        run.assert_called_once()
+
+    def test_ci_diagnostic_captures_script_exit_without_overwriting_signature(self):
+        log=self.root/"smoke.log"
+        run=Mock(side_effect=[SimpleNamespace(returncode=10),SimpleNamespace(returncode=1)])
+        with self.assertRaises(OSError):
+            installer.install(self.root,Path("setup.exe"),run=run,diagnostic=log)
+        content=log.read_text(encoding="utf-8")
+        self.assertIn("signature_exit=10",content)
+        self.assertIn("stage=install_script",content)
+        self.assertIn("install_exit=1",content)
+
     def test_missing_payload_never_runs(self):
         (self.root / installer.REQUIRED[1]).unlink()
         run = Mock()

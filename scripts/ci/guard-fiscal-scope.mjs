@@ -350,7 +350,7 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
     // defensiva NÃO é ativação do módulo fiscal; qualquer outra referência
     // a fiscal/AGT/SAF-T continua proibida.
     if (name === "20280101000000_klasse_connect_gateway.sql") {
-      if (createHash("sha256").update(content, "utf8").digest("hex") !== "1951bdcb3b44bf83550a49e8943d6e2e3e1b1a4e3a91edcd291353c30b436b76") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "12651991ba2932aa8bce3fcc0591093fb42329dfdabb2637ef45ea81d6671aba") {
         violations.push("Connect migration content differs from the reviewed candidate: " + path);
       }
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {

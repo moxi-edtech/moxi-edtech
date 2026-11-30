@@ -26,7 +26,8 @@ function Invoke-Installer {
         throw 'Installer exceeded smoke timeout'
     }
     if ($p.ExitCode -ne 0) {
-        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 | Write-Host }
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Encoding UTF8 -Tail 60 | Write-Host }
+        else { Write-Host 'Installer exited before creating the CI diagnostic.' }
         throw "Installer returned $($p.ExitCode)"
     }
     $task=Get-ScheduledTask -TaskName $taskName -ErrorAction Stop

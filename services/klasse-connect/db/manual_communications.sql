@@ -250,7 +250,7 @@ GRANT EXECUTE ON FUNCTION public.klasse_sms_manual(uuid,text,text,uuid,text,text
 -- Reserve the campaign and its financial SMS jobs in one transaction.
 CREATE FUNCTION public.klasse_sms_finance_campaign(
   p_school uuid, p_year uuid, p_key uuid, p_name text, p_targets jsonb
-) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $campaign$
 DECLARE
   campaign record;
   target record;
@@ -298,7 +298,7 @@ BEGIN
   SET destinatarios_stats=jsonb_build_object('signature',signature,'tipo','selecionados','total',cardinality(jobs),'jobs',jobs)
   WHERE id=p_key AND escola_id=p_school RETURNING * INTO STRICT campaign;
   RETURN to_jsonb(campaign);
-END $;
+END $campaign$;
 REVOKE ALL ON FUNCTION public.klasse_sms_finance_campaign(uuid,uuid,uuid,text,jsonb) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_finance_campaign(uuid,uuid,uuid,text,jsonb) TO authenticated;
 
