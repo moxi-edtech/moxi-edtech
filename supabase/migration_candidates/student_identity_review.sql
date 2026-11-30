@@ -166,7 +166,9 @@ BEGIN
   v_deps:=internal.student_identity_dependencies(s.id);
   RETURN jsonb_build_object('source_id',s.id,'canonical_id',t.id,
     'identity_compatible',internal.student_identity_safe_pair(s,t),
-    'dependencies',v_deps,'archive_allowed',internal.student_identity_safe_pair(s,t) AND cardinality(v_deps)=0,
+    'dependencies',v_deps,'archive_allowed',internal.student_identity_safe_pair(s,t) AND cardinality(v_deps)=0
+      AND NOT EXISTS(SELECT 1 FROM internal.student_identity_archive_links l WHERE l.escola_id=p_escola_id AND l.canonical_id=s.id)
+      AND NOT EXISTS(SELECT 1 FROM internal.student_identity_candidates(p_escola_id,coalesce(s.nome,s.nome_completo),s.data_nascimento,s.bi_numero,s.numero_documento) c WHERE c.aluno_id NOT IN(s.id,t.id)),
     'source_matriculas',(SELECT count(*) FROM public.matriculas m WHERE m.escola_id=p_escola_id AND m.aluno_id=s.id),
     'canonical_matriculas',(SELECT count(*) FROM public.matriculas m WHERE m.escola_id=p_escola_id AND m.aluno_id=t.id),
     'source_notas',(SELECT count(*) FROM public.notas n JOIN public.matriculas m ON m.id=n.matricula_id AND m.escola_id=n.escola_id WHERE m.escola_id=p_escola_id AND m.aluno_id=s.id),
