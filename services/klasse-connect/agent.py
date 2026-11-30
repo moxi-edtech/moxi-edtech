@@ -11,6 +11,7 @@ import urllib.request
 
 from modem import probe
 from probe import usb_id
+from hardware import discover
 
 ENDPOINT = "https://app.klasse.ao/api/workers/klasse-connect"
 TOKEN = re.compile(r"[a-f0-9]{64}")
@@ -70,8 +71,16 @@ def detect(approved):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pair", action="store_true")
+    parser.add_argument("--identify", action="store_true", help="show fingerprint of a single qualified modem")
     parser.add_argument("--usb-id", type=usb_id, action="append", required=True)
     args = parser.parse_args()
+    if args.identify:
+        import serial
+        from serial.tools import list_ports
+        state, hw, _ = discover(list_ports.comports(),set(args.usb_id),lambda name: serial.Serial(
+            name,baudrate=115200,timeout=0.1,write_timeout=1,exclusive=True if os.name=="posix" else None))
+        print(json.dumps({"state":state,"fingerprint":hw if state=="ready_for_test" else None}))
+        return 0 if state=="ready_for_test" else 1
     # Pilot: secret injected by the operator/service manager; never CLI args or logs.
     token = os.environ.get("KLASSE_CONNECT_TOKEN", "")
     if not TOKEN.fullmatch(token):
@@ -84,15 +93,19 @@ def main():
             post(token, {"action": "pair", "code": code})
         except (Unauthorized, OSError, ValueError):
             parser.exit(1, "Pairing not confirmed. Try heartbeat with the same token before issuing another code.\n")
-        print("Pairing confirmed.")
+        print("Pairing confirmed. Start the worker separately.")
+        return 0
     delay = 5
     while True:
         try:
             try:
-                state = detect(set(args.usb_id))
+                import serial
+                from serial.tools import list_ports
+                state, hw, _ = discover(list_ports.comports(),set(args.usb_id),lambda name: serial.Serial(
+                    name,baudrate=115200,timeout=0.1,write_timeout=1,exclusive=True if os.name=="posix" else None))
             except (OSError, ImportError):
-                state = "unverified"
-            post(token, {"action": "heartbeat", "state": state})
+                state, hw = "unverified", None
+            post(token, {"action": "heartbeat", "state": state, "fingerprint": hw})
             print("Heartbeat:", state, flush=True)
             delay = 5
             time.sleep(60 + random.uniform(0, 5))

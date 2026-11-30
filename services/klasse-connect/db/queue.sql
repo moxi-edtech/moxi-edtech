@@ -1,6 +1,5 @@
 -- Candidate SQL, after gateway.sql; never apply directly to production.
 BEGIN;
-ALTER TABLE klasse_connect_private.gateways ADD CONSTRAINT connect_gateway_school_unique UNIQUE(escola_id,id);
 CREATE TABLE klasse_connect_private.sms_outbox (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
@@ -29,8 +28,8 @@ REVOKE ALL ON TABLE klasse_connect_private.sms_outbox FROM PUBLIC,anon,authentic
 GRANT SELECT,INSERT,UPDATE ON TABLE klasse_connect_private.sms_outbox TO service_role;
 CREATE INDEX sms_queue_ready_idx ON klasse_connect_private.sms_outbox(escola_id,created_at,id) WHERE state='queued';
 CREATE INDEX sms_queue_lease_idx ON klasse_connect_private.sms_outbox(escola_id,lease_until,created_at,id) WHERE state='leased';
--- One outstanding pre-submit lease or in-flight send per gateway.
-CREATE UNIQUE INDEX sms_gateway_inflight_idx ON klasse_connect_private.sms_outbox(gateway_id) WHERE state IN ('leased','sending');
+-- One outstanding pre-submit lease or in-flight send per SCHOOL.
+CREATE UNIQUE INDEX sms_school_inflight_idx ON klasse_connect_private.sms_outbox(escola_id) WHERE state IN ('leased','sending');
 
 -- Trusted server producer only. No public arbitrary recipient endpoint.
 -- The caller must already authorize the school/recipient/event/consent.
@@ -63,23 +62,39 @@ END $$;
 CREATE FUNCTION public.klasse_sms_worker(p_token_hash text,p_action text,p_job uuid DEFAULT NULL,p_lease uuid DEFAULT NULL,p_result text DEFAULT NULL,p_reference integer DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE g klasse_connect_private.gateways%ROWTYPE; j klasse_connect_private.sms_outbox%ROWTYPE;
- n timestamptz; 
+ n timestamptz; m klasse_connect_private.school_modem%ROWTYPE;
 BEGIN
  SELECT * INTO g FROM klasse_connect_private.gateways WHERE token_hash=p_token_hash AND paired_at IS NOT NULL AND revoked_at IS NULL FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','unauthorized'); END IF;
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=g.escola_id FOR UPDATE;
  n:=clock_timestamp();
  IF p_action='claim' THEN
-   IF g.modem_state<>'ready_for_test' OR g.last_seen_at IS NULL OR g.last_seen_at<=n-interval '3 minutes'
-     THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   -- Reconciliation is permitted for the original host even without hardware.
+   IF m.escola_id IS NULL THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
    -- Recover a lost ACK without re-authorizing physical send.
    SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='sending' FOR UPDATE;
    IF FOUND THEN
      IF j.started_at>n-interval '5 minutes' THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
      RETURN jsonb_build_object('ok',true,'reconcile',jsonb_build_object('id',j.id,'lease',j.lease_id));
    END IF;
-   -- Release only own expired pre-submit leases, never sending rows.
+   IF g.modem_state<>'ready_for_test' OR g.modem_fingerprint IS DISTINCT FROM m.fingerprint
+      OR g.last_seen_at IS NULL OR g.last_seen_at<=n-interval '90 seconds'
+     THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   -- Serialize election via school_modem row; a healthy owner cannot be displaced.
+   IF m.active_gateway IS DISTINCT FROM g.id AND EXISTS(
+     SELECT 1 FROM klasse_connect_private.gateways h WHERE h.id=m.active_gateway AND h.escola_id=g.escola_id
+       AND h.revoked_at IS NULL AND h.modem_state='ready_for_test' AND h.modem_fingerprint=m.fingerprint
+       AND h.last_seen_at>n-interval '90 seconds')
+     THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   UPDATE klasse_connect_private.school_modem SET active_gateway=g.id WHERE escola_id=g.escola_id AND active_gateway IS DISTINCT FROM g.id;
+   -- Never requeue an authorized SMS. After five minutes, a different active host
+   -- may close an orphan as uncertain and continue with unrelated messages.
+   UPDATE klasse_connect_private.sms_outbox SET state='uncertain',finished_at=n
+   WHERE escola_id=g.escola_id AND gateway_id<>g.id AND state='sending' AND started_at<=n-interval '5 minutes';
+   IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND state='sending')
+     THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
    UPDATE klasse_connect_private.sms_outbox SET state='queued',gateway_id=NULL,lease_id=NULL,lease_until=NULL
-   WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='leased' AND (lease_until<=n OR expires_at<=n);
+   WHERE escola_id=g.escola_id AND state='leased' AND (gateway_id<>g.id OR lease_until<=n OR expires_at<=n);
    SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='leased' FOR UPDATE;
    IF FOUND THEN
      RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id));
@@ -96,7 +111,8 @@ BEGIN
    UPDATE klasse_connect_private.sms_outbox SET state='sending',lease_until=NULL,started_at=n
     WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease
       AND state='leased' AND lease_until>n AND expires_at>n
-      AND g.modem_state='ready_for_test' AND g.last_seen_at>n-interval '3 minutes'
+      AND m.active_gateway=g.id AND g.modem_fingerprint=m.fingerprint
+      AND g.modem_state='ready_for_test' AND g.last_seen_at>n-interval '90 seconds'
     RETURNING * INTO j;
    IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
    RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id,'destination',j.destination,'body',j.body));

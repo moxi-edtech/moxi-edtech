@@ -142,7 +142,7 @@ class Ledger:
                 raise RuntimeError("invalid attempt transition")
 
 
-def submit_once(ledger, job_id, number, body, open_port):
+def submit_once(ledger, job_id, number, body, open_port, *, deadline=None):
     job_id = str(UUID(job_id))
     pdu = encode_submit(number, body)
     fingerprint = hashlib.sha256(json.dumps([number, body], ensure_ascii=False,
@@ -154,6 +154,8 @@ def submit_once(ledger, job_id, number, body, open_port):
     # retry is allowed, even if the modem never actually saw the submission.
     state, reference = "not_sent", None
     try:
+        if deadline is not None and time.monotonic()>=deadline:
+            raise ATTimeout("authorization expired")
         with open_port() as port:
             # Only a dedicated modem with an idle AT session may be used.
             setup(port, "AT")
@@ -171,6 +173,12 @@ def submit_once(ledger, job_id, number, body, open_port):
                 raise
             # From this boundary onwards even an explicit modem error may
             # follow an actual submit. Never auto-retry.
+            if deadline is not None and time.monotonic()>=deadline:
+                try:
+                    write_all(port,b"\x1b")
+                except (ATError,OSError):
+                    pass
+                raise ATTimeout("authorization expired")
             state = "uncertain"
             write_all(port, pdu.hex.encode("ascii") + b"\x1a")
             lines = response(port, 90)

@@ -25,6 +25,9 @@ def main():
     job=sql("SET ROLE service_role; SELECT public.klasse_sms_enqueue("
         "'10000000-0000-4000-8000-000000000001',gen_random_uuid(),"
         "'+244923000001','Concurrent test',now()+interval '1 day');")
+    second=sql("SET ROLE service_role; SELECT public.klasse_sms_enqueue("
+        "'10000000-0000-4000-8000-000000000001',gen_random_uuid(),"
+        "'+244923000001','Second concurrent test',now()+interval '1 day');")
     calls=[f"SET ROLE service_role; SELECT public.klasse_sms_worker(repeat('{t}',64),'claim');" for t in ("c","d")]
     claims=race(calls)
     winners=[i for i,c in enumerate(claims) if c.get("job")]
@@ -32,7 +35,8 @@ def main():
     winner=winners[0]
     token=("c","d")[winner]
     lease=claims[winner]["job"]["lease"]
-    assert claims[winner]["job"]["id"]==job
+    assert claims[winner]["job"]["id"] in (job,second)
+    job=claims[winner]["job"]["id"]
     start=f"SET ROLE service_role; SELECT public.klasse_sms_worker(repeat('{token}',64),'start','{job}','{lease}');"
     starts=race([start,start])
     assert sum(x["ok"] for x in starts)==1, starts

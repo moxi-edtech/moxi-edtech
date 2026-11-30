@@ -5,8 +5,14 @@ INSERT INTO klasse_connect_private.gateways(id,escola_id,label,pairing_expires_a
 ('30000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','A',now(),repeat('c',64),now(),now(),'ready_for_test'),
 ('30000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','B',now(),repeat('d',64),now(),now(),'ready_for_test'),
 ('30000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000002','C',now(),repeat('e',64),now(),now(),'ready_for_test');
+UPDATE klasse_connect_private.gateways SET modem_fingerprint=repeat('f',64) WHERE token_hash IN (repeat('c',64),repeat('d',64));
+UPDATE klasse_connect_private.gateways SET modem_fingerprint=repeat('9',64) WHERE token_hash=repeat('e',64);
+SET ROLE authenticated;
+SELECT public.klasse_connect_manage('10000000-0000-4000-8000-000000000001','bind_modem',repeat('f',64));
+RESET ROLE;
+INSERT INTO klasse_connect_private.school_modem(escola_id,fingerprint) VALUES ('10000000-0000-4000-8000-000000000002',repeat('9',64));
 SET ROLE service_role;
-DO $$
+DO $
 DECLARE a uuid; b uuid; k uuid:=gen_random_uuid(); exp timestamptz:=now()+interval '1 day'; x jsonb; lease uuid; other_lease uuid;
 BEGIN
  a:=public.klasse_sms_enqueue('10000000-0000-4000-8000-000000000001',k,'+244923000001','Teste',exp);
@@ -23,7 +29,7 @@ BEGIN
  IF lease IS NULL OR (x->'job') ? 'body' THEN RAISE EXCEPTION 'lease invalid'; END IF;
  x:=public.klasse_sms_worker(repeat('d',64),'claim');
  IF x->'job' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'double lease'; END IF;
- UPDATE klasse_connect_private.sms_outbox SET lease_until=now()-interval '1 second' WHERE id=a;
+ PERFORM public.klasse_connect_heartbeat(repeat('c',64),'absent');
  x:=public.klasse_sms_worker(repeat('d',64),'claim');
  other_lease:=(x->'job'->>'lease')::uuid;
  IF other_lease IS NULL OR other_lease=lease THEN RAISE EXCEPTION 'lease recovery failed'; END IF;
@@ -38,9 +44,11 @@ BEGIN
  IF NOT (public.klasse_sms_worker(repeat('d',64),'ack',a,other_lease,'accepted',42)->>'ok')::boolean THEN RAISE EXCEPTION 'ack failed'; END IF;
  IF NOT (public.klasse_sms_worker(repeat('d',64),'ack',a,other_lease,'accepted',42)->>'ok')::boolean THEN RAISE EXCEPTION 'ack replay failed'; END IF;
  IF (public.klasse_sms_worker(repeat('d',64),'ack',a,other_lease,'uncertain')->>'ok')::boolean THEN RAISE EXCEPTION 'terminal mutation'; END IF;
-END $$;
+END $;
 RESET ROLE;
-DO $$ BEGIN
+UPDATE klasse_connect_private.gateways SET modem_state='ready_for_test',modem_fingerprint=repeat('f',64),last_seen_at=now() WHERE token_hash IN (repeat('c',64),repeat('d',64));
+UPDATE klasse_connect_private.school_modem SET active_gateway=NULL;
+DO $ BEGIN
  IF has_table_privilege('authenticated','klasse_connect_private.sms_outbox','SELECT') OR
  has_function_privilege('authenticated','public.klasse_sms_worker(text,text,uuid,uuid,text,integer)','EXECUTE') OR
  has_function_privilege('anon','public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz)','EXECUTE')

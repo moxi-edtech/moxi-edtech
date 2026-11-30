@@ -6,7 +6,7 @@ import time
 from uuid import UUID
 
 from agent import post, TOKEN, Unauthorized
-from modem import probe
+from hardware import discover, fingerprint
 from probe import usb_id
 from sms import Ledger, encode_submit, submit_once
 
@@ -30,6 +30,7 @@ def process_one(send, ledger, open_port):
         return False
     ident = identity(claimed["job"])
     # Start is deliberately never retried. No payload before successful start.
+    started = time.monotonic()
     authorized = send({"action":"start", **ident})["job"]
     if identity(authorized) != ident:
         raise ValueError("invalid authorization")
@@ -39,38 +40,41 @@ def process_one(send, ledger, open_port):
         acknowledge(send, ident, {"state":"not_sent","reference":None})
         return True
     result = submit_once(ledger, ident["id"], authorized["destination"],
-                         authorized["body"], open_port)
+                         authorized["body"], open_port, deadline=started+20)
     acknowledge(send, ident, result)
     return True
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", required=True)
-    parser.add_argument("--usb-id", type=usb_id, required=True)
+    parser.add_argument("--usb-id", type=usb_id, action="append", required=True)
+    parser.add_argument("--fingerprint", required=True, help="school-bound modem fingerprint")
     parser.add_argument("--ledger", required=True)
     parser.add_argument("--enable-pilot-send", action="store_true", required=True)
     args = parser.parse_args()
     token = os.environ.get("KLASSE_CONNECT_TOKEN", "")
-    if not TOKEN.fullmatch(token):
+    if not TOKEN.fullmatch(token) or not TOKEN.fullmatch(args.fingerprint):
         parser.exit(2, "Device credential missing.\n")
     import serial
     from serial.tools import list_ports
-    def open_port():
-        if not any(p.device==args.port and (p.vid,p.pid)==args.usb_id for p in list_ports.comports()):
-            raise OSError("approved modem absent")
-        return serial.Serial(args.port, baudrate=115200, timeout=0.1, write_timeout=1,
+    approved=set(args.usb_id)
+    def open_checked(name):
+        if not any(p.device==name and (p.vid,p.pid) in approved and fingerprint(p)==args.fingerprint
+                   for p in list_ports.comports()):
+            raise OSError("bound modem absent")
+        return serial.Serial(name, baudrate=115200, timeout=0.1, write_timeout=1,
                              exclusive=True if os.name=="posix" else None)
     ledger = Ledger(args.ledger)
     send = lambda payload: post(token, payload)
     delay=5
     while True:
         try:
-            state=probe(args.port, lambda _: open_port()).state
-            send({"action":"heartbeat","state":state})
-            processed = process_one(send, ledger, open_port) if state=="ready_for_test" else False
+            state, hw, port=discover(list_ports.comports(),approved,open_checked,args.fingerprint)
+            send({"action":"heartbeat","state":state,"fingerprint":hw})
+            # Even absent hosts may reconcile an old authorization. They cannot claim new work.
+            processed = process_one(send, ledger, lambda: open_checked(port))
             delay=5
-            time.sleep(10 if processed else 60+random.uniform(0,5))
+            time.sleep(10 if processed else 15+random.uniform(0,3))
         except Unauthorized:
             parser.exit(1,"Device revoked or not paired.\n")
         except (OSError, ValueError, KeyError, TypeError):

@@ -25,7 +25,7 @@ DO $$
 BEGIN
   IF has_table_privilege(current_user,'klasse_connect_private.gateways','SELECT') OR
      has_function_privilege(current_user,'public.klasse_connect_pair(text,text)','EXECUTE') OR
-     has_function_privilege(current_user,'public.klasse_connect_heartbeat(text,text)','EXECUTE')
+     has_function_privilege(current_user,'public.klasse_connect_heartbeat(text,text,text)','EXECUTE')
   THEN RAISE EXCEPTION 'unexpected authenticated privilege'; END IF;
   BEGIN
     PERFORM public.klasse_connect_manage('10000000-0000-4000-8000-000000000002','list');
@@ -43,7 +43,7 @@ RESET ROLE;
 DO $$ BEGIN
   IF has_function_privilege('anon','public.klasse_connect_manage(uuid,text,text,uuid)','EXECUTE') OR
      has_function_privilege('anon','public.klasse_connect_pair(text,text)','EXECUTE') OR
-     has_function_privilege('anon','public.klasse_connect_heartbeat(text,text)','EXECUTE')
+     has_function_privilege('anon','public.klasse_connect_heartbeat(text,text,text)','EXECUTE')
   THEN RAISE EXCEPTION 'anon exposed'; END IF;
 END $$;
 SET ROLE service_role;
@@ -54,7 +54,7 @@ BEGIN
   IF public.klasse_connect_pair(h,repeat('b',64)) THEN RAISE EXCEPTION 'pair replay'; END IF;
   IF public.klasse_connect_heartbeat(repeat('b',64),'ready_for_test') THEN RAISE EXCEPTION 'invalid token accepted'; END IF;
   IF public.klasse_connect_heartbeat(repeat('a',64),'invalid') THEN RAISE EXCEPTION 'invalid state accepted'; END IF;
-  IF NOT public.klasse_connect_heartbeat(repeat('a',64),'ready_for_test') THEN RAISE EXCEPTION 'heartbeat failed'; END IF;
+  IF NOT public.klasse_connect_heartbeat(repeat('a',64),'ready_for_test',repeat('f',64)) THEN RAISE EXCEPTION 'heartbeat failed'; END IF;
 END $$;
 RESET ROLE;
 SET ROLE authenticated;

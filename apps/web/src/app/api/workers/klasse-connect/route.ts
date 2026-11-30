@@ -9,7 +9,7 @@ const token = z.string().regex(/^[a-f0-9]{64}$/);
 const job = z.string().uuid();
 const payload = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pair"), code: token }).strict(),
-  z.object({ action: z.literal("heartbeat"), state: z.enum(["absent","unverified","not_ready","ready_for_test"]) }).strict(),
+  z.object({ action: z.literal("heartbeat"), state: z.enum(["absent","unverified","not_ready","ready_for_test"]), fingerprint: token.nullable().optional() }).strict(),
   z.object({ action: z.literal("claim") }).strict(),
   z.object({ action: z.literal("start"), id: job, lease: job }).strict(),
   z.object({ action: z.literal("ack"), id: job, lease: job, result: z.enum(["accepted","not_sent","uncertain"]), reference: z.number().int().min(0).max(255).nullable() }).strict(),
@@ -64,9 +64,12 @@ export async function POST(request: Request) {
       const status = result.data.ok ? 200 : result.data.code === "unauthorized" ? 401 : 409;
       return NextResponse.json(result.data, { status, headers: { "Cache-Control": "no-store" } });
     }
-    const result = parsed.data.action === "pair"
-      ? await db.rpc("klasse_connect_pair", { p_pair_hash: digest(parsed.data.code), p_token_hash: hash })
-      : await db.rpc("klasse_connect_heartbeat", { p_token_hash: hash, p_state: parsed.data.state });
+    const result = input.action === "pair"
+      ? await db.rpc("klasse_connect_pair", { p_pair_hash: digest(input.code), p_token_hash: hash })
+      : input.action === "heartbeat"
+        ? await db.rpc("klasse_connect_heartbeat", { p_token_hash: hash, p_state: input.state, p_fingerprint: input.fingerprint ?? null })
+        : null;
+    if (!result) return reply(400, false);
     if (result.error) return reply(503, false);
     return result.data === true ? reply(200, true) : reply(401, false);
   } catch { return reply(503, false); }
