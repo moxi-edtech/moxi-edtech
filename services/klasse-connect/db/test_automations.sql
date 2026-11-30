@@ -84,3 +84,23 @@ BEGIN
  IF public.klasse_sms_automation_settings(s)->>'daily_limit' IS NOT NULL THEN RAISE EXCEPTION 'unlimited not restored'; END IF;
 END $$;
 RESET ROLE;
+
+-- Distinct business event on the same day must not be blocked by the
+-- earlier due-soon notification; exact-event replay is still suppressed.
+BEGIN;
+INSERT INTO public.mensalidades(id,escola_id,aluno_id,ano_letivo,status,data_vencimento,valor_previsto,valor_pago_total)
+VALUES ('60000000-0000-4000-8000-000000000088','10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','2026','pendente',(now() AT TIME ZONE 'Africa/Luanda')::date-2,100,0);
+SET LOCAL ROLE authenticated;
+SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-000000000001','tuition.overdue',true);
+RESET ROLE;
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='40000000-0000-4000-8000-000000000001'; src uuid:='60000000-0000-4000-8000-000000000088';
+BEGIN
+ IF NOT public.klasse_sms_record_consent(s,a,gen_random_uuid(),now()+interval '1 day',false) THEN RAISE EXCEPTION 'fixture consent'; END IF;
+ IF public.klasse_sms_automation_enqueue(s,'tuition.overdue',ARRAY[src])->>'queued' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'unrelated event suppressed'; END IF;
+ IF public.klasse_sms_automation_enqueue(s,'tuition.overdue',ARRAY[src])->>'queued' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'same event replayed'; END IF;
+ IF (SELECT count(DISTINCT automation_event) FROM klasse_connect_private.sms_outbox WHERE escola_id=s AND origin_aluno=a AND origin_day=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date AND origin_kind='automation')<>2 THEN RAISE EXCEPTION 'distinct events missing'; END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;

@@ -623,7 +623,7 @@ $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_super_admin_summary() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_super_admin_summary() TO service_role;
 
--- SOURCE: integrations.sql SHA256 695118cda381d1a8fb54386bf78786f43ef1fcf3e8f1f5dc3c7f64c7a5eab607
+-- SOURCE: integrations.sql SHA256 c49d7f48db196d53a330f77df381942469784156d61460f69e6cf4c3a6a0847d
 -- Candidate after central.sql. Finance is explicit, opt-in, not an automatic event trigger.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN finance_sms_enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_matricula uuid;
@@ -702,8 +702,9 @@ BEGIN
  END IF;
  IF p_consent IS DISTINCT FROM true OR p_contact_version IS DISTINCT FROM v_version
  THEN RAISE EXCEPTION 'CONSENT_REQUIRED' USING ERRCODE='22023'; END IF;
- SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind IN ('finance_charge','automation')
-   AND origin_aluno=c.aluno_id AND origin_day=d ORDER BY created_at,id LIMIT 1;
+ SELECT * INTO j FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school
+   AND (o.origin_kind='finance_charge' OR (o.origin_kind='automation' AND to_jsonb(o)->>'automation_event'='tuition.overdue'))
+   AND o.origin_aluno=c.aluno_id AND o.origin_day=d ORDER BY o.created_at,o.id LIMIT 1;
  IF FOUND THEN RETURN jsonb_build_object('id',j.id,'state',j.state,'existing',true); END IF;
  IF to_regprocedure('klasse_connect_private.sms_school_remaining(uuid,date)') IS NOT NULL THEN
   IF klasse_connect_private.sms_school_remaining(p_school,d)=0 THEN RAISE EXCEPTION 'FINANCE_SMS_LIMIT' USING ERRCODE='22023'; END IF;
@@ -724,7 +725,7 @@ $$;
 REVOKE ALL ON FUNCTION public.klasse_connect_finance(uuid,text,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_finance(uuid,text,uuid,text,boolean) TO authenticated;
 
--- SOURCE: automations.sql SHA256 a8d98f21bff868c03b9a786bb4bf95ad2b38e8c43b6bdc787212b048fdc95a49
+-- SOURCE: automations.sql SHA256 9eacedb37cd13cd814f1b0b8f2a580717a972eddf89ed5eb07c2d2889c9a67dc
 -- Candidate after integrations.sql; no production activation.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_enabled boolean NOT NULL DEFAULT false;
 -- Optional pilot reserve; configured by platform only, no implicit quota increase.
@@ -829,7 +830,7 @@ ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_automation_basi
  ELSE automation_event IS NULL AND automation_source IS NULL AND automation_basis IS NULL AND automation_consent_evidence IS NULL END
 );
 CREATE UNIQUE INDEX sms_automation_source_unique ON klasse_connect_private.sms_outbox(escola_id,automation_event,automation_source) WHERE origin_kind='automation';
-CREATE UNIQUE INDEX sms_automation_phone_day ON klasse_connect_private.sms_outbox(escola_id,destination,origin_day) WHERE origin_kind='automation';
+CREATE UNIQUE INDEX sms_automation_phone_event_day ON klasse_connect_private.sms_outbox(escola_id,destination,automation_event,origin_day) WHERE origin_kind='automation';
 CREATE INDEX sms_automation_day ON klasse_connect_private.sms_outbox(escola_id,origin_day) WHERE origin_kind='automation';
 
 -- Optional school-defined spending guard. NULL means no commercial quota.
@@ -1008,8 +1009,8 @@ BEGIN
    SELECT * INTO r FROM klasse_connect_private.automation_source(p_school,p_event,s);
    IF NOT FOUND OR r.phone IS NULL THEN skipped:=skipped+1; CONTINUE; END IF;
    IF NOT klasse_connect_private.student_sms_policy_allowed(p_school,r.aluno_id,r.phone) OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
-      (o.origin_kind='automation' AND ((o.automation_event=p_event AND o.automation_source=s) OR (o.destination=r.phone AND o.origin_day=d)))
-      OR (o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
+      (o.origin_kind='automation' AND o.automation_event=p_event AND (o.automation_source=s OR (o.destination=r.phone AND o.origin_day=d)))
+      OR (p_event='tuition.overdue' AND o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
    THEN skipped:=skipped+1; CONTINUE; END IF;
    j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
    UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_day=d,
@@ -1513,7 +1514,7 @@ RETURNS TABLE(candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STAB
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.candidate_sms_recipient(uuid,uuid,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 
--- SOURCE: admission_automations.sql SHA256 46be5c29fac74adadddb2cb7188930f53613ac4784565b4288e6a5a75f74fa62
+-- SOURCE: admission_automations.sql SHA256 6183a3618379eb110030f07644974144282c1ea588bb99129d15333cced5baaf
 -- Candidate after candidate_consent.sql. One queue, two mutually exclusive identities.
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_candidatura uuid;
 ALTER TABLE klasse_connect_private.sms_outbox DROP CONSTRAINT sms_outbox_origin_contract;
@@ -1693,8 +1694,8 @@ BEGIN
    SELECT * INTO r FROM klasse_connect_private.automation_recipient(p_school,p_event,s);
    IF NOT FOUND OR r.phone IS NULL THEN skipped:=skipped+1; CONTINUE; END IF;
    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
-      (o.origin_kind='automation' AND ((o.automation_event=p_event AND o.automation_source=s) OR (o.destination=r.phone AND o.origin_day=d)))
-      OR (o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
+      (o.origin_kind='automation' AND o.automation_event=p_event AND (o.automation_source=s OR (o.destination=r.phone AND o.origin_day=d)))
+      OR (p_event='tuition.overdue' AND o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
    THEN skipped:=skipped+1; CONTINUE; END IF;
    j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
    UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_candidatura=r.candidatura_id,origin_day=d,
@@ -2474,7 +2475,7 @@ $$;
 
 -- Candidate adapters; do not enable until fixture, real-schema and capacity gates pass.
 
--- SOURCE: teacher_automations.sql SHA256 46736115180c5beb5021aada946f201894c063878bbf9a5992bf08f3b31225ce
+-- SOURCE: teacher_automations.sql SHA256 23865d02e77e799bf5c71f154f3574df1a0e125c1df7bf0d1d8439ae67ca963e
 -- Candidate after audience_automations.sql. A professor is not a student.
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_professor uuid;
 ALTER TABLE klasse_connect_private.sms_outbox DROP CONSTRAINT sms_outbox_origin_contract;
@@ -2635,8 +2636,8 @@ BEGIN
    SELECT * INTO r FROM klasse_connect_private.automation_dispatch_recipient(p_school,p_event,s);
    IF NOT FOUND OR r.phone IS NULL THEN skipped:=skipped+1; CONTINUE; END IF;
    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
-      (o.origin_kind='automation' AND ((o.automation_event=p_event AND o.automation_source=s) OR (o.destination=r.phone AND o.origin_day=d)))
-      OR (o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
+      (o.origin_kind='automation' AND o.automation_event=p_event AND (o.automation_source=s OR (o.destination=r.phone AND o.origin_day=d)))
+      OR (p_event='tuition.overdue' AND o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
    THEN skipped:=skipped+1; CONTINUE; END IF;
    j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
    UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_candidatura=r.candidatura_id,origin_professor=r.professor_id,origin_day=d,

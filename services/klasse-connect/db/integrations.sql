@@ -77,8 +77,9 @@ BEGIN
  END IF;
  IF p_consent IS DISTINCT FROM true OR p_contact_version IS DISTINCT FROM v_version
  THEN RAISE EXCEPTION 'CONSENT_REQUIRED' USING ERRCODE='22023'; END IF;
- SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind IN ('finance_charge','automation')
-   AND origin_aluno=c.aluno_id AND origin_day=d ORDER BY created_at,id LIMIT 1;
+ SELECT * INTO j FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school
+   AND (o.origin_kind='finance_charge' OR (o.origin_kind='automation' AND to_jsonb(o)->>'automation_event'='tuition.overdue'))
+   AND o.origin_aluno=c.aluno_id AND o.origin_day=d ORDER BY o.created_at,o.id LIMIT 1;
  IF FOUND THEN RETURN jsonb_build_object('id',j.id,'state',j.state,'existing',true); END IF;
  IF to_regprocedure('klasse_connect_private.sms_school_remaining(uuid,date)') IS NOT NULL THEN
   IF klasse_connect_private.sms_school_remaining(p_school,d)=0 THEN RAISE EXCEPTION 'FINANCE_SMS_LIMIT' USING ERRCODE='22023'; END IF;

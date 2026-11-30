@@ -159,8 +159,8 @@ BEGIN
    SELECT * INTO r FROM klasse_connect_private.automation_dispatch_recipient(p_school,p_event,s);
    IF NOT FOUND OR r.phone IS NULL THEN skipped:=skipped+1; CONTINUE; END IF;
    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
-      (o.origin_kind='automation' AND ((o.automation_event=p_event AND o.automation_source=s) OR (o.destination=r.phone AND o.origin_day=d)))
-      OR (o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
+      (o.origin_kind='automation' AND o.automation_event=p_event AND (o.automation_source=s OR (o.destination=r.phone AND o.origin_day=d)))
+      OR (p_event='tuition.overdue' AND o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
    THEN skipped:=skipped+1; CONTINUE; END IF;
    j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
    UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_candidatura=r.candidatura_id,origin_professor=r.professor_id,origin_day=d,

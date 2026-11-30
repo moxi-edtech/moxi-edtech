@@ -103,7 +103,7 @@ ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_automation_basi
  ELSE automation_event IS NULL AND automation_source IS NULL AND automation_basis IS NULL AND automation_consent_evidence IS NULL END
 );
 CREATE UNIQUE INDEX sms_automation_source_unique ON klasse_connect_private.sms_outbox(escola_id,automation_event,automation_source) WHERE origin_kind='automation';
-CREATE UNIQUE INDEX sms_automation_phone_day ON klasse_connect_private.sms_outbox(escola_id,destination,origin_day) WHERE origin_kind='automation';
+CREATE UNIQUE INDEX sms_automation_phone_event_day ON klasse_connect_private.sms_outbox(escola_id,destination,automation_event,origin_day) WHERE origin_kind='automation';
 CREATE INDEX sms_automation_day ON klasse_connect_private.sms_outbox(escola_id,origin_day) WHERE origin_kind='automation';
 
 -- Optional school-defined spending guard. NULL means no commercial quota.
@@ -282,8 +282,8 @@ BEGIN
    SELECT * INTO r FROM klasse_connect_private.automation_source(p_school,p_event,s);
    IF NOT FOUND OR r.phone IS NULL THEN skipped:=skipped+1; CONTINUE; END IF;
    IF NOT klasse_connect_private.student_sms_policy_allowed(p_school,r.aluno_id,r.phone) OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
-      (o.origin_kind='automation' AND ((o.automation_event=p_event AND o.automation_source=s) OR (o.destination=r.phone AND o.origin_day=d)))
-      OR (o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
+      (o.origin_kind='automation' AND o.automation_event=p_event AND (o.automation_source=s OR (o.destination=r.phone AND o.origin_day=d)))
+      OR (p_event='tuition.overdue' AND o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
    THEN skipped:=skipped+1; CONTINUE; END IF;
    j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
    UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_day=d,
