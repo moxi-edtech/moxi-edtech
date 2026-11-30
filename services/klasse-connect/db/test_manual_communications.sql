@@ -8,6 +8,7 @@ DO $$ BEGIN
  IF has_table_privilege('authenticated','klasse_connect_private.sms_manual_batches','SELECT')
  OR has_function_privilege('authenticated','klasse_connect_private.manual_sms_recipients(uuid,text,uuid,timestamptz)','EXECUTE')
  OR has_function_privilege('anon','public.klasse_sms_manual(uuid,text,text,uuid,text,text,uuid,text)','EXECUTE')
+ OR has_table_privilege('authenticated','klasse_connect_private.sms_manual_pending','SELECT')
  OR EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE manual_sms_enabled)
  THEN RAISE EXCEPTION 'manual default or ACL'; END IF;
 END $$;
@@ -81,4 +82,50 @@ DO $$ BEGIN
  BEGIN PERFORM public.klasse_sms_manual('10000000-0000-4000-8000-000000000001','search','student',NULL,NULL,'Aluno'); RAISE EXCEPTION 'teacher manual access'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
+ROLLBACK;
+
+-- Large audience: one explicit action, no commercial daily ceiling, bounded expansion.
+BEGIN;
+UPDATE public.anos_letivos SET ativo=false WHERE escola_id='10000000-0000-4000-8000-000000000001';
+INSERT INTO public.anos_letivos(id,escola_id,ano,ativo,data_inicio) VALUES('b1000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',2027,true,current_date);
+INSERT INTO public.cursos(id,escola_id,nome) VALUES('b1000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','Curso Grande');
+INSERT INTO public.classes(id,escola_id,curso_id,numero,nome) VALUES('b1000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000002',7,'Classe Grande');
+INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,session_id,ano_letivo_id,status_validacao,nome) VALUES('b1000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000002','b1000000-0000-4000-8000-000000000003','b1000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','ativo','Turma Grande');
+INSERT INTO public.alunos(id,escola_id,telefone_responsavel,nome)
+SELECT ('b2000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,'10000000-0000-4000-8000-000000000001','929'||lpad(i::text,6,'0'),'Aluno sintético '||i FROM generate_series(1,850) i;
+INSERT INTO public.matriculas(id,escola_id,aluno_id,status,ativo,ano_letivo,turma_id,session_id)
+SELECT ('b3000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,'10000000-0000-4000-8000-000000000001',('b2000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,'ativo',true,2027,'b1000000-0000-4000-8000-000000000004','b1000000-0000-4000-8000-000000000001' FROM generate_series(1,850) i;
+INSERT INTO klasse_connect_private.sms_guardian_consent(escola_id,aluno_id,phone,evidence_id,recorded_at,expires_at)
+SELECT escola_id,id,klasse_connect_private.angola_mobile(telefone_responsavel),gen_random_uuid(),now()-interval '1 day',now()+interval '1 day'
+FROM public.alunos WHERE id::text LIKE 'b2000000-%';
+UPDATE klasse_connect_private.school_modem SET automation_enabled=true,manual_sms_enabled=true,automation_daily_limit=NULL WHERE escola_id='10000000-0000-4000-8000-000000000001';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','20000000-0000-4000-8000-000000000001',true);
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; t uuid:='b1000000-0000-4000-8000-000000000004'; p jsonb; a jsonb; k uuid:=gen_random_uuid();
+BEGIN
+ p:=public.klasse_sms_manual(s,'preview','classroom',t,'notice');
+ IF p->>'total' IS DISTINCT FROM '850' OR p->>'remaining' IS NOT NULL OR p->>'can_send' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'unlimited preview %',p; END IF;
+ a:=public.klasse_sms_manual(s,'enqueue','classroom',t,'notice',NULL,k,p->>'preview');
+ IF a->>'total' IS DISTINCT FROM '850' THEN RAISE EXCEPTION 'large batch rejected'; END IF;
+ IF public.klasse_sms_manual(s,'enqueue','classroom',t,'notice',NULL,k,p->>'preview')->>'existing' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'large batch replay'; END IF;
+ IF public.klasse_sms_manual(s,'preview','classroom',t,'notice')->>'total' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'pending target duplicate'; END IF;
+ IF (public.klasse_sms_manual(s,'history','student')->'items'->0->>'pending')::int<>850 THEN RAISE EXCEPTION 'history missing deferred recipients'; END IF;
+END $$;
+RESET ROLE;
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; before_count bigint; n integer; i integer; target uuid;
+BEGIN
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE origin_kind='manual')<>20 OR (SELECT count(*) FROM klasse_connect_private.sms_manual_pending WHERE state='pending')<>830 THEN RAISE EXCEPTION 'initial expansion unbounded'; END IF;
+ before_count:=klasse_connect_private.sms_used_on_day(s,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date);
+ SELECT id INTO target FROM klasse_connect_private.sms_manual_pending WHERE state='pending' ORDER BY id LIMIT 1;
+ UPDATE klasse_connect_private.sms_manual_pending SET expires_at=now()-interval '1 second' WHERE id=target;
+ FOR i IN 1..42 LOOP
+  n:=klasse_connect_private.expand_manual_sms(s);
+  IF n>20 THEN RAISE EXCEPTION 'chunk exceeds technical bound'; END IF;
+ END LOOP;
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE origin_kind='manual')<>849 OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_manual_pending WHERE state='pending') OR (SELECT count(*) FROM klasse_connect_private.sms_manual_pending WHERE state='not_sent')<>1 THEN RAISE EXCEPTION 'expansion lost or duplicated contacts'; END IF;
+ IF klasse_connect_private.sms_used_on_day(s,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date)<>before_count THEN RAISE EXCEPTION 'reservation double-counted'; END IF;
+ IF klasse_connect_private.expand_manual_sms(s)<>0 THEN RAISE EXCEPTION 'completed audience replayed'; END IF;
+END $$;
 ROLLBACK;

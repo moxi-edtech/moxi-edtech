@@ -117,17 +117,19 @@ DO $$ BEGIN
 END $$;
 ROLLBACK;
 
--- Priority reserve uses the same school budget, without increasing total.
+-- Priority is dispatch order only, never a withheld quota.
 BEGIN;
 UPDATE klasse_connect_private.sms_outbox SET origin_day=origin_day-1 WHERE origin_kind='automation';
 UPDATE klasse_connect_private.school_modem SET automation_daily_limit=5,automation_enabled=true WHERE escola_id='10000000-0000-4000-8000-000000000001';
 SET LOCAL ROLE service_role;
-SELECT public.klasse_sms_set_priority_reserve('10000000-0000-4000-8000-000000000001',40);
+DO $$ BEGIN
+ BEGIN PERFORM public.klasse_sms_set_priority_reserve('10000000-0000-4000-8000-000000000001',40); RAISE EXCEPTION 'obsolete reserve accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+END $$;
 RESET ROLE;
 DO $$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; d date:=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
 BEGIN
- IF klasse_connect_private.sms_event_budget(s,d,'announcement.published')<>3 OR klasse_connect_private.sms_event_budget(s,d,'attendance.limit')<>5
+ IF klasse_connect_private.sms_event_budget(s,d,'announcement.published')<>5 OR klasse_connect_private.sms_event_budget(s,d,'attendance.limit')<>5
  OR klasse_connect_private.sms_daily_budget(s,d)<>5 THEN RAISE EXCEPTION 'priority budget wrong'; END IF;
  IF has_function_privilege('authenticated','public.klasse_sms_set_priority_reserve(uuid,integer)','EXECUTE') THEN RAISE EXCEPTION 'reserve privilege leak'; END IF;
 END $$;

@@ -69,15 +69,18 @@ DO $$ BEGIN
  THEN RAISE EXCEPTION 'permission leak'; END IF;
 END $$;
 
--- Explicit ceiling, tenant isolation and budget configuration; restore fixture default.
+-- Optional school limit, tenant isolation and unlimited default.
 SET ROLE authenticated;
 DO $$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001';
 BEGIN
  PERFORM public.klasse_sms_set_daily_limit(s,3);
  IF (public.klasse_sms_automation_settings(s)->>'daily_limit')::integer<>3 THEN RAISE EXCEPTION 'daily limit not saved'; END IF;
- BEGIN PERFORM public.klasse_sms_set_daily_limit(s,21); RAISE EXCEPTION 'ceiling bypass'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ PERFORM public.klasse_sms_set_daily_limit(s,850);
+ IF (public.klasse_sms_automation_settings(s)->>'daily_limit')::int<>850 THEN RAISE EXCEPTION 'artificial ceiling'; END IF;
+ BEGIN PERFORM public.klasse_sms_set_daily_limit(s,0); RAISE EXCEPTION 'invalid limit accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.klasse_sms_set_daily_limit('10000000-0000-4000-8000-000000000002',3); RAISE EXCEPTION 'tenant bypass'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- PERFORM public.klasse_sms_set_daily_limit(s,20);
+ PERFORM public.klasse_sms_set_daily_limit(s,NULL);
+ IF public.klasse_sms_automation_settings(s)->>'daily_limit' IS NOT NULL THEN RAISE EXCEPTION 'unlimited not restored'; END IF;
 END $$;
 RESET ROLE;

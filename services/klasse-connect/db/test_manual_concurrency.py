@@ -94,9 +94,8 @@ def main():
     sql("DELETE FROM klasse_connect_private.sms_outbox WHERE origin_kind='manual'; "
         "DELETE FROM klasse_connect_private.sms_manual_batches;")
     used = int(value("SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE "
-                     f"escola_id='{SCHOOL}' AND origin_kind IN ('automation','manual') "
+                     f"escola_id='{SCHOOL}' AND origin_kind IN ('automation','manual','finance_charge') "
                      "AND origin_day=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;"))
-    assert used + 2 <= 500
     sql(f"UPDATE klasse_connect_private.school_modem SET automation_daily_limit={used+2},"
         f"automation_priority_reserve_percent=0 WHERE escola_id='{SCHOOL}';")
     templates = ("notice", "contact")

@@ -139,10 +139,8 @@ BEGIN
    j:=public.klasse_sms_enqueue(p_school,x.id,x.phone,klasse_connect_private.manual_sms_template(x.template_key),x.expires_at);
    UPDATE klasse_connect_private.sms_outbox SET origin_kind='manual',origin_matricula=x.matricula_id,origin_aluno=x.aluno_id,origin_day=x.origin_day,
     approved_by=x.requested_by,consent_at=x.created_at,manual_evidence_id=x.evidence_id,manual_batch_id=x.batch_id WHERE escola_id=p_school AND id=j;
-   -- Same live authorization as START; no modem work for invalidated evidence.
-   IF klasse_connect_private.manual_sms_still_valid(p_school,j) IS DISTINCT FROM true THEN
-    UPDATE klasse_connect_private.sms_outbox SET state='not_sent',started_at=n,finished_at=n,failure_reason='business_invalidated' WHERE escola_id=p_school AND id=j;
-   END IF;
+   -- START remains the canonical live authorization barrier. Do not invent
+   -- a gateway/lease or transition a queued job directly into a terminal state.
    UPDATE klasse_connect_private.sms_manual_pending SET state='queued' WHERE id=x.id;
   END IF;
   done_count:=done_count+1;
