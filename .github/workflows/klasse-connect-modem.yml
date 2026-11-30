@@ -87,6 +87,11 @@ jobs:
           PGPASSWORD: test-only
         run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_operational_automations.sql
 
+      - name: Concurrent collective SMS reservations (isolated PG17 fixture)
+        env:
+          PGPASSWORD: test-only
+        run: python3 services/klasse-connect/db/test_manual_concurrency.py
+
       - name: Historical RAA human and service parity (isolated PG17 fixture)
         env:
           PGPASSWORD: test-only
