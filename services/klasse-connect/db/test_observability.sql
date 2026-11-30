@@ -43,3 +43,21 @@ BEGIN
  BEGIN PERFORM public.klasse_sms_super_admin_diagnostics(NULL,NULL,100); RAISE EXCEPTION 'limit bypass'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
 END $$;
 RESET ROLE;
+
+-- Real enqueue transitions must remain school-scoped and omit the physical payload.
+SET ROLE service_role;
+DO $$
+DECLARE a uuid; b uuid; x jsonb; y jsonb;
+BEGIN
+ a:=public.klasse_sms_enqueue('10000000-0000-4000-8000-000000000001',gen_random_uuid(),'+244923000001','Private A',clock_timestamp()+interval '1 day');
+ b:=public.klasse_sms_enqueue('10000000-0000-4000-8000-000000000002',gen_random_uuid(),'+244923000002','Private B',clock_timestamp()+interval '1 day');
+ x:=public.klasse_sms_super_admin_diagnostics('10000000-0000-4000-8000-000000000001');
+ y:=public.klasse_sms_super_admin_diagnostics('10000000-0000-4000-8000-000000000002');
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(x->'transitions') t WHERE t->>'job_id'=a::text AND t->>'state'='queued')
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(y->'transitions') t WHERE t->>'job_id'=b::text AND t->>'state'='queued')
+ OR x::text LIKE '%'||b::text||'%' OR y::text LIKE '%'||a::text||'%'
+ OR (x::text||y::text) ~ '(Private A|Private B|\+244|token_hash|destination|lease_id|"body")'
+ THEN RAISE EXCEPTION 'transition projection or tenant leak'; END IF;
+ IF jsonb_array_length(x->'transitions')>50 THEN RAISE EXCEPTION 'unbounded transition history'; END IF;
+END $$;
+RESET ROLE;

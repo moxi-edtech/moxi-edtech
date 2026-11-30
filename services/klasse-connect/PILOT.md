@@ -39,3 +39,11 @@ Por decisão do proprietário, replay histórico não é requisito desta rodada 
 - ACK tardio do agente original autenticado pode resolver um orphan; não autoriza START, não reabre fila e não altera a autoridade actual. Um resultado incerto sem evidência não gera polling infinito.
 - Transições de estado/epoch são auditadas sem telefone, mensagem ou credencial. A tabela não é exposta à escola; agregação e retenção no Super Admin ainda precisam de homologação.
 - Testes de regressão em PostgreSQL 17 foram adicionados ao contrato existente. CI e teste físico com suspensão, USB removido e dois computadores continuam gates. Não há garantia exactly-once física, nem reenvio automático, nem activação de produção.
+
+## P0 — concorrência, suspensão, evidência e observabilidade
+
+- Testes PostgreSQL 17 com sessões concorrentes: ACK tardio versus transferência, START versus expiração de reserva, START versus revogação e recusa de ACK revogado. O vencedor da corrida não é presumido.
+- Janela local de 20s iniciada antes de START, com relógio de uptime incluindo suspensão no Windows/Linux e verificação de relógio civil/monotónico. Separação de escrita PDU e Ctrl-Z; nova verificação antes do terminador. Não há atomicidade entre a última verificação e I/O físico: suspensão nesse intervalo e comportamento do driver/modem exigem ensaio físico.
+- Evidência tardia tipada persistida para orphan incerto; primeiro diagnóstico não é substituído por repetição. Se uma confirmação posterior conclusiva alterar o estado, o diagnóstico anterior permanece no histórico de transições.
+- Super Admin: até 50 transições por escola nas últimas 24h, com ID de SMS, ID de transição, agente, epoch, estado anterior/actual e causa/código. Sem corpo, destino, token ou lease. A retenção de longo prazo e a leitura de relatórios de entrega continuam pendentes.
+- CI, homologação de equipamento e validação visual ainda são gates; não activar produção.

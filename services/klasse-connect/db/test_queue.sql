@@ -102,7 +102,9 @@ BEGIN
  IF public.klasse_sms_worker(repeat('c',64),'start',jid,l)->>'ok'='true' THEN RAISE EXCEPTION 'old epoch start'; END IF;
  IF public.klasse_sms_worker(repeat('d',64),'ack',jid,l,'accepted',42)->>'ok'='true' THEN RAISE EXCEPTION 'foreign late ack'; END IF;
  IF public.klasse_sms_worker(repeat('c',64),'claim')->'reconcile'->>'id' IS DISTINCT FROM jid::text THEN RAISE EXCEPTION 'late evidence unavailable'; END IF;
- IF public.klasse_sms_worker(repeat('c',64),'ack',jid,l,'uncertain')->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'uncertain ack'; END IF;
+ IF public.klasse_sms_ack_diagnosed(repeat('c',64),jid,l,'uncertain',NULL,'submit_rejected','CMS:500')->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'uncertain ack'; END IF;
+ IF public.klasse_sms_ack_diagnosed(repeat('c',64),jid,l,'uncertain',NULL,'submit_rejected','CMS:300')->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'late replay'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id=jid AND diagnostic_reason='submit_rejected' AND modem_code='CMS:500') THEN RAISE EXCEPTION 'late diagnostic lost or overwritten'; END IF;
  IF public.klasse_sms_worker(repeat('c',64),'claim') ? 'reconcile' THEN RAISE EXCEPTION 'reconciliation loop'; END IF;
  IF public.klasse_sms_worker(repeat('c',64),'ack',jid,l,'accepted',42)->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'late acceptance lost'; END IF;
  IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id=jid AND state='accepted' AND reference=42 AND lease_epoch=e) THEN RAISE EXCEPTION 'late state'; END IF;
@@ -111,6 +113,7 @@ END $$;
 RESET ROLE;
 DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_transitions WHERE previous_state='uncertain' AND state='accepted') THEN RAISE EXCEPTION 'late transition not audited'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_transitions WHERE previous_state='uncertain' AND state='uncertain' AND reason='submit_rejected' AND modem_code='CMS:500') THEN RAISE EXCEPTION 'late diagnostic history missing'; END IF;
  IF has_table_privilege('authenticated','klasse_connect_private.sms_transitions','SELECT') OR has_table_privilege('service_role','klasse_connect_private.sms_transitions','UPDATE') THEN RAISE EXCEPTION 'transition privilege leak'; END IF;
 END $$;
 ROLLBACK;

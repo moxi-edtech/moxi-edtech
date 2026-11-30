@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/Button";
 
 type Health = {school_id:string;school_name:string;modem_status:string;last_seen_at:string|null;hosts_online:number;hosts_paired:number;automation_enabled:boolean;daily_limit:number|null;daily_remaining:number|null;queue_pending:number;oldest_pending_at:string|null;not_sent_24h:number;uncertain_24h:number;expired_24h:number;accepted_24h:number;invalidated_24h:number;signal_failed_24h:number;signal_retrying_24h:number;prequeue_failed_24h:number};
 type Incident={id:string;operation:string;stage:string;reason:string;status:string;occurred_at:string;sqlstate:string|null;attempts:number;modem_code?:string|null};
-type Payload={ok:boolean;schools?:Health[];next_cursor?:string|null;school?:Health;incidents?:Incident[];error?:string};
+type Transition={transition_id:string;job_id:string;gateway_id:string|null;epoch:string|null;operation:string;previous_state:string|null;state:string;reason:string|null;modem_code:string|null;occurred_at:string};
+type Payload={ok:boolean;schools?:Health[];next_cursor?:string|null;school?:Health;incidents?:Incident[];transitions?:Transition[];error?:string};
 const modem:Record<string,string>={ready:"Disponível",offline:"Sem heartbeat",unbound:"Sem modem associado",fingerprint_mismatch:"Modem diferente do associado",modem_absent:"Modem ausente",modem_not_ready:"Modem não preparado"};
 const reasons:Record<string,[string,string]> = {
  business_invalidated:["Revalidação de negócio bloqueou o envio","Verificar origem e política. Cancelamento preventivo; não reenviar."],
@@ -25,6 +26,8 @@ for(const [prefix,label] of [["setup","Configuração AT"],["prompt","Pedido de 
   detailed[prefix+"_"+suffix]=label+" · "+cause;
  }
 }
+const states:Record<string,string>={queued:"Na fila",leased:"Reservado",sending:"Submissão autorizada",accepted:"Aceite pelo modem",not_sent:"Não enviado",uncertain:"Incerto"};
+const transitionReasons:Record<string,string>={lease_released:"Reserva libertada"};
 const stages:Record<string,string>={start:"START / revalidação",reconciliation:"Reconciliação",queue:"Fila",ack:"Confirmação do agente",enqueue:"Criação do job",capture:"Captura da origem",discovery:"Descoberta de destinatários",signal_drain:"Processamento de sinais"};
 const fmt=(x:string|null)=>x?new Date(x).toLocaleString("pt-PT",{timeZone:"Africa/Luanda"}):"—";
 function issues(s:Health){return s.not_sent_24h+s.uncertain_24h+s.expired_24h+s.signal_failed_24h+s.signal_retrying_24h+(s.prequeue_failed_24h??0);}
@@ -88,7 +91,18 @@ export function ConnectDiagnostics(){
       </div>;})}
       {!data.incidents?.length&&<p className="text-muted-foreground py-3">Sem incidentes registados nas últimas 24 horas.</p>}
      </div>
-     <p className="text-xs text-muted-foreground">Até 50 registos recentes; janela de criação de 24h. Datas de Angola.</p>
+     <h3 className="font-semibold">Histórico de transições</h3>
+     <div className="divide-y divide-border">
+      {(data.transitions??[]).map(t=><div key={t.transition_id} className="space-y-1 py-3">
+       <div className="flex flex-wrap justify-between gap-1"><p className="font-medium break-all">{t.operation}</p><span className="text-xs text-muted-foreground">{fmt(t.occurred_at)}</span></div>
+       <p>{t.previous_state?(states[t.previous_state]??t.previous_state)+" → ":""}{states[t.state]??t.state}</p>
+       {t.reason&&<p>{detailed[t.reason]??reasons[t.reason]?.[0]??transitionReasons[t.reason]??t.reason}{t.modem_code?" · "+t.modem_code:""}</p>}
+       <p className="break-all font-mono text-xs text-muted-foreground">SMS {t.job_id} · Transição {t.transition_id}{t.epoch?" · Epoch "+t.epoch:""}</p>
+       {t.gateway_id&&<p className="break-all font-mono text-xs text-muted-foreground">Agente {t.gateway_id}</p>}
+      </div>)}
+      {!data.transitions?.length&&<p className="py-3 text-muted-foreground">Sem transições registadas nas últimas 24 horas.</p>}
+     </div>
+     <p className="text-xs text-muted-foreground">Até 50 incidentes e 50 transições nas últimas 24 horas. Datas de Angola.</p>
     </>}
    </div>
   </ModalShell>

@@ -180,7 +180,7 @@ END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) TO service_role;
 
--- SOURCE: queue.sql SHA256 56fc91f657f1550a21cd35d5245bfa1e7d592f5c19fedb805353bbcc47880582
+-- SOURCE: queue.sql SHA256 8812418bb045e63aaf012d40309889ba73bd3d2513bc618f99dae60e7533e741
 -- Candidate SQL, after gateway.sql; never apply directly to production.
 CREATE TABLE klasse_connect_private.sms_outbox (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -234,20 +234,25 @@ CREATE TABLE klasse_connect_private.sms_transitions (
  previous_state text,
  state text NOT NULL,
  reason text,
+ modem_code text,
  occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 ALTER TABLE klasse_connect_private.sms_transitions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE klasse_connect_private.sms_transitions FROM PUBLIC,anon,authenticated,service_role;
 CREATE INDEX sms_transitions_school_job_idx ON klasse_connect_private.sms_transitions(escola_id,job_id,id);
+CREATE INDEX sms_transitions_school_recent_idx ON klasse_connect_private.sms_transitions(escola_id,occurred_at DESC,id DESC);
 CREATE FUNCTION klasse_connect_private.audit_sms_transition()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
   INSERT INTO klasse_connect_private.sms_transitions(escola_id,job_id,gateway_id,lease_epoch,state,reason)
   VALUES(NEW.escola_id,NEW.id,NEW.gateway_id,NEW.lease_epoch,NEW.state,NEW.failure_reason);
- ELSIF OLD.state IS DISTINCT FROM NEW.state OR OLD.lease_epoch IS DISTINCT FROM NEW.lease_epoch THEN
-  INSERT INTO klasse_connect_private.sms_transitions(escola_id,job_id,gateway_id,lease_epoch,previous_state,state,reason)
-  VALUES(NEW.escola_id,NEW.id,coalesce(NEW.gateway_id,OLD.gateway_id),coalesce(NEW.lease_epoch,OLD.lease_epoch),OLD.state,NEW.state,NEW.failure_reason);
+ ELSIF OLD.state IS DISTINCT FROM NEW.state OR OLD.lease_epoch IS DISTINCT FROM NEW.lease_epoch
+    OR OLD.diagnostic_reason IS DISTINCT FROM NEW.diagnostic_reason OR OLD.modem_code IS DISTINCT FROM NEW.modem_code
+    OR OLD.reconciled_at IS DISTINCT FROM NEW.reconciled_at THEN
+  INSERT INTO klasse_connect_private.sms_transitions(escola_id,job_id,gateway_id,lease_epoch,previous_state,state,reason,modem_code)
+  VALUES(NEW.escola_id,NEW.id,coalesce(NEW.gateway_id,OLD.gateway_id),coalesce(NEW.lease_epoch,OLD.lease_epoch),OLD.state,NEW.state,
+    coalesce(NEW.diagnostic_reason,NEW.failure_reason,CASE WHEN OLD.state='leased' AND NEW.state='queued' THEN 'lease_released' END),NEW.modem_code);
  END IF;
  RETURN NEW;
 END $$;
@@ -415,6 +420,8 @@ BEGIN
    -- Orphan uncertainty never becomes queued, even when late evidence is not_sent.
    UPDATE klasse_connect_private.sms_outbox SET
     state=p_result,reference=p_reference,reconciled_at=n,
+    diagnostic_reason=CASE WHEN p_result='uncertain' THEN diagnostic_reason END,
+    modem_code=CASE WHEN p_result='uncertain' THEN modem_code END,
     failure_reason=CASE p_result WHEN 'accepted' THEN NULL WHEN 'not_sent' THEN 'modem_not_sent' ELSE 'orphaned_sending' END
     WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease
       AND state='uncertain' AND failure_reason='orphaned_sending'
@@ -448,7 +455,7 @@ BEGIN
  FROM klasse_connect_private.gateways g
  WHERE o.id=p_job AND o.lease_id=p_lease AND o.state=p_result AND o.gateway_id=g.id AND o.escola_id=g.escola_id
  AND g.token_hash=p_token_hash AND g.revoked_at IS NULL AND g.paired_at IS NOT NULL
- AND o.failure_reason IN ('modem_not_sent','modem_uncertain') AND o.diagnostic_reason IS NULL;
+ AND o.failure_reason IN ('modem_not_sent','modem_uncertain','orphaned_sending') AND o.diagnostic_reason IS NULL;
  -- An idempotent ACK must never change the first observed terminal evidence.
  RETURN ack;
 END $$;
@@ -2347,7 +2354,7 @@ END $$;
 
 -- Candidate remains unavailable outside disposable tests until homologated.
 
--- SOURCE: observability.sql SHA256 c1fc6504592973942ecfc087ad538297b416a0f284448313ba78abcef4ec1483
+-- SOURCE: observability.sql SHA256 44849765672615ea206dd76a84526a187c75f45bf0615544895659683fecf909
 -- School-scoped operational diagnostics, after all source adapters.
 CREATE INDEX sms_signal_school_recent_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at DESC);
 CREATE FUNCTION klasse_connect_private.sms_school_health(p_school uuid)
@@ -2395,7 +2402,7 @@ $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_school_health(uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION klasse_connect_private.sms_super_admin_diagnostics(p_school uuid,p_after uuid,p_limit integer)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
-DECLARE items jsonb; health jsonb; n timestamptz:=statement_timestamp();
+DECLARE items jsonb; history jsonb; health jsonb; n timestamptz:=statement_timestamp();
 BEGIN
  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 25 OR (p_school IS NOT NULL AND p_after IS NOT NULL) THEN
  RAISE EXCEPTION 'INVALID_DIAGNOSTICS_FILTER' USING ERRCODE='22023'; END IF;
@@ -2434,7 +2441,18 @@ BEGIN
  )
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,id,operation,stage,reason),'[]'::jsonb) INTO items FROM
  (SELECT * FROM incidents ORDER BY occurred_at DESC,id,operation,stage,reason LIMIT 50) x;
- RETURN jsonb_build_object('school',health,'incidents',items,'as_of',n);
+ -- Bounded recent transition history, independent of the current job state.
+ SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,transition_id DESC),'[]'::jsonb) INTO history
+ FROM (
+  SELECT t.id::text AS transition_id,t.job_id,t.gateway_id,t.lease_epoch::text AS epoch,
+    coalesce(o.automation_event,CASE WHEN o.is_test THEN 'sms.test' WHEN o.origin_kind='finance_charge' THEN 'finance.charge' ELSE 'sms.manual' END) AS operation,
+    t.previous_state,t.state,t.reason,t.modem_code,t.occurred_at
+  FROM klasse_connect_private.sms_transitions t
+  LEFT JOIN klasse_connect_private.sms_outbox o ON o.escola_id=t.escola_id AND o.id=t.job_id
+  WHERE t.escola_id=p_school AND t.occurred_at>=n-interval '24 hours'
+  ORDER BY t.occurred_at DESC,t.id DESC LIMIT 50
+ ) x;
+ RETURN jsonb_build_object('school',health,'incidents',items,'transitions',history,'as_of',n);
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_super_admin_diagnostics(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.sms_super_admin_diagnostics(uuid,uuid,integer) TO service_role;

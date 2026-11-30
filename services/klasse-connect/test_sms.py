@@ -5,7 +5,7 @@ from unittest.mock import patch
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 
-from sms import encode_submit, Ledger, submit_once
+from sms import encode_submit, Ledger, SubmissionWindow, submit_once
 
 
 class Port:
@@ -120,6 +120,29 @@ class SmsTests(unittest.TestCase):
             results = list(pool.map(self.send, ports))
         self.assertEqual(sum(r["replayed"] for r in results), 1)
         self.assertEqual(sum(w.endswith(b"\x1a") for p in ports for w in p.writes), 1)
+
+    def test_suspend_during_staging_never_writes_ctrl_z(self):
+        port = Port()
+        with patch("sms.suspend_clock", side_effect=[100,101,102,401]):
+            window = SubmissionWindow()
+            result = submit_once(self.ledger,self.id,self.phone,"Teste",lambda:port,window=window)
+        self.assertEqual(result["state"],"not_sent")
+        self.assertEqual(result["diagnostic_reason"],"authorization_expired")
+        self.assertFalse(any(w.endswith(b"\x1a") for w in port.writes))
+        self.assertIn(b"\x1b",port.writes)
+
+    def test_suspend_before_open_never_touches_modem(self):
+        port = Port()
+        with patch("sms.suspend_clock", side_effect=[100,401]):
+            window = SubmissionWindow()
+            result = submit_once(self.ledger,self.id,self.phone,"Teste",lambda:port,window=window)
+        self.assertEqual(result["diagnostic_reason"],"authorization_expired")
+        self.assertEqual(port.writes,[])
+
+    def test_clock_rollback_invalidates_window(self):
+        with patch("sms.time.time",side_effect=[1000,999]):
+            window = SubmissionWindow()
+            self.assertTrue(window.expired())
 
     def test_crash_after_reserve(self):
         import hashlib, json

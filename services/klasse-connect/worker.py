@@ -8,7 +8,7 @@ from uuid import UUID
 from agent import post, TOKEN, Unauthorized
 from hardware import discover, fingerprint
 from probe import usb_id
-from sms import Ledger, encode_submit, submit_once
+from sms import Ledger, SubmissionWindow, encode_submit, submit_once
 
 
 def identity(value):
@@ -31,7 +31,7 @@ def process_one(send, ledger, open_port):
         return False
     ident = identity(claimed["job"])
     # Start is deliberately never retried. No payload before successful start.
-    started = time.monotonic()
+    window = SubmissionWindow(20)
     authorized = send({"action":"start", **ident})["job"]
     if identity(authorized) != ident:
         raise ValueError("invalid authorization")
@@ -41,7 +41,7 @@ def process_one(send, ledger, open_port):
         acknowledge(send, ident, {"state":"not_sent","reference":None,"diagnostic_reason":"invalid_payload"})
         return True
     result = submit_once(ledger, ident["id"], authorized["destination"],
-                         authorized["body"], open_port, deadline=started+20)
+                         authorized["body"], open_port, window=window)
     acknowledge(send, ident, result)
     return True
 

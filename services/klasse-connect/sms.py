@@ -5,6 +5,7 @@ Only use an explicitly qualified, dedicated modem port.
 """
 from dataclasses import dataclass
 import hashlib
+import os
 import json
 import re
 import sqlite3
@@ -159,7 +160,34 @@ class Ledger:
                 raise RuntimeError("invalid attempt transition")
 
 
-def submit_once(ledger, job_id, number, body, open_port, *, deadline=None):
+def suspend_clock():
+    """Elapsed seconds including sleep on the pilot Windows/Linux platforms."""
+    if os.name == "nt":
+        import ctypes
+        ticks = ctypes.windll.kernel32.GetTickCount64
+        ticks.restype = ctypes.c_ulonglong
+        return ticks() / 1000.0
+    if hasattr(time, "CLOCK_BOOTTIME"):
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    # Wall-clock fallback is checked together with monotonic time.
+    return time.time()
+
+
+class SubmissionWindow:
+    """Fail closed on elapsed time or clock rollback; never extend on resume."""
+    def __init__(self, seconds=20):
+        self.seconds = seconds
+        self.boot = suspend_clock()
+        self.wall = time.time()
+        self.mono = time.monotonic()
+
+    def expired(self):
+        elapsed = (suspend_clock()-self.boot, time.time()-self.wall,
+                   time.monotonic()-self.mono)
+        return min(elapsed) < 0 or max(elapsed) >= self.seconds
+
+
+def submit_once(ledger, job_id, number, body, open_port, *, deadline=None, window=None):
     job_id = str(UUID(job_id))
     pdu = encode_submit(number, body)
     fingerprint = hashlib.sha256(json.dumps([number, body], ensure_ascii=False,
@@ -172,8 +200,11 @@ def submit_once(ledger, job_id, number, body, open_port, *, deadline=None):
     state, reference = "not_sent", None
     reason, modem_code = None, None
     stage = "authorization"
+    def expired():
+        return ((deadline is not None and time.monotonic()>=deadline)
+                or (window is not None and window.expired()))
     try:
-        if deadline is not None and time.monotonic()>=deadline:
+        if expired():
             raise ATTimeout("authorization expired")
         stage = "port"
         with open_port() as port:
@@ -195,7 +226,7 @@ def submit_once(ledger, job_id, number, body, open_port, *, deadline=None):
                 raise
             # From this boundary onwards even an explicit modem error may
             # follow an actual submit. Never auto-retry.
-            if deadline is not None and time.monotonic()>=deadline:
+            if expired():
                 stage = "authorization"
                 try:
                     write_all(port,b"\x1b")
@@ -204,7 +235,19 @@ def submit_once(ledger, job_id, number, body, open_port, *, deadline=None):
                 raise ATTimeout("authorization expired")
             state = "uncertain"
             stage = "submit"
-            write_all(port, pdu.hex.encode("ascii") + b"\x1a")
+            # Stage the PDU separately, then recheck the authorization immediately
+            # before Ctrl-Z. A pause during staging must not submit on resume.
+            write_all(port, pdu.hex.encode("ascii"))
+            if expired():
+                try:
+                    write_all(port,b"\x1b")
+                except (ATError,OSError):
+                    pass
+                state = "not_sent"
+                stage = "authorization"
+                raise ATTimeout("authorization expired")
+            write_all(port, b"\x1a")
+            # Once Ctrl-Z may have been written, never retry even after suspension.
             lines = response(port, 90)
             refs = [re.fullmatch(r"\+CMGS:\s*(\d+)(?:,.*)?", s) for s in lines]
             refs = [int(m[1]) for m in refs if m]

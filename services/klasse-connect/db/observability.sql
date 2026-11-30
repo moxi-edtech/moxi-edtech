@@ -46,7 +46,7 @@ $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_school_health(uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION klasse_connect_private.sms_super_admin_diagnostics(p_school uuid,p_after uuid,p_limit integer)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
-DECLARE items jsonb; health jsonb; n timestamptz:=statement_timestamp();
+DECLARE items jsonb; history jsonb; health jsonb; n timestamptz:=statement_timestamp();
 BEGIN
  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 25 OR (p_school IS NOT NULL AND p_after IS NOT NULL) THEN
  RAISE EXCEPTION 'INVALID_DIAGNOSTICS_FILTER' USING ERRCODE='22023'; END IF;
@@ -85,7 +85,18 @@ BEGIN
  )
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,id,operation,stage,reason),'[]'::jsonb) INTO items FROM
  (SELECT * FROM incidents ORDER BY occurred_at DESC,id,operation,stage,reason LIMIT 50) x;
- RETURN jsonb_build_object('school',health,'incidents',items,'as_of',n);
+ -- Bounded recent transition history, independent of the current job state.
+ SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,transition_id DESC),'[]'::jsonb) INTO history
+ FROM (
+  SELECT t.id::text AS transition_id,t.job_id,t.gateway_id,t.lease_epoch::text AS epoch,
+    coalesce(o.automation_event,CASE WHEN o.is_test THEN 'sms.test' WHEN o.origin_kind='finance_charge' THEN 'finance.charge' ELSE 'sms.manual' END) AS operation,
+    t.previous_state,t.state,t.reason,t.modem_code,t.occurred_at
+  FROM klasse_connect_private.sms_transitions t
+  LEFT JOIN klasse_connect_private.sms_outbox o ON o.escola_id=t.escola_id AND o.id=t.job_id
+  WHERE t.escola_id=p_school AND t.occurred_at>=n-interval '24 hours'
+  ORDER BY t.occurred_at DESC,t.id DESC LIMIT 50
+ ) x;
+ RETURN jsonb_build_object('school',health,'incidents',items,'transitions',history,'as_of',n);
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_super_admin_diagnostics(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.sms_super_admin_diagnostics(uuid,uuid,integer) TO service_role;
