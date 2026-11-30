@@ -139,3 +139,5 @@ END $$;
 \ir test_scholarship_automations.sql
 
 \ir test_renewal_automations.sql
+
+\ir test_audience_automations.sql

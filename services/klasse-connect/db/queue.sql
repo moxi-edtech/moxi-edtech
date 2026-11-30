@@ -116,6 +116,13 @@ BEGIN
        RAISE WARNING 'klasse_sms_renewal_discovery_failed: %',SQLSTATE;
      END;
    END IF;
+   IF to_jsonb(m)->>'automation_enabled'='true' AND to_regprocedure('klasse_connect_private.discover_sms_audiences(uuid)') IS NOT NULL THEN
+     BEGIN
+       PERFORM klasse_connect_private.discover_sms_audiences(g.escola_id);
+     EXCEPTION WHEN OTHERS THEN
+       RAISE WARNING 'klasse_sms_audience_discovery_failed: %',SQLSTATE;
+     END;
+   END IF;
    SELECT * INTO j FROM klasse_connect_private.sms_outbox
      WHERE escola_id=g.escola_id AND expires_at>n AND (state='queued' OR (state='leased' AND lease_until<=n))
      ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
