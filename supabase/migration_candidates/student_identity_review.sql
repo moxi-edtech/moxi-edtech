@@ -19,7 +19,9 @@ CREATE TABLE internal.student_identity_archive_events (
   source_id uuid NOT NULL REFERENCES public.alunos(id) ON DELETE RESTRICT,
   canonical_id uuid NOT NULL REFERENCES public.alunos(id) ON DELETE RESTRICT,
   action text NOT NULL CHECK(action IN ('archive','restore')),
-  actor_id uuid NOT NULL,
+  actor_id uuid,
+  actor_kind text NOT NULL DEFAULT 'human' CHECK(actor_kind IN ('human','system')),
+  CHECK((actor_kind='human' AND actor_id IS NOT NULL) OR (actor_kind='system' AND actor_id IS NULL AND action='archive')),
   reason text NOT NULL CHECK(length(reason) BETWEEN 10 AND 500),
   happened_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   transaction_id bigint NOT NULL DEFAULT txid_current(),
@@ -29,13 +31,21 @@ ALTER TABLE internal.student_identity_archive_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE internal.student_identity_archive_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON internal.student_identity_archive_links,internal.student_identity_archive_events FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE FUNCTION internal.identity_review_authorize(p_escola_id uuid) RETURNS void
+CREATE FUNCTION internal.identity_school_authorize(p_escola_id uuid) RETURNS void
 LANGUAGE plpgsql STABLE SET search_path='' AS $$
 BEGIN
   IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin']::text[]),false) THEN
     RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
   END IF;
 END $$;
+REVOKE ALL ON FUNCTION internal.identity_school_authorize(uuid) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION internal.identity_review_authorize(p_escola_id uuid) RETURNS void
+LANGUAGE plpgsql STABLE SET search_path='' AS $
+BEGIN
+  IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT EXISTS(
+    SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND p.deleted_at IS NULL AND p.role='super_admin'
+  ) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+END $;
 REVOKE ALL ON FUNCTION internal.identity_review_authorize(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Exclude only reviewed aliases, never ordinary archived or ambiguous historical records.
@@ -195,11 +205,11 @@ BEGIN
   RETURN v_result;
 END $$;
 
-CREATE FUNCTION public.student_identity_archive(p_escola_id uuid,p_source_id uuid,p_canonical_id uuid,p_operation_id uuid,p_reason text)
+CREATE FUNCTION internal.student_identity_archive(p_escola_id uuid,p_source_id uuid,p_canonical_id uuid,p_operation_id uuid,p_reason text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path='' AS $$
 DECLARE s public.alunos%ROWTYPE; t public.alunos%ROWTYPE; e internal.student_identity_archive_events%ROWTYPE; v_at timestamptz:=clock_timestamp();
 BEGIN
-  PERFORM internal.identity_review_authorize(p_escola_id);
+  -- Internal only. Caller is the trusted reconciliation engine.
   IF p_operation_id IS NULL OR p_source_id IS NULL OR p_canonical_id IS NULL OR p_source_id=p_canonical_id OR length(coalesce(btrim(p_reason),'')) NOT BETWEEN 10 AND 500 THEN RAISE EXCEPTION 'INVALID_ARCHIVE_REQUEST' USING ERRCODE='22023'; END IF;
   PERFORM internal.student_identity_fence(p_escola_id);
   SELECT * INTO e FROM internal.student_identity_archive_events WHERE escola_id=p_escola_id AND operation_id=p_operation_id;
@@ -218,10 +228,10 @@ BEGIN
   END IF;
   INSERT INTO internal.student_identity_archive_links(escola_id,source_id,canonical_id,archive_id,prior_status,prior_deleted_by,prior_reason,archived_at)
   VALUES(p_escola_id,s.id,t.id,p_operation_id,s.status,s.deleted_by,s.deletion_reason,v_at);
-  UPDATE public.alunos SET deleted_at=v_at,deleted_by=auth.uid(),deletion_reason=btrim(p_reason),status='inativo'
+  UPDATE public.alunos SET deleted_at=v_at,deleted_by=NULL,deletion_reason=btrim(p_reason),status='inativo'
     WHERE id=s.id AND escola_id=p_escola_id AND deleted_at IS NULL;
-  INSERT INTO internal.student_identity_archive_events(escola_id,operation_id,archive_id,source_id,canonical_id,action,actor_id,reason)
-    VALUES(p_escola_id,p_operation_id,p_operation_id,s.id,t.id,'archive',auth.uid(),btrim(p_reason));
+  INSERT INTO internal.student_identity_archive_events(escola_id,operation_id,archive_id,source_id,canonical_id,action,actor_id,actor_kind,reason)
+    VALUES(p_escola_id,p_operation_id,p_operation_id,s.id,t.id,'archive',NULL,'system',btrim(p_reason));
   RETURN jsonb_build_object('ok',true,'archive_id',p_operation_id);
 END $$;
 
@@ -298,13 +308,14 @@ CREATE FUNCTION public.student_identity_check_new(p_escola_id uuid,p_nome text,p
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path='' AS $$
 DECLARE v_existing uuid;
 BEGIN
-  PERFORM internal.identity_review_authorize(p_escola_id);
+  PERFORM internal.identity_school_authorize(p_escola_id);
   v_existing:=internal.student_identity_resolve(p_escola_id,p_nome,p_birth,p_bi,NULL,NULL);
   IF v_existing IS NOT NULL THEN RAISE EXCEPTION 'IDENTITY_REVIEW_REQUIRED' USING ERRCODE='P0001'; END IF;
   RETURN jsonb_build_object('ok',true);
 END $$;
 REVOKE ALL ON FUNCTION public.student_identity_check_new(uuid,text,date,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.student_identity_check_new(uuid,text,date,text) TO authenticated;
-REVOKE ALL ON FUNCTION public.student_identity_review_list(uuid,uuid,uuid,integer),public.student_identity_review_preview(uuid,uuid,uuid),public.student_identity_archive_list(uuid,uuid,integer),public.student_identity_archive(uuid,uuid,uuid,uuid,text),public.student_identity_restore(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.student_identity_review_list(uuid,uuid,uuid,integer),public.student_identity_review_preview(uuid,uuid,uuid),public.student_identity_archive_list(uuid,uuid,integer),public.student_identity_archive(uuid,uuid,uuid,uuid,text),public.student_identity_restore(uuid,uuid,uuid,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.student_identity_review_list(uuid,uuid,uuid,integer),public.student_identity_review_preview(uuid,uuid,uuid),public.student_identity_archive_list(uuid,uuid,integer),public.student_identity_restore(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.student_identity_review_list(uuid,uuid,uuid,integer),public.student_identity_review_preview(uuid,uuid,uuid),public.student_identity_archive_list(uuid,uuid,integer),public.student_identity_restore(uuid,uuid,uuid,text) TO authenticated;
+REVOKE ALL ON FUNCTION internal.student_identity_archive(uuid,uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;
