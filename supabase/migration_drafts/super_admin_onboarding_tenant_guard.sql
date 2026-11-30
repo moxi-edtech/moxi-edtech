@@ -512,7 +512,6 @@ BEGIN
  IF NOT FOUND OR v_request.status<>'activo' OR v_request.escola_id IS DISTINCT FROM p_escola_id OR p_escola_id IS NULL THEN
    RAISE EXCEPTION 'ONBOARDING_SCHOOL_MISMATCH' USING ERRCODE='42501'; END IF;
  v_preset:=coalesce(nullif(trim(v_request.curriculum_preset),''),nullif(trim(v_request.financeiro->>'curriculum_preset'),''));
- IF v_preset IS NULL THEN RETURN jsonb_build_object('ok',true,'status','not_requested'); END IF;
  v_claims:=current_setting('request.jwt.claims',true);
  BEGIN
    PERFORM set_config('request.jwt.claims',jsonb_set(coalesce(nullif(v_claims,'')::jsonb,'{}'::jsonb),'{escola_id}',to_jsonb(p_escola_id),true)::text,true);
@@ -520,6 +519,23 @@ BEGIN
      SELECT 1 FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.id=p_ano_letivo_id
        AND y.ano::text=v_request.ano_letivo AND y.ativo
    ) THEN RAISE EXCEPTION 'ONBOARDING_YEAR_MISMATCH' USING ERRCODE='23514'; END IF;
+   IF v_preset IS NULL THEN
+     PERFORM set_config('request.jwt.claims',coalesce(v_claims,''),true);
+     RETURN jsonb_build_object('ok',true,'status','not_requested');
+   END IF;
+   -- Do not re-run a successful installation: the existing orchestrator
+   -- upserts the course before its already-published check.
+   IF EXISTS (
+     SELECT 1 FROM public.cursos cr JOIN public.curso_curriculos cc
+       ON cc.escola_id=cr.escola_id AND cc.curso_id=cr.id
+       AND cc.ano_letivo_id=p_ano_letivo_id AND cc.status='published'
+     WHERE cr.escola_id=p_escola_id AND cr.curriculum_key=v_preset
+   ) THEN
+     -- A previously published curriculum may have been customized. Preserve
+     -- it rather than claiming that the original preset was reapplied.
+     PERFORM set_config('request.jwt.claims',coalesce(v_claims,''),true);
+     RETURN jsonb_build_object('ok',true,'status','already_published');
+   END IF;
    v_result:=public.curriculo_install_orchestrated(p_escola_id,v_preset,p_ano_letivo_id,true,false,NULL,NULL,'onboarding:'||p_request_id::text);
    IF coalesce((v_result->>'ok')::boolean,false) IS NOT TRUE THEN
      -- Roll back any partial writes on a logical failure, including a course
