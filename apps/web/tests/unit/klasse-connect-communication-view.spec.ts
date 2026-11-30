@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { communicationAccess, filterSmsHistory, smsStateLabel, smsWindowMetrics } from "../../src/lib/klasse-connect/communication-view";
+import { canComposeSms, communicationAccess, filterSmsHistory, smsStateLabel, smsWindowMetrics } from "../../src/lib/klasse-connect/communication-view";
 test("communication cards respect the separate existing role boundaries",()=>{
  assert.deepEqual(communicationAccess("admin","k12"),{smsManagement:true,finance:true,notices:true});
  assert.deepEqual(communicationAccess("secretaria","k12"),{smsManagement:false,finance:false,notices:true});
@@ -27,4 +27,12 @@ test("the current finance template fits the single-message estimate shown in con
  const statement=sql.match(/klasse_sms_enqueue\(p_school,gen_random_uuid\(\),c\.phone,'([^']+)',clock_timestamp\(\)\+interval '10 minutes'\)/);
  assert.ok(statement,"manual finance template contract missing");
  assert.ok(statement[1].length<=70,"update the one-SMS estimate before changing the template");
+});
+
+test("manual SMS role remains separate from modem administration and finance",()=>{
+ assert.equal(canComposeSms("secretaria","k12"),true);
+ assert.equal(canComposeSms("admin_financeiro","k12"),true);
+ for(const role of ["professor","aluno","financeiro",null])assert.equal(canComposeSms(role,"k12"),false);
+ assert.equal(canComposeSms("admin","formacao"),false);
+ assert.equal(communicationAccess("secretaria","k12").smsManagement,false);
 });

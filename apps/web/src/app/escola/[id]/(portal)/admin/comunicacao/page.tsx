@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { MessageSquare, RadioTower, Megaphone, Wallet, ChevronRight } from "lucide-react";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { communicationAccess } from "@/lib/klasse-connect/communication-view";
+import { communicationAccess, canComposeSms } from "@/lib/klasse-connect/communication-view";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { buildPortalHref } from "@/lib/navigation";
 
@@ -22,7 +22,9 @@ export default async function CommunicationsPage({params}:{params:Promise<{id:st
   const enabled=process.env.KLASSE_CONNECT_ENABLED==="true";
   const financeEnabled=enabled&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"&&process.env.KLASSE_CONNECT_FINANCE_ENABLED==="true";
   // Channel cards link to existing, independently authorized operations.
+  const manualEnabled=enabled&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"&&process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED==="true";
   const items=[
+    ...(manualEnabled&&canComposeSms(membership.papel??membership.role,membership.tenant_type)?[{title:"Enviar SMS",description:"Escolha um aluno, turma, classe ou curso.",icon:MessageSquare,path:"/operacoes/comunicacao/enviar"}]:[]),
     ...(enabled&&access.smsManagement?[{title:"SMS",description:"Automações, histórico e equipamento da escola.",icon:RadioTower,path:"/operacoes/comunicacao/sms"}]:[]),
     ...(financeEnabled&&access.finance?[{title:"Cobranças por SMS",description:"Seleccione o aluno na carteira e confirme o contacto autorizado.",icon:Wallet,path:"/operacoes/financeiro/cobrancas"}]:[]),
     ...(access.notices?[{title:"Avisos no portal",description:"Publique avisos para a comunidade escolar.",icon:Megaphone,path:"/operacoes/avisos/novo"}]:[]),

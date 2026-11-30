@@ -1,6 +1,8 @@
 // Presentation only. Server RPCs remain the authorization and queue authority.
 const MANAGE = new Set(["admin","admin_escola","staff_admin","diretor"]);
 const FINANCE = new Set([...MANAGE,"admin_financeiro","financeiro"]);
+const MANUAL = new Set([...MANAGE,"secretaria","admin_secretaria","admin_financeiro","secretaria_financeiro"]);
+export function canComposeSms(role:string|null|undefined,tenant:string|null|undefined) {return tenant==="k12"&&MANUAL.has((role??"").trim().toLowerCase());}
 const NOTICE = new Set(["admin_escola","secretaria","admin","staff_admin","admin_financeiro"]);
 export function communicationAccess(role: string | null | undefined, tenantType: string | null | undefined) {
   const value = (role ?? "").trim().toLowerCase();
@@ -17,6 +19,7 @@ export function smsStateLabel(state:string) {
 }
 export function smsJobLabel(job:CommunicationJob, labels:ReadonlyMap<string,string>) {
   if(job.is_test) return "Teste";
+  if(job.origin_kind==="manual") return "Comunicação da escola";
   if(job.origin_kind==="finance_charge") return "Cobrança";
   if(job.origin_kind==="automation") return labels.get(job.automation_event??"")??"Automação";
   return "SMS";
