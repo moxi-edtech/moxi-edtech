@@ -106,7 +106,7 @@ DECLARE
   v_check_birth date;
 BEGIN
   IF TG_OP='UPDATE' THEN
-    IF NEW.escola_id IS DISTINCT FROM OLD.escola_id THEN
+    IF NEW.escola_id IS DISTINCT FROM OLD.escola_id OR NEW.id IS DISTINCT FROM OLD.id THEN
       RAISE EXCEPTION 'IDENTITY_SCHOOL_IMMUTABLE' USING ERRCODE='P0001';
     END IF;
     v_old_docs := pg_catalog.array_remove(ARRAY[internal.student_identity_doc(OLD.bi_numero),internal.student_identity_doc(OLD.numero_documento)],NULL);
@@ -134,7 +134,7 @@ END $$;
 REVOKE ALL ON FUNCTION internal.guard_student_identity_write() FROM PUBLIC, anon, authenticated, service_role;
 -- AFTER sees the final values after existing nome/profile synchronization; an exception rolls back the write.
 CREATE TRIGGER trg_student_identity_write_guard
-AFTER INSERT OR UPDATE OF escola_id,nome,nome_completo,data_nascimento,bi_numero,numero_documento,deleted_at
+AFTER INSERT OR UPDATE
 ON public.alunos FOR EACH ROW EXECUTE FUNCTION internal.guard_student_identity_write();
 
 COMMIT;
