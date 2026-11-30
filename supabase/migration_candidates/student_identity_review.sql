@@ -310,8 +310,15 @@ DECLARE v_existing uuid;
 BEGIN
   PERFORM internal.identity_school_authorize(p_escola_id);
   v_existing:=internal.student_identity_resolve(p_escola_id,p_nome,p_birth,p_bi,NULL,NULL);
-  IF v_existing IS NOT NULL THEN RAISE EXCEPTION 'IDENTITY_REVIEW_REQUIRED' USING ERRCODE='P0001'; END IF;
-  RETURN jsonb_build_object('ok',true);
+  IF v_existing IS NOT NULL THEN
+    -- An existing identity is reused; never link an Auth account or change profile data here.
+    -- Require full documentary identity for the HTTP registration reuse path.
+    IF p_birth IS NULL OR NOT EXISTS(SELECT 1 FROM public.alunos a WHERE a.escola_id=p_escola_id AND a.id=v_existing AND a.data_nascimento=p_birth) THEN
+      RAISE EXCEPTION 'IDENTITY_REVIEW_REQUIRED' USING ERRCODE='P0001';
+    END IF;
+    RETURN jsonb_build_object('ok',true,'aluno_id',v_existing,'reused',true);
+  END IF;
+  RETURN jsonb_build_object('ok',true,'reused',false);
 END $$;
 REVOKE ALL ON FUNCTION public.student_identity_check_new(uuid,text,date,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.student_identity_check_new(uuid,text,date,text) TO authenticated;
