@@ -15,7 +15,7 @@ import { buildContextualPortalHref } from "@/lib/navigation";
 type Host = {id:string;label:string;connection_state:string;modem_state:string;active_host:boolean;last_seen_at:string|null};
 type Job = {id:string;state:string;recipient:string;created_at:string;finished_at:string|null;host:string|null;is_test:boolean;origin_kind?:string|null;automation_event?:string|null};
 type AutomationEvent={key:string;category:string;label:string;implemented:boolean;enabled:boolean};
-type Data = {automations?:{pilot_enabled:boolean;events:AutomationEvent[]}|null;items:Host[];queue:Job[];modem_bound:boolean;test_enabled:boolean;as_of:string};
+type Data = {automations?:{pilot_enabled:boolean;events:AutomationEvent[];daily_limit:number|null;daily_ceiling:number|null;used_today:number}|null;metrics_24h?:Record<string,number>;items:Host[];queue:Job[];modem_bound:boolean;test_enabled:boolean;as_of:string};
 type Modal = "setup"|"test"|"revoke"|"automations"|null;
 const labels:Record<string,string> = {
   online:"Online",offline:"Offline",pending:"Por associar",expired:"Expirado",revoked:"Revogado",
@@ -151,6 +151,7 @@ function SmsCentral({id}:{id:string}) {
           </div>
         </div>)}
       </CardContent></Card>
+      {data.metrics_24h&&<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[["accepted","Aceites pelo modem"],["not_sent","Não enviados"],["uncertain","Incertos"],["expired","Expirados"]].map(([key,label])=><Card key={key}><CardContent className="pt-4"><p className="text-xs text-muted-foreground">{label} · 24h</p><p className="text-xl font-semibold tabular-nums">{data.metrics_24h?.[key]??0}</p></CardContent></Card>)}</div>}
       <Card><CardHeader className="flex-row flex-wrap items-center justify-between gap-3"><CardTitle>Mensagens recentes</CardTitle>
         <label className="text-sm">Estado <select className={field+" ml-2 max-w-48"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos</option>{["queued","leased","sending","accepted","uncertain","not_sent","expired"].map(s=><option key={s} value={s}>{stateLabel(s)}</option>)}</select></label>
       </CardHeader><CardContent>
@@ -171,6 +172,8 @@ function SmsCentral({id}:{id:string}) {
           <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||!data?.test_enabled} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
         </>}
         {modal==="automations"&&data?.automations&&<>
+          <p className="text-sm text-muted-foreground">{data.automations.used_today} / {data.automations.daily_limit??"—"} SMS automáticos reservados hoje</p>
+          {data.automations.daily_limit!==null&&<label className="block">Limite diário<select className={field+" mt-2 w-full"} value={data.automations.daily_limit} disabled={busy} onChange={e=>void act({action:"automation_limit",limit:Number(e.target.value)})}>{Array.from({length:data.automations.daily_ceiling??20},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}</select></label>}
           {["financeiro","academico","secretaria","operacional"].map(category=><section key={category} className="space-y-2"><h3 className="font-semibold capitalize">{category==="academico"?"Académico":category}</h3>
             {data.automations!.events.filter(e=>e.category===category).map(e=><label key={e.key} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span>{e.label}{!e.implemented&&<span className="block text-xs text-muted-foreground">Em desenvolvimento</span>}</span><input type="checkbox" checked={e.enabled&&e.implemented} disabled={busy||!e.implemented} onChange={event=>void act({action:"automation",event:e.key,enabled:event.target.checked})} aria-label={e.label}/></label>)}
           </section>)}

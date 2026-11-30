@@ -9,6 +9,7 @@ CREATE TABLE klasse_connect_private.sms_outbox (
  body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70 AND btrim(body)<>''),
  created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
  expires_at timestamptz NOT NULL,
+ failure_reason text CHECK(failure_reason IN ('business_invalidated','orphaned_sending','modem_not_sent','modem_uncertain')),
  state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','leased','sending','accepted','not_sent','uncertain')),
  gateway_id uuid,
  lease_id uuid,
@@ -90,7 +91,7 @@ BEGIN
    UPDATE klasse_connect_private.school_modem SET active_gateway=g.id WHERE escola_id=g.escola_id AND active_gateway IS DISTINCT FROM g.id;
    -- Never requeue an authorized SMS. After five minutes, a different active host
    -- may close an orphan as uncertain and continue with unrelated messages.
-   UPDATE klasse_connect_private.sms_outbox SET state='uncertain',finished_at=n
+   UPDATE klasse_connect_private.sms_outbox SET state='uncertain',finished_at=n,failure_reason='orphaned_sending'
    WHERE escola_id=g.escola_id AND gateway_id<>g.id AND state='sending' AND started_at<=n-interval '5 minutes';
    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND state='sending')
      THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
@@ -140,13 +141,13 @@ BEGIN
    IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
    IF j.origin_kind='finance_charge' THEN
      IF klasse_connect_private.finance_still_valid(g.escola_id,j.id) IS DISTINCT FROM true THEN
-       UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n WHERE id=j.id;
+       UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n,failure_reason='business_invalidated' WHERE id=j.id;
        RETURN jsonb_build_object('ok',false,'code','conflict');
      END IF;
    END IF;
    IF j.origin_kind='automation' THEN
      IF klasse_connect_private.automation_still_valid(g.escola_id,j.id) IS DISTINCT FROM true THEN
-       UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n WHERE id=j.id;
+       UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n,failure_reason='business_invalidated' WHERE id=j.id;
        RETURN jsonb_build_object('ok',false,'code','conflict');
      END IF;
    END IF;
@@ -166,7 +167,7 @@ BEGIN
       OR (p_result='accepted' AND (p_reference IS NULL OR p_reference NOT BETWEEN 0 AND 255))
       OR (p_result<>'accepted' AND p_reference IS NOT NULL)
       THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
-   UPDATE klasse_connect_private.sms_outbox SET state=p_result,reference=p_reference,finished_at=n
+   UPDATE klasse_connect_private.sms_outbox SET state=p_result,reference=p_reference,finished_at=n,failure_reason=CASE p_result WHEN 'not_sent' THEN 'modem_not_sent' WHEN 'uncertain' THEN 'modem_uncertain' ELSE NULL END
     WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease AND state='sending'
     RETURNING * INTO j;
    IF FOUND THEN RETURN jsonb_build_object('ok',true); END IF;

@@ -125,7 +125,7 @@ BEGIN
  SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
  THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
- SELECT greatest(20-count(*),0)::integer INTO budget FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind='automation' AND origin_day=d;
+ budget:=klasse_connect_private.sms_daily_budget(p_school,d);
  FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
    IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
    SELECT * INTO r FROM klasse_connect_private.automation_recipient(p_school,p_event,s);

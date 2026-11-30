@@ -140,7 +140,7 @@ BEGIN
  PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school AND automation_enabled FOR UPDATE;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences p JOIN klasse_connect_private.sms_event_catalog e
  ON e.key=p.event_key AND e.implemented WHERE p.escola_id=p_school AND p.event_key='enrollment.renewal' AND p.enabled) THEN RETURN 0; END IF;
- IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind='automation' AND origin_day=d)>=20 THEN RETURN 0; END IF;
+ IF klasse_connect_private.sms_daily_budget(p_school,d)<=0 THEN RETURN 0; END IF;
  SELECT * INTO w FROM klasse_connect_private.renewal_sms_window(p_school);
  IF NOT FOUND THEN RETURN 0; END IF;
  INSERT INTO klasse_connect_private.sms_renewal_scan(escola_id,window_id,next_scan_at)

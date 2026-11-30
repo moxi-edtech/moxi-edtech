@@ -50,6 +50,7 @@ BEGIN
  SELECT id INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=s AND automation_event='teacher.assignment' AND origin_professor=p;
  IF j IS NULL OR klasse_connect_private.automation_still_valid(s,j) IS DISTINCT FROM true THEN RAISE EXCEPTION 'reassignment missing'; END IF;
  IF klasse_connect_private.record_teacher_sms_refusal('10000000-0000-4000-8000-000000000002',p) THEN RAISE EXCEPTION 'teacher cross tenant refusal'; END IF;
- IF NOT klasse_connect_private.record_teacher_sms_refusal(s,p) OR klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'teacher refusal failed'; END IF;
+ IF NOT klasse_connect_private.record_teacher_sms_refusal(s,p) THEN RAISE EXCEPTION 'teacher refusal not recorded'; END IF;
+ IF klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'teacher refusal failed'; END IF;
  IF has_function_privilege('authenticated','public.klasse_sms_record_teacher_refusal(uuid,uuid)','EXECUTE') OR has_function_privilege('authenticated','klasse_connect_private.teacher_sms_recipient(uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'teacher recipient exposure'; END IF;
 END $$;

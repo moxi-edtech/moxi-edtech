@@ -9,6 +9,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("issue"), label: z.string().trim().min(1).max(80) }).strict(),
   z.object({ action: z.literal("bind_modem"), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
   z.object({ action: z.literal("revoke"), id: z.string().uuid() }).strict(),
+  z.object({ action: z.literal("automation_limit"), limit: z.number().int().min(1).max(500) }).strict(),
   z.object({ action: z.literal("automation"), event: z.string().regex(/^[a-z_]+\.[a-z_0-9]+$/).max(64), enabled: z.boolean() }).strict(),
   z.object({ action: z.literal("test"), key: z.string().uuid(), phone: z.string().regex(/^\+2449[0-9]{8}$/), consent: z.literal(true) }).strict(),
 ]);
@@ -60,9 +61,11 @@ export async function POST(request:Request,ctx:Context) {
     if(!p.success) return reply(400,{ok:false,error:"Pedido inválido."});
     const d=p.data;
     if(d.action==="test"&&process.env.KLASSE_CONNECT_QUEUE_ENABLED!=="true") return reply(403,{ok:false,error:"Teste ainda indisponível."});
-    if(d.action==="automation"){
+    if(d.action==="automation"||d.action==="automation_limit"){
       if(process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED!=="true")return reply(403,{ok:false,error:"Automações indisponíveis."});
-      const settings=await a.db.rpc("klasse_sms_automation_settings",{p_school:a.school,p_event:d.event,p_enabled:d.enabled});
+      const settings=d.action==="automation_limit"
+        ?await a.db.rpc("klasse_sms_set_daily_limit",{p_school:a.school,p_limit:d.limit})
+        :await a.db.rpc("klasse_sms_automation_settings",{p_school:a.school,p_event:d.event,p_enabled:d.enabled});
       if(settings.error)return failure(settings.error);
       return reply(200,{ok:true,data:settings.data});
     }

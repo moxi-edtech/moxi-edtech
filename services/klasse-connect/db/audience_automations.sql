@@ -213,7 +213,7 @@ DECLARE b record; m record; tid uuid; result jsonb; n timestamptz:=clock_timesta
 BEGIN
  PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school AND automation_enabled FOR UPDATE;
  IF NOT FOUND THEN RETURN 0; END IF;
- SELECT greatest(20-count(*),0)::integer INTO budget FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind='automation' AND origin_day=d;
+ budget:=klasse_connect_private.sms_daily_budget(p_school,d);
  IF budget=0 THEN RETURN 0; END IF;
  SELECT x.* INTO b FROM klasse_connect_private.sms_audience_batches x
  JOIN klasse_connect_private.sms_event_catalog e ON e.key=x.event_key AND e.implemented

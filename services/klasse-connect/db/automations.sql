@@ -1,6 +1,8 @@
 -- Candidate after integrations.sql; no production activation.
 BEGIN;
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_ceiling integer NOT NULL DEFAULT 20 CHECK(automation_daily_ceiling BETWEEN 1 AND 500);
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_limit integer NOT NULL DEFAULT 20 CHECK(automation_daily_limit BETWEEN 1 AND automation_daily_ceiling);
 CREATE TABLE klasse_connect_private.sms_event_catalog (
  key text PRIMARY KEY, category text NOT NULL, label text NOT NULL, body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70),
  implemented boolean NOT NULL DEFAULT false
@@ -91,6 +93,35 @@ CREATE UNIQUE INDEX sms_automation_source_unique ON klasse_connect_private.sms_o
 CREATE UNIQUE INDEX sms_automation_phone_day ON klasse_connect_private.sms_outbox(escola_id,destination,origin_day) WHERE origin_kind='automation';
 CREATE INDEX sms_automation_day ON klasse_connect_private.sms_outbox(escola_id,origin_day) WHERE origin_kind='automation';
 
+-- Caller holds the school modem lock before reserving quota.
+CREATE FUNCTION klasse_connect_private.sms_daily_budget(p_school uuid,p_day date)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT coalesce((SELECT greatest(m.automation_daily_limit-(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation' AND o.origin_day=p_day),0)::integer
+ FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled),0);
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_daily_budget(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.set_automation_daily_limit(p_school uuid,p_limit integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE m klasse_connect_private.school_modem%ROWTYPE;
+BEGIN
+ PERFORM klasse_connect_private.manage(p_school,'list',NULL,NULL);
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND m.automation_daily_ceiling THEN
+  RAISE EXCEPTION 'INVALID_DAILY_LIMIT' USING ERRCODE='22023';
+ END IF;
+ UPDATE klasse_connect_private.school_modem SET automation_daily_limit=p_limit WHERE escola_id=p_school;
+ RETURN jsonb_build_object('daily_limit',p_limit);
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.set_automation_daily_limit(uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.set_automation_daily_limit(uuid,integer) TO authenticated;
+CREATE FUNCTION public.klasse_sms_set_daily_limit(p_school uuid,p_limit integer)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.set_automation_daily_limit(p_school,p_limit);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_set_daily_limit(uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_set_daily_limit(uuid,integer) TO authenticated;
+
 CREATE FUNCTION klasse_connect_private.automation_settings(p_school uuid,p_event text DEFAULT NULL,p_enabled boolean DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE result jsonb; m klasse_connect_private.school_modem%ROWTYPE;
@@ -106,7 +137,10 @@ BEGIN
  END IF;
  SELECT coalesce(jsonb_agg(jsonb_build_object('key',c.key,'category',c.category,'label',c.label,'implemented',c.implemented,'enabled',coalesce(p.enabled,false)) ORDER BY c.category,c.key),'[]'::jsonb)
  INTO result FROM klasse_connect_private.sms_event_catalog c LEFT JOIN klasse_connect_private.sms_event_preferences p ON p.event_key=c.key AND p.escola_id=p_school;
- RETURN jsonb_build_object('pilot_enabled',coalesce((SELECT automation_enabled FROM klasse_connect_private.school_modem WHERE escola_id=p_school),false),'events',result);
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
+ RETURN jsonb_build_object('pilot_enabled',coalesce(m.automation_enabled,false),'events',result,
+ 'daily_limit',m.automation_daily_limit,'daily_ceiling',m.automation_daily_ceiling,
+ 'used_today',(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation' AND o.origin_day=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date));
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) TO authenticated;
@@ -199,7 +233,7 @@ BEGIN
  SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
  THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
- SELECT greatest(20-count(*),0)::integer INTO budget FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind='automation' AND origin_day=d;
+ budget:=klasse_connect_private.sms_daily_budget(p_school,d);
  FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
    IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
    SELECT * INTO r FROM klasse_connect_private.automation_source(p_school,p_event,s);

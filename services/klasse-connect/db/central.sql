@@ -16,7 +16,7 @@ BEGIN
  IF p_action='list' THEN
    SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
    SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id),'[]'::jsonb) INTO result
-   FROM (SELECT o.id,o.created_at,o.finished_at,o.is_test,o.origin_kind,to_jsonb(o)->>'automation_event' AS automation_event,
+   FROM (SELECT o.id,o.created_at,o.finished_at,o.is_test,o.origin_kind,o.failure_reason,to_jsonb(o)->>'automation_event' AS automation_event,
      CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=n THEN 'expired' ELSE o.state END AS state,
      '••••'||right(o.destination,4) AS recipient,
      g.label AS host
@@ -24,7 +24,10 @@ BEGIN
        ON g.escola_id=o.escola_id AND g.id=o.gateway_id
      WHERE o.escola_id=p_school ORDER BY o.created_at DESC,o.id LIMIT 50) x;
    RETURN hosts||jsonb_build_object('modem_bound',m.escola_id IS NOT NULL,
-     'test_enabled',coalesce(m.pilot_test_enabled,false),'queue',result);
+     'test_enabled',coalesce(m.pilot_test_enabled,false),'queue',result,
+     'metrics_24h',(SELECT coalesce(jsonb_object_agg(state,total),'{}'::jsonb) FROM
+       (SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=n THEN 'expired' ELSE o.state END AS state,count(*) AS total
+        FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.created_at>=n-interval '24 hours' GROUP BY 1) x));
  ELSIF p_action='test' THEN
    IF p_key IS NULL OR p_phone IS NULL OR p_phone !~ '^\+2449[0-9]{8}$' OR p_consent IS DISTINCT FROM true
      THEN RAISE EXCEPTION 'INVALID_TEST' USING ERRCODE='22023'; END IF;
