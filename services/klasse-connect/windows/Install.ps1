@@ -1,4 +1,4 @@
-# Pilot package: install as current user, never elevate.
+# Current-user pilot installation. Never elevate or bypass execution policy.
 [CmdletBinding()]
 param([switch]$AllowUnsignedPilot)
 $ErrorActionPreference = 'Stop'
@@ -7,19 +7,52 @@ $root = Join-Path $env:LOCALAPPDATA 'KLASSE Connect'
 $app = Join-Path $root 'app'
 $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $taskName = "KLASSE Connect $sid"
-if (Test-Path $app) { throw 'Existing installation. Stop and uninstall first (data retained).' }
-$src = Join-Path $PSScriptRoot 'app'
-if (-not (Test-Path (Join-Path $src 'KLASSE-Connect\KLASSE-Connect.exe'))) { throw 'Incomplete package' }
-if (-not (Test-Path (Join-Path $src 'KLASSE-Background\KLASSE-Background.exe'))) { throw 'Incomplete package' }
-New-Item -ItemType Directory -Path $root -Force | Out-Null
-Copy-Item -LiteralPath $src -Destination $app -Recurse
-$console = Join-Path $app 'KLASSE-Connect\KLASSE-Connect.exe'
+$wizard = Join-Path $app 'KLASSE-Setup\KLASSE-Setup.exe'
 $background = Join-Path $app 'KLASSE-Background\KLASSE-Background.exe'
-Write-Host "Configure: $console configure"
-Write-Host 'Only start after association; no automatic SMS until cloud pilot flags are enabled.'
-$action = New-ScheduledTaskAction -Execute $background -WorkingDirectory $app
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $sid
-$principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
-Write-Host "After configuring, run: Start-ScheduledTask -TaskName '$taskName'"
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'KLASSE Connect.lnk'
+if (Test-Path $app) {
+    if ((Test-Path $wizard) -and (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+        Start-Process -FilePath $wizard
+        return
+    }
+    throw 'Instalacao anterior incompleta. Contacte o suporte KLASSE; os dados foram preservados.'
+}
+if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) { throw 'Tarefa anterior encontrada. Contacte o suporte KLASSE.' }
+if (Test-Path $shortcut) { throw 'Atalho anterior encontrado. Contacte o suporte KLASSE.' }
+$src = Join-Path $PSScriptRoot 'app'
+foreach ($exe in @('KLASSE-Connect\KLASSE-Connect.exe','KLASSE-Background\KLASSE-Background.exe','KLASSE-Setup\KLASSE-Setup.exe')) {
+    if (-not (Test-Path (Join-Path $src $exe) -PathType Leaf)) { throw 'Pacote incompleto.' }
+}
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+$staging = Join-Path $root ('.install-' + [Guid]::NewGuid().ToString('N'))
+$installed = $false
+$registered = $false
+$shortcutCreated = $false
+try {
+    Copy-Item -LiteralPath $src -Destination $staging -Recurse
+    Move-Item -LiteralPath $staging -Destination $app
+    $installed = $true
+    $action = New-ScheduledTaskAction -Execute $background -WorkingDirectory $app
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $sid
+    $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
+    $registered = $true
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($shortcut)
+    $link.TargetPath = $wizard
+    $link.WorkingDirectory = $app
+    $link.Description = 'Configurar KLASSE Connect'
+    $link.Save()
+    $shortcutCreated = $true
+} catch {
+    if ($shortcutCreated) { Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue }
+    if ($registered) { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue }
+    if ($installed) { Remove-Item -LiteralPath $app -Recurse -Force -ErrorAction SilentlyContinue }
+    throw
+} finally {
+    if (Test-Path $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+}
+# Wizard starts the existing worker only after confirmed pairing. No test SMS.
+Start-Process -FilePath $wizard
+Write-Host 'KLASSE Connect instalado. Conclua a associacao no assistente.'

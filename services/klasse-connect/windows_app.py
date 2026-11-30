@@ -32,6 +32,37 @@ def exclusive(root):
             msvcrt.locking(file.fileno(),msvcrt.LK_UNLCK,1)
 
 
+def prepare_configuration(root, selected):
+    """Persist one credential before any pairing request; never overwrite it."""
+    if (root/"config.dpapi").exists():
+        return load(root)
+    cfg=validate({"token":secrets.token_hex(32),
+                  "fingerprint":selected.fingerprint,
+                  "usb_ids":list(selected.usb_ids),
+                  "paired":False})
+    save(cfg,root)
+    return cfg
+
+
+def recover_pairing(root, cfg):
+    if cfg["paired"]:
+        return True
+    try:
+        post(cfg["token"],{"action":"heartbeat","state":"unverified"})
+    except Unauthorized:
+        return False
+    cfg={**cfg,"paired":True}
+    save(cfg,root)
+    return True
+
+
+def complete_pairing(root, cfg, code):
+    if cfg["paired"] or not TOKEN.fullmatch(code):
+        raise ValueError("invalid pairing request")
+    post(cfg["token"],{"action":"pair","code":code})
+    save({**cfg,"paired":True},root)
+
+
 def configure(root):
     path=root/"config.dpapi"
     if path.exists():
@@ -40,31 +71,20 @@ def configure(root):
             print("Ja associado. Revogue no KLASSE antes de reconfigurar.")
             return 2
         # Lost response: verify persisted credential, not a newly generated one.
-        try:
-            post(cfg["token"],{"action":"heartbeat","state":"unverified"})
-            cfg["paired"]=True
-            save(cfg,root)
+        if recover_pairing(root,cfg):
             print("Associacao recuperada.")
             return 0
-        except Unauthorized:
-            pass
     else:
         selected=select_modem()
         if selected is None:
             print("Configuração não concluída. Nenhuma associação criada.")
             return 2
-        cfg=validate({"token":secrets.token_hex(32),
-                      "fingerprint":selected.fingerprint,
-                      "usb_ids":list(selected.usb_ids),
-                      "paired":False})
-        save(cfg,root)
+        cfg=prepare_configuration(root,selected)
     code=getpass.getpass("Codigo de associacao: ").strip()
     if not TOKEN.fullmatch(code):
         print("Codigo invalido.")
         return 2
-    post(cfg["token"],{"action":"pair","code":code})
-    cfg["paired"]=True
-    save(cfg,root)
+    complete_pairing(root,cfg,code)
     print("Associacao confirmada.")
     return 0
 
