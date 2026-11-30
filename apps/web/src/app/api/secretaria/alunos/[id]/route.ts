@@ -1,3 +1,4 @@
+import { retryRolledBackTransaction } from "@/lib/student-integrity/retry-transaction";
 import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -246,9 +247,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (authz.error) return authz.error
 
     // One SQL transaction covers name, profile mirror and remaining student fields.
-    const { data: edited, error: editErr } = await (s as any).rpc('student_integrity_edit', {
+    const { data: edited, error: editErr } = await retryRolledBackTransaction<{data:any;error:{code?:string;message?:string}|null}>(() => (s as any).rpc('student_integrity_edit', {
       p_escola_id: escolaFromProfile, p_aluno_id: alunoId, p_patch: body,
-    })
+    }))
     if (isIdentityConflict(editErr?.message)) return identityConflictResponse(s as any, escolaFromProfile, 'edit', alunoId)
     if (editErr) {
       const status = editErr.code === '40001' || editErr.code === '40P01' ? 409 : editErr.code === '42501' ? 403 : editErr.code === 'P0002' ? 404 : 400
