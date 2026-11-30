@@ -130,4 +130,23 @@ DO $$ BEGIN
  OR has_function_privilege('anon','internal.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid)','EXECUTE')
  THEN RAISE EXCEPTION 'NOTES_OR_SECURITY_CHANGED'; END IF;
 END $$;
+-- Direct publication cannot skip the materializer. A forced constraint
+-- check in a subtransaction verifies that the failed status update rolls back.
+BEGIN;
+SELECT set_config('app.school',aid(1)::text,true),set_config('app.uid',aid(1000)::text,true);
+SET LOCAL ROLE authenticated;
+DO $ BEGIN
+ BEGIN
+  UPDATE public.curso_curriculos SET status='archived' WHERE id=aid(51);
+  UPDATE public.curso_curriculos SET status='published' WHERE id=aid(57);
+  SET CONSTRAINTS ALL IMMEDIATE;
+  RAISE EXCEPTION 'EXPECTED_DIRECT_PUBLICATION_REJECTION';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' THEN RAISE; END IF;
+ END;
+ IF (SELECT status FROM public.curso_curriculos WHERE id=aid(51))<>'published'
+ OR (SELECT status FROM public.curso_curriculos WHERE id=aid(57))<>'draft'
+ THEN RAISE EXCEPTION 'DIRECT_STATUS_PARTIAL_COMMIT'; END IF;
+END $;
+COMMIT;
 SELECT 'academic_integrity_cases OK' result;
