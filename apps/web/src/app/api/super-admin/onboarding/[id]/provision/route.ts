@@ -126,7 +126,7 @@ export async function POST(
           curriculumProvisioning = { ok: false, status: 'pending', message: scopeError?.message ?? scoped?.message ?? 'Instalação curricular não confirmada.' };
           console.error("[onboarding.provision] Falha na instalação curricular", { escolaId: escola_id, code: scopeError?.code });
         } else {
-          curriculumProvisioning = { ok: true, status: scoped.status === 'published' ? 'published' : 'not_requested' };
+          curriculumProvisioning = { ok: true, status: ['published', 'already_published'].includes(scoped.status) ? 'published' : 'not_requested' };
         }
       } catch (err) {
         if (curriculumProvisioning.status === 'pending') curriculumProvisioning = { ok: false, status: 'pending', message: 'Instalação curricular não concluída; retome a configuração da escola.' };
