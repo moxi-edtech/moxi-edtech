@@ -1,3 +1,4 @@
+import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -145,9 +146,7 @@ export async function POST(request: Request) {
   const { data, error } = await (supabase as any).rpc("importar_alunos_v4", params);
 
   if (error) {
-    if (error.message === "IDENTITY_REVIEW_REQUIRED") {
-      return NextResponse.json({ ok: false, code: "IMPORT_IDENTITY_CONFLICT", error: "Identidades em conflito. Reveja o lote e a Central de Reconciliação antes de importar." }, { status: 409 });
-    }
+    if (isIdentityConflict(error.message)) return identityConflictResponse(supabase as any, escolaId, "import", importId);
     if (error.code === "42501") return NextResponse.json({ ok: false, error: "Sem permissão para importar nesta escola." }, { status: 403 });
     if (error.code === "40001" || error.code === "40P01") return NextResponse.json({ ok: false, code: "IMPORT_RETRY", error: "Outra operação alterou as identidades. Tente novamente." }, { status: 409 });
     console.error("[importar_alunos_v4] rpc error", error);
