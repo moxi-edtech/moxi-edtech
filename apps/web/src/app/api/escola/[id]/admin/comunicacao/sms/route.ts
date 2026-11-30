@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readSmsJson } from "@/lib/klasse-connect/read-sms-json";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -48,16 +49,9 @@ export async function POST(request:Request,ctx:Context) {
   try {
     const a=await access(ctx);
     if(a.response) return a.response;
-    const content=request.headers.get("content-type")??"";
-    if(!content.startsWith("application/json")) return reply(415,{ok:false,error:"Formato inválido."});
-    const reader=request.body?.getReader();
-    if(!reader) return reply(400,{ok:false,error:"Pedido inválido."});
-    let bytes=0, body="";
-    const decoder=new TextDecoder("utf-8",{fatal:true});
-    try {while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>2048){await reader.cancel();return reply(413,{ok:false,error:"Pedido demasiado grande."});}body+=decoder.decode(value,{stream:true});}body+=decoder.decode();} finally {reader.releaseLock();}
-    let input:unknown;
-    try {input=JSON.parse(body);}catch{return reply(400,{ok:false,error:"Pedido inválido."});}
-    const p=schema.safeParse(input);
+    const body = await readSmsJson(request, 2048);
+    if (body.status !== 200) return reply(body.status, { ok: false, error: body.error });
+    const p = schema.safeParse(body.value);
     if(!p.success) return reply(400,{ok:false,error:"Pedido inválido."});
     const d=p.data;
     if(d.action==="test"&&process.env.KLASSE_CONNECT_QUEUE_ENABLED!=="true") return reply(403,{ok:false,error:"Teste ainda indisponível."});

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readSmsJson } from "@/lib/klasse-connect/read-sms-json";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -15,7 +16,6 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
  if(process.env.KLASSE_CONNECT_ENABLED!=="true"||process.env.KLASSE_CONNECT_QUEUE_ENABLED!=="true"||process.env.KLASSE_CONNECT_FINANCE_ENABLED!=="true")
    return reply(404,{ok:false,error:"SMS financeiro indisponível."});
  if(req.headers.get("origin")!==new URL(req.url).origin) return reply(403,{ok:false,error:"Origem inválida."});
- if(req.headers.get("content-type")?.split(";")[0]!=="application/json")return reply(415,{ok:false,error:"Formato inválido."});
  try{
    const db=await supabaseServerTyped<any>();
    const {data:{user}}=await db.auth.getUser();
@@ -24,11 +24,9 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
    if(!school)return reply(403,{ok:false,error:"Acesso negado."});
    const guard=requireFinanceChargeMessages(await resolveSchoolOperatingProfile(db,school));
    if(!guard.ok)return reply(409,guard);
-   const reader=req.body?.getReader();if(!reader)return reply(400,{ok:false,error:"Pedido inválido."});
-   const decoder=new TextDecoder("utf-8",{fatal:true});let size=0,body="";
-   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024){await reader.cancel();return reply(413,{ok:false,error:"Pedido demasiado grande."});}body+=decoder.decode(value,{stream:true});}body+=decoder.decode();}finally{reader.releaseLock();}
-   let raw:unknown;try{raw=JSON.parse(body);}catch{return reply(400,{ok:false,error:"Pedido inválido."});}
-   const p=schema.safeParse(raw);if(!p.success)return reply(400,{ok:false,error:"Pedido inválido."});
+   const body = await readSmsJson(req, 1024);
+   if (body.status !== 200) return reply(body.status, { ok: false, error: body.error });
+   const p=schema.safeParse(body.value);if(!p.success)return reply(400,{ok:false,error:"Pedido inválido."});
    const d=p.data;
    const r=await db.rpc("klasse_connect_finance",{p_school:school,p_action:d.action,p_matricula:d.matriculaId,p_contact_version:d.action==="enqueue"?d.contactVersion:null,p_consent:d.action==="enqueue"});
    if(r.error){

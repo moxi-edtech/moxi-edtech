@@ -1,7 +1,16 @@
-# KLASSE Connect — Handoff dos sprints 1–4 (proposta local)
+# KLASSE Connect — Handoff dos sprints 1–4
 
-Base GitHub: `4c068f9995d738cf68d4a72797640149789527e5`, PR #517 Draft.
-Este material é local, não submetido. Aplicar primeiro `klasse-connect-route-diagnostic.patch`, depois `klasse-connect-sprints-1-3.patch`. Não aplicar SQL, activar flags, abrir PR ou fazer commit sem aprovação. Não houve envio físico.
+## Estado actual da PR #517
+
+O diagnóstico de rede, o assistente CLI, o planeador de codificação e a fase 30 de paridade RAA já integram a branch. As secções dos sprints abaixo preservam o histórico da proposta. A homologação integral da rematrícula em staging e a validação física em Windows continuam pendentes.
+
+### Auditoria da Central e do SMS financeiro
+
+As duas rotas passam a validar o tipo MIME e a ler JSON em streaming pelo mesmo leitor. Os limites continuam a ser 2048 e 1024 bytes respectivamente. UTF-8 inválido, incluindo sequências truncadas, devolve 400. Na Central, uma consulta que devolva 401, 403 ou 404 fecha o modal e descarta o código temporário. A primeira submissão de teste volta a verificar a disponibilidade observada. Uma repetição conserva a chave original para consultar o resultado no servidor.
+
+Leitor HTTP validado em Node com seis casos: JSON válido no limite, MIME inválido, excesso de bytes, JSON malformado, UTF-8 truncado e corpo ausente.
+
+Agente verificado na revisão eb82cb47 com 81 testes descobertos em Linux, 79 aprovados e dois casos DPAPI ignorados. Pendente validar a interacção em navegador e o percurso completo com a base de staging.
 
 ## Sprint 1 — Fecho estrutural
 

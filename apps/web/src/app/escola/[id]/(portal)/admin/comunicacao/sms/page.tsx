@@ -68,6 +68,14 @@ function SmsCentral({id}:{id:string}) {
       if(controller.signal.aborted)return;
       if(!res.ok||!json.ok) {
         setError(json.error??"Central indisponível.");
+        if ([401, 403, 404].includes(res.status)) {
+          setModal(null);
+          setPair(null);
+          setTarget(null);
+          setPhone("+244");
+          setConsent(false);
+          setNotice("");
+        }
         setData(null);
         return;
       }
@@ -169,7 +177,7 @@ function SmsCentral({id}:{id:string}) {
           <p>Mensagem: KLASSE: teste de SMS da escola.</p>
           <label className="block">Número angolano<input className={field+" mt-2 w-full"} type="tel" value={phone} onChange={e=>setPhone(e.target.value)} maxLength={13} disabled={busy||attempted}/></label>
           <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy||attempted}/> Confirmo que este número autorizou o envio de teste.</label>
-          <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||!data?.test_enabled} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
+          <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||(!attempted && (!data?.test_enabled || !ready))} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
         </>}
         {modal==="automations"&&data?.automations&&<>
           <p className="text-sm text-muted-foreground">{data.automations.used_today} / {data.automations.daily_limit??"—"} SMS automáticos reservados hoje</p>
