@@ -1,3 +1,4 @@
+import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireRoleInSchool } from '@/lib/authz'
@@ -279,6 +280,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         p_nome_anterior: body.nome_anterior ?? (aluno as any).nome,
       })
       if (nomeErr) {
+        if (isIdentityConflict(nomeErr.message)) return identityConflictResponse(s as any, escolaFromProfile, 'edit', alunoId)
         const status = nomeErr.code === '40001' ? 409 : nomeErr.code === '42501' ? 403 : 400
         return NextResponse.json({ ok: false, error: nomeErr.message }, { status })
       }
@@ -336,6 +338,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
     if (Object.keys(toUpdateAluno).length > 0) {
       const { error: aErr } = await s.from('alunos').update(toUpdateAluno).eq('id', alunoId)
+      if (isIdentityConflict(aErr?.message)) return identityConflictResponse(s as any, escolaFromProfile, 'edit', alunoId)
       if (aErr) return NextResponse.json({ ok: false, error: aErr.message }, { status: 400 })
     }
 
