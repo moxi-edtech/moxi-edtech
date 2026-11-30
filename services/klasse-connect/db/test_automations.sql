@@ -89,7 +89,7 @@ RESET ROLE;
 -- earlier due-soon notification; exact-event replay is still suppressed.
 BEGIN;
 INSERT INTO public.mensalidades(id,escola_id,aluno_id,ano_letivo,status,data_vencimento,valor_previsto,valor_pago_total)
-VALUES ('60000000-0000-4000-8000-000000000088','10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','2026','pendente',(now() AT TIME ZONE 'Africa/Luanda')::date-2,100,0);
+VALUES ('60000000-0000-4000-8000-000000000088','10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','2026','pendente',(now() AT TIME ZONE 'Africa/Luanda')::date-1,100,0);
 SET LOCAL ROLE authenticated;
 SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-000000000001','tuition.overdue',true);
 RESET ROLE;

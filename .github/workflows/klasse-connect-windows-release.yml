@@ -35,6 +35,9 @@ jobs:
       - run: python -m unittest -v
       - run: ./windows/Build-Installer.ps1 -Phase Payload
       - run: ./windows/Build-Installer.ps1 -Phase Installer
+      - name: Windows real install, reopen and uninstall smoke
+        timeout-minutes: 5
+        run: ./windows/Test-Installer.ps1
       - name: Generate release metadata
         run: |
           $file='dist/KLASSE-Connect-Setup.exe'
