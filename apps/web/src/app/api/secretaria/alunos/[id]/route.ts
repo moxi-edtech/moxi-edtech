@@ -3,7 +3,6 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireRoleInSchool } from '@/lib/authz'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
-import type { Database } from '~types/supabase'
 import { recordAuditServer } from '@/lib/audit'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { applyKf2ListInvariants } from '@/lib/kf2'
@@ -246,113 +245,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     })
     if (authz.error) return authz.error
 
-    // fetch aluno to get profile_id/escola_id
-    let alunoQuery = s
-      .from('alunos')
-      .select('id, escola_id, profile_id, nome')
-      .eq('id', alunoId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-
-    alunoQuery = applyKf2ListInvariants(alunoQuery, { defaultLimit: 1 })
-
-    const { data: aluno, error: alunoErr } = await alunoQuery.maybeSingle()
-
-    if (alunoErr) return NextResponse.json({ ok: false, error: alunoErr.message }, { status: 400 })
-    if (!aluno) return NextResponse.json({ ok: false, error: 'Aluno não encontrado' }, { status: 404 })
-    if (String((aluno as any).escola_id) !== String(escolaFromProfile)) {
-      return NextResponse.json({ ok: false, error: 'Aluno não pertence à escola ativa do usuário' }, { status: 403 })
+    // One SQL transaction covers name, profile mirror and remaining student fields.
+    const { data: edited, error: editErr } = await (s as any).rpc('student_integrity_edit', {
+      p_escola_id: escolaFromProfile, p_aluno_id: alunoId, p_patch: body,
+    })
+    if (isIdentityConflict(editErr?.message)) return identityConflictResponse(s as any, escolaFromProfile, 'edit', alunoId)
+    if (editErr) {
+      const status = editErr.code === '40001' || editErr.code === '40P01' ? 409 : editErr.code === '42501' ? 403 : editErr.code === 'P0002' ? 404 : 400
+      return NextResponse.json({ok:false,error:status===409?'A ficha foi alterada. Actualize e tente novamente.':status===403?'Sem permissão.':status===404?'Aluno não encontrado.':'Não foi possível guardar os dados.'},{status})
     }
-
-    // A identidade é corrigida por uma única RPC: tenant, papel e auditoria na mesma transação.
-    if (body.nome !== undefined && body.nome !== (aluno as any).nome) {
-      const nomeAuthz = await requireRoleInSchool({
-        supabase: s as any,
-        escolaId: escolaFromProfile,
-        roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP, 'financeiro', 'admin_secretaria', 'admin_secretario', 'diretor'],
-      })
-      if (nomeAuthz.error) return nomeAuthz.error
-
-      const { error: nomeErr } = await s.rpc('corrigir_nome_aluno_balcao', {
-        p_aluno_id: alunoId,
-        p_escola_id: escolaFromProfile,
-        p_nome: body.nome,
-        p_nome_anterior: body.nome_anterior ?? (aluno as any).nome,
-      })
-      if (nomeErr) {
-        if (isIdentityConflict(nomeErr.message)) return identityConflictResponse(s as any, escolaFromProfile, 'edit', alunoId)
-        const status = nomeErr.code === '40001' ? 409 : nomeErr.code === '42501' ? 403 : 400
-        return NextResponse.json({ ok: false, error: nomeErr.message }, { status })
-      }
+    if (edited?.ok !== true) return NextResponse.json({ok:false,error:'Não foi possível confirmar a edição.'},{status:503})
+    if (!somenteNome) {
+      await recordAuditServer({escolaId:escolaFromProfile,portal:'secretaria',acao:'ALUNO_ATUALIZADO',entity:'aluno',entityId:alunoId,details:{performed_by:user.id,role}}).catch(()=>null)
     }
-
-    const profileId = (aluno as any).profile_id as string | null
-    // Update profiles
-    if (profileId) {
-      const toUpdateProfile: Database['public']['Tables']['profiles']['Update'] = {}
-      if (body.email !== undefined) toUpdateProfile.email = body.email
-      if (body.telefone !== undefined) toUpdateProfile.telefone = body.telefone
-      if (body.data_nascimento !== undefined) toUpdateProfile.data_nascimento = body.data_nascimento
-      if (body.sexo !== undefined) toUpdateProfile.sexo = body.sexo as any
-      if (body.bi_numero !== undefined) toUpdateProfile.bi_numero = body.bi_numero
-      if (body.naturalidade !== undefined) toUpdateProfile.naturalidade = body.naturalidade
-      if (body.provincia !== undefined) toUpdateProfile.provincia = body.provincia
-      if (body.nif !== undefined) (toUpdateProfile as any).nif = body.nif
-      if (body.encarregado_relacao !== undefined) toUpdateProfile.encarregado_relacao = body.encarregado_relacao
-
-      if (Object.keys(toUpdateProfile).length > 0) {
-        const { error: pErr } = await s.from('profiles').update(toUpdateProfile).eq('user_id', profileId)
-        if (pErr) return NextResponse.json({ ok: false, error: pErr.message }, { status: 400 })
-      }
-    }
-
-    // Update alunos
-    const toUpdateAluno: Record<string, unknown> = {}
-    if (body.email !== undefined) toUpdateAluno.email = body.email
-    if (body.telefone !== undefined) toUpdateAluno.telefone = body.telefone
-    if (body.data_nascimento !== undefined) toUpdateAluno.data_nascimento = body.data_nascimento
-    if (body.sexo !== undefined) toUpdateAluno.sexo = body.sexo
-    if (body.bi_numero !== undefined) toUpdateAluno.bi_numero = body.bi_numero
-    if (body.tipo_documento !== undefined) toUpdateAluno.tipo_documento = body.tipo_documento
-    if (body.numero_documento !== undefined) toUpdateAluno.numero_documento = body.numero_documento
-    if (body.naturalidade !== undefined) toUpdateAluno.naturalidade = body.naturalidade
-    if (body.provincia !== undefined) toUpdateAluno.provincia = body.provincia
-    if (body.pai_nome !== undefined) toUpdateAluno.pai_nome = body.pai_nome
-    if (body.mae_nome !== undefined) toUpdateAluno.mae_nome = body.mae_nome
-    if (body.nif !== undefined) toUpdateAluno.nif = body.nif
-    if (body.endereco !== undefined) toUpdateAluno.endereco = body.endereco
-    if (body.encarregado_email !== undefined) toUpdateAluno.encarregado_email = body.encarregado_email
-    if (body.encarregado_relacao !== undefined) toUpdateAluno.encarregado_relacao = body.encarregado_relacao
-    if (body.responsavel !== undefined) toUpdateAluno.responsavel = body.responsavel
-    if (body.responsavel !== undefined) toUpdateAluno.responsavel_nome = body.responsavel
-    if (body.responsavel !== undefined) toUpdateAluno.encarregado_nome = body.responsavel
-    if (body.telefone_responsavel !== undefined) toUpdateAluno.telefone_responsavel = body.telefone_responsavel
-    if (body.telefone_responsavel !== undefined) toUpdateAluno.responsavel_contato = body.telefone_responsavel
-    if (body.telefone_responsavel !== undefined) toUpdateAluno.encarregado_telefone = body.telefone_responsavel
-    if (body.responsavel_financeiro_nome !== undefined) toUpdateAluno.responsavel_financeiro_nome = body.responsavel_financeiro_nome
-    if (body.responsavel_financeiro_nif !== undefined) toUpdateAluno.responsavel_financeiro_nif = body.responsavel_financeiro_nif
-    if (body.mesmo_que_encarregado !== undefined) toUpdateAluno.mesmo_que_encarregado = body.mesmo_que_encarregado
-    if (body.status !== undefined) toUpdateAluno.status = body.status
-    if (body.documentos !== undefined) toUpdateAluno.documentos = body.documentos ?? {}
-    if (body.campos_extras !== undefined) toUpdateAluno.campos_extras = body.campos_extras ?? {}
-
-    if (Object.keys(toUpdateAluno).length > 0) {
-      const { error: aErr } = await s.from('alunos').update(toUpdateAluno).eq('id', alunoId)
-      if (isIdentityConflict(aErr?.message)) return identityConflictResponse(s as any, escolaFromProfile, 'edit', alunoId)
-      if (aErr) return NextResponse.json({ ok: false, error: aErr.message }, { status: 400 })
-    }
-
-    // Auditoria genérica para os restantes dados (a RPC audita alterações de nome).
-    if (!somenteNome) try {
-      await recordAuditServer({
-        escolaId: (aluno as any).escola_id,
-        portal: 'secretaria',
-        acao: 'ALUNO_ATUALIZADO',
-        entity: 'aluno',
-        entityId: String(alunoId),
-        details: { performed_by: user.id, role }
-      })
-    } catch {}
 
     return NextResponse.json({ ok: true })
   } catch (e) {
