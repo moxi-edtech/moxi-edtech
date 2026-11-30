@@ -24,7 +24,7 @@ try{
   for(const direct of [false,true]){
    const page=await browser.newPage({viewport});
    const calls=[];
-   let quota=direct?1:2;
+   let quota=0;
    let failOnce=true;
    await page.route("**/api/escola/fixture/admin/comunicacao/sms/manual",async route=>{
     const body=route.request().postDataJSON();calls.push(body);
@@ -48,7 +48,7 @@ try{
    const prefix=dir+"/sms-"+viewport.width+(direct?"-individual":"-collective");
    await page.goto(base+"/?story=sms-composer"+(direct?"&student=1":""));
    await page.getByRole("heading",{name:"Enviar SMS",exact:true}).waitFor();
-   assert.equal(calls.length,0,"no automatic enqueue or search");
+   assert.equal(calls.filter(x=>x.action==="enqueue").length,0,"no automatic enqueue");
    if(direct){
      await page.getByText("Aluno sintético com nome de teste longo",{exact:true}).waitFor();
      assert.equal(await page.getByRole("textbox",{name:"Pesquisar destinatários"}).count(),0);
@@ -58,33 +58,31 @@ try{
      await page.getByRole("button",{name:"Pesquisar",exact:true}).click();
      await page.getByRole("button",{name:"Turma 10.ª A — Informática"}).click();
    }
-   await geometry(page);
-   await page.screenshot({path:prefix+"-compose.png",fullPage:true});
-   // Check insufficient quota then reconfirm after a new preview.
-   quota=0;
-   await page.getByRole("button",{name:"Rever envio",exact:true}).click();
-   const dialog=page.getByRole("dialog");
-   await dialog.waitFor();
-   assert.equal(await dialog.getByRole("button",{name:"Confirmar envio",exact:true}).isDisabled(),true);
+   const send=page.getByRole("button",{name:"Enviar SMS",exact:true});
+   await page.getByText("Quota insuficiente. Seleccione um grupo menor.",{exact:true}).waitFor();
+   assert.equal(await send.isDisabled(),true);
    assert.equal(calls.filter(x=>x.action==="enqueue").length,0);
+   assert.equal(await page.getByRole("dialog").count(),0);
    await geometry(page);
    await page.screenshot({path:prefix+"-quota.png",fullPage:true});
-   await dialog.getByRole("button",{name:"Voltar",exact:true}).click();
-   await dialog.waitFor({state:"hidden"});
    quota=direct?1:2;
-   await page.getByRole("button",{name:"Rever envio",exact:true}).click();
-   await dialog.getByRole("button",{name:"Confirmar envio",exact:true}).waitFor();
-   assert.equal(await dialog.count(),1);
+   await page.getByRole("button",{name:"Actualizar disponibilidade",exact:true}).click();
+   await page.getByText("KLASSE: novo comunicado da escola. Consulte o portal.",{exact:true}).waitFor();
+   // Wait for the fresh, enabled estimate, rather than the old blocked one.
+   await page.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(b=>b.textContent?.trim()==="Enviar SMS"&&!b.disabled));
+   assert.equal(calls.filter(x=>x.action==="enqueue").length,0,"preview must never enqueue");
    await geometry(page);
-   await page.screenshot({path:prefix+"-confirm.png",fullPage:true});
-   await dialog.getByRole("button",{name:"Confirmar envio",exact:true}).click();
-   await dialog.getByRole("alert").waitFor();
-   await dialog.getByRole("button",{name:"Verificar / repetir pedido",exact:true}).click();
-   await dialog.waitFor({state:"hidden"});
+   await page.screenshot({path:prefix+"-compose.png",fullPage:true});
+   assert.equal(await page.getByRole("button",{name:"Rever envio",exact:true}).count(),0);
+   await send.click();
+   await page.getByRole("alert").waitFor();
+   assert.equal(await page.getByRole("dialog").count(),0,"no confirmation modal");
+   await page.getByRole("button",{name:"Repetir pedido",exact:true}).click();
    await page.getByText(/SMS registado\(s\) na fila/).waitFor();
    const writes=calls.filter(x=>x.action==="enqueue");
    assert.equal(writes.length,2);
    assert.deepEqual(writes[0],writes[1],"retry lost immutable request identity");
+   assert.equal(await page.getByRole("dialog").count(),0);
    await page.getByRole("button",{name:"Consultar histórico",exact:true}).click();
    await page.getByText(/SMS registados/).waitFor();
    await geometry(page);
@@ -94,5 +92,5 @@ try{
   }
  }
  await writeFile(dir+"/sms-composer-results.json",JSON.stringify(results,null,2)+"\n");
- console.log("PASS: "+results.length+" SMS composer scenarios; no overflow, quota guard, stable retry, actor history.");
+ console.log("PASS: "+results.length+" SMS composer scenarios; no overflow, one-click send, no confirmation modal, quota guard, stable retry, actor history.");
 }finally{await browser.close();}

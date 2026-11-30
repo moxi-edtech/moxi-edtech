@@ -51,3 +51,20 @@ test("finance one-click consent binds the actual displayed guardian contact",asy
  assert.equal(await smsFinanceContactVersion(school,matricula,"+244923123456"),createHash("sha256").update(school+":"+matricula+":+244923123456").digest("hex"));
  assert.notEqual(await smsFinanceContactVersion(school,matricula,"+244923123456"),await smsFinanceContactVersion(school,matricula,"+244924123456"));
 });
+
+test("SMS one-click views retain no redundant confirmation and keep explicit consent",()=>{
+ const root="../../src/";
+ const composer=readFileSync(new URL(root+"components/klasse-connect/ManualSmsComposer.tsx",import.meta.url),"utf8");
+ assert.doesNotMatch(composer,/ModalShell|Rever envio|Confirmar envio/);
+ assert.match(composer,/action:"preview"/);
+ assert.match(composer,/action:"enqueue",\.\.\.request/);
+ assert.match(composer,/pending\?\?\{kind,scope:selected.id,template,key:crypto.randomUUID\(\)/);
+ const finance=readFileSync(new URL(root+"app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient.tsx",import.meta.url),"utf8");
+ const handler=finance.slice(finance.indexOf("const handleCobrarSms"),finance.indexOf("const handleRegistarPagamento"));
+ assert.doesNotMatch(handler,/await confirm\(/);
+ assert.match(handler,/preview.contact_version!==expected/);
+ assert.match(handler,/consent:true/);
+ const central=readFileSync(new URL(root+"app/escola/[id]/(portal)/admin/comunicacao/sms/page.tsx",import.meta.url),"utf8");
+ assert.match(central,/Ao enviar, confirma que este número autorizou/);
+ assert.match(central,/action:"test",key,phone,consent:true/);
+});
