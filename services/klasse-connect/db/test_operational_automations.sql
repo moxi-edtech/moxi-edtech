@@ -78,6 +78,8 @@ BEGIN
  SELECT id INTO l FROM klasse_connect_private.sms_outbox WHERE automation_event='attendance.limit';
  IF p IS NULL OR r IS NULL OR f IS NULL OR l IS NULL THEN RAISE EXCEPTION 'four adapters not queued'; END IF;
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit'))<>4 THEN RAISE EXCEPTION 'duplicate queue'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_source_signals WHERE escola_id=s AND event_key='attendance.absence' AND source_id='90000000-0000-4000-8000-000000000005' AND outcome='suppressed') THEN RAISE EXCEPTION 'threshold did not suppress matching absence'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE escola_id=s AND automation_event='attendance.absence' AND automation_source='90000000-0000-4000-8000-000000000004') THEN RAISE EXCEPTION 'unrelated absence suppressed'; END IF;
  IF NOT klasse_connect_private.automation_still_valid(s,p) OR NOT klasse_connect_private.automation_still_valid(s,r) OR NOT klasse_connect_private.automation_still_valid(s,f) OR NOT klasse_connect_private.automation_still_valid(s,l) THEN RAISE EXCEPTION 'valid source rejected'; END IF;
  UPDATE public.pagamentos SET status='voided' WHERE id='70000000-0000-4000-8000-000000000002';
  UPDATE public.documentos_emitidos SET revoked_at=now() WHERE id='80000000-0000-4000-8000-000000000003';

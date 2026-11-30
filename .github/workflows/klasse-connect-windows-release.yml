@@ -36,7 +36,7 @@ jobs:
       - run: ./windows/Build-Installer.ps1 -Phase Payload
       - run: ./windows/Build-Installer.ps1 -Phase Installer
       - name: Windows real install, reopen and uninstall smoke
-        timeout-minutes: 5
+        timeout-minutes: 20
         run: ./windows/Test-Installer.ps1
       - name: Generate release metadata
         run: |

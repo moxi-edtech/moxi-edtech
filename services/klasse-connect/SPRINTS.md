@@ -76,3 +76,9 @@ Patches locais de diagnóstico de rede, assistente CLI e planeador de codificaç
 - Gate: testes Windows reais de upgrade com DPAPI/SQLite, rollback e falha de reinício; validar task scheduler e lock entre processos. Sem publicação, merge, alterações de flags ou envio.
 
 - CI Windows: acrescentado cenário de atualização de payload diferente (fixture legado simulado sem marcador), DPAPI CurrentUser com associação sintética e SQLite com tentativas accepted/uncertain/not_sent, comparação SHA-256 byte a byte, simulação de interrupção entre renames, restauração da tarefa e verificação de que as três tentativas continuam não reexecutáveis. Testes de pausa cooperativa e código de agente legado activo. Nenhuma credencial real nem envio. Não equivale a testar a actual versão publicada com modem físico ou corte de energia real.
+
+## CI 30/11 — cinco falhas em 1c8585a
+- Gateway: threshold/absence previously both enqueued for same enrollment/day. Suppress the ordinary signal only if a threshold outbox entry is already actionable/accepted/uncertain for that same enrollment/day; verify unrelated absence remains, and regenerate the candidate source digest.
+- Both fiscal guards: exact migration allowlist with pinned SHA-256, existing fiscal scanner and added prohibition on direct public grade/payment/enrollment writes and disabling RLS. No production activation or general migration waiver.
+- Visual composer: explicit accessible name for recipient combobox and role-based locator. No change to sending gates.
+- Windows: CI error dialog could hold the smoke process open; exact CI-only flag exercises same graphical installer and exits with real result, with bounded synthetic log. Redirect install output to a file so an inherited pipe cannot block the launcher; longer smoke budget for four complete installs. Underlying PowerShell failure, if any, still requires the next CI log. No tests skipped and no publication.

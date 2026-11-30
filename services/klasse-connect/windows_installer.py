@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import sys
 
 REQUIRED = (
@@ -51,14 +52,19 @@ exit 0
 class UpgradeBusy(OSError):
     pass
 
-def install(root, installer, *, run=subprocess.run):
+def install(root, installer, *, run=subprocess.run, diagnostic=None):
     unsigned = verify(root, installer, run=run)
     args = [str(powershell()), "-NoProfile", "-NonInteractive", "-File", str(root / "Install.ps1")]
     if unsigned:
         args.append("-AllowUnsignedPilot")
-    result = run(args,
-                 shell=False, capture_output=True, timeout=420,
-                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    # Redirect to files, not pipes: a GUI child may inherit the handles.
+    # Waiting for PowerShell must not wait for the opened setup window to exit.
+    with tempfile.TemporaryFile() as output:
+        result = run(args, shell=False, stdout=output, stderr=subprocess.STDOUT, timeout=420,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if diagnostic is not None:
+            output.seek(0)
+            diagnostic.write_bytes(output.read(8192))
     if result.returncode == 20:
         raise UpgradeBusy('legacy agent active')
     if result.returncode:
@@ -72,11 +78,13 @@ def main():
             return 0
         except OSError:
             return 1
-    if sys.platform != "win32" or not getattr(sys, "frozen", False) or sys.argv[1:]:
+    ci_smoke = (sys.argv[1:] == ["--ci-install"] and
+                os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Windows")
+    if sys.platform != "win32" or not getattr(sys, "frozen", False) or (sys.argv[1:] and not ci_smoke):
         return 1
-    return show_install(root, Path(sys.executable))
+    return show_install(root, Path(sys.executable), ci_smoke=ci_smoke)
 
-def show_install(root, executable):
+def show_install(root, executable, *, ci_smoke=False):
     import tkinter as tk
     from tkinter import ttk
     import threading
@@ -103,7 +111,8 @@ def show_install(root, executable):
     code=1
     def perform():
         try:
-            install(root,executable)
+            diagnostic = Path(os.environ["RUNNER_TEMP"]) / "klasse-install-smoke.log" if ci_smoke else None
+            install(root,executable,diagnostic=diagnostic)
             result.put(0)
         except UpgradeBusy:
             result.put(20)
@@ -117,7 +126,7 @@ def show_install(root, executable):
             window.after(100,poll)
             return
         progress.stop()
-        if code==0:
+        if code==0 or ci_smoke:
             window.destroy()
         else:
             progress.pack_forget()

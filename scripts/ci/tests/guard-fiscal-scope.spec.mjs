@@ -20,7 +20,7 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 
 test("allows only audited enrollment and historical evidence migrations", () => {
   // 81 previously audited migrations + the exact PR #477 operational receipt SSOT.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 82);
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 83);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20271204020000_operational_receipt_batch_ssot.sql"));
   const reativacao = "20271119093000_matricula_desistencia_reativacao_v2.sql";
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has(reativacao));
@@ -567,4 +567,13 @@ test("PR #477: operational receipt SSOT permits only the audited migration and p
     "CREATE TABLE public.fiscal_config(enabled boolean);",
   ]) assert.ok(checkFiscalAndSchemaScope([path], () => reviewed + "\n" + sql).length > 0, sql);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20271204020001_unreviewed_receipt.sql"])[0] ?? "", /Unapproved database migration/);
+});
+
+ test("Connect migration is exact, content-pinned and remains subject to fiscal freeze", () => {
+  const path="supabase/migrations/20280101000000_klasse_connect_gateway.sql";
+  const content=readFileSync(path,"utf8");
+  assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n-- changed").some(x=>x.includes("differs from the reviewed candidate")));
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nSELECT public.agt_activate();").some(x=>x.includes("Fiscal/AGT activation")));
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280101000001_other.sql"])[0],/Unapproved database migration/);
 });

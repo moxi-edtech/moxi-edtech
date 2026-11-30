@@ -89,7 +89,7 @@ export function ManualSmsComposer({school,initialStudent=null,backHref,dialog}:{
  const form=<section className={dialog?"space-y-4":"space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"}>
    <fieldset disabled={busy||pending!==null} className="min-w-0 space-y-3">
     {initialStudent?<div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Encarregado do aluno</p><p className="break-words font-medium">{initialStudent.label}</p></div>:<>
-    <label className="block text-sm font-medium">Destinatários<select className={field+" mt-1 w-full"} value={kind} onChange={e=>{setKind(e.target.value as Kind);setItems([]);setSelected(null);setSearched(false);setQuery("");reset();}}>
+    <label className="block text-sm font-medium">Destinatários<select aria-label="Destinatários" className={field+" mt-1 w-full"} value={kind} onChange={e=>{setKind(e.target.value as Kind);setItems([]);setSelected(null);setSearched(false);setQuery("");reset();}}>
       <option value="student">Encarregado de um aluno</option><option value="classroom">Turma</option><option value="class">Classe</option><option value="course">Curso</option></select></label>
     <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();if(query.trim().length>=2)search();}}>
      <input aria-label="Pesquisar destinatários" className={field+" min-w-0 w-full sm:w-auto sm:flex-1"} placeholder="Pesquisar pelo nome" maxLength={80} value={query} onChange={e=>{setQuery(e.target.value);setItems([]);setSelected(null);setSearched(false);reset();}}/>

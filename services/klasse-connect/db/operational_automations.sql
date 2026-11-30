@@ -339,6 +339,22 @@ BEGIN
      CONTINUE;
    END IF;
    BEGIN
+     -- The preventive threshold already covers the ordinary absence of the
+     -- same enrolment on the same school day. Other students, schools and
+     -- distinct business events retain their independent dedup contracts.
+     IF s.event_key='attendance.absence' AND EXISTS(
+       SELECT 1 FROM public.frequencias f
+       JOIN klasse_connect_private.sms_outbox o ON o.escola_id=f.escola_id
+        AND o.automation_source=f.matricula_id AND o.automation_event='attendance.limit'
+        AND o.origin_kind='automation' AND o.origin_day=d
+        AND o.state IN ('queued','leased','sending','accepted','uncertain')
+       WHERE f.escola_id=p_school AND f.id=s.source_id AND f.data=d
+     ) THEN
+       UPDATE klasse_connect_private.sms_source_signals SET processed_at=clock_timestamp(),
+        outcome='suppressed',last_sqlstate=NULL,next_attempt_at=NULL
+       WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+       CONTINUE;
+     END IF;
      r:=klasse_connect_private.automation_enqueue(p_school,s.event_key,ARRAY[s.source_id]);
      UPDATE klasse_connect_private.sms_source_signals SET processed_at=clock_timestamp(),
      outcome=CASE WHEN r->>'queued'='1' THEN 'queued' ELSE 'suppressed' END,last_sqlstate=NULL,next_attempt_at=NULL

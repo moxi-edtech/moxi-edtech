@@ -18,12 +18,17 @@ function Stop-Wizard {
       Where-Object { $_.Path -eq $wizard } | Stop-Process -Force -ErrorAction Stop
 }
 function Invoke-Installer {
-    $p=Start-Process -FilePath $exe -PassThru
-    if (-not $p.WaitForExit(120000)) {
+    $log=Join-Path $env:RUNNER_TEMP 'klasse-install-smoke.log'
+    if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+    $p=Start-Process -FilePath $exe -ArgumentList '--ci-install' -PassThru
+    if (-not $p.WaitForExit(540000)) {
         Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
         throw 'Installer exceeded smoke timeout'
     }
-    if ($p.ExitCode -ne 0) { throw "Installer returned $($p.ExitCode)" }
+    if ($p.ExitCode -ne 0) {
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 | Write-Host }
+        throw "Installer returned $($p.ExitCode)"
+    }
     $task=Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
     if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ne $background -or
         $task.Principal.RunLevel -ne 'Limited' -or $task.State -eq 'Running') { throw 'Unexpected scheduled task contract' }

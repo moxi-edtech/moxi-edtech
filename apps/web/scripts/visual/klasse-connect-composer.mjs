@@ -56,7 +56,7 @@ try{
      await page.getByText("Aluno sintético com nome de teste longo",{exact:true}).waitFor();
      assert.equal(await page.getByRole("textbox",{name:"Pesquisar destinatários"}).count(),0);
    }else{
-     await page.getByLabel("Destinatários",{exact:true}).selectOption(kind);
+     await page.getByRole("combobox",{name:"Destinatários",exact:true}).selectOption(kind);
      await page.getByRole("textbox",{name:"Pesquisar destinatários"}).fill(audience);
      await page.getByRole("button",{name:"Pesquisar",exact:true}).click();
      await page.getByRole("button",{name:audience}).click();
