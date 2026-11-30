@@ -149,6 +149,40 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION internal.process_student_integrity(integer) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Operation reports are unverified symptoms, never authority to archive or merge.
+-- They persist in a separate transaction after a rejected operation rolls back.
+CREATE TABLE internal.student_integrity_operation_reports(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid NOT NULL,
+ source text NOT NULL CHECK(source IN ('registration','admission','import','restore','edit')),
+ context_id uuid NOT NULL, actor_id uuid NOT NULL, occurrences bigint NOT NULL DEFAULT 1,
+ last_seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(escola_id,source,context_id,actor_id)
+);
+ALTER TABLE internal.student_integrity_operation_reports ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON internal.student_integrity_operation_reports FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.student_integrity_report_block(p_escola_id uuid,p_source text,p_context_id uuid DEFAULT NULL)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path='' AS $$
+DECLARE v_id uuid; v_context uuid:=coalesce(p_context_id,'00000000-0000-0000-0000-000000000000'::uuid);
+BEGIN
+ IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin','financeiro','diretor']::text[]),false) THEN
+   RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
+ END IF;
+ IF p_source NOT IN ('registration','admission','import','restore','edit') OR p_source IS NULL THEN RAISE EXCEPTION 'INVALID_SOURCE' USING ERRCODE='22023'; END IF;
+ -- Bound untrusted context identifiers to real tenant resources.
+ IF p_source='registration' THEN v_context:='00000000-0000-0000-0000-000000000000'::uuid;
+ ELSIF p_source='admission' AND NOT EXISTS(SELECT 1 FROM public.candidaturas WHERE id=p_context_id AND escola_id=p_escola_id) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
+ ELSIF p_source='import' AND NOT EXISTS(SELECT 1 FROM public.import_migrations WHERE id=p_context_id AND escola_id=p_escola_id) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
+ ELSIF p_source IN ('restore','edit') AND NOT EXISTS(SELECT 1 FROM public.alunos WHERE id=p_context_id AND escola_id=p_escola_id) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
+ END IF;
+ INSERT INTO internal.student_integrity_operation_reports AS r(escola_id,source,context_id,actor_id)
+ VALUES(p_escola_id,p_source,v_context,auth.uid())
+ ON CONFLICT(escola_id,source,context_id,actor_id) DO UPDATE SET occurrences=r.occurrences+1,last_seen_at=clock_timestamp()
+ RETURNING id INTO v_id;
+ RETURN v_id;
+END $$;
+REVOKE ALL ON FUNCTION public.student_integrity_report_block(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.student_integrity_report_block(uuid,text,uuid) TO authenticated;
+
 CREATE FUNCTION public.student_integrity_super_admin_list(p_after uuid DEFAULT NULL,p_limit integer DEFAULT 25)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path='' AS $$
 DECLARE v jsonb;
@@ -157,9 +191,12 @@ BEGIN
    RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
  END IF;
  SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.id),'[]'::jsonb) INTO v FROM (
-   SELECT c.id,c.escola_id,c.left_id,c.right_id,c.reason,c.detected_at,c.checked_at
+   SELECT c.id,c.escola_id,c.left_id,c.right_id,c.reason,c.detected_at,c.checked_at,'detected'::text AS origin,NULL::text AS source,NULL::uuid AS context_id,NULL::bigint AS occurrences
    FROM internal.student_integrity_cases c WHERE c.status='open' AND (p_after IS NULL OR c.id>p_after)
-   ORDER BY c.id LIMIT greatest(1,least(coalesce(p_limit,25),50))
+   UNION ALL
+   SELECT r.id,r.escola_id,NULL::uuid,NULL::uuid,'operation_report',r.last_seen_at,r.last_seen_at,'reported',r.source,nullif(r.context_id,'00000000-0000-0000-0000-000000000000'::uuid),r.occurrences
+   FROM internal.student_integrity_operation_reports r WHERE (p_after IS NULL OR r.id>p_after)
+   ORDER BY id LIMIT greatest(1,least(coalesce(p_limit,25),50))
  ) q;
  RETURN v;
 END $$;
