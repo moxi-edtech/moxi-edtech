@@ -1,3 +1,4 @@
+import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 import { NextResponse } from "next/server";
 import { requireRoleInSchool } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -125,6 +126,7 @@ export async function POST(
     });
 
     if (rpcError) {
+      if (isIdentityConflict(rpcError.message)) return identityConflictResponse(s as any, alunoEscolaId, 'archive', alunoId);
       return NextResponse.json(
         { ok: false, error: rpcError.message },
         { status: 400 }
