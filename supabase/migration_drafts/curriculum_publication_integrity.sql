@@ -1,0 +1,185 @@
+-- CANDIDATE: same transaction as publication. No deletes, no changes to grades,
+-- no automatic reinterpretation of teaching/assessment rules. Install only
+-- together with the consumer cutover and the temporal guard candidate.
+BEGIN;
+SET LOCAL lock_timeout='5s';
+
+CREATE FUNCTION public.curriculo_sync_published_offerings(
+  p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_classe_id uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_school uuid:=public.current_tenant_escola_id(); v_default_modelo uuid;
+  v_updated integer:=0; v_inserted integer:=0; v_obsolete integer:=0; v_class record;
+BEGIN
+  IF v_school IS NULL OR p_escola_id IS DISTINCT FROM v_school OR NOT coalesce(
+    public.user_has_role_in_school(v_school,ARRAY['admin_escola','secretaria','admin']),false)
+  THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.escola_id=v_school AND y.id=p_ano_letivo_id AND y.ativo)
+  THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;
+  IF current_setting('transaction_isolation')<>'read committed' THEN
+    RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+  -- Match the legacy and class-level publication locks. The teacher lock is
+  -- acquired with try-lock to avoid inversion against assignment RPCs.
+  PERFORM pg_advisory_xact_lock(hashtextextended(v_school::text||':'||p_curso_id::text||':'||p_ano_letivo_id::text,0));
+  FOR v_class IN SELECT DISTINCT t.classe_id FROM public.turmas t WHERE t.escola_id=v_school
+    AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+    AND (p_classe_id IS NULL OR t.classe_id=p_classe_id) AND t.classe_id IS NOT NULL ORDER BY t.classe_id
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended(v_school::text||':'||p_curso_id::text||':'||p_ano_letivo_id::text||':'||v_class.classe_id::text,0));
+  END LOOP;
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||v_school::text,0))
+  THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+
+  -- Lock the operational class identities before selecting their offerings.
+  PERFORM 1 FROM public.turmas t WHERE t.escola_id=v_school AND t.curso_id=p_curso_id
+    AND t.ano_letivo_id=p_ano_letivo_id AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
+    ORDER BY t.id FOR UPDATE;
+  IF EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=v_school AND t.curso_id=p_curso_id
+      AND t.ano_letivo_id=p_ano_letivo_id AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
+      AND (t.session_id IS DISTINCT FROM p_ano_letivo_id OR t.classe_id IS NULL))
+  THEN RAISE EXCEPTION 'CURRICULUM_CLASS_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
+
+  PERFORM 1 FROM public.curso_curriculos cc WHERE cc.escola_id=v_school AND cc.curso_id=p_curso_id
+    AND cc.ano_letivo_id=p_ano_letivo_id AND (p_classe_id IS NULL OR cc.classe_id IS NULL OR cc.classe_id=p_classe_id)
+    ORDER BY cc.id FOR SHARE;
+  PERFORM 1 FROM public.curso_matriz cm JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id
+    WHERE cc.escola_id=v_school AND cc.curso_id=p_curso_id AND cc.ano_letivo_id=p_ano_letivo_id
+      AND (p_classe_id IS NULL OR cm.classe_id=p_classe_id) ORDER BY cm.id FOR SHARE OF cm;
+  PERFORM 1 FROM public.turma_disciplinas td JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+    WHERE td.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+      AND (p_classe_id IS NULL OR t.classe_id=p_classe_id) ORDER BY td.id FOR UPDATE OF td;
+
+  -- A single official matrix per class/subject is required. Never use latest
+  -- arbitrary or prefer a draft. Historic rows remain in place.
+  IF EXISTS(
+    SELECT cm.classe_id,cm.disciplina_id FROM public.curso_matriz cm
+    JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
+      AND cc.ano_letivo_id=p_ano_letivo_id AND cc.curso_id=p_curso_id
+      AND (cc.classe_id IS NULL OR cc.classe_id=cm.classe_id)
+    WHERE cm.escola_id=v_school AND cm.curso_id=p_curso_id AND cm.ativo
+      AND (p_classe_id IS NULL OR cm.classe_id=p_classe_id)
+    GROUP BY cm.classe_id,cm.disciplina_id HAVING count(*)>1
+  ) THEN RAISE EXCEPTION 'CURRICULUM_MATRIX_AMBIGUOUS' USING ERRCODE='23514'; END IF;
+
+  -- Refuse a second identity for the same operational subject when there are
+  -- multiple old rows or changed semantics. A review must resolve those
+  -- explicitly; never silently reattach grades or alter a teacher's load.
+  IF EXISTS(
+    WITH desired AS (
+      SELECT t.id turma_id,cm.id matriz_id,cm.disciplina_id
+      FROM public.turmas t JOIN public.curso_matriz cm ON cm.escola_id=t.escola_id AND cm.curso_id=t.curso_id
+        AND cm.classe_id=t.classe_id AND cm.ativo
+      JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
+        AND cc.ano_letivo_id=t.ano_letivo_id AND cc.curso_id=t.curso_id AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id)
+      WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+        AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
+    )
+    SELECT 1 FROM desired d JOIN public.turma_disciplinas td ON td.escola_id=v_school AND td.turma_id=d.turma_id
+    JOIN public.curso_matriz oldm ON oldm.id=td.curso_matriz_id AND oldm.escola_id=td.escola_id AND oldm.disciplina_id=d.disciplina_id
+    JOIN public.curso_matriz newm ON newm.id=d.matriz_id AND newm.escola_id=v_school
+    WHERE NOT EXISTS(SELECT 1 FROM public.turma_disciplinas current_td
+      WHERE current_td.escola_id=v_school AND current_td.turma_id=d.turma_id AND current_td.curso_matriz_id=d.matriz_id)
+    GROUP BY d.turma_id,d.matriz_id
+    HAVING count(*)<>1 OR bool_or((to_jsonb(oldm)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
+      IS DISTINCT FROM (to_jsonb(newm)-ARRAY['id','curso_curriculo_id','created_at','ordem']))
+  ) THEN RAISE EXCEPTION 'CURRICULUM_OFFERING_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+
+  -- Existing official offering wins only if unique; we don't delete or merge
+  -- archived rows. For exact equivalents preserve every field except matrix ID.
+  WITH desired AS (
+    SELECT t.id turma_id,cm.id matriz_id,cm.disciplina_id
+    FROM public.turmas t JOIN public.curso_matriz cm ON cm.escola_id=t.escola_id AND cm.curso_id=t.curso_id
+      AND cm.classe_id=t.classe_id AND cm.ativo
+    JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
+      AND cc.ano_letivo_id=t.ano_letivo_id AND cc.curso_id=t.curso_id AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id)
+    WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+      AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
+  ), candidates AS (
+    SELECT td.id,d.matriz_id FROM desired d JOIN public.turma_disciplinas td ON td.escola_id=v_school AND td.turma_id=d.turma_id
+    JOIN public.curso_matriz om ON om.id=td.curso_matriz_id AND om.escola_id=td.escola_id AND om.disciplina_id=d.disciplina_id
+    WHERE td.curso_matriz_id<>d.matriz_id AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas x
+      WHERE x.escola_id=v_school AND x.turma_id=d.turma_id AND x.curso_matriz_id=d.matriz_id)
+  )
+  UPDATE public.turma_disciplinas td SET curso_matriz_id=c.matriz_id FROM candidates c
+    WHERE td.id=c.id AND td.escola_id=v_school;
+  GET DIAGNOSTICS v_updated=ROW_COUNT;
+
+  SELECT id INTO v_default_modelo FROM public.modelos_avaliacao
+    WHERE escola_id=v_school AND is_default=true ORDER BY updated_at DESC,id LIMIT 1;
+  INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,professor_id,carga_horaria_semanal,
+    classificacao,entra_no_horario,periodos_ativos,avaliacao_mode,avaliacao_disciplina_id,modelo_avaliacao_id,conta_para_media_med)
+  SELECT v_school,t.id,cm.id,NULL,cm.carga_horaria_semanal,cm.classificacao,cm.entra_no_horario,cm.periodos_ativos,
+    coalesce(cm.avaliacao_mode,'inherit_school'),coalesce(cm.avaliacao_disciplina_id,cm.disciplina_id),
+    coalesce(cm.avaliacao_modelo_id,v_default_modelo),cm.conta_para_media_med
+  FROM public.turmas t JOIN public.curso_matriz cm ON cm.escola_id=t.escola_id AND cm.curso_id=t.curso_id
+    AND cm.classe_id=t.classe_id AND cm.ativo
+  JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
+    AND cc.ano_letivo_id=t.ano_letivo_id AND cc.curso_id=t.curso_id AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id)
+  WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+    AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
+  ON CONFLICT(escola_id,turma_id,curso_matriz_id) DO NOTHING;
+  GET DIAGNOSTICS v_inserted=ROW_COUNT;
+  SELECT count(*)::integer INTO v_obsolete FROM public.turma_disciplinas td
+    JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+    JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
+    JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id
+    WHERE td.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+      AND (p_classe_id IS NULL OR t.classe_id=p_classe_id) AND (cc.status<>'published' OR NOT cm.ativo);
+  RETURN jsonb_build_object('updated',v_updated,'inserted',v_inserted,'archived_retained',v_obsolete);
+END $$;
+REVOKE ALL ON FUNCTION public.curriculo_sync_published_offerings(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_sync_published_offerings(uuid,uuid,uuid,uuid) TO authenticated;
+
+-- Only the six-argument contract used by the current API is replaced here.
+-- Lower-level legacy RPCs remain a separate cutover dependency. No caller
+-- may request a destructive rebuild through this contract.
+CREATE OR REPLACE FUNCTION public.curriculo_publish(
+  p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_version integer,p_rebuild_turmas boolean,p_classe_id uuid)
+RETURNS TABLE(ok boolean,message text,published_curriculo_id uuid,previous_published_curriculo_id uuid,pendencias jsonb,pendencias_count integer)
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='pg_catalog','public','extensions' AS $$
+DECLARE v_result record; v_class record; v_last uuid; v_failure record; v_count integer;
+  v_school uuid:=public.current_tenant_escola_id();
+BEGIN
+  IF v_school IS NULL OR p_escola_id IS DISTINCT FROM v_school OR NOT coalesce(
+    public.user_has_role_in_school(v_school,ARRAY['admin_escola','secretaria','admin']),false)
+  THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=p_ano_letivo_id AND y.escola_id=v_school AND y.ativo)
+  THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(v_school::text||':'||p_curso_id::text||':'||p_ano_letivo_id::text,0));
+  IF p_rebuild_turmas AND EXISTS(SELECT 1 FROM public.turmas t JOIN public.turma_disciplinas td ON td.turma_id=t.id AND td.escola_id=t.escola_id
+    WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id AND (p_classe_id IS NULL OR t.classe_id=p_classe_id))
+  THEN RETURN QUERY SELECT false,'CURRICULUM_DESTRUCTIVE_REBUILD_FORBIDDEN',NULL::uuid,NULL::uuid,'[]'::jsonb,0; RETURN; END IF;
+  BEGIN
+    IF p_classe_id IS NOT NULL THEN
+      SELECT * INTO STRICT v_result FROM public.curriculo_publish_single(v_school,p_curso_id,p_ano_letivo_id,p_version,false,p_classe_id);
+      IF NOT coalesce(v_result.ok,false) THEN v_failure:=v_result; RAISE EXCEPTION USING ERRCODE='P0C01',MESSAGE='CURRICULUM_PUBLISH_REJECTED'; END IF;
+      PERFORM public.curriculo_sync_published_offerings(v_school,p_curso_id,p_ano_letivo_id,p_classe_id);
+      PERFORM public.curriculo_create_avaliacoes_for_turmas(v_school,p_curso_id,p_ano_letivo_id,p_classe_id);
+      RETURN QUERY SELECT v_result.ok,v_result.message,v_result.published_curriculo_id,v_result.previous_published_curriculo_id,v_result.pendencias,v_result.pendencias_count;
+      RETURN;
+    END IF;
+    SELECT count(*)::integer INTO v_count FROM public.curso_curriculos cc WHERE cc.escola_id=v_school
+      AND cc.curso_id=p_curso_id AND cc.ano_letivo_id=p_ano_letivo_id AND cc.version=p_version AND cc.classe_id IS NOT NULL;
+    IF v_count=0 THEN
+      SELECT * INTO STRICT v_result FROM public.curriculo_publish_legacy(v_school,p_curso_id,p_ano_letivo_id,p_version,false);
+      IF NOT coalesce(v_result.ok,false) THEN v_failure:=v_result; RAISE EXCEPTION USING ERRCODE='P0C01',MESSAGE='CURRICULUM_PUBLISH_REJECTED'; END IF;
+      PERFORM public.curriculo_sync_published_offerings(v_school,p_curso_id,p_ano_letivo_id,NULL);
+      PERFORM public.curriculo_create_avaliacoes_for_turmas(v_school,p_curso_id,p_ano_letivo_id,NULL);
+      RETURN QUERY SELECT v_result.ok,v_result.message,v_result.published_curriculo_id,v_result.previous_published_curriculo_id,v_result.pendencias,v_result.pendencias_count;
+      RETURN;
+    END IF;
+    FOR v_class IN SELECT DISTINCT cc.classe_id FROM public.curso_curriculos cc WHERE cc.escola_id=v_school
+      AND cc.curso_id=p_curso_id AND cc.ano_letivo_id=p_ano_letivo_id AND cc.version=p_version AND cc.classe_id IS NOT NULL ORDER BY cc.classe_id
+    LOOP
+      SELECT * INTO STRICT v_result FROM public.curriculo_publish_single(v_school,p_curso_id,p_ano_letivo_id,p_version,false,v_class.classe_id);
+      IF NOT coalesce(v_result.ok,false) THEN v_failure:=v_result; RAISE EXCEPTION USING ERRCODE='P0C01',MESSAGE='CURRICULUM_PUBLISH_REJECTED'; END IF;
+      PERFORM public.curriculo_sync_published_offerings(v_school,p_curso_id,p_ano_letivo_id,v_class.classe_id);
+      PERFORM public.curriculo_create_avaliacoes_for_turmas(v_school,p_curso_id,p_ano_letivo_id,v_class.classe_id);
+      v_last:=v_result.published_curriculo_id;
+    END LOOP;
+    RETURN QUERY SELECT true,'published successfully',v_last,NULL::uuid,'[]'::jsonb,0;
+  EXCEPTION WHEN SQLSTATE 'P0C01' THEN
+    -- Subtransaction rolls back all earlier class publications/materializations.
+    RETURN QUERY SELECT false,v_failure.message,NULL::uuid,NULL::uuid,v_failure.pendencias,v_failure.pendencias_count;
+  END;
+END $$;
+COMMIT;
