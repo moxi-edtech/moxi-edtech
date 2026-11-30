@@ -43,7 +43,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path='' AS $$
 DECLARE e internal.student_integrity_evidence%ROWTYPE; c internal.student_integrity_cases%ROWTYPE;
 BEGIN
  SELECT * INTO e FROM internal.student_integrity_evidence WHERE id=p_request_id;
- IF NOT FOUND OR auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(e.escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin','diretor']::text[]),false) THEN
+ IF NOT FOUND OR auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(e.escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin','admin_secretaria','admin_secretario','diretor']::text[]),false) THEN
  RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
  SELECT * INTO c FROM internal.student_integrity_cases WHERE id=e.case_id AND escola_id=e.escola_id;
  RETURN jsonb_build_object('id',e.id,'kind',e.kind,'status',e.status,'response',e.response,'document_reference',e.document_reference,
@@ -55,7 +55,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE e internal.student_integrity_evidence%ROWTYPE;
 BEGIN
  SELECT * INTO e FROM internal.student_integrity_evidence WHERE id=p_request_id FOR UPDATE;
- IF NOT FOUND OR auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(e.escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin','diretor']::text[]),false) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ IF NOT FOUND OR auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(e.escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin','admin_secretaria','admin_secretario','diretor']::text[]),false) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
  IF length(coalesce(btrim(p_response),'')) NOT BETWEEN 5 AND 2000 OR length(coalesce(btrim(p_document_reference),'')) NOT BETWEEN 3 AND 300 THEN RAISE EXCEPTION 'INVALID_EVIDENCE' USING ERRCODE='22023'; END IF;
  IF e.status='received' THEN
    IF e.response IS DISTINCT FROM btrim(p_response) OR e.document_reference IS DISTINCT FROM btrim(p_document_reference) THEN RAISE EXCEPTION 'EVIDENCE_ALREADY_RECEIVED' USING ERRCODE='P0001'; END IF;
