@@ -70,4 +70,6 @@ DO $$ BEGIN
  IF (SELECT count(*) FROM public.notifications WHERE tipo='student_evidence')<>1 THEN RAISE EXCEPTION 'duplicate notification'; END IF;
  IF (SELECT count(*) FROM public.notas)<>2 THEN RAISE EXCEPTION 'evidence modified historical grades'; END IF;
  IF (SELECT count(*) FROM internal.student_integrity_evidence WHERE status='received')<>1 THEN RAISE EXCEPTION 'evidence not received'; END IF;
+ IF internal.student_integrity_evidence_summary('10000000-0000-0000-0000-000000000001',current_setting('test.case_id')::uuid) IS DISTINCT FROM '[{"kind":"academic","status":"received"}]'::jsonb THEN RAISE EXCEPTION 'evidence state missing from case summary'; END IF;
+ IF internal.student_integrity_evidence_summary('10000000-0000-0000-0000-000000000002',current_setting('test.case_id')::uuid) IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'cross-school evidence state leaked'; END IF;
 END $$;
