@@ -164,7 +164,7 @@ CREATE FUNCTION public.student_integrity_report_block(p_escola_id uuid,p_source 
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path='' AS $$
 DECLARE v_id uuid; v_context uuid:=coalesce(p_context_id,'00000000-0000-0000-0000-000000000000'::uuid);
 BEGIN
- IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin','financeiro','diretor']::text[]),false) THEN
+ IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin','financeiro','admin_secretaria','admin_secretario','diretor']::text[]),false) THEN
    RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
  END IF;
  IF p_source NOT IN ('registration','admission','import','restore','edit','archive') OR p_source IS NULL THEN RAISE EXCEPTION 'INVALID_SOURCE' USING ERRCODE='22023'; END IF;
