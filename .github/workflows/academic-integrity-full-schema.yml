@@ -1,0 +1,108 @@
+name: Academic integrity — full Supabase schema
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/migration_drafts/academic_assessment_context_guard.sql'
+      - 'supabase/migration_drafts/curriculum_publication_integrity.sql'
+      - 'supabase/migration_drafts/super_admin_onboarding_tenant_guard.sql'
+      - 'supabase/ops/tests/academic_integrity_full*'
+      - '.github/workflows/academic-integrity-full-schema.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6c06bdd3ede9df0ef673b7ffdd873b51cb7a6196
+          path: teacher-candidate
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.79.0
+      - name: Replay complete historical schema on disposable local Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("supabase/config.toml")
+          s = p.read_text()
+          start = s.index("[db.seed]")
+          end = s.index("\n[", start + 1)
+          section = s[start:end]
+          assert "enabled = true" in section
+          p.write_text(s[:start] + section.replace("enabled = true", "enabled = false", 1) + s[end:])
+          PY
+          # This is the existing audited replay-only staging compatibility
+          # script, never run on hosted database or checked-in history.
+          cp -a supabase/migrations "$RUNNER_TEMP/original-migrations"
+          python3 supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
+          supabase start
+          supabase db reset --local --no-seed
+          python3 supabase/ops/tests/balcao_full_replay_assert.py
+      - name: Verify real dependency catalog and candidates in rollback rehearsal
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The timetable publication guard is already in repository history.
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -c "select 'public.horario_guard_row_lock(uuid)'::regprocedure,'public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid)'::regprocedure,'public.provisionar_escola_from_onboarding(uuid,uuid,uuid)'::regprocedure"
+          candidates=(teacher-candidate/supabase/migration_drafts/teacher_timetable_sync.sql supabase/migration_drafts/academic_assessment_context_guard.sql supabase/migration_drafts/curriculum_publication_integrity.sql supabase/migration_drafts/super_admin_onboarding_tenant_guard.sql)
+          { echo 'BEGIN;'; for file in "${candidates[@]}"; do sed -E '/^(BEGIN|COMMIT);[[:space:]]*$/d' "$file"; done; echo 'ROLLBACK;'; } | psql "$PGURL" -X -v ON_ERROR_STOP=1
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF to_regprocedure('public.curriculo_publish_atomic_v2(uuid,uuid,uuid,integer,boolean,uuid)') IS NOT NULL THEN RAISE EXCEPTION 'ROLLBACK_FAILED'; END IF; END \$\$;"
+      - name: Generate formal local migration candidates with the pinned Supabase CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/academic-migration-candidates"
+          # The repository has future-dated migration versions; generate with
+          # CLI first, then allocate versions monotonically after the replay
+          # ledger, including runner-only compatibility entries.
+          python3 - <<'PY'
+          from pathlib import Path
+          from datetime import datetime, timedelta
+          import subprocess, re, os, shutil
+          root = Path("supabase/migrations")
+          archive = Path(os.environ["RUNNER_TEMP"]) / "academic-migration-candidates"
+          specs = [
+              ("teacher_timetable_sync", Path("teacher-candidate/supabase/migration_drafts/teacher_timetable_sync.sql")),
+              ("academic_assessment_context_guard", Path("supabase/migration_drafts/academic_assessment_context_guard.sql")),
+              ("curriculum_publication_integrity", Path("supabase/migration_drafts/curriculum_publication_integrity.sql")),
+              ("super_admin_onboarding_tenant_guard", Path("supabase/migration_drafts/super_admin_onboarding_tenant_guard.sql")),
+          ]
+          latest = max(datetime.strptime(p.name[:14], "%Y%m%d%H%M%S") for p in root.glob("*.sql") if re.match(r"\d{14}_", p.name))
+          for name, source in specs:
+              before = set(root.glob("*.sql"))
+              subprocess.run(["supabase", "migration", "new", name], check=True)
+              generated, = set(root.glob("*.sql")) - before
+              latest += timedelta(seconds=1)
+              target = root / (latest.strftime("%Y%m%d%H%M%S") + "_" + name + ".sql")
+              assert not target.exists()
+              generated.rename(target)
+              target.write_text(source.read_text())
+              shutil.copy2(target, archive / target.name)
+              print("FORMAL_CANDIDATE", target.name)
+          PY
+          supabase migration up --help
+          supabase migration up --local
+          python3 supabase/ops/tests/balcao_full_replay_assert.py
+          supabase migration list --local
+      - name: Exercise real Auth, RLS, PostgREST and legacy publication via onboarding
+        run: python3 supabase/ops/tests/academic_integrity_full_onboarding.py
+      - name: Publish exact tested local migration candidates for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: academic-integrity-formal-migrations
+          path: ${{ runner.temp }}/academic-migration-candidates/*.sql
+      - name: Stop disposable services
+        if: always()
+        run: supabase stop --no-backup
