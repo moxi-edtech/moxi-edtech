@@ -4,6 +4,11 @@ ALTER TABLE public.matriculas ADD COLUMN bolsa_integral boolean NOT NULL DEFAULT
  ADD COLUMN bolsa_parcial_percentagem numeric NOT NULL DEFAULT 0,
  ADD COLUMN bolsa_parcial_periodos jsonb NOT NULL DEFAULT '[]';
 \ir scholarship_automations.sql
+-- Isolate this source contract: enrollment is already tested above, and a
+-- previous enrollment notice consumes the same recipient/day budget.
+SET ROLE authenticated;
+SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-000000000001','enrollment.confirmed',false);
+RESET ROLE;
 INSERT INTO public.alunos(id,escola_id,telefone_responsavel) VALUES
  ('40000000-0000-4000-8000-000000000010','10000000-0000-4000-8000-000000000001','926000010'),
  ('40000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','926000011');
