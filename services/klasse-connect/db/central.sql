@@ -63,4 +63,29 @@ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.klasse_connect_central(uuid,text,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_central(uuid,text,uuid,text,boolean) TO authenticated;
+-- Aggregate-only operational view, accessible through the Super Admin server.
+CREATE INDEX sms_outbox_global_recent_idx ON klasse_connect_private.sms_outbox(created_at DESC);
+CREATE FUNCTION klasse_connect_private.super_admin_sms_summary()
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT jsonb_build_object(
+ 'schools_bound',(SELECT count(*) FROM klasse_connect_private.school_modem),
+ 'schools_online',(SELECT count(*) FROM klasse_connect_private.school_modem m WHERE EXISTS(
+  SELECT 1 FROM klasse_connect_private.gateways g WHERE g.escola_id=m.escola_id AND g.revoked_at IS NULL
+  AND g.paired_at IS NOT NULL AND g.modem_state='ready_for_test' AND g.modem_fingerprint=m.fingerprint
+  AND g.last_seen_at>statement_timestamp()-interval '90 seconds')),
+ 'messages_24h',(SELECT coalesce(jsonb_object_agg(state,total),'{}'::jsonb) FROM
+  (SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp() THEN 'expired' ELSE o.state END AS state,count(*) AS total
+   FROM klasse_connect_private.sms_outbox o WHERE o.created_at>=statement_timestamp()-interval '24 hours' GROUP BY 1) x),
+ 'failures_24h',(SELECT coalesce(jsonb_object_agg(failure_reason,total),'{}'::jsonb) FROM
+  (SELECT failure_reason,count(*) AS total FROM klasse_connect_private.sms_outbox WHERE created_at>=statement_timestamp()-interval '24 hours' AND failure_reason IS NOT NULL GROUP BY 1) x)
+ );
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.super_admin_sms_summary() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.super_admin_sms_summary() TO service_role;
+CREATE FUNCTION public.klasse_sms_super_admin_summary()
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.super_admin_sms_summary();
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_super_admin_summary() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_super_admin_summary() TO service_role;
 COMMIT;

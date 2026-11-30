@@ -30,3 +30,14 @@ BEGIN
  IF j::text LIKE '%+244923000001%' OR j::text LIKE '%KLASSE: teste%' OR j::text LIKE '%token_hash%' THEN RAISE EXCEPTION 'PII leak'; END IF;
 END $$;
 RESET ROLE;
+
+DO $$ BEGIN
+ IF has_function_privilege('authenticated','public.klasse_sms_super_admin_summary()','EXECUTE') OR has_function_privilege('anon','public.klasse_sms_super_admin_summary()','EXECUTE') THEN RAISE EXCEPTION 'global diagnostics exposed'; END IF;
+END $$;
+SET ROLE service_role;
+DO $$
+DECLARE j jsonb:=public.klasse_sms_super_admin_summary();
+BEGIN
+ IF (j->>'schools_bound')::integer<1 OR NOT (j ? 'messages_24h') OR NOT (j ? 'failures_24h') OR j::text LIKE '%+244%' OR j::text LIKE '%token_hash%' THEN RAISE EXCEPTION 'invalid global metrics'; END IF;
+END $$;
+RESET ROLE;

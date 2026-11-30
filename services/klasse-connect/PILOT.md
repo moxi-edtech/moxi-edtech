@@ -1,0 +1,28 @@
+# KLASSE Connect — critérios de libertação do piloto
+
+Estado: candidato, não activado. Não executar SQL de candidato directamente no projecto de produção.
+
+## Gate 1 — banco e segurança
+
+- [ ] Replay de todas as migrações existentes em PostgreSQL 17/Supabase descartável, sem dados pessoais.
+- [ ] Formalizar migrações do Connect no ledger pela ordem das dependências: gateway, queue, central, integrations, automations, operational automations, admission e demais adaptadores na ordem documentada no README/test_operational_automations.sql. Confirmar cada dependência e gerar tipos. Não substituir políticas RLS existentes.
+- [ ] Validar ACL de todas as funções, isolamento de escola, revogação do gateway, recusa de destinatário, limites concorrentes, revalidação de eventos e ausência de telefone/conteúdo nos diagnósticos globais.
+- [ ] Homologar paridade de elegibilidade da rematrícula SQL/TS, inclusive RAA, janela, histórico, preço zero, dívida e candidatura; simular mutações concorrentes com START.
+- [ ] Aprovar política de comunicações da escola, base jurídica, retenção de PII e procedimento de recusa. Não inventar consentimento individual.
+
+## Gate 2 — Windows e equipamento
+
+- [ ] Obter pacote CI da revisão exacta; validar hash e assinar binários e instalador com certificado de distribuição aprovado. Não distribuir o pacote unsigned como produção.
+- [ ] Instalar em conta Windows dedicada de privilégio limitado; execução agendada no login é a capacidade actual. Serviço antes do login e recuperação automática ainda exigem homologação; não copiar credencial DPAPI entre contas/máquinas.
+- [ ] Identificar VID:PID e porta AT de modem dedicado com probe.py; validar fingerprint, SIM, registo de rede e transporte PDU. Não sondar USB desconhecido.
+- [ ] Associar uma escola, um modem, dois computadores com códigos separados e confirmar eleição, desconexão, reconexão, mudança de host, expiração e revogação.
+- [ ] Executar SMS de teste explicitamente autorizado para número controlado da operadora em Angola. Verificar no telefone receptor e registar resultado, sem número completo em logs. Separar accepted de delivered; testar Unitel e Africell independentemente.
+- [ ] Simular crash antes/depois de START e ACK perdido; nunca reenviar automaticamente resultado incerto. Confirmar persistência de SQLite, DPAPI, exclusão mútua e ausência de segredos em logs.
+
+## Gate 3 — activação controlada
+
+- [ ] Staging com flags cloud desligadas por defeito; autorizar somente escola/modem/teste piloto. Aprovação operacional e monitorização da Central/Super Admin.
+- [ ] Testar limite inicial de 20 reservas/dia/escola, uma por contacto/dia, volume/latência e critérios de expiração. Não aumentar tecto sem orçamento de SIM e capacidade medida; avisos colectivos podem não cobrir todos os destinatários.
+- [ ] Activar somente eventos individualmente homologados. Oito adaptadores candidatos permanecem indisponíveis até gate específico.
+- [ ] Runbook de incidentes: desligar flags cloud e automações da escola por operador autorizado, revogar gateway comprometido, preservar IDs e ledger; nunca reencaminhar job já autorizado. Não eliminar histórico/credenciais sem política de retenção e investigação.
+- [ ] Registar versão, evidências de CI, escola, hardware, operadora, resultados e responsável técnico. Aprovar merge e deploy separadamente.
