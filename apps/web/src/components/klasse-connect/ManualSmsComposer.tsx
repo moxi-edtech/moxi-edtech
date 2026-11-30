@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowLeft, Search, Send, Check } from "lucide-react";
@@ -15,7 +15,7 @@ type Preview={total:number;remaining:number|null;preview:string;body:string;can_
 type Batch={id:string;template_key:string;total:number;created_at:string;accepted:number;pending:number;uncertain:number;not_sent:number};
 const templates:Record<string,string>={notice:"Novo comunicado",meeting:"Convocatória de reunião",contact:"Contactar a secretaria"};
 const field=fieldControlClass+" "+fieldFocusClass;
-export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:string;initialStudent?:Item|null;backHref?:string}){
+export function ManualSmsComposer({school,initialStudent=null,backHref,dialog}:{school:string;initialStudent?:Item|null;backHref?:string;dialog?:{open:boolean;render:(form:ReactNode)=>ReactNode;onQueued:()=>void}}){
  const path=usePathname();
  const [kind,setKind]=useState<Kind>("student");
  const [query,setQuery]=useState("");
@@ -37,6 +37,7 @@ export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:
  useEffect(()=>()=>{active.current?.abort();},[]);
  const endpoint="/api/escola/"+encodeURIComponent(school)+"/admin/comunicacao/sms/manual";
  const back=backHref??buildContextualPortalHref(school,"/admin/comunicacao",path);
+ const visible=dialog?.open??true;
  const scope=selected?.id;
  const identity=JSON.stringify([school,kind,scope,template,revision]);
  const preview=estimate?.identity===identity?estimate.value:null;
@@ -44,7 +45,7 @@ export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:
  useEffect(()=>{
   if(pending){setEstimateBusy(false);return;}
   setEstimate(null);setEstimateError("");
-  if(!scope){setEstimateBusy(false);return;}
+  if(!visible||!scope){setEstimateBusy(false);return;}
   const controller=new AbortController();
   setEstimateBusy(true);
   void (async()=>{
@@ -59,7 +60,7 @@ export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:
    finally{if(!controller.signal.aborted)setEstimateBusy(false);}
   })();
   return()=>controller.abort();
- },[endpoint,kind,scope,template,identity,pending]);
+ },[endpoint,kind,scope,template,identity,pending,visible]);
 
  async function run(body:Record<string,unknown>,apply:(data:any)=>void,onRejected?:(status:number)=>void){
   if(lock.current)return;
@@ -79,16 +80,13 @@ export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:
   if(lock.current||!selected||(!pending&&!preview?.can_send))return;
   const request=pending??{kind,scope:selected.id,template,key:crypto.randomUUID(),preview:preview!.preview};
   setPending(request);
-  void run({action:"enqueue",...request},d=>{reset();setSelected(initialStudent);setItems([]);setSearched(false);setHistory(null);setQuery("");setRevision(v=>v+1);setMessage(d.total+" SMS registado(s) na fila de processamento. Ainda não confirma entrega.");},status=>{
+  void run({action:"enqueue",...request},d=>{reset();setSelected(initialStudent);setItems([]);setSearched(false);setHistory(null);setQuery("");setRevision(v=>v+1);if(dialog){dialog.onQueued();return;}setMessage(d.total+" SMS registado(s) na fila de processamento. Ainda não confirma entrega.");},status=>{
    // 409 is a definitive DB rejection (no transaction committed). For
    // uncertain network/5xx outcomes preserve the exact key and digest.
    if(status===409){setPending(null);setRevision(v=>v+1);}
   });
  }
- return <main className={PORTAL_PAGE_INSET+" space-y-4"}>
-  <Link href={back} className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ArrowLeft className="size-4"/> {initialStudent?"Ficha do aluno":"Comunicações"}</Link>
-  <h1 className="text-2xl font-semibold text-klasse-green">Enviar SMS</h1>
-  <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
+ const form=<section className={dialog?"space-y-4":"space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5"}>
    <fieldset disabled={busy||pending!==null} className="min-w-0 space-y-3">
     {initialStudent?<div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Encarregado do aluno</p><p className="break-words font-medium">{initialStudent.label}</p></div>:<>
     <label className="block text-sm font-medium">Destinatários<select className={field+" mt-1 w-full"} value={kind} onChange={e=>{setKind(e.target.value as Kind);setItems([]);setSelected(null);setSearched(false);setQuery("");reset();}}>
@@ -115,7 +113,12 @@ export function ManualSmsComposer({school,initialStudent=null,backHref}:{school:
    {message&&<p role="status" className="text-sm">{message}</p>}
    {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
    {pending&&!busy&&<p className="text-xs text-muted-foreground">Sem confirmação do resultado. Repita o mesmo pedido para evitar duplicações.</p>}
-  </section>
+  </section>;
+ if(dialog)return <>{dialog.render(form)}</>;
+ return <main className={PORTAL_PAGE_INSET+" space-y-4"}>
+  <Link href={back} className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ArrowLeft className="size-4"/> {initialStudent?"Ficha do aluno":"Comunicações"}</Link>
+  <h1 className="text-2xl font-semibold text-klasse-green">Enviar SMS</h1>
+  {form}
   <section className="space-y-3 rounded-xl border border-border bg-card p-4">
    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Os meus envios</h2><Button variant="outline" disabled={busy||pending!==null} onClick={()=>void run({action:"history",kind:"student"},d=>setHistory(d.items??[]))}>Consultar histórico</Button></div>
    {history?.length===0&&<p className="text-sm text-muted-foreground">Ainda não existem envios.</p>}

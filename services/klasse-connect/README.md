@@ -229,3 +229,7 @@ A escola suporta o SIM; limite diário opcional NULL por defeito, sem tecto impo
 ## Acesso da Secretaria e Administração — auditoria da composição
 
 A ficha abre o envio individual com aluno resolvido no contexto da escola. O compositor colectivo pesquisa turma, classe ou curso, estima o consumo e envia num clique. Ao começar outra composição, a confirmação do lote anterior é limpa. A matriz visual passou de oito para dezasseis percursos sintéticos (quatro destinatários × quatro larguras). A aprovação dessa matriz depende do job visual desta revisão. A fixture cobre o compositor, enquanto o acesso autenticado por papel e o retorno à ficha exigem validação integrada.
+
+### Envio individual dentro da ficha
+
+A acção Enviar SMS abre um modal sobre a ficha autorizada. Usa o mesmo compositor, com o aluno fixo, e comunica a reserva na fila na própria ficha. O foco regressa ao botão. Fechar e reabrir na mesma ficha conserva um pedido de resultado incerto e a sua chave. A fixture visual cobre abertura, envio único, URL e foco em 320 e 1440 px. Validação pelo CI pendente.

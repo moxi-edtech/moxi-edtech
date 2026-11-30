@@ -1,8 +1,5 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
-import { MessageSquare } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { buildPortalHref } from "@/lib/navigation";
+import { StudentSmsDialog } from "@/components/klasse-connect/StudentSmsDialog";
 import { canComposeSms, manualSmsEnabled } from "@/lib/klasse-connect/communication-view";
 import { canCorrigirNomeAluno } from "@/lib/aluno/nome-permissions";
 import { canManageBolsa } from "@/lib/aluno/bolsa-permissions";
@@ -63,7 +60,10 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
     <div className={workspace ? "min-w-0" : embedded ? "bg-muted" : "min-h-screen bg-muted"}>
       <div className={workspace ? "min-w-0 space-y-4" : `max-w-6xl mx-auto space-y-5 ${embedded ? "p-4 sm:p-6" : "px-6 py-8"}`}>
         {!workspace && <DossierHeader aluno={aluno} role={role} escolaId={resolvedEscolaId} />}
-        {canSendSms&&<div className="flex justify-end"><Button asChild variant="outline"><Link href={buildPortalHref(escolaId||resolvedEscolaId,"/operacoes/comunicacao/enviar?alunoId="+encodeURIComponent(alunoId))}><MessageSquare/> Avisar por SMS</Link></Button></div>}
+        {canSendSms && (
+          <StudentSmsDialog key={resolvedEscolaId + ":" + alunoId} school={resolvedEscolaId}
+            student={{ id: alunoId, label: aluno.perfil.nome ?? "Aluno" }} />
+        )}
         <DossierTabs
           workspace={workspace}
           aluno={aluno}

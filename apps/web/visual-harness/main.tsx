@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { StudentSmsDialog } from "../src/components/klasse-connect/StudentSmsDialog";
 import { ManualSmsComposer } from "../src/components/klasse-connect/ManualSmsComposer";
 import { TabFinanceiro } from "../src/components/aluno/tabs/TabFinanceiro";
 import { TabFaltas } from "../src/components/aluno/tabs/TabFaltas";
@@ -462,7 +463,8 @@ function DrawerDataFixture() {
       onClose={() => setOpen(false)} onReopen={() => setOpen(true)} />
   </FeedbackProvider>;
 }
-if (target && name === "sms-composer") createRoot(target).render(<ManualSmsComposer school="fixture" initialStudent={new URLSearchParams(window.location.search).get("student")==="1"?{id:"00000000-0000-4000-8000-000000000402",label:"Aluno sintético com nome de teste longo"}:null}/>);
+if (target && name === "student-sms-dialog") createRoot(target).render(<StudentSmsDialog school="fixture" student={{id:"00000000-0000-4000-8000-000000000402",label:"Aluno sintético"}}/>);
+else if (target && name === "sms-composer") createRoot(target).render(<ManualSmsComposer school="fixture" initialStudent={new URLSearchParams(window.location.search).get("student")==="1"?{id:"00000000-0000-4000-8000-000000000402",label:"Aluno sintético com nome de teste longo"}:null}/>);
 else if (target && name === "pull-to-refresh") createRoot(target).render(<PullRefreshFixture />);
 else if (target && name === "drawer-data") createRoot(target).render(<DrawerDataFixture />);
 else if (target && name === "drawer-scope") createRoot(target).render(<DrawerScopeFixture />);

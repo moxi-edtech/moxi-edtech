@@ -96,6 +96,29 @@ try{
    await page.close();
   }
  }
+ for(const viewport of [viewports[0],viewports[3]]){
+   const page=await browser.newPage({viewport});
+   let sends=0;
+   await page.route("**/sms/manual",route=>{
+     const {action}=route.request().postDataJSON();
+     if(action==="enqueue")sends++;
+     return route.fulfill({json:{ok:true,data:action==="preview"?{total:1,remaining:null,body:"Comunicado",can_send:true,preview:"a".repeat(64)}:{total:1}}});
+   });
+   await page.goto(base+"/?story=student-sms-dialog");
+   const url=page.url();
+   const trigger=page.getByRole("button",{name:"Enviar SMS",exact:true});
+   await trigger.click();
+   const dialog=page.getByRole("dialog");
+   await dialog.getByText("Aluno sintético",{exact:true}).waitFor();
+   await geometry(page);
+   await dialog.getByRole("button",{name:"Enviar SMS",exact:true}).click();
+   await page.getByText("SMS registado na fila.",{exact:true}).waitFor();
+   await dialog.waitFor({state:"hidden"});
+   await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==="Enviar SMS");
+   assert.equal(page.url(),url);
+   assert.equal(sends,1);
+   await page.close();
+ }
  await writeFile(dir+"/sms-composer-results.json",JSON.stringify(results,null,2)+"\n");
  console.log("PASS: "+results.length+" SMS composer scenarios; no overflow, one-click send, no confirmation modal, quota guard, stable retry, actor history.");
 }finally{await browser.close();}
