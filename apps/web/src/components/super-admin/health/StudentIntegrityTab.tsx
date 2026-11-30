@@ -9,6 +9,7 @@ type IntegrityCase = {
  left_processo:string|null; right_processo:string|null;
  reason:string; origin:"detected"|"reported"; source:string|null; context_id:string|null;
  occurrences:number|null; checked_at:string;
+ evidence?: {kind:string;status:string}[];
 };
 const labels:Record<string,string> = {
  identity_evidence:"Identidade por confirmar",academic_evidence:"Pauta por confirmar",
@@ -53,6 +54,7 @@ export function StudentIntegrityTab(){
      const res=await fetch("/api/super-admin/integridade/evidencias?caseId="+encodeURIComponent(id),{cache:"no-store"});
      const data=await res.json();if(!res.ok||!data.ok||!Array.isArray(data.items))throw new Error(data.error??"Consulta indisponível.");
      setEvidence(data.items);
+     setItems(prev=>prev.map(item=>item.id===id?{...item,evidence:data.items.map((e:{kind:string;status:string})=>({kind:e.kind,status:e.status}))}:item));
    }catch(e){setEvidenceError(e instanceof Error?e.message:"Operação indisponível.");}finally{setEvidenceBusy(false);}
  }
  useEffect(()=>{
@@ -77,15 +79,17 @@ export function StudentIntegrityTab(){
    {busy?<div role="status" className="flex justify-center py-6"><Loader2 size={20} className="animate-spin"/></div>:error?<p role="alert" className="text-sm text-muted-foreground">{error}</p>:items.length===0?<div className="flex items-center gap-2 rounded-xl border border-border p-4 text-sm"><ShieldCheck size={18}/> Nenhum caso aberto ou reportado nesta página.</div>:
    <div className="space-y-2">{items.map(item=>{
      const request=evidenceRequest(item);
+     const identityStatus=item.evidence?.find(e=>e.kind==="identity")?.status;
+     const academicStatus=item.evidence?.find(e=>e.kind==="academic")?.status;
      return <article key={item.id} className="space-y-2 rounded-xl border border-border bg-card p-4">
        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-semibold"><AlertCircle size={16} className="text-amber-600"/>{labels[item.reason]??"Caso técnico"}</h3><WorkspaceLink href={"/super-admin/escolas/"+item.escola_id} className="text-sm underline">Abrir escola</WorkspaceLink></div>
        <p className="text-sm text-muted-foreground">{item.left_processo&&item.right_processo?`Processos ${item.left_processo} · ${item.right_processo}`:item.source?`Origem: ${item.source} · ${item.occurrences??1} ocorrência(s)`:"Processos por diagnosticar"}</p>
        <p className="break-all font-mono text-xs text-muted-foreground">Ref. {item.id}</p>
        {item.context_id&&<p className="break-all font-mono text-xs text-muted-foreground">Contexto: {item.context_id}</p>}
        {request?<div className="flex flex-wrap gap-2">
-         {(item.reason==="identity_evidence"||item.reason==="identity_and_academic_evidence")&&<button type="button" className={btn} disabled={evidenceBusy} onClick={()=>void loadEvidence(item.id,"identity")}>Solicitar confirmação de identidade</button>}
-         {(item.reason==="academic_evidence"||item.reason==="identity_and_academic_evidence")&&<button type="button" className={btn} disabled={evidenceBusy} onClick={()=>void loadEvidence(item.id,"academic")}>Solicitar confirmação da pauta</button>}
-         <button type="button" className={btn} disabled={evidenceBusy} onClick={()=>void loadEvidence(item.id)}>Consultar respostas</button>
+         {(item.reason==="identity_evidence"||item.reason==="identity_and_academic_evidence")&&(identityStatus?<span className="rounded-full bg-muted px-3 py-2 text-xs">{identityStatus==="received"?"Identidade recebida":"Identidade solicitada"}</span>:<button type="button" className={btn} disabled={evidenceBusy} onClick={()=>void loadEvidence(item.id,"identity")}>Solicitar identidade</button>)}
+         {(item.reason==="academic_evidence"||item.reason==="identity_and_academic_evidence")&&(academicStatus?<span className="rounded-full bg-muted px-3 py-2 text-xs">{academicStatus==="received"?"Pauta recebida":"Pauta solicitada"}</span>:<button type="button" className={btn} disabled={evidenceBusy} onClick={()=>void loadEvidence(item.id,"academic")}>Solicitar pauta</button>)}
+         {(identityStatus==="received"||academicStatus==="received")&&<button type="button" className={btn} disabled={evidenceBusy} onClick={()=>void loadEvidence(item.id)}>Ver confirmação</button>}
        </div>:<p className="text-sm text-muted-foreground">Tratamento interno KLASSE. Não solicitar intervenção técnica à escola.</p>}
        {evidenceCase===item.id&&<div className="space-y-2 rounded-xl border border-border p-3 text-sm">
          {evidenceBusy?<p role="status">A consultar...</p>:evidenceError?<p role="alert" className="text-red-600">{evidenceError}</p>:evidence.length===0?<p>Nenhum pedido enviado.</p>:evidence.map(e=><div key={e.id} className="space-y-1"><p className="font-semibold">{e.kind==="identity"?"Identidade":"Pauta"} · {e.status==="received"?"Recebida":"Solicitada"}</p>{e.status==="received"&&<><p className="whitespace-pre-wrap">{e.response}</p><p className="text-muted-foreground">Referência: {e.document_reference}</p></>}</div>)}
