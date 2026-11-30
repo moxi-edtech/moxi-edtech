@@ -6,6 +6,10 @@ CREATE SCHEMA auth;
 CREATE SCHEMA internal;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text);
+CREATE TABLE public.profiles(user_id uuid,role text,deleted_at timestamptz);
+INSERT INTO public.profiles VALUES('20000000-0000-0000-0000-000000000002','super_admin',NULL);
+CREATE TABLE public.candidaturas(id uuid PRIMARY KEY,escola_id uuid NOT NULL);
+CREATE TABLE public.import_migrations(id uuid PRIMARY KEY,escola_id uuid NOT NULL);
 CREATE FUNCTION public.user_has_role_in_school(p_escola_id uuid,p_roles text[]) RETURNS boolean LANGUAGE sql STABLE AS $$
   SELECT EXISTS(SELECT 1 FROM public.escola_users e WHERE e.escola_id=p_escola_id AND e.user_id=auth.uid() AND e.papel=ANY(p_roles))
 $$;
@@ -17,7 +21,7 @@ CREATE TABLE public.alunos(
 );
 CREATE UNIQUE INDEX alunos_bi_key ON public.alunos(escola_id,bi_numero) WHERE bi_numero IS NOT NULL;
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid REFERENCES public.alunos(id));
-CREATE TABLE public.notas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,matricula_id uuid REFERENCES public.matriculas(id));
+CREATE TABLE public.notas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,matricula_id uuid REFERENCES public.matriculas(id),avaliacao_id uuid NOT NULL,valor numeric,is_isento boolean DEFAULT false);
 CREATE TABLE public.pagamentos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid);
 CREATE TABLE public.documentos_emitidos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid REFERENCES public.alunos(id));
 GRANT USAGE ON SCHEMA public,auth TO authenticated;
@@ -34,4 +38,7 @@ INSERT INTO public.alunos(id,escola_id,nome,data_nascimento,bi_numero,numero_doc
 ('30000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000001','Bela Teste','2011-01-01','CD456','CD456','004'),
 ('30000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000002','Ana Teste','2012-01-01','AB123','AB123','001');
 INSERT INTO public.matriculas VALUES('40000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000003');
-INSERT INTO public.notas VALUES('50000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001');
+INSERT INTO public.matriculas VALUES('40000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000004');
+INSERT INTO public.notas VALUES
+('50000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001',12,false),
+('50000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','40000000-0000-0000-0000-000000000002','80000000-0000-0000-0000-000000000001',15,false);
