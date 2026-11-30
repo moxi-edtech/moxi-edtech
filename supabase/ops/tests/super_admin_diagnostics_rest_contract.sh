@@ -25,7 +25,15 @@ GRANT anon, authenticated, service_role TO authenticator;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 SQL
 secret='klasse-local-fixture-only-not-production-secret-20261128'
-docker run -d --name "$api" --network "$net" -p 127.0.0.1::3000 -e PGRST_DB_URI="postgres://authenticator:fixture@$db:5432/sa_contract_fixture" -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_JWT_SECRET="$secret" public.ecr.aws/supabase/postgrest:v14.3 >/dev/null
+# ECR may reject anonymous CI pulls with "Data limit exceeded". Keep the
+# same pinned PostgREST release; use its official upstream image as fallback.
+# Neither registry failing is considered a successful security test.
+postgrest_image=public.ecr.aws/supabase/postgrest:v14.3
+if ! docker pull "$postgrest_image"; then
+  postgrest_image=postgrest/postgrest:v14.3
+  docker pull "$postgrest_image"
+fi
+docker run --pull=never -d --name "$api" --network "$net" -p 127.0.0.1::3000 -e PGRST_DB_URI="postgres://authenticator:fixture@$db:5432/sa_contract_fixture" -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=anon -e PGRST_JWT_SECRET="$secret" "$postgrest_image" >/dev/null
 export REST_PORT=$(docker port "$api" 3000/tcp | sed 's/.*://') FIXTURE_JWT_SECRET="$secret"
 python3 - <<'PY'
 import base64, hashlib, hmac, json, os, time

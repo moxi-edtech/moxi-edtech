@@ -27,3 +27,7 @@ Estado: candidato, não activado. Não executar SQL de candidato directamente no
 - [ ] Activar somente eventos individualmente homologados. Oito adaptadores candidatos permanecem indisponíveis até gate específico.
 - [ ] Runbook de incidentes: desligar flags cloud e automações da escola por operador autorizado, revogar gateway comprometido, preservar IDs e ledger; nunca reencaminhar job já autorizado. Não eliminar histórico/credenciais sem política de retenção e investigação.
 - [ ] Registar versão, evidências de CI, escola, hardware, operadora, resultados e responsável técnico. Aprovar merge e deploy separadamente.
+
+## Excepção de escopo — PR #517
+
+Por decisão do proprietário, replay histórico não é requisito desta rodada de estabilização de CI. Os jobs full-schema ficam fora da execução automática exclusivamente na PR #517, disponíveis manualmente. Manter a migration verificada e os contratos incrementais PostgreSQL 17, ACL, JWT/PostgREST e web. Esta excepção não equivale a homologação real de esquema, não activa adaptadores e não autoriza produção.

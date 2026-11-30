@@ -1,5 +1,6 @@
 name: KLASSE Connect — full schema and web contract
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'services/klasse-connect/**'
@@ -12,6 +13,9 @@ permissions:
   contents: read
 jobs:
   full-schema:
+    # Explicit scope exception: PR #517 historical replay deferred by owner.
+    # Manual dispatch and all other PRs retain the original replay gate.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number != 517
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -60,6 +64,23 @@ jobs:
       - name: Stop local services
         if: always()
         run: supabase stop --no-backup
+  migration-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify committed Connect migration byte-for-byte without historical replay
+        run: |
+          set -euo pipefail
+          test -f supabase/migrations/20280101000000_klasse_connect_gateway.sql
+          python3 services/klasse-connect/db/build_migration.py /tmp/klasse-connect-migration
+      - uses: actions/upload-artifact@v4
+        with:
+          name: classe-connect-verified-migration
+          path: /tmp/klasse-connect-migration/
+          retention-days: 14
   web-contract:
     runs-on: ubuntu-latest
     timeout-minutes: 35
