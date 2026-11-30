@@ -502,6 +502,7 @@ async function validateDashboardNavigation() {
     const subject = dialog.getByRole("combobox", {name:"Disciplina",exact:true});
     await subject.selectOption("disc-mat");
     await dialog.getByRole("combobox", {name:"Trimestre"}).waitFor();
+    await dialog.locator('#professor-turma-panel-notas input[inputmode="decimal"]:enabled').first().waitFor({state:"attached"});
     await assertNoRepeat(["/api/*"], () => tab("Chamada"), "Primeira chamada com a disciplina preparada");
     await dialog.getByLabel("Data da chamada").waitFor();
     assert.equal(await subject.inputValue(), "disc-mat");
@@ -534,6 +535,7 @@ async function validateDashboardNavigation() {
     await page.getByRole("button",{name:/Biologia/}).first().click();
     await dialog.getByRole("region",{name:"Alunos da turma",exact:true}).getByText("Aluno da manhã",{exact:true}).waitFor();
     assert.equal(await dialog.getByText("Aluno sintético",{exact:true}).count(),0);
+    await dialog.locator('#professor-turma-panel-notas input[inputmode="decimal"]:enabled').first().waitFor({state:"attached"});
     const singleDepth = await page.evaluate(() => history.length);
     await assertNoRepeat(["/api/*"], () => tab("Chamada"), "Primeira entrada na turma com disciplina única");
     await dialog.getByLabel("Data da chamada").waitFor();
