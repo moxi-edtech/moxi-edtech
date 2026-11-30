@@ -243,6 +243,18 @@ BEGIN
     VALUES(p_escola_id,p_operation_id,p_archive_id,s.id,t.id,'restore',auth.uid(),btrim(p_reason));
   RETURN jsonb_build_object('ok',true,'archive_id',p_archive_id);
 END $$;
+-- Preflight for legacy registration, before external Auth side effects.
+CREATE FUNCTION public.student_identity_check_new(p_escola_id uuid,p_nome text,p_birth date,p_bi text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path='' AS $$
+DECLARE v_existing uuid;
+BEGIN
+  PERFORM internal.identity_review_authorize(p_escola_id);
+  v_existing:=internal.student_identity_resolve(p_escola_id,p_nome,p_birth,p_bi,NULL,NULL);
+  IF v_existing IS NOT NULL THEN RAISE EXCEPTION 'IDENTITY_REVIEW_REQUIRED' USING ERRCODE='P0001'; END IF;
+  RETURN jsonb_build_object('ok',true);
+END $$;
+REVOKE ALL ON FUNCTION public.student_identity_check_new(uuid,text,date,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.student_identity_check_new(uuid,text,date,text) TO authenticated;
 REVOKE ALL ON FUNCTION public.student_identity_review_list(uuid,uuid,uuid,integer),public.student_identity_review_preview(uuid,uuid,uuid),public.student_identity_archive_list(uuid,uuid,integer),public.student_identity_archive(uuid,uuid,uuid,uuid,text),public.student_identity_restore(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.student_identity_review_list(uuid,uuid,uuid,integer),public.student_identity_review_preview(uuid,uuid,uuid),public.student_identity_archive_list(uuid,uuid,integer),public.student_identity_archive(uuid,uuid,uuid,uuid,text),public.student_identity_restore(uuid,uuid,uuid,text) TO authenticated;
 COMMIT;
