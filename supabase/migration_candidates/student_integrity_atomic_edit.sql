@@ -2,7 +2,7 @@
 BEGIN;
 CREATE FUNCTION public.student_integrity_edit(p_escola_id uuid,p_aluno_id uuid,p_patch jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path='' AS $$
-DECLARE a public.alunos%ROWTYPE; v_new public.alunos%ROWTYPE; v_profile public.profiles%ROWTYPE; v_name_only boolean;
+DECLARE v_student public.alunos%ROWTYPE; v_new public.alunos%ROWTYPE; v_profile public.profiles%ROWTYPE; v_name_only boolean;
 BEGIN
  IF auth.uid() IS NULL OR p_escola_id IS NULL OR p_aluno_id IS NULL OR jsonb_typeof(p_patch) IS DISTINCT FROM 'object' THEN
    RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
@@ -12,14 +12,14 @@ BEGIN
  IF NOT coalesce(public.user_has_role_in_school(p_escola_id,
    CASE WHEN v_name_only THEN ARRAY['secretaria','admin','admin_escola','staff_admin','financeiro','diretor']::text[] ELSE ARRAY['secretaria','admin','admin_escola','staff_admin','financeiro']::text[] END),false) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
  PERFORM internal.student_identity_fence(p_escola_id);
- SELECT * INTO a FROM public.alunos WHERE id=p_aluno_id AND escola_id=p_escola_id AND deleted_at IS NULL FOR UPDATE;
+ SELECT * INTO v_student FROM public.alunos WHERE id=p_aluno_id AND escola_id=p_escola_id AND deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'STUDENT_NOT_FOUND' USING ERRCODE='P0002'; END IF;
  IF p_patch?'status' AND coalesce(p_patch->>'status','') NOT IN ('ativo','inativo','suspenso','pendente','trancado','concluido','transferido','desistente') THEN RAISE EXCEPTION 'INVALID_STATUS' USING ERRCODE='22023'; END IF;
- IF a.profile_id IS NOT NULL AND (p_patch ?| ARRAY['nome','telefone','data_nascimento','sexo','bi_numero','naturalidade','provincia','nif','encarregado_relacao']) THEN
-   SELECT * INTO v_profile FROM public.profiles WHERE user_id=a.profile_id FOR UPDATE;
+ IF v_student.profile_id IS NOT NULL AND (p_patch ?| ARRAY['nome','telefone','data_nascimento','sexo','bi_numero','naturalidade','provincia','nif','encarregado_relacao']) THEN
+   SELECT * INTO v_profile FROM public.profiles WHERE user_id=v_student.profile_id FOR UPDATE;
    IF NOT FOUND OR v_profile.deleted_at IS NOT NULL OR v_profile.role::text<>'aluno' OR v_profile.escola_id IS DISTINCT FROM p_escola_id
-     OR EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.user_id=a.profile_id AND (eu.escola_id<>p_escola_id OR eu.papel<>'aluno'))
-     OR EXISTS(SELECT 1 FROM public.alunos other WHERE other.profile_id=a.profile_id AND other.id<>a.id)
+     OR EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.user_id=v_student.profile_id AND (eu.escola_id<>p_escola_id OR eu.papel<>'aluno'))
+     OR EXISTS(SELECT 1 FROM public.alunos other WHERE other.profile_id=v_student.profile_id AND other.id<>v_student.id)
    THEN RAISE EXCEPTION 'IDENTITY_REVIEW_REQUIRED' USING ERRCODE='P0001'; END IF;
  END IF;
  -- Keep the existing audited name operation, but within this very same transaction.
@@ -59,7 +59,7 @@ BEGIN
    WHERE a.id=p_aluno_id AND a.escola_id=p_escola_id;
  END IF;
  -- Contact email on alunos is distinct from Auth login. Never overwrite profiles.email/email_auth.
- IF a.profile_id IS NOT NULL AND (p_patch ?| ARRAY['telefone','data_nascimento','sexo','bi_numero','naturalidade','provincia','nif','encarregado_relacao']) THEN
+ IF v_student.profile_id IS NOT NULL AND (p_patch ?| ARRAY['telefone','data_nascimento','sexo','bi_numero','naturalidade','provincia','nif','encarregado_relacao']) THEN
    UPDATE public.profiles p SET
     telefone=CASE WHEN p_patch?'telefone' THEN v_new.telefone ELSE p.telefone END,
     data_nascimento=CASE WHEN p_patch?'data_nascimento' THEN v_new.data_nascimento ELSE p.data_nascimento END,
@@ -69,7 +69,7 @@ BEGIN
     provincia=CASE WHEN p_patch?'provincia' THEN v_new.provincia ELSE p.provincia END,
     nif=CASE WHEN p_patch?'nif' THEN v_new.nif ELSE p.nif END,
     encarregado_relacao=CASE WHEN p_patch?'encarregado_relacao' THEN v_new.encarregado_relacao ELSE p.encarregado_relacao END
-   WHERE p.user_id=a.profile_id AND p.escola_id=p_escola_id;
+   WHERE p.user_id=v_student.profile_id AND p.escola_id=p_escola_id;
    IF NOT FOUND THEN RAISE EXCEPTION 'IDENTITY_REVIEW_REQUIRED' USING ERRCODE='P0001'; END IF;
  END IF;
  RETURN jsonb_build_object('ok',true,'id',p_aluno_id);
