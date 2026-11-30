@@ -424,7 +424,7 @@ declare
   v_existing_turmas_count int := 0;
   v_existing_classes_count int := 0;
 begin
-  IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.is_staff_escola(p_escola_id) OR public.is_super_admin(),false) THEN
+  IF auth.uid() IS NULL OR p_escola_id IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin']::text[]),false) THEN
     RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
   END IF;
   PERFORM 1 FROM public.import_migrations i WHERE i.id=p_import_id AND i.escola_id=p_escola_id FOR UPDATE;
@@ -433,6 +433,33 @@ begin
     RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
   END IF;
   PERFORM internal.student_identity_fence(p_escola_id);
+  -- Validate the complete staged batch under the same tenant write fence before
+  -- any student, matrícula or financial side effect. Parent FOR UPDATE blocks
+  -- concurrent INSERT through staging_alunos_import_id_fkey.
+  IF EXISTS(
+    WITH rows AS (
+      SELECT sa.id,
+        internal.student_identity_doc(coalesce(nullif(btrim(sa.bi_numero),''),nullif(btrim(sa.raw_data->>'BI_NUMERO'),''))) doc,
+        internal.student_identity_name(coalesce(nullif(btrim(sa.nome),''),nullif(btrim(sa.raw_data->>'NOME_COMPLETO'),''))) nm,
+        coalesce(sa.data_nascimento,(sa.raw_data->>'DATA_NASCIMENTO')::date) dob,
+        coalesce(nullif(btrim(sa.numero_processo),''),nullif(btrim(sa.raw_data->>'NUMERO_PROCESSO'),'')) legacy
+      FROM public.staging_alunos sa WHERE sa.import_id=p_import_id AND sa.escola_id=p_escola_id
+    ), keys AS (
+      SELECT id,'doc:'||doc k FROM rows WHERE doc IS NOT NULL
+      UNION ALL SELECT id,'name:'||nm||':'||dob::text FROM rows WHERE nm IS NOT NULL AND dob IS NOT NULL
+      UNION ALL SELECT id,'legacy:'||legacy FROM rows WHERE legacy IS NOT NULL
+    )
+    SELECT 1 FROM keys GROUP BY k HAVING count(DISTINCT id)>1
+  ) THEN RAISE EXCEPTION 'IDENTITY_REVIEW_REQUIRED' USING ERRCODE='P0001'; END IF;
+  FOR r IN SELECT sa.* FROM public.staging_alunos sa WHERE sa.import_id=p_import_id AND sa.escola_id=p_escola_id ORDER BY sa.id LOOP
+    v_aluno_id:=internal.student_identity_resolve(p_escola_id,
+      coalesce(nullif(btrim(r.nome),''),nullif(btrim(r.raw_data->>'NOME_COMPLETO'),'')),
+      coalesce(r.data_nascimento,(r.raw_data->>'DATA_NASCIMENTO')::date),
+      coalesce(nullif(btrim(r.bi_numero),''),nullif(btrim(r.raw_data->>'BI_NUMERO'),'')),NULL,NULL);
+    IF EXISTS(SELECT 1 FROM public.alunos a WHERE a.escola_id=p_escola_id
+      AND a.numero_processo_legado=coalesce(nullif(btrim(r.numero_processo),''),nullif(btrim(r.raw_data->>'NUMERO_PROCESSO'),''))
+      AND a.id IS DISTINCT FROM v_aluno_id) THEN RAISE EXCEPTION 'IDENTITY_REVIEW_REQUIRED' USING ERRCODE='P0001'; END IF;
+  END LOOP;
   for r in
     select
       sa.*,
