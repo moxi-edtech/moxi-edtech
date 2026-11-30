@@ -156,7 +156,11 @@ export async function POST(req: Request, ctx: Ctx) {
       if (!publishResponse.ok || !publishJson?.ok) {
         return NextResponse.json({ ok: false, error: publishJson?.error || "O currículo não passou na validação.", details: publishJson?.details, code: publishJson?.code }, { status: publishResponse.status || 409 });
       }
-      return NextResponse.json({ ok: true, applied: true, message: "Currículo aplicado a todas as turmas da classe.", sync: publishJson.sync_existing_turmas ?? null });
+      const retained = Number(publishJson.sync_existing_turmas?.obsolete_count ?? 0);
+      return NextResponse.json({ ok: true, applied: true,
+        message: retained > 0 ? "Currículo aplicado. Vínculos arquivados preservados para revisão." : "Currículo aplicado a todas as turmas da classe.",
+        pending: publishJson.pending ?? { archived_offerings: retained },
+        sync: publishJson.sync_existing_turmas ?? null });
     }
     const parsed = addSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ ok: false, error: "Disciplina inválida" }, { status: 400 });
