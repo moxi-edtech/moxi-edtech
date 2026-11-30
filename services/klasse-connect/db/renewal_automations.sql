@@ -10,18 +10,20 @@ CREATE TABLE klasse_connect_private.sms_renewal_scan (
 ALTER TABLE klasse_connect_private.sms_renewal_scan ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE klasse_connect_private.sms_renewal_scan FROM PUBLIC,anon,authenticated,service_role;
 
--- Conservative subset of portal eligibility; ambiguity means no notification.
--- The canonical RAA RPC resolves progression, never recalculate grades here.
+-- Canonical database eligibility projection, shared by the portal verification gate and SMS.
+-- Invitation suppression (an existing payment workflow) is separate from eligibility.
 CREATE FUNCTION klasse_connect_private.renewal_sms_window(p_school uuid)
 RETURNS TABLE(window_id uuid,target_year integer) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  WITH active_year AS (
-   SELECT min(a.ano) ano FROM public.anos_letivos a
-   WHERE a.escola_id=p_school AND a.ativo IS TRUE HAVING count(*)=1
+   SELECT a.ano FROM public.anos_letivos a
+   WHERE a.escola_id=p_school AND a.ativo IS TRUE
+   ORDER BY a.data_inicio DESC NULLS LAST,a.ano DESC,a.id LIMIT 1
  ), open_windows AS (
    SELECT w.id,w.ano_letivo FROM public.rematricula_janelas w JOIN active_year a ON w.ano_letivo>=a.ano
    WHERE w.escola_id=p_school AND w.ativa IS TRUE AND w.data_inicio<=statement_timestamp() AND w.data_fim>=statement_timestamp()
  )
- SELECT w.id,w.ano_letivo FROM open_windows w WHERE (SELECT count(*) FROM open_windows)=1;
+ SELECT w.id,w.ano_letivo FROM open_windows w JOIN public.rematricula_janelas j ON j.id=w.id AND j.escola_id=p_school
+ ORDER BY w.ano_letivo,j.data_inicio DESC,w.id LIMIT 1;
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_window(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -38,15 +40,27 @@ BEGIN
  AND m.status::text IN ('ativo','concluido','transferido')
  ORDER BY m.ano_letivo DESC,m.created_at DESC,m.id DESC LIMIT 1;
  IF NOT FOUND OR origin.turma_id IS NULL THEN RETURN NULL; END IF;
- IF EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=p_school AND m.aluno_id=p_student AND m.ano_letivo=yr
- AND (m.ativo IS TRUE OR m.status::text IN ('ativo','ativa','active','matriculado'))) THEN RETURN NULL; END IF;
+ -- A destination reservation is not proof of completed renewal.
  IF EXISTS(SELECT 1 FROM public.candidaturas c WHERE c.escola_id=p_school AND c.aluno_id=p_student AND c.ano_letivo=yr
  AND c.source='PORTAL_ALUNO_REMATRICULA' AND c.status::text IS DISTINCT FROM 'rejeitada') THEN RETURN NULL; END IF;
- -- Conservative: any existing live order for the target or source needs manual reconciliation, not a new invitation.
- IF EXISTS(SELECT 1 FROM public.servico_pedidos p WHERE p.escola_id=p_school AND p.aluno_id=p_student AND p.servico_codigo='SERV_REMATRICULA'
- AND p.status::text IN ('pending_payment','granted') AND (
- p.contexto->>'ano_letivo'=yr::text OR p.contexto->>'origem_matricula_id'=origin.id::text
- OR p.contexto->>'ano_letivo' IS NULL)) THEN RETURN NULL; END IF;
+ -- Match the portal's newest contextual order among its 20 most recent live orders.
+ IF EXISTS(
+   WITH recent AS (
+     SELECT p.* FROM public.servico_pedidos p WHERE p.escola_id=p_school AND p.aluno_id=p_student
+     AND p.servico_codigo='SERV_REMATRICULA' AND p.status::text IN ('pending_payment','granted')
+     ORDER BY p.created_at DESC,p.id DESC LIMIT 20
+   ), matched AS (
+     SELECT p.* FROM recent p WHERE
+       (p.contexto->>'origem'='portal_rematricula' AND p.contexto->>'ano_letivo'=yr::text)
+       OR (p.contexto->>'origem'='rematricula_balcao' AND p.contexto->>'origem_matricula_id'=origin.id::text
+       AND jsonb_typeof(p.contexto->'matricula_destino_id')='string')
+     ORDER BY p.created_at DESC,p.id DESC LIMIT 1
+   )
+   SELECT 1 FROM matched p JOIN public.matriculas m ON m.escola_id=p_school AND m.aluno_id=p_student
+   AND m.id=CASE WHEN pg_input_is_valid(p.contexto->>'matricula_destino_id','uuid') THEN (p.contexto->>'matricula_destino_id')::uuid END
+   WHERE p.status::text='granted' AND m.ano_letivo=yr AND lower(m.status::text) IN ('ativo','ativa','active')
+   AND nullif(m.numero_matricula,'') IS NOT NULL
+ ) THEN RETURN NULL; END IF;
  IF EXISTS(SELECT 1 FROM public.mensalidades d WHERE d.escola_id=p_school AND d.aluno_id=p_student
  AND (d.matricula_id=origin.id OR d.ano_referencia=origin.ano_letivo)
  AND lower(coalesce(d.status::text,'')) NOT IN ('pago','isento','cancelado')
@@ -57,18 +71,20 @@ BEGIN
  WHERE t.escola_id=p_school AND t.id=origin.turma_id;
  IF NOT FOUND OR turma.curso_id IS NULL THEN RETURN NULL; END IF;
  raa:=public.resolve_raa_progression_for_matricula(p_school,origin.id);
- IF raa IS NULL OR raa->>'decision' IS NULL OR raa->>'destino' IS NULL OR coalesce(raa->>'efetivacao_matricula_bloqueada','false')<>'false' THEN RETURN NULL; END IF;
- IF NOT ((raa->>'decision' IN ('transitou','inscricao_condicional') AND raa->>'destino'='proxima_etapa')
+ IF raa IS NULL OR raa->>'decision' IS NULL OR raa->>'destino' IS NULL THEN RETURN NULL; END IF;
+ IF NOT ((raa->>'decision'='transitou' AND raa->>'destino' IN ('proxima_etapa','mesma_etapa'))
+ OR (raa->>'decision'='inscricao_condicional' AND raa->>'destino'='proxima_etapa' AND coalesce(raa->>'efetivacao_matricula_bloqueada','false')='false')
  OR (raa->>'decision'='retido' AND raa->>'destino'='mesma_etapa')) IS TRUE THEN RETURN NULL; END IF;
  target_number:=coalesce((raa->'regime'->>'classe_num')::integer,
  CASE WHEN turma.numero>0 THEN turma.numero ELSE substring(turma.nome from '[0-9]{1,2}')::integer END);
  IF target_number IS NULL OR target_number<1 THEN RETURN NULL; END IF;
  IF raa->>'destino'='proxima_etapa' THEN target_number:=target_number+1; END IF;
- -- More than one matching class is ambiguous; do not guess.
- SELECT (array_agg(c.id))[1] INTO target_class FROM public.classes c
- WHERE c.escola_id=p_school AND c.curso_id=turma.curso_id
- AND CASE WHEN c.numero>0 THEN c.numero ELSE substring(c.nome from '[0-9]{1,2}')::integer END=target_number
- HAVING count(*)=1;
+ -- Same ordered candidate list as the portal; ID breaks ties deterministically.
+ SELECT c.id INTO target_class FROM (
+ SELECT x.id,x.numero,x.nome,x.created_at FROM public.classes x WHERE x.escola_id=p_school AND x.curso_id=turma.curso_id
+ ORDER BY x.created_at DESC,x.id LIMIT 50
+ ) c WHERE CASE WHEN c.numero>0 THEN c.numero ELSE substring(c.nome from '[0-9]{1,2}')::integer END=target_number
+ ORDER BY c.created_at DESC,c.id LIMIT 1;
  IF target_class IS NULL THEN RETURN NULL; END IF;
  SELECT p.id,p.valor_base INTO svc FROM public.servicos_escola p
  WHERE p.escola_id=p_school AND p.codigo='SERV_REMATRICULA' AND p.ativo IS TRUE
@@ -80,7 +96,7 @@ BEGIN
  AND (p.curso_id=turma.curso_id OR p.curso_id IS NULL) AND (p.classe_id=target_class OR p.classe_id IS NULL)
  ORDER BY CASE WHEN p.curso_id IS NOT NULL AND p.classe_id IS NOT NULL THEN 0
  WHEN p.classe_id IS NOT NULL THEN 1 WHEN p.curso_id IS NOT NULL THEN 2 ELSE 3 END,
- (p.ano_letivo=yr) DESC NULLS LAST,p.ano_letivo DESC,p.updated_at DESC,p.created_at DESC LIMIT 1;
+ (p.ano_letivo=yr) DESC NULLS LAST,p.ano_letivo DESC,p.updated_at DESC,p.created_at DESC,p.id LIMIT 1;
  IF coalesce(fee,svc.valor_base,0)<=0 THEN RETURN NULL; END IF;
  RETURN origin.id;
 EXCEPTION WHEN OTHERS THEN
@@ -89,6 +105,42 @@ EXCEPTION WHEN OTHERS THEN
  RETURN NULL;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_eligible(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Portal RPC delegates to the same DB decision, with ownership verified BEFORE resolving.
+-- Never grant the raw resolver to a browser or gateway.
+CREATE FUNCTION klasse_connect_private.portal_renewal_eligible(p_school uuid,p_student uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE w uuid;
+BEGIN
+ IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=p_school AND m.aluno_id=p_student
+ AND internal.klasse_grade_portal_owner(p_school,m.id)) THEN RETURN false; END IF;
+ SELECT window_id INTO w FROM klasse_connect_private.renewal_sms_window(p_school);
+ RETURN w IS NOT NULL AND klasse_connect_private.renewal_sms_eligible(p_school,p_student,w) IS NOT NULL;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.portal_renewal_eligible(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.portal_renewal_eligible(uuid,uuid) TO authenticated;
+CREATE FUNCTION public.klasse_rematricula_eligible(p_school uuid,p_student uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.portal_renewal_eligible(p_school,p_student);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_rematricula_eligible(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_rematricula_eligible(uuid,uuid) TO authenticated;
+
+-- A learner may be eligible to finish an existing payment, but must not
+-- receive a new invitation while a live request already exists.
+CREATE FUNCTION klasse_connect_private.renewal_sms_invitation_source(p_school uuid,p_student uuid,p_window uuid)
+RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE src uuid; yr integer;
+BEGIN
+ src:=klasse_connect_private.renewal_sms_eligible(p_school,p_student,p_window);
+ IF src IS NULL THEN RETURN NULL; END IF;
+ SELECT target_year INTO yr FROM klasse_connect_private.renewal_sms_window(p_school) WHERE window_id=p_window;
+ IF EXISTS(SELECT 1 FROM public.servico_pedidos p WHERE p.escola_id=p_school AND p.aluno_id=p_student
+ AND p.servico_codigo='SERV_REMATRICULA' AND p.status::text IN ('pending_payment','granted')
+ AND (p.contexto->>'ano_letivo'=yr::text OR p.contexto->>'origem_matricula_id'=src::text OR p.contexto->>'ano_letivo' IS NULL)) THEN RETURN NULL; END IF;
+ RETURN src;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_invitation_source(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION klasse_connect_private.renewal_sms_source(p_school uuid,p_source uuid)
 RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
@@ -99,7 +151,7 @@ RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET
  WHERE s.escola_id=p_school AND s.event_key='enrollment.renewal' AND s.source_id=p_source
  AND s.captured_at>statement_timestamp()-interval '6 hours'
  AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
- AND klasse_connect_private.renewal_sms_eligible(p_school,a.id,CASE WHEN pg_input_is_valid(s.source_version,'uuid') THEN s.source_version::uuid END)=m.id;
+ AND klasse_connect_private.renewal_sms_invitation_source(p_school,a.id,CASE WHEN pg_input_is_valid(s.source_version,'uuid') THEN s.source_version::uuid END)=m.id;
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_source(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION klasse_connect_private.automation_source(p_school uuid,p_event text,p_source uuid)
@@ -157,7 +209,7 @@ BEGIN
    AND ((o.destination=c.phone AND o.origin_day=d) OR (o.automation_event='enrollment.renewal' AND o.origin_aluno=c.aluno_id
    AND EXISTS(SELECT 1 FROM klasse_connect_private.sms_source_signals x WHERE x.escola_id=p_school AND x.event_key='enrollment.renewal'
    AND x.source_id=o.automation_source AND x.source_version=w.window_id::text)))) THEN CONTINUE; END IF;
-   src:=klasse_connect_private.renewal_sms_eligible(p_school,c.aluno_id,w.window_id);
+   src:=klasse_connect_private.renewal_sms_invitation_source(p_school,c.aluno_id,w.window_id);
    IF src IS NULL THEN CONTINUE; END IF;
    INSERT INTO klasse_connect_private.sms_source_signals(escola_id,event_key,source_id,captured_at,source_version)
    VALUES(p_school,'enrollment.renewal',src,clock_timestamp(),w.window_id::text) ON CONFLICT DO NOTHING;

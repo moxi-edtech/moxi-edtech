@@ -19,7 +19,7 @@ function resolveClassNumber(value: { numero?: number | null; nome?: string | nul
 
 // Server-internal: caller must authorize the exact school/student before invoking.
 // Read-only projection; mutation RPCs remain authoritative for confirmation.
-export async function resolveRematriculaEligibility(supabase: Awaited<ReturnType<typeof getAlunoContext>>['supabase'], escolaId: string, alunoId: string) {
+async function resolveRematriculaPresentation(supabase: Awaited<ReturnType<typeof getAlunoContext>>['supabase'], escolaId: string, alunoId: string) {
   // Projeção SSOT informativa; o RAA e as RPCs continuam a autorizar operações.
   const cicloVida = await carregarCicloVidaAluno(supabase, escolaId, alunoId).catch(() => null)
   const activeAno = await resolveAnoLetivoScope(supabase, escolaId)
@@ -71,7 +71,7 @@ export async function resolveRematriculaEligibility(supabase: Awaited<ReturnType
         id: sourceMatricula.id,
         aluno_id: sourceMatricula.aluno_id,
         turma_id: sourceMatricula.turma_id,
-      })
+      }, { canonicalOnly: process.env.KLASSE_REMATRICULA_DB_ELIGIBILITY_ENABLED === 'true' })
     } catch (error) {
       if (error instanceof RaaProgressionUnavailableError) {
         return ({
@@ -155,6 +155,7 @@ export async function resolveRematriculaEligibility(supabase: Awaited<ReturnType
     .eq('escola_id', escolaId)
     .eq('curso_id', sourceTurma.curso_id)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: true })
     .limit(50)
   if (courseClassesError) throw new Error(`Falha ao resolver classe destino: ${courseClassesError.message}`)
   const targetClass = (courseClasses ?? []).find(
@@ -423,4 +424,16 @@ export async function resolveRematriculaEligibility(supabase: Awaited<ReturnType
       ? 'O RAA autorizou a progressão condicional e não existem saldos vencidos.'
       : 'O RAA autorizou a progressão e não existem saldos vencidos.'
   })
+}
+
+// Rollout gate: do not permit a positive decision when the portal projection
+// and the authoritative database predicate disagree. Keep the existing UI
+// projection and all confirmation/payment RPC guards intact.
+export async function resolveRematriculaEligibility(supabase: Awaited<ReturnType<typeof getAlunoContext>>['supabase'], escolaId: string, alunoId: string) {
+  const result = await resolveRematriculaPresentation(supabase, escolaId, alunoId)
+  if (process.env.KLASSE_REMATRICULA_DB_ELIGIBILITY_ENABLED !== 'true') return result
+  const { data, error } = await (supabase as any).rpc('klasse_rematricula_eligible', { p_school: escolaId, p_student: alunoId })
+  if (error || typeof data !== 'boolean') throw new Error('REMATRICULA_CANONICAL_UNAVAILABLE')
+  if (data !== result.eligible) throw new Error('REMATRICULA_ELIGIBILITY_PARITY_MISMATCH')
+  return { ...result, eligible: data }
 }

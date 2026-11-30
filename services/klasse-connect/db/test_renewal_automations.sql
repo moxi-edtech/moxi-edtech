@@ -1,19 +1,24 @@
 \set ON_ERROR_STOP on
 -- Disposable source contract. Real RAA, data policy and pricing replay is a release gate.
 ALTER TABLE public.alunos ADD COLUMN deleted_at timestamptz;
-ALTER TABLE public.matriculas ADD COLUMN turma_id uuid,ADD COLUMN created_at timestamptz DEFAULT now();
+ALTER TABLE public.matriculas ADD COLUMN turma_id uuid,ADD COLUMN created_at timestamptz DEFAULT now(),ADD COLUMN numero_matricula text;
 ALTER TABLE public.candidaturas ADD COLUMN ano_letivo integer,ADD COLUMN source text;
-ALTER TABLE public.servico_pedidos ADD COLUMN contexto jsonb;
+ALTER TABLE public.servico_pedidos ADD COLUMN contexto jsonb,ADD COLUMN created_at timestamptz DEFAULT now();
 ALTER TABLE public.mensalidades ADD COLUMN matricula_id uuid,ADD COLUMN ano_referencia integer;
-CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano integer,ativo boolean);
+CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano integer,ativo boolean,data_inicio date);
 CREATE TABLE public.rematricula_janelas(id uuid PRIMARY KEY,escola_id uuid,ano_letivo integer,ativa boolean,data_inicio timestamptz,data_fim timestamptz);
-CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,numero integer,nome text);
+CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,numero integer,nome text,created_at timestamptz DEFAULT now());
 CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,classe_id uuid);
 CREATE TABLE public.servicos_escola(id uuid PRIMARY KEY,escola_id uuid,codigo text,nome text,valor_base numeric,ativo boolean);
 CREATE TABLE public.financeiro_tabelas(id uuid PRIMARY KEY,escola_id uuid,ano_letivo integer,curso_id uuid,classe_id uuid,valor_confirmacao numeric,updated_at timestamptz DEFAULT now(),created_at timestamptz DEFAULT now());
 CREATE TABLE public.fixture_renewal_raa(matricula_id uuid PRIMARY KEY,decision text);
 CREATE FUNCTION public.resolve_raa_progression_for_matricula(uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$
  SELECT jsonb_build_object('decision',r.decision,'destino','proxima_etapa','regime',jsonb_build_object('classe_num',7)) FROM public.fixture_renewal_raa r WHERE r.matricula_id=$2
+$$;
+CREATE SCHEMA IF NOT EXISTS internal;
+-- Synthetic authorization substitute: actual guard verified in full replay.
+CREATE FUNCTION internal.klasse_grade_portal_owner(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT auth.uid()='20000000-0000-4000-8000-000000000002'::uuid AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=$1 AND m.id=$2 AND m.aluno_id='40000000-0000-4000-8000-000000000012');
 $$;
 \ir renewal_automations.sql
 INSERT INTO public.anos_letivos VALUES ('c0000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',2026,true);
@@ -31,6 +36,28 @@ DO $$ BEGIN
  IF klasse_connect_private.renewal_sms_eligible('10000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000012','c0000000-0000-4000-8000-000000000002') IS NOT NULL THEN RAISE EXCEPTION 'tenant bypass'; END IF;
  IF klasse_connect_private.renewal_sms_eligible('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000012','c0000000-0000-4000-8000-000000000002') IS DISTINCT FROM '50000000-0000-4000-8000-000000000012'::uuid THEN RAISE EXCEPTION 'valid source rejected'; END IF;
 END $$;
+-- Reservation is not a completed renewal; a pending request suppresses invitations only.
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='40000000-0000-4000-8000-000000000012'; w uuid:='c0000000-0000-4000-8000-000000000002'; m uuid:='50000000-0000-4000-8000-000000000099'; p uuid:='c0000000-0000-4000-8000-000000000099';
+BEGIN
+ INSERT INTO public.matriculas(id,escola_id,aluno_id,status,ativo,ano_letivo,turma_id) VALUES(m,s,a,'ativo',true,2027,'c0000000-0000-4000-8000-000000000006');
+ IF klasse_connect_private.renewal_sms_eligible(s,a,w) IS NULL THEN RAISE EXCEPTION 'reservation wrongly blocks eligibility'; END IF;
+ INSERT INTO public.servico_pedidos(id,escola_id,aluno_id,matricula_id,servico_codigo,status,contexto) VALUES(p,s,a,m,'SERV_REMATRICULA','pending_payment',jsonb_build_object('origem','portal_rematricula','ano_letivo',2027,'matricula_destino_id',m));
+ IF klasse_connect_private.renewal_sms_eligible(s,a,w) IS NULL OR klasse_connect_private.renewal_sms_invitation_source(s,a,w) IS NOT NULL THEN RAISE EXCEPTION 'pending payment contract'; END IF;
+ UPDATE public.servico_pedidos SET status='granted' WHERE id=p;
+ UPDATE public.matriculas SET numero_matricula='FIXTURE' WHERE id=m;
+ IF klasse_connect_private.renewal_sms_eligible(s,a,w) IS NOT NULL THEN RAISE EXCEPTION 'completed renewal accepted'; END IF;
+ DELETE FROM public.servico_pedidos WHERE id=p;
+ DELETE FROM public.matriculas WHERE id=m;
+END $$;
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','20000000-0000-4000-8000-000000000002',false);
+DO $$ BEGIN
+ IF public.klasse_rematricula_eligible('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000012') IS DISTINCT FROM true THEN RAISE EXCEPTION 'owned eligibility failed'; END IF;
+ IF public.klasse_rematricula_eligible('10000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000012') THEN RAISE EXCEPTION 'portal tenant leak'; END IF;
+END $$;
+SELECT set_config('request.jwt.claim.sub','20000000-0000-4000-8000-000000000001',false);
+RESET ROLE;
 -- Fail closed for an incomplete RAA result, explicit zero price, and a pending request.
 DO $$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='40000000-0000-4000-8000-000000000012'; w uuid:='c0000000-0000-4000-8000-000000000002';
