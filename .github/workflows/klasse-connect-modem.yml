@@ -87,6 +87,13 @@ jobs:
           PGPASSWORD: test-only
         run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_operational_automations.sql
 
+      - name: Historical RAA human and service parity (isolated PG17 fixture)
+        env:
+          PGPASSWORD: test-only
+        run: |
+          psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE connect_raa_test'
+          psql -h localhost -U postgres -d connect_raa_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_renewal_raa_parity.sql
+
   windows-pilot-package:
     runs-on: windows-latest
     defaults:

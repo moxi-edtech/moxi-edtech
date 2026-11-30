@@ -11,9 +11,9 @@ CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,num
 CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,classe_id uuid);
 CREATE TABLE public.servicos_escola(id uuid PRIMARY KEY,escola_id uuid,codigo text,nome text,valor_base numeric,ativo boolean);
 CREATE TABLE public.financeiro_tabelas(id uuid PRIMARY KEY,escola_id uuid,ano_letivo integer,curso_id uuid,classe_id uuid,valor_confirmacao numeric,updated_at timestamptz DEFAULT now(),created_at timestamptz DEFAULT now());
-CREATE TABLE public.fixture_renewal_raa(matricula_id uuid PRIMARY KEY,decision text);
+CREATE TABLE public.fixture_renewal_raa(matricula_id uuid PRIMARY KEY,decision text,fonte_decisao text);
 CREATE FUNCTION public.resolve_raa_progression_for_matricula(uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$
- SELECT jsonb_build_object('decision',r.decision,'destino','proxima_etapa','regime',jsonb_build_object('classe_num',7)) FROM public.fixture_renewal_raa r WHERE r.matricula_id=$2
+ SELECT jsonb_build_object('decision',r.decision,'fonte_decisao',r.fonte_decisao,'destino','proxima_etapa','regime',jsonb_build_object('classe_num',7)) FROM public.fixture_renewal_raa r WHERE r.matricula_id=$2
 $$;
 CREATE SCHEMA IF NOT EXISTS internal;
 -- Synthetic authorization substitute: actual guard verified in full replay.
@@ -109,7 +109,10 @@ DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='40000000-0000-4
 BEGIN
  UPDATE public.matriculas SET status_fecho_origem='override_admin' WHERE escola_id=s AND aluno_id=a;
  IF klasse_connect_private.renewal_sms_eligible(s,a,w) IS NULL OR klasse_connect_private.renewal_sms_invitation_source(s,a,w) IS NOT NULL
- THEN RAISE EXCEPTION 'historical context-dependent RAA invitation'; END IF;
+ THEN RAISE EXCEPTION 'unratified historical RAA invitation'; END IF;
+ UPDATE public.fixture_renewal_raa SET fonte_decisao='historico_documental_ratificado';
+ IF klasse_connect_private.renewal_sms_invitation_source(s,a,w) IS NULL THEN RAISE EXCEPTION 'ratified historical RAA rejected'; END IF;
+ UPDATE public.fixture_renewal_raa SET fonte_decisao=NULL;
  UPDATE public.matriculas SET status_fecho_origem=NULL WHERE escola_id=s AND aluno_id=a;
 END $$;
 -- Fail closed for an incomplete RAA result, explicit zero price, and a pending request.

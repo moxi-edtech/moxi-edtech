@@ -42,7 +42,7 @@ RETURNS TABLE(window_id uuid,target_year integer) LANGUAGE sql STABLE SECURITY D
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_window(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
-CREATE FUNCTION klasse_connect_private.renewal_sms_eligible(p_school uuid,p_student uuid,p_window uuid)
+CREATE FUNCTION klasse_connect_private.renewal_sms_eligible(p_school uuid,p_student uuid,p_window uuid,p_require_ratified_override boolean)
 RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE yr integer; origin record; turma record; raa jsonb; target_number integer; target_class uuid;
  svc record; fee numeric;
@@ -50,7 +50,7 @@ BEGIN
  SELECT w.target_year INTO yr FROM klasse_connect_private.renewal_sms_window(p_school) w WHERE w.window_id=p_window;
  IF yr IS NULL THEN RETURN NULL; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.alunos a WHERE a.escola_id=p_school AND a.id=p_student AND a.deleted_at IS NULL) THEN RETURN NULL; END IF;
- SELECT m.id,m.turma_id,m.ano_letivo INTO origin FROM public.matriculas m
+ SELECT m.id,m.turma_id,m.ano_letivo,m.status_fecho_origem INTO origin FROM public.matriculas m
  WHERE m.escola_id=p_school AND m.aluno_id=p_student AND m.ano_letivo<yr
  AND m.status::text IN ('ativo','concluido','transferido')
  ORDER BY m.ano_letivo DESC,m.created_at DESC,m.id DESC LIMIT 1;
@@ -88,6 +88,10 @@ BEGIN
  IF NOT FOUND OR turma.curso_id IS NULL THEN RETURN NULL; END IF;
  raa:=public.resolve_raa_progression_for_matricula(p_school,origin.id);
  IF raa IS NULL OR raa->>'decision' IS NULL OR raa->>'destino' IS NULL THEN RETURN NULL; END IF;
+ -- Automated invitation can use an override only if the shared RAA actually
+ -- returned the ratified documentary result. Never infer it from status alone.
+ IF p_require_ratified_override IS NOT FALSE AND origin.status_fecho_origem='override_admin'
+ AND raa->>'fonte_decisao' IS DISTINCT FROM 'historico_documental_ratificado' THEN RETURN NULL; END IF;
  IF NOT ((raa->>'decision'='transitou' AND raa->>'destino' IN ('proxima_etapa','mesma_etapa'))
  OR (raa->>'decision'='inscricao_condicional' AND raa->>'destino'='proxima_etapa' AND coalesce(raa->>'efetivacao_matricula_bloqueada','false')='false')
  OR (raa->>'decision'='retido' AND raa->>'destino'='mesma_etapa')) IS TRUE THEN RETURN NULL; END IF;
@@ -126,6 +130,11 @@ EXCEPTION WHEN OTHERS THEN
  RAISE WARNING 'klasse_sms_renewal_eligibility_failed: %',SQLSTATE;
  RETURN NULL;
 END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_eligible(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION klasse_connect_private.renewal_sms_eligible(p_school uuid,p_student uuid,p_window uuid)
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT klasse_connect_private.renewal_sms_eligible(p_school,p_student,p_window,false);
+$$;
 REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_eligible(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Portal RPC delegates to the same DB decision, with ownership verified BEFORE resolving.
@@ -161,11 +170,8 @@ CREATE FUNCTION klasse_connect_private.renewal_sms_invitation_source(p_school uu
 RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE src uuid; yr integer;
 BEGIN
- src:=klasse_connect_private.renewal_sms_eligible(p_school,p_student,p_window);
+ src:=klasse_connect_private.renewal_sms_eligible(p_school,p_student,p_window,true);
  IF src IS NULL THEN RETURN NULL; END IF;
- -- Installed historical RAA can depend on a real human JWT. A background agent
- -- must never impersonate a user or reinterpret a ratified historic outcome.
- IF EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=p_school AND m.id=src AND m.status_fecho_origem='override_admin') THEN RETURN NULL; END IF;
  SELECT target_year INTO yr FROM klasse_connect_private.renewal_sms_window(p_school) WHERE window_id=p_window;
  IF EXISTS(SELECT 1 FROM public.servico_pedidos p WHERE p.escola_id=p_school AND p.aluno_id=p_student
  AND p.servico_codigo='SERV_REMATRICULA' AND p.status::text IN ('pending_payment','granted')
