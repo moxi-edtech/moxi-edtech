@@ -1,0 +1,81 @@
+name: KLASSE Connect — full schema and web contract
+on:
+  pull_request:
+    paths:
+      - 'services/klasse-connect/**'
+      - 'supabase/migrations/**'
+      - 'supabase/ops/tests/balcao*replay*.py'
+      - 'apps/web/src/lib/rematricula/**'
+      - 'apps/web/src/lib/academico/raa-progression-server.ts'
+      - '.github/workflows/klasse-connect-full-schema.yml'
+permissions:
+  contents: read
+jobs:
+  full-schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.79.0
+      - name: Stage audited historical replay and compile forward migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("supabase/config.toml")
+          s = p.read_text()
+          start = s.index("[db.seed]")
+          end = s.index("\n[", start + 1)
+          section = s[start:end]
+          assert "enabled = true" in section
+          p.write_text(s[:start] + section.replace("enabled = true", "enabled = false", 1) + s[end:])
+          PY
+          python3 supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
+          python3 services/klasse-connect/db/build_migration.py /tmp/klasse-connect-migration
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klasse-connect-forward-migration
+          path: /tmp/klasse-connect-migration/
+          retention-days: 14
+      - name: Replay full historical ledger plus Connect on disposable Supabase
+        run: |
+          set -euo pipefail
+          supabase start
+          supabase db reset --local --no-seed
+          python3 supabase/ops/tests/balcao_full_replay_assert.py
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_full_schema.sql
+          supabase migration list --local
+      - name: Generate local types and inspect Connect functions
+        run: |
+          set -euo pipefail
+          supabase gen types typescript --local > /tmp/klasse-connect-migration/database.types.ts
+          supabase db lint --local --schema klasse_connect_private --level error --fail-on error
+      - name: Stop local services
+        if: always()
+        run: supabase stop --no-backup
+  web-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck portal and shared resolver
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm -C apps/web typecheck

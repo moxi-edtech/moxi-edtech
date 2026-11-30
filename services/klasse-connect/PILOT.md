@@ -7,6 +7,7 @@ Estado: candidato, não activado. Não executar SQL de candidato directamente no
 - [ ] Replay de todas as migrações existentes em PostgreSQL 17/Supabase descartável, sem dados pessoais.
 - [ ] Formalizar migrações do Connect no ledger pela ordem das dependências: gateway, queue, central, integrations, automations, operational automations, admission e demais adaptadores na ordem documentada no README/test_operational_automations.sql. Confirmar cada dependência e gerar tipos. Não substituir políticas RLS existentes.
 - [ ] Validar ACL de todas as funções, isolamento de escola, revogação do gateway, recusa de destinatário, limites concorrentes, revalidação de eventos e ausência de telefone/conteúdo nos diagnósticos globais.
+- [ ] Executar workflow KLASSE Connect — full schema and web contract e validar manifesto SHA256 da migração compilada antes de a integrar no ledger.
 - [ ] Homologar paridade de elegibilidade da rematrícula SQL/TS, inclusive RAA, janela, histórico, preço zero, dívida e candidatura; simular mutações concorrentes com START.
 - [ ] Aprovar política de comunicações da escola, base jurídica, retenção de PII e procedimento de recusa. Não inventar consentimento individual.
 

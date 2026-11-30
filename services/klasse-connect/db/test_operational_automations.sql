@@ -143,3 +143,5 @@ END $$;
 \ir test_audience_automations.sql
 
 \ir test_teacher_automations.sql
+
+\ir test_signal_retry.sql

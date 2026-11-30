@@ -53,7 +53,7 @@ $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.invalidate_sms_occurrence(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Fixed, non-PII version derived only from the canonical candidature state.
-CREATE FUNCTION klasse_connect_private.admission_sms_version(p_event text,p_status text,p_data jsonb)
+CREATE FUNCTION klasse_connect_private.admission_sms_version(p_event text,p_status text,p_data jsonb,p_as_of timestamptz DEFAULT statement_timestamp())
 RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
  SELECT CASE
  WHEN p_event='admission.decision' AND p_status IN ('aprovada','aguardando_pagamento','aguardando_compensacao') THEN 'approved'
@@ -64,22 +64,22 @@ RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
  AND p_data->>'pendencia_at' IS NOT NULL
  AND pg_input_is_valid(p_data->>'pendencia_at','timestamp with time zone')
  AND pg_input_is_valid(p_data->>'pendencia_expira_at','timestamp with time zone')
- THEN CASE WHEN (p_data->>'pendencia_expira_at')::timestamptz>statement_timestamp()
- AND (p_data->>'pendencia_at')::timestamptz<=statement_timestamp()
+ THEN CASE WHEN (p_data->>'pendencia_expira_at')::timestamptz>p_as_of
+ AND (p_data->>'pendencia_at')::timestamptz<=p_as_of
  THEN md5(p_data->>'pendencia_at') END END END
  END;
 $$;
-REVOKE ALL ON FUNCTION klasse_connect_private.admission_sms_version(text,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION klasse_connect_private.admission_sms_version(text,text,jsonb,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Only actual transitions of existing candidaturas. A signal is never revived
 -- after its original decision/request ceases to be valid. One per transition.
 CREATE FUNCTION klasse_connect_private.capture_admission_sms()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE k text; old_v text; new_v text;
+DECLARE k text; old_v text; new_v text; n timestamptz:=clock_timestamp();
 BEGIN
  FOREACH k IN ARRAY ARRAY['admission.decision','admission.documents'] LOOP
-  old_v:=klasse_connect_private.admission_sms_version(k,OLD.status::text,OLD.dados_candidato);
-  new_v:=klasse_connect_private.admission_sms_version(k,NEW.status::text,NEW.dados_candidato);
+  old_v:=klasse_connect_private.admission_sms_version(k,OLD.status::text,OLD.dados_candidato,n);
+  new_v:=klasse_connect_private.admission_sms_version(k,NEW.status::text,NEW.dados_candidato,n);
   IF OLD.escola_id IS DISTINCT FROM NEW.escola_id OR NEW.aluno_id IS NOT NULL OR old_v IS DISTINCT FROM new_v THEN
    PERFORM klasse_connect_private.invalidate_sms_occurrence(OLD.escola_id,k,OLD.id);
   END IF;
