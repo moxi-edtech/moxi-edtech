@@ -34,11 +34,12 @@ CREATE UNIQUE INDEX sms_teacher_assignment_current ON klasse_connect_private.sms
 -- and published curriculum after the enclosing assignment transaction commits.
 CREATE FUNCTION klasse_connect_private.capture_teacher_assignment_sms()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE k constant text:='teacher.assignment'; x uuid; n timestamptz:=clock_timestamp();
+DECLARE k constant text:='teacher.assignment'; x uuid:=gen_random_uuid(); n timestamptz:=clock_timestamp(); err text;
 BEGIN
  IF TG_OP IN ('UPDATE','DELETE') THEN
    IF TG_OP='UPDATE' AND (NEW.escola_id,NEW.id,NEW.professor_id,NEW.turma_id,NEW.curso_matriz_id) IS NOT DISTINCT FROM
       (OLD.escola_id,OLD.id,OLD.professor_id,OLD.turma_id,OLD.curso_matriz_id) THEN RETURN NEW; END IF;
+   DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=OLD.escola_id AND event_key=k AND entity_id=OLD.id;
    UPDATE klasse_connect_private.sms_teacher_assignments SET invalidated_at=n
    WHERE escola_id=OLD.escola_id AND turma_disciplina_id=OLD.id AND invalidated_at IS NULL;
  END IF;
@@ -47,8 +48,17 @@ BEGIN
   JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=m.escola_id AND p.event_key=k AND p.enabled
   JOIN klasse_connect_private.sms_event_catalog e ON e.key=p.event_key AND e.implemented
   WHERE m.escola_id=NEW.escola_id AND m.automation_enabled) THEN RETURN NEW; END IF;
- INSERT INTO klasse_connect_private.sms_teacher_assignments(escola_id,turma_disciplina_id,professor_id,captured_at)
- VALUES(NEW.escola_id,NEW.id,NEW.professor_id,n) RETURNING id INTO x;
+ BEGIN
+  INSERT INTO klasse_connect_private.sms_teacher_assignments(id,escola_id,turma_disciplina_id,professor_id,captured_at)
+  VALUES(x,NEW.escola_id,NEW.id,NEW.professor_id,n);
+ EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS err=RETURNED_SQLSTATE;
+  INSERT INTO klasse_connect_private.sms_capture_recovery(escola_id,event_key,source_id,entity_id,source_version,professor_id,captured_at,next_attempt_at,last_sqlstate)
+   VALUES(NEW.escola_id,k,x,NEW.id,md5(jsonb_build_array(NEW.professor_id,NEW.turma_id,NEW.curso_matriz_id)::text),NEW.professor_id,n,n,err)
+   ON CONFLICT DO NOTHING;
+  PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,k,'capture',err);
+  RETURN NEW;
+ END;
  PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,k,x);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
@@ -143,7 +153,7 @@ BEGIN
  SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
  THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
- budget:=klasse_connect_private.sms_daily_budget(p_school,d);
+ budget:=klasse_connect_private.sms_event_budget(p_school,d,p_event);
  FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
    IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
    SELECT * INTO r FROM klasse_connect_private.automation_dispatch_recipient(p_school,p_event,s);

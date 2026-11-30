@@ -1,6 +1,8 @@
 -- Candidate after integrations.sql; no production activation.
 BEGIN;
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_enabled boolean NOT NULL DEFAULT false;
+-- Optional pilot reserve; configured by platform only, no implicit quota increase.
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_priority_reserve_percent smallint NOT NULL DEFAULT 0 CHECK(automation_priority_reserve_percent BETWEEN 0 AND 50);
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_ceiling integer NOT NULL DEFAULT 20 CHECK(automation_daily_ceiling BETWEEN 1 AND 500);
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_limit integer NOT NULL DEFAULT 20 CHECK(automation_daily_limit BETWEEN 1 AND automation_daily_ceiling);
 CREATE TABLE klasse_connect_private.sms_event_catalog (
@@ -111,6 +113,29 @@ RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled),0);
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_daily_budget(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Total reservations stay charged, including cancelled/uncertain jobs.
+-- Only the unused part of the priority reserve is withheld from normal traffic.
+CREATE FUNCTION klasse_connect_private.sms_event_budget(p_school uuid,p_day date,p_event text)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT coalesce((SELECT greatest(0,m.automation_daily_limit-q.used-
+  CASE WHEN coalesce(klasse_connect_private.sms_signal_priority(p_event),5)<=2 THEN 0
+  ELSE greatest(0,ceil(m.automation_daily_limit*m.automation_priority_reserve_percent/100.0)::int-q.priority_used) END)::int
+ FROM klasse_connect_private.school_modem m
+ CROSS JOIN LATERAL (SELECT count(*) AS used,count(*) FILTER(WHERE o.dispatch_priority<=2) AS priority_used
+  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=m.escola_id AND o.origin_kind='automation' AND o.origin_day=p_day) q
+ WHERE m.escola_id=p_school AND m.automation_enabled),0);
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_event_budget(uuid,date,text) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.klasse_sms_set_priority_reserve(p_school uuid,p_percent integer)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ IF p_percent IS NULL OR p_percent NOT BETWEEN 0 AND 50 THEN RAISE EXCEPTION 'INVALID_PRIORITY_RESERVE' USING ERRCODE='22023'; END IF;
+ UPDATE klasse_connect_private.school_modem SET automation_priority_reserve_percent=p_percent WHERE escola_id=p_school;
+ RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_sms_set_priority_reserve(uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_set_priority_reserve(uuid,integer) TO service_role;
 
 CREATE FUNCTION klasse_connect_private.set_automation_daily_limit(p_school uuid,p_limit integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -244,7 +269,7 @@ BEGIN
  SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
  THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
- budget:=klasse_connect_private.sms_daily_budget(p_school,d);
+ budget:=klasse_connect_private.sms_event_budget(p_school,d,p_event);
  FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
    IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
    SELECT * INTO r FROM klasse_connect_private.automation_source(p_school,p_event,s);

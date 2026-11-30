@@ -692,9 +692,11 @@ $$;
 REVOKE ALL ON FUNCTION public.klasse_connect_finance(uuid,text,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_finance(uuid,text,uuid,text,boolean) TO authenticated;
 
--- SOURCE: automations.sql SHA256 f2769f40987a18da2bf0038ce26402d6b369a3dc8ed80022ff831e10171529ae
+-- SOURCE: automations.sql SHA256 adf64af3be82c89fd6cc54ba0d9e88a5911a1a860a152b0b90184c5f3045e114
 -- Candidate after integrations.sql; no production activation.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_enabled boolean NOT NULL DEFAULT false;
+-- Optional pilot reserve; configured by platform only, no implicit quota increase.
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_priority_reserve_percent smallint NOT NULL DEFAULT 0 CHECK(automation_priority_reserve_percent BETWEEN 0 AND 50);
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_ceiling integer NOT NULL DEFAULT 20 CHECK(automation_daily_ceiling BETWEEN 1 AND 500);
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_limit integer NOT NULL DEFAULT 20 CHECK(automation_daily_limit BETWEEN 1 AND automation_daily_ceiling);
 CREATE TABLE klasse_connect_private.sms_event_catalog (
@@ -805,6 +807,29 @@ RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled),0);
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_daily_budget(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Total reservations stay charged, including cancelled/uncertain jobs.
+-- Only the unused part of the priority reserve is withheld from normal traffic.
+CREATE FUNCTION klasse_connect_private.sms_event_budget(p_school uuid,p_day date,p_event text)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT coalesce((SELECT greatest(0,m.automation_daily_limit-q.used-
+  CASE WHEN coalesce(klasse_connect_private.sms_signal_priority(p_event),5)<=2 THEN 0
+  ELSE greatest(0,ceil(m.automation_daily_limit*m.automation_priority_reserve_percent/100.0)::int-q.priority_used) END)::int
+ FROM klasse_connect_private.school_modem m
+ CROSS JOIN LATERAL (SELECT count(*) AS used,count(*) FILTER(WHERE o.dispatch_priority<=2) AS priority_used
+  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=m.escola_id AND o.origin_kind='automation' AND o.origin_day=p_day) q
+ WHERE m.escola_id=p_school AND m.automation_enabled),0);
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_event_budget(uuid,date,text) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.klasse_sms_set_priority_reserve(p_school uuid,p_percent integer)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ IF p_percent IS NULL OR p_percent NOT BETWEEN 0 AND 50 THEN RAISE EXCEPTION 'INVALID_PRIORITY_RESERVE' USING ERRCODE='22023'; END IF;
+ UPDATE klasse_connect_private.school_modem SET automation_priority_reserve_percent=p_percent WHERE escola_id=p_school;
+ RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_sms_set_priority_reserve(uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_set_priority_reserve(uuid,integer) TO service_role;
 
 CREATE FUNCTION klasse_connect_private.set_automation_daily_limit(p_school uuid,p_limit integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -938,7 +963,7 @@ BEGIN
  SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
  THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
- budget:=klasse_connect_private.sms_daily_budget(p_school,d);
+ budget:=klasse_connect_private.sms_event_budget(p_school,d,p_event);
  FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
    IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
    SELECT * INTO r FROM klasse_connect_private.automation_source(p_school,p_event,s);
@@ -964,7 +989,7 @@ $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_automation_enqueue(uuid,text,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_automation_enqueue(uuid,text,uuid[]) TO service_role;
 
--- SOURCE: operational_automations.sql SHA256 b182c663dbca7149461c3e0d86b23b6a8f4a7a1f71ac7f7484c180ff24f5028e
+-- SOURCE: operational_automations.sql SHA256 da522365b4107fd17ddbfadcd9e1b1fa4b109a88d5b7daeed9b42a13a2949dc4
 -- Candidate after automations.sql. Capture committed canonical transitions only.
 CREATE TABLE klasse_connect_private.sms_source_signals (
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
@@ -991,7 +1016,15 @@ CREATE TABLE klasse_connect_private.sms_capture_recovery (
  entity_id uuid,
  source_version text,
  CHECK((entity_id IS NULL)=(source_version IS NULL)),
- CHECK(entity_id IS NULL OR event_key IN ('admission.decision','admission.documents','scholarship.changed')),
+ session_id uuid,
+ turma_id uuid,
+ matricula_id uuid,
+ offering_id uuid,
+ professor_id uuid,
+ CHECK(entity_id IS NULL OR event_key IN ('admission.decision','admission.documents','scholarship.changed','teacher.assignment','exam.scheduled','results.published','review.decision','schedule.changed','calendar.changed','announcement.published')),
+ CHECK(session_id IS NULL OR entity_id IS NOT NULL AND event_key IN ('exam.scheduled','results.published','review.decision','schedule.changed','calendar.changed','announcement.published')),
+ CHECK(professor_id IS NULL OR entity_id IS NOT NULL AND event_key='teacher.assignment'),
+ CHECK((event_key='teacher.assignment' AND entity_id IS NOT NULL)=(professor_id IS NOT NULL)),
  captured_at timestamptz NOT NULL,
  attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 5),
  next_attempt_at timestamptz NOT NULL,
@@ -1054,8 +1087,34 @@ BEGIN
    CONTINUE;
   END IF;
   BEGIN
-   -- Restore the exact original opaque occurrence, never invent a new version.
-   IF r.entity_id IS NOT NULL THEN
+   -- Audience recovery must not expand a newer publication or a different scope.
+   IF r.session_id IS NOT NULL THEN
+    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_source(p_school,r.event_key,r.entity_id) s
+     WHERE s.source_version=r.source_version AND s.session_id=r.session_id
+      AND s.turma_id IS NOT DISTINCT FROM r.turma_id AND s.matricula_id IS NOT DISTINCT FROM r.matricula_id
+      AND s.offering_id IS NOT DISTINCT FROM r.offering_id) THEN
+     INSERT INTO klasse_connect_private.sms_audience_batches(id,escola_id,event_key,entity_id,source_version,session_id,turma_id,matricula_id,offering_id,captured_at,expires_at)
+      VALUES(r.source_id,p_school,r.event_key,r.entity_id,r.source_version,r.session_id,r.turma_id,r.matricula_id,r.offering_id,r.captured_at,
+       least(r.captured_at+interval '6 hours',(((r.captured_at AT TIME ZONE 'Africa/Luanda')::date+1)::timestamp AT TIME ZONE 'Africa/Luanda')))
+      ON CONFLICT DO NOTHING;
+    END IF;
+    DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=p_school AND event_key=r.event_key AND source_id=r.source_id;
+    total:=total+1;
+    CONTINUE;
+   END IF;
+   -- Teacher identity and original assignment scope must still match.
+   IF r.professor_id IS NOT NULL THEN
+    IF EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.escola_id=p_school AND td.id=r.entity_id AND td.professor_id=r.professor_id
+      AND md5(jsonb_build_array(td.professor_id,td.turma_id,td.curso_matriz_id)::text)=r.source_version) THEN
+     INSERT INTO klasse_connect_private.sms_teacher_assignments(id,escola_id,turma_disciplina_id,professor_id,captured_at)
+      VALUES(r.source_id,p_school,r.entity_id,r.professor_id,r.captured_at) ON CONFLICT DO NOTHING;
+    END IF;
+    IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_teacher_assignments t
+      WHERE t.id=r.source_id AND t.escola_id=p_school AND t.turma_disciplina_id=r.entity_id AND t.professor_id=r.professor_id AND t.invalidated_at IS NULL) THEN
+     DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=p_school AND event_key=r.event_key AND source_id=r.source_id;
+     CONTINUE;
+    END IF;
+   ELSIF r.entity_id IS NOT NULL THEN
     INSERT INTO klasse_connect_private.sms_versioned_occurrences(id,escola_id,event_key,entity_id,source_version)
      VALUES(r.source_id,p_school,r.event_key,r.entity_id,r.source_version) ON CONFLICT DO NOTHING;
     IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_versioned_occurrences v
@@ -1264,7 +1323,7 @@ BEGIN
      WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
      CONTINUE;
    END IF;
-   IF klasse_connect_private.sms_daily_budget(p_school,d)=0 AND EXISTS(
+   IF klasse_connect_private.sms_event_budget(p_school,d,s.event_key)=0 AND EXISTS(
      SELECT 1 FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled) THEN
      UPDATE klasse_connect_private.sms_source_signals SET next_attempt_at=n+interval '5 minutes'
      WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
@@ -1415,7 +1474,7 @@ RETURNS TABLE(candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STAB
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.candidate_sms_recipient(uuid,uuid,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 
--- SOURCE: admission_automations.sql SHA256 98df1a1aa2e9b05908d4b8be7b594eb0510b1953dd2c5d719980f93571e0ed22
+-- SOURCE: admission_automations.sql SHA256 46be5c29fac74adadddb2cb7188930f53613ac4784565b4288e6a5a75f74fa62
 -- Candidate after candidate_consent.sql. One queue, two mutually exclusive identities.
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_candidatura uuid;
 ALTER TABLE klasse_connect_private.sms_outbox DROP CONSTRAINT sms_outbox_origin_contract;
@@ -1589,7 +1648,7 @@ BEGIN
  SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
  THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
- budget:=klasse_connect_private.sms_daily_budget(p_school,d);
+ budget:=klasse_connect_private.sms_event_budget(p_school,d,p_event);
  FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
    IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
    SELECT * INTO r FROM klasse_connect_private.automation_recipient(p_school,p_event,s);
@@ -1803,7 +1862,7 @@ $$;
 
 UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key='scholarship.changed';
 
--- SOURCE: renewal_automations.sql SHA256 ca6548fab787bfd3e39d1f89a9d584d29839cf41ff48d2736b1d97dfe90ba499
+-- SOURCE: renewal_automations.sql SHA256 b2243382205f140afb77a3d7958bee22f3f7370c5a6a27e66c958daa02294a7c
 -- Candidate after scholarship_automations.sql. Do not enable the catalog until
 -- full-schema parity and authorization are verified. No external I/O at START.
 CREATE TABLE klasse_connect_private.sms_renewal_scan (
@@ -2011,7 +2070,7 @@ BEGIN
  PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school AND automation_enabled FOR UPDATE;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences p JOIN klasse_connect_private.sms_event_catalog e
  ON e.key=p.event_key AND e.implemented WHERE p.escola_id=p_school AND p.event_key='enrollment.renewal' AND p.enabled) THEN RETURN 0; END IF;
- IF klasse_connect_private.sms_daily_budget(p_school,d)<=0 THEN RETURN 0; END IF;
+ IF klasse_connect_private.sms_event_budget(p_school,d,'enrollment.renewal')<=0 THEN RETURN 0; END IF;
  SELECT * INTO w FROM klasse_connect_private.renewal_sms_window(p_school);
  IF NOT FOUND THEN RETURN 0; END IF;
  INSERT INTO klasse_connect_private.sms_renewal_scan(escola_id,window_id,next_scan_at)
@@ -2050,7 +2109,7 @@ GRANT EXECUTE ON FUNCTION klasse_connect_private.discover_renewal_sms(uuid) TO s
 -- Intentionally disabled in the catalog until real-schema equivalence and concurrency
 -- tests pass. Synthetic fixture explicitly opts in only in its disposable database.
 
--- SOURCE: audience_automations.sql SHA256 71513ccfd7fe81315abac032677dcedad52f883f95a131ac0d280ff752989249
+-- SOURCE: audience_automations.sql SHA256 f78a57790b97083408f1a54ce6aa6a0f11a548f97587e26ff8310097f2852723
 -- Candidate after renewal_automations.sql. No SMS provider or new scheduler.
 CREATE TABLE klasse_connect_private.sms_audience_batches (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2157,11 +2216,12 @@ REVOKE ALL ON FUNCTION klasse_connect_private.sms_audience_source(uuid,text,uuid
 
 CREATE FUNCTION klasse_connect_private.capture_sms_audience()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE k text:=TG_ARGV[0]; school uuid; entity uuid; src record; n timestamptz:=clock_timestamp(); deadline timestamptz;
+DECLARE k text:=TG_ARGV[0]; school uuid; entity uuid; src record; n timestamptz:=clock_timestamp(); deadline timestamptz; x uuid:=gen_random_uuid(); err text;
 BEGIN
  IF TG_OP='DELETE' THEN school:=OLD.escola_id;entity:=OLD.id;
  ELSE school:=NEW.escola_id;entity:=NEW.id; END IF;
  IF TG_OP='UPDATE' AND (OLD.escola_id IS DISTINCT FROM NEW.escola_id OR OLD.id IS DISTINCT FROM NEW.id) THEN
+   DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=OLD.escola_id AND event_key=k AND entity_id=OLD.id;
    UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n
    WHERE escola_id=OLD.escola_id AND event_key=k AND entity_id=OLD.id AND invalidated_at IS NULL;
  END IF;
@@ -2169,7 +2229,10 @@ BEGIN
    SELECT * INTO src FROM klasse_connect_private.sms_audience_source(school,k,entity);
    IF FOUND THEN
      IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_batches b WHERE b.escola_id=school AND b.event_key=k AND b.entity_id=entity
-      AND b.source_version=src.source_version AND b.invalidated_at IS NULL) THEN RETURN NEW; END IF;
+      AND b.source_version=src.source_version AND b.invalidated_at IS NULL) OR EXISTS(
+      SELECT 1 FROM klasse_connect_private.sms_capture_recovery r WHERE r.escola_id=school AND r.event_key=k AND r.entity_id=entity
+      AND r.source_version=src.source_version) THEN RETURN NEW; END IF;
+     DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=school AND event_key=k AND entity_id=entity;
      UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n
      WHERE escola_id=school AND event_key=k AND entity_id=entity AND invalidated_at IS NULL;
      IF EXISTS(SELECT 1 FROM klasse_connect_private.school_modem m
@@ -2177,12 +2240,21 @@ BEGIN
         JOIN klasse_connect_private.sms_event_catalog c ON c.key=p.event_key AND c.implemented
         WHERE m.escola_id=school AND m.automation_enabled) THEN
        deadline:=least(n+interval '6 hours',(((n AT TIME ZONE 'Africa/Luanda')::date+1)::timestamp AT TIME ZONE 'Africa/Luanda'));
-       INSERT INTO klasse_connect_private.sms_audience_batches(escola_id,event_key,entity_id,source_version,session_id,turma_id,matricula_id,offering_id,captured_at,expires_at)
-       VALUES(school,k,entity,src.source_version,src.session_id,src.turma_id,src.matricula_id,src.offering_id,n,deadline);
+       BEGIN
+        INSERT INTO klasse_connect_private.sms_audience_batches(id,escola_id,event_key,entity_id,source_version,session_id,turma_id,matricula_id,offering_id,captured_at,expires_at)
+        VALUES(x,school,k,entity,src.source_version,src.session_id,src.turma_id,src.matricula_id,src.offering_id,n,deadline);
+       EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS err=RETURNED_SQLSTATE;
+        INSERT INTO klasse_connect_private.sms_capture_recovery(escola_id,event_key,source_id,entity_id,source_version,session_id,turma_id,matricula_id,offering_id,captured_at,next_attempt_at,last_sqlstate)
+         VALUES(school,k,x,entity,src.source_version,src.session_id,src.turma_id,src.matricula_id,src.offering_id,n,n,err)
+         ON CONFLICT DO NOTHING;
+        PERFORM klasse_connect_private.record_sms_prequeue_fault(school,k,'capture',err);
+       END;
      END IF;
      RETURN NEW;
    END IF;
  END IF;
+ DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=school AND event_key=k AND entity_id=entity;
  UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n
  WHERE escola_id=school AND event_key=k AND entity_id=entity AND invalidated_at IS NULL;
  IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
@@ -2272,8 +2344,10 @@ BEGIN
  JOIN klasse_connect_private.sms_event_catalog e ON e.key=x.event_key AND e.implemented
  JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=x.escola_id AND p.event_key=x.event_key AND p.enabled
  WHERE x.escola_id=p_school AND x.completed_at IS NULL AND x.invalidated_at IS NULL AND x.expires_at>n
- ORDER BY x.captured_at,x.id LIMIT 1 FOR UPDATE OF x SKIP LOCKED;
+ AND klasse_connect_private.sms_event_budget(p_school,d,x.event_key)>0
+ ORDER BY klasse_connect_private.sms_signal_priority(x.event_key),x.captured_at,x.id LIMIT 1 FOR UPDATE OF x SKIP LOCKED;
  IF NOT FOUND THEN RETURN 0; END IF;
+ budget:=klasse_connect_private.sms_event_budget(p_school,d,b.event_key);
  IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_source(p_school,b.event_key,b.entity_id) s
  WHERE s.source_version=b.source_version AND s.session_id=b.session_id) THEN
    UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n WHERE id=b.id AND escola_id=p_school;
@@ -2336,7 +2410,7 @@ $$;
 
 -- Candidate adapters; do not enable until fixture, real-schema and capacity gates pass.
 
--- SOURCE: teacher_automations.sql SHA256 8de5c8c3c0c0e54e1aeccfc82b3db8b6d47cff1e3d8c9e0a6404fa41eb1fa0d6
+-- SOURCE: teacher_automations.sql SHA256 46736115180c5beb5021aada946f201894c063878bbf9a5992bf08f3b31225ce
 -- Candidate after audience_automations.sql. A professor is not a student.
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_professor uuid;
 ALTER TABLE klasse_connect_private.sms_outbox DROP CONSTRAINT sms_outbox_origin_contract;
@@ -2372,11 +2446,12 @@ CREATE UNIQUE INDEX sms_teacher_assignment_current ON klasse_connect_private.sms
 -- and published curriculum after the enclosing assignment transaction commits.
 CREATE FUNCTION klasse_connect_private.capture_teacher_assignment_sms()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE k constant text:='teacher.assignment'; x uuid; n timestamptz:=clock_timestamp();
+DECLARE k constant text:='teacher.assignment'; x uuid:=gen_random_uuid(); n timestamptz:=clock_timestamp(); err text;
 BEGIN
  IF TG_OP IN ('UPDATE','DELETE') THEN
    IF TG_OP='UPDATE' AND (NEW.escola_id,NEW.id,NEW.professor_id,NEW.turma_id,NEW.curso_matriz_id) IS NOT DISTINCT FROM
       (OLD.escola_id,OLD.id,OLD.professor_id,OLD.turma_id,OLD.curso_matriz_id) THEN RETURN NEW; END IF;
+   DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=OLD.escola_id AND event_key=k AND entity_id=OLD.id;
    UPDATE klasse_connect_private.sms_teacher_assignments SET invalidated_at=n
    WHERE escola_id=OLD.escola_id AND turma_disciplina_id=OLD.id AND invalidated_at IS NULL;
  END IF;
@@ -2385,8 +2460,17 @@ BEGIN
   JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=m.escola_id AND p.event_key=k AND p.enabled
   JOIN klasse_connect_private.sms_event_catalog e ON e.key=p.event_key AND e.implemented
   WHERE m.escola_id=NEW.escola_id AND m.automation_enabled) THEN RETURN NEW; END IF;
- INSERT INTO klasse_connect_private.sms_teacher_assignments(escola_id,turma_disciplina_id,professor_id,captured_at)
- VALUES(NEW.escola_id,NEW.id,NEW.professor_id,n) RETURNING id INTO x;
+ BEGIN
+  INSERT INTO klasse_connect_private.sms_teacher_assignments(id,escola_id,turma_disciplina_id,professor_id,captured_at)
+  VALUES(x,NEW.escola_id,NEW.id,NEW.professor_id,n);
+ EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS err=RETURNED_SQLSTATE;
+  INSERT INTO klasse_connect_private.sms_capture_recovery(escola_id,event_key,source_id,entity_id,source_version,professor_id,captured_at,next_attempt_at,last_sqlstate)
+   VALUES(NEW.escola_id,k,x,NEW.id,md5(jsonb_build_array(NEW.professor_id,NEW.turma_id,NEW.curso_matriz_id)::text),NEW.professor_id,n,n,err)
+   ON CONFLICT DO NOTHING;
+  PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,k,'capture',err);
+  RETURN NEW;
+ END;
  PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,k,x);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
@@ -2481,7 +2565,7 @@ BEGIN
  SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
  THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
- budget:=klasse_connect_private.sms_daily_budget(p_school,d);
+ budget:=klasse_connect_private.sms_event_budget(p_school,d,p_event);
  FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
    IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
    SELECT * INTO r FROM klasse_connect_private.automation_dispatch_recipient(p_school,p_event,s);
@@ -2502,7 +2586,7 @@ END $$;
 
 -- Candidate remains unavailable outside disposable tests until homologated.
 
--- SOURCE: observability.sql SHA256 31d5d6d7c4c04eab9ea8549ef85fc6a81ac01386828e5f3122515d5a54a831f1
+-- SOURCE: observability.sql SHA256 81091d74ce20ac4ba7e57d515b29211a9377bf09c4892da98e8e9bb02d34d06e
 -- School-scoped operational diagnostics, after all source adapters.
 CREATE INDEX sms_signal_school_recent_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at DESC);
 CREATE FUNCTION klasse_connect_private.sms_school_health(p_school uuid)
@@ -2515,7 +2599,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  WHEN h.absent>0 THEN 'modem_absent' ELSE 'modem_not_ready' END,
  'last_seen_at',h.last_seen,'hosts_online',h.online,'hosts_paired',h.paired,
  'automation_enabled',coalesce(m.automation_enabled,false),
- 'daily_limit',m.automation_daily_limit,'daily_remaining',CASE WHEN m.automation_enabled THEN klasse_connect_private.sms_daily_budget(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date) END,
+ 'daily_limit',m.automation_daily_limit,'priority_reserve_percent',m.automation_priority_reserve_percent,
+ 'normal_remaining',klasse_connect_private.sms_event_budget(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date,'announcement.published'),'daily_remaining',CASE WHEN m.automation_enabled THEN klasse_connect_private.sms_daily_budget(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date) END,
  'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
  'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
  'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,

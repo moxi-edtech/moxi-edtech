@@ -113,3 +113,27 @@ DO $$ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='announcement.published')<>2 THEN RAISE EXCEPTION 'notice audience'; END IF;
  IF has_function_privilege('authenticated','klasse_connect_private.discover_sms_audiences(uuid)','EXECUTE') OR has_table_privilege('authenticated','klasse_connect_private.sms_audience_targets','SELECT') THEN RAISE EXCEPTION 'audience exposure'; END IF;
 END $$;
+
+-- A failed audience batch INSERT preserves its exact publication, not a scan.
+BEGIN;
+CREATE FUNCTION pg_temp.fail_audience_batch() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'fixture batch failure' USING ERRCODE='40001'; END $$;
+CREATE TRIGGER fixture_audience_batch BEFORE INSERT ON klasse_connect_private.sms_audience_batches FOR EACH ROW EXECUTE FUNCTION pg_temp.fail_audience_batch();
+INSERT INTO public.notices VALUES
+ ('d0000000-0000-4000-8000-000000000091','10000000-0000-4000-8000-000000000001','responsaveis',now()),
+ ('d0000000-0000-4000-8000-000000000092','10000000-0000-4000-8000-000000000001','responsaveis',now());
+DELETE FROM public.notices WHERE id='d0000000-0000-4000-8000-000000000092';
+DROP TRIGGER fixture_audience_batch ON klasse_connect_private.sms_audience_batches;
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; r record;
+BEGIN
+ SELECT * INTO r FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=s AND entity_id='d0000000-0000-4000-8000-000000000091';
+ IF r.source_id IS NULL OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_capture_recovery WHERE entity_id='d0000000-0000-4000-8000-000000000092') THEN RAISE EXCEPTION 'audience capture or cancellation lost'; END IF;
+ PERFORM klasse_connect_private.recover_sms_captures(s);
+ PERFORM klasse_connect_private.recover_sms_captures(s);
+ IF (SELECT count(*) FROM klasse_connect_private.sms_audience_batches b WHERE b.id=r.source_id AND b.captured_at=r.captured_at AND b.source_version=r.source_version AND b.session_id=r.session_id)<>1
+ OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_capture_recovery WHERE source_id=r.source_id)
+ OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_batches WHERE entity_id='d0000000-0000-4000-8000-000000000092')
+ THEN RAISE EXCEPTION 'audience recovery incorrect'; END IF;
+END $$;
+ROLLBACK;

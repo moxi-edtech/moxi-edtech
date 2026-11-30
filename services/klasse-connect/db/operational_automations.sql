@@ -25,7 +25,15 @@ CREATE TABLE klasse_connect_private.sms_capture_recovery (
  entity_id uuid,
  source_version text,
  CHECK((entity_id IS NULL)=(source_version IS NULL)),
- CHECK(entity_id IS NULL OR event_key IN ('admission.decision','admission.documents','scholarship.changed')),
+ session_id uuid,
+ turma_id uuid,
+ matricula_id uuid,
+ offering_id uuid,
+ professor_id uuid,
+ CHECK(entity_id IS NULL OR event_key IN ('admission.decision','admission.documents','scholarship.changed','teacher.assignment','exam.scheduled','results.published','review.decision','schedule.changed','calendar.changed','announcement.published')),
+ CHECK(session_id IS NULL OR entity_id IS NOT NULL AND event_key IN ('exam.scheduled','results.published','review.decision','schedule.changed','calendar.changed','announcement.published')),
+ CHECK(professor_id IS NULL OR entity_id IS NOT NULL AND event_key='teacher.assignment'),
+ CHECK((event_key='teacher.assignment' AND entity_id IS NOT NULL)=(professor_id IS NOT NULL)),
  captured_at timestamptz NOT NULL,
  attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 5),
  next_attempt_at timestamptz NOT NULL,
@@ -88,8 +96,34 @@ BEGIN
    CONTINUE;
   END IF;
   BEGIN
-   -- Restore the exact original opaque occurrence, never invent a new version.
-   IF r.entity_id IS NOT NULL THEN
+   -- Audience recovery must not expand a newer publication or a different scope.
+   IF r.session_id IS NOT NULL THEN
+    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_source(p_school,r.event_key,r.entity_id) s
+     WHERE s.source_version=r.source_version AND s.session_id=r.session_id
+      AND s.turma_id IS NOT DISTINCT FROM r.turma_id AND s.matricula_id IS NOT DISTINCT FROM r.matricula_id
+      AND s.offering_id IS NOT DISTINCT FROM r.offering_id) THEN
+     INSERT INTO klasse_connect_private.sms_audience_batches(id,escola_id,event_key,entity_id,source_version,session_id,turma_id,matricula_id,offering_id,captured_at,expires_at)
+      VALUES(r.source_id,p_school,r.event_key,r.entity_id,r.source_version,r.session_id,r.turma_id,r.matricula_id,r.offering_id,r.captured_at,
+       least(r.captured_at+interval '6 hours',(((r.captured_at AT TIME ZONE 'Africa/Luanda')::date+1)::timestamp AT TIME ZONE 'Africa/Luanda')))
+      ON CONFLICT DO NOTHING;
+    END IF;
+    DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=p_school AND event_key=r.event_key AND source_id=r.source_id;
+    total:=total+1;
+    CONTINUE;
+   END IF;
+   -- Teacher identity and original assignment scope must still match.
+   IF r.professor_id IS NOT NULL THEN
+    IF EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.escola_id=p_school AND td.id=r.entity_id AND td.professor_id=r.professor_id
+      AND md5(jsonb_build_array(td.professor_id,td.turma_id,td.curso_matriz_id)::text)=r.source_version) THEN
+     INSERT INTO klasse_connect_private.sms_teacher_assignments(id,escola_id,turma_disciplina_id,professor_id,captured_at)
+      VALUES(r.source_id,p_school,r.entity_id,r.professor_id,r.captured_at) ON CONFLICT DO NOTHING;
+    END IF;
+    IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_teacher_assignments t
+      WHERE t.id=r.source_id AND t.escola_id=p_school AND t.turma_disciplina_id=r.entity_id AND t.professor_id=r.professor_id AND t.invalidated_at IS NULL) THEN
+     DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=p_school AND event_key=r.event_key AND source_id=r.source_id;
+     CONTINUE;
+    END IF;
+   ELSIF r.entity_id IS NOT NULL THEN
     INSERT INTO klasse_connect_private.sms_versioned_occurrences(id,escola_id,event_key,entity_id,source_version)
      VALUES(r.source_id,p_school,r.event_key,r.entity_id,r.source_version) ON CONFLICT DO NOTHING;
     IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_versioned_occurrences v
@@ -298,7 +332,7 @@ BEGIN
      WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
      CONTINUE;
    END IF;
-   IF klasse_connect_private.sms_daily_budget(p_school,d)=0 AND EXISTS(
+   IF klasse_connect_private.sms_event_budget(p_school,d,s.event_key)=0 AND EXISTS(
      SELECT 1 FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled) THEN
      UPDATE klasse_connect_private.sms_source_signals SET next_attempt_at=n+interval '5 minutes'
      WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;

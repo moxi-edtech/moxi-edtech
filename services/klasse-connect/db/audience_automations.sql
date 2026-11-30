@@ -105,11 +105,12 @@ REVOKE ALL ON FUNCTION klasse_connect_private.sms_audience_source(uuid,text,uuid
 
 CREATE FUNCTION klasse_connect_private.capture_sms_audience()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE k text:=TG_ARGV[0]; school uuid; entity uuid; src record; n timestamptz:=clock_timestamp(); deadline timestamptz;
+DECLARE k text:=TG_ARGV[0]; school uuid; entity uuid; src record; n timestamptz:=clock_timestamp(); deadline timestamptz; x uuid:=gen_random_uuid(); err text;
 BEGIN
  IF TG_OP='DELETE' THEN school:=OLD.escola_id;entity:=OLD.id;
  ELSE school:=NEW.escola_id;entity:=NEW.id; END IF;
  IF TG_OP='UPDATE' AND (OLD.escola_id IS DISTINCT FROM NEW.escola_id OR OLD.id IS DISTINCT FROM NEW.id) THEN
+   DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=OLD.escola_id AND event_key=k AND entity_id=OLD.id;
    UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n
    WHERE escola_id=OLD.escola_id AND event_key=k AND entity_id=OLD.id AND invalidated_at IS NULL;
  END IF;
@@ -117,7 +118,10 @@ BEGIN
    SELECT * INTO src FROM klasse_connect_private.sms_audience_source(school,k,entity);
    IF FOUND THEN
      IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_batches b WHERE b.escola_id=school AND b.event_key=k AND b.entity_id=entity
-      AND b.source_version=src.source_version AND b.invalidated_at IS NULL) THEN RETURN NEW; END IF;
+      AND b.source_version=src.source_version AND b.invalidated_at IS NULL) OR EXISTS(
+      SELECT 1 FROM klasse_connect_private.sms_capture_recovery r WHERE r.escola_id=school AND r.event_key=k AND r.entity_id=entity
+      AND r.source_version=src.source_version) THEN RETURN NEW; END IF;
+     DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=school AND event_key=k AND entity_id=entity;
      UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n
      WHERE escola_id=school AND event_key=k AND entity_id=entity AND invalidated_at IS NULL;
      IF EXISTS(SELECT 1 FROM klasse_connect_private.school_modem m
@@ -125,12 +129,21 @@ BEGIN
         JOIN klasse_connect_private.sms_event_catalog c ON c.key=p.event_key AND c.implemented
         WHERE m.escola_id=school AND m.automation_enabled) THEN
        deadline:=least(n+interval '6 hours',(((n AT TIME ZONE 'Africa/Luanda')::date+1)::timestamp AT TIME ZONE 'Africa/Luanda'));
-       INSERT INTO klasse_connect_private.sms_audience_batches(escola_id,event_key,entity_id,source_version,session_id,turma_id,matricula_id,offering_id,captured_at,expires_at)
-       VALUES(school,k,entity,src.source_version,src.session_id,src.turma_id,src.matricula_id,src.offering_id,n,deadline);
+       BEGIN
+        INSERT INTO klasse_connect_private.sms_audience_batches(id,escola_id,event_key,entity_id,source_version,session_id,turma_id,matricula_id,offering_id,captured_at,expires_at)
+        VALUES(x,school,k,entity,src.source_version,src.session_id,src.turma_id,src.matricula_id,src.offering_id,n,deadline);
+       EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS err=RETURNED_SQLSTATE;
+        INSERT INTO klasse_connect_private.sms_capture_recovery(escola_id,event_key,source_id,entity_id,source_version,session_id,turma_id,matricula_id,offering_id,captured_at,next_attempt_at,last_sqlstate)
+         VALUES(school,k,x,entity,src.source_version,src.session_id,src.turma_id,src.matricula_id,src.offering_id,n,n,err)
+         ON CONFLICT DO NOTHING;
+        PERFORM klasse_connect_private.record_sms_prequeue_fault(school,k,'capture',err);
+       END;
      END IF;
      RETURN NEW;
    END IF;
  END IF;
+ DELETE FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=school AND event_key=k AND entity_id=entity;
  UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n
  WHERE escola_id=school AND event_key=k AND entity_id=entity AND invalidated_at IS NULL;
  IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
@@ -220,8 +233,10 @@ BEGIN
  JOIN klasse_connect_private.sms_event_catalog e ON e.key=x.event_key AND e.implemented
  JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=x.escola_id AND p.event_key=x.event_key AND p.enabled
  WHERE x.escola_id=p_school AND x.completed_at IS NULL AND x.invalidated_at IS NULL AND x.expires_at>n
- ORDER BY x.captured_at,x.id LIMIT 1 FOR UPDATE OF x SKIP LOCKED;
+ AND klasse_connect_private.sms_event_budget(p_school,d,x.event_key)>0
+ ORDER BY klasse_connect_private.sms_signal_priority(x.event_key),x.captured_at,x.id LIMIT 1 FOR UPDATE OF x SKIP LOCKED;
  IF NOT FOUND THEN RETURN 0; END IF;
+ budget:=klasse_connect_private.sms_event_budget(p_school,d,b.event_key);
  IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_source(p_school,b.event_key,b.entity_id) s
  WHERE s.source_version=b.source_version AND s.session_id=b.session_id) THEN
    UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n WHERE id=b.id AND escola_id=p_school;

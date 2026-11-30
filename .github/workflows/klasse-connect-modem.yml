@@ -55,6 +55,10 @@ jobs:
         run: |
           python3 services/klasse-connect/db/prepare_rate_limit_fixture.py | psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1
           psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_request_limit.sql
+      - name: Distributed API guard saturation (concurrent PostgreSQL connections)
+        env:
+          PGPASSWORD: test-only
+        run: python3 services/klasse-connect/db/test_request_saturation.py
       - name: Queue contract
         env:
           PGPASSWORD: test-only

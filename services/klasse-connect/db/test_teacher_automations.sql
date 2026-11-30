@@ -54,3 +54,33 @@ BEGIN
  IF klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'teacher refusal failed'; END IF;
  IF has_function_privilege('authenticated','public.klasse_sms_record_teacher_refusal(uuid,uuid)','EXECUTE') OR has_function_privilege('authenticated','klasse_connect_private.teacher_sms_recipient(uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'teacher recipient exposure'; END IF;
 END $$;
+
+BEGIN;
+CREATE FUNCTION pg_temp.fail_teacher_assignment() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'fixture assignment failure' USING ERRCODE='40001'; END $$;
+CREATE TRIGGER fixture_teacher_assignment BEFORE INSERT ON klasse_connect_private.sms_teacher_assignments FOR EACH ROW EXECUTE FUNCTION pg_temp.fail_teacher_assignment();
+UPDATE public.turma_disciplinas SET professor_id='e0000000-0000-4000-8000-000000000001' WHERE id='d0000000-0000-4000-8000-000000000002';
+DO $$
+DECLARE first_id uuid;
+BEGIN
+ SELECT source_id INTO first_id FROM klasse_connect_private.sms_capture_recovery WHERE entity_id='d0000000-0000-4000-8000-000000000002' AND event_key='teacher.assignment';
+ IF first_id IS NULL THEN RAISE EXCEPTION 'teacher recovery missing'; END IF;
+ UPDATE public.turma_disciplinas SET professor_id='e0000000-0000-4000-8000-000000000002' WHERE id='d0000000-0000-4000-8000-000000000002';
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_capture_recovery WHERE source_id=first_id) THEN RAISE EXCEPTION 'obsolete teacher recovery'; END IF;
+END $$;
+DROP TRIGGER fixture_teacher_assignment ON klasse_connect_private.sms_teacher_assignments;
+DO $$
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; r record;
+BEGIN
+ SELECT * INTO r FROM klasse_connect_private.sms_capture_recovery WHERE escola_id=s AND entity_id='d0000000-0000-4000-8000-000000000002' AND event_key='teacher.assignment';
+ IF r.source_id IS NULL THEN RAISE EXCEPTION 'new teacher recovery missing'; END IF;
+ PERFORM klasse_connect_private.recover_sms_captures(s);
+ PERFORM klasse_connect_private.recover_sms_captures(s);
+ IF (SELECT count(*) FROM klasse_connect_private.sms_teacher_assignments t WHERE t.id=r.source_id AND t.professor_id=r.professor_id AND t.captured_at=r.captured_at)<>1
+ OR (SELECT count(*) FROM klasse_connect_private.sms_source_signals x WHERE x.source_id=r.source_id AND x.captured_at=r.captured_at)<>1
+ OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_capture_recovery WHERE source_id=r.source_id)
+ THEN RAISE EXCEPTION 'teacher recovery incorrect'; END IF;
+ -- Existing opt-out still blocks restored assignment.
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.automation_dispatch_recipient(s,'teacher.assignment',r.source_id)) THEN RAISE EXCEPTION 'teacher refusal bypass after recovery'; END IF;
+END $$;
+ROLLBACK;
