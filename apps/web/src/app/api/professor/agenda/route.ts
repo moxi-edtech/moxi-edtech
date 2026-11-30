@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
-import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
+import { readTeacherAssignments, TeacherAssignmentReadError } from '@/lib/professor/read-teacher-assignments'
 import { applyKf2ListInvariants } from '@/lib/kf2'
 import type { Database } from '~types/supabase'
 import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/academic-year/context'
@@ -8,9 +8,7 @@ import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/acad
 type QuadroRow = { slot_id: string | null; turma_id: string | null; disciplina_id: string | null; sala_id: string | null }
 type SlotRow = { id: string; turno_id: string | null; ordem: number | null; inicio: string | null; fim: string | null; dia_semana: number | null; is_intervalo: boolean | null }
 type TurmaRow = { id: string; nome: string | null; sala: string | null }
-type DisciplinaRow = { id: string; nome: string | null }
 type SalaRow = { id: string; nome: string | null }
-type AssignmentRow = { turma_id: string | null; disciplina_id: string | null }
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -23,57 +21,45 @@ export async function GET(req: Request) {
     const user = userRes?.user
     if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id)
-    if (!escolaId) return NextResponse.json({ ok: true, items: [] })
+    const url = new URL(req.url)
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
-      requestedAcademicYearId: new URL(req.url).searchParams.get('ano_letivo_id'),
+      requestedAcademicYearId: url.searchParams.get('ano_letivo_id'),
+      requestedEscolaId: url.searchParams.get('escola_id'),
       operation: 'READ',
     })
+    const escolaId = academicContext.escolaId
+    const { items: assignments, professorId } = await readTeacherAssignments(supabase, user.id, academicContext)
+    const allowedPairs = new Map(assignments.map(row => [`${row.turma.id}:${row.disciplina.id}`, row]))
+    const allowedTurmaIds = [...new Set(assignments.map(row => row.turma.id))]
+    const empty = () => NextResponse.json({ ok: true, context: academicContext, items: [] })
+    if (!professorId || !allowedTurmaIds.length) return empty()
 
-    const { data: prof } = await applyKf2ListInvariants(
-      supabase
-        .from('professores')
-        .select('id')
-        .eq('profile_id', user.id)
-        .eq('escola_id', escolaId),
-      { defaultLimit: 1 }
-    ).maybeSingle()
-
-    if (!prof?.id) return NextResponse.json({ ok: true, items: [] })
-
-    const allowedPairs = new Set<string>()
-    const { data: assignments } = await supabase
-      .from('turma_disciplinas_professores')
-      .select('turma_id, disciplina_id')
-      .eq('escola_id', escolaId)
-      .eq('professor_id', prof.id)
-
-    for (const row of ((assignments as AssignmentRow[]) || [])) {
-      if (row.turma_id && row.disciplina_id) allowedPairs.add(`${row.turma_id}:${row.disciplina_id}`)
-    }
-
-    if (allowedPairs.size === 0) return NextResponse.json({ ok: true, items: [] })
-
-    const { data: publishedVersions } = await supabase
+    // Restrict official timetable versions before reading slots. A published
+    // historical version must never leak into today's operational agenda.
+    const { data: publishedVersions, error: versionError } = await supabase
       .from('horario_versoes')
-      .select('id')
+      .select('id, turma_id')
       .eq('escola_id', escolaId)
       .eq('status', 'publicada')
-
-    const publishedVersionIds = (publishedVersions || []).map((row: { id: string }) => row.id)
-    if (publishedVersionIds.length === 0) return NextResponse.json({ ok: true, items: [] })
-
-    const { data: quadroRows, error: quadroErr } = await applyKf2ListInvariants(
-      supabase
-        .from('quadro_horarios')
-        .select('slot_id, turma_id, disciplina_id, sala_id')
-        .eq('escola_id', escolaId)
-        .eq('professor_id', prof.id)
-        .in('versao_id', publishedVersionIds)
-    )
-
-    if (quadroErr) return NextResponse.json({ ok: false, error: quadroErr.message }, { status: 400 })
+      .in('turma_id', allowedTurmaIds)
+      .limit(1000)
+    if (versionError || publishedVersions?.length === 1000) throw new TeacherAssignmentReadError('Não foi possível confirmar as versões dos horários.', 503)
+    const versions = new Map((publishedVersions ?? []).map(row => [row.id, row.turma_id]))
+    if (!versions.size) return empty()
+    const { data, error: quadroErr } = await supabase
+      .from('quadro_horarios')
+      .select('slot_id, turma_id, disciplina_id, sala_id, versao_id')
+      .eq('escola_id', escolaId)
+      .eq('professor_id', professorId)
+      .in('versao_id', [...versions.keys()])
+      .in('turma_id', allowedTurmaIds)
+      .limit(1000)
+    if (quadroErr || data?.length === 1000) throw new TeacherAssignmentReadError('Não foi possível confirmar os tempos lectivos.', 503)
+    const quadroRows = (data ?? []).filter(row =>
+      row.turma_id && row.disciplina_id && row.versao_id &&
+      versions.get(row.versao_id) === row.turma_id &&
+      allowedPairs.has(`${row.turma_id}:${row.disciplina_id}`))
 
     const slotIds: string[] = Array.from(
       new Set((quadroRows || []).map((r: QuadroRow) => r.slot_id).filter((id): id is string => Boolean(id)))
@@ -81,14 +67,11 @@ export async function GET(req: Request) {
     const turmaIds: string[] = Array.from(
       new Set((quadroRows || []).map((r: QuadroRow) => r.turma_id).filter((id): id is string => Boolean(id)))
     )
-    const disciplinaIds: string[] = Array.from(
-      new Set((quadroRows || []).map((r: QuadroRow) => r.disciplina_id).filter((id): id is string => Boolean(id)))
-    )
     const salaIds: string[] = Array.from(
       new Set((quadroRows || []).map((r: QuadroRow) => r.sala_id).filter((id): id is string => Boolean(id)))
     )
 
-    const [slotsRes, turmasRes, discRes, salasRes] = await Promise.all([
+    const [slotsRes, turmasRes, salasRes] = await Promise.all([
       slotIds.length
         ? applyKf2ListInvariants(
             supabase
@@ -105,18 +88,10 @@ export async function GET(req: Request) {
               .select('id, nome, sala, session_id')
               .eq('escola_id', escolaId)
               .eq('session_id', academicContext.anoLetivoId)
+              .eq('ano_letivo_id', academicContext.anoLetivoId)
               .in('id', turmaIds)
           )
         : Promise.resolve({ data: [] as TurmaRow[] }),
-      disciplinaIds.length
-        ? applyKf2ListInvariants(
-            supabase
-              .from('disciplinas_catalogo')
-              .select('id, nome')
-              .eq('escola_id', escolaId)
-              .in('id', disciplinaIds)
-          )
-        : Promise.resolve({ data: [] as DisciplinaRow[] }),
       salaIds.length
         ? applyKf2ListInvariants(
             supabase
@@ -128,6 +103,7 @@ export async function GET(req: Request) {
         : Promise.resolve({ data: [] as SalaRow[] }),
     ])
 
+    if ([slotsRes, turmasRes, salasRes].some(result => 'error' in result && result.error)) throw new TeacherAssignmentReadError('Não foi possível confirmar os dados do horário.', 503)
     const slotMap = new Map<string, SlotRow>()
     for (const s of ((slotsRes as { data?: SlotRow[] }).data || [])) slotMap.set(s.id, s)
     const turmaMap = new Map<string, string | null>()
@@ -136,26 +112,21 @@ export async function GET(req: Request) {
       turmaMap.set(t.id, t.nome ?? null)
       turmaSalaMap.set(t.id, t.sala ?? null)
     }
-    const discMap = new Map<string, string | null>()
-    for (const d of ((discRes as { data?: DisciplinaRow[] }).data || [])) discMap.set(d.id, d.nome ?? null)
     const salaMap = new Map<string, string | null>()
     for (const s of ((salasRes as { data?: SalaRow[] }).data || [])) salaMap.set(s.id, s.nome ?? null)
 
     const items = (quadroRows || [])
-      .filter((row: QuadroRow) => {
-        if (!row.turma_id || !row.disciplina_id) return false
-        return allowedPairs.has(`${row.turma_id}:${row.disciplina_id}`)
-      })
       .map((row: QuadroRow) => {
         if (!row.slot_id || !row.turma_id || !row.disciplina_id) return null
         const slot = slotMap.get(row.slot_id)
-        if (!slot || slot.is_intervalo) return null
+        const assignment = allowedPairs.get(`${row.turma_id}:${row.disciplina_id}`)
+        if (!assignment || !turmaMap.has(row.turma_id) || !assignment.turma.nome || !assignment.disciplina.nome || !slot || slot.is_intervalo || !slot.inicio || !slot.fim) return null
         return {
           slot_id: row.slot_id,
           turma_id: row.turma_id,
           disciplina_id: row.disciplina_id,
-          turma_nome: turmaMap.get(row.turma_id) || null,
-          disciplina_nome: discMap.get(row.disciplina_id) || null,
+          turma_nome: assignment.turma.nome,
+          disciplina_nome: assignment.disciplina.nome,
           sala_id: row.sala_id ?? null,
           sala_nome: row.sala_id
             ? salaMap.get(row.sala_id) || null
@@ -174,7 +145,8 @@ export async function GET(req: Request) {
     if (err instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: err.code, message: err.message }, { status: err.status })
     }
-    const message = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ ok: false, error: message }, { status: 500 })
+    if (err instanceof TeacherAssignmentReadError) return NextResponse.json({ ok: false, error: err.message }, { status: err.status })
+    console.error({ event: 'academico.professor_agenda_read', error_code: 'UNEXPECTED_ERROR' })
+    return NextResponse.json({ ok: false, error: 'Não foi possível consultar a agenda.' }, { status: 500 })
   }
 }
