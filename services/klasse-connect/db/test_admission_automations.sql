@@ -8,9 +8,9 @@ SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-0000000000
 SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-000000000001','admission.documents',true);
 RESET ROLE;
 SET ROLE service_role;
-DO $ BEGIN
+DO $$ BEGIN
  IF NOT public.klasse_sms_record_candidate_consent('10000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000006',NULL,NULL,NULL,true) THEN RAISE EXCEPTION 'candidate refusal without prior consent'; END IF;
-END $;
+END $$;
 RESET ROLE;
 UPDATE public.candidaturas SET status='aguardando_pagamento' WHERE id='a0000000-0000-4000-8000-000000000004';
 UPDATE public.candidaturas SET status='pendente',dados_candidato=dados_candidato||jsonb_build_object('pendencias',jsonb_build_array(jsonb_build_object('id','bi_candidato')),'pendencia_at',now(),'pendencia_expira_at',now()+interval '1 day') WHERE id='a0000000-0000-4000-8000-000000000005';
