@@ -11,7 +11,7 @@ DECLARE v_school uuid:=public.current_tenant_escola_id(); v_default_modelo uuid;
   v_updated integer:=0; v_inserted integer:=0; v_obsolete integer:=0; v_class record;
 BEGIN
   IF v_school IS NULL OR p_escola_id IS DISTINCT FROM v_school OR NOT coalesce(
-    public.user_has_role_in_school(v_school,ARRAY['admin_escola','secretaria','admin']),false)
+    public.user_has_role_in_school(v_school,ARRAY['admin_escola','admin','admin_financeiro','admin_secretaria','diretor','super_admin','global_admin']),false)
   THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_FORBIDDEN' USING ERRCODE='42501'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.escola_id=v_school AND y.id=p_ano_letivo_id AND y.ativo)
   THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;
@@ -181,6 +181,72 @@ CREATE CONSTRAINT TRIGGER trg_curriculum_publication_materialized
 AFTER INSERT OR UPDATE OR DELETE ON public.curso_curriculos
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION internal.assert_published_curriculum_materialized();
 
+-- RLS does not apply to TRUNCATE. Strip unnecessary table-wide privileges
+-- from API roles, without changing normal row-level CRUD policies.
+REVOKE TRUNCATE, TRIGGER, REFERENCES ON public.curso_curriculos,public.curso_matriz,public.turma_disciplinas,public.avaliacoes FROM PUBLIC,anon,authenticated;
+
+-- Serialize direct matrix edits with publication. Published/archived matrix
+-- semantics are immutable: create a new draft to change them. Computed status
+-- fields and ordering are deliberately excluded from the semantic comparison.
+CREATE FUNCTION internal.guard_curriculum_matrix_write()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $matrix$
+DECLARE v_row record; v_parent record; v_id uuid; v_school uuid; v_ids uuid[];
+BEGIN
+ IF current_setting('transaction_isolation')<>'read committed' THEN
+   RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+ IF TG_OP='INSERT' THEN v_ids:=ARRAY[NEW.curso_curriculo_id]; v_school:=NEW.escola_id;
+ ELSIF TG_OP='DELETE' THEN v_ids:=ARRAY[OLD.curso_curriculo_id]; v_school:=OLD.escola_id;
+ ELSE
+   IF NEW.escola_id IS DISTINCT FROM OLD.escola_id THEN RAISE EXCEPTION 'CURRICULUM_MATRIX_IDENTITY_IMMUTABLE' USING ERRCODE='23514'; END IF;
+   v_ids:=ARRAY[OLD.curso_curriculo_id,NEW.curso_curriculo_id]; v_school:=NEW.escola_id;
+ END IF;
+ FOR v_row IN SELECT cc.id,cc.curso_id,cc.ano_letivo_id FROM public.curso_curriculos cc
+     WHERE cc.escola_id=v_school AND cc.id=ANY(v_ids) ORDER BY cc.curso_id,cc.ano_letivo_id,cc.id
+ LOOP
+   IF NOT pg_try_advisory_xact_lock(hashtextextended(v_school::text||':'||v_row.curso_id::text||':'||v_row.ano_letivo_id::text,0))
+   THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+   SELECT cc.status,cc.curso_id,cc.classe_id INTO v_parent FROM public.curso_curriculos cc
+     WHERE cc.id=v_row.id AND cc.escola_id=v_school FOR SHARE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'CURRICULUM_MATRIX_PARENT_INVALID' USING ERRCODE='23514'; END IF;
+   IF TG_OP='DELETE' AND v_parent.status<>'draft' THEN
+     RAISE EXCEPTION 'CURRICULUM_MATRIX_IMMUTABLE' USING ERRCODE='23514';
+   ELSIF TG_OP='UPDATE' AND v_parent.status<>'draft' AND
+     (to_jsonb(OLD)-ARRAY['ordem','status_completude','status_horario','status_avaliacao']) IS DISTINCT FROM
+     (to_jsonb(NEW)-ARRAY['ordem','status_completude','status_horario','status_avaliacao'])
+   THEN RAISE EXCEPTION 'CURRICULUM_MATRIX_IMMUTABLE' USING ERRCODE='23514';
+   ELSIF TG_OP='INSERT' AND v_parent.status='archived' THEN
+     RAISE EXCEPTION 'CURRICULUM_MATRIX_IMMUTABLE' USING ERRCODE='23514';
+   END IF;
+ END LOOP;
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.curso_curriculos cc WHERE cc.id=NEW.curso_curriculo_id AND cc.escola_id=NEW.escola_id
+    AND cc.curso_id=NEW.curso_id AND (cc.classe_id IS NULL OR cc.classe_id=NEW.classe_id))
+ THEN RAISE EXCEPTION 'CURRICULUM_MATRIX_PARENT_INVALID' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $matrix$;
+REVOKE ALL ON FUNCTION internal.guard_curriculum_matrix_write() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER trg_zz_curriculum_matrix_write BEFORE INSERT OR UPDATE OR DELETE ON public.curso_matriz
+FOR EACH ROW EXECUTE FUNCTION internal.guard_curriculum_matrix_write();
+
+-- Inserts into a published curriculum are permitted for year preparation
+-- without existing classes; otherwise every active matrix must be materialized
+-- in that same transaction. A duplicate ON CONFLICT DO NOTHING never fires this.
+CREATE FUNCTION internal.guard_curriculum_matrix_materialized()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $matrix$
+BEGIN
+ IF EXISTS(SELECT 1 FROM public.curso_matriz cm JOIN public.curso_curriculos cc
+   ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
+   JOIN public.turmas t ON t.escola_id=cm.escola_id AND t.curso_id=cm.curso_id AND t.classe_id=cm.classe_id
+     AND t.ano_letivo_id=cc.ano_letivo_id
+   WHERE cm.id=NEW.id AND cm.escola_id=NEW.escola_id AND cm.ativo
+     AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.escola_id=t.escola_id AND td.turma_id=t.id AND td.curso_matriz_id=cm.id))
+ THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
+ RETURN NULL;
+END $matrix$;
+REVOKE ALL ON FUNCTION internal.guard_curriculum_matrix_materialized() FROM PUBLIC,anon,authenticated,service_role;
+CREATE CONSTRAINT TRIGGER trg_curriculum_matrix_materialized AFTER INSERT OR UPDATE ON public.curso_matriz
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION internal.guard_curriculum_matrix_materialized();
+
 -- Move existing validation engines out of the exposed public RPC schema.
 -- Invoker permissions and RLS still apply.
 ALTER FUNCTION public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid) SET SCHEMA internal;
@@ -199,11 +265,15 @@ DECLARE v_result record; v_class record; v_last uuid; v_failure record; v_count 
   v_sync jsonb; v_updated integer:=0; v_inserted integer:=0; v_archived integer:=0; v_generated integer:=0;
 BEGIN
   IF v_school IS NULL OR p_escola_id IS DISTINCT FROM v_school OR NOT coalesce(
-    public.user_has_role_in_school(v_school,ARRAY['admin_escola','secretaria','admin']),false)
+    public.user_has_role_in_school(v_school,ARRAY['admin_escola','admin','admin_financeiro','admin_secretaria','diretor','super_admin','global_admin']),false)
   THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_FORBIDDEN' USING ERRCODE='42501'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=p_ano_letivo_id AND y.escola_id=v_school AND y.ativo)
   THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(v_school::text||':'||p_curso_id::text||':'||p_ano_letivo_id::text,0));
+  -- Acquire the shared teacher lock before the validator can change status.
+  -- Try-lock avoids waiting while holding the curriculum lock.
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||v_school::text,0))
+  THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
   IF p_rebuild_turmas AND EXISTS(SELECT 1 FROM public.turmas t JOIN public.turma_disciplinas td ON td.turma_id=t.id AND td.escola_id=t.escola_id
     WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id AND (p_classe_id IS NULL OR t.classe_id=p_classe_id))
   THEN RETURN QUERY SELECT false,'CURRICULUM_DESTRUCTIVE_REBUILD_FORBIDDEN',NULL::uuid,NULL::uuid,'[]'::jsonb,0,NULL::jsonb; RETURN; END IF;
