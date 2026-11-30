@@ -74,8 +74,6 @@ INSERT INTO public.curso_curriculos(id,escola_id,ano_letivo_id,curso_id,classe_i
 SELECT public.sync_fixture_id(440),escola_id,ano_letivo_id,curso_id,classe_id,'published',2 FROM public.curso_curriculos WHERE id=public.sync_fixture_id(40);
 UPDATE public.curso_curriculos SET status='archived' WHERE id=public.sync_fixture_id(40);
 INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria_semanal,ativo,entra_no_horario)
-SELECT public.sync_fixture_id(450),escola_id,curso_id,classe_id,disciplina_id,public.sync_fixture_id(440),carga_horaria_semanal,ativo,entra_no_horario FROM public.curso_matriz WHERE id=public.sync_fixture_id(50);
-INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria_semanal,ativo,entra_no_horario)
 SELECT public.sync_fixture_id(451),escola_id,curso_id,classe_id,disciplina_id,public.sync_fixture_id(440),carga_horaria_semanal+1,ativo,entra_no_horario FROM public.curso_matriz WHERE id=public.sync_fixture_id(50);
 SELECT set_config('app.test_uid',public.sync_fixture_id(100)::text,true),set_config('app.test_school',public.sync_fixture_id(1)::text,true),set_config('request.jwt.claim.role','authenticated',true);
 SET LOCAL ROLE authenticated;
@@ -84,6 +82,13 @@ DO $ BEGIN
   UPDATE public.turma_disciplinas SET curso_matriz_id=public.sync_fixture_id(451) WHERE turma_id=public.sync_fixture_id(20) AND curso_matriz_id=public.sync_fixture_id(50);
   RAISE EXCEPTION 'EXPECTED_NON_EQUIVALENT_REJECTION';
  EXCEPTION WHEN check_violation THEN IF SQLERRM<>'HORARIO_DOCENTE_IDENTIDADE' THEN RAISE; END IF; END;
+END $;
+RESET ROLE;
+DELETE FROM public.curso_matriz WHERE id=public.sync_fixture_id(451);
+INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria_semanal,ativo,entra_no_horario)
+SELECT public.sync_fixture_id(450),escola_id,curso_id,classe_id,disciplina_id,public.sync_fixture_id(440),carga_horaria_semanal,ativo,entra_no_horario FROM public.curso_matriz WHERE id=public.sync_fixture_id(50);
+SET LOCAL ROLE authenticated;
+DO $ BEGIN
  UPDATE public.turma_disciplinas SET curso_matriz_id=public.sync_fixture_id(450) WHERE turma_id=public.sync_fixture_id(20) AND curso_matriz_id=public.sync_fixture_id(50);
  IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE id=public.sync_fixture_id(220) AND curso_matriz_id=public.sync_fixture_id(450) AND professor_id=public.sync_fixture_id(91))
  OR (SELECT count(*) FROM public.horario_versoes WHERE turma_id=public.sync_fixture_id(20))<>4
