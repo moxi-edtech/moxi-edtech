@@ -135,7 +135,7 @@ END $$;
 BEGIN;
 SELECT set_config('app.school',aid(1)::text,true),set_config('app.uid',aid(1000)::text,true);
 SET LOCAL ROLE authenticated;
-DO $ BEGIN
+DO $$ BEGIN
  BEGIN
   UPDATE public.curso_curriculos SET status='archived' WHERE id=aid(51);
   UPDATE public.curso_curriculos SET status='published' WHERE id=aid(57);
@@ -147,6 +147,6 @@ DO $ BEGIN
  IF (SELECT status FROM public.curso_curriculos WHERE id=aid(51))<>'published'
  OR (SELECT status FROM public.curso_curriculos WHERE id=aid(57))<>'draft'
  THEN RAISE EXCEPTION 'DIRECT_STATUS_PARTIAL_COMMIT'; END IF;
-END $;
+END $$;
 COMMIT;
 SELECT 'academic_integrity_cases OK' result;
