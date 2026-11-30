@@ -58,8 +58,12 @@ INSERT INTO public.escolas(id,nome,slug,login_sigla) VALUES
 INSERT INTO public.anos_letivos(id,escola_id,ano,data_inicio,data_fim,ativo) VALUES
 ('{ya}','{a}',2026,'2026-09-01','2027-08-31',true),
 ('{yb}','{b}',2026,'2026-09-01','2027-08-31',true);
-INSERT INTO public.onboarding_requests(id,escola_id,escola_nome,status,ano_letivo,tracking_token,curriculum_preset,financeiro)
-VALUES('{req}','{a}','CI Academic A','activo','2026','ci-{req}',NULL,'{{}}');
+INSERT INTO public.onboarding_requests(id,escola_id,escola_nome,status,ano_letivo,tracking_token,curriculum_preset,financeiro,classes,turmas,acceptance_validated_at,acceptance_validated_by,implantation_status)
+VALUES('{req}',NULL,'CI Academic A','em_configuracao','2026','ci-{req}',NULL,'{{}}','[]','{{}}',now(),'{good_id}','aceite_validado');
+INSERT INTO public.onboarding_steps(onboarding_id,step_code,title,status,owner_type)
+SELECT '{req}','ci-fixture','Synthetic completed step','concluido','klasse'
+WHERE NOT EXISTS(SELECT 1 FROM public.onboarding_steps WHERE onboarding_id='{req}');
+UPDATE public.onboarding_steps SET status='concluido' WHERE onboarding_id='{req}';
 NOTIFY pgrst,'reload schema';
 """)
 time.sleep(2)
@@ -69,6 +73,15 @@ expect_error("provisionar_escola_from_onboarding", bad, {"p_request_id": req, "p
 expect_error("create_and_provision_escola_from_onboarding", bad, {"p_request_id": req, "p_nome": "Forbidden synthetic school", "p_actor_id": good_id}, "ONBOARDING_FORBIDDEN")
 expect_error("create_escola_with_admin", bad, {"p_nome": "Forbidden synthetic school"}, "ONBOARDING_FORBIDDEN")
 expect_error("provisionar_escola_from_onboarding", good, {"p_request_id": req, "p_escola_id": a, "p_actor_id": bad_id}, "ONBOARDING_ACTOR_MISMATCH")
+code, value = rpc("provisionar_escola_from_onboarding", good, {"p_request_id": req, "p_escola_id": a, "p_actor_id": good_id})
+assert code == 200 and value["ok"] and value["ano_letivo_id"] == ya, (code,value)
+code, value = rpc("provisionar_escola_from_onboarding", good, {"p_request_id": req, "p_escola_id": a, "p_actor_id": good_id})
+assert code == 200 and value["ok"] and value["already_provisioned"] and value["ano_letivo_id"] == ya, (code,value)
+schools_before = sql("SELECT count(*) FROM public.escolas")
+code, value = rpc("create_and_provision_escola_from_onboarding", good, {"p_request_id": req, "p_nome": "CI Academic A", "p_actor_id": good_id})
+assert code == 200 and value["ok"] and value["escola_id"] == a, (code,value)
+assert sql("SELECT count(*) FROM public.escolas") == schools_before, "Retry created a duplicate tenant"
+
 expect_error("super_admin_install_onboarding_curriculum", good, {**args, "p_escola_id": b, "p_ano_letivo_id": yb}, "ONBOARDING_SCHOOL_MISMATCH")
 expect_error("super_admin_install_onboarding_curriculum", good, {**args, "p_ano_letivo_id": yb}, "ONBOARDING_YEAR_MISMATCH")
 code, value = rpc("super_admin_install_onboarding_curriculum", good, args)
