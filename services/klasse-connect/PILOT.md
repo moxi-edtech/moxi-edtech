@@ -23,7 +23,7 @@ Requisito: internet própria da escola por Wi-Fi/cabo, sem rota padrão pelo mod
 - [ ] Identificar adaptadores de rede criados pelo modem, documentar por modelo se devem permanecer desactivados ou ter métrica ajustada por TI autorizado. Preferir desactivar apenas a interface de dados quando possível, preservando a porta COM. O probe apenas observa, nunca modifica.
 - [ ] Manter o agente de presença em heartbeat por uma hora, com associação e endpoint piloto previamente autorizados; registar heartbeats esperados/recebidos, perdas, latência e mudança de rota. Sem executar worker de envio, sem `--enable-pilot-send`, sem SMS, sem activar flags nesta tarefa. Teste físico futuro, não executado nesta rodada.
 
-- [ ] Obter pacote CI da revisão exacta; validar hash e assinar binários e instalador com certificado de distribuição aprovado. Não distribuir o pacote unsigned como produção.
+- [ ] Obter pacote CI da revisão exacta; validar hash e aprovação de distribuição do piloto. Assinatura comercial opcional; documentar fabricante desconhecido.
 - [ ] Instalar em conta Windows dedicada de privilégio limitado; execução agendada no login é a capacidade actual. Serviço antes do login e recuperação automática ainda exigem homologação; não copiar credencial DPAPI entre contas/máquinas.
 - [ ] Identificar VID:PID e porta AT de modem dedicado com probe.py; validar fingerprint, SIM, registo de rede e transporte PDU. Não sondar USB desconhecido.
 - [ ] Associar uma escola, um modem, dois computadores com códigos separados e confirmar eleição, desconexão, reconexão, mudança de host, expiração e revogação.
@@ -95,20 +95,21 @@ Por decisão do proprietário, replay histórico não é requisito desta rodada 
 
 ## Gate 2 complementar — experiência de instalação
 
-- [ ] Abrir Instalar.cmd do pacote piloto verificado; confirmar aprovação unsigned explícita, instalação sem elevação e sem contornar política Windows; validar atalho no Menu Iniciar.
+- [ ] Abrir KLASSE-Connect-Setup.exe do domínio oficial; validar instalação sem elevação e sem contornar política Windows; validar atalho no Menu Iniciar.
 - [ ] Ligar modem, escolher dispositivo, validar identificação e aviso de rota. Nenhuma sondagem desconhecida automática.
 - [ ] Copiar código do modem apenas na primeira associação; colar código temporário do computador e solicitar arranque automático após confirmação. Verificar presença real na Central (arranque solicitado não prova ligação).
 - [ ] Simular resposta de associação perdida, código inválido/expirado, internet indisponível, modem ambíguo, tarefa falhada, fechar/reabrir assistente e instalação repetida. Confirmar que não se perde credencial, ledger ou associação.
-- [ ] Homologar sessão Windows dedicada e login; serviço anterior ao login não implementado nesta fase. Assinatura digital, pacote público e testes físicos continuam pendentes. Nenhuma flag activada.
+- [ ] Homologar sessão Windows dedicada e login; serviço anterior ao login não implementado nesta fase. Pacote público e testes físicos continuam pendentes; assinatura comercial é opcional no piloto. Nenhuma flag activada.
 
 ### Associação autónoma (Fase 37)
 
-- [ ] Publicar pacote assinado, verificar SHA256, disponibilizar release imutável em domínio controlado, configurar metadados no servidor e confirmar download pela Central. Sem distribuir unsigned como release oficial.
+- [ ] Publicar instalador piloto aprovado (assinatura comercial opcional), verificar SHA256, disponibilizar release imutável no domínio oficial, configurar metadados no servidor e confirmar download pela Central.
 - [ ] Instalar, ligar modem, autorizar computador no portal e colar um único código no assistente. Confirmar vínculo inicial atómico e ausência de cópia de fingerprint.
 - [ ] Verificar expiração, revogação do administrador, código reutilizado, outro modem, outro tenant, resposta perdida, segundo computador com o mesmo modem e ausência de SMS sem flags. Homologar antes de publicar.
 
-## 30/11 — instalador único e distribuição oficial (candidato)
+## 30/11 — instalador único, distribuição oficial do piloto (candidato)
 - Domínio downloads.klasse.ao provisionado em projecto Vercel independente, DNS Cloudflare e TLS; página inicial sem ficheiro. Acesso externo confirmado pelo operador.
-- CI cria um EXE de ensaio unsigned que recusa instalação normal; self-test verifica apenas o payload. Fluxo oficial exige Authenticode válido, timestamp e identidade de publisher configurada. Não utilizar assinatura self-signed nem desactivar SmartScreen ou execution policy.
-- Workflow manual de assinatura apenas na main, ambiente classe-connect-release (configurar protecção/approval e OIDC restrito), Microsoft Artifact Signing proposto, depende de elegibilidade e identidade validada. Não publica automaticamente nem altera envs web. Requer AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID e vars KLASSE_SIGNING_ENDPOINT, KLASSE_SIGNING_ACCOUNT, KLASSE_SIGNING_PROFILE, KLASSE_SIGNING_PUBLISHER_SUBJECT.
-- Publicar artefacto aprovado em /connect/<version>/KLASSE-Connect-Setup.exe, validar HTTPS e SHA256, depois configurar as três envs existentes; link permanente na raiz pode redireccionar apenas para versão aprovada. Não publicar antes de testar Windows físico, assinatura, instalação sem elevação, task, pairing, repetição, recuperação e desinstalação; migração de piloto/actualização entre versões não homologada (recusa diferenças, preserva dados).
+- Decisão do fundador: certificado comercial, Microsoft Artifact Signing, validação empresarial e Azure/OIDC não são pré-requisitos do piloto. O EXE unsigned pode ser utilizado; Windows pode exibir fabricante desconhecido ou impedir execução por política. Não desactivar SmartScreen, antivírus, AppLocker, WDAC ou execution policy.
+- O launcher aceita todos os cinco componentes sem assinatura, ou todos válidos, timestamped e do mesmo publisher; recusa estados inválidos/mistos. Esta verificação não autentica o fabricante de um pacote unsigned; SHA256 e HTTPS não substituem Authenticode. Nenhuma confirmação adicional criada pelo KLASSE.
+- Workflow manual sem segredos de assinatura na main, ambiente classe-connect-release; produz EXE e metadata com SHA256, commit e versão. CI PR gera candidato, não publica automaticamente. Operador valida artefacto e acesso à API compatível antes de publicar.
+- Publicar em /connect/<version>/KLASSE-Connect-Setup.exe, confirmar HTTPS e hash do ficheiro servido, só depois activar as três envs do portal. Link permanente pode redireccionar para a versão aprovada. Homologar em Windows físico instalação, política, task, pairing, repetição, recuperação e desinstalação. Upgrade entre versões não homologado; recusa diferenças, preserva dados. Sem alterações de produção nesta rodada.

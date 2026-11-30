@@ -115,7 +115,7 @@ jobs:
           python-version: '3.10'
       - run: python -m pip install -r requirements.txt -r requirements-build.txt
       - run: python -m unittest -v test_windows_store
-      - name: Build internal unsigned installer candidate
+      - name: Build unsigned pilot installer candidate
         run: |
           ./windows/Build-Installer.ps1 -Phase Payload
           ./windows/Build-Installer.ps1 -Phase Installer

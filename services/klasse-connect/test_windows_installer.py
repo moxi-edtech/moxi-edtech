@@ -38,6 +38,20 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("-ExecutionPolicy", args[0])
         self.assertNotIn("-AllowUnsignedPilot", args[0])
 
+    def test_unsigned_pilot_installs_without_extra_confirmation(self):
+        run = Mock(side_effect=[SimpleNamespace(returncode=10), SimpleNamespace(returncode=0)])
+        installer.install(self.root, Path("setup.exe"), run=run)
+        self.assertEqual(run.call_count, 2)
+        args, kwargs = run.call_args
+        self.assertEqual(args[0][-3:], ["-File", str(self.root / "Install.ps1"), "-AllowUnsignedPilot"])
+        self.assertFalse(kwargs["shell"])
+        self.assertNotIn("-ExecutionPolicy", args[0])
+
+    def test_unsigned_script_failure_is_not_success(self):
+        run = Mock(side_effect=[SimpleNamespace(returncode=10), SimpleNamespace(returncode=1)])
+        with self.assertRaises(OSError):
+            installer.install(self.root, Path("setup.exe"), run=run)
+
     def test_script_failure_is_not_success(self):
         run = Mock(side_effect=[SimpleNamespace(returncode=0), SimpleNamespace(returncode=1)])
         with self.assertRaises(OSError):

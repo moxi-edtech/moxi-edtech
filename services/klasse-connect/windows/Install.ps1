@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([switch]$AllowUnsignedPilot)
 $ErrorActionPreference = 'Stop'
-# Official path requires trusted, timestamped signatures before any mutation.
+# Signed releases require trusted signatures; unsigned pilot is explicitly selected by the embedded launcher.
 $src = Join-Path $PSScriptRoot 'app'
 $executables = @('KLASSE-Connect\KLASSE-Connect.exe','KLASSE-Background\KLASSE-Background.exe','KLASSE-Setup\KLASSE-Setup.exe')
 function Assert-ReleaseSignature([string]$Path,[string]$Subject) {
@@ -31,14 +31,17 @@ try {
     if (-not $held) { throw 'Outra instalacao esta em andamento.' }
 if (Test-Path $app) {
     if ((Test-Path $wizard) -and (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
-        if (-not $AllowUnsignedPilot) {
-            foreach ($exe in $executables) {
-                $installedPath=Join-Path $app $exe
-                $null=Assert-ReleaseSignature $installedPath $publisher
-                if ((Get-FileHash -LiteralPath $installedPath -Algorithm SHA256).Hash -ne
-                    (Get-FileHash -LiteralPath (Join-Path $src $exe) -Algorithm SHA256).Hash) {
-                    throw 'Actualizacao requer homologacao; dados preservados.'
-                }
+        # Reopening is safe only for the same complete payload, including DLLs.
+        $expected=@(Get-ChildItem -LiteralPath $src -Recurse -File -Force)
+        $actual=@(Get-ChildItem -LiteralPath $app -Recurse -File -Force)
+        if ($expected.Count -ne $actual.Count) { throw 'Actualizacao requer homologacao; dados preservados.' }
+        foreach ($file in $expected) {
+            $relative=$file.FullName.Substring($src.Length+1)
+            $installedPath=Join-Path $app $relative
+            if (-not (Test-Path -LiteralPath $installedPath -PathType Leaf) -or
+                (Get-FileHash -LiteralPath $installedPath -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash) {
+                throw 'Actualizacao requer homologacao; dados preservados.'
             }
         }
         Start-Process -FilePath $wizard
