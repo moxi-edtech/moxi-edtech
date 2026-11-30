@@ -16,13 +16,19 @@ Estados: absent (nenhum candidato aprovado); unverified (porta ocupada, desligad
 
 O probe não envia mensagens, desbloqueia SIM, muda configuração do modem ou recolhe IMEI/IMSI/ICCID. Nenhum segredo Supabase é necessário. A saída é local, não é publicada em produção.
 
+## Fase 3 — emparelhamento e presença (piloto, desactivado por defeito)
+
+A gestão usa a RPC autenticada `klasse_connect_manage` com `p_school` e `p_action` (`issue`, `list`, `revoke`); `issue` recebe `p_label`, `revoke` recebe `p_gateway`. A RPC verifica vínculo administrativo K12 activo no banco. O código de associação tem 10 minutos e é consumido atomicamente. O agente utiliza um token aleatório de 32 bytes em hexadecimal, gerado e guardado pelo operador no gestor de segredos do serviço, injectado via `KLASSE_CONNECT_TOKEN` (não usar argumentos, logs ou histórico de shell). Executar `python agent.py --pair --usb-id VID:PID`; nas próximas execuções omitir `--pair`. A API HTTPS fixa não aceita redirects, usa apenas outbound e não recebe escola_id. Heartbeat nominal de 60s, offline após 3 min; estado de modem é auto-reportado, não certifica entrega nem saldo. Revogação invalida o token imediatamente no banco. Não há fila de SMS nesta rota.
+
+SQL candidato em `db/gateway.sql`, ainda não registado no ledger. A rota responde 404 salvo `KLASSE_CONNECT_ENABLED=true`; não habilitar antes de migração formal, tipos gerados, rate limiting distribuído, testes de integração com esquema real, homologação e armazenamento de credencial pelo instalador. Nesta fase não há UI de associação, nem serviço Windows permanente. Não aplicar a produção.
+
 ## Handoff
 
 - Implementado: enumeração serial, filtro USB aprovado, sondagem AT com timeouts e limites, verificação SIM/rede/sinal/capacidade de texto, testes simulados.
 - Implementado fase 2: transporte PDU UCS-2 de segmento único (até 70 caracteres BMP), destino E.164, pedido de relatório de entrega, confirmação do modem separada de entrega, reserva SQLite persistente e bloqueio de replay, incluindo concorrência e falhas após submissão. API interna Python, não exposta à UI nem à cloud.
 - Pendente P0: homologar modem e SIM Unitel/Africell, porta PDU dedicada, envio de teste explícito autorizado, recepção/correlação de relatórios, GSM-7 e concatenação, consulta de saldo específica da operadora. Não há retries automáticos. Uma falha antes do payload é not_sent, após o payload é uncertain, +CMGS e OK é accepted. O ledger é por agente, não garante deduplicação entre dispositivos nem após eliminação do ficheiro. Fingerprints não são anonimização; guardar o DB em pasta de acesso restrito. Uma reserva órfã permanece uncertain. A cloud deve preservar o mesmo ID e nunca redistribuir automaticamente um resultado ambíguo.
-- CI anterior: 2/4; corrigido relógio simulado que expirava antes de consumir AT. Nova execução necessária.
-- Pendente P0 cloud: pairing de utilização única, credencial revogável por gateway, heartbeat derivado do servidor e expiração; nenhum service_role no cliente. RLS e operações atómicas de claim/ack, isolamento por escola, limites e consentimento. Não confiar em escola_id enviado pelo agente.
+- CI fase 2: 4/4 verdes em 5af2969, incluindo Windows e Linux.
+- Fase 3 codificada: pairing de utilização única, credencial revogável, heartbeat, listagem administrativa e agente outbound. SQL candidato e testes ainda precisam homologação; P0 cloud restante: registar migração, rate limiting distribuído, armazenamento protegido automático, UI, claim/ack, limites e consentimento. Não confiar em escola_id enviado pelo agente.
 - Pendente: integrar campanhas e modelos existentes (financeiro/cobrancas), preservar estados reais e impedir que uma cobrança registada como enviada sem disparo físico seja tratada como comprovativo de SMS. Não alterar os fluxos actuais nesta fase.
 - Pendente: instalador Windows assinado, arranque automático, fila durável, recuperação e reconexão; monitorização no Super Admin e UI de configuração da escola.
 - Gate antes de merge: testes automatizados, revisão de segurança e execução física em ambiente piloto. Nenhuma automação de cobrança activa nesta fase.
