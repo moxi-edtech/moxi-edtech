@@ -103,6 +103,13 @@ BEGIN
                  AND om.disciplina_id=nm.disciplina_id AND om.curso_id=nm.curso_id AND om.classe_id=nm.classe_id
                  AND (to_jsonb(om)-ARRAY['id','curso_curriculo_id','created_at','ordem'])=(to_jsonb(nm)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
                  AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.escola_id=NEW.escola_id AND td.turma_id=NEW.turma_id AND td.curso_matriz_id=nm.id AND td.id<>OLD.id)
+                 AND NOT EXISTS(
+                   SELECT 1 FROM public.curso_matriz alt
+                   JOIN public.curso_curriculos ac ON ac.id=alt.curso_curriculo_id AND ac.escola_id=alt.escola_id
+                     AND ac.ano_letivo_id=nc.ano_letivo_id AND ac.status='published'
+                   WHERE alt.escola_id=nm.escola_id AND alt.curso_id=nm.curso_id AND alt.classe_id=nm.classe_id
+                     AND alt.disciplina_id=nm.disciplina_id AND alt.ativo AND alt.id<>nm.id
+                 )
                FOR SHARE OF om,oc,nm,nc,t,y
              )
           THEN RAISE EXCEPTION 'HORARIO_DOCENTE_IDENTIDADE' USING ERRCODE='23514'; END IF;
