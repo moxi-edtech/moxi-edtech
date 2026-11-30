@@ -12,7 +12,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  'last_seen_at',h.last_seen,'hosts_online',h.online,'hosts_paired',h.paired,
  'automation_enabled',coalesce(m.automation_enabled,false),
  'daily_limit',m.automation_daily_limit,'priority_reserve_percent',m.automation_priority_reserve_percent,
- 'normal_remaining',klasse_connect_private.sms_event_budget(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date,'announcement.published'),'daily_remaining',CASE WHEN m.automation_enabled THEN klasse_connect_private.sms_daily_budget(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date) END,
+ 'normal_remaining',klasse_connect_private.sms_school_remaining(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date),'daily_remaining',klasse_connect_private.sms_school_remaining(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date),
  'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
  'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
  'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,

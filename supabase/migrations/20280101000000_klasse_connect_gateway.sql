@@ -207,7 +207,7 @@ END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) TO service_role;
 
--- SOURCE: queue.sql SHA256 60ce6e31cbb1e11905aebe35b5f8c27ac21f029569b31a122de65da711f996c9
+-- SOURCE: queue.sql SHA256 76b4fcfec91e27bfb2b405828f9fa897b9f0c82015cd1bbd7b3844baf35c4a1d
 -- Candidate SQL, after gateway.sql; never apply directly to production.
 -- Prefer safety/attendance and verified financial events to informational traffic
 -- within the existing per-contact and school quota. No extra quota is created.
@@ -405,6 +405,14 @@ BEGIN
  RAISE WARNING 'klasse_sms_audience_discovery_failed: %',SQLSTATE;
      END;
    END IF;
+   IF to_jsonb(m)->>'manual_sms_enabled'='true' AND to_regprocedure('klasse_connect_private.expand_manual_sms(uuid)') IS NOT NULL THEN
+     BEGIN
+       PERFORM klasse_connect_private.expand_manual_sms(g.escola_id);
+     EXCEPTION WHEN OTHERS THEN
+       PERFORM klasse_connect_private.record_sms_prequeue_fault(g.escola_id,'audience.discovery','discovery',SQLSTATE);
+       RAISE WARNING 'klasse_sms_manual_expansion_failed: %',SQLSTATE;
+     END;
+   END IF;
    -- Discovery can be slow: do not allocate an already expired lease.
    n:=clock_timestamp();
    IF g.last_seen_at<=n-interval '90 seconds' THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
@@ -598,7 +606,7 @@ $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_super_admin_summary() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_super_admin_summary() TO service_role;
 
--- SOURCE: integrations.sql SHA256 2f9ff995da3ade44306daea02b86fdb5c88fb0d8f3ad9bc8e5a8e3ee9bea97ba
+-- SOURCE: integrations.sql SHA256 695118cda381d1a8fb54386bf78786f43ef1fcf3e8f1f5dc3c7f64c7a5eab607
 -- Candidate after central.sql. Finance is explicit, opt-in, not an automatic event trigger.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN finance_sms_enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_matricula uuid;
@@ -680,8 +688,9 @@ BEGIN
  SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind IN ('finance_charge','automation')
    AND origin_aluno=c.aluno_id AND origin_day=d ORDER BY created_at,id LIMIT 1;
  IF FOUND THEN RETURN jsonb_build_object('id',j.id,'state',j.state,'existing',true); END IF;
- IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind='finance_charge' AND origin_day=d)>=20
- THEN RAISE EXCEPTION 'FINANCE_SMS_LIMIT' USING ERRCODE='22023'; END IF;
+ IF to_regprocedure('klasse_connect_private.sms_school_remaining(uuid,date)') IS NOT NULL THEN
+  IF klasse_connect_private.sms_school_remaining(p_school,d)=0 THEN RAISE EXCEPTION 'FINANCE_SMS_LIMIT' USING ERRCODE='22023'; END IF;
+ END IF;
  -- Generic notice: no amount, pupil name or account information in SMS.
  v_id:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),c.phone,'KLASSE: consulte a situação financeira no portal da escola.',clock_timestamp()+interval '10 minutes');
  UPDATE klasse_connect_private.sms_outbox SET origin_kind='finance_charge',origin_matricula=p_matricula,
@@ -698,13 +707,13 @@ $$;
 REVOKE ALL ON FUNCTION public.klasse_connect_finance(uuid,text,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_finance(uuid,text,uuid,text,boolean) TO authenticated;
 
--- SOURCE: automations.sql SHA256 e22ffe1a829c3ac8bb735827623da558b0516f020b9bb4b77abab7070e0bd071
+-- SOURCE: automations.sql SHA256 a8d98f21bff868c03b9a786bb4bf95ad2b38e8c43b6bdc787212b048fdc95a49
 -- Candidate after integrations.sql; no production activation.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_enabled boolean NOT NULL DEFAULT false;
 -- Optional pilot reserve; configured by platform only, no implicit quota increase.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_priority_reserve_percent smallint NOT NULL DEFAULT 0 CHECK(automation_priority_reserve_percent BETWEEN 0 AND 50);
-ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_ceiling integer NOT NULL DEFAULT 20 CHECK(automation_daily_ceiling BETWEEN 1 AND 500);
-ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_limit integer NOT NULL DEFAULT 20 CHECK(automation_daily_limit BETWEEN 1 AND automation_daily_ceiling);
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_ceiling integer DEFAULT NULL CHECK(automation_daily_ceiling IS NULL OR automation_daily_ceiling>0);
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_limit integer DEFAULT NULL CHECK(automation_daily_limit IS NULL OR automation_daily_limit>0);
 CREATE TABLE klasse_connect_private.sms_event_catalog (
  key text PRIMARY KEY, category text NOT NULL, label text NOT NULL, body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70),
  implemented boolean NOT NULL DEFAULT false
@@ -806,31 +815,38 @@ CREATE UNIQUE INDEX sms_automation_source_unique ON klasse_connect_private.sms_o
 CREATE UNIQUE INDEX sms_automation_phone_day ON klasse_connect_private.sms_outbox(escola_id,destination,origin_day) WHERE origin_kind='automation';
 CREATE INDEX sms_automation_day ON klasse_connect_private.sms_outbox(escola_id,origin_day) WHERE origin_kind='automation';
 
--- Caller holds the school modem lock before reserving quota.
+-- Optional school-defined spending guard. NULL means no commercial quota.
+-- This helper is extended after manual audience staging is installed.
+CREATE FUNCTION klasse_connect_private.sms_used_on_day(p_school uuid,p_day date)
+RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school
+ AND o.origin_kind IN ('automation','manual','finance_charge') AND o.origin_day=p_day
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_used_on_day(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION klasse_connect_private.sms_school_remaining(p_school uuid,p_day date)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT CASE WHEN m.automation_daily_limit IS NULL THEN NULL
+ ELSE greatest(0,m.automation_daily_limit-klasse_connect_private.sms_used_on_day(p_school,p_day))::int END
+ FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_school_remaining(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+-- Existing bounded discovery consumers expect an integer. MAX_INT is only
+-- the internal unlimited sentinel, never a school quota or UI value.
 CREATE FUNCTION klasse_connect_private.sms_daily_budget(p_school uuid,p_day date)
 RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT coalesce((SELECT greatest(m.automation_daily_limit-(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind IN ('automation','manual') AND o.origin_day=p_day),0)::integer
- FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled),0);
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled)
+ THEN coalesce(klasse_connect_private.sms_school_remaining(p_school,p_day),2147483647) ELSE 0 END
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_daily_budget(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
-
--- Total reservations stay charged, including cancelled/uncertain jobs.
--- Only the unused part of the priority reserve is withheld from normal traffic.
 CREATE FUNCTION klasse_connect_private.sms_event_budget(p_school uuid,p_day date,p_event text)
 RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT coalesce((SELECT greatest(0,m.automation_daily_limit-q.used-
-  CASE WHEN coalesce(klasse_connect_private.sms_signal_priority(p_event),5)<=2 THEN 0
-  ELSE greatest(0,ceil(m.automation_daily_limit*m.automation_priority_reserve_percent/100.0)::int-q.priority_used) END)::int
- FROM klasse_connect_private.school_modem m
- CROSS JOIN LATERAL (SELECT count(*) AS used,count(*) FILTER(WHERE o.dispatch_priority<=2) AS priority_used
-  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=m.escola_id AND o.origin_kind IN ('automation','manual') AND o.origin_day=p_day) q
- WHERE m.escola_id=p_school AND m.automation_enabled),0);
+ SELECT klasse_connect_private.sms_daily_budget(p_school,p_day)
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_event_budget(uuid,date,text) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION public.klasse_sms_set_priority_reserve(p_school uuid,p_percent integer)
 RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 BEGIN
- IF p_percent IS NULL OR p_percent NOT BETWEEN 0 AND 50 THEN RAISE EXCEPTION 'INVALID_PRIORITY_RESERVE' USING ERRCODE='22023'; END IF;
+ IF p_percent IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'INVALID_PRIORITY_RESERVE' USING ERRCODE='22023'; END IF;
  UPDATE klasse_connect_private.school_modem SET automation_priority_reserve_percent=p_percent WHERE escola_id=p_school;
  RETURN FOUND;
 END $$;
@@ -843,7 +859,7 @@ DECLARE m klasse_connect_private.school_modem%ROWTYPE;
 BEGIN
  PERFORM klasse_connect_private.manage(p_school,'list',NULL,NULL);
  SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
- IF NOT FOUND OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND m.automation_daily_ceiling THEN
+ IF NOT FOUND OR (p_limit IS NOT NULL AND p_limit<1) THEN
   RAISE EXCEPTION 'INVALID_DAILY_LIMIT' USING ERRCODE='22023';
  END IF;
  UPDATE klasse_connect_private.school_modem SET automation_daily_limit=p_limit WHERE escola_id=p_school;
@@ -876,7 +892,7 @@ BEGIN
  SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
  RETURN jsonb_build_object('pilot_enabled',coalesce(m.automation_enabled,false),'events',result,
  'daily_limit',m.automation_daily_limit,'daily_ceiling',m.automation_daily_ceiling,
- 'used_today',(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind IN ('automation','manual') AND o.origin_day=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date));
+ 'used_today',klasse_connect_private.sms_used_on_day(p_school,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date));
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) TO authenticated;
@@ -2617,7 +2633,7 @@ END $$;
 
 -- Candidate remains unavailable outside disposable tests until homologated.
 
--- SOURCE: observability.sql SHA256 5118e2aa5c50ebb0cec1739fc841b47ff26abea0bb0084d5b1c2d0a994d3a052
+-- SOURCE: observability.sql SHA256 2228190d44a13f5d1d6fd601063a667d87a944582e4c3263b5b083e2f2ff6ee0
 -- School-scoped operational diagnostics, after all source adapters.
 CREATE INDEX sms_signal_school_recent_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at DESC);
 CREATE FUNCTION klasse_connect_private.sms_school_health(p_school uuid)
@@ -2631,7 +2647,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  'last_seen_at',h.last_seen,'hosts_online',h.online,'hosts_paired',h.paired,
  'automation_enabled',coalesce(m.automation_enabled,false),
  'daily_limit',m.automation_daily_limit,'priority_reserve_percent',m.automation_priority_reserve_percent,
- 'normal_remaining',klasse_connect_private.sms_event_budget(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date,'announcement.published'),'daily_remaining',CASE WHEN m.automation_enabled THEN klasse_connect_private.sms_daily_budget(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date) END,
+ 'normal_remaining',klasse_connect_private.sms_school_remaining(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date),'daily_remaining',klasse_connect_private.sms_school_remaining(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date),
  'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
  'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
  'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,
@@ -3085,7 +3101,7 @@ BEGIN
 END;
 $function$;
 
--- SOURCE: manual_communications.sql SHA256 2aa5e3dde065555d9b1ee15a7cd8915ca057526b60b70c725e0ce9309edd3a41
+-- SOURCE: manual_communications.sql SHA256 2280a9cd000f73171068e9f5047f5c6c9ae4bba50e346e3f9c366a7a935bd827
 -- Manual school communication. Candidate only; same queue, lock and daily budget.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN manual_sms_enabled boolean NOT NULL DEFAULT false;
 CREATE TABLE klasse_connect_private.sms_manual_batches (
@@ -3097,7 +3113,7 @@ CREATE TABLE klasse_connect_private.sms_manual_batches (
  scope_id uuid NOT NULL,
  template_key text NOT NULL,
  preview_hash text NOT NULL CHECK(preview_hash ~ '^[0-9a-f]{64}$'),
- total integer NOT NULL CHECK(total BETWEEN 1 AND 100),
+ total integer NOT NULL CHECK(total>0),
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(escola_id,requested_by,request_key), UNIQUE(escola_id,id)
 );
@@ -3118,6 +3134,32 @@ ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_manual_origin_c
  CASE WHEN origin_kind='manual' THEN
  (manual_batch_id IS NOT NULL AND manual_evidence_id IS NOT NULL) IS TRUE
  ELSE manual_batch_id IS NULL AND manual_evidence_id IS NULL END);
+-- Durable reservation of the approved snapshot. A job is expanded once,
+-- through the existing canonical enqueue, in bounded chunks under the same lock.
+CREATE TABLE klasse_connect_private.sms_manual_pending (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL,
+ batch_id uuid NOT NULL,
+ matricula_id uuid NOT NULL,
+ aluno_id uuid NOT NULL,
+ phone text NOT NULL,
+ evidence_id uuid NOT NULL,
+ origin_day date NOT NULL,
+ expires_at timestamptz NOT NULL,
+ state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','queued','not_sent')),
+ FOREIGN KEY(escola_id,batch_id) REFERENCES klasse_connect_private.sms_manual_batches(escola_id,id) ON DELETE CASCADE,
+ UNIQUE(escola_id,batch_id,phone)
+);
+ALTER TABLE klasse_connect_private.sms_manual_pending ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_manual_pending FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX sms_manual_pending_dispatch ON klasse_connect_private.sms_manual_pending(escola_id,batch_id,id) WHERE state='pending';
+CREATE INDEX sms_manual_pending_day ON klasse_connect_private.sms_manual_pending(escola_id,origin_day) WHERE state<>'queued';
+CREATE INDEX sms_manual_pending_phone ON klasse_connect_private.sms_manual_pending(escola_id,origin_day,phone);
+CREATE OR REPLACE FUNCTION klasse_connect_private.sms_used_on_day(p_school uuid,p_day date)
+RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT (SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind IN ('automation','manual','finance_charge') AND o.origin_day=p_day)
+ + (SELECT count(*) FROM klasse_connect_private.sms_manual_pending x WHERE x.escola_id=p_school AND x.origin_day=p_day AND x.state<>'queued')
+$$;
 CREATE INDEX sms_manual_actor_recent ON klasse_connect_private.sms_manual_batches(escola_id,requested_by,created_at DESC,id);
 CREATE UNIQUE INDEX sms_manual_batch_phone ON klasse_connect_private.sms_outbox(escola_id,manual_batch_id,destination) WHERE origin_kind='manual';
 CREATE INDEX sms_manual_school_day ON klasse_connect_private.sms_outbox(escola_id,origin_day,destination) WHERE origin_kind='manual';
@@ -3157,7 +3199,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  WHEN 'class' THEN t.classe_id=p_scope WHEN 'course' THEN t.curso_id=p_scope ELSE false END
  AND klasse_connect_private.student_sms_policy_allowed(p_school,a.id,c.phone)
  ORDER BY c.phone,m.id
- LIMIT 101
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.manual_sms_recipients(uuid,text,uuid,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -3182,11 +3223,43 @@ $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.manual_sms_still_valid(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.manual_sms_still_valid(uuid,uuid) TO service_role;
 
+-- Called under the school lock by the authenticated reservation and worker claim.
+-- An expired/revoked target is recorded without submitting anything. A transient
+-- SQL exception rolls the entire chunk back, leaving the snapshot recoverable.
+CREATE FUNCTION klasse_connect_private.expand_manual_sms(p_school uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE n timestamptz:=clock_timestamp(); x record; j uuid; done_count integer:=0;
+BEGIN
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school AND manual_sms_enabled AND automation_enabled FOR UPDATE;
+ IF NOT FOUND THEN RETURN 0; END IF;
+ FOR x IN SELECT p.*,b.requested_by,b.template_key,b.created_at FROM klasse_connect_private.sms_manual_pending p
+ JOIN klasse_connect_private.sms_manual_batches b ON b.escola_id=p.escola_id AND b.id=p.batch_id
+ WHERE p.escola_id=p_school AND p.state='pending' ORDER BY b.created_at,b.id,p.id LIMIT 20 FOR UPDATE OF p SKIP LOCKED
+ LOOP
+  IF x.expires_at<=n OR NOT klasse_connect_private.manual_sms_actor(p_school,x.requested_by) THEN
+   UPDATE klasse_connect_private.sms_manual_pending SET state='not_sent' WHERE id=x.id;
+  ELSE
+   j:=public.klasse_sms_enqueue(p_school,x.id,x.phone,klasse_connect_private.manual_sms_template(x.template_key),x.expires_at);
+   UPDATE klasse_connect_private.sms_outbox SET origin_kind='manual',origin_matricula=x.matricula_id,origin_aluno=x.aluno_id,origin_day=x.origin_day,
+    approved_by=x.requested_by,consent_at=x.created_at,manual_evidence_id=x.evidence_id,manual_batch_id=x.batch_id WHERE escola_id=p_school AND id=j;
+   -- Same live authorization as START; no modem work for invalidated evidence.
+   IF klasse_connect_private.manual_sms_still_valid(p_school,j) IS DISTINCT FROM true THEN
+    UPDATE klasse_connect_private.sms_outbox SET state='not_sent',started_at=n,finished_at=n,failure_reason='business_invalidated' WHERE escola_id=p_school AND id=j;
+   END IF;
+   UPDATE klasse_connect_private.sms_manual_pending SET state='queued' WHERE id=x.id;
+  END IF;
+  done_count:=done_count+1;
+ END LOOP;
+ RETURN done_count;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.expand_manual_sms(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.expand_manual_sms(uuid) TO service_role;
+
 CREATE FUNCTION klasse_connect_private.manual_sms_request(p_school uuid,p_action text,p_kind text,p_scope uuid,p_template text,p_search text,p_key uuid,p_preview text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE u uuid:=auth.uid(); n timestamptz:=clock_timestamp(); d date; body_text text;
  modrow klasse_connect_private.school_modem%ROWTYPE; batch klasse_connect_private.sms_manual_batches%ROWTYPE;
- rows_json jsonb; total_count integer; raw_count integer; budget integer; digest_value text; j uuid; r record;
+ rows_json jsonb; total_count integer; budget integer; digest_value text;
 BEGIN
  IF NOT klasse_connect_private.manual_sms_actor(p_school,u) THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF p_action IS NULL OR p_action NOT IN ('status','history','search','preview','enqueue') OR p_kind IS NULL OR p_kind NOT IN ('student','classroom','class','course') THEN RAISE EXCEPTION 'INVALID_REQUEST' USING ERRCODE='22023'; END IF;
@@ -3200,12 +3273,12 @@ BEGIN
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id),'[]'::jsonb) INTO rows_json FROM (
  SELECT b.id,b.template_key,b.total,b.created_at,
  count(o.id) FILTER(WHERE o.state='accepted')::int AS accepted,
- count(o.id) FILTER(WHERE o.state IN ('queued','leased','sending') AND (o.state='sending' OR o.expires_at>statement_timestamp()))::int AS pending,
+ (count(o.id) FILTER(WHERE o.state IN ('queued','leased','sending') AND (o.state='sending' OR o.expires_at>statement_timestamp()))+(SELECT count(*) FROM klasse_connect_private.sms_manual_pending p WHERE p.escola_id=b.escola_id AND p.batch_id=b.id AND p.state='pending' AND p.expires_at>statement_timestamp()))::int AS pending,
  count(o.id) FILTER(WHERE o.state='uncertain')::int AS uncertain,
- count(o.id) FILTER(WHERE o.state='not_sent' OR (o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp()))::int AS not_sent
+ (count(o.id) FILTER(WHERE o.state='not_sent' OR (o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp()))+(SELECT count(*) FROM klasse_connect_private.sms_manual_pending p WHERE p.escola_id=b.escola_id AND p.batch_id=b.id AND (p.state='not_sent' OR (p.state='pending' AND p.expires_at<=statement_timestamp()))))::int AS not_sent
  FROM (SELECT * FROM klasse_connect_private.sms_manual_batches WHERE escola_id=p_school AND requested_by=u ORDER BY created_at DESC,id LIMIT 20) b
  LEFT JOIN klasse_connect_private.sms_outbox o ON o.escola_id=b.escola_id AND o.manual_batch_id=b.id
- GROUP BY b.id,b.template_key,b.total,b.created_at) x;
+ GROUP BY b.escola_id,b.id,b.template_key,b.total,b.created_at) x;
  RETURN jsonb_build_object('items',rows_json);
  END IF;
  IF NOT FOUND OR NOT modrow.manual_sms_enabled OR NOT modrow.automation_enabled THEN RAISE EXCEPTION 'MANUAL_SMS_DISABLED' USING ERRCODE='42501'; END IF;
@@ -3241,22 +3314,23 @@ BEGIN
  -- Same phone + same template within Luanda day is suppressed, even after failure.
  WITH recipients AS MATERIALIZED (SELECT * FROM klasse_connect_private.manual_sms_recipients(p_school,p_kind,p_scope,n)),
  eligible AS (SELECT c.* FROM recipients c
- WHERE NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='manual' AND o.origin_day=d AND o.destination=c.phone AND o.body=body_text))
- SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.phone),'[]'::jsonb),count(*)::int,(SELECT count(*)::int FROM recipients) INTO rows_json,total_count,raw_count FROM eligible x;
- -- A raw audience beyond 100 must be split explicitly, never silently truncated.
- IF raw_count>100 THEN RAISE EXCEPTION 'AUDIENCE_TOO_LARGE' USING ERRCODE='22023'; END IF;
- budget:=klasse_connect_private.sms_event_budget(p_school,d,'manual.notice');
+ WHERE NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_manual_pending p JOIN klasse_connect_private.sms_manual_batches b ON b.escola_id=p.escola_id AND b.id=p.batch_id
+ WHERE p.escola_id=p_school AND p.origin_day=d AND p.phone=c.phone AND b.template_key=p_template)
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='manual' AND o.origin_day=d AND o.destination=c.phone AND o.body=body_text))
+ SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.phone),'[]'::jsonb),count(*)::int INTO rows_json,total_count FROM eligible x;
+ budget:=klasse_connect_private.sms_school_remaining(p_school,d);
  digest_value:=encode(sha256(convert_to(jsonb_build_array(p_school,u,p_kind,p_scope,p_template,d,rows_json)::text,'UTF8')),'hex');
- IF p_action='preview' THEN RETURN jsonb_build_object('total',total_count,'remaining',budget,'preview',digest_value,'body',body_text,'can_send',total_count>0 AND total_count<=budget); END IF;
+ IF p_action='preview' THEN RETURN jsonb_build_object('total',total_count,'remaining',budget,'preview',digest_value,'body',body_text,'can_send',total_count>0 AND (budget IS NULL OR total_count<=budget)); END IF;
  IF p_preview IS DISTINCT FROM digest_value THEN RAISE EXCEPTION 'AUDIENCE_CHANGED' USING ERRCODE='22023'; END IF;
- IF total_count=0 OR total_count>budget THEN RAISE EXCEPTION 'MANUAL_SMS_BUDGET' USING ERRCODE='22023'; END IF;
+ IF total_count=0 OR (budget IS NOT NULL AND total_count>budget) THEN RAISE EXCEPTION 'MANUAL_SMS_BUDGET' USING ERRCODE='22023'; END IF;
  INSERT INTO klasse_connect_private.sms_manual_batches(escola_id,requested_by,request_key,scope_kind,scope_id,template_key,preview_hash,total)
  VALUES(p_school,u,p_key,p_kind,p_scope,p_template,p_preview,total_count) RETURNING * INTO batch;
- FOR r IN SELECT * FROM jsonb_to_recordset(rows_json) AS x(matricula_id uuid,aluno_id uuid,phone text,evidence_id uuid) LOOP
- j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,body_text,n+interval '6 hours');
- UPDATE klasse_connect_private.sms_outbox SET origin_kind='manual',origin_matricula=r.matricula_id,origin_aluno=r.aluno_id,origin_day=d,
- approved_by=u,consent_at=n,manual_evidence_id=r.evidence_id,manual_batch_id=batch.id WHERE escola_id=p_school AND id=j;
- END LOOP;
+ INSERT INTO klasse_connect_private.sms_manual_pending(escola_id,batch_id,matricula_id,aluno_id,phone,evidence_id,origin_day,expires_at)
+ SELECT p_school,batch.id,x.matricula_id,x.aluno_id,x.phone,x.evidence_id,d,n+interval '6 hours'
+ FROM jsonb_to_recordset(rows_json) AS x(matricula_id uuid,aluno_id uuid,phone text,evidence_id uuid);
+ -- Keep the individual/small-send experience fast. Larger groups continue
+ -- on subsequent worker claims. No user-visible split or quota.
+ PERFORM klasse_connect_private.expand_manual_sms(p_school);
  RETURN jsonb_build_object('id',batch.id,'total',total_count,'existing',false);
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.manual_sms_request(uuid,text,text,uuid,text,text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;

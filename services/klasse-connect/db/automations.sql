@@ -3,8 +3,8 @@ BEGIN;
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_enabled boolean NOT NULL DEFAULT false;
 -- Optional pilot reserve; configured by platform only, no implicit quota increase.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_priority_reserve_percent smallint NOT NULL DEFAULT 0 CHECK(automation_priority_reserve_percent BETWEEN 0 AND 50);
-ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_ceiling integer NOT NULL DEFAULT 20 CHECK(automation_daily_ceiling BETWEEN 1 AND 500);
-ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_limit integer NOT NULL DEFAULT 20 CHECK(automation_daily_limit BETWEEN 1 AND automation_daily_ceiling);
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_ceiling integer DEFAULT NULL CHECK(automation_daily_ceiling IS NULL OR automation_daily_ceiling>0);
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_limit integer DEFAULT NULL CHECK(automation_daily_limit IS NULL OR automation_daily_limit>0);
 CREATE TABLE klasse_connect_private.sms_event_catalog (
  key text PRIMARY KEY, category text NOT NULL, label text NOT NULL, body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70),
  implemented boolean NOT NULL DEFAULT false
@@ -106,31 +106,38 @@ CREATE UNIQUE INDEX sms_automation_source_unique ON klasse_connect_private.sms_o
 CREATE UNIQUE INDEX sms_automation_phone_day ON klasse_connect_private.sms_outbox(escola_id,destination,origin_day) WHERE origin_kind='automation';
 CREATE INDEX sms_automation_day ON klasse_connect_private.sms_outbox(escola_id,origin_day) WHERE origin_kind='automation';
 
--- Caller holds the school modem lock before reserving quota.
+-- Optional school-defined spending guard. NULL means no commercial quota.
+-- This helper is extended after manual audience staging is installed.
+CREATE FUNCTION klasse_connect_private.sms_used_on_day(p_school uuid,p_day date)
+RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school
+ AND o.origin_kind IN ('automation','manual','finance_charge') AND o.origin_day=p_day
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_used_on_day(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION klasse_connect_private.sms_school_remaining(p_school uuid,p_day date)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT CASE WHEN m.automation_daily_limit IS NULL THEN NULL
+ ELSE greatest(0,m.automation_daily_limit-klasse_connect_private.sms_used_on_day(p_school,p_day))::int END
+ FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_school_remaining(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+-- Existing bounded discovery consumers expect an integer. MAX_INT is only
+-- the internal unlimited sentinel, never a school quota or UI value.
 CREATE FUNCTION klasse_connect_private.sms_daily_budget(p_school uuid,p_day date)
 RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT coalesce((SELECT greatest(m.automation_daily_limit-(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind IN ('automation','manual') AND o.origin_day=p_day),0)::integer
- FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled),0);
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled)
+ THEN coalesce(klasse_connect_private.sms_school_remaining(p_school,p_day),2147483647) ELSE 0 END
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_daily_budget(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
-
--- Total reservations stay charged, including cancelled/uncertain jobs.
--- Only the unused part of the priority reserve is withheld from normal traffic.
 CREATE FUNCTION klasse_connect_private.sms_event_budget(p_school uuid,p_day date,p_event text)
 RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT coalesce((SELECT greatest(0,m.automation_daily_limit-q.used-
-  CASE WHEN coalesce(klasse_connect_private.sms_signal_priority(p_event),5)<=2 THEN 0
-  ELSE greatest(0,ceil(m.automation_daily_limit*m.automation_priority_reserve_percent/100.0)::int-q.priority_used) END)::int
- FROM klasse_connect_private.school_modem m
- CROSS JOIN LATERAL (SELECT count(*) AS used,count(*) FILTER(WHERE o.dispatch_priority<=2) AS priority_used
-  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=m.escola_id AND o.origin_kind IN ('automation','manual') AND o.origin_day=p_day) q
- WHERE m.escola_id=p_school AND m.automation_enabled),0);
+ SELECT klasse_connect_private.sms_daily_budget(p_school,p_day)
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_event_budget(uuid,date,text) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION public.klasse_sms_set_priority_reserve(p_school uuid,p_percent integer)
 RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 BEGIN
- IF p_percent IS NULL OR p_percent NOT BETWEEN 0 AND 50 THEN RAISE EXCEPTION 'INVALID_PRIORITY_RESERVE' USING ERRCODE='22023'; END IF;
+ IF p_percent IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'INVALID_PRIORITY_RESERVE' USING ERRCODE='22023'; END IF;
  UPDATE klasse_connect_private.school_modem SET automation_priority_reserve_percent=p_percent WHERE escola_id=p_school;
  RETURN FOUND;
 END $$;
@@ -143,7 +150,7 @@ DECLARE m klasse_connect_private.school_modem%ROWTYPE;
 BEGIN
  PERFORM klasse_connect_private.manage(p_school,'list',NULL,NULL);
  SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
- IF NOT FOUND OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND m.automation_daily_ceiling THEN
+ IF NOT FOUND OR (p_limit IS NOT NULL AND p_limit<1) THEN
   RAISE EXCEPTION 'INVALID_DAILY_LIMIT' USING ERRCODE='22023';
  END IF;
  UPDATE klasse_connect_private.school_modem SET automation_daily_limit=p_limit WHERE escola_id=p_school;
@@ -176,7 +183,7 @@ BEGIN
  SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
  RETURN jsonb_build_object('pilot_enabled',coalesce(m.automation_enabled,false),'events',result,
  'daily_limit',m.automation_daily_limit,'daily_ceiling',m.automation_daily_ceiling,
- 'used_today',(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind IN ('automation','manual') AND o.origin_day=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date));
+ 'used_today',klasse_connect_private.sms_used_on_day(p_school,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date));
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) TO authenticated;

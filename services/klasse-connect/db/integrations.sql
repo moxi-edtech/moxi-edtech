@@ -80,8 +80,9 @@ BEGIN
  SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind IN ('finance_charge','automation')
    AND origin_aluno=c.aluno_id AND origin_day=d ORDER BY created_at,id LIMIT 1;
  IF FOUND THEN RETURN jsonb_build_object('id',j.id,'state',j.state,'existing',true); END IF;
- IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind='finance_charge' AND origin_day=d)>=20
- THEN RAISE EXCEPTION 'FINANCE_SMS_LIMIT' USING ERRCODE='22023'; END IF;
+ IF to_regprocedure('klasse_connect_private.sms_school_remaining(uuid,date)') IS NOT NULL THEN
+  IF klasse_connect_private.sms_school_remaining(p_school,d)=0 THEN RAISE EXCEPTION 'FINANCE_SMS_LIMIT' USING ERRCODE='22023'; END IF;
+ END IF;
  -- Generic notice: no amount, pupil name or account information in SMS.
  v_id:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),c.phone,'KLASSE: consulte a situação financeira no portal da escola.',clock_timestamp()+interval '10 minutes');
  UPDATE klasse_connect_private.sms_outbox SET origin_kind='finance_charge',origin_matricula=p_matricula,

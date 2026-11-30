@@ -196,6 +196,14 @@ BEGIN
  RAISE WARNING 'klasse_sms_audience_discovery_failed: %',SQLSTATE;
      END;
    END IF;
+   IF to_jsonb(m)->>'manual_sms_enabled'='true' AND to_regprocedure('klasse_connect_private.expand_manual_sms(uuid)') IS NOT NULL THEN
+     BEGIN
+       PERFORM klasse_connect_private.expand_manual_sms(g.escola_id);
+     EXCEPTION WHEN OTHERS THEN
+       PERFORM klasse_connect_private.record_sms_prequeue_fault(g.escola_id,'audience.discovery','discovery',SQLSTATE);
+       RAISE WARNING 'klasse_sms_manual_expansion_failed: %',SQLSTATE;
+     END;
+   END IF;
    -- Discovery can be slow: do not allocate an already expired lease.
    n:=clock_timestamp();
    IF g.last_seen_at<=n-interval '90 seconds' THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
