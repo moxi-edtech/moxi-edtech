@@ -145,29 +145,29 @@ export default function Page() {
         setLoadError(null);
         setPendenciasResumo(null);
         const todayIso = getSchoolNow().date;
-        const year = requestedAcademicYearId ? "?" + new URLSearchParams({ ano_letivo_id: requestedAcademicYearId }) : "";
-        const [atribsRes, agendaRes, aulasRes, pendRes, overviewRes] = await Promise.all([
-          fetch("/api/professor/atribuicoes" + year, { cache: "no-store" }),
-          fetch("/api/professor/agenda" + year, { cache: "no-store" }),
+        const scopeQuery = new URLSearchParams({ include_assignments: "1" });
+        if (requestedAcademicYearId) scopeQuery.set("ano_letivo_id", requestedAcademicYearId);
+        if (escolaParam) scopeQuery.set("escola_id", escolaParam);
+        const [agendaRes, aulasRes, pendRes, overviewRes] = await Promise.all([
+          fetch("/api/professor/agenda?" + scopeQuery.toString(), { cache: "no-store" }),
           fetch(`/api/professor/aulas?from=${todayIso}`, { cache: "no-store" }),
           fetch("/api/professor/dashboard/pendencias", { cache: "no-store" }),
           fetch("/api/professor/dashboard/overview", { cache: "no-store" }),
         ]);
-        if (![atribsRes, agendaRes, aulasRes].every((response) => response.ok)) throw new Error("Não foi possível consultar as turmas e aulas.");
-        const atribsJson = await atribsRes.json().catch(() => null);
+        if (![agendaRes, aulasRes].every((response) => response.ok)) throw new Error("Não foi possível consultar as turmas e aulas.");
         const agendaJson = await agendaRes.json().catch(() => null);
         const aulasJson = await aulasRes.json().catch(() => null);
         const pendJson = await pendRes.json().catch(() => null);
         const overviewJson = await overviewRes.json().catch(() => null);
-        if (!atribsJson?.ok || !agendaJson?.ok || !aulasJson?.ok) throw new Error("Dados académicos indisponíveis. Tente novamente.");
+        if (!agendaJson?.ok || !Array.isArray(agendaJson.assignments) || !aulasJson?.ok) throw new Error("Dados académicos indisponíveis. Tente novamente.");
         if (!cancelled) {
-          const context = atribsJson.context;
+          const context = agendaJson.context;
           const current = context?.mode === "CURRENT" && typeof context.anoLetivoId === "string" && (!requestedAcademicYearId || context.anoLetivoId === requestedAcademicYearId);
           setHistorical(context?.mode === "HISTORICAL_READ");
           setLoadedLessonScope(current ? JSON.stringify([escolaParam ?? "", requestedAcademicYearId]) : null);
           setLessonYearId(current ? context.anoLetivoId : null);
-          setAtribs((atribsJson?.items || []) as AtribItem[]);
-          setAcademicYearLabel(typeof atribsJson?.context?.anoLetivoLabel === "string" ? atribsJson.context.anoLetivoLabel : null);
+          setAtribs((agendaJson.assignments || []) as AtribItem[]);
+          setAcademicYearLabel(typeof agendaJson?.context?.anoLetivoLabel === "string" ? agendaJson.context.anoLetivoLabel : null);
           const actualLessons = (current ? (aulasJson?.items || []) : []) as AgendaItem[];
           const actualByKey = new Map(actualLessons.map((lesson) => [`${lesson.turma_id}:${lesson.disciplina_id}:${lesson.slot_id ?? lesson.inicio}`, lesson]));
           setAgenda(((agendaJson?.items || []) as AgendaItem[]).map((item) => {
