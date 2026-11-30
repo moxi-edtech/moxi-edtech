@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Check, Copy, Laptop, Plus, RadioTower, RefreshCw, Send, Usb, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Copy, Laptop, Plus, RadioTower, RefreshCw, Send, Usb, Trash2, Settings, History, Zap, Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -11,6 +11,7 @@ import { ModalShell } from "@/components/ui/ModalShell";
 import { fieldControlClass, fieldFocusClass } from "@/components/ui/fieldStyles";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { buildContextualPortalHref } from "@/lib/navigation";
+import { filterSmsHistory, smsJobLabel, smsStateLabel, smsWindowMetrics } from "@/lib/klasse-connect/communication-view";
 
 type Host = {id:string;label:string;connection_state:string;modem_state:string;active_host:boolean;last_seen_at:string|null};
 type Job = {id:string;state:string;recipient:string;created_at:string;finished_at:string|null;host:string|null;is_test:boolean;origin_kind?:string|null;automation_event?:string|null};
@@ -38,7 +39,7 @@ export default function SmsPage({params}:{params:Promise<{id:string}>}) {
 function SmsCentral({id}:{id:string}) {
   const pathname=usePathname();
   const url="/api/escola/"+encodeURIComponent(id)+"/admin/comunicacao/sms";
-  const configHref=buildContextualPortalHref(id,"/admin/configuracoes/comunicacao",pathname);
+  const configHref=buildContextualPortalHref(id,"/admin/comunicacao",pathname);
   const [data,setData]=useState<Data|null>(null);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -55,6 +56,9 @@ function SmsCentral({id}:{id:string}) {
   const [attempted,setAttempted]=useState(false);
   const [target,setTarget]=useState<Host|null>(null);
   const [filter,setFilter]=useState("all");
+  const [search,setSearch]=useState("");
+  const [view,setView]=useState<"history"|"equipment">("history");
+  const [feedback,setFeedback]=useState("");
   const activeRequest=useRef<AbortController|null>(null);
   const mutation=useRef(false);
   const alive=useRef(true);
@@ -74,7 +78,7 @@ function SmsCentral({id}:{id:string}) {
           setTarget(null);
           setPhone("+244");
           setConsent(false);
-          setNotice("");
+          setNotice("");setFeedback("");setSearch("");setFilter("all");setView("history");
         }
         setData(null);
         return;
@@ -124,7 +128,10 @@ function SmsCentral({id}:{id:string}) {
   function openTest(){setPhone("+244");setConsent(false);setKey(crypto.randomUUID());setAttempted(false);setNotice("");setModal("test");}
   const host=data?.items.find(h=>h.active_host);
   const ready=data?.items.some(h=>h.connection_state==="online"&&h.modem_state==="ready_for_test");
-  const jobs=data?.queue.filter(j=>filter==="all"||j.state===filter)??[];
+  const eventLabels=new Map(data?.automations?.events.map(e=>[e.key,e.label])??[]);
+  const jobs=filterSmsHistory(data?.queue??[],filter,search,eventLabels);
+  const metrics=smsWindowMetrics(data?.metrics_24h);
+  const remaining=data?.automations?.daily_limit==null?null:Math.max(0,data.automations.daily_limit-data.automations.used_today);
   return <main className={PORTAL_PAGE_INSET+" space-y-6"}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="space-y-2">
@@ -134,6 +141,23 @@ function SmsCentral({id}:{id:string}) {
       <Button variant="outline" onClick={()=>void refresh()} disabled={busy}><RefreshCw/> Actualizar</Button>
     </header>
     {loading&&!data?<p role="status" className="text-sm text-muted-foreground">A carregar...</p>:error&&!data?<Card><CardContent className="pt-6"><p role="alert">{error}</p></CardContent></Card>:data&&<>
+      <Card className="border-border"><CardContent className="space-y-4 pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="text-sm font-medium text-muted-foreground">Aceites pelo modem · últimas 24h</p><p className="mt-1 text-3xl font-semibold tabular-nums text-klasse-green">{metrics.accepted}</p></div>
+          <Badge variant="outline">{host?"Modem activo":!data.modem_bound?"Por configurar":ready?"A verificar":"Indisponível"}</Badge>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[[metrics.pending,"Em processamento"],[metrics.uncertain,"Por confirmar"],[metrics.notSent+metrics.expired,"Não enviados"],[remaining??"—","Quota automática restante hoje"]].map(([value,label])=><div key={label} className="rounded-xl border border-border p-3"><p className="text-lg font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{label}</p></div>)}
+        </div>
+        <p className="text-xs text-muted-foreground">Aceitação pelo modem não confirma entrega ao destinatário.</p>
+      </CardContent></Card>
+      <div className="flex flex-wrap gap-2">
+        <Button variant={view==="history"?"solid":"outline"} tone={view==="history"?"gold":undefined} aria-pressed={view==="history"} onClick={()=>setView("history")}><History/> Histórico</Button>
+        {data.automations&&<Button variant="outline" disabled={busy} onClick={()=>{setNotice("");setModal("automations");}}><Zap/> Automações</Button>}
+        <Button variant={view==="equipment"?"solid":"outline"} tone={view==="equipment"?"gold":undefined} aria-pressed={view==="equipment"} onClick={()=>setView("equipment")}><Settings/> Equipamento</Button>
+      </div>
+      {feedback&&<p role="status" className="text-sm text-foreground">{feedback}</p>}
+      {view==="equipment"&&<>
       <div className="grid gap-4 md:grid-cols-2">
         <Card><CardHeader><CardTitle className="flex items-center gap-2"><RadioTower className="size-5 text-klasse-green"/> Modem da escola</CardTitle></CardHeader>
           <CardContent className="space-y-3">
@@ -149,7 +173,7 @@ function SmsCentral({id}:{id:string}) {
           <CardContent><div className="text-3xl font-semibold tabular-nums">{data.items.filter(h=>h.connection_state==="online").length}</div><p className="text-sm text-muted-foreground">Online · {data.items.filter(h=>!["revoked","expired"].includes(h.connection_state)).length} registados</p></CardContent>
         </Card>
       </div>
-      {data.automations&&<Card><CardHeader><CardTitle>Automações SMS</CardTitle></CardHeader><CardContent className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium">{data.automations.events.filter(e=>e.implemented&&e.enabled).length} automações activas pela escola</p><p className="text-xs text-muted-foreground">{data.automations.pilot_enabled?"Piloto habilitado":"Piloto ainda indisponível"}</p></div><Button variant="outline" onClick={()=>{setNotice("");setModal("automations");}}>Configurar automações</Button></CardContent></Card>}
+
       <Card><CardHeader><CardTitle>Computadores autorizados</CardTitle></CardHeader><CardContent className="divide-y divide-border">
         {!data.items.length&&<p className="text-sm text-muted-foreground">Nenhum computador associado.</p>}
         {data.items.map(h=><div key={h.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -159,31 +183,35 @@ function SmsCentral({id}:{id:string}) {
           </div>
         </div>)}
       </CardContent></Card>
-      {data.metrics_24h&&<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[["accepted","Aceites pelo modem"],["not_sent","Não enviados"],["uncertain","Incertos"],["expired","Expirados"]].map(([key,label])=><Card key={key}><CardContent className="pt-4"><p className="text-xs text-muted-foreground">{label} · 24h</p><p className="text-xl font-semibold tabular-nums">{data.metrics_24h?.[key]??0}</p></CardContent></Card>)}</div>}
+      </>}
+      {view==="history"&&
       <Card><CardHeader className="flex-row flex-wrap items-center justify-between gap-3"><CardTitle>Mensagens recentes</CardTitle>
-        <label className="text-sm">Estado <select className={field+" ml-2 max-w-48"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos</option>{["queued","leased","sending","accepted","uncertain","not_sent","expired"].map(s=><option key={s} value={s}>{stateLabel(s)}</option>)}</select></label>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <label className="relative min-w-0 flex-1"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"/><input aria-label="Pesquisar mensagens recentes" placeholder="Destino ou operação" className={field+" w-full pl-9"} value={search} maxLength={80} onChange={e=>setSearch(e.target.value)}/></label>
+          <select aria-label="Filtrar estado" className={field+" max-w-full"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos os estados</option>{["queued","sending","accepted","uncertain","not_sent","expired"].map(s=><option key={s} value={s}>{smsStateLabel(s)}</option>)}</select>
+        </div>
       </CardHeader><CardContent>
-        {!jobs.length?<p className="text-sm text-muted-foreground">Nenhuma mensagem neste estado.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="py-2 pr-3">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{(j.is_test||j.origin_kind==="finance_charge"||j.origin_kind==="automation")&&<span className="block font-sans text-xs text-muted-foreground">{j.is_test?"Teste":j.origin_kind==="automation"?(data.automations?.events.find(e=>e.key===j.automation_event)?.label??"Automação"):"Propina"}</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{stateLabel(j.state)}</Badge></td><td className="py-3 pr-3">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
+        {!jobs.length?<p className="text-sm text-muted-foreground">Nenhuma mensagem neste estado.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="py-2 pr-3">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{(j.is_test||j.origin_kind==="finance_charge"||j.origin_kind==="automation")&&<span className="block font-sans text-xs text-muted-foreground">{smsJobLabel(j,eventLabels)}</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{smsStateLabel(j.state)}</Badge></td><td className="py-3 pr-3">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
         <p className="mt-3 text-xs text-muted-foreground">Últimos 50 registos · Actualizado {date(data.as_of)}</p>
-      </CardContent></Card>
+      </CardContent></Card>}
     </>}
-    <ModalShell open={modal!==null} title={modal==="setup"?"Configuração do KLASSE Connect":modal==="test"?"Enviar SMS de teste":modal==="automations"?"Automações SMS":"Revogar computador"} onClose={close}>
+    <ModalShell open={modal!==null} title={modal==="setup"?"Configuração do KLASSE Connect":modal==="test"?"Enviar SMS de teste":modal==="automations"?"Automações SMS":"Revogar computador"} onClose={close} mobileFullscreen keyboardAware>
       <div className="space-y-4 text-sm">
         {modal==="setup"&&<>
           <p className="text-xs text-muted-foreground">Passo {step+1} de 3</p>
-          {step===0?<><h2 className="font-semibold">Identificar o modem</h2><p>Conecte o modem num computador autorizado. No agente piloto, execute a identificação do hardware e copie o fingerprint apresentado.</p><label className="block">Fingerprint<input className={field+" mt-2 w-full font-mono"} value={fingerprint} maxLength={64} onChange={e=>setFingerprint(e.target.value.trim())}/></label><Button tone="gold" loading={busy} disabled={!fpPattern.test(fingerprint)} onClick={async()=>{if(await act({action:"bind_modem",fingerprint}))setStep(1);}}><Usb/> Associar modem</Button></>:step===1?<><h2 className="font-semibold">Associar computador</h2><p>Instale o pacote piloto autorizado no Windows. Identifique este computador para gerar um código de associação.</p><label className="block">Nome do computador<input className={field+" mt-2 w-full"} value={name} maxLength={80} onChange={e=>setName(e.target.value)} placeholder="Secretaria"/></label><Button tone="gold" loading={busy} disabled={!name.trim()} onClick={async()=>{const r=await act({action:"issue",label:name.trim()});if(r?.pairing_code){setPair(r);setStep(2);}}}>Gerar código</Button></>:<><h2 className="font-semibold">Concluir associação</h2>{pair?<><p>Introduza o código no assistente Windows. Expira às {date(pair.expires_at)}.</p><div className="break-all rounded-xl border border-border p-3 font-mono select-all">{pair.pairing_code}</div><Button variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(pair.pairing_code);setNotice("Código copiado.");}catch{setNotice("Seleccione o código para copiar.");}}}><Copy/> Copiar código</Button></>:<p>O código expirou. Revogue o registo pendente e gere outro código.</p>}<Button tone="gold" onClick={close}><Check/> Concluir</Button></>}
+          {step===0?<><h2 className="font-semibold">Identificar o modem</h2><p>Ligue o modem ao computador. Abra o assistente KLASSE Connect e copie o código de identificação apresentado.</p><label className="block">Código do modem<input className={field+" mt-2 w-full font-mono"} value={fingerprint} maxLength={64} onChange={e=>setFingerprint(e.target.value.trim())}/></label><Button tone="gold" loading={busy} disabled={!fpPattern.test(fingerprint)} onClick={async()=>{if(await act({action:"bind_modem",fingerprint}))setStep(1);}}><Usb/> Associar modem</Button></>:step===1?<><h2 className="font-semibold">Associar computador</h2><p>Instale o KLASSE Connect no computador. Dê-lhe um nome fácil de reconhecer na escola.</p><label className="block">Nome do computador<input className={field+" mt-2 w-full"} value={name} maxLength={80} onChange={e=>setName(e.target.value)} placeholder="Secretaria"/></label><Button tone="gold" loading={busy} disabled={!name.trim()} onClick={async()=>{const r=await act({action:"issue",label:name.trim()});if(r?.pairing_code){setPair(r);setStep(2);}}}>Gerar código</Button></>:<><h2 className="font-semibold">Concluir associação</h2>{pair?<><p>Introduza o código no assistente Windows. Expira às {date(pair.expires_at)}.</p><div className="break-all rounded-xl border border-border p-3 font-mono select-all">{pair.pairing_code}</div><Button variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(pair.pairing_code);setNotice("Código copiado.");}catch{setNotice("Seleccione o código para copiar.");}}}><Copy/> Copiar código</Button></>:<p>O código expirou. Na lista de computadores, remova a associação pendente e gere outro código.</p>}<Button tone="gold" onClick={close}><Check/> Concluir</Button></>}
         </>}
         {modal==="test"&&<>
           <p>Mensagem: KLASSE: teste de SMS da escola.</p>
           <label className="block">Número angolano<input className={field+" mt-2 w-full"} type="tel" value={phone} onChange={e=>setPhone(e.target.value)} maxLength={13} disabled={busy||attempted}/></label>
           <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy||attempted}/> Confirmo que este número autorizou o envio de teste.</label>
-          <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||(!attempted && (!data?.test_enabled || !ready))} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
+          <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||(!attempted && (!data?.test_enabled || !ready))} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();setFeedback("SMS de teste registado na fila. Consulte o histórico para acompanhar o resultado.");setView("history");}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
         </>}
         {modal==="automations"&&data?.automations&&<>
-          <p className="text-sm text-muted-foreground">{data.automations.used_today} / {data.automations.daily_limit??"—"} SMS automáticos reservados hoje</p>
+          <p className="text-sm font-medium">{data.automations.pilot_enabled?"Automações disponíveis":"Automações ainda não libertadas para envio"}</p><p className="text-sm text-muted-foreground">{data.automations.used_today} / {data.automations.daily_limit??"—"} SMS automáticos reservados hoje</p>
           {data.automations.daily_limit!==null&&<label className="block">Limite diário<select className={field+" mt-2 w-full"} value={data.automations.daily_limit} disabled={busy} onChange={e=>void act({action:"automation_limit",limit:Number(e.target.value)})}>{Array.from({length:data.automations.daily_ceiling??20},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}</select></label>}
           {["financeiro","academico","secretaria","operacional"].map(category=><section key={category} className="space-y-2"><h3 className="font-semibold capitalize">{category==="academico"?"Académico":category}</h3>
-            {data.automations!.events.filter(e=>e.category===category).map(e=><label key={e.key} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span>{e.label}{!e.implemented&&<span className="block text-xs text-muted-foreground">Em desenvolvimento</span>}</span><input type="checkbox" checked={e.enabled&&e.implemented} disabled={busy||!e.implemented} onChange={event=>void act({action:"automation",event:e.key,enabled:event.target.checked})} aria-label={e.label}/></label>)}
+            {data.automations!.events.filter(e=>e.category===category).map(e=><label key={e.key} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span>{e.label}{!e.implemented&&<span className="block text-xs text-muted-foreground">Ainda não disponível</span>}</span><input type="checkbox" checked={e.enabled&&e.implemented} disabled={busy||!e.implemented} onChange={event=>void act({action:"automation",event:e.key,enabled:event.target.checked})} aria-label={e.label}/></label>)}
           </section>)}
           <Button variant="outline" onClick={close}>Concluir</Button>
         </>}
