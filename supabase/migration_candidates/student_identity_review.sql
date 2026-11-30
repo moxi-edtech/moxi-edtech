@@ -60,10 +60,20 @@ CREATE FUNCTION internal.guard_identity_archive_link() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   IF TG_OP='DELETE' THEN
-    IF EXISTS(SELECT 1 FROM internal.student_identity_archive_links l WHERE l.escola_id=OLD.escola_id AND OLD.id IN (l.source_id,l.canonical_id)) THEN
+    PERFORM internal.student_identity_fence(OLD.escola_id);
+    IF EXISTS(SELECT 1 FROM internal.student_identity_candidates(OLD.escola_id,coalesce(OLD.nome,OLD.nome_completo),OLD.data_nascimento,OLD.bi_numero,OLD.numero_documento) x WHERE x.aluno_id<>OLD.id)
+       OR EXISTS(SELECT 1 FROM internal.student_identity_archive_links l WHERE l.escola_id=OLD.escola_id AND OLD.id IN (l.source_id,l.canonical_id)) THEN
       RAISE EXCEPTION 'IDENTITY_ARCHIVE_LINK_ACTIVE' USING ERRCODE='P0001';
     END IF;
     RETURN OLD;
+  END IF;
+  IF (OLD.deleted_at IS NULL)<>(NEW.deleted_at IS NULL) THEN
+    PERFORM internal.student_identity_fence(OLD.escola_id);
+    IF EXISTS(SELECT 1 FROM internal.student_identity_candidates(OLD.escola_id,coalesce(NEW.nome,NEW.nome_completo),NEW.data_nascimento,NEW.bi_numero,NEW.numero_documento) x WHERE x.aluno_id<>OLD.id)
+      AND NOT EXISTS(SELECT 1 FROM internal.student_identity_archive_links l WHERE l.escola_id=OLD.escola_id AND l.source_id=OLD.id AND NEW.deleted_at IS NOT NULL)
+      AND NOT EXISTS(SELECT 1 FROM internal.student_identity_archive_events e WHERE e.escola_id=OLD.escola_id AND e.source_id=OLD.id AND e.action='restore' AND e.transaction_id=txid_current() AND NEW.deleted_at IS NULL) THEN
+      RAISE EXCEPTION 'IDENTITY_REVIEW_REQUIRED' USING ERRCODE='P0001';
+    END IF;
   END IF;
   IF EXISTS(SELECT 1 FROM internal.student_identity_archive_links l WHERE l.escola_id=OLD.escola_id AND l.source_id=OLD.id)
      AND (OLD.deleted_at IS NOT NULL OR NEW.deleted_at IS NULL) THEN
@@ -236,13 +246,51 @@ BEGIN
     RAISE EXCEPTION 'IDENTITY_MANUAL_RECONCILIATION_REQUIRED' USING ERRCODE='P0001';
   END IF;
   -- The archived row stays intact. Reversal intentionally restores the reviewed original pair only.
+  INSERT INTO internal.student_identity_archive_events(escola_id,operation_id,archive_id,source_id,canonical_id,action,actor_id,reason)
+    VALUES(p_escola_id,p_operation_id,p_archive_id,s.id,t.id,'restore',auth.uid(),btrim(p_reason));
   DELETE FROM internal.student_identity_archive_links WHERE escola_id=p_escola_id AND archive_id=p_archive_id;
   UPDATE public.alunos SET deleted_at=NULL,deleted_by=l.prior_deleted_by,deletion_reason=l.prior_reason,status=l.prior_status
     WHERE escola_id=p_escola_id AND id=s.id AND deleted_at=l.archived_at;
-  INSERT INTO internal.student_identity_archive_events(escola_id,operation_id,archive_id,source_id,canonical_id,action,actor_id,reason)
-    VALUES(p_escola_id,p_operation_id,p_archive_id,s.id,t.id,'restore',auth.uid(),btrim(p_reason));
   RETURN jsonb_build_object('ok',true,'archive_id',p_archive_id);
 END $$;
+-- Serialize references with archive/restore row locks. This also covers legacy
+-- operational tables which have aluno_id but no foreign key.
+CREATE FUNCTION internal.guard_archived_student_reference() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path='' AS $$
+DECLARE v_id uuid; v_school uuid; v_row jsonb:=to_jsonb(NEW);
+BEGIN
+  v_id:=nullif(v_row->>TG_ARGV[0],'')::uuid;
+  IF v_id IS NULL OR (TG_OP='UPDATE' AND (to_jsonb(OLD)->>TG_ARGV[0]) IS NOT DISTINCT FROM (v_row->>TG_ARGV[0])) THEN RETURN NEW; END IF;
+  v_school:=nullif(v_row->>'escola_id','')::uuid;
+  PERFORM 1 FROM public.alunos a WHERE a.id=v_id AND (v_school IS NULL OR a.escola_id=v_school) FOR KEY SHARE;
+  IF FOUND AND EXISTS(SELECT 1 FROM internal.student_identity_archive_links l WHERE l.source_id=v_id AND (v_school IS NULL OR l.escola_id=v_school)) THEN
+    RAISE EXCEPTION 'IDENTITY_ARCHIVE_LINK_ACTIVE' USING ERRCODE='P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION internal.guard_archived_student_reference() FROM PUBLIC,anon,authenticated,service_role;
+-- Scope to real base relations, not views/backup/audit snapshots or the archive's own tables.
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN
+    SELECT DISTINCT n.nspname sch,c.relname tbl,a.attname col,a.attnum
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid
+    WHERE c.relkind IN ('r','p') AND NOT c.relispartition AND a.attnum>0 AND NOT a.attisdropped
+      AND n.nspname IN ('public','financeiro','internal') AND a.atttypid='uuid'::regtype
+      AND (a.attname='aluno_id' OR EXISTS(
+        SELECT 1 FROM pg_catalog.pg_constraint k WHERE k.conrelid=c.oid AND k.contype='f'
+          AND k.confrelid='public.alunos'::regclass AND a.attnum=ANY(k.conkey)))
+      AND NOT(n.nspname='internal' AND c.relname IN ('student_identity_archive_links','student_identity_archive_events'))
+      AND c.relname NOT IN ('alunos_excluidos','alunos') AND left(c.relname,4)<>'_bk_'
+    ORDER BY 1,2,3
+  LOOP
+    EXECUTE pg_catalog.format('CREATE TRIGGER %I BEFORE INSERT OR UPDATE OF %I ON %I.%I FOR EACH ROW EXECUTE FUNCTION internal.guard_archived_student_reference(%L)',
+      'trg_identity_ref_'||r.attnum,r.col,r.sch,r.tbl,r.col);
+  END LOOP;
+END $$;
+
 -- Preflight for legacy registration, before external Auth side effects.
 CREATE FUNCTION public.student_identity_check_new(p_escola_id uuid,p_nome text,p_birth date,p_bi text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path='' AS $$
