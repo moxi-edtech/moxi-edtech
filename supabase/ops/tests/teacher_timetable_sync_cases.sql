@@ -67,4 +67,30 @@ COMMIT;
 DO $$ BEGIN IF NOT COALESCE(((SELECT count(*) FROM public.quadro_horarios q JOIN public.horario_versoes v ON v.id=q.versao_id AND v.escola_id=q.escola_id WHERE q.turma_id=public.sync_fixture_id(23) AND v.status='publicada' AND q.professor_id IS NULL)=1),false) THEN RAISE EXCEPTION 'CROSS_TENANT_OFFICIAL_CHANGED'; END IF; END $$;
 DO $$ BEGIN IF NOT COALESCE((NOT has_table_privilege('authenticated','internal.teacher_timetable_sync_queue','SELECT') AND NOT has_table_privilege('anon','internal.teacher_timetable_sync_queue','INSERT') AND NOT has_function_privilege('authenticated','internal.flush_teacher_timetable_sync()','EXECUTE')),false) THEN RAISE EXCEPTION 'INTERNAL_QUEUE_EXPOSED'; END IF; END $$;
 DO $$ BEGIN IF NOT COALESCE(((SELECT count(*) FROM internal.teacher_timetable_sync_queue)=0),false) THEN RAISE EXCEPTION 'QUEUE_NOT_DRAINED'; END IF; END $$;
+-- Equivalent matrix rebind: keep the old link, teacher, version and slots.
+-- Roll back the fixture's new curriculum afterwards for concurrency tests.
+BEGIN;
+INSERT INTO public.curso_curriculos(id,escola_id,ano_letivo_id,curso_id,classe_id,status,version)
+SELECT public.sync_fixture_id(440),escola_id,ano_letivo_id,curso_id,classe_id,'published',2 FROM public.curso_curriculos WHERE id=public.sync_fixture_id(40);
+UPDATE public.curso_curriculos SET status='archived' WHERE id=public.sync_fixture_id(40);
+INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria_semanal,ativo,entra_no_horario)
+SELECT public.sync_fixture_id(450),escola_id,curso_id,classe_id,disciplina_id,public.sync_fixture_id(440),carga_horaria_semanal,ativo,entra_no_horario FROM public.curso_matriz WHERE id=public.sync_fixture_id(50);
+INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria_semanal,ativo,entra_no_horario)
+SELECT public.sync_fixture_id(451),escola_id,curso_id,classe_id,disciplina_id,public.sync_fixture_id(440),carga_horaria_semanal+1,ativo,entra_no_horario FROM public.curso_matriz WHERE id=public.sync_fixture_id(50);
+SELECT set_config('app.test_uid',public.sync_fixture_id(100)::text,true),set_config('app.test_school',public.sync_fixture_id(1)::text,true),set_config('request.jwt.claim.role','authenticated',true);
+SET LOCAL ROLE authenticated;
+DO $ BEGIN
+ BEGIN
+  UPDATE public.turma_disciplinas SET curso_matriz_id=public.sync_fixture_id(451) WHERE turma_id=public.sync_fixture_id(20) AND curso_matriz_id=public.sync_fixture_id(50);
+  RAISE EXCEPTION 'EXPECTED_NON_EQUIVALENT_REJECTION';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'HORARIO_DOCENTE_IDENTIDADE' THEN RAISE; END IF; END;
+ UPDATE public.turma_disciplinas SET curso_matriz_id=public.sync_fixture_id(450) WHERE turma_id=public.sync_fixture_id(20) AND curso_matriz_id=public.sync_fixture_id(50);
+ IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE id=public.sync_fixture_id(220) AND curso_matriz_id=public.sync_fixture_id(450) AND professor_id=public.sync_fixture_id(91))
+ OR (SELECT count(*) FROM public.horario_versoes WHERE turma_id=public.sync_fixture_id(20))<>4
+ THEN RAISE EXCEPTION 'EQUIVALENT_REBIND_FAILED'; END IF;
+END $;
+RESET ROLE;
+SET CONSTRAINTS ALL IMMEDIATE;
+DO $ BEGIN IF EXISTS(SELECT 1 FROM internal.teacher_timetable_sync_queue) THEN RAISE EXCEPTION 'EQUIVALENT_REBIND_QUEUED'; END IF; END $;
+ROLLBACK;
 SELECT 'teacher_timetable_sync_cases: OK' AS result;
