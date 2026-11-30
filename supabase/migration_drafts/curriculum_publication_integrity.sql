@@ -129,15 +129,22 @@ END $$;
 REVOKE ALL ON FUNCTION public.curriculo_sync_published_offerings(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.curriculo_sync_published_offerings(uuid,uuid,uuid,uuid) TO authenticated;
 
--- Only the six-argument contract used by the current API is replaced here.
--- Lower-level legacy RPCs remain a separate cutover dependency. No caller
--- may request a destructive rebuild through this contract.
-CREATE OR REPLACE FUNCTION public.curriculo_publish(
+-- Move existing validation engines out of the exposed public RPC schema.
+-- Invoker permissions and RLS still apply.
+ALTER FUNCTION public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid) SET SCHEMA internal;
+ALTER FUNCTION public.curriculo_publish_legacy(uuid,uuid,uuid,integer,boolean) SET SCHEMA internal;
+REVOKE ALL ON FUNCTION internal.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION internal.curriculo_publish_legacy(uuid,uuid,uuid,integer,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT USAGE ON SCHEMA internal TO authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid),internal.curriculo_publish_legacy(uuid,uuid,uuid,integer,boolean) TO authenticated,service_role;
+
+CREATE FUNCTION public.curriculo_publish_atomic_v2(
   p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_version integer,p_rebuild_turmas boolean,p_classe_id uuid)
-RETURNS TABLE(ok boolean,message text,published_curriculo_id uuid,previous_published_curriculo_id uuid,pendencias jsonb,pendencias_count integer)
+RETURNS TABLE(ok boolean,message text,published_curriculo_id uuid,previous_published_curriculo_id uuid,pendencias jsonb,pendencias_count integer,sync_summary jsonb)
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='pg_catalog','public','extensions' AS $$
 DECLARE v_result record; v_class record; v_last uuid; v_failure record; v_count integer;
   v_school uuid:=public.current_tenant_escola_id();
+  v_sync jsonb; v_updated integer:=0; v_inserted integer:=0; v_archived integer:=0; v_generated integer:=0;
 BEGIN
   IF v_school IS NULL OR p_escola_id IS DISTINCT FROM v_school OR NOT coalesce(
     public.user_has_role_in_school(v_school,ARRAY['admin_escola','secretaria','admin']),false)
@@ -147,39 +154,101 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(v_school::text||':'||p_curso_id::text||':'||p_ano_letivo_id::text,0));
   IF p_rebuild_turmas AND EXISTS(SELECT 1 FROM public.turmas t JOIN public.turma_disciplinas td ON td.turma_id=t.id AND td.escola_id=t.escola_id
     WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id AND (p_classe_id IS NULL OR t.classe_id=p_classe_id))
-  THEN RETURN QUERY SELECT false,'CURRICULUM_DESTRUCTIVE_REBUILD_FORBIDDEN',NULL::uuid,NULL::uuid,'[]'::jsonb,0; RETURN; END IF;
+  THEN RETURN QUERY SELECT false,'CURRICULUM_DESTRUCTIVE_REBUILD_FORBIDDEN',NULL::uuid,NULL::uuid,'[]'::jsonb,0,NULL::jsonb; RETURN; END IF;
   BEGIN
     IF p_classe_id IS NOT NULL THEN
-      SELECT * INTO STRICT v_result FROM public.curriculo_publish_single(v_school,p_curso_id,p_ano_letivo_id,p_version,false,p_classe_id);
+      SELECT * INTO STRICT v_result FROM internal.curriculo_publish_single(v_school,p_curso_id,p_ano_letivo_id,p_version,false,p_classe_id);
       IF NOT coalesce(v_result.ok,false) THEN v_failure:=v_result; RAISE EXCEPTION USING ERRCODE='P0C01',MESSAGE='CURRICULUM_PUBLISH_REJECTED'; END IF;
-      PERFORM public.curriculo_sync_published_offerings(v_school,p_curso_id,p_ano_letivo_id,p_classe_id);
-      PERFORM public.curriculo_create_avaliacoes_for_turmas(v_school,p_curso_id,p_ano_letivo_id,p_classe_id);
-      RETURN QUERY SELECT v_result.ok,v_result.message,v_result.published_curriculo_id,v_result.previous_published_curriculo_id,v_result.pendencias,v_result.pendencias_count;
+      v_sync:=public.curriculo_sync_published_offerings(v_school,p_curso_id,p_ano_letivo_id,p_classe_id);
+      v_updated:=v_updated+(v_sync->>'updated')::integer;
+      v_inserted:=v_inserted+(v_sync->>'inserted')::integer;
+      v_archived:=v_archived+(v_sync->>'archived_retained')::integer;
+      v_generated:=v_generated+public.curriculo_create_avaliacoes_for_turmas(v_school,p_curso_id,p_ano_letivo_id,p_classe_id);
+      RETURN QUERY SELECT v_result.ok,v_result.message,v_result.published_curriculo_id,v_result.previous_published_curriculo_id,v_result.pendencias,v_result.pendencias_count,jsonb_build_object('updated',v_updated,'inserted',v_inserted,'archived_retained',v_archived,'assessments_created',v_generated);
       RETURN;
     END IF;
     SELECT count(*)::integer INTO v_count FROM public.curso_curriculos cc WHERE cc.escola_id=v_school
       AND cc.curso_id=p_curso_id AND cc.ano_letivo_id=p_ano_letivo_id AND cc.version=p_version AND cc.classe_id IS NOT NULL;
     IF v_count=0 THEN
-      SELECT * INTO STRICT v_result FROM public.curriculo_publish_legacy(v_school,p_curso_id,p_ano_letivo_id,p_version,false);
+      SELECT * INTO STRICT v_result FROM internal.curriculo_publish_legacy(v_school,p_curso_id,p_ano_letivo_id,p_version,false);
       IF NOT coalesce(v_result.ok,false) THEN v_failure:=v_result; RAISE EXCEPTION USING ERRCODE='P0C01',MESSAGE='CURRICULUM_PUBLISH_REJECTED'; END IF;
-      PERFORM public.curriculo_sync_published_offerings(v_school,p_curso_id,p_ano_letivo_id,NULL);
-      PERFORM public.curriculo_create_avaliacoes_for_turmas(v_school,p_curso_id,p_ano_letivo_id,NULL);
-      RETURN QUERY SELECT v_result.ok,v_result.message,v_result.published_curriculo_id,v_result.previous_published_curriculo_id,v_result.pendencias,v_result.pendencias_count;
+      v_sync:=public.curriculo_sync_published_offerings(v_school,p_curso_id,p_ano_letivo_id,NULL);
+      v_updated:=v_updated+(v_sync->>'updated')::integer;
+      v_inserted:=v_inserted+(v_sync->>'inserted')::integer;
+      v_archived:=v_archived+(v_sync->>'archived_retained')::integer;
+      v_generated:=v_generated+public.curriculo_create_avaliacoes_for_turmas(v_school,p_curso_id,p_ano_letivo_id,NULL);
+      RETURN QUERY SELECT v_result.ok,v_result.message,v_result.published_curriculo_id,v_result.previous_published_curriculo_id,v_result.pendencias,v_result.pendencias_count,jsonb_build_object('updated',v_updated,'inserted',v_inserted,'archived_retained',v_archived,'assessments_created',v_generated);
       RETURN;
     END IF;
     FOR v_class IN SELECT DISTINCT cc.classe_id FROM public.curso_curriculos cc WHERE cc.escola_id=v_school
       AND cc.curso_id=p_curso_id AND cc.ano_letivo_id=p_ano_letivo_id AND cc.version=p_version AND cc.classe_id IS NOT NULL ORDER BY cc.classe_id
     LOOP
-      SELECT * INTO STRICT v_result FROM public.curriculo_publish_single(v_school,p_curso_id,p_ano_letivo_id,p_version,false,v_class.classe_id);
+      SELECT * INTO STRICT v_result FROM internal.curriculo_publish_single(v_school,p_curso_id,p_ano_letivo_id,p_version,false,v_class.classe_id);
       IF NOT coalesce(v_result.ok,false) THEN v_failure:=v_result; RAISE EXCEPTION USING ERRCODE='P0C01',MESSAGE='CURRICULUM_PUBLISH_REJECTED'; END IF;
-      PERFORM public.curriculo_sync_published_offerings(v_school,p_curso_id,p_ano_letivo_id,v_class.classe_id);
-      PERFORM public.curriculo_create_avaliacoes_for_turmas(v_school,p_curso_id,p_ano_letivo_id,v_class.classe_id);
+      v_sync:=public.curriculo_sync_published_offerings(v_school,p_curso_id,p_ano_letivo_id,v_class.classe_id);
+      v_updated:=v_updated+(v_sync->>'updated')::integer;
+      v_inserted:=v_inserted+(v_sync->>'inserted')::integer;
+      v_archived:=v_archived+(v_sync->>'archived_retained')::integer;
+      v_generated:=v_generated+public.curriculo_create_avaliacoes_for_turmas(v_school,p_curso_id,p_ano_letivo_id,v_class.classe_id);
       v_last:=v_result.published_curriculo_id;
     END LOOP;
-    RETURN QUERY SELECT true,'published successfully',v_last,NULL::uuid,'[]'::jsonb,0;
+    RETURN QUERY SELECT true,'published successfully',v_last,NULL::uuid,'[]'::jsonb,0,jsonb_build_object('updated',v_updated,'inserted',v_inserted,'archived_retained',v_archived,'assessments_created',v_generated);
   EXCEPTION WHEN SQLSTATE 'P0C01' THEN
     -- Subtransaction rolls back all earlier class publications/materializations.
-    RETURN QUERY SELECT false,v_failure.message,NULL::uuid,NULL::uuid,v_failure.pendencias,v_failure.pendencias_count;
+    RETURN QUERY SELECT false,v_failure.message,NULL::uuid,NULL::uuid,v_failure.pendencias,v_failure.pendencias_count,NULL::jsonb;
   END;
 END $$;
+
+REVOKE ALL ON FUNCTION public.curriculo_publish_atomic_v2(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_publish_atomic_v2(uuid,uuid,uuid,integer,boolean,uuid) TO authenticated,service_role;
+CREATE OR REPLACE FUNCTION public.curriculo_publish(p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_version integer,p_rebuild_turmas boolean,p_classe_id uuid)
+RETURNS TABLE(ok boolean,message text,published_curriculo_id uuid,previous_published_curriculo_id uuid,pendencias jsonb,pendencias_count integer)
+LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT r.ok,r.message,r.published_curriculo_id,r.previous_published_curriculo_id,r.pendencias,r.pendencias_count
+ FROM public.curriculo_publish_atomic_v2(p_escola_id,p_curso_id,p_ano_letivo_id,p_version,p_rebuild_turmas,p_classe_id) r
+$$;
+REVOKE ALL ON FUNCTION public.curriculo_publish(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_publish(uuid,uuid,uuid,integer,boolean,uuid) TO authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.curriculo_publish(p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_version integer,p_rebuild_turmas boolean DEFAULT true)
+RETURNS TABLE(ok boolean,message text,published_curriculo_id uuid,previous_published_curriculo_id uuid,pendencias jsonb,pendencias_count integer)
+LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT r.ok,r.message,r.published_curriculo_id,r.previous_published_curriculo_id,r.pendencias,r.pendencias_count
+ FROM public.curriculo_publish_atomic_v2(p_escola_id,p_curso_id,p_ano_letivo_id,p_version,p_rebuild_turmas,NULL) r
+$$;
+REVOKE ALL ON FUNCTION public.curriculo_publish(uuid,uuid,uuid,integer,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_publish(uuid,uuid,uuid,integer,boolean) TO authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.curriculo_publish_single(p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_version integer,p_rebuild_turmas boolean,p_classe_id uuid)
+RETURNS TABLE(ok boolean,message text,published_curriculo_id uuid,previous_published_curriculo_id uuid,pendencias jsonb,pendencias_count integer)
+LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT r.ok,r.message,r.published_curriculo_id,r.previous_published_curriculo_id,r.pendencias,r.pendencias_count
+ FROM public.curriculo_publish_atomic_v2(p_escola_id,p_curso_id,p_ano_letivo_id,p_version,p_rebuild_turmas,p_classe_id) r
+$$;
+REVOKE ALL ON FUNCTION public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid) TO authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.curriculo_publish_legacy(p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_version integer,p_rebuild_turmas boolean)
+RETURNS TABLE(ok boolean,message text,published_curriculo_id uuid,previous_published_curriculo_id uuid,pendencias jsonb,pendencias_count integer)
+LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT r.ok,r.message,r.published_curriculo_id,r.previous_published_curriculo_id,r.pendencias,r.pendencias_count
+ FROM public.curriculo_publish_atomic_v2(p_escola_id,p_curso_id,p_ano_letivo_id,p_version,p_rebuild_turmas,NULL) r
+$$;
+REVOKE ALL ON FUNCTION public.curriculo_publish_legacy(uuid,uuid,uuid,integer,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_publish_legacy(uuid,uuid,uuid,integer,boolean) TO authenticated,service_role;
+-- Old rebuild callers retain the signature, but no longer delete academic
+-- offerings. They run the same safe materializer and assessment generator.
+CREATE OR REPLACE FUNCTION public.curriculo_rebuild_turma_disciplinas(
+ p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_classe_id uuid DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ PERFORM public.curriculo_sync_published_offerings(p_escola_id,p_curso_id,p_ano_letivo_id,p_classe_id);
+ PERFORM public.curriculo_create_avaliacoes_for_turmas(p_escola_id,p_curso_id,p_ano_letivo_id,p_classe_id);
+END $$;
+CREATE OR REPLACE FUNCTION public.curriculo_rebuild_turma_disciplinas(p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid)
+RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT public.curriculo_rebuild_turma_disciplinas(p_escola_id,p_curso_id,p_ano_letivo_id,NULL)
+$$;
+REVOKE ALL ON FUNCTION public.curriculo_rebuild_turma_disciplinas(uuid,uuid,uuid,uuid),public.curriculo_rebuild_turma_disciplinas(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_rebuild_turma_disciplinas(uuid,uuid,uuid,uuid),public.curriculo_rebuild_turma_disciplinas(uuid,uuid,uuid) TO authenticated,service_role;
 COMMIT;
