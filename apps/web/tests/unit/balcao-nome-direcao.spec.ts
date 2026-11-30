@@ -41,8 +41,9 @@ test("o Balcão e a ficha completa recebem a permissão do servidor", () => {
 test("a API não pode atualizar nome por UPDATE genérico", () => {
   const route = source("app/api/secretaria/alunos/[id]/route.ts");
   const editor = source("components/aluno/QuickEditField.tsx");
-  assert.match(route, /corrigir_nome_aluno_balcao/);
-  assert.match(route, /p_nome_anterior/);
+  const atomic = readFileSync(new URL("../../../../supabase/migration_candidates/student_integrity_atomic_edit.sql", import.meta.url), "utf8");
+  assert.match(route, /student_integrity_edit/);
+  assert.match(atomic, /PERFORM public\.corrigir_nome_aluno_balcao\(p_aluno_id,p_escola_id,p_patch->>'nome',p_patch->>'nome_anterior'\)/);
   assert.doesNotMatch(route, /toUpdateAluno\.nome\s*=/);
   assert.doesNotMatch(route, /toUpdateProfile\.nome\s*=/);
   assert.match(editor, /nome_anterior: value/);
