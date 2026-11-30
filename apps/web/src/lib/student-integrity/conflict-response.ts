@@ -1,7 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 
-type Source = "registration" | "admission" | "import" | "restore" | "edit";
+type Source = "registration" | "admission" | "import" | "restore" | "edit" | "archive";
 export function isIdentityConflict(message?: string | null) {
   return message === "IDENTITY_REVIEW_REQUIRED" || message === "IDENTITY_ARCHIVE_LINK_ACTIVE";
 }
