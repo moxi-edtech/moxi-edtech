@@ -129,6 +129,58 @@ END $$;
 REVOKE ALL ON FUNCTION public.curriculo_sync_published_offerings(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.curriculo_sync_published_offerings(uuid,uuid,uuid,uuid) TO authenticated;
 
+-- Constraint-level contract also covers direct DML on curriculum status.
+-- The checks are deferred so the existing publisher can archive, publish and
+-- materialize in one transaction. No caller-controlled bypass flag.
+CREATE FUNCTION internal.assert_published_curriculum_materialized()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+DECLARE v_school uuid; v_course uuid; v_year uuid; v_class uuid;
+BEGIN
+ IF TG_OP='DELETE' THEN
+   v_school:=OLD.escola_id; v_course:=OLD.curso_id; v_year:=OLD.ano_letivo_id; v_class:=OLD.classe_id;
+ ELSE
+   v_school:=NEW.escola_id; v_course:=NEW.curso_id; v_year:=NEW.ano_letivo_id; v_class:=NEW.classe_id;
+ END IF;
+ IF TG_OP='UPDATE' THEN
+   IF (NEW.escola_id,NEW.curso_id,NEW.ano_letivo_id,NEW.classe_id) IS DISTINCT FROM
+      (OLD.escola_id,OLD.curso_id,OLD.ano_letivo_id,OLD.classe_id)
+      AND (OLD.status='published' OR NEW.status='published')
+   THEN RAISE EXCEPTION 'CURRICULUM_PUBLISHED_IDENTITY_IMMUTABLE' USING ERRCODE='23514'; END IF;
+   IF OLD.status<>'published' AND NEW.status<>'published' THEN RETURN NULL; END IF;
+ ELSIF TG_OP='INSERT' AND NEW.status<>'published' THEN RETURN NULL;
+ ELSIF TG_OP='DELETE' AND OLD.status<>'published' THEN RETURN NULL;
+ END IF;
+ -- Serialized with publication; a direct status mutation may already hold a
+ -- curriculum row lock, so fail rather than wait on an inverted lock order.
+ IF NOT pg_try_advisory_xact_lock(hashtextextended(v_school::text||':'||v_course::text||':'||v_year::text,0))
+ THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+ IF EXISTS (
+   SELECT 1 FROM public.turmas t
+   WHERE t.escola_id=v_school AND t.curso_id=v_course AND t.ano_letivo_id=v_year
+     AND (v_class IS NULL OR t.classe_id=v_class)
+     AND EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.escola_id=t.escola_id AND td.turma_id=t.id)
+     AND NOT EXISTS(
+       SELECT 1 FROM public.curso_curriculos cc WHERE cc.escola_id=t.escola_id AND cc.curso_id=t.curso_id
+         AND cc.ano_letivo_id=t.ano_letivo_id AND cc.status='published' AND (cc.classe_id=t.classe_id OR cc.classe_id IS NULL)
+     )
+ ) OR EXISTS (
+   SELECT 1 FROM public.turmas t
+   JOIN public.curso_matriz cm ON cm.escola_id=t.escola_id AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id AND cm.ativo
+   JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id
+     AND cc.curso_id=t.curso_id AND cc.ano_letivo_id=t.ano_letivo_id AND cc.status='published'
+     AND (cc.classe_id=t.classe_id OR cc.classe_id IS NULL)
+   WHERE t.escola_id=v_school AND t.curso_id=v_course AND t.ano_letivo_id=v_year
+     AND (v_class IS NULL OR t.classe_id=v_class)
+     AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td
+       WHERE td.escola_id=t.escola_id AND td.turma_id=t.id AND td.curso_matriz_id=cm.id)
+ ) THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
+ RETURN NULL;
+END $;
+REVOKE ALL ON FUNCTION internal.assert_published_curriculum_materialized() FROM PUBLIC,anon,authenticated,service_role;
+CREATE CONSTRAINT TRIGGER trg_curriculum_publication_materialized
+AFTER INSERT OR UPDATE OR DELETE ON public.curso_curriculos
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION internal.assert_published_curriculum_materialized();
+
 -- Move existing validation engines out of the exposed public RPC schema.
 -- Invoker permissions and RLS still apply.
 ALTER FUNCTION public.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid) SET SCHEMA internal;
