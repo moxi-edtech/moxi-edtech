@@ -41,11 +41,16 @@ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE r record; n timestamptz; phone_value text;
 BEGIN
  IF p_school IS NULL OR p_candidate IS NULL OR p_revoke IS NULL THEN RETURN false; END IF;
+ -- Serialize opt-out with the school worker's existing START lock.
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
  SELECT c.status,c.aluno_id,c.dados_candidato INTO r FROM public.candidaturas c
  WHERE c.escola_id=p_school AND c.id=p_candidate FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
  n:=clock_timestamp();
  IF p_revoke THEN
+   INSERT INTO klasse_connect_private.sms_contact_opt_out(escola_id,subject_kind,subject_id)
+   VALUES(p_school,'candidate',p_candidate) ON CONFLICT DO NOTHING;
    UPDATE klasse_connect_private.sms_candidate_consent SET revoked_at=n
    WHERE escola_id=p_school AND candidatura_id=p_candidate AND revoked_at IS NULL;
    RETURN true;
@@ -63,6 +68,8 @@ BEGIN
  VALUES(p_school,p_candidate,phone_value,p_evidence,n,p_expires)
  ON CONFLICT(escola_id,candidatura_id) DO UPDATE SET phone=excluded.phone,evidence_id=excluded.evidence_id,
  recorded_at=excluded.recorded_at,expires_at=excluded.expires_at,revoked_at=NULL;
+ DELETE FROM klasse_connect_private.sms_contact_opt_out
+ WHERE escola_id=p_school AND subject_kind='candidate' AND subject_id=p_candidate;
  RETURN true;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.record_candidate_sms_consent(uuid,uuid,uuid,text,timestamptz,boolean) FROM PUBLIC,anon,authenticated,service_role;

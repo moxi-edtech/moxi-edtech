@@ -95,9 +95,6 @@ RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET
  FROM klasse_connect_private.sms_source_signals s
  JOIN public.matriculas m ON m.escola_id=s.escola_id AND m.id=s.source_id
  JOIN public.alunos a ON a.escola_id=m.escola_id AND a.id=m.aluno_id
- JOIN klasse_connect_private.sms_guardian_consent c ON c.escola_id=a.escola_id AND c.aluno_id=a.id
- AND c.phone=klasse_connect_private.angola_mobile(a.telefone_responsavel)
- AND c.recorded_at<=s.captured_at AND c.revoked_at IS NULL AND c.expires_at>statement_timestamp()
  WHERE s.escola_id=p_school AND s.event_key='enrollment.renewal' AND s.source_id=p_source
  AND s.captured_at>statement_timestamp()-interval '6 hours'
  AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
@@ -132,8 +129,9 @@ $$;
 
 
 
--- Reuse the authenticated modem claim and existing enqueue budget. Scan only
--- opted-in contacts by the existing (escola_id,aluno_id) primary key; no OFFSET.
+-- Reuse authenticated modem claim and existing enqueue budget. Scan registered
+-- students by tenant/id cursor; the central school-policy guard filters refusals.
+CREATE INDEX IF NOT EXISTS klasse_sms_alunos_school_id_idx ON public.alunos(escola_id,id);
 CREATE FUNCTION klasse_connect_private.discover_renewal_sms(p_school uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE w record; scan record; c record; src uuid; result jsonb; last_id uuid; checked integer:=0; queued integer:=0; n timestamptz:=clock_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date;
@@ -149,13 +147,11 @@ BEGIN
  WHERE sms_renewal_scan.window_id IS DISTINCT FROM excluded.window_id;
  SELECT * INTO scan FROM klasse_connect_private.sms_renewal_scan WHERE escola_id=p_school FOR UPDATE;
  IF scan.next_scan_at>n THEN RETURN 0; END IF;
- FOR c IN SELECT aluno_id,phone FROM klasse_connect_private.sms_guardian_consent
- WHERE escola_id=p_school AND (scan.after_student IS NULL OR aluno_id>scan.after_student)
- ORDER BY aluno_id LIMIT 5 LOOP
+ FOR c IN SELECT a.id AS aluno_id,klasse_connect_private.angola_mobile(a.telefone_responsavel) AS phone FROM public.alunos a
+ WHERE a.escola_id=p_school AND (scan.after_student IS NULL OR a.id>scan.after_student)
+ ORDER BY a.id LIMIT 5 LOOP
    checked:=checked+1;last_id:=c.aluno_id;
-   IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_guardian_consent x JOIN public.alunos a
-   ON a.escola_id=x.escola_id AND a.id=x.aluno_id AND x.phone=klasse_connect_private.angola_mobile(a.telefone_responsavel)
-   WHERE x.escola_id=p_school AND x.aluno_id=c.aluno_id AND x.revoked_at IS NULL AND x.expires_at>n) THEN CONTINUE; END IF;
+   IF NOT klasse_connect_private.student_sms_policy_allowed(p_school,c.aluno_id,c.phone) THEN CONTINUE; END IF;
    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation'
    AND ((o.destination=c.phone AND o.origin_day=d) OR (o.automation_event='enrollment.renewal' AND o.origin_aluno=c.aluno_id
    AND EXISTS(SELECT 1 FROM klasse_connect_private.sms_source_signals x WHERE x.escola_id=p_school AND x.event_key='enrollment.renewal'

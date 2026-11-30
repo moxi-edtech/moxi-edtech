@@ -67,12 +67,17 @@ CREATE TRIGGER klasse_sms_admission_capture AFTER UPDATE OF status,dados_candida
 -- Same source signal age and local-day boundary as existing operational adapters.
 CREATE FUNCTION klasse_connect_private.admission_sms_recipient(p_school uuid,p_event text,p_source uuid)
 RETURNS TABLE(candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT x.candidatura_id,x.phone,x.evidence_id
+ SELECT c.id,klasse_connect_private.candidate_guardian_phone(c.dados_candidato),NULL::uuid
  FROM klasse_connect_private.sms_source_signals s
  JOIN public.candidaturas c ON c.escola_id=s.escola_id AND c.id=s.source_id
- CROSS JOIN LATERAL klasse_connect_private.candidate_sms_recipient(s.escola_id,s.source_id,s.captured_at) x
  WHERE s.escola_id=p_school AND s.event_key=p_event AND s.source_id=p_source
  AND p_event IN ('admission.decision','admission.documents')
+ AND klasse_connect_private.candidate_sms_status(c.status::text,c.aluno_id)
+ AND klasse_connect_private.candidate_guardian_phone(c.dados_candidato) IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_contact_opt_out x
+ WHERE x.escola_id=c.escola_id AND x.subject_kind='candidate' AND x.subject_id=c.id)
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_candidate_consent x
+ WHERE x.escola_id=c.escola_id AND x.candidatura_id=c.id AND x.revoked_at IS NOT NULL)
  AND s.source_version IS NOT NULL
  AND s.source_version=klasse_connect_private.admission_sms_version(p_event,c.status::text,c.dados_candidato)
  AND s.captured_at>statement_timestamp()-interval '6 hours'
@@ -83,11 +88,10 @@ REVOKE ALL ON FUNCTION klasse_connect_private.admission_sms_recipient(uuid,text,
 -- One typed recipient resolver; existing student source contracts remain unchanged.
 CREATE FUNCTION klasse_connect_private.automation_recipient(p_school uuid,p_event text,p_source uuid)
 RETURNS TABLE(aluno_id uuid,candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT s.aluno_id,NULL::uuid,s.phone,c.evidence_id
+ SELECT s.aluno_id,NULL::uuid,s.phone,NULL::uuid
  FROM klasse_connect_private.automation_source(p_school,p_event,p_source) s
- JOIN klasse_connect_private.sms_guardian_consent c ON c.escola_id=p_school AND c.aluno_id=s.aluno_id AND c.phone=s.phone
- AND c.revoked_at IS NULL AND c.expires_at>statement_timestamp()
  WHERE p_event NOT IN ('admission.decision','admission.documents')
+ AND klasse_connect_private.student_sms_policy_allowed(p_school,s.aluno_id,s.phone)
  UNION ALL
  SELECT NULL::uuid,s.candidatura_id,s.phone,s.evidence_id
  FROM klasse_connect_private.admission_sms_recipient(p_school,p_event,p_source) s
@@ -105,7 +109,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  WHERE o.escola_id=p_school AND o.id=p_job AND o.origin_kind='automation'
  AND s.aluno_id IS NOT DISTINCT FROM o.origin_aluno
  AND s.candidatura_id IS NOT DISTINCT FROM o.origin_candidatura
- AND s.phone=o.destination AND s.evidence_id=o.automation_consent_evidence);
+ AND s.phone=o.destination AND o.automation_basis='school_policy');
 $$;
 CREATE OR REPLACE FUNCTION klasse_connect_private.automation_enqueue(p_school uuid,p_event text,p_sources uuid[])
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -132,7 +136,7 @@ BEGIN
    THEN skipped:=skipped+1; CONTINUE; END IF;
    j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
    UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_candidatura=r.candidatura_id,origin_day=d,
-      automation_event=p_event,automation_source=s,automation_consent_evidence=r.evidence_id
+      automation_event=p_event,automation_source=s,automation_basis='school_policy'
    WHERE escola_id=p_school AND id=j;
    added:=added+1;budget:=budget-1;
  END LOOP;

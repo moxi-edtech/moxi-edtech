@@ -43,9 +43,6 @@ RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET
  FROM klasse_connect_private.sms_source_signals s
  JOIN public.matriculas m ON m.escola_id=s.escola_id AND m.id=s.source_id
  JOIN public.alunos a ON a.escola_id=m.escola_id AND a.id=m.aluno_id
- JOIN klasse_connect_private.sms_guardian_consent c ON c.escola_id=a.escola_id AND c.aluno_id=a.id
- AND c.phone=klasse_connect_private.angola_mobile(a.telefone_responsavel)
- AND c.recorded_at<=s.captured_at AND c.revoked_at IS NULL AND c.expires_at>statement_timestamp()
  WHERE s.escola_id=p_school AND s.event_key='scholarship.changed' AND s.source_id=p_source
  AND m.status::text='ativo' AND m.ativo IS TRUE
  AND s.source_version=klasse_connect_private.scholarship_sms_version(m.bolsa_integral,m.bolsa_integral_inicio,m.bolsa_parcial_percentagem,m.bolsa_parcial_periodos)

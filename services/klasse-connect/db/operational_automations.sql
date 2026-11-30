@@ -164,9 +164,6 @@ RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET
     AND m.escola_id=p_school AND m.id=p_source AND m.status::text='ativo' AND m.ativo IS TRUE
  ) src ON true
  JOIN public.alunos a ON a.escola_id=s.escola_id AND a.id=src.aluno_id
- JOIN klasse_connect_private.sms_guardian_consent c ON c.escola_id=a.escola_id AND c.aluno_id=a.id
-   AND c.recorded_at<=s.captured_at AND c.revoked_at IS NULL AND c.expires_at>statement_timestamp()
-   AND c.phone=klasse_connect_private.angola_mobile(a.telefone_responsavel)
  WHERE s.escola_id=p_school AND s.event_key=p_event AND s.source_id=p_source
  AND s.captured_at>statement_timestamp()-interval '6 hours'
  AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;

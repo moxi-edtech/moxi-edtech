@@ -33,16 +33,17 @@ SET ROLE service_role;
 DO $$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='40000000-0000-4000-8000-000000000001'; src uuid:='60000000-0000-4000-8000-000000000001'; evidence uuid:=gen_random_uuid(); j uuid;
 BEGIN
- IF public.klasse_sms_automation_enqueue(s,'tuition.due_3d',ARRAY[src])->>'queued' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'implicit consent'; END IF;
- IF NOT public.klasse_sms_record_consent(s,a,evidence,now()+interval '10 days',false) THEN RAISE EXCEPTION 'consent failed'; END IF;
+ IF public.klasse_sms_record_consent('10000000-0000-4000-8000-000000000002',a,NULL,NULL,true) THEN RAISE EXCEPTION 'cross tenant refusal'; END IF;
  IF public.klasse_sms_automation_enqueue(s,'tuition.overdue',ARRAY[src])->>'queued' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'wrong event'; END IF;
  IF public.klasse_sms_automation_enqueue(s,'tuition.due_3d',ARRAY[src,src])->>'queued' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'enqueue failed'; END IF;
  IF public.klasse_sms_automation_enqueue(s,'tuition.due_3d',ARRAY[src])->>'queued' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'duplicate'; END IF;
  SELECT id INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=s AND automation_source=src;
- IF NOT klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'valid automation blocked'; END IF;
+ IF NOT klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'valid school policy blocked'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id=j AND automation_basis='school_policy' AND automation_consent_evidence IS NULL) THEN RAISE EXCEPTION 'fake evidence'; END IF;
  IF NOT public.klasse_sms_record_consent(s,a,NULL,NULL,true) THEN RAISE EXCEPTION 'revocation failed'; END IF;
  IF klasse_connect_private.automation_still_valid(s,j) THEN RAISE EXCEPTION 'revoked consent allowed'; END IF;
- IF public.klasse_sms_record_consent(s,a,evidence,now()+interval '10 days',false) THEN RAISE EXCEPTION 'old evidence replay'; END IF;
+ -- Revocation with no previous consent must remain effective. The existing candidate
+ -- consent regression independently verifies evidence replay protections.
 END $$;
 RESET ROLE;
 -- Exercise the actual worker START transition, not only its boolean helper.

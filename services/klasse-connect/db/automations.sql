@@ -57,10 +57,35 @@ ALTER TABLE klasse_connect_private.sms_guardian_consent ENABLE ROW LEVEL SECURIT
 REVOKE ALL ON TABLE klasse_connect_private.sms_event_catalog,klasse_connect_private.sms_event_preferences,klasse_connect_private.sms_guardian_consent FROM PUBLIC,anon,authenticated,service_role;
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_event text REFERENCES klasse_connect_private.sms_event_catalog(key);
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_source uuid;
+-- School policy is an operational authorization basis, NOT individual consent.
+CREATE TABLE klasse_connect_private.sms_contact_opt_out (
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ subject_kind text NOT NULL CHECK(subject_kind IN ('student','candidate')),
+ subject_id uuid NOT NULL,
+ refused_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(escola_id,subject_kind,subject_id)
+);
+ALTER TABLE klasse_connect_private.sms_contact_opt_out ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_contact_opt_out FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.student_sms_policy_allowed(p_school uuid,p_student uuid,p_phone text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM public.alunos a WHERE a.escola_id=p_school AND a.id=p_student
+ AND to_jsonb(a)->>'deleted_at' IS NULL
+ AND klasse_connect_private.angola_mobile(a.telefone_responsavel)=p_phone)
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_contact_opt_out x
+ WHERE x.escola_id=p_school AND x.subject_kind='student' AND x.subject_id=p_student)
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_guardian_consent x
+ WHERE x.escola_id=p_school AND x.aluno_id=p_student AND x.revoked_at IS NOT NULL);
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.student_sms_policy_allowed(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_consent_evidence uuid;
-ALTER TABLE klasse_connect_private.sms_outbox ADD CHECK (
- (origin_kind IS DISTINCT FROM 'automation' AND automation_event IS NULL AND automation_source IS NULL AND automation_consent_evidence IS NULL)
- OR (origin_kind='automation' AND automation_event IS NOT NULL AND automation_source IS NOT NULL AND automation_consent_evidence IS NOT NULL)
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_basis text;
+ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_automation_basis_contract CHECK (
+ CASE WHEN origin_kind='automation' THEN
+ (automation_event IS NOT NULL AND automation_source IS NOT NULL AND automation_basis='school_policy' AND automation_consent_evidence IS NULL) IS TRUE
+ ELSE automation_event IS NULL AND automation_source IS NULL AND automation_basis IS NULL AND automation_consent_evidence IS NULL END
 );
 CREATE UNIQUE INDEX sms_automation_source_unique ON klasse_connect_private.sms_outbox(escola_id,automation_event,automation_source) WHERE origin_kind='automation';
 CREATE UNIQUE INDEX sms_automation_phone_day ON klasse_connect_private.sms_outbox(escola_id,destination,origin_day) WHERE origin_kind='automation';
@@ -100,6 +125,9 @@ BEGIN
  PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
  IF NOT FOUND OR p_aluno IS NULL OR p_revoke IS NULL THEN RETURN false; END IF;
  IF p_revoke THEN
+   IF NOT EXISTS(SELECT 1 FROM public.alunos WHERE id=p_aluno AND escola_id=p_school) THEN RETURN false; END IF;
+   INSERT INTO klasse_connect_private.sms_contact_opt_out(escola_id,subject_kind,subject_id)
+   VALUES(p_school,'student',p_aluno) ON CONFLICT DO NOTHING;
    UPDATE klasse_connect_private.sms_guardian_consent SET revoked_at=n WHERE escola_id=p_school AND aluno_id=p_aluno AND revoked_at IS NULL;
    RETURN true;
  END IF;
@@ -112,7 +140,10 @@ BEGIN
  VALUES(p_school,p_aluno,phone_value,p_evidence,n,p_expires)
  ON CONFLICT(escola_id,aluno_id) DO UPDATE SET phone=excluded.phone,evidence_id=excluded.evidence_id,recorded_at=excluded.recorded_at,expires_at=excluded.expires_at,revoked_at=NULL
  WHERE c.evidence_id<>excluded.evidence_id;
- RETURN FOUND;
+ IF NOT FOUND THEN RETURN false; END IF;
+ DELETE FROM klasse_connect_private.sms_contact_opt_out
+ WHERE escola_id=p_school AND subject_kind='student' AND subject_id=p_aluno;
+ RETURN true;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.record_sms_consent(uuid,uuid,uuid,timestamptz,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.record_sms_consent(uuid,uuid,uuid,timestamptz,boolean) TO service_role;
@@ -145,10 +176,9 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  JOIN klasse_connect_private.school_modem m ON m.escola_id=o.escola_id AND m.automation_enabled
  JOIN klasse_connect_private.sms_event_catalog e ON e.key=o.automation_event AND e.implemented
  JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=o.escola_id AND p.event_key=e.key AND p.enabled
- JOIN klasse_connect_private.sms_guardian_consent c ON c.escola_id=o.escola_id AND c.aluno_id=o.origin_aluno AND c.phone=o.destination
-   AND c.evidence_id=o.automation_consent_evidence AND c.revoked_at IS NULL AND c.expires_at>statement_timestamp()
  CROSS JOIN LATERAL klasse_connect_private.automation_source(o.escola_id,e.key,o.automation_source) s
- WHERE o.escola_id=p_school AND o.id=p_job AND o.origin_kind='automation' AND s.aluno_id=o.origin_aluno AND s.phone=o.destination);
+ WHERE o.escola_id=p_school AND o.id=p_job AND o.origin_kind='automation' AND o.automation_basis='school_policy' AND s.aluno_id=o.origin_aluno AND s.phone=o.destination
+ AND klasse_connect_private.student_sms_policy_allowed(o.escola_id,s.aluno_id,s.phone));
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.automation_still_valid(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.automation_still_valid(uuid,uuid) TO service_role;
@@ -158,7 +188,7 @@ GRANT EXECUTE ON FUNCTION klasse_connect_private.automation_still_valid(uuid,uui
 CREATE FUNCTION klasse_connect_private.automation_enqueue(p_school uuid,p_event text,p_sources uuid[])
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE m klasse_connect_private.school_modem%ROWTYPE; e klasse_connect_private.sms_event_catalog%ROWTYPE;
- s uuid; r record; c klasse_connect_private.sms_guardian_consent%ROWTYPE; j uuid;
+ s uuid; r record; j uuid;
  n timestamptz:=statement_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date;
  added integer:=0; skipped integer:=0; budget integer;
 BEGIN
@@ -174,14 +204,13 @@ BEGIN
    IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
    SELECT * INTO r FROM klasse_connect_private.automation_source(p_school,p_event,s);
    IF NOT FOUND OR r.phone IS NULL THEN skipped:=skipped+1; CONTINUE; END IF;
-   SELECT * INTO c FROM klasse_connect_private.sms_guardian_consent WHERE escola_id=p_school AND aluno_id=r.aluno_id AND phone=r.phone AND revoked_at IS NULL AND expires_at>n;
-   IF NOT FOUND OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
+   IF NOT klasse_connect_private.student_sms_policy_allowed(p_school,r.aluno_id,r.phone) OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
       (o.origin_kind='automation' AND ((o.automation_event=p_event AND o.automation_source=s) OR (o.destination=r.phone AND o.origin_day=d)))
       OR (o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
    THEN skipped:=skipped+1; CONTINUE; END IF;
    j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
    UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_day=d,
-      automation_event=p_event,automation_source=s,automation_consent_evidence=c.evidence_id
+      automation_event=p_event,automation_source=s,automation_basis='school_policy'
    WHERE escola_id=p_school AND id=j;
    added:=added+1;budget:=budget-1;
  END LOOP;

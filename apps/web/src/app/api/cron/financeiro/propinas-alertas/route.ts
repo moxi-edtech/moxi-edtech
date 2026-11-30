@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // Reuse this scheduler; never infer consent from the existing in-app notification.
+  // Reuse this scheduler; the queue enforces school policy and recipient refusals.
   // SMS is fail-closed even if the legacy cron has no secret configured.
   let smsQueued=0;
   let smsErrors=0;

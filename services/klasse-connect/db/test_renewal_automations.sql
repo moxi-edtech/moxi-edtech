@@ -31,9 +31,7 @@ DO $$ BEGIN
  IF klasse_connect_private.renewal_sms_eligible('10000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000012','c0000000-0000-4000-8000-000000000002') IS NOT NULL THEN RAISE EXCEPTION 'tenant bypass'; END IF;
  IF klasse_connect_private.renewal_sms_eligible('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000012','c0000000-0000-4000-8000-000000000002') IS DISTINCT FROM '50000000-0000-4000-8000-000000000012'::uuid THEN RAISE EXCEPTION 'valid source rejected'; END IF;
 END $$;
-SET ROLE service_role;
-SELECT public.klasse_sms_record_consent('10000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000012',gen_random_uuid(),'now'::timestamptz+interval '1 day',false);
-RESET ROLE;
+-- No individual consent fixture: the school policy must discover the student.
 UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key='enrollment.renewal';
 SET ROLE authenticated;
 SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-000000000001','enrollment.renewal',true);

@@ -86,9 +86,6 @@ RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET
  FROM klasse_connect_private.sms_source_signals s
  CROSS JOIN LATERAL klasse_connect_private.secretary_sms_document(s.escola_id,s.event_key,s.source_id,s.source_version) x
  JOIN public.alunos a ON a.escola_id=s.escola_id AND a.id=x.aluno_id
- JOIN klasse_connect_private.sms_guardian_consent c ON c.escola_id=a.escola_id AND c.aluno_id=a.id
- AND c.phone=klasse_connect_private.angola_mobile(a.telefone_responsavel)
- AND c.recorded_at<=s.captured_at AND c.revoked_at IS NULL AND c.expires_at>statement_timestamp()
  WHERE s.escola_id=p_school AND s.event_key=p_event AND s.source_id=p_source
  AND p_event IN ('document.available','service.completed')
  AND s.captured_at>statement_timestamp()-interval '6 hours'

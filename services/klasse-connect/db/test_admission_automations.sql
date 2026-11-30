@@ -8,8 +8,9 @@ SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-0000000000
 SELECT public.klasse_sms_automation_settings('10000000-0000-4000-8000-000000000001','admission.documents',true);
 RESET ROLE;
 SET ROLE service_role;
-SELECT public.klasse_sms_record_candidate_consent('10000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000004',gen_random_uuid(),'924000004',now()+interval '1 day',false);
-SELECT public.klasse_sms_record_candidate_consent('10000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000005',gen_random_uuid(),'924000005',now()+interval '1 day',false);
+DO $ BEGIN
+ IF NOT public.klasse_sms_record_candidate_consent('10000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000006',NULL,NULL,NULL,true) THEN RAISE EXCEPTION 'candidate refusal without prior consent'; END IF;
+END $;
 RESET ROLE;
 UPDATE public.candidaturas SET status='aguardando_pagamento' WHERE id='a0000000-0000-4000-8000-000000000004';
 UPDATE public.candidaturas SET status='pendente',dados_candidato=dados_candidato||jsonb_build_object('pendencias',jsonb_build_array(jsonb_build_object('id','bi_candidato')),'pendencia_at',now(),'pendencia_expira_at',now()+interval '1 day') WHERE id='a0000000-0000-4000-8000-000000000005';
@@ -24,7 +25,8 @@ BEGIN
  SELECT id INTO a FROM klasse_connect_private.sms_outbox WHERE automation_event='admission.decision' AND origin_candidatura='a0000000-0000-4000-8000-000000000004' AND origin_aluno IS NULL;
  SELECT id INTO b FROM klasse_connect_private.sms_outbox WHERE automation_event='admission.documents' AND origin_candidatura='a0000000-0000-4000-8000-000000000005' AND origin_aluno IS NULL;
  IF a IS NULL OR b IS NULL OR NOT klasse_connect_private.automation_still_valid(s,a) OR NOT klasse_connect_private.automation_still_valid(s,b) THEN RAISE EXCEPTION 'candidate queue invalid'; END IF;
- IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event IN ('admission.decision','admission.documents'))<>2 THEN RAISE EXCEPTION 'duplicate or implicit consent'; END IF;
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event IN ('admission.decision','admission.documents'))<>2 THEN RAISE EXCEPTION 'duplicate or refusal bypass'; END IF;
+ IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id IN (a,b) AND (automation_basis IS DISTINCT FROM 'school_policy' OR automation_consent_evidence IS NOT NULL)) THEN RAISE EXCEPTION 'fake candidate consent'; END IF;
  IF klasse_connect_private.automation_still_valid('10000000-0000-4000-8000-000000000002',a) THEN RAISE EXCEPTION 'tenant bypass'; END IF;
  BEGIN
  UPDATE klasse_connect_private.sms_outbox SET origin_aluno='40000000-0000-4000-8000-000000000001' WHERE id=a;
