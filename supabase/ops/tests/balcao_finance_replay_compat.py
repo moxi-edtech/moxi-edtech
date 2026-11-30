@@ -519,3 +519,18 @@ manifest.append({"original": rollback.name, "staged": None, "reason": "rollback-
 print("STAGED-COMPAT excluded explicit rollback artifact", rollback.name)
 manifest_path = root.parent / "balcao_replay_manifest.json"
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
+
+# RAA progression alters a pedagogical configuration table before its original
+# CREATE TABLE migration. Extract the exact later table/RLS/policy prelude only;
+# its original migration remains in the ledger and is idempotent for this DDL.
+pedagogical = root / "20261218090000_harden_mapa_aproveitamento_rpc.sql"
+pedagogical_text = pedagogical.read_text()
+pedagogical_start = "CREATE TABLE IF NOT EXISTS public.configuracoes_pedagogicas ("
+pedagogical_end = "CREATE OR REPLACE FUNCTION public.calcular_status_pedagogico("
+assert pedagogical_text.count(pedagogical_start) == 1 and pedagogical_text.count(pedagogical_end) == 1
+pedagogical_ddl = pedagogical_text.split(pedagogical_start, 1)[1].split(pedagogical_end, 1)[0]
+assert "ENABLE ROW LEVEL SECURITY" in pedagogical_ddl and "CREATE POLICY configuracoes_pedagogicas_select" in pedagogical_ddl
+pedagogical_version = root / "20260815215900_ci_only_early_pedagogical_config.sql"
+assert not pedagogical_version.exists()
+pedagogical_version.write_text(pedagogical_start + pedagogical_ddl)
+print("STAGED-COMPAT exact historical pedagogical configuration prelude before RAA policy")

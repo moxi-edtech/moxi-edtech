@@ -31,9 +31,12 @@ def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     before = set(LEDGER.glob("*.sql"))
-    versions = [p.name[:14] for p in before if re.fullmatch(r"[0-9]{14}_.+\.sql", p.name)]
-    if not versions or any("klasse_connect_gateway" in p.name for p in before):
-        raise SystemExit("Missing ledger or Connect migration already present; do not silently regenerate.")
+    committed = [p for p in before if p.name.endswith("_klasse_connect_gateway.sql")]
+    if len(committed) > 1:
+        raise SystemExit("Multiple Connect migration candidates")
+    versions = [p.name[:14] for p in before if p not in committed and re.fullmatch(r"[0-9]{14}_.+\.sql", p.name)]
+    if not versions:
+        raise SystemExit("Missing historical ledger")
     if len(versions) != len(set(versions)):
         raise SystemExit("Historical collisions must be reconciled/staged first.")
     parts = ["-- Generated from reviewed KLASSE Connect sources; all pilot flags remain off.\nBEGIN;\nSET LOCAL lock_timeout='5s';\n"]
@@ -51,20 +54,27 @@ def main():
         manifest.append({"file": name, "sha256": digest(raw)})
     parts.append("\nCOMMIT;\n")
     compiled = "".join(parts).encode()
-    subprocess.run(["supabase", "migration", "new", "--help"], check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["supabase", "migration", "new", "klasse_connect_gateway"], check=True)
-    new = set(LEDGER.glob("*.sql")) - before
-    if len(new) != 1:
-        raise SystemExit("Expected exactly one CLI-generated migration")
-    # Some legacy versions encode non-clock suffixes. Move to the next valid UTC day.
-    version = (datetime.strptime(max(versions)[:8], "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d") + "000000"
-    target = LEDGER / f"{version}_klasse_connect_gateway.sql"
-    if target.exists() and target not in new:
-        raise SystemExit("Version collision")
-    generated = new.pop()
-    if generated != target:
-        generated.rename(target)
-    target.write_bytes(compiled)
+    if committed:
+        target = committed[0]
+        if target.name[:14] <= max(versions):
+            raise SystemExit("Connect migration precedes historical dependencies")
+        if target.read_bytes() != compiled:
+            raise SystemExit("Committed Connect migration diverges from reviewed sources")
+    else:
+        subprocess.run(["supabase", "migration", "new", "--help"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["supabase", "migration", "new", "klasse_connect_gateway"], check=True)
+        new = set(LEDGER.glob("*.sql")) - before
+        if len(new) != 1:
+            raise SystemExit("Expected exactly one CLI-generated migration")
+        # Some legacy versions encode non-clock suffixes. Move to the next valid UTC day.
+        version = (datetime.strptime(max(versions)[:8], "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d") + "000000"
+        target = LEDGER / f"{version}_klasse_connect_gateway.sql"
+        if target.exists() and target not in new:
+            raise SystemExit("Version collision")
+        generated = new.pop()
+        if generated != target:
+            generated.rename(target)
+        target.write_bytes(compiled)
     (out / target.name).write_bytes(compiled)
     (out / "manifest.json").write_text(json.dumps({"migration": target.name, "sha256": digest(compiled), "sources": manifest}, indent=2) + "\n")
     print(f"CONNECT_MIGRATION {target.name} SHA256 {digest(compiled)}")

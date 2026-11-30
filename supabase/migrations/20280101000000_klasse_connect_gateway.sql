@@ -1,0 +1,2223 @@
+-- Generated from reviewed KLASSE Connect sources; all pilot flags remain off.
+BEGIN;
+SET LOCAL lock_timeout='5s';
+
+-- SOURCE: gateway.sql SHA256 b042363ac8bb4f3e55163da87965ab73093c6c623cda110fa452282c203d9bd4
+-- Candidate migration; apply only in disposable DB until registered in ledger.
+CREATE SCHEMA klasse_connect_private;
+REVOKE ALL ON SCHEMA klasse_connect_private FROM PUBLIC, anon, authenticated;
+GRANT USAGE ON SCHEMA klasse_connect_private TO authenticated, service_role;
+
+CREATE TABLE klasse_connect_private.gateways (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+  label text NOT NULL CHECK (char_length(label) BETWEEN 1 AND 80),
+  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+  pairing_hash text UNIQUE,
+  pairing_expires_at timestamptz NOT NULL,
+  token_hash text UNIQUE,
+  paired_at timestamptz,
+  revoked_at timestamptz,
+  last_seen_at timestamptz,
+  modem_fingerprint text CHECK(modem_fingerprint ~ '^[a-f0-9]{64}$'),
+  modem_state text NOT NULL DEFAULT 'unverified'
+    CHECK (modem_state IN ('absent','unverified','not_ready','ready_for_test')),
+  CHECK (pairing_hash IS NULL OR pairing_hash ~ '^[a-f0-9]{64}$'),
+  CHECK (token_hash IS NULL OR token_hash ~ '^[a-f0-9]{64}$')
+);
+ALTER TABLE klasse_connect_private.gateways ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.gateways FROM PUBLIC, anon, authenticated;
+GRANT SELECT, UPDATE ON TABLE klasse_connect_private.gateways TO service_role;
+CREATE INDEX gateways_school_idx ON klasse_connect_private.gateways(escola_id,created_at DESC,id);
+
+ALTER TABLE klasse_connect_private.gateways ADD CONSTRAINT connect_gateway_school_unique UNIQUE(escola_id,id);
+CREATE TABLE klasse_connect_private.school_modem (
+ escola_id uuid PRIMARY KEY REFERENCES public.escolas(id) ON DELETE CASCADE,
+ fingerprint text NOT NULL UNIQUE CHECK(fingerprint ~ '^[a-f0-9]{64}$'),
+ active_gateway uuid,
+ FOREIGN KEY(escola_id,active_gateway) REFERENCES klasse_connect_private.gateways(escola_id,id) ON DELETE SET NULL (active_gateway)
+);
+ALTER TABLE klasse_connect_private.school_modem ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.school_modem FROM PUBLIC,anon,authenticated;
+GRANT SELECT,UPDATE ON TABLE klasse_connect_private.school_modem TO service_role;
+
+-- Fresh explicit membership, no user metadata or cached profile school.
+CREATE FUNCTION klasse_connect_private.manage(p_school uuid,p_action text,p_label text,p_gateway uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_user uuid := auth.uid();
+  v_now timestamptz := statement_timestamp();
+  v_code text;
+  v_id uuid;
+  v_items jsonb;
+BEGIN
+  IF v_user IS NULL OR p_school IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.profiles p WHERE p.user_id=v_user AND p.deleted_at IS NULL
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.escola_users e WHERE e.escola_id=p_school AND e.user_id=v_user
+      AND e.tenant_type='k12' AND lower(trim(coalesce(e.papel::text,e.role::text)))
+        IN ('admin','admin_escola','staff_admin','diretor')
+  ) THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
+
+  IF p_action='bind_modem' THEN
+    IF p_label IS NULL OR p_label !~ '^[a-f0-9]{64}$' THEN
+      RAISE EXCEPTION 'INVALID_MODEM' USING ERRCODE='22023'; END IF;
+    INSERT INTO klasse_connect_private.school_modem(escola_id,fingerprint)
+    VALUES(p_school,p_label) ON CONFLICT(escola_id) DO NOTHING;
+    IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school AND fingerprint=p_label)
+      THEN RAISE EXCEPTION 'MODEM_ALREADY_BOUND' USING ERRCODE='22023'; END IF;
+    RETURN jsonb_build_object('bound',true);
+  ELSIF p_action='issue' THEN
+    IF p_label IS NULL OR char_length(btrim(p_label)) NOT BETWEEN 1 AND 80
+      THEN RAISE EXCEPTION 'INVALID_LABEL' USING ERRCODE='22023'; END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('klasse-connect:'||p_school::text,0));
+    IF (SELECT count(*) FROM klasse_connect_private.gateways g
+        WHERE g.escola_id=p_school AND g.revoked_at IS NULL
+          AND (g.paired_at IS NOT NULL OR g.pairing_expires_at>v_now))>=10
+      THEN RAISE EXCEPTION 'GATEWAY_LIMIT' USING ERRCODE='22023'; END IF;
+    -- Two independent random UUIDs: 244 bits of entropy, never stored raw.
+    v_code := replace(gen_random_uuid()::text||gen_random_uuid()::text,'-','');
+    INSERT INTO klasse_connect_private.gateways(escola_id,label,created_by,pairing_hash,pairing_expires_at)
+      VALUES(p_school,btrim(p_label),v_user,encode(sha256(convert_to(v_code,'UTF8')),'hex'),v_now+interval '10 minutes')
+      RETURNING id INTO v_id;
+    RETURN jsonb_build_object('gateway_id',v_id,'pairing_code',v_code,'expires_at',v_now+interval '10 minutes');
+  ELSIF p_action='revoke' THEN
+    UPDATE klasse_connect_private.gateways
+      SET revoked_at=v_now,token_hash=NULL,pairing_hash=NULL
+      WHERE id=p_gateway AND escola_id=p_school AND revoked_at IS NULL
+      RETURNING id INTO v_id;
+    IF v_id IS NULL THEN RAISE EXCEPTION 'NOT_FOUND' USING ERRCODE='22023'; END IF;
+    RETURN jsonb_build_object('revoked',true);
+  ELSIF p_action='list' THEN
+    SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.created_at DESC,q.id),'[]'::jsonb)
+      INTO v_items FROM (
+      SELECT g.id,g.label,g.created_at,g.last_seen_at,g.modem_state,
+        EXISTS(SELECT 1 FROM klasse_connect_private.school_modem m WHERE m.escola_id=g.escola_id AND m.active_gateway=g.id AND m.fingerprint=g.modem_fingerprint AND g.modem_state='ready_for_test' AND g.last_seen_at>v_now-interval '90 seconds' AND g.revoked_at IS NULL) AS active_host,
+        CASE WHEN g.revoked_at IS NOT NULL THEN 'revoked'
+          WHEN g.paired_at IS NULL AND g.pairing_expires_at<=v_now THEN 'expired'
+          WHEN g.paired_at IS NULL THEN 'pending'
+          WHEN g.last_seen_at IS NULL OR g.last_seen_at<=v_now-interval '3 minutes' THEN 'offline'
+          ELSE 'online' END AS connection_state
+      FROM klasse_connect_private.gateways g WHERE g.escola_id=p_school
+      ORDER BY g.created_at DESC,g.id LIMIT 50
+    ) q;
+    RETURN jsonb_build_object('items',v_items,'as_of',v_now);
+  END IF;
+  RAISE EXCEPTION 'INVALID_ACTION' USING ERRCODE='22023';
+END; $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.manage(uuid,text,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.manage(uuid,text,text,uuid) TO authenticated;
+CREATE FUNCTION public.klasse_connect_manage(p_school uuid,p_action text,p_label text DEFAULT NULL,p_gateway uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.manage(p_school,p_action,p_label,p_gateway);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_connect_manage(uuid,text,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_manage(uuid,text,text,uuid) TO authenticated;
+
+-- Machine operations are service-only, invoker, narrowly scoped. Only digests
+-- reach SQL. Pairing consumes the code atomically; heartbeat never accepts a school.
+CREATE FUNCTION public.klasse_connect_pair(p_pair_hash text,p_token_hash text)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_id uuid;
+BEGIN
+  IF p_pair_hash IS NULL OR p_token_hash IS NULL OR
+     p_pair_hash !~ '^[a-f0-9]{64}$' OR p_token_hash !~ '^[a-f0-9]{64}$' OR p_pair_hash=p_token_hash
+    THEN RETURN false; END IF;
+  UPDATE klasse_connect_private.gateways
+    SET pairing_hash=NULL,token_hash=p_token_hash,paired_at=statement_timestamp()
+    WHERE pairing_hash=p_pair_hash AND pairing_expires_at>statement_timestamp()
+      AND paired_at IS NULL AND revoked_at IS NULL
+    RETURNING id INTO v_id;
+  RETURN v_id IS NOT NULL;
+EXCEPTION WHEN unique_violation THEN RETURN false;
+END; $$;
+
+CREATE FUNCTION public.klasse_connect_heartbeat(p_token_hash text,p_state text,p_fingerprint text DEFAULT NULL)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_id uuid; v_last timestamptz; v_old text; v_old_fingerprint text; v_now timestamptz:=statement_timestamp();
+BEGIN
+  IF p_token_hash IS NULL OR p_token_hash !~ '^[a-f0-9]{64}$' OR p_state IS NULL
+     OR p_state NOT IN ('absent','unverified','not_ready','ready_for_test') OR (p_fingerprint IS NOT NULL AND p_fingerprint !~ '^[a-f0-9]{64}$') THEN RETURN false; END IF;
+  IF p_state='ready_for_test' AND p_fingerprint IS NULL THEN p_state:='unverified'; END IF;
+  IF p_state='absent' THEN p_fingerprint:=NULL; END IF;
+  SELECT id,last_seen_at,modem_state,modem_fingerprint INTO v_id,v_last,v_old,v_old_fingerprint
+    FROM klasse_connect_private.gateways WHERE token_hash=p_token_hash
+      AND revoked_at IS NULL AND paired_at IS NOT NULL FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF v_last IS NULL OR v_last<=v_now-interval '30 seconds' OR v_old IS DISTINCT FROM p_state OR v_old_fingerprint IS DISTINCT FROM p_fingerprint THEN
+    UPDATE klasse_connect_private.gateways SET last_seen_at=v_now,modem_state=p_state,modem_fingerprint=p_fingerprint WHERE id=v_id;
+  END IF;
+  RETURN true;
+END; $$;
+REVOKE ALL ON FUNCTION public.klasse_connect_pair(text,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.klasse_connect_heartbeat(text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_pair(text,text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_heartbeat(text,text,text) TO service_role;
+
+-- SOURCE: queue.sql SHA256 6fdbb84686a3cb763e1c6d68c1f6ea39195b2290e3e9536f7eaa696d09a0f4e4
+-- Candidate SQL, after gateway.sql; never apply directly to production.
+CREATE TABLE klasse_connect_private.sms_outbox (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ idempotency_key uuid NOT NULL,
+ origin_kind text CHECK(origin_kind IN ('finance_charge','automation')),
+ destination text NOT NULL CHECK(destination ~ '^\+[1-9][0-9]{6,14}$'),
+ body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70 AND btrim(body)<>''),
+ created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+ expires_at timestamptz NOT NULL,
+ failure_reason text CHECK(failure_reason IN ('business_invalidated','orphaned_sending','modem_not_sent','modem_uncertain')),
+ state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','leased','sending','accepted','not_sent','uncertain')),
+ gateway_id uuid,
+ lease_id uuid,
+ lease_until timestamptz,
+ started_at timestamptz,
+ finished_at timestamptz,
+ reference integer CHECK(reference BETWEEN 0 AND 255),
+ UNIQUE(escola_id,idempotency_key),
+ FOREIGN KEY(escola_id,gateway_id) REFERENCES klasse_connect_private.gateways(escola_id,id),
+ CHECK((state='queued' AND gateway_id IS NULL AND lease_id IS NULL AND lease_until IS NULL AND started_at IS NULL AND finished_at IS NULL)
+ OR (state='leased' AND gateway_id IS NOT NULL AND lease_id IS NOT NULL AND lease_until IS NOT NULL AND started_at IS NULL AND finished_at IS NULL)
+ OR (state='sending' AND gateway_id IS NOT NULL AND lease_id IS NOT NULL AND lease_until IS NULL AND started_at IS NOT NULL AND finished_at IS NULL)
+ OR (state IN ('accepted','not_sent','uncertain') AND gateway_id IS NOT NULL AND lease_id IS NOT NULL AND lease_until IS NULL AND started_at IS NOT NULL AND finished_at IS NOT NULL)),
+ CHECK((state='accepted')=(reference IS NOT NULL))
+);
+ALTER TABLE klasse_connect_private.sms_outbox ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_outbox FROM PUBLIC,anon,authenticated;
+GRANT SELECT,INSERT,UPDATE ON TABLE klasse_connect_private.sms_outbox TO service_role;
+CREATE INDEX sms_queue_ready_idx ON klasse_connect_private.sms_outbox(escola_id,created_at,id) WHERE state='queued';
+CREATE INDEX sms_queue_lease_idx ON klasse_connect_private.sms_outbox(escola_id,lease_until,created_at,id) WHERE state='leased';
+-- One outstanding pre-submit lease or in-flight send per SCHOOL.
+CREATE UNIQUE INDEX sms_school_inflight_idx ON klasse_connect_private.sms_outbox(escola_id) WHERE state IN ('leased','sending');
+
+-- Trusted server producer only. No public arbitrary recipient endpoint.
+-- The caller must already authorize the school/recipient/event/consent.
+CREATE FUNCTION public.klasse_sms_enqueue(p_school uuid,p_key uuid,p_destination text,p_body text,p_expires timestamptz)
+RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE j klasse_connect_private.sms_outbox%ROWTYPE; i integer;
+BEGIN
+ IF p_school IS NULL OR p_key IS NULL OR p_destination IS NULL OR p_destination !~ '^\+[1-9][0-9]{6,14}$'
+ OR p_body IS NULL OR char_length(p_body) NOT BETWEEN 1 AND 70 OR p_body !~ '[^[:space:]]'
+ OR p_expires IS NULL OR p_expires<=statement_timestamp() OR p_expires>statement_timestamp()+interval '7 days'
+ THEN RAISE EXCEPTION 'INVALID_SMS' USING ERRCODE='22023'; END IF;
+ FOR i IN 1..char_length(p_body) LOOP
+   IF ascii(substr(p_body,i,1))>65535 OR (ascii(substr(p_body,i,1))<32 AND ascii(substr(p_body,i,1)) NOT IN (10,13))
+      OR ascii(substr(p_body,i,1)) BETWEEN 127 AND 159
+   THEN RAISE EXCEPTION 'INVALID_SMS' USING ERRCODE='22023'; END IF;
+ END LOOP;
+ INSERT INTO klasse_connect_private.sms_outbox(escola_id,idempotency_key,destination,body,expires_at)
+ VALUES(p_school,p_key,p_destination,p_body,p_expires)
+ ON CONFLICT(escola_id,idempotency_key) DO NOTHING RETURNING * INTO j;
+ IF NOT FOUND THEN
+  SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND idempotency_key=p_key;
+  IF NOT FOUND OR j.destination IS DISTINCT FROM p_destination OR j.body IS DISTINCT FROM p_body OR j.expires_at IS DISTINCT FROM p_expires
+    THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='22023'; END IF;
+ END IF;
+ RETURN j.id;
+END $$;
+
+-- Single RPC: gateway identity always resolved from token; row lock serializes
+-- claim/start/ack with revocation and other calls from this same gateway.
+CREATE FUNCTION public.klasse_sms_worker(p_token_hash text,p_action text,p_job uuid DEFAULT NULL,p_lease uuid DEFAULT NULL,p_result text DEFAULT NULL,p_reference integer DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE g klasse_connect_private.gateways%ROWTYPE; j klasse_connect_private.sms_outbox%ROWTYPE;
+ n timestamptz; m klasse_connect_private.school_modem%ROWTYPE;
+BEGIN
+ SELECT * INTO g FROM klasse_connect_private.gateways WHERE token_hash=p_token_hash AND paired_at IS NOT NULL AND revoked_at IS NULL FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','unauthorized'); END IF;
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=g.escola_id FOR UPDATE;
+ n:=clock_timestamp();
+ IF p_action='claim' THEN
+   -- Reconciliation is permitted for the original host even without hardware.
+   IF m.escola_id IS NULL THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   -- Recover a lost ACK without re-authorizing physical send.
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='sending' FOR UPDATE;
+   IF FOUND THEN
+     IF j.started_at>n-interval '5 minutes' THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+     RETURN jsonb_build_object('ok',true,'reconcile',jsonb_build_object('id',j.id,'lease',j.lease_id));
+   END IF;
+   IF g.modem_state<>'ready_for_test' OR g.modem_fingerprint IS DISTINCT FROM m.fingerprint
+      OR g.last_seen_at IS NULL OR g.last_seen_at<=n-interval '90 seconds'
+     THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   -- Serialize election via school_modem row; a healthy owner cannot be displaced.
+   IF m.active_gateway IS DISTINCT FROM g.id AND EXISTS(
+     SELECT 1 FROM klasse_connect_private.gateways h WHERE h.id=m.active_gateway AND h.escola_id=g.escola_id
+       AND h.revoked_at IS NULL AND h.modem_state='ready_for_test' AND h.modem_fingerprint=m.fingerprint
+       AND h.last_seen_at>n-interval '90 seconds')
+     THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   UPDATE klasse_connect_private.school_modem SET active_gateway=g.id WHERE escola_id=g.escola_id AND active_gateway IS DISTINCT FROM g.id;
+   -- Never requeue an authorized SMS. After five minutes, a different active host
+   -- may close an orphan as uncertain and continue with unrelated messages.
+   UPDATE klasse_connect_private.sms_outbox SET state='uncertain',finished_at=n,failure_reason='orphaned_sending'
+   WHERE escola_id=g.escola_id AND gateway_id<>g.id AND state='sending' AND started_at<=n-interval '5 minutes';
+   IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND state='sending')
+     THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   UPDATE klasse_connect_private.sms_outbox SET state='queued',gateway_id=NULL,lease_id=NULL,lease_until=NULL
+   WHERE escola_id=g.escola_id AND state='leased' AND (gateway_id<>g.id OR lease_until<=n OR expires_at<=n);
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='leased' FOR UPDATE;
+   IF FOUND THEN
+     RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id));
+   END IF;
+   -- Optional operational source adapter, installed after base automation policy.
+   IF to_jsonb(m)->>'automation_enabled'='true' AND to_regprocedure('klasse_connect_private.drain_sms_signals(uuid)') IS NOT NULL THEN
+     BEGIN
+       PERFORM klasse_connect_private.drain_sms_signals(g.escola_id);
+     EXCEPTION WHEN OTHERS THEN
+       RAISE WARNING 'klasse_sms_signal_drain_failed: %',SQLSTATE;
+     END;
+   END IF;
+   -- Bounded consent-first discovery, optional until the renewal adapter is installed.
+   IF to_jsonb(m)->>'automation_enabled'='true' AND to_regprocedure('klasse_connect_private.discover_renewal_sms(uuid)') IS NOT NULL THEN
+     BEGIN
+       PERFORM klasse_connect_private.discover_renewal_sms(g.escola_id);
+     EXCEPTION WHEN OTHERS THEN
+       RAISE WARNING 'klasse_sms_renewal_discovery_failed: %',SQLSTATE;
+     END;
+   END IF;
+   IF to_jsonb(m)->>'automation_enabled'='true' AND to_regprocedure('klasse_connect_private.discover_sms_audiences(uuid)') IS NOT NULL THEN
+     BEGIN
+       PERFORM klasse_connect_private.discover_sms_audiences(g.escola_id);
+     EXCEPTION WHEN OTHERS THEN
+       RAISE WARNING 'klasse_sms_audience_discovery_failed: %',SQLSTATE;
+     END;
+   END IF;
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox
+     WHERE escola_id=g.escola_id AND expires_at>n AND (state='queued' OR (state='leased' AND lease_until<=n))
+     ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
+   IF NOT FOUND THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
+   UPDATE klasse_connect_private.sms_outbox SET state='leased',gateway_id=g.id,lease_id=gen_random_uuid(),lease_until=n+interval '45 seconds'
+     WHERE id=j.id RETURNING * INTO j;
+   RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id));
+ ELSIF p_action='start' THEN
+   -- Only integration-origin messages need the additional live business validation.
+   -- The optional integration is installed after this candidate queue.
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE id=p_job AND escola_id=g.escola_id
+      AND gateway_id=g.id AND lease_id=p_lease AND state='leased' AND lease_until>n AND expires_at>n
+      AND m.active_gateway=g.id AND g.modem_fingerprint=m.fingerprint
+      AND g.modem_state='ready_for_test' AND g.last_seen_at>n-interval '90 seconds' FOR UPDATE;
+   IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
+   IF j.origin_kind='finance_charge' THEN
+     IF klasse_connect_private.finance_still_valid(g.escola_id,j.id) IS DISTINCT FROM true THEN
+       UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n,failure_reason='business_invalidated' WHERE id=j.id;
+       RETURN jsonb_build_object('ok',false,'code','conflict');
+     END IF;
+   END IF;
+   IF j.origin_kind='automation' THEN
+     IF klasse_connect_private.automation_still_valid(g.escola_id,j.id) IS DISTINCT FROM true THEN
+       UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n,failure_reason='business_invalidated' WHERE id=j.id;
+       RETURN jsonb_build_object('ok',false,'code','conflict');
+     END IF;
+   END IF;
+   -- Refresh time after live business checks, which may be expensive.
+   n:=clock_timestamp();
+   -- One successful start ever; losing this response must not cause a resend.
+   UPDATE klasse_connect_private.sms_outbox SET state='sending',lease_until=NULL,started_at=n
+    WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease
+      AND state='leased' AND lease_until>n AND expires_at>n
+      AND m.active_gateway=g.id AND g.modem_fingerprint=m.fingerprint
+      AND g.modem_state='ready_for_test' AND g.last_seen_at>n-interval '90 seconds'
+    RETURNING * INTO j;
+   IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
+   RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id,'destination',j.destination,'body',j.body));
+ ELSIF p_action='ack' THEN
+   IF p_result IS NULL OR p_result NOT IN ('accepted','not_sent','uncertain')
+      OR (p_result='accepted' AND (p_reference IS NULL OR p_reference NOT BETWEEN 0 AND 255))
+      OR (p_result<>'accepted' AND p_reference IS NOT NULL)
+      THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
+   UPDATE klasse_connect_private.sms_outbox SET state=p_result,reference=p_reference,finished_at=n,failure_reason=CASE p_result WHEN 'not_sent' THEN 'modem_not_sent' WHEN 'uncertain' THEN 'modem_uncertain' ELSE NULL END
+    WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease AND state='sending'
+    RETURNING * INTO j;
+   IF FOUND THEN RETURN jsonb_build_object('ok',true); END IF;
+   IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id
+      AND lease_id=p_lease AND state=p_result AND reference IS NOT DISTINCT FROM p_reference)
+     THEN RETURN jsonb_build_object('ok',true); END IF;
+   RETURN jsonb_build_object('ok',false,'code','conflict');
+ END IF;
+ RETURN jsonb_build_object('ok',false,'code','invalid');
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_enqueue(uuid,uuid,text,text,timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) TO service_role;
+
+-- SOURCE: central.sql SHA256 7cf74b6bd5a137bae7c97bde550ee71cd3f97f5bce548a51a9b79499f7af0e92
+-- Candidate, after gateway.sql and queue.sql.
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN pilot_test_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN test_requested_by uuid REFERENCES auth.users(id) ON DELETE SET NULL;
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN is_test boolean NOT NULL DEFAULT false;
+CREATE INDEX sms_school_recent_idx ON klasse_connect_private.sms_outbox(escola_id,created_at DESC,id);
+CREATE INDEX sms_test_quota_idx ON klasse_connect_private.sms_outbox(escola_id,created_at DESC) WHERE is_test;
+
+CREATE FUNCTION klasse_connect_private.central(p_school uuid,p_action text,p_key uuid,p_phone text,p_consent boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE hosts jsonb; m klasse_connect_private.school_modem%ROWTYPE;
+ j klasse_connect_private.sms_outbox%ROWTYPE; n timestamptz:=clock_timestamp(); result jsonb; new_id uuid;
+BEGIN
+ -- Reuse the authoritative DB membership guard, including direct RPC calls.
+ hosts:=klasse_connect_private.manage(p_school,'list',NULL,NULL);
+ IF p_action='list' THEN
+   SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
+   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id),'[]'::jsonb) INTO result
+   FROM (SELECT o.id,o.created_at,o.finished_at,o.is_test,o.origin_kind,o.failure_reason,to_jsonb(o)->>'automation_event' AS automation_event,
+     CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=n THEN 'expired' ELSE o.state END AS state,
+     '••••'||right(o.destination,4) AS recipient,
+     g.label AS host
+     FROM klasse_connect_private.sms_outbox o LEFT JOIN klasse_connect_private.gateways g
+       ON g.escola_id=o.escola_id AND g.id=o.gateway_id
+     WHERE o.escola_id=p_school ORDER BY o.created_at DESC,o.id LIMIT 50) x;
+   RETURN hosts||jsonb_build_object('modem_bound',m.escola_id IS NOT NULL,
+     'test_enabled',coalesce(m.pilot_test_enabled,false),'queue',result,
+     'metrics_24h',(SELECT coalesce(jsonb_object_agg(state,total),'{}'::jsonb) FROM
+       (SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=n THEN 'expired' ELSE o.state END AS state,count(*) AS total
+        FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.created_at>=n-interval '24 hours' GROUP BY 1) x));
+ ELSIF p_action='test' THEN
+   IF p_key IS NULL OR p_phone IS NULL OR p_phone !~ '^\+2449[0-9]{8}$' OR p_consent IS DISTINCT FROM true
+     THEN RAISE EXCEPTION 'INVALID_TEST' USING ERRCODE='22023'; END IF;
+   -- Per-school lock, same lock used for gateway election.
+   SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+   IF NOT FOUND OR NOT m.pilot_test_enabled THEN RAISE EXCEPTION 'TEST_DISABLED' USING ERRCODE='42501'; END IF;
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND idempotency_key=p_key;
+   IF FOUND THEN
+     IF NOT j.is_test OR j.destination<>p_phone OR j.test_requested_by IS DISTINCT FROM auth.uid()
+       THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='22023'; END IF;
+     RETURN jsonb_build_object('id',j.id);
+   END IF;
+   IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.gateways g
+     WHERE g.escola_id=p_school AND g.revoked_at IS NULL AND g.paired_at IS NOT NULL
+       AND g.modem_state='ready_for_test' AND g.modem_fingerprint=m.fingerprint
+       AND g.last_seen_at>n-interval '90 seconds')
+     THEN RAISE EXCEPTION 'MODEM_UNAVAILABLE' USING ERRCODE='22023'; END IF;
+   IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND is_test AND created_at>n-interval '1 minute')
+      OR (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND is_test AND created_at>n-interval '24 hours')>=3
+     THEN RAISE EXCEPTION 'TEST_LIMIT' USING ERRCODE='22023'; END IF;
+   new_id:=public.klasse_sms_enqueue(p_school,p_key,p_phone,'KLASSE: teste de SMS da escola.',n+interval '10 minutes');
+   UPDATE klasse_connect_private.sms_outbox SET is_test=true,test_requested_by=auth.uid()
+     WHERE escola_id=p_school AND id=new_id;
+   RETURN jsonb_build_object('id',new_id);
+ END IF;
+ RAISE EXCEPTION 'INVALID_ACTION' USING ERRCODE='22023';
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.central(uuid,text,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.central(uuid,text,uuid,text,boolean) TO authenticated;
+CREATE FUNCTION public.klasse_connect_central(p_school uuid,p_action text,p_key uuid DEFAULT NULL,p_phone text DEFAULT NULL,p_consent boolean DEFAULT false)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.central(p_school,p_action,p_key,p_phone,p_consent);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_connect_central(uuid,text,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_central(uuid,text,uuid,text,boolean) TO authenticated;
+-- Aggregate-only operational view, accessible through the Super Admin server.
+CREATE INDEX sms_outbox_global_recent_idx ON klasse_connect_private.sms_outbox(created_at DESC);
+CREATE FUNCTION klasse_connect_private.super_admin_sms_summary()
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT jsonb_build_object(
+ 'schools_bound',(SELECT count(*) FROM klasse_connect_private.school_modem),
+ 'schools_online',(SELECT count(*) FROM klasse_connect_private.school_modem m WHERE EXISTS(
+  SELECT 1 FROM klasse_connect_private.gateways g WHERE g.escola_id=m.escola_id AND g.revoked_at IS NULL
+  AND g.paired_at IS NOT NULL AND g.modem_state='ready_for_test' AND g.modem_fingerprint=m.fingerprint
+  AND g.last_seen_at>statement_timestamp()-interval '90 seconds')),
+ 'messages_24h',(SELECT coalesce(jsonb_object_agg(state,total),'{}'::jsonb) FROM
+  (SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp() THEN 'expired' ELSE o.state END AS state,count(*) AS total
+   FROM klasse_connect_private.sms_outbox o WHERE o.created_at>=statement_timestamp()-interval '24 hours' GROUP BY 1) x),
+ 'failures_24h',(SELECT coalesce(jsonb_object_agg(failure_reason,total),'{}'::jsonb) FROM
+  (SELECT failure_reason,count(*) AS total FROM klasse_connect_private.sms_outbox WHERE created_at>=statement_timestamp()-interval '24 hours' AND failure_reason IS NOT NULL GROUP BY 1) x)
+ );
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.super_admin_sms_summary() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.super_admin_sms_summary() TO service_role;
+CREATE FUNCTION public.klasse_sms_super_admin_summary()
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.super_admin_sms_summary();
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_super_admin_summary() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_super_admin_summary() TO service_role;
+
+-- SOURCE: integrations.sql SHA256 2f9ff995da3ade44306daea02b86fdb5c88fb0d8f3ad9bc8e5a8e3ee9bea97ba
+-- Candidate after central.sql. Finance is explicit, opt-in, not an automatic event trigger.
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN finance_sms_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_matricula uuid;
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_aluno uuid;
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_day date;
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN approved_by uuid REFERENCES auth.users(id) ON DELETE SET NULL;
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN consent_at timestamptz;
+ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_outbox_origin_contract CHECK (
+ (origin_kind IS NULL AND origin_matricula IS NULL AND origin_aluno IS NULL AND origin_day IS NULL AND consent_at IS NULL)
+ OR (origin_kind='finance_charge' AND origin_matricula IS NOT NULL AND origin_aluno IS NOT NULL AND origin_day IS NOT NULL AND consent_at IS NOT NULL AND NOT is_test)
+ OR (origin_kind='automation' AND origin_matricula IS NULL AND origin_aluno IS NOT NULL AND origin_day IS NOT NULL AND consent_at IS NULL AND NOT is_test)
+);
+CREATE UNIQUE INDEX sms_finance_daily_student ON klasse_connect_private.sms_outbox(escola_id,origin_aluno,origin_day) WHERE origin_kind='finance_charge';
+CREATE INDEX sms_finance_daily_school ON klasse_connect_private.sms_outbox(escola_id,origin_day) WHERE origin_kind='finance_charge';
+
+CREATE FUNCTION klasse_connect_private.angola_mobile(p_value text)
+RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT CASE WHEN n ~ '^\+2449[0-9]{8}$' THEN n
+             WHEN n ~ '^2449[0-9]{8}$' THEN '+'||n
+             WHEN n ~ '^9[0-9]{8}$' THEN '+244'||n ELSE NULL END
+ FROM (SELECT regexp_replace(btrim(p_value),'[ ()-]','','g') n) q
+ WHERE p_value ~ '^[+0-9 ()-]+$';
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.angola_mobile(text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Canonical live financial rows, not the five-minute cached portfolio.
+CREATE FUNCTION klasse_connect_private.finance_contact(p_school uuid,p_matricula uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM public.matriculas m JOIN public.alunos a ON a.id=m.aluno_id AND a.escola_id=m.escola_id
+ WHERE m.escola_id=p_school AND m.id=p_matricula
+   AND (lower(coalesce(m.status::text,'')) IN ('ativo','ativa','active') OR m.ativo IS TRUE)
+   AND EXISTS(SELECT 1 FROM public.school_operating_profiles p WHERE p.school_id=m.escola_id AND p.status='active'
+     AND p.finance_model='tuition' AND p.effective_from<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
+     AND (p.effective_until IS NULL OR p.effective_until>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date))
+   AND EXISTS(SELECT 1 FROM public.mensalidades d WHERE d.escola_id=m.escola_id AND d.aluno_id=a.id
+     AND d.ano_letivo=m.ano_letivo::text AND lower(d.status::text) IN ('pendente','pago_parcial')
+     AND d.data_vencimento<(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
+     AND coalesce(d.valor_previsto,d.valor,0)>coalesce(d.valor_pago_total,0));
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.finance_contact(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Called only by the worker service. It cannot return a phone or message.
+CREATE FUNCTION klasse_connect_private.finance_still_valid(p_school uuid,p_job uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o
+ JOIN klasse_connect_private.school_modem m ON m.escola_id=o.escola_id AND m.finance_sms_enabled
+ CROSS JOIN LATERAL klasse_connect_private.finance_contact(o.escola_id,o.origin_matricula) c
+ WHERE o.escola_id=p_school AND o.id=p_job AND o.origin_kind='finance_charge'
+   AND c.aluno_id=o.origin_aluno AND c.phone=o.destination AND o.approved_by IS NOT NULL
+   AND EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=o.approved_by AND p.deleted_at IS NULL)
+   AND EXISTS(SELECT 1 FROM public.escola_users e WHERE e.escola_id=o.escola_id AND e.user_id=o.approved_by
+       AND e.tenant_type='k12' AND lower(trim(coalesce(e.papel::text,e.role::text))) IN ('admin','admin_escola','staff_admin','diretor','admin_financeiro','financeiro')));
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.finance_still_valid(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.finance_still_valid(uuid,uuid) TO service_role;
+
+CREATE FUNCTION klasse_connect_private.finance_request(p_school uuid,p_action text,p_matricula uuid,p_contact_version text,p_consent boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE u uuid:=auth.uid(); d date:=(clock_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
+ m klasse_connect_private.school_modem%ROWTYPE; c record; j klasse_connect_private.sms_outbox%ROWTYPE; v_id uuid; v_version text;
+BEGIN
+ IF u IS NULL OR p_school IS NULL OR NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=u AND p.deleted_at IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM public.escola_users e WHERE e.escola_id=p_school AND e.user_id=u AND e.tenant_type='k12'
+   AND lower(trim(coalesce(e.papel::text,e.role::text))) IN ('admin','admin_escola','staff_admin','diretor','admin_financeiro','financeiro'))
+ THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF p_action NOT IN ('preview','enqueue') OR p_action IS NULL OR p_matricula IS NULL
+ THEN RAISE EXCEPTION 'INVALID_REQUEST' USING ERRCODE='22023'; END IF;
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND OR NOT m.finance_sms_enabled THEN RAISE EXCEPTION 'FINANCE_SMS_DISABLED' USING ERRCODE='42501'; END IF;
+ SELECT * INTO c FROM klasse_connect_private.finance_contact(p_school,p_matricula);
+ IF NOT FOUND OR c.phone IS NULL THEN RAISE EXCEPTION 'CONTACT_OR_DEBT_UNAVAILABLE' USING ERRCODE='22023'; END IF;
+ v_version:=encode(sha256(convert_to(p_school::text||':'||p_matricula::text||':'||c.phone,'UTF8')),'hex');
+ IF p_action='preview' THEN
+   RETURN jsonb_build_object('recipient','••••'||right(c.phone,4),'contact_version',v_version);
+ END IF;
+ IF p_consent IS DISTINCT FROM true OR p_contact_version IS DISTINCT FROM v_version
+ THEN RAISE EXCEPTION 'CONSENT_REQUIRED' USING ERRCODE='22023'; END IF;
+ SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind IN ('finance_charge','automation')
+   AND origin_aluno=c.aluno_id AND origin_day=d ORDER BY created_at,id LIMIT 1;
+ IF FOUND THEN RETURN jsonb_build_object('id',j.id,'state',j.state,'existing',true); END IF;
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind='finance_charge' AND origin_day=d)>=20
+ THEN RAISE EXCEPTION 'FINANCE_SMS_LIMIT' USING ERRCODE='22023'; END IF;
+ -- Generic notice: no amount, pupil name or account information in SMS.
+ v_id:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),c.phone,'KLASSE: consulte a situação financeira no portal da escola.',clock_timestamp()+interval '10 minutes');
+ UPDATE klasse_connect_private.sms_outbox SET origin_kind='finance_charge',origin_matricula=p_matricula,
+   origin_aluno=c.aluno_id,origin_day=d,approved_by=u,consent_at=clock_timestamp()
+ WHERE escola_id=p_school AND id=v_id;
+ RETURN jsonb_build_object('id',v_id,'state','queued','existing',false);
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.finance_request(uuid,text,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.finance_request(uuid,text,uuid,text,boolean) TO authenticated;
+CREATE FUNCTION public.klasse_connect_finance(p_school uuid,p_action text,p_matricula uuid,p_contact_version text DEFAULT NULL,p_consent boolean DEFAULT false)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.finance_request(p_school,p_action,p_matricula,p_contact_version,p_consent);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_connect_finance(uuid,text,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_connect_finance(uuid,text,uuid,text,boolean) TO authenticated;
+
+-- SOURCE: automations.sql SHA256 19a3e9c28b4cd85dc4e94a9ac91f937b181692e13bd32a049a6ddffa92b1f501
+-- Candidate after integrations.sql; no production activation.
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_ceiling integer NOT NULL DEFAULT 20 CHECK(automation_daily_ceiling BETWEEN 1 AND 500);
+ALTER TABLE klasse_connect_private.school_modem ADD COLUMN automation_daily_limit integer NOT NULL DEFAULT 20 CHECK(automation_daily_limit BETWEEN 1 AND automation_daily_ceiling);
+CREATE TABLE klasse_connect_private.sms_event_catalog (
+ key text PRIMARY KEY, category text NOT NULL, label text NOT NULL, body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70),
+ implemented boolean NOT NULL DEFAULT false
+);
+INSERT INTO klasse_connect_private.sms_event_catalog(key,category,label,body,implemented) VALUES
+('tuition.due_3d','financeiro','Propina vence em 3 dias','KLASSE: a propina vence em 3 dias. Consulte o portal.',true),
+('tuition.overdue','financeiro','Propina em atraso','KLASSE: consulte a situação financeira no portal da escola.',true),
+('payment.confirmed','financeiro','Pagamento confirmado','KLASSE: pagamento confirmado. Consulte o portal.',false),
+('receipt.available','financeiro','Recibo disponível','KLASSE: o recibo está disponível no portal.',false),
+('attendance.absence','academico','Falta registada','KLASSE: consulte a frequência no portal da escola.',false),
+('attendance.limit','academico','Limite de faltas','KLASSE: consulte a frequência no portal da escola.',false),
+('exam.scheduled','academico','Avaliação agendada','KLASSE: consulte o calendário de avaliações no portal.',false),
+('results.published','academico','Resultados publicados','KLASSE: consulte os resultados no portal da escola.',false),
+('admission.decision','secretaria','Decisão de candidatura','KLASSE: consulte o estado da candidatura no portal.',false),
+('admission.documents','secretaria','Pendência documental','KLASSE: consulte a documentação da candidatura.',false),
+('enrollment.confirmed','secretaria','Matrícula confirmada','KLASSE: matrícula confirmada. Consulte o portal.',false),
+('enrollment.renewal','secretaria','Rematrícula disponível','KLASSE: consulte a renovação de matrícula no portal.',false),
+('document.available','secretaria','Documento disponível','KLASSE: consulte os seus documentos no portal.',false),
+('calendar.changed','operacional','Alteração de calendário','KLASSE: consulte o calendário da escola.',false),
+('schedule.changed','operacional','Alteração de horário','KLASSE: consulte o horário actualizado no portal.',false),
+('announcement.published','operacional','Comunicado publicado','KLASSE: novo comunicado da escola. Consulte o portal.',false),
+('scholarship.changed','secretaria','Bolsa actualizada','KLASSE: consulte a situação da bolsa no portal.',false),
+('teacher.assignment','operacional','Atribuição docente','KLASSE: consulte as suas atribuições no portal.',false),
+('review.decision','academico','Decisão de reapreciação','KLASSE: consulte o estado do pedido no portal.',false),
+('service.completed','secretaria','Pedido concluído','KLASSE: consulte o estado do pedido no portal.',false);
+CREATE TABLE klasse_connect_private.sms_event_preferences (
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ event_key text NOT NULL REFERENCES klasse_connect_private.sms_event_catalog(key),
+ enabled boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now(),
+ updated_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+ PRIMARY KEY(escola_id,event_key)
+);
+-- Only independently collected/documented opt-in may be provisioned by trusted service.
+-- No implicit opt-in, no arbitrary phone argument; bound to current guardian contact.
+CREATE TABLE klasse_connect_private.sms_guardian_consent (
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ aluno_id uuid NOT NULL, phone text NOT NULL CHECK(phone ~ '^\+2449[0-9]{8}$'),
+ evidence_id uuid NOT NULL, recorded_at timestamptz NOT NULL, expires_at timestamptz NOT NULL,
+ revoked_at timestamptz,
+ PRIMARY KEY(escola_id,aluno_id),
+ CHECK(expires_at>recorded_at)
+);
+-- Immutable evidence-use tombstones prevent reactivation with any previously used consent.
+CREATE TABLE klasse_connect_private.sms_consent_evidence_used (
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ evidence_id uuid NOT NULL,
+ PRIMARY KEY(escola_id,evidence_id)
+);
+ALTER TABLE klasse_connect_private.sms_consent_evidence_used ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_consent_evidence_used FROM PUBLIC,anon,authenticated,service_role;
+ALTER TABLE klasse_connect_private.sms_event_catalog ENABLE ROW LEVEL SECURITY;
+ALTER TABLE klasse_connect_private.sms_event_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE klasse_connect_private.sms_guardian_consent ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_event_catalog,klasse_connect_private.sms_event_preferences,klasse_connect_private.sms_guardian_consent FROM PUBLIC,anon,authenticated,service_role;
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_event text REFERENCES klasse_connect_private.sms_event_catalog(key);
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_source uuid;
+-- School policy is an operational authorization basis, NOT individual consent.
+CREATE TABLE klasse_connect_private.sms_contact_opt_out (
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ subject_kind text NOT NULL CHECK(subject_kind IN ('student','candidate')),
+ subject_id uuid NOT NULL,
+ refused_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(escola_id,subject_kind,subject_id)
+);
+ALTER TABLE klasse_connect_private.sms_contact_opt_out ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_contact_opt_out FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.student_sms_policy_allowed(p_school uuid,p_student uuid,p_phone text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM public.alunos a WHERE a.escola_id=p_school AND a.id=p_student
+ AND to_jsonb(a)->>'deleted_at' IS NULL
+ AND klasse_connect_private.angola_mobile(a.telefone_responsavel)=p_phone)
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_contact_opt_out x
+ WHERE x.escola_id=p_school AND x.subject_kind='student' AND x.subject_id=p_student)
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_guardian_consent x
+ WHERE x.escola_id=p_school AND x.aluno_id=p_student AND x.revoked_at IS NOT NULL);
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.student_sms_policy_allowed(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_consent_evidence uuid;
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN automation_basis text;
+ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_automation_basis_contract CHECK (
+ CASE WHEN origin_kind='automation' THEN
+ (automation_event IS NOT NULL AND automation_source IS NOT NULL AND automation_basis='school_policy' AND automation_consent_evidence IS NULL) IS TRUE
+ ELSE automation_event IS NULL AND automation_source IS NULL AND automation_basis IS NULL AND automation_consent_evidence IS NULL END
+);
+CREATE UNIQUE INDEX sms_automation_source_unique ON klasse_connect_private.sms_outbox(escola_id,automation_event,automation_source) WHERE origin_kind='automation';
+CREATE UNIQUE INDEX sms_automation_phone_day ON klasse_connect_private.sms_outbox(escola_id,destination,origin_day) WHERE origin_kind='automation';
+CREATE INDEX sms_automation_day ON klasse_connect_private.sms_outbox(escola_id,origin_day) WHERE origin_kind='automation';
+
+-- Caller holds the school modem lock before reserving quota.
+CREATE FUNCTION klasse_connect_private.sms_daily_budget(p_school uuid,p_day date)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT coalesce((SELECT greatest(m.automation_daily_limit-(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation' AND o.origin_day=p_day),0)::integer
+ FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled),0);
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_daily_budget(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.set_automation_daily_limit(p_school uuid,p_limit integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE m klasse_connect_private.school_modem%ROWTYPE;
+BEGIN
+ PERFORM klasse_connect_private.manage(p_school,'list',NULL,NULL);
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND m.automation_daily_ceiling THEN
+  RAISE EXCEPTION 'INVALID_DAILY_LIMIT' USING ERRCODE='22023';
+ END IF;
+ UPDATE klasse_connect_private.school_modem SET automation_daily_limit=p_limit WHERE escola_id=p_school;
+ RETURN jsonb_build_object('daily_limit',p_limit);
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.set_automation_daily_limit(uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.set_automation_daily_limit(uuid,integer) TO authenticated;
+CREATE FUNCTION public.klasse_sms_set_daily_limit(p_school uuid,p_limit integer)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.set_automation_daily_limit(p_school,p_limit);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_set_daily_limit(uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_set_daily_limit(uuid,integer) TO authenticated;
+
+CREATE FUNCTION klasse_connect_private.automation_settings(p_school uuid,p_event text DEFAULT NULL,p_enabled boolean DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE result jsonb; m klasse_connect_private.school_modem%ROWTYPE;
+BEGIN
+ PERFORM klasse_connect_private.manage(p_school,'list',NULL,NULL);
+ IF p_event IS NOT NULL THEN
+   SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+   IF NOT FOUND OR p_enabled IS NULL OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented)
+     THEN RAISE EXCEPTION 'EVENT_UNAVAILABLE' USING ERRCODE='22023'; END IF;
+   INSERT INTO klasse_connect_private.sms_event_preferences(escola_id,event_key,enabled,updated_by)
+    VALUES(p_school,p_event,p_enabled,auth.uid())
+    ON CONFLICT(escola_id,event_key) DO UPDATE SET enabled=excluded.enabled,updated_at=clock_timestamp(),updated_by=excluded.updated_by;
+ END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('key',c.key,'category',c.category,'label',c.label,'implemented',c.implemented,'enabled',coalesce(p.enabled,false)) ORDER BY c.category,c.key),'[]'::jsonb)
+ INTO result FROM klasse_connect_private.sms_event_catalog c LEFT JOIN klasse_connect_private.sms_event_preferences p ON p.event_key=c.key AND p.escola_id=p_school;
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
+ RETURN jsonb_build_object('pilot_enabled',coalesce(m.automation_enabled,false),'events',result,
+ 'daily_limit',m.automation_daily_limit,'daily_ceiling',m.automation_daily_ceiling,
+ 'used_today',(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation' AND o.origin_day=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date));
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) TO authenticated;
+CREATE FUNCTION public.klasse_sms_automation_settings(p_school uuid,p_event text DEFAULT NULL,p_enabled boolean DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.automation_settings(p_school,p_event,p_enabled);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_automation_settings(uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_automation_settings(uuid,text,boolean) TO authenticated;
+
+-- Trusted ingestion of evidence, never a public human or device endpoint.
+CREATE FUNCTION klasse_connect_private.record_sms_consent(p_school uuid,p_aluno uuid,p_evidence uuid,p_expires timestamptz,p_revoke boolean)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE n timestamptz:=clock_timestamp(); phone_value text;
+BEGIN
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND OR p_aluno IS NULL OR p_revoke IS NULL THEN RETURN false; END IF;
+ IF p_revoke THEN
+   IF NOT EXISTS(SELECT 1 FROM public.alunos WHERE id=p_aluno AND escola_id=p_school) THEN RETURN false; END IF;
+   INSERT INTO klasse_connect_private.sms_contact_opt_out(escola_id,subject_kind,subject_id)
+   VALUES(p_school,'student',p_aluno) ON CONFLICT DO NOTHING;
+   UPDATE klasse_connect_private.sms_guardian_consent SET revoked_at=n WHERE escola_id=p_school AND aluno_id=p_aluno AND revoked_at IS NULL;
+   RETURN true;
+ END IF;
+ SELECT klasse_connect_private.angola_mobile(telefone_responsavel) INTO phone_value FROM public.alunos WHERE id=p_aluno AND escola_id=p_school;
+ IF phone_value IS NULL OR p_evidence IS NULL OR p_expires IS NULL OR p_expires<=n OR p_expires>n+interval '365 days' THEN RETURN false; END IF;
+ INSERT INTO klasse_connect_private.sms_consent_evidence_used(escola_id,evidence_id)
+ VALUES(p_school,p_evidence) ON CONFLICT DO NOTHING;
+ IF NOT FOUND THEN RETURN false; END IF;
+ INSERT INTO klasse_connect_private.sms_guardian_consent AS c(escola_id,aluno_id,phone,evidence_id,recorded_at,expires_at)
+ VALUES(p_school,p_aluno,phone_value,p_evidence,n,p_expires)
+ ON CONFLICT(escola_id,aluno_id) DO UPDATE SET phone=excluded.phone,evidence_id=excluded.evidence_id,recorded_at=excluded.recorded_at,expires_at=excluded.expires_at,revoked_at=NULL
+ WHERE c.evidence_id<>excluded.evidence_id;
+ IF NOT FOUND THEN RETURN false; END IF;
+ DELETE FROM klasse_connect_private.sms_contact_opt_out
+ WHERE escola_id=p_school AND subject_kind='student' AND subject_id=p_aluno;
+ RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.record_sms_consent(uuid,uuid,uuid,timestamptz,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.record_sms_consent(uuid,uuid,uuid,timestamptz,boolean) TO service_role;
+CREATE FUNCTION public.klasse_sms_record_consent(p_school uuid,p_aluno uuid,p_evidence uuid,p_expires timestamptz,p_revoke boolean)
+RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.record_sms_consent(p_school,p_aluno,p_evidence,p_expires,p_revoke);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_record_consent(uuid,uuid,uuid,timestamptz,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_record_consent(uuid,uuid,uuid,timestamptz,boolean) TO service_role;
+
+-- Explicit adapter registry: unsupported events cannot produce a recipient.
+CREATE FUNCTION klasse_connect_private.automation_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM public.mensalidades d JOIN public.alunos a ON a.escola_id=d.escola_id AND a.id=d.aluno_id
+ WHERE d.id=p_source AND d.escola_id=p_school
+ AND ((p_event='tuition.due_3d' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date+3)
+ OR (p_event='tuition.overdue' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date-1))
+ AND lower(d.status::text) IN ('pendente','pago_parcial') AND coalesce(d.valor_previsto,d.valor,0)>coalesce(d.valor_pago_total,0)
+ AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=d.escola_id AND m.aluno_id=a.id AND m.ano_letivo::text=d.ano_letivo
+ AND (lower(coalesce(m.status::text,'')) IN ('ativo','ativa','active') OR m.ativo IS TRUE))
+ AND EXISTS(SELECT 1 FROM public.school_operating_profiles p WHERE p.school_id=d.escola_id AND p.status='active' AND p.finance_model='tuition'
+ AND p.effective_from<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date AND (p.effective_until IS NULL OR p.effective_until>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date));
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.automation_source(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.automation_still_valid(p_school uuid,p_job uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o
+ JOIN klasse_connect_private.school_modem m ON m.escola_id=o.escola_id AND m.automation_enabled
+ JOIN klasse_connect_private.sms_event_catalog e ON e.key=o.automation_event AND e.implemented
+ JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=o.escola_id AND p.event_key=e.key AND p.enabled
+ CROSS JOIN LATERAL klasse_connect_private.automation_source(o.escola_id,e.key,o.automation_source) s
+ WHERE o.escola_id=p_school AND o.id=p_job AND o.origin_kind='automation' AND o.automation_basis='school_policy' AND s.aluno_id=o.origin_aluno AND s.phone=o.destination
+ AND klasse_connect_private.student_sms_policy_allowed(o.escola_id,s.aluno_id,s.phone));
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.automation_still_valid(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.automation_still_valid(uuid,uuid) TO service_role;
+
+-- One bounded producer per verified school; never trust payload phone/body.
+-- No trigger on generic eventos; callers pass only source identifiers.
+CREATE FUNCTION klasse_connect_private.automation_enqueue(p_school uuid,p_event text,p_sources uuid[])
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE m klasse_connect_private.school_modem%ROWTYPE; e klasse_connect_private.sms_event_catalog%ROWTYPE;
+ s uuid; r record; j uuid;
+ n timestamptz:=statement_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date;
+ added integer:=0; skipped integer:=0; budget integer;
+BEGIN
+ IF p_school IS NULL OR p_event IS NULL OR p_sources IS NULL OR cardinality(p_sources) NOT BETWEEN 1 AND 100
+ THEN RAISE EXCEPTION 'INVALID_BATCH' USING ERRCODE='22023'; END IF;
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND OR NOT m.automation_enabled THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
+ SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
+ IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
+ THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
+ budget:=klasse_connect_private.sms_daily_budget(p_school,d);
+ FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
+   IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
+   SELECT * INTO r FROM klasse_connect_private.automation_source(p_school,p_event,s);
+   IF NOT FOUND OR r.phone IS NULL THEN skipped:=skipped+1; CONTINUE; END IF;
+   IF NOT klasse_connect_private.student_sms_policy_allowed(p_school,r.aluno_id,r.phone) OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
+      (o.origin_kind='automation' AND ((o.automation_event=p_event AND o.automation_source=s) OR (o.destination=r.phone AND o.origin_day=d)))
+      OR (o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
+   THEN skipped:=skipped+1; CONTINUE; END IF;
+   j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
+   UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_day=d,
+      automation_event=p_event,automation_source=s,automation_basis='school_policy'
+   WHERE escola_id=p_school AND id=j;
+   added:=added+1;budget:=budget-1;
+ END LOOP;
+ RETURN jsonb_build_object('queued',added,'skipped',skipped);
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.automation_enqueue(uuid,text,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.automation_enqueue(uuid,text,uuid[]) TO service_role;
+CREATE FUNCTION public.klasse_sms_automation_enqueue(p_school uuid,p_event text,p_sources uuid[])
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.automation_enqueue(p_school,p_event,p_sources);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_automation_enqueue(uuid,text,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_automation_enqueue(uuid,text,uuid[]) TO service_role;
+
+-- SOURCE: operational_automations.sql SHA256 ba9bdf57003c238083908c8c1cf1a66ad64e3dbfd21b3d67044f0268a109768d
+-- Candidate after automations.sql. Capture committed canonical transitions only.
+CREATE TABLE klasse_connect_private.sms_source_signals (
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ event_key text NOT NULL REFERENCES klasse_connect_private.sms_event_catalog(key),
+ source_id uuid NOT NULL,
+ captured_at timestamptz NOT NULL,
+ processed_at timestamptz,
+ attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 5),
+ next_attempt_at timestamptz,
+ outcome text CHECK(outcome IN ('queued','suppressed','expired','failed')),
+ last_sqlstate text CHECK(last_sqlstate ~ '^[0-9A-Z]{5}$'),
+ PRIMARY KEY(escola_id,event_key,source_id)
+);
+ALTER TABLE klasse_connect_private.sms_source_signals ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_source_signals FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX sms_source_pending_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at,event_key,source_id) WHERE processed_at IS NULL;
+
+-- Only callable by the canonical source triggers (owner); no payload, phone or body.
+CREATE FUNCTION klasse_connect_private.capture_sms_signal(p_school uuid,p_event text,p_source uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF p_source IS NULL OR NOT EXISTS(
+ SELECT 1 FROM klasse_connect_private.school_modem m JOIN klasse_connect_private.sms_event_preferences p
+ ON p.escola_id=m.escola_id AND p.event_key=p_event AND p.enabled
+ JOIN klasse_connect_private.sms_event_catalog c ON c.key=p.event_key AND c.implemented
+ WHERE m.escola_id=p_school AND m.automation_enabled) THEN RETURN; END IF;
+ INSERT INTO klasse_connect_private.sms_source_signals AS s(escola_id,event_key,source_id,captured_at)
+ VALUES(p_school,p_event,p_source,clock_timestamp())
+ ON CONFLICT(escola_id,event_key,source_id) DO UPDATE SET captured_at=excluded.captured_at,processed_at=NULL,attempts=0,next_attempt_at=NULL,outcome=NULL,last_sqlstate=NULL
+ WHERE p_event='attendance.limit' AND s.processed_at IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation'
+ AND o.automation_event=p_event AND o.automation_source=p_source);
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_sms_signal(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.capture_payment_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.status IN ('settled','concluido') AND NEW.aluno_id IS NOT NULL AND NEW.valor_pago>0 THEN
+   IF TG_OP='INSERT' THEN
+     PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'payment.confirmed',NEW.id);
+   ELSIF OLD.status IS DISTINCT FROM NEW.status AND OLD.status NOT IN ('settled','concluido') THEN
+     PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'payment.confirmed',NEW.id);
+   END IF;
+ END IF;
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_payment_failed: %',SQLSTATE;
+ RETURN NEW;
+END $$;
+CREATE FUNCTION klasse_connect_private.capture_receipt_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.tipo::text='recibo' AND NEW.revoked_at IS NULL THEN
+   PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'receipt.available',NEW.id);
+ END IF;
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_receipt_failed: %',SQLSTATE;
+ RETURN NEW;
+END $$;
+CREATE FUNCTION klasse_connect_private.capture_attendance_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.status::text<>'falta' OR NEW.data<>(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' THEN
+   IF OLD.status IS NOT DISTINCT FROM NEW.status THEN RETURN NEW; END IF;
+ END IF;
+ PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'attendance.absence',NEW.id);
+ PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'attendance.limit',NEW.matricula_id);
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_attendance_failed: %',SQLSTATE;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_payment_sms(),klasse_connect_private.capture_receipt_sms(),klasse_connect_private.capture_attendance_sms() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER klasse_sms_payment_capture AFTER INSERT OR UPDATE OF status ON public.pagamentos FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_payment_sms();
+CREATE TRIGGER klasse_sms_receipt_capture AFTER INSERT ON public.documentos_emitidos FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_receipt_sms();
+CREATE TRIGGER klasse_sms_attendance_capture AFTER INSERT OR UPDATE OF status ON public.frequencias FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_attendance_sms();
+
+
+-- Official enrollment activation only, never a pending reservation.
+CREATE FUNCTION klasse_connect_private.capture_enrollment_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.status::text IS DISTINCT FROM 'ativo' OR NEW.ativo IS DISTINCT FROM true OR NEW.aluno_id IS NULL THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' THEN
+   IF OLD.status::text='ativo' AND OLD.ativo IS TRUE THEN RETURN NEW; END IF;
+ END IF;
+ PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'enrollment.confirmed',NEW.id);
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_enrollment_failed: %',SQLSTATE;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_enrollment_sms() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER klasse_sms_enrollment_capture AFTER INSERT OR UPDATE OF status,ativo ON public.matriculas FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_enrollment_sms();
+
+-- Receipt eligibility: exact settled service payment, or a simple fully paid
+-- mensalidade with a current settled payment and no reversal after issue.
+-- Consolidated receipts require per-line validation and are deliberately excluded.
+CREATE FUNCTION klasse_connect_private.receipt_sms_valid(p_school uuid,p_doc uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM public.documentos_emitidos r
+ WHERE r.escola_id=p_school AND r.id=p_doc AND r.tipo::text='recibo' AND r.revoked_at IS NULL
+ AND CASE WHEN jsonb_typeof(r.dados_snapshot->'itens_pagamento')='array' THEN jsonb_array_length(r.dados_snapshot->'itens_pagamento')<=1
+          ELSE NOT (r.dados_snapshot ? 'itens_pagamento') END
+ AND (
+ (r.mensalidade_id IS NULL AND EXISTS(SELECT 1 FROM public.pagamentos p
+  WHERE p.escola_id=r.escola_id AND p.aluno_id=r.aluno_id AND p.id::text=r.dados_snapshot->>'pagamento_id'
+  AND p.mensalidade_id IS NULL AND p.status IN ('settled','concluido') AND p.valor_pago>0))
+ OR
+ (r.mensalidade_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.mensalidades d
+  WHERE d.escola_id=r.escola_id AND d.id=r.mensalidade_id AND d.aluno_id=r.aluno_id
+  AND d.status::text IN ('pago','paga') AND coalesce(d.valor_previsto,d.valor,0)>0
+  AND coalesce(d.valor_pago_total,0)>=coalesce(d.valor_previsto,d.valor,0))
+  AND EXISTS(SELECT 1 FROM public.pagamentos p WHERE p.escola_id=r.escola_id AND p.aluno_id=r.aluno_id
+    AND p.mensalidade_id=r.mensalidade_id AND p.status IN ('settled','concluido') AND p.valor_pago>0
+    AND coalesce(p.settled_at,p.created_at)<=r.created_at
+    AND (r.dados_snapshot->>'pagamento_id' IS NULL OR p.id::text=r.dados_snapshot->>'pagamento_id'))
+  AND NOT EXISTS(SELECT 1 FROM public.pagamentos p WHERE p.escola_id=r.escola_id AND p.aluno_id=r.aluno_id
+    AND p.mensalidade_id=r.mensalidade_id AND p.status IN ('voided','estornado') AND coalesce(p.updated_at,p.created_at)>=r.created_at))
+ ));
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.receipt_sms_valid(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Same preventive threshold as professor portal, not a legal failure rule.
+-- Use current matrícula and exclude approved justifications.
+CREATE FUNCTION klasse_connect_private.unexcused_absences(p_school uuid,p_matricula uuid)
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT count(*)::integer FROM (
+ SELECT 1 FROM public.frequencias f WHERE f.escola_id=p_school AND f.matricula_id=p_matricula
+ AND f.status::text='falta' AND f.data<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
+ AND NOT EXISTS(SELECT 1 FROM public.aluno_falta_justificacoes j WHERE j.escola_id=f.escola_id
+ AND j.matricula_id=f.matricula_id AND j.frequencia_id=f.id AND j.data_falta=f.data AND j.status='approved')
+ LIMIT 3) q;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.unexcused_absences(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.operational_sms_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM klasse_connect_private.sms_source_signals s
+ JOIN LATERAL (
+   SELECT p.aluno_id FROM public.pagamentos p WHERE p_event='payment.confirmed' AND p.escola_id=p_school AND p.id=p_source
+    AND p.status IN ('settled','concluido') AND p.valor_pago>0
+   UNION ALL
+   SELECT r.aluno_id FROM public.documentos_emitidos r WHERE p_event='receipt.available' AND r.escola_id=p_school AND r.id=p_source
+    AND klasse_connect_private.receipt_sms_valid(p_school,r.id)
+   UNION ALL
+   SELECT m.aluno_id FROM public.frequencias f JOIN public.matriculas m ON m.escola_id=f.escola_id AND m.id=f.matricula_id
+   WHERE p_event='attendance.absence' AND f.escola_id=p_school AND f.id=p_source
+    AND f.data=(s.captured_at AT TIME ZONE 'Africa/Luanda')::date AND f.status::text='falta'
+    AND m.status::text IN ('ativo','ativa','active')
+    AND NOT EXISTS(SELECT 1 FROM public.aluno_falta_justificacoes j WHERE j.escola_id=f.escola_id
+      AND j.matricula_id=f.matricula_id AND j.frequencia_id=f.id AND j.data_falta=f.data AND j.status='approved')
+   UNION ALL
+   SELECT m.aluno_id FROM public.matriculas m WHERE p_event='attendance.limit' AND m.escola_id=p_school AND m.id=p_source
+    AND m.status::text IN ('ativo','ativa','active')
+    AND klasse_connect_private.unexcused_absences(p_school,m.id)>=3
+    AND EXISTS(SELECT 1 FROM public.frequencias f WHERE f.escola_id=m.escola_id AND f.matricula_id=m.id
+      AND f.data=(s.captured_at AT TIME ZONE 'Africa/Luanda')::date AND f.status::text='falta'
+      AND NOT EXISTS(SELECT 1 FROM public.aluno_falta_justificacoes j WHERE j.escola_id=f.escola_id
+        AND j.matricula_id=f.matricula_id AND j.frequencia_id=f.id AND j.data_falta=f.data AND j.status='approved'))
+   UNION ALL
+   SELECT m.aluno_id FROM public.matriculas m WHERE p_event='enrollment.confirmed'
+    AND m.escola_id=p_school AND m.id=p_source AND m.status::text='ativo' AND m.ativo IS TRUE
+ ) src ON true
+ JOIN public.alunos a ON a.escola_id=s.escola_id AND a.id=src.aluno_id
+ WHERE s.escola_id=p_school AND s.event_key=p_event AND s.source_id=p_source
+ AND s.captured_at>statement_timestamp()-interval '6 hours'
+ AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.operational_sms_source(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM public.mensalidades d JOIN public.alunos a ON a.escola_id=d.escola_id AND a.id=d.aluno_id
+ WHERE d.id=p_source AND d.escola_id=p_school
+ AND ((p_event='tuition.due_3d' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date+3)
+ OR (p_event='tuition.overdue' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date-1))
+ AND lower(d.status::text) IN ('pendente','pago_parcial') AND coalesce(d.valor_previsto,d.valor,0)>coalesce(d.valor_pago_total,0)
+ AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=d.escola_id AND m.aluno_id=a.id AND m.ano_letivo::text=d.ano_letivo
+ AND (lower(coalesce(m.status::text,'')) IN ('ativo','ativa','active') OR m.ativo IS TRUE))
+ AND EXISTS(SELECT 1 FROM public.school_operating_profiles p WHERE p.school_id=d.escola_id AND p.status='active' AND p.finance_model='tuition'
+ AND p.effective_from<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date AND (p.effective_until IS NULL OR p.effective_until>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date))
+ UNION ALL
+ SELECT o.aluno_id,o.phone FROM klasse_connect_private.operational_sms_source(p_school,p_event,p_source) o
+ WHERE p_event IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit','enrollment.confirmed');
+$$;
+
+-- Only the existing authenticated gateway claim calls this, after acquiring
+-- school_modem lock. Bounded work; no extra scheduler or polling request.
+CREATE FUNCTION klasse_connect_private.drain_sms_signals(p_school uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE s record; r jsonb; total integer:=0; n timestamptz:=clock_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date; err text;
+BEGIN
+ -- Same lock order as worker claim, including trusted direct invocation.
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND THEN RETURN 0; END IF;
+ FOR s IN SELECT event_key,source_id,captured_at,attempts FROM klasse_connect_private.sms_source_signals
+ WHERE escola_id=p_school AND processed_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at<=n)
+ ORDER BY CASE event_key WHEN 'attendance.limit' THEN 0 ELSE 1 END,captured_at,event_key,source_id
+ LIMIT 20 FOR UPDATE SKIP LOCKED LOOP
+   IF s.captured_at<=n-interval '6 hours' OR (s.captured_at AT TIME ZONE 'Africa/Luanda')::date<>d THEN
+     UPDATE klasse_connect_private.sms_source_signals SET processed_at=n,outcome='expired'
+     WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+     CONTINUE;
+   END IF;
+   IF klasse_connect_private.sms_daily_budget(p_school,d)=0 AND EXISTS(
+     SELECT 1 FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled) THEN
+     UPDATE klasse_connect_private.sms_source_signals SET next_attempt_at=n+interval '5 minutes'
+     WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+     CONTINUE;
+   END IF;
+   BEGIN
+     r:=klasse_connect_private.automation_enqueue(p_school,s.event_key,ARRAY[s.source_id]);
+     UPDATE klasse_connect_private.sms_source_signals SET processed_at=clock_timestamp(),
+     outcome=CASE WHEN r->>'queued'='1' THEN 'queued' ELSE 'suppressed' END,last_sqlstate=NULL,next_attempt_at=NULL
+     WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+     total:=total+coalesce((r->>'queued')::integer,0);
+   EXCEPTION WHEN OTHERS THEN
+     GET STACKED DIAGNOSTICS err=RETURNED_SQLSTATE;
+     UPDATE klasse_connect_private.sms_source_signals SET attempts=s.attempts+1,last_sqlstate=err,
+     next_attempt_at=CASE WHEN s.attempts<4 THEN n+make_interval(secs=>30*(1<<s.attempts)) END,
+     processed_at=CASE WHEN s.attempts>=4 THEN n END,
+     outcome=CASE WHEN s.attempts>=4 THEN 'failed' END
+     WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+   END;
+ END LOOP;
+ RETURN total;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.drain_sms_signals(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.drain_sms_signals(uuid) TO service_role;
+UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit','enrollment.confirmed');
+UPDATE klasse_connect_private.sms_event_catalog SET label='Aviso preventivo de 3 faltas' WHERE key='attendance.limit';
+
+-- SOURCE: candidate_consent.sql SHA256 e23c591889d65d47d4d1c08248db0bd1672ab2b6c7bf77382208d734d0a311b7
+-- Candidate after operational_automations.sql. Consent foundation only; no enqueue.
+CREATE TABLE klasse_connect_private.sms_candidate_consent (
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ candidatura_id uuid NOT NULL REFERENCES public.candidaturas(id) ON DELETE CASCADE,
+ phone text NOT NULL CHECK(phone ~ '^\+2449[0-9]{8}$'),
+ evidence_id uuid NOT NULL,
+ recorded_at timestamptz NOT NULL,
+ expires_at timestamptz NOT NULL,
+ revoked_at timestamptz,
+ PRIMARY KEY(escola_id,candidatura_id),
+ CHECK(expires_at>recorded_at)
+);
+ALTER TABLE klasse_connect_private.sms_candidate_consent ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_candidate_consent FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX sms_candidate_consent_candidatura_idx ON klasse_connect_private.sms_candidate_consent(candidatura_id);
+
+-- Explicit guardian aliases only. Ambiguous, malformed or missing contacts fail closed.
+-- Never fall back to the candidate's own telefone, or to a linked aluno.
+CREATE FUNCTION klasse_connect_private.candidate_guardian_phone(p_data jsonb)
+RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT CASE
+ WHEN a IS NOT NULL AND pa IS NULL OR b IS NOT NULL AND pb IS NULL THEN NULL
+ WHEN pa IS NOT NULL AND pb IS NOT NULL AND pa<>pb THEN NULL
+ ELSE coalesce(pa,pb) END
+ FROM (SELECT a,b,klasse_connect_private.angola_mobile(a) pa,klasse_connect_private.angola_mobile(b) pb
+ FROM (SELECT nullif(btrim(p_data->>'responsavel_contato'),'') a,
+              nullif(btrim(p_data->>'encarregado_telefone'),'') b) v) q;
+$$;
+CREATE FUNCTION klasse_connect_private.candidate_sms_status(p_status text,p_aluno uuid)
+RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT p_aluno IS NULL AND coalesce(p_status IN ('submetida','pendente','documentos_reenviados','lista_espera','em_analise','aprovada','aguardando_pagamento','aguardando_compensacao','rejeitada'),false);
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.candidate_guardian_phone(jsonb),klasse_connect_private.candidate_sms_status(text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Trusted backend only. The verified number is an assertion from the evidence,
+-- never the authoritative destination. Serialize with changes to the candidature.
+CREATE FUNCTION klasse_connect_private.record_candidate_sms_consent(
+ p_school uuid,p_candidate uuid,p_evidence uuid,p_verified_phone text,p_expires timestamptz,p_revoke boolean)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r record; n timestamptz; phone_value text;
+BEGIN
+ IF p_school IS NULL OR p_candidate IS NULL OR p_revoke IS NULL THEN RETURN false; END IF;
+ -- Serialize opt-out with the school worker's existing START lock.
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ SELECT c.status,c.aluno_id,c.dados_candidato INTO r FROM public.candidaturas c
+ WHERE c.escola_id=p_school AND c.id=p_candidate FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ n:=clock_timestamp();
+ IF p_revoke THEN
+   INSERT INTO klasse_connect_private.sms_contact_opt_out(escola_id,subject_kind,subject_id)
+   VALUES(p_school,'candidate',p_candidate) ON CONFLICT DO NOTHING;
+   UPDATE klasse_connect_private.sms_candidate_consent SET revoked_at=n
+   WHERE escola_id=p_school AND candidatura_id=p_candidate AND revoked_at IS NULL;
+   RETURN true;
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school)
+ OR NOT klasse_connect_private.candidate_sms_status(r.status::text,r.aluno_id) THEN RETURN false; END IF;
+ phone_value:=klasse_connect_private.candidate_guardian_phone(r.dados_candidato);
+ IF phone_value IS NULL OR phone_value IS DISTINCT FROM klasse_connect_private.angola_mobile(p_verified_phone)
+ OR p_evidence IS NULL OR p_expires IS NULL OR p_expires<=n OR p_expires>n+interval '365 days' THEN RETURN false; END IF;
+ -- Shared evidence tombstones: an evidence ID cannot be replayed in either subject domain.
+ INSERT INTO klasse_connect_private.sms_consent_evidence_used(escola_id,evidence_id)
+ VALUES(p_school,p_evidence) ON CONFLICT DO NOTHING;
+ IF NOT FOUND THEN RETURN false; END IF;
+ INSERT INTO klasse_connect_private.sms_candidate_consent(escola_id,candidatura_id,phone,evidence_id,recorded_at,expires_at)
+ VALUES(p_school,p_candidate,phone_value,p_evidence,n,p_expires)
+ ON CONFLICT(escola_id,candidatura_id) DO UPDATE SET phone=excluded.phone,evidence_id=excluded.evidence_id,
+ recorded_at=excluded.recorded_at,expires_at=excluded.expires_at,revoked_at=NULL;
+ DELETE FROM klasse_connect_private.sms_contact_opt_out
+ WHERE escola_id=p_school AND subject_kind='candidate' AND subject_id=p_candidate;
+ RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.record_candidate_sms_consent(uuid,uuid,uuid,text,timestamptz,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.record_candidate_sms_consent(uuid,uuid,uuid,text,timestamptz,boolean) TO service_role;
+CREATE FUNCTION public.klasse_sms_record_candidate_consent(
+ p_school uuid,p_candidate uuid,p_evidence uuid,p_verified_phone text,p_expires timestamptz,p_revoke boolean)
+RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.record_candidate_sms_consent(p_school,p_candidate,p_evidence,p_verified_phone,p_expires,p_revoke);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_record_candidate_consent(uuid,uuid,uuid,text,timestamptz,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_record_candidate_consent(uuid,uuid,uuid,text,timestamptz,boolean) TO service_role;
+
+-- An old opt-in must not revive if a contact or identity is edited then restored.
+-- Do not swallow revocation errors: consent and source mutation must commit together.
+CREATE FUNCTION klasse_connect_private.invalidate_candidate_sms_consent()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF OLD.escola_id IS DISTINCT FROM NEW.escola_id
+ OR OLD.aluno_id IS DISTINCT FROM NEW.aluno_id
+ OR OLD.nome_candidato IS DISTINCT FROM NEW.nome_candidato
+ OR OLD.dados_candidato->>'bi_numero' IS DISTINCT FROM NEW.dados_candidato->>'bi_numero'
+ OR OLD.dados_candidato->>'responsavel_nome' IS DISTINCT FROM NEW.dados_candidato->>'responsavel_nome'
+ OR OLD.dados_candidato->>'encarregado_nome' IS DISTINCT FROM NEW.dados_candidato->>'encarregado_nome'
+ OR OLD.dados_candidato->>'encarregado_relacao' IS DISTINCT FROM NEW.dados_candidato->>'encarregado_relacao'
+ OR klasse_connect_private.candidate_guardian_phone(OLD.dados_candidato)
+    IS DISTINCT FROM klasse_connect_private.candidate_guardian_phone(NEW.dados_candidato)
+ OR NOT klasse_connect_private.candidate_sms_status(NEW.status::text,NEW.aluno_id) THEN
+   UPDATE klasse_connect_private.sms_candidate_consent SET revoked_at=clock_timestamp()
+   WHERE escola_id=OLD.escola_id AND candidatura_id=OLD.id AND revoked_at IS NULL;
+ END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.invalidate_candidate_sms_consent() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER klasse_sms_candidate_consent_invalidate
+ AFTER UPDATE OF escola_id,aluno_id,status,dados_candidato,nome_candidato ON public.candidaturas
+ FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.invalidate_candidate_sms_consent();
+
+-- Internal typed recipient resolver. Callers must additionally validate their
+-- event's canonical state and compare the original evidence at modem START.
+CREATE FUNCTION klasse_connect_private.candidate_sms_recipient(p_school uuid,p_candidate uuid,p_captured_at timestamptz)
+RETURNS TABLE(candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT c.id,s.phone,s.evidence_id FROM public.candidaturas c
+ JOIN klasse_connect_private.sms_candidate_consent s ON s.escola_id=c.escola_id AND s.candidatura_id=c.id
+ WHERE c.escola_id=p_school AND c.id=p_candidate
+ AND klasse_connect_private.candidate_sms_status(c.status::text,c.aluno_id)
+ AND s.phone=klasse_connect_private.candidate_guardian_phone(c.dados_candidato)
+ AND p_captured_at<=statement_timestamp() AND s.recorded_at<=p_captured_at
+ AND s.revoked_at IS NULL AND s.expires_at>statement_timestamp();
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.candidate_sms_recipient(uuid,uuid,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+
+-- SOURCE: admission_automations.sql SHA256 c35e7b0905b790b3a93bb1789548819662ac9f927aeb78b9d28b4508e71d7f34
+-- Candidate after candidate_consent.sql. One queue, two mutually exclusive identities.
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_candidatura uuid;
+ALTER TABLE klasse_connect_private.sms_outbox DROP CONSTRAINT sms_outbox_origin_contract;
+ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_outbox_origin_contract CHECK (
+ (origin_kind IS NULL AND origin_matricula IS NULL AND origin_aluno IS NULL AND origin_candidatura IS NULL AND origin_day IS NULL AND consent_at IS NULL)
+ OR (origin_kind='finance_charge' AND origin_matricula IS NOT NULL AND origin_aluno IS NOT NULL AND origin_candidatura IS NULL AND origin_day IS NOT NULL AND consent_at IS NOT NULL AND NOT is_test)
+ OR (origin_kind='automation' AND origin_matricula IS NULL AND ((origin_aluno IS NOT NULL AND origin_candidatura IS NULL) OR (origin_aluno IS NULL AND origin_candidatura IS NOT NULL)) AND origin_day IS NOT NULL AND consent_at IS NULL AND NOT is_test)
+);
+-- Explicit domain/event pairing; IS TRUE prevents NULL bypass of CHECK.
+ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_candidate_event_domain CHECK (
+ CASE WHEN origin_kind='automation' THEN
+ ((origin_candidatura IS NOT NULL) = (automation_event IN ('admission.decision','admission.documents'))) IS TRUE
+ ELSE origin_candidatura IS NULL END
+);
+ALTER TABLE klasse_connect_private.sms_source_signals ADD COLUMN source_version text;
+-- A new business transition has a new opaque source ID. Old queue IDs never revive.
+CREATE TABLE klasse_connect_private.sms_versioned_occurrences (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ event_key text NOT NULL REFERENCES klasse_connect_private.sms_event_catalog(key),
+ entity_id uuid NOT NULL,
+ source_version text NOT NULL,
+ invalidated_at timestamptz,
+ CHECK(event_key IN ('admission.decision','admission.documents','scholarship.changed'))
+);
+CREATE UNIQUE INDEX sms_occurrence_current ON klasse_connect_private.sms_versioned_occurrences(escola_id,event_key,entity_id) WHERE invalidated_at IS NULL;
+ALTER TABLE klasse_connect_private.sms_versioned_occurrences ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_versioned_occurrences FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.capture_sms_occurrence(p_school uuid,p_event text,p_entity uuid,p_version text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE x uuid;
+BEGIN
+ IF p_version IS NULL OR NOT EXISTS(
+ SELECT 1 FROM klasse_connect_private.school_modem m JOIN klasse_connect_private.sms_event_preferences p
+ ON p.escola_id=m.escola_id AND p.event_key=p_event AND p.enabled
+ JOIN klasse_connect_private.sms_event_catalog e ON e.key=p.event_key AND e.implemented
+ WHERE m.escola_id=p_school AND m.automation_enabled) THEN RETURN; END IF;
+ INSERT INTO klasse_connect_private.sms_versioned_occurrences(escola_id,event_key,entity_id,source_version)
+ VALUES(p_school,p_event,p_entity,p_version)
+ ON CONFLICT(escola_id,event_key,entity_id) WHERE invalidated_at IS NULL DO NOTHING RETURNING id INTO x;
+ IF x IS NOT NULL THEN
+   PERFORM klasse_connect_private.capture_sms_signal(p_school,p_event,x);
+ END IF;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_sms_occurrence(uuid,text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION klasse_connect_private.invalidate_sms_occurrence(p_school uuid,p_event text,p_entity uuid)
+RETURNS void LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path='' AS $$
+ UPDATE klasse_connect_private.sms_versioned_occurrences SET invalidated_at=clock_timestamp()
+ WHERE escola_id=p_school AND event_key=p_event AND entity_id=p_entity AND invalidated_at IS NULL;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.invalidate_sms_occurrence(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Fixed, non-PII version derived only from the canonical candidature state.
+CREATE FUNCTION klasse_connect_private.admission_sms_version(p_event text,p_status text,p_data jsonb,p_as_of timestamptz DEFAULT statement_timestamp())
+RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT CASE
+ WHEN p_event='admission.decision' AND p_status IN ('aprovada','aguardando_pagamento','aguardando_compensacao') THEN 'approved'
+ WHEN p_event='admission.decision' AND p_status='rejeitada' THEN 'rejected'
+ WHEN p_event='admission.documents' AND p_status='pendente' THEN
+ CASE WHEN jsonb_typeof(p_data->'pendencias')='array' THEN
+ CASE WHEN jsonb_array_length(p_data->'pendencias') BETWEEN 1 AND 20
+ AND p_data->>'pendencia_at' IS NOT NULL
+ AND pg_input_is_valid(p_data->>'pendencia_at','timestamp with time zone')
+ AND pg_input_is_valid(p_data->>'pendencia_expira_at','timestamp with time zone')
+ THEN CASE WHEN (p_data->>'pendencia_expira_at')::timestamptz>p_as_of
+ AND (p_data->>'pendencia_at')::timestamptz<=p_as_of
+ THEN md5(p_data->>'pendencia_at') END END END
+ END;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.admission_sms_version(text,text,jsonb,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Only actual transitions of existing candidaturas. A signal is never revived
+-- after its original decision/request ceases to be valid. One per transition.
+CREATE FUNCTION klasse_connect_private.capture_admission_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE k text; old_v text; new_v text; n timestamptz:=clock_timestamp();
+BEGIN
+ FOREACH k IN ARRAY ARRAY['admission.decision','admission.documents'] LOOP
+  old_v:=klasse_connect_private.admission_sms_version(k,OLD.status::text,OLD.dados_candidato,n);
+  new_v:=klasse_connect_private.admission_sms_version(k,NEW.status::text,NEW.dados_candidato,n);
+  IF OLD.escola_id IS DISTINCT FROM NEW.escola_id OR NEW.aluno_id IS NOT NULL OR old_v IS DISTINCT FROM new_v THEN
+   PERFORM klasse_connect_private.invalidate_sms_occurrence(OLD.escola_id,k,OLD.id);
+  END IF;
+  IF NEW.aluno_id IS NOT NULL OR OLD.aluno_id IS NOT NULL OR OLD.escola_id IS DISTINCT FROM NEW.escola_id
+    OR NOT klasse_connect_private.candidate_sms_status(OLD.status::text,OLD.aluno_id)
+    OR new_v IS NULL OR old_v IS NOT DISTINCT FROM new_v THEN CONTINUE; END IF;
+  PERFORM klasse_connect_private.capture_sms_occurrence(NEW.escola_id,k,NEW.id,new_v);
+ END LOOP;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_admission_sms() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER klasse_sms_admission_capture AFTER UPDATE OF status,dados_candidato,aluno_id,escola_id ON public.candidaturas
+ FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_admission_sms();
+
+-- Same source signal age and local-day boundary as existing operational adapters.
+CREATE FUNCTION klasse_connect_private.admission_sms_recipient(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT c.id,klasse_connect_private.candidate_guardian_phone(c.dados_candidato),NULL::uuid
+ FROM klasse_connect_private.sms_source_signals s
+ JOIN klasse_connect_private.sms_versioned_occurrences v ON v.escola_id=s.escola_id AND v.event_key=s.event_key AND v.id=s.source_id AND v.invalidated_at IS NULL
+ JOIN public.candidaturas c ON c.escola_id=v.escola_id AND c.id=v.entity_id
+ WHERE s.escola_id=p_school AND s.event_key=p_event AND s.source_id=p_source
+ AND p_event IN ('admission.decision','admission.documents')
+ AND klasse_connect_private.candidate_sms_status(c.status::text,c.aluno_id)
+ AND klasse_connect_private.candidate_guardian_phone(c.dados_candidato) IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_contact_opt_out x
+ WHERE x.escola_id=c.escola_id AND x.subject_kind='candidate' AND x.subject_id=c.id)
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_candidate_consent x
+ WHERE x.escola_id=c.escola_id AND x.candidatura_id=c.id AND x.revoked_at IS NOT NULL)
+ AND v.source_version=klasse_connect_private.admission_sms_version(p_event,c.status::text,c.dados_candidato)
+ AND s.captured_at>statement_timestamp()-interval '6 hours'
+ AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.admission_sms_recipient(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- One typed recipient resolver; existing student source contracts remain unchanged.
+CREATE FUNCTION klasse_connect_private.automation_recipient(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT s.aluno_id,NULL::uuid,s.phone,NULL::uuid
+ FROM klasse_connect_private.automation_source(p_school,p_event,p_source) s
+ WHERE p_event NOT IN ('admission.decision','admission.documents')
+ AND klasse_connect_private.student_sms_policy_allowed(p_school,s.aluno_id,s.phone)
+ UNION ALL
+ SELECT NULL::uuid,s.candidatura_id,s.phone,s.evidence_id
+ FROM klasse_connect_private.admission_sms_recipient(p_school,p_event,p_source) s
+ WHERE p_event IN ('admission.decision','admission.documents');
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.automation_recipient(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_still_valid(p_school uuid,p_job uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o
+ JOIN klasse_connect_private.school_modem m ON m.escola_id=o.escola_id AND m.automation_enabled
+ JOIN klasse_connect_private.sms_event_catalog e ON e.key=o.automation_event AND e.implemented
+ JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=o.escola_id AND p.event_key=e.key AND p.enabled
+ CROSS JOIN LATERAL klasse_connect_private.automation_recipient(o.escola_id,e.key,o.automation_source) s
+ WHERE o.escola_id=p_school AND o.id=p_job AND o.origin_kind='automation'
+ AND s.aluno_id IS NOT DISTINCT FROM o.origin_aluno
+ AND s.candidatura_id IS NOT DISTINCT FROM o.origin_candidatura
+ AND s.phone=o.destination AND o.automation_basis='school_policy');
+$$;
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_enqueue(p_school uuid,p_event text,p_sources uuid[])
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE m klasse_connect_private.school_modem%ROWTYPE; e klasse_connect_private.sms_event_catalog%ROWTYPE;
+ s uuid; r record; j uuid;
+ n timestamptz:=statement_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date;
+ added integer:=0; skipped integer:=0; budget integer;
+BEGIN
+ IF p_school IS NULL OR p_event IS NULL OR p_sources IS NULL OR cardinality(p_sources) NOT BETWEEN 1 AND 100
+ THEN RAISE EXCEPTION 'INVALID_BATCH' USING ERRCODE='22023'; END IF;
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND OR NOT m.automation_enabled THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
+ SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
+ IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
+ THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
+ budget:=klasse_connect_private.sms_daily_budget(p_school,d);
+ FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
+   IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
+   SELECT * INTO r FROM klasse_connect_private.automation_recipient(p_school,p_event,s);
+   IF NOT FOUND OR r.phone IS NULL THEN skipped:=skipped+1; CONTINUE; END IF;
+   IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
+      (o.origin_kind='automation' AND ((o.automation_event=p_event AND o.automation_source=s) OR (o.destination=r.phone AND o.origin_day=d)))
+      OR (o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
+   THEN skipped:=skipped+1; CONTINUE; END IF;
+   j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
+   UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_candidatura=r.candidatura_id,origin_day=d,
+      automation_event=p_event,automation_source=s,automation_basis='school_policy'
+   WHERE escola_id=p_school AND id=j;
+   added:=added+1;budget:=budget-1;
+ END LOOP;
+ RETURN jsonb_build_object('queued',added,'skipped',skipped);
+END $$;
+
+UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key IN ('admission.decision','admission.documents');
+
+-- SOURCE: secretary_automations.sql SHA256 ef14cf0feb59d36159608392ca57b622f4dd980cec638add685cefb924d8ce39
+-- Candidate after admission_automations.sql. A document must be issued AND
+-- accessible through the canonical portal policy, not just paid.
+CREATE FUNCTION klasse_connect_private.secretary_document_type(p_type text)
+RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT CASE p_type
+ WHEN 'certificado' THEN 'DOC_CERTIFICADO_HABILITACOES'
+ WHEN 'historico' THEN 'DOC_HISTORICO_ESCOLAR'
+ WHEN 'declaracao_notas' THEN 'DOC_DECLARACAO_NOTAS'
+ WHEN 'declaracao_frequencia' THEN 'DOC_DECLARACAO_FREQUENCIA'
+ ELSE NULL END;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.secretary_document_type(text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.capture_secretary_document_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE p text; pedido uuid;
+BEGIN
+ IF NEW.revoked_at IS NOT NULL OR NEW.aluno_id IS NULL
+ OR klasse_connect_private.secretary_document_type(NEW.tipo::text) IS NULL THEN RETURN NEW; END IF;
+ IF TG_OP='INSERT' THEN
+   PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'document.available',NEW.id);
+ END IF;
+ p:=NEW.dados_snapshot->>'servico_pedido_id';
+ IF p IS NULL OR NOT pg_input_is_valid(p,'uuid') THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' THEN
+   IF OLD.dados_snapshot->>'servico_pedido_id' IS NOT DISTINCT FROM p THEN RETURN NEW; END IF;
+ END IF;
+ pedido:=p::uuid;
+ IF EXISTS(SELECT 1 FROM public.servico_pedidos s WHERE s.escola_id=NEW.escola_id
+ AND s.id=pedido AND s.aluno_id=NEW.aluno_id AND s.status::text='granted'
+ AND s.servico_codigo=klasse_connect_private.secretary_document_type(NEW.tipo::text)
+ AND s.matricula_id::text=NEW.dados_snapshot->>'matricula_id') THEN
+   PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'service.completed',pedido);
+   UPDATE klasse_connect_private.sms_source_signals SET source_version=NEW.id::text
+   WHERE escola_id=NEW.escola_id AND event_key='service.completed' AND source_id=pedido
+     AND processed_at IS NULL AND source_version IS NULL;
+ END IF;
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_secretary_document_failed: %',SQLSTATE;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_secretary_document_sms() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER klasse_sms_secretary_document_capture AFTER INSERT OR UPDATE OF dados_snapshot ON public.documentos_emitidos
+ FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_secretary_document_sms();
+
+-- Bind to the exact document, school, student and enrollment; use the existing
+-- internal portal policy including academic history, current payment and approval.
+-- Do not simulate a student JWT or bypass the portal policy with staff context.
+CREATE FUNCTION klasse_connect_private.secretary_sms_document(p_school uuid,p_event text,p_source uuid,p_version text)
+RETURNS TABLE(aluno_id uuid) LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE d record; m record; p record; access_result jsonb; doc_id uuid;
+BEGIN
+ IF p_event='document.available' THEN doc_id:=p_source;
+ ELSIF p_event='service.completed' AND pg_input_is_valid(p_version,'uuid') THEN doc_id:=p_version::uuid;
+ ELSE RETURN; END IF;
+ SELECT x.id,x.aluno_id,x.tipo,x.dados_snapshot INTO d FROM public.documentos_emitidos x
+ WHERE x.escola_id=p_school AND x.id=doc_id AND x.revoked_at IS NULL
+ AND x.aluno_id IS NOT NULL AND klasse_connect_private.secretary_document_type(x.tipo::text) IS NOT NULL;
+ IF NOT FOUND OR NOT coalesce(pg_input_is_valid(d.dados_snapshot->>'matricula_id','uuid'),false) THEN RETURN; END IF;
+ SELECT x.id,x.session_id INTO m FROM public.matriculas x WHERE x.escola_id=p_school AND x.aluno_id=d.aluno_id
+ AND x.id=(d.dados_snapshot->>'matricula_id')::uuid;
+ IF NOT FOUND OR m.session_id IS NULL THEN RETURN; END IF;
+ access_result:=public._documento_individual_politica(p_school,d.aluno_id,m.session_id,d.tipo::text,m.id,true);
+ IF access_result->>'ok' IS DISTINCT FROM 'true' OR access_result->>'granted' IS DISTINCT FROM 'true'
+ OR access_result->>'matricula_id' IS DISTINCT FROM m.id::text THEN RETURN; END IF;
+ IF p_event='service.completed' THEN
+   SELECT x.id INTO p FROM public.servico_pedidos x WHERE x.escola_id=p_school AND x.id=p_source
+   AND x.aluno_id=d.aluno_id AND x.matricula_id=m.id AND x.status::text='granted'
+   AND x.servico_codigo=klasse_connect_private.secretary_document_type(d.tipo::text)
+   AND d.dados_snapshot->>'servico_pedido_id'=x.id::text
+   AND access_result->>'pedido_id'=x.id::text;
+   IF NOT FOUND THEN RETURN; END IF;
+ END IF;
+ RETURN QUERY SELECT d.aluno_id;
+EXCEPTION WHEN OTHERS THEN
+ -- An unavailable policy must not authorize any message or break gateway polling.
+ RETURN;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.secretary_sms_document(uuid,text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.secretary_sms_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM klasse_connect_private.sms_source_signals s
+ CROSS JOIN LATERAL klasse_connect_private.secretary_sms_document(s.escola_id,s.event_key,s.source_id,s.source_version) x
+ JOIN public.alunos a ON a.escola_id=s.escola_id AND a.id=x.aluno_id
+ WHERE s.escola_id=p_school AND s.event_key=p_event AND s.source_id=p_source
+ AND p_event IN ('document.available','service.completed')
+ AND s.captured_at>statement_timestamp()-interval '6 hours'
+ AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.secretary_sms_source(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM public.mensalidades d JOIN public.alunos a ON a.escola_id=d.escola_id AND a.id=d.aluno_id
+ WHERE d.id=p_source AND d.escola_id=p_school
+ AND ((p_event='tuition.due_3d' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date+3)
+ OR (p_event='tuition.overdue' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date-1))
+ AND lower(d.status::text) IN ('pendente','pago_parcial') AND coalesce(d.valor_previsto,d.valor,0)>coalesce(d.valor_pago_total,0)
+ AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=d.escola_id AND m.aluno_id=a.id AND m.ano_letivo::text=d.ano_letivo
+ AND (lower(coalesce(m.status::text,'')) IN ('ativo','ativa','active') OR m.ativo IS TRUE))
+ AND EXISTS(SELECT 1 FROM public.school_operating_profiles p WHERE p.school_id=d.escola_id AND p.status='active' AND p.finance_model='tuition'
+ AND p.effective_from<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date AND (p.effective_until IS NULL OR p.effective_until>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date))
+ UNION ALL
+ SELECT o.aluno_id,o.phone FROM klasse_connect_private.operational_sms_source(p_school,p_event,p_source) o
+ WHERE p_event IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit','enrollment.confirmed')
+ UNION ALL
+ SELECT x.aluno_id,x.phone FROM klasse_connect_private.secretary_sms_source(p_school,p_event,p_source) x
+ WHERE p_event IN ('document.available','service.completed');
+$$;
+
+UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key IN ('document.available','service.completed');
+
+-- SOURCE: scholarship_automations.sql SHA256 cf772cb3d7095c5b4614d48864646f47be57ceb1e8327a31587c9a699e1985fd
+-- Candidate after secretary_automations.sql.
+-- Only explicit scholarship fields, not generic commercial discounts or reasons.
+-- Strip free text from the competence chronology before deriving a version.
+CREATE FUNCTION klasse_connect_private.scholarship_sms_version(p_integral boolean,p_inicio date,p_percent numeric,p_periodos jsonb)
+RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT md5(jsonb_build_array(coalesce(p_integral,false),(p_inicio-DATE '2000-01-01'),trim_scale(coalesce(p_percent,0)),
+ coalesce((SELECT jsonb_agg(jsonb_build_array(item->>'inicio',trim_scale((item->>'percentagem')::numeric)) ORDER BY n)
+ FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_periodos)='array' THEN p_periodos ELSE '[]'::jsonb END) WITH ORDINALITY AS q(item,n)), '[]'::jsonb))::text);
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.scholarship_sms_version(boolean,date,numeric,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION klasse_connect_private.capture_scholarship_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE v text; old_v text;
+BEGIN
+ v:=klasse_connect_private.scholarship_sms_version(NEW.bolsa_integral,NEW.bolsa_integral_inicio,NEW.bolsa_parcial_percentagem,NEW.bolsa_parcial_periodos);
+ IF TG_OP='UPDATE' THEN
+   old_v:=klasse_connect_private.scholarship_sms_version(OLD.bolsa_integral,OLD.bolsa_integral_inicio,OLD.bolsa_parcial_percentagem,OLD.bolsa_parcial_periodos);
+   IF old_v=v THEN RETURN NEW; END IF;
+   PERFORM klasse_connect_private.invalidate_sms_occurrence(OLD.escola_id,'scholarship.changed',OLD.id);
+   IF NOT (coalesce(OLD.bolsa_integral,false) OR coalesce(OLD.bolsa_parcial_percentagem,0)>0
+     OR coalesce(NEW.bolsa_integral,false) OR coalesce(NEW.bolsa_parcial_percentagem,0)>0) THEN RETURN NEW; END IF;
+ ELSE
+   IF NOT (coalesce(NEW.bolsa_integral,false) OR coalesce(NEW.bolsa_parcial_percentagem,0)>0) THEN RETURN NEW; END IF;
+ END IF;
+ IF NEW.status::text IS DISTINCT FROM 'ativo' OR NEW.ativo IS DISTINCT FROM true OR NEW.aluno_id IS NULL THEN RETURN NEW; END IF;
+ PERFORM klasse_connect_private.capture_sms_occurrence(NEW.escola_id,'scholarship.changed',NEW.id,v);
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_capture_scholarship_failed: %',SQLSTATE;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_scholarship_sms() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER klasse_sms_scholarship_capture AFTER INSERT OR UPDATE OF bolsa_integral,bolsa_integral_inicio,bolsa_parcial_percentagem,bolsa_parcial_periodos ON public.matriculas FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_scholarship_sms();
+
+CREATE FUNCTION klasse_connect_private.scholarship_sms_source(p_school uuid,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM klasse_connect_private.sms_source_signals s
+ JOIN klasse_connect_private.sms_versioned_occurrences v ON v.escola_id=s.escola_id AND v.event_key=s.event_key AND v.id=s.source_id AND v.invalidated_at IS NULL
+ JOIN public.matriculas m ON m.escola_id=v.escola_id AND m.id=v.entity_id
+ JOIN public.alunos a ON a.escola_id=m.escola_id AND a.id=m.aluno_id
+ WHERE s.escola_id=p_school AND s.event_key='scholarship.changed' AND s.source_id=p_source
+ AND m.status::text='ativo' AND m.ativo IS TRUE
+ AND v.source_version=klasse_connect_private.scholarship_sms_version(m.bolsa_integral,m.bolsa_integral_inicio,m.bolsa_parcial_percentagem,m.bolsa_parcial_periodos)
+ AND s.captured_at>statement_timestamp()-interval '6 hours'
+ AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.scholarship_sms_source(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM public.mensalidades d JOIN public.alunos a ON a.escola_id=d.escola_id AND a.id=d.aluno_id
+ WHERE d.id=p_source AND d.escola_id=p_school
+ AND ((p_event='tuition.due_3d' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date+3)
+ OR (p_event='tuition.overdue' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date-1))
+ AND lower(d.status::text) IN ('pendente','pago_parcial') AND coalesce(d.valor_previsto,d.valor,0)>coalesce(d.valor_pago_total,0)
+ AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=d.escola_id AND m.aluno_id=a.id AND m.ano_letivo::text=d.ano_letivo
+ AND (lower(coalesce(m.status::text,'')) IN ('ativo','ativa','active') OR m.ativo IS TRUE))
+ AND EXISTS(SELECT 1 FROM public.school_operating_profiles p WHERE p.school_id=d.escola_id AND p.status='active' AND p.finance_model='tuition'
+ AND p.effective_from<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date AND (p.effective_until IS NULL OR p.effective_until>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date))
+ UNION ALL
+ SELECT o.aluno_id,o.phone FROM klasse_connect_private.operational_sms_source(p_school,p_event,p_source) o
+ WHERE p_event IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit','enrollment.confirmed')
+ UNION ALL
+ SELECT x.aluno_id,x.phone FROM klasse_connect_private.secretary_sms_source(p_school,p_event,p_source) x
+ WHERE p_event IN ('document.available','service.completed')
+ UNION ALL
+ SELECT b.aluno_id,b.phone FROM klasse_connect_private.scholarship_sms_source(p_school,p_source) b
+ WHERE p_event='scholarship.changed';
+$$;
+
+
+UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key='scholarship.changed';
+
+-- SOURCE: renewal_automations.sql SHA256 ca6548fab787bfd3e39d1f89a9d584d29839cf41ff48d2736b1d97dfe90ba499
+-- Candidate after scholarship_automations.sql. Do not enable the catalog until
+-- full-schema parity and authorization are verified. No external I/O at START.
+CREATE TABLE klasse_connect_private.sms_renewal_scan (
+ escola_id uuid PRIMARY KEY REFERENCES public.escolas(id) ON DELETE CASCADE,
+ window_id uuid NOT NULL,
+ after_student uuid,
+ next_scan_at timestamptz NOT NULL
+);
+ALTER TABLE klasse_connect_private.sms_renewal_scan ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_renewal_scan FROM PUBLIC,anon,authenticated,service_role;
+
+-- One invitation per exact student/window, not one forever per historical
+-- matricula. The opaque source ID is immutable once a queue item exists.
+CREATE TABLE klasse_connect_private.sms_renewal_invites (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ aluno_id uuid NOT NULL,
+ window_id uuid NOT NULL,
+ origin_matricula_id uuid NOT NULL,
+ captured_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(escola_id,aluno_id,window_id)
+);
+ALTER TABLE klasse_connect_private.sms_renewal_invites ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_renewal_invites FROM PUBLIC,anon,authenticated,service_role;
+
+-- Canonical database eligibility projection, shared by the portal verification gate and SMS.
+-- Invitation suppression (an existing payment workflow) is separate from eligibility.
+CREATE FUNCTION klasse_connect_private.renewal_sms_window(p_school uuid)
+RETURNS TABLE(window_id uuid,target_year integer) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ WITH active_year AS (
+   SELECT a.ano FROM public.anos_letivos a
+   WHERE a.escola_id=p_school AND a.ativo IS TRUE
+   ORDER BY a.data_inicio DESC NULLS LAST,a.ano DESC,a.id LIMIT 1
+ ), open_windows AS (
+   SELECT w.id,w.ano_letivo FROM public.rematricula_janelas w JOIN active_year a ON w.ano_letivo>=a.ano
+   WHERE w.escola_id=p_school AND w.ativa IS TRUE AND w.data_inicio<=statement_timestamp() AND w.data_fim>=statement_timestamp()
+ )
+ SELECT w.id,w.ano_letivo FROM open_windows w JOIN public.rematricula_janelas j ON j.id=w.id AND j.escola_id=p_school
+ ORDER BY w.ano_letivo,j.data_inicio DESC,w.id LIMIT 1;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_window(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.renewal_sms_eligible(p_school uuid,p_student uuid,p_window uuid)
+RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE yr integer; origin record; turma record; raa jsonb; target_number integer; target_class uuid;
+ svc record; fee numeric;
+BEGIN
+ SELECT w.target_year INTO yr FROM klasse_connect_private.renewal_sms_window(p_school) w WHERE w.window_id=p_window;
+ IF yr IS NULL THEN RETURN NULL; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.alunos a WHERE a.escola_id=p_school AND a.id=p_student AND a.deleted_at IS NULL) THEN RETURN NULL; END IF;
+ SELECT m.id,m.turma_id,m.ano_letivo INTO origin FROM public.matriculas m
+ WHERE m.escola_id=p_school AND m.aluno_id=p_student AND m.ano_letivo<yr
+ AND m.status::text IN ('ativo','concluido','transferido')
+ ORDER BY m.ano_letivo DESC,m.created_at DESC,m.id DESC LIMIT 1;
+ IF NOT FOUND OR origin.turma_id IS NULL THEN RETURN NULL; END IF;
+ -- A destination reservation is not proof of completed renewal.
+ IF EXISTS(SELECT 1 FROM public.candidaturas c WHERE c.escola_id=p_school AND c.aluno_id=p_student AND c.ano_letivo=yr
+ AND c.source='PORTAL_ALUNO_REMATRICULA' AND c.status::text IS DISTINCT FROM 'rejeitada') THEN RETURN NULL; END IF;
+ -- Match the portal's newest contextual order among its 20 most recent live orders.
+ IF EXISTS(
+   WITH recent AS (
+     SELECT p.* FROM public.servico_pedidos p WHERE p.escola_id=p_school AND p.aluno_id=p_student
+     AND p.servico_codigo='SERV_REMATRICULA' AND p.status::text IN ('pending_payment','granted')
+     ORDER BY p.created_at DESC,p.id DESC LIMIT 20
+   ), matched AS (
+     SELECT p.* FROM recent p WHERE
+       (p.contexto->>'origem'='portal_rematricula' AND p.contexto->>'ano_letivo'=yr::text)
+       OR (p.contexto->>'origem'='rematricula_balcao' AND p.contexto->>'origem_matricula_id'=origin.id::text
+       AND jsonb_typeof(p.contexto->'matricula_destino_id')='string')
+     ORDER BY p.created_at DESC,p.id DESC LIMIT 1
+   )
+   SELECT 1 FROM matched p JOIN public.matriculas m ON m.escola_id=p_school AND m.aluno_id=p_student
+   AND m.id=CASE WHEN pg_input_is_valid(p.contexto->>'matricula_destino_id','uuid') THEN (p.contexto->>'matricula_destino_id')::uuid END
+   WHERE p.status::text='granted' AND m.ano_letivo=yr AND lower(m.status::text) IN ('ativo','ativa','active')
+   AND nullif(m.numero_matricula,'') IS NOT NULL
+ ) THEN RETURN NULL; END IF;
+ IF EXISTS(SELECT 1 FROM public.mensalidades d WHERE d.escola_id=p_school AND d.aluno_id=p_student
+ AND (d.matricula_id=origin.id OR d.ano_referencia=origin.ano_letivo)
+ AND lower(coalesce(d.status::text,'')) NOT IN ('pago','isento','cancelado')
+ AND coalesce(d.valor_previsto,d.valor,0)>coalesce(d.valor_pago_total,0)
+ AND d.data_vencimento<(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date) THEN RETURN NULL; END IF;
+ SELECT t.curso_id,t.classe_id,c.numero,c.nome INTO turma FROM public.turmas t JOIN public.classes c
+ ON c.escola_id=t.escola_id AND c.id=t.classe_id AND c.curso_id=t.curso_id
+ WHERE t.escola_id=p_school AND t.id=origin.turma_id;
+ IF NOT FOUND OR turma.curso_id IS NULL THEN RETURN NULL; END IF;
+ raa:=public.resolve_raa_progression_for_matricula(p_school,origin.id);
+ IF raa IS NULL OR raa->>'decision' IS NULL OR raa->>'destino' IS NULL THEN RETURN NULL; END IF;
+ IF NOT ((raa->>'decision'='transitou' AND raa->>'destino' IN ('proxima_etapa','mesma_etapa'))
+ OR (raa->>'decision'='inscricao_condicional' AND raa->>'destino'='proxima_etapa' AND coalesce(raa->>'efetivacao_matricula_bloqueada','false')='false')
+ OR (raa->>'decision'='retido' AND raa->>'destino'='mesma_etapa')) IS TRUE THEN RETURN NULL; END IF;
+ target_number:=coalesce((raa->'regime'->>'classe_num')::integer,
+ CASE WHEN turma.numero>0 THEN turma.numero ELSE substring(turma.nome from '[0-9]{1,2}')::integer END);
+ IF target_number IS NULL OR target_number<1 THEN RETURN NULL; END IF;
+ IF raa->>'destino'='proxima_etapa' THEN target_number:=target_number+1; END IF;
+ -- Same ordered candidate list as the portal; ID breaks ties deterministically.
+ SELECT c.id INTO target_class FROM (
+ SELECT x.id,x.numero,x.nome,x.created_at FROM public.classes x WHERE x.escola_id=p_school AND x.curso_id=turma.curso_id
+ ORDER BY x.created_at DESC,x.id LIMIT 50
+ ) c WHERE CASE WHEN c.numero>0 THEN c.numero ELSE substring(c.nome from '[0-9]{1,2}')::integer END=target_number
+ ORDER BY c.created_at DESC,c.id LIMIT 1;
+ IF target_class IS NULL THEN RETURN NULL; END IF;
+ SELECT p.id,p.valor_base INTO svc FROM public.servicos_escola p
+ WHERE p.escola_id=p_school AND p.codigo='SERV_REMATRICULA' AND p.ativo IS TRUE
+ ORDER BY p.nome,p.id LIMIT 1;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ -- Same specific > class > course > global and year > historical ordering
+ -- as resolveTabelaPreco with legacy monthly fallback disabled.
+ SELECT p.valor_confirmacao INTO fee FROM public.financeiro_tabelas p WHERE p.escola_id=p_school
+ AND (p.curso_id=turma.curso_id OR p.curso_id IS NULL) AND (p.classe_id=target_class OR p.classe_id IS NULL)
+ ORDER BY CASE WHEN p.curso_id IS NOT NULL AND p.classe_id IS NOT NULL THEN 0
+ WHEN p.classe_id IS NOT NULL THEN 1 WHEN p.curso_id IS NOT NULL THEN 2 ELSE 3 END,
+ (p.ano_letivo=yr) DESC NULLS LAST,p.ano_letivo DESC,p.updated_at DESC,p.created_at DESC,p.id LIMIT 1;
+ IF coalesce(fee,svc.valor_base,0)<=0 THEN RETURN NULL; END IF;
+ RETURN origin.id;
+EXCEPTION WHEN OTHERS THEN
+ -- Fail closed and surface a non-PII diagnostic, rather than silently treating schema failures as ordinary ineligibility.
+ RAISE WARNING 'klasse_sms_renewal_eligibility_failed: %',SQLSTATE;
+ RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_eligible(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Portal RPC delegates to the same DB decision, with ownership verified BEFORE resolving.
+-- Never grant the raw resolver to a browser or gateway.
+CREATE FUNCTION klasse_connect_private.portal_renewal_eligible(p_school uuid,p_student uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE w uuid;
+BEGIN
+ IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=p_school AND m.aluno_id=p_student
+ AND internal.klasse_grade_portal_owner(p_school,m.id)) THEN RETURN false; END IF;
+ SELECT window_id INTO w FROM klasse_connect_private.renewal_sms_window(p_school);
+ RETURN w IS NOT NULL AND klasse_connect_private.renewal_sms_eligible(p_school,p_student,w) IS NOT NULL;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.portal_renewal_eligible(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.portal_renewal_eligible(uuid,uuid) TO authenticated;
+CREATE FUNCTION public.klasse_rematricula_eligible(p_school uuid,p_student uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.portal_renewal_eligible(p_school,p_student);
+$$;
+REVOKE ALL ON FUNCTION public.klasse_rematricula_eligible(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_rematricula_eligible(uuid,uuid) TO authenticated;
+
+-- A learner may be eligible to finish an existing payment, but must not
+-- receive a new invitation while a live request already exists.
+CREATE FUNCTION klasse_connect_private.renewal_sms_invitation_source(p_school uuid,p_student uuid,p_window uuid)
+RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE src uuid; yr integer;
+BEGIN
+ src:=klasse_connect_private.renewal_sms_eligible(p_school,p_student,p_window);
+ IF src IS NULL THEN RETURN NULL; END IF;
+ SELECT target_year INTO yr FROM klasse_connect_private.renewal_sms_window(p_school) WHERE window_id=p_window;
+ IF EXISTS(SELECT 1 FROM public.servico_pedidos p WHERE p.escola_id=p_school AND p.aluno_id=p_student
+ AND p.servico_codigo='SERV_REMATRICULA' AND p.status::text IN ('pending_payment','granted')
+ AND (p.contexto->>'ano_letivo'=yr::text OR p.contexto->>'origem_matricula_id'=src::text OR p.contexto->>'ano_letivo' IS NULL)) THEN RETURN NULL; END IF;
+ RETURN src;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_invitation_source(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.renewal_sms_source(p_school uuid,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM klasse_connect_private.sms_renewal_invites s
+ JOIN public.matriculas m ON m.escola_id=s.escola_id AND m.id=s.origin_matricula_id AND m.aluno_id=s.aluno_id
+ JOIN public.alunos a ON a.escola_id=m.escola_id AND a.id=m.aluno_id
+ WHERE s.escola_id=p_school AND s.id=p_source
+ AND s.captured_at>statement_timestamp()-interval '6 hours'
+ AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
+ AND klasse_connect_private.renewal_sms_invitation_source(p_school,a.id,s.window_id)=m.id;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_source(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM public.mensalidades d JOIN public.alunos a ON a.escola_id=d.escola_id AND a.id=d.aluno_id
+ WHERE d.id=p_source AND d.escola_id=p_school
+ AND ((p_event='tuition.due_3d' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date+3)
+ OR (p_event='tuition.overdue' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date-1))
+ AND lower(d.status::text) IN ('pendente','pago_parcial') AND coalesce(d.valor_previsto,d.valor,0)>coalesce(d.valor_pago_total,0)
+ AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=d.escola_id AND m.aluno_id=a.id AND m.ano_letivo::text=d.ano_letivo
+ AND (lower(coalesce(m.status::text,'')) IN ('ativo','ativa','active') OR m.ativo IS TRUE))
+ AND EXISTS(SELECT 1 FROM public.school_operating_profiles p WHERE p.school_id=d.escola_id AND p.status='active' AND p.finance_model='tuition'
+ AND p.effective_from<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date AND (p.effective_until IS NULL OR p.effective_until>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date))
+ UNION ALL
+ SELECT o.aluno_id,o.phone FROM klasse_connect_private.operational_sms_source(p_school,p_event,p_source) o
+ WHERE p_event IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit','enrollment.confirmed')
+ UNION ALL
+ SELECT x.aluno_id,x.phone FROM klasse_connect_private.secretary_sms_source(p_school,p_event,p_source) x
+ WHERE p_event IN ('document.available','service.completed')
+ UNION ALL
+ SELECT b.aluno_id,b.phone FROM klasse_connect_private.scholarship_sms_source(p_school,p_source) b
+ WHERE p_event='scholarship.changed'
+ UNION ALL
+ SELECT w.aluno_id,w.phone FROM klasse_connect_private.renewal_sms_source(p_school,p_source) w
+ WHERE p_event='enrollment.renewal';
+$$;
+
+
+
+-- Reuse authenticated modem claim and existing enqueue budget. Scan registered
+-- students by tenant/id cursor; the central school-policy guard filters refusals.
+CREATE INDEX IF NOT EXISTS klasse_sms_alunos_school_id_idx ON public.alunos(escola_id,id);
+CREATE FUNCTION klasse_connect_private.discover_renewal_sms(p_school uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE w record; scan record; c record; src uuid; invite_id uuid; result jsonb; last_id uuid; checked integer:=0; queued integer:=0; n timestamptz:=clock_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date;
+BEGIN
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school AND automation_enabled FOR UPDATE;
+ IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences p JOIN klasse_connect_private.sms_event_catalog e
+ ON e.key=p.event_key AND e.implemented WHERE p.escola_id=p_school AND p.event_key='enrollment.renewal' AND p.enabled) THEN RETURN 0; END IF;
+ IF klasse_connect_private.sms_daily_budget(p_school,d)<=0 THEN RETURN 0; END IF;
+ SELECT * INTO w FROM klasse_connect_private.renewal_sms_window(p_school);
+ IF NOT FOUND THEN RETURN 0; END IF;
+ INSERT INTO klasse_connect_private.sms_renewal_scan(escola_id,window_id,next_scan_at)
+ VALUES(p_school,w.window_id,n) ON CONFLICT(escola_id) DO UPDATE SET window_id=excluded.window_id,after_student=NULL,next_scan_at=n
+ WHERE sms_renewal_scan.window_id IS DISTINCT FROM excluded.window_id;
+ SELECT * INTO scan FROM klasse_connect_private.sms_renewal_scan WHERE escola_id=p_school FOR UPDATE;
+ IF scan.next_scan_at>n THEN RETURN 0; END IF;
+ FOR c IN SELECT a.id AS aluno_id,klasse_connect_private.angola_mobile(a.telefone_responsavel) AS phone FROM public.alunos a
+ WHERE a.escola_id=p_school AND (scan.after_student IS NULL OR a.id>scan.after_student)
+ ORDER BY a.id LIMIT 5 LOOP
+   checked:=checked+1;last_id:=c.aluno_id;
+   IF NOT klasse_connect_private.student_sms_policy_allowed(p_school,c.aluno_id,c.phone) THEN CONTINUE; END IF;
+   IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation'
+   AND o.destination=c.phone AND o.origin_day=d)
+   OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_renewal_invites i WHERE i.escola_id=p_school AND i.aluno_id=c.aluno_id AND i.window_id=w.window_id)
+   THEN CONTINUE; END IF;
+   src:=klasse_connect_private.renewal_sms_invitation_source(p_school,c.aluno_id,w.window_id);
+   IF src IS NULL THEN CONTINUE; END IF;
+   INSERT INTO klasse_connect_private.sms_renewal_invites(escola_id,aluno_id,window_id,origin_matricula_id)
+   VALUES(p_school,c.aluno_id,w.window_id,src) ON CONFLICT DO NOTHING RETURNING id INTO invite_id;
+   IF NOT FOUND THEN CONTINUE; END IF;
+   result:=klasse_connect_private.automation_enqueue(p_school,'enrollment.renewal',ARRAY[invite_id]);
+   IF result->>'queued'='1' THEN
+      queued:=queued+1;
+   ELSE
+      -- No job was reserved. Later sweeps may retry this window, never an existing job.
+      DELETE FROM klasse_connect_private.sms_renewal_invites WHERE escola_id=p_school AND id=invite_id;
+   END IF;
+ END LOOP;
+ UPDATE klasse_connect_private.sms_renewal_scan SET after_student=CASE WHEN checked<5 THEN NULL ELSE last_id END,
+ next_scan_at=n+CASE WHEN checked<5 THEN interval '15 minutes' ELSE interval '30 seconds' END WHERE escola_id=p_school;
+ RETURN queued;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.discover_renewal_sms(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.discover_renewal_sms(uuid) TO service_role;
+-- Intentionally disabled in the catalog until real-schema equivalence and concurrency
+-- tests pass. Synthetic fixture explicitly opts in only in its disposable database.
+
+-- SOURCE: audience_automations.sql SHA256 aad7a063f0244e642b5a12b85f18bab7376bec33ca823c72431408f4b4b652ba
+-- Candidate after renewal_automations.sql. No SMS provider or new scheduler.
+CREATE TABLE klasse_connect_private.sms_audience_batches (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ event_key text NOT NULL REFERENCES klasse_connect_private.sms_event_catalog(key),
+ entity_id uuid NOT NULL,
+ source_version text NOT NULL,
+ session_id uuid NOT NULL,
+ turma_id uuid,
+ matricula_id uuid,
+ offering_id uuid,
+ captured_at timestamptz NOT NULL,
+ expires_at timestamptz NOT NULL,
+ after_matricula uuid,
+ completed_at timestamptz,
+ invalidated_at timestamptz,
+ seen_count integer NOT NULL DEFAULT 0,
+ queued_count integer NOT NULL DEFAULT 0,
+ skipped_count integer NOT NULL DEFAULT 0,
+ UNIQUE(escola_id,id),
+ CHECK(expires_at>captured_at),
+ CHECK(event_key IN ('exam.scheduled','results.published','review.decision','schedule.changed','calendar.changed','announcement.published'))
+);
+CREATE UNIQUE INDEX sms_audience_current_idx ON klasse_connect_private.sms_audience_batches(escola_id,event_key,entity_id)
+ WHERE invalidated_at IS NULL;
+CREATE INDEX sms_audience_pending_idx ON klasse_connect_private.sms_audience_batches(escola_id,captured_at,id)
+ WHERE invalidated_at IS NULL AND completed_at IS NULL;
+CREATE TABLE klasse_connect_private.sms_audience_targets (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL,
+ batch_id uuid NOT NULL,
+ matricula_id uuid NOT NULL,
+ FOREIGN KEY(escola_id,batch_id) REFERENCES klasse_connect_private.sms_audience_batches(escola_id,id) ON DELETE CASCADE,
+ UNIQUE(batch_id,matricula_id)
+);
+ALTER TABLE klasse_connect_private.sms_audience_batches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE klasse_connect_private.sms_audience_targets ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_audience_batches,klasse_connect_private.sms_audience_targets FROM PUBLIC,anon,authenticated,service_role;
+
+-- Exact current business entity, tenant, academic session and audience.
+-- Only IDs and a version digest are retained, never message text or grades.
+CREATE FUNCTION klasse_connect_private.sms_audience_source(p_school uuid,p_event text,p_entity uuid)
+RETURNS TABLE(session_id uuid,turma_id uuid,matricula_id uuid,offering_id uuid,source_version text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ CASE p_event
+ WHEN 'exam.scheduled' THEN
+   RETURN QUERY SELECT e.ano_letivo_id,e.turma_id,NULL::uuid,NULL::uuid,
+   md5(jsonb_build_array(e.ano_letivo_id,e.turma_id,e.turma_disciplina_id,e.periodo_letivo_id,e.data,e.inicio,e.fim,e.tipo,e.published_at)::text)
+   FROM public.calendario_avaliacoes e
+   JOIN public.anos_letivos y ON y.escola_id=e.escola_id AND y.id=e.ano_letivo_id AND y.ativo
+   JOIN public.turmas t ON t.escola_id=e.escola_id AND t.id=e.turma_id AND t.session_id=y.id AND t.ano_letivo_id=y.id AND t.status_validacao='ativo'
+   JOIN public.turma_disciplinas td ON td.escola_id=e.escola_id AND td.id=e.turma_disciplina_id AND td.turma_id=t.id
+   JOIN public.periodos_letivos pl ON pl.escola_id=e.escola_id AND pl.id=e.periodo_letivo_id AND pl.ano_letivo_id=y.id
+   WHERE e.escola_id=p_school AND e.id=p_entity AND e.estado='publicado' AND e.published_at IS NOT NULL
+   AND e.data>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
+   AND e.data BETWEEN pl.data_inicio AND pl.data_fim
+   AND (pl.offering_id IS NULL OR EXISTS(SELECT 1 FROM public.school_education_offerings o WHERE o.escola_id=p_school AND o.id=pl.offering_id AND o.course_id=t.curso_id AND o.status='active'));
+ WHEN 'results.published' THEN
+   RETURN QUERY SELECT pl.ano_letivo_id,p.turma_id,NULL::uuid,NULL::uuid,
+   md5(jsonb_build_array(p.turma_id,p.periodo_letivo_id,p.tipo,p.generated_at,p.hash,p.pdf_path)::text)
+   FROM public.pautas_oficiais p JOIN public.periodos_letivos pl ON pl.escola_id=p.escola_id AND pl.id=p.periodo_letivo_id
+   JOIN public.anos_letivos y ON y.escola_id=p.escola_id AND y.id=pl.ano_letivo_id AND y.ativo
+   JOIN public.turmas t ON t.escola_id=p.escola_id AND t.id=p.turma_id AND t.session_id=y.id AND t.ano_letivo_id=y.id AND t.status_validacao='ativo'
+   WHERE p.escola_id=p_school AND p.id=p_entity AND p.status='SUCCESS'
+   AND p.generated_at IS NOT NULL AND nullif(btrim(p.pdf_path),'') IS NOT NULL
+   AND (p.tipo='anual' OR (p.tipo='trimestral' AND pl.tipo::text='TRIMESTRE' AND pl.numero BETWEEN 1 AND 3));
+ WHEN 'review.decision' THEN
+   RETURN QUERY SELECT p.ano_letivo_id,p.turma_id,p.matricula_id,NULL::uuid,
+   md5(jsonb_build_array(p.ano_letivo_id,p.turma_id,p.matricula_id,p.aluno_id,p.turma_disciplina_id,p.estado,p.decidido_em,p.decidido_por)::text)
+   FROM public.reapreciacao_pedidos p
+   JOIN public.matriculas m ON m.escola_id=p.escola_id AND m.id=p.matricula_id AND m.aluno_id=p.aluno_id AND m.turma_id=p.turma_id AND m.session_id=p.ano_letivo_id
+   JOIN public.turma_disciplinas td ON td.escola_id=p.escola_id AND td.id=p.turma_disciplina_id AND td.turma_id=p.turma_id
+   JOIN public.anos_letivos y ON y.escola_id=p.escola_id AND y.id=p.ano_letivo_id AND y.ativo
+   WHERE p.escola_id=p_school AND p.id=p_entity AND p.estado IN ('deferido','indeferido')
+   AND p.decidido_em IS NOT NULL AND p.decidido_por IS NOT NULL AND p.resultado_publicado_em IS NOT NULL;
+ WHEN 'schedule.changed' THEN
+   RETURN QUERY SELECT t.session_id,v.turma_id,NULL::uuid,NULL::uuid,
+   md5(jsonb_build_array(v.turma_id,t.session_id,v.publicado_em)::text)
+   FROM public.horario_versoes v JOIN public.turmas t ON t.escola_id=v.escola_id AND t.id=v.turma_id AND t.status_validacao='ativo'
+   JOIN public.anos_letivos y ON y.escola_id=t.escola_id AND y.id=t.session_id AND y.id=t.ano_letivo_id AND y.ativo
+   WHERE v.escola_id=p_school AND v.id=p_entity AND v.status='publicada' AND v.publicado_em IS NOT NULL
+   AND EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=v.escola_id AND q.versao_id=v.id AND q.turma_id=v.turma_id);
+ WHEN 'calendar.changed' THEN
+   -- Official MED template changes require a separate grade-aware publication
+   -- contract; never broaden them to all courses. Only local general events.
+   RETURN QUERY SELECT e.ano_letivo_id,NULL::uuid,NULL::uuid,e.offering_id,
+   md5(jsonb_build_array(e.ano_letivo_id,e.offering_id,e.tipo,e.data_inicio,e.data_fim)::text)
+   FROM public.calendario_eventos e
+   JOIN public.anos_letivos y ON y.escola_id=e.escola_id AND y.id=e.ano_letivo_id AND y.ativo
+   WHERE e.escola_id=p_school AND e.id=p_entity AND e.tipo::text='EVENTO_GERAL'
+   AND e.source_template_id IS NULL AND e.data_fim>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
+ WHEN 'announcement.published' THEN
+   -- Teacher-only notices must not be sent to guardians.
+   RETURN QUERY SELECT y.id,NULL::uuid,NULL::uuid,NULL::uuid,
+   md5(jsonb_build_array(y.id,n.publico_alvo,n.criado_em)::text)
+   FROM public.notices n JOIN public.anos_letivos y ON y.escola_id=n.escola_id AND y.ativo
+   WHERE n.escola_id=p_school AND n.id=p_entity AND n.publico_alvo IN ('todos','alunos','responsaveis')
+   AND n.criado_em IS NOT NULL AND (SELECT count(*) FROM public.anos_letivos yy WHERE yy.escola_id=p_school AND yy.ativo)=1;
+ ELSE RETURN;
+ END CASE;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_audience_source(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.capture_sms_audience()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE k text:=TG_ARGV[0]; school uuid; entity uuid; src record; n timestamptz:=clock_timestamp(); deadline timestamptz;
+BEGIN
+ IF TG_OP='DELETE' THEN school:=OLD.escola_id;entity:=OLD.id;
+ ELSE school:=NEW.escola_id;entity:=NEW.id; END IF;
+ IF TG_OP='UPDATE' AND (OLD.escola_id IS DISTINCT FROM NEW.escola_id OR OLD.id IS DISTINCT FROM NEW.id) THEN
+   UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n
+   WHERE escola_id=OLD.escola_id AND event_key=k AND entity_id=OLD.id AND invalidated_at IS NULL;
+ END IF;
+ IF TG_OP<>'DELETE' AND coalesce(TG_ARGV[1],'')<>'invalidate_only' THEN
+   SELECT * INTO src FROM klasse_connect_private.sms_audience_source(school,k,entity);
+   IF FOUND THEN
+     IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_batches b WHERE b.escola_id=school AND b.event_key=k AND b.entity_id=entity
+      AND b.source_version=src.source_version AND b.invalidated_at IS NULL) THEN RETURN NEW; END IF;
+     UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n
+     WHERE escola_id=school AND event_key=k AND entity_id=entity AND invalidated_at IS NULL;
+     IF EXISTS(SELECT 1 FROM klasse_connect_private.school_modem m
+        JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=m.escola_id AND p.event_key=k AND p.enabled
+        JOIN klasse_connect_private.sms_event_catalog c ON c.key=p.event_key AND c.implemented
+        WHERE m.escola_id=school AND m.automation_enabled) THEN
+       deadline:=least(n+interval '6 hours',(((n AT TIME ZONE 'Africa/Luanda')::date+1)::timestamp AT TIME ZONE 'Africa/Luanda'));
+       INSERT INTO klasse_connect_private.sms_audience_batches(escola_id,event_key,entity_id,source_version,session_id,turma_id,matricula_id,offering_id,captured_at,expires_at)
+       VALUES(school,k,entity,src.source_version,src.session_id,src.turma_id,src.matricula_id,src.offering_id,n,deadline);
+     END IF;
+     RETURN NEW;
+   END IF;
+ END IF;
+ UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n
+ WHERE escola_id=school AND event_key=k AND entity_id=entity AND invalidated_at IS NULL;
+ IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_audience_capture_failed: %, %',k,SQLSTATE;
+ IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_sms_audience() FROM PUBLIC,anon,authenticated,service_role;
+
+-- Bind updates to semantic transitions, not generic updated_at/no-op writes.
+CREATE TRIGGER klasse_sms_exam_insert AFTER INSERT OR DELETE ON public.calendario_avaliacoes FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('exam.scheduled');
+CREATE TRIGGER klasse_sms_exam_change AFTER UPDATE OF estado,published_at,data,inicio,fim,tipo,periodo_letivo_id ON public.calendario_avaliacoes FOR EACH ROW
+ WHEN ((OLD.estado,OLD.published_at,OLD.data,OLD.inicio,OLD.fim,OLD.tipo,OLD.periodo_letivo_id) IS DISTINCT FROM (NEW.estado,NEW.published_at,NEW.data,NEW.inicio,NEW.fim,NEW.tipo,NEW.periodo_letivo_id))
+ EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('exam.scheduled');
+CREATE TRIGGER klasse_sms_pauta_insert AFTER INSERT OR DELETE ON public.pautas_oficiais FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('results.published');
+CREATE TRIGGER klasse_sms_pauta_change AFTER UPDATE OF status,generated_at,hash,pdf_path,tipo,periodo_letivo_id ON public.pautas_oficiais FOR EACH ROW
+ WHEN ((OLD.status,OLD.generated_at,OLD.hash,OLD.pdf_path,OLD.tipo,OLD.periodo_letivo_id) IS DISTINCT FROM (NEW.status,NEW.generated_at,NEW.hash,NEW.pdf_path,NEW.tipo,NEW.periodo_letivo_id))
+ EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('results.published');
+CREATE TRIGGER klasse_sms_review_insert AFTER INSERT OR DELETE ON public.reapreciacao_pedidos FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('review.decision');
+CREATE TRIGGER klasse_sms_review_change AFTER UPDATE OF estado,decidido_em,decidido_por ON public.reapreciacao_pedidos FOR EACH ROW
+ WHEN ((OLD.estado,OLD.decidido_em,OLD.decidido_por) IS DISTINCT FROM (NEW.estado,NEW.decidido_em,NEW.decidido_por))
+ EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('review.decision');
+CREATE TRIGGER klasse_sms_schedule_insert AFTER INSERT OR DELETE ON public.horario_versoes FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('schedule.changed');
+CREATE TRIGGER klasse_sms_schedule_change AFTER UPDATE OF status,publicado_em ON public.horario_versoes FOR EACH ROW
+ WHEN ((OLD.status,OLD.publicado_em) IS DISTINCT FROM (NEW.status,NEW.publicado_em))
+ EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('schedule.changed');
+CREATE TRIGGER klasse_sms_calendar_insert AFTER INSERT OR DELETE ON public.calendario_eventos FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('calendar.changed');
+CREATE TRIGGER klasse_sms_calendar_change AFTER UPDATE OF tipo,data_inicio,data_fim,offering_id,source_template_id ON public.calendario_eventos FOR EACH ROW
+ WHEN ((OLD.tipo,OLD.data_inicio,OLD.data_fim,OLD.offering_id,OLD.source_template_id) IS DISTINCT FROM (NEW.tipo,NEW.data_inicio,NEW.data_fim,NEW.offering_id,NEW.source_template_id))
+ EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('calendar.changed');
+CREATE TRIGGER klasse_sms_notice_insert AFTER INSERT ON public.notices FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('announcement.published');
+CREATE TRIGGER klasse_sms_notice_invalidate AFTER UPDATE OR DELETE ON public.notices FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_sms_audience('announcement.published','invalidate_only');
+
+-- A target is the exact matrícula, not a phone copied into a batch.
+-- Validate academic scope, publication, current contact, and recipient membership.
+CREATE FUNCTION klasse_connect_private.sms_audience_recipient(p_school uuid,p_batch uuid,p_matricula uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM klasse_connect_private.sms_audience_batches b
+ JOIN LATERAL klasse_connect_private.sms_audience_source(b.escola_id,b.event_key,b.entity_id) src ON
+  src.source_version=b.source_version AND src.session_id=b.session_id
+  AND src.turma_id IS NOT DISTINCT FROM b.turma_id AND src.matricula_id IS NOT DISTINCT FROM b.matricula_id
+  AND src.offering_id IS NOT DISTINCT FROM b.offering_id
+ JOIN public.matriculas m ON m.escola_id=b.escola_id AND m.id=p_matricula AND m.session_id=b.session_id
+ JOIN public.turmas t ON t.escola_id=m.escola_id AND t.id=m.turma_id AND t.session_id=m.session_id AND t.ano_letivo_id=m.session_id AND t.status_validacao='ativo'
+ JOIN public.alunos a ON a.escola_id=m.escola_id AND a.id=m.aluno_id
+ WHERE b.escola_id=p_school AND b.id=p_batch AND b.invalidated_at IS NULL AND b.expires_at>statement_timestamp()
+ AND m.status='ativo' AND m.ativo IS TRUE AND m.created_at<=b.captured_at
+ AND (b.turma_id IS NULL OR b.turma_id=m.turma_id) AND (b.matricula_id IS NULL OR b.matricula_id=m.id)
+ AND (b.event_key<>'results.published' OR EXISTS(
+    SELECT 1 FROM public.pautas_oficiais p JOIN public.periodos_letivos pl ON pl.escola_id=p.escola_id AND pl.id=p.periodo_letivo_id
+    WHERE p.escola_id=b.escola_id AND p.id=b.entity_id
+    AND internal.klasse_grade_publication(b.escola_id,m.id,CASE WHEN p.tipo='anual' THEN 0 ELSE pl.numero::integer END)))
+ AND (b.event_key<>'calendar.changed' OR EXISTS(
+    SELECT 1 FROM public.school_education_offerings o JOIN public.anos_letivos y ON y.escola_id=o.escola_id AND y.id=m.session_id
+    WHERE o.escola_id=b.escola_id AND o.course_id=t.curso_id AND o.status='active'
+    AND (b.offering_id IS NULL OR b.offering_id=o.id)
+    AND (SELECT count(*) FROM public.school_education_offerings oo WHERE oo.escola_id=o.escola_id AND oo.course_id=o.course_id AND oo.status='active')=1
+    AND (y.ano<2026 OR EXISTS(SELECT 1 FROM public.calendario_templates cp WHERE cp.id=o.calendar_profile_id AND cp.ano_base=y.ano AND cp.is_oficial AND cp.estado='PUBLICADO'))))
+ AND klasse_connect_private.student_sms_policy_allowed(b.escola_id,a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel));
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_audience_recipient(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION klasse_connect_private.sms_audience_target_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT x.aluno_id,x.phone FROM klasse_connect_private.sms_audience_targets t
+ JOIN klasse_connect_private.sms_audience_batches b ON b.escola_id=t.escola_id AND b.id=t.batch_id AND b.event_key=p_event
+ CROSS JOIN LATERAL klasse_connect_private.sms_audience_recipient(t.escola_id,t.batch_id,t.matricula_id) x
+ WHERE t.escola_id=p_school AND t.id=p_source;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_audience_target_source(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Keyset pages: at most one event and 10 enrolments per existing worker claim.
+-- No group-wide insert in source triggers. Same queue, caps, idempotency and START.
+CREATE INDEX IF NOT EXISTS klasse_sms_matricula_audience_idx ON public.matriculas(escola_id,session_id,turma_id,id) WHERE status='ativo' AND ativo IS TRUE;
+CREATE INDEX IF NOT EXISTS klasse_sms_matricula_session_idx ON public.matriculas(escola_id,session_id,id) WHERE status='ativo' AND ativo IS TRUE;
+CREATE FUNCTION klasse_connect_private.discover_sms_audiences(p_school uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE b record; m record; tid uuid; result jsonb; n timestamptz:=clock_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date;
+ checked integer:=0; queued integer:=0; skipped integer:=0; last_id uuid; budget integer;
+BEGIN
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school AND automation_enabled FOR UPDATE;
+ IF NOT FOUND THEN RETURN 0; END IF;
+ budget:=klasse_connect_private.sms_daily_budget(p_school,d);
+ IF budget=0 THEN RETURN 0; END IF;
+ SELECT x.* INTO b FROM klasse_connect_private.sms_audience_batches x
+ JOIN klasse_connect_private.sms_event_catalog e ON e.key=x.event_key AND e.implemented
+ JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=x.escola_id AND p.event_key=x.event_key AND p.enabled
+ WHERE x.escola_id=p_school AND x.completed_at IS NULL AND x.invalidated_at IS NULL AND x.expires_at>n
+ ORDER BY x.captured_at,x.id LIMIT 1 FOR UPDATE OF x SKIP LOCKED;
+ IF NOT FOUND THEN RETURN 0; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_source(p_school,b.event_key,b.entity_id) s
+ WHERE s.source_version=b.source_version AND s.session_id=b.session_id) THEN
+   UPDATE klasse_connect_private.sms_audience_batches SET invalidated_at=n WHERE id=b.id AND escola_id=p_school;
+   RETURN 0;
+ END IF;
+ FOR m IN SELECT x.id FROM public.matriculas x
+ WHERE x.escola_id=p_school AND x.session_id=b.session_id AND x.status='ativo' AND x.ativo IS TRUE
+ AND (b.turma_id IS NULL OR b.turma_id=x.turma_id) AND (b.matricula_id IS NULL OR b.matricula_id=x.id)
+ AND (b.after_matricula IS NULL OR x.id>b.after_matricula)
+ ORDER BY x.id LIMIT 10 LOOP
+   EXIT WHEN budget=0;
+   checked:=checked+1;last_id:=m.id;
+   IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_audience_recipient(p_school,b.id,m.id)) THEN skipped:=skipped+1;CONTINUE; END IF;
+   INSERT INTO klasse_connect_private.sms_audience_targets(escola_id,batch_id,matricula_id)
+   VALUES(p_school,b.id,m.id) ON CONFLICT(batch_id,matricula_id) DO NOTHING RETURNING id INTO tid;
+   IF NOT FOUND THEN skipped:=skipped+1;CONTINUE; END IF;
+   result:=klasse_connect_private.automation_enqueue(p_school,b.event_key,ARRAY[tid]);
+   IF result->>'queued'='1' THEN queued:=queued+1;budget:=budget-1; ELSE skipped:=skipped+1; END IF;
+ END LOOP;
+ UPDATE klasse_connect_private.sms_audience_batches SET after_matricula=coalesce(last_id,after_matricula),
+ completed_at=CASE WHEN checked<10 AND budget>0 THEN n ELSE NULL END,
+ seen_count=seen_count+checked,queued_count=queued_count+queued,skipped_count=skipped_count+skipped
+ WHERE escola_id=p_school AND id=b.id;
+ RETURN queued;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.discover_sms_audiences(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.discover_sms_audiences(uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_source(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
+ FROM public.mensalidades d JOIN public.alunos a ON a.escola_id=d.escola_id AND a.id=d.aluno_id
+ WHERE d.id=p_source AND d.escola_id=p_school
+ AND ((p_event='tuition.due_3d' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date+3)
+ OR (p_event='tuition.overdue' AND d.data_vencimento=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date-1))
+ AND lower(d.status::text) IN ('pendente','pago_parcial') AND coalesce(d.valor_previsto,d.valor,0)>coalesce(d.valor_pago_total,0)
+ AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=d.escola_id AND m.aluno_id=a.id AND m.ano_letivo::text=d.ano_letivo
+ AND (lower(coalesce(m.status::text,'')) IN ('ativo','ativa','active') OR m.ativo IS TRUE))
+ AND EXISTS(SELECT 1 FROM public.school_operating_profiles p WHERE p.school_id=d.escola_id AND p.status='active' AND p.finance_model='tuition'
+ AND p.effective_from<=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date AND (p.effective_until IS NULL OR p.effective_until>=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date))
+ UNION ALL
+ SELECT o.aluno_id,o.phone FROM klasse_connect_private.operational_sms_source(p_school,p_event,p_source) o
+ WHERE p_event IN ('payment.confirmed','receipt.available','attendance.absence','attendance.limit','enrollment.confirmed')
+ UNION ALL
+ SELECT x.aluno_id,x.phone FROM klasse_connect_private.secretary_sms_source(p_school,p_event,p_source) x
+ WHERE p_event IN ('document.available','service.completed')
+ UNION ALL
+ SELECT b.aluno_id,b.phone FROM klasse_connect_private.scholarship_sms_source(p_school,p_source) b
+ WHERE p_event='scholarship.changed'
+ UNION ALL
+ SELECT w.aluno_id,w.phone FROM klasse_connect_private.renewal_sms_source(p_school,p_source) w
+ WHERE p_event='enrollment.renewal'
+ UNION ALL
+ SELECT x.aluno_id,x.phone FROM klasse_connect_private.sms_audience_target_source(p_school,p_event,p_source) x
+ WHERE p_event IN ('exam.scheduled','results.published','review.decision','schedule.changed','calendar.changed','announcement.published');
+$$;
+
+
+
+
+-- Candidate adapters; do not enable until fixture, real-schema and capacity gates pass.
+
+-- SOURCE: teacher_automations.sql SHA256 0f6e4a5f3ef4419f6a4a21fa6a1112103d3aa4c2d4377d44093d1f132ab76c19
+-- Candidate after audience_automations.sql. A professor is not a student.
+ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_professor uuid;
+ALTER TABLE klasse_connect_private.sms_outbox DROP CONSTRAINT sms_outbox_origin_contract;
+ALTER TABLE klasse_connect_private.sms_outbox DROP CONSTRAINT sms_candidate_event_domain;
+ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_outbox_origin_contract CHECK (
+ CASE WHEN origin_kind='automation' THEN
+  (origin_matricula IS NULL AND num_nonnulls(origin_aluno,origin_candidatura,origin_professor)=1 AND origin_day IS NOT NULL AND consent_at IS NULL AND NOT is_test) IS TRUE
+ WHEN origin_kind='finance_charge' THEN
+  (origin_matricula IS NOT NULL AND origin_aluno IS NOT NULL AND origin_candidatura IS NULL AND origin_professor IS NULL AND origin_day IS NOT NULL AND consent_at IS NOT NULL AND NOT is_test) IS TRUE
+ WHEN origin_kind IS NULL THEN origin_matricula IS NULL AND origin_aluno IS NULL AND origin_candidatura IS NULL AND origin_professor IS NULL AND origin_day IS NULL AND consent_at IS NULL
+ ELSE false END);
+ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_automation_event_domain CHECK (
+ CASE WHEN origin_kind='automation' THEN
+ ((origin_candidatura IS NOT NULL)=(automation_event IN ('admission.decision','admission.documents'))
+ AND (origin_professor IS NOT NULL)=(automation_event='teacher.assignment')) IS TRUE
+ ELSE origin_candidatura IS NULL AND origin_professor IS NULL END);
+ALTER TABLE klasse_connect_private.sms_contact_opt_out DROP CONSTRAINT sms_contact_opt_out_subject_kind_check;
+ALTER TABLE klasse_connect_private.sms_contact_opt_out ADD CHECK(subject_kind IN ('student','candidate','teacher'));
+
+CREATE TABLE klasse_connect_private.sms_teacher_assignments (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ turma_disciplina_id uuid NOT NULL,
+ professor_id uuid NOT NULL,
+ captured_at timestamptz NOT NULL,
+ invalidated_at timestamptz
+);
+ALTER TABLE klasse_connect_private.sms_teacher_assignments ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_teacher_assignments FROM PUBLIC,anon,authenticated,service_role;
+CREATE UNIQUE INDEX sms_teacher_assignment_current ON klasse_connect_private.sms_teacher_assignments(escola_id,turma_disciplina_id) WHERE invalidated_at IS NULL;
+
+-- Capture only the primary assignment transition, then validate the shared link
+-- and published curriculum after the enclosing assignment transaction commits.
+CREATE FUNCTION klasse_connect_private.capture_teacher_assignment_sms()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE k constant text:='teacher.assignment'; x uuid; n timestamptz:=clock_timestamp();
+BEGIN
+ IF TG_OP IN ('UPDATE','DELETE') THEN
+   IF TG_OP='UPDATE' AND (NEW.escola_id,NEW.id,NEW.professor_id,NEW.turma_id,NEW.curso_matriz_id) IS NOT DISTINCT FROM
+      (OLD.escola_id,OLD.id,OLD.professor_id,OLD.turma_id,OLD.curso_matriz_id) THEN RETURN NEW; END IF;
+   UPDATE klasse_connect_private.sms_teacher_assignments SET invalidated_at=n
+   WHERE escola_id=OLD.escola_id AND turma_disciplina_id=OLD.id AND invalidated_at IS NULL;
+ END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ IF NEW.professor_id IS NULL OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.school_modem m
+  JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=m.escola_id AND p.event_key=k AND p.enabled
+  JOIN klasse_connect_private.sms_event_catalog e ON e.key=p.event_key AND e.implemented
+  WHERE m.escola_id=NEW.escola_id AND m.automation_enabled) THEN RETURN NEW; END IF;
+ INSERT INTO klasse_connect_private.sms_teacher_assignments(escola_id,turma_disciplina_id,professor_id,captured_at)
+ VALUES(NEW.escola_id,NEW.id,NEW.professor_id,n) RETURNING id INTO x;
+ PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,k,x);
+ RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_teacher_capture_failed: %',SQLSTATE;
+ IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_teacher_assignment_sms() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER klasse_sms_teacher_assignment AFTER INSERT OR UPDATE OF professor_id,escola_id,turma_id,curso_matriz_id OR DELETE ON public.turma_disciplinas
+ FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.capture_teacher_assignment_sms();
+
+CREATE FUNCTION klasse_connect_private.teacher_sms_recipient(p_school uuid,p_source uuid)
+RETURNS TABLE(professor_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT p.id,klasse_connect_private.angola_mobile(te.telefone_principal)
+ FROM klasse_connect_private.sms_teacher_assignments s
+ JOIN public.turma_disciplinas td ON td.escola_id=s.escola_id AND td.id=s.turma_disciplina_id AND td.professor_id=s.professor_id
+ JOIN public.turmas t ON t.escola_id=td.escola_id AND t.id=td.turma_id AND t.status_validacao='ativo'
+ JOIN public.anos_letivos y ON y.escola_id=t.escola_id AND y.id=t.session_id AND y.id=t.ano_letivo_id AND y.ativo
+ JOIN public.curso_matriz cm ON cm.escola_id=td.escola_id AND cm.id=td.curso_matriz_id AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id AND cm.ativo
+ JOIN public.curso_curriculos cc ON cc.escola_id=cm.escola_id AND cc.id=cm.curso_curriculo_id AND cc.ano_letivo_id=y.id AND cc.status='published'
+ JOIN public.professores p ON p.escola_id=td.escola_id AND p.id=td.professor_id
+ JOIN public.teachers te ON te.escola_id=p.escola_id AND te.profile_id=p.profile_id
+ JOIN public.profiles pr ON pr.user_id=p.profile_id AND pr.deleted_at IS NULL
+ WHERE s.escola_id=p_school AND s.id=p_source AND s.invalidated_at IS NULL
+ AND s.captured_at>statement_timestamp()-interval '6 hours'
+ AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
+ AND (SELECT count(*) FROM public.teachers x WHERE x.escola_id=p.escola_id AND x.profile_id=p.profile_id)=1
+ AND (SELECT count(*) FROM public.professores x WHERE x.escola_id=p.escola_id AND x.profile_id=p.profile_id)=1
+ AND EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p.escola_id AND eu.user_id=p.profile_id
+ AND eu.tenant_type::text='k12' AND coalesce(eu.papel::text,eu.role::text) IN ('professor','teacher'))
+ AND EXISTS(SELECT 1 FROM public.turma_disciplinas_professores x WHERE x.escola_id=td.escola_id AND x.turma_id=t.id AND x.disciplina_id=cm.disciplina_id AND x.professor_id=p.id)
+ AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas_professores x WHERE x.escola_id=td.escola_id AND x.turma_id=t.id AND x.disciplina_id=cm.disciplina_id AND x.professor_id IS DISTINCT FROM p.id)
+ AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_contact_opt_out x WHERE x.escola_id=p.escola_id AND x.subject_kind='teacher' AND x.subject_id=p.id)
+ AND klasse_connect_private.angola_mobile(te.telefone_principal) IS NOT NULL;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.teacher_sms_recipient(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Trusted refusal ingestion only; no consent form or arbitrary number.
+CREATE FUNCTION klasse_connect_private.record_teacher_sms_refusal(p_school uuid,p_teacher uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM public.professores p WHERE p.escola_id=p_school AND p.id=p_teacher) THEN RETURN false; END IF;
+ INSERT INTO klasse_connect_private.sms_contact_opt_out(escola_id,subject_kind,subject_id)
+ VALUES(p_school,'teacher',p_teacher) ON CONFLICT DO NOTHING;
+ RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.record_teacher_sms_refusal(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.record_teacher_sms_refusal(uuid,uuid) TO service_role;
+CREATE FUNCTION public.klasse_sms_record_teacher_refusal(p_school uuid,p_teacher uuid)
+RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_connect_private.record_teacher_sms_refusal(p_school,p_teacher)
+$$;
+REVOKE ALL ON FUNCTION public.klasse_sms_record_teacher_refusal(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_record_teacher_refusal(uuid,uuid) TO service_role;
+
+CREATE FUNCTION klasse_connect_private.automation_dispatch_recipient(p_school uuid,p_event text,p_source uuid)
+RETURNS TABLE(aluno_id uuid,candidatura_id uuid,professor_id uuid,phone text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT x.aluno_id,x.candidatura_id,NULL::uuid,x.phone
+ FROM klasse_connect_private.automation_recipient(p_school,p_event,p_source) x WHERE p_event<>'teacher.assignment'
+ UNION ALL
+ SELECT NULL::uuid,NULL::uuid,x.professor_id,x.phone
+ FROM klasse_connect_private.teacher_sms_recipient(p_school,p_source) x WHERE p_event='teacher.assignment';
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.automation_dispatch_recipient(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_still_valid(p_school uuid,p_job uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o
+ JOIN klasse_connect_private.school_modem m ON m.escola_id=o.escola_id AND m.automation_enabled
+ JOIN klasse_connect_private.sms_event_catalog e ON e.key=o.automation_event AND e.implemented
+ JOIN klasse_connect_private.sms_event_preferences p ON p.escola_id=o.escola_id AND p.event_key=e.key AND p.enabled
+ CROSS JOIN LATERAL klasse_connect_private.automation_dispatch_recipient(o.escola_id,e.key,o.automation_source) s
+ WHERE o.escola_id=p_school AND o.id=p_job AND o.origin_kind='automation'
+ AND s.aluno_id IS NOT DISTINCT FROM o.origin_aluno
+ AND s.candidatura_id IS NOT DISTINCT FROM o.origin_candidatura
+ AND s.professor_id IS NOT DISTINCT FROM o.origin_professor
+ AND s.phone=o.destination AND o.automation_basis='school_policy');
+$$;
+CREATE OR REPLACE FUNCTION klasse_connect_private.automation_enqueue(p_school uuid,p_event text,p_sources uuid[])
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE m klasse_connect_private.school_modem%ROWTYPE; e klasse_connect_private.sms_event_catalog%ROWTYPE;
+ s uuid; r record; j uuid;
+ n timestamptz:=statement_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date;
+ added integer:=0; skipped integer:=0; budget integer;
+BEGIN
+ IF p_school IS NULL OR p_event IS NULL OR p_sources IS NULL OR cardinality(p_sources) NOT BETWEEN 1 AND 100
+ THEN RAISE EXCEPTION 'INVALID_BATCH' USING ERRCODE='22023'; END IF;
+ SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND OR NOT m.automation_enabled THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
+ SELECT * INTO e FROM klasse_connect_private.sms_event_catalog WHERE key=p_event AND implemented;
+ IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences WHERE escola_id=p_school AND event_key=p_event AND enabled)
+ THEN RETURN jsonb_build_object('queued',0,'skipped',cardinality(p_sources)); END IF;
+ budget:=klasse_connect_private.sms_daily_budget(p_school,d);
+ FOR s IN SELECT DISTINCT x FROM unnest(p_sources) x WHERE x IS NOT NULL ORDER BY x LOOP
+   IF budget=0 THEN skipped:=skipped+1; CONTINUE; END IF;
+   SELECT * INTO r FROM klasse_connect_private.automation_dispatch_recipient(p_school,p_event,s);
+   IF NOT FOUND OR r.phone IS NULL THEN skipped:=skipped+1; CONTINUE; END IF;
+   IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND (
+      (o.origin_kind='automation' AND ((o.automation_event=p_event AND o.automation_source=s) OR (o.destination=r.phone AND o.origin_day=d)))
+      OR (o.origin_kind='finance_charge' AND o.origin_aluno=r.aluno_id AND o.origin_day=d)))
+   THEN skipped:=skipped+1; CONTINUE; END IF;
+   j:=public.klasse_sms_enqueue(p_school,gen_random_uuid(),r.phone,e.body,least(n+interval '6 hours',((d+1)::timestamp AT TIME ZONE 'Africa/Luanda')));
+   UPDATE klasse_connect_private.sms_outbox SET origin_kind='automation',origin_aluno=r.aluno_id,origin_candidatura=r.candidatura_id,origin_professor=r.professor_id,origin_day=d,
+      automation_event=p_event,automation_source=s,automation_basis='school_policy'
+   WHERE escola_id=p_school AND id=j;
+   added:=added+1;budget:=budget-1;
+ END LOOP;
+ RETURN jsonb_build_object('queued',added,'skipped',skipped);
+END $$;
+
+
+-- Candidate remains unavailable outside disposable tests until homologated.
+
+COMMIT;
