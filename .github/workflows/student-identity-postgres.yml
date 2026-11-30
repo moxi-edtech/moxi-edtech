@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'supabase/migration_candidates/student_identity_*.sql'
+      - 'supabase/migration_candidates/student_integrity_*.sql'
       - 'supabase/tests/student_identity_*.sql'
       - '.github/workflows/student-identity-postgres.yml'
 permissions:
@@ -41,6 +42,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_fixture.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_guard.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_integrity_engine.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_contract.sql
       - name: Concurrent identity writes cannot both commit
         shell: bash
