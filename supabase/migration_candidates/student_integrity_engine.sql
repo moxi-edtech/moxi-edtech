@@ -183,6 +183,13 @@ END $$;
 REVOKE ALL ON FUNCTION public.student_integrity_report_block(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.student_integrity_report_block(uuid,text,uuid) TO authenticated;
 
+-- The evidence adapter replaces this private hook after its table exists.
+CREATE FUNCTION internal.student_integrity_evidence_summary(p_school uuid,p_case uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT '[]'::jsonb
+$$;
+REVOKE ALL ON FUNCTION internal.student_integrity_evidence_summary(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION public.student_integrity_super_admin_list(p_after uuid DEFAULT NULL,p_limit integer DEFAULT 25)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path='' AS $$
 DECLARE v jsonb;
@@ -190,7 +197,8 @@ BEGIN
  IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND p.deleted_at IS NULL AND p.role='super_admin') THEN
    RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501';
  END IF;
- SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.id),'[]'::jsonb) INTO v FROM (
+ SELECT coalesce(jsonb_agg(to_jsonb(q)||jsonb_build_object('evidence',
+   CASE WHEN q.origin='detected' THEN internal.student_integrity_evidence_summary(q.escola_id,q.id) ELSE '[]'::jsonb END) ORDER BY q.id),'[]'::jsonb) INTO v FROM (
    SELECT c.id,c.escola_id,c.left_id,c.right_id,c.reason,c.detected_at,c.checked_at,'detected'::text AS origin,NULL::text AS source,NULL::uuid AS context_id,NULL::bigint AS occurrences,
      a.numero_processo AS left_processo,b.numero_processo AS right_processo
    FROM internal.student_integrity_cases c
