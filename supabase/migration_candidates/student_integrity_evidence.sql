@@ -14,6 +14,13 @@ CREATE TABLE internal.student_integrity_evidence (
 ALTER TABLE internal.student_integrity_evidence ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON internal.student_integrity_evidence FROM PUBLIC,anon,authenticated,service_role;
 
+CREATE OR REPLACE FUNCTION internal.student_integrity_evidence_summary(p_school uuid,p_case uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT coalesce(jsonb_agg(jsonb_build_object('kind',e.kind,'status',e.status) ORDER BY e.kind),'[]'::jsonb)
+ FROM internal.student_integrity_evidence e WHERE e.escola_id=p_school AND e.case_id=p_case
+$$;
+REVOKE ALL ON FUNCTION internal.student_integrity_evidence_summary(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION public.student_integrity_request_evidence(p_case_id uuid,p_kind text)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_case internal.student_integrity_cases%ROWTYPE; v_id uuid; v_a text; v_b text;
