@@ -10,6 +10,7 @@ import {
   Filter,
   Megaphone,
   MessageCircle,
+  MessageSquare,
   Search,
   Users,
   UsersRound,
@@ -54,6 +55,7 @@ type PortfolioItem = {
 type PortfolioResponse = {
   ok: boolean;
   items?: PortfolioItem[];
+  smsEnabled?: boolean;
   error?: string;
   pagination?: {
     page: number;
@@ -133,6 +135,8 @@ export default function CarteiraCobrancasClient() {
   const anoLetivoId = searchParams?.get("ano_letivo_id") ?? "";
   const confirm = useConfirm();
   const { error: showError, success, warning } = useToast();
+  const [smsEnabled,setSmsEnabled]=useState(false);
+  const [smsBusy,setSmsBusy]=useState(false);
   const [items, setItems] = useState<PortfolioItem[]>([]);
   const [turmas, setTurmas] = useState<TurmaOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -210,6 +214,7 @@ export default function CarteiraCobrancasClient() {
       }
 
       setItems(payload.items ?? []);
+      setSmsEnabled(payload.smsEnabled === true);
       setTotal(payload.pagination?.total ?? 0);
       setTotalPages(payload.pagination?.totalPages ?? 1);
     } catch (loadError) {
@@ -281,6 +286,30 @@ export default function CarteiraCobrancasClient() {
     } finally {
       setSendingWhatsappAlunoId(null);
     }
+  };
+
+  const handleCobrarSms = async (item: PortfolioItem) => {
+    if (!escolaId || smsBusy) return;
+    setSmsBusy(true);
+    const endpoint="/api/escola/"+encodeURIComponent(escolaId)+"/admin/comunicacao/sms/finance";
+    const send=async (body:Record<string,unknown>)=>{
+      const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",body:JSON.stringify(body)});
+      const payload=await response.json();
+      if(!response.ok||!payload.ok) throw new Error(payload.error??"SMS indisponível.");
+      return payload.data;
+    };
+    try {
+      const preview=await send({action:"preview",matriculaId:item.matricula_id});
+      const approved=await confirm({
+        title:"Cobrança via SMS",
+        message:"Confirma que o encarregado de "+item.nome_aluno+" autorizou a recepção de SMS neste número "+preview.recipient+"? Será enviado apenas um aviso genérico para consultar o portal.",
+        confirmLabel:"Confirmar autorização e colocar na fila",
+      });
+      if(!approved)return;
+      const result=await send({action:"enqueue",matriculaId:item.matricula_id,contactVersion:preview.contact_version,consent:true});
+      success(result.existing?"Pedido já registado":"SMS na fila",result.existing?"Já existe um pedido para este aluno hoje. Consulte a Central de SMS.":"A mensagem aguarda processamento pelo modem da escola.");
+    }catch(err){showError("SMS indisponível",err instanceof Error?err.message:"Sem confirmação. Consulte a Central antes de repetir.");}
+    finally{setSmsBusy(false);}
   };
 
   const handleRegistarPagamento = async (aluno: PortfolioItem) => {
@@ -528,6 +557,7 @@ export default function CarteiraCobrancasClient() {
                           {sendingWhatsappAlunoId === item.aluno_id ? "A enviar…" : "Cobrar"}
                         </button>
                       ) : null}
+                      {smsEnabled&&Number(item.valor_em_atraso)>0&&<button type="button" disabled={smsBusy} onClick={()=>void handleCobrarSms(item)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60"><MessageSquare className="h-4 w-4"/> SMS</button>}
                       <button
                         type="button"
                         disabled={loadingPaymentAlunoId === item.aluno_id}

@@ -13,7 +13,7 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { buildContextualPortalHref } from "@/lib/navigation";
 
 type Host = {id:string;label:string;connection_state:string;modem_state:string;active_host:boolean;last_seen_at:string|null};
-type Job = {id:string;state:string;recipient:string;created_at:string;finished_at:string|null;host:string|null;is_test:boolean};
+type Job = {id:string;state:string;recipient:string;created_at:string;finished_at:string|null;host:string|null;is_test:boolean;origin_kind?:string|null};
 type Data = {items:Host[];queue:Job[];modem_bound:boolean;test_enabled:boolean;as_of:string};
 type Modal = "setup"|"test"|"revoke"|null;
 const labels:Record<string,string> = {
@@ -152,7 +152,7 @@ function SmsCentral({id}:{id:string}) {
       <Card><CardHeader className="flex-row flex-wrap items-center justify-between gap-3"><CardTitle>Mensagens recentes</CardTitle>
         <label className="text-sm">Estado <select className={field+" ml-2 max-w-48"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos</option>{["queued","leased","sending","accepted","uncertain","not_sent","expired"].map(s=><option key={s} value={s}>{stateLabel(s)}</option>)}</select></label>
       </CardHeader><CardContent>
-        {!jobs.length?<p className="text-sm text-muted-foreground">Nenhuma mensagem neste estado.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="py-2 pr-3">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{j.is_test&&<span className="block font-sans text-xs text-muted-foreground">Teste</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{stateLabel(j.state)}</Badge></td><td className="py-3 pr-3">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
+        {!jobs.length?<p className="text-sm text-muted-foreground">Nenhuma mensagem neste estado.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="py-2 pr-3">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{(j.is_test||j.origin_kind==="finance_charge")&&<span className="block font-sans text-xs text-muted-foreground">{j.is_test?"Teste":"Propina"}</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{stateLabel(j.state)}</Badge></td><td className="py-3 pr-3">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
         <p className="mt-3 text-xs text-muted-foreground">Últimos 50 registos · Actualizado {date(data.as_of)}</p>
       </CardContent></Card>
     </>}

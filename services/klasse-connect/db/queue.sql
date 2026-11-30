@@ -4,6 +4,7 @@ CREATE TABLE klasse_connect_private.sms_outbox (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
  idempotency_key uuid NOT NULL,
+ origin_kind text CHECK(origin_kind IN ('finance_charge')),
  destination text NOT NULL CHECK(destination ~ '^\+[1-9][0-9]{6,14}$'),
  body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70 AND btrim(body)<>''),
  created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
@@ -107,6 +108,19 @@ BEGIN
      WHERE id=j.id RETURNING * INTO j;
    RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id));
  ELSIF p_action='start' THEN
+   -- Only integration-origin messages need the additional live business validation.
+   -- The optional integration is installed after this candidate queue.
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE id=p_job AND escola_id=g.escola_id
+      AND gateway_id=g.id AND lease_id=p_lease AND state='leased' AND lease_until>n AND expires_at>n
+      AND m.active_gateway=g.id AND g.modem_fingerprint=m.fingerprint
+      AND g.modem_state='ready_for_test' AND g.last_seen_at>n-interval '90 seconds' FOR UPDATE;
+   IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
+   IF j.origin_kind='finance_charge' THEN
+     IF NOT klasse_connect_private.finance_still_valid(g.escola_id,j.id) THEN
+       UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n WHERE id=j.id;
+       RETURN jsonb_build_object('ok',false,'code','conflict');
+     END IF;
+   END IF;
    -- One successful start ever; losing this response must not cause a resend.
    UPDATE klasse_connect_private.sms_outbox SET state='sending',lease_until=NULL,started_at=n
     WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease
