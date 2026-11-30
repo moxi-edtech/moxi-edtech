@@ -1,0 +1,32 @@
+name: KLASSE Connect modem
+on:
+  pull_request:
+    paths:
+      - 'services/klasse-connect/**'
+      - '.github/workflows/klasse-connect-modem.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/klasse-connect/**'
+      - '.github/workflows/klasse-connect-modem.yml'
+permissions:
+  contents: read
+jobs:
+  modem-probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: services/klasse-connect
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v
+      - run: python probe.py --help
+      - run: python probe.py --list
