@@ -1,0 +1,58 @@
+name: Academic and teacher engines PG17 integration
+on:
+  pull_request:
+    paths:
+      - 'supabase/migration_drafts/academic_assessment_context_guard.sql'
+      - 'supabase/migration_drafts/curriculum_publication_integrity.sql'
+      - 'supabase/ops/tests/academic_integrity_joint*'
+      - '.github/workflows/academic-integrity-joint-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  joint-engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: academic_joint
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test
+      PGDATABASE: academic_joint
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact teacher candidate from PR 516
+        uses: actions/checkout@v4
+        with:
+          ref: 6c06bdd3ede9df0ef673b7ffdd873b51cb7a6196
+          path: teacher-candidate
+          persist-credentials: false
+      - name: Install both exact candidates in one PG17 database
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f teacher-candidate/supabase/tests/teacher_assignment_disposable_schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f teacher-candidate/supabase/migrations/20271117110000_assign_professor_multiplas_turmas.sql
+          psql -X -v ON_ERROR_STOP=1 -f teacher-candidate/supabase/migrations/20271117111500_professor_assignment_roster_academic_year.sql
+          psql -X -v ON_ERROR_STOP=1 -f teacher-candidate/supabase/migrations/20271117172000_trocar_professor_turma_disciplina_atomic.sql
+          psql -X -v ON_ERROR_STOP=1 -f teacher-candidate/supabase/migrations/20271204034000_teacher_workload_docencia.sql
+          psql -X -v ON_ERROR_STOP=1 -f teacher-candidate/supabase/ops/tests/teacher_timetable_sync_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f teacher-candidate/supabase/migrations/20271204031100_horarios_publication_guard.sql
+          psql -X -v ON_ERROR_STOP=1 -f teacher-candidate/supabase/migration_drafts/teacher_timetable_sync.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_integrity_joint_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migration_drafts/academic_assessment_context_guard.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migration_drafts/curriculum_publication_integrity.sql
+      - name: Run competing real RPCs in independent sessions
+        run: bash supabase/ops/tests/academic_integrity_joint_concurrency.sh
