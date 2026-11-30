@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { readTeacherAssignments, TeacherAssignmentReadError } from '@/lib/professor/read-teacher-assignments'
-import { applyKf2ListInvariants } from '@/lib/kf2'
 import type { Database } from '~types/supabase'
 import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/academic-year/context'
 
@@ -32,30 +31,31 @@ export async function GET(req: Request) {
     const { items: assignments, professorId } = await readTeacherAssignments(supabase, user.id, academicContext)
     const allowedPairs = new Map(assignments.map(row => [`${row.turma.id}:${row.disciplina.id}`, row]))
     const allowedTurmaIds = [...new Set(assignments.map(row => row.turma.id))]
-    const empty = () => NextResponse.json({ ok: true, context: academicContext, items: [] })
+    const assignmentPayload = url.searchParams.get('include_assignments') === '1' ? { assignments } : {}
+    const empty = () => NextResponse.json({ ok: true, context: academicContext, items: [], ...assignmentPayload })
     if (!professorId || !allowedTurmaIds.length) return empty()
 
     // Restrict official timetable versions before reading slots. A published
     // historical version must never leak into today's operational agenda.
-    const { data: publishedVersions, error: versionError } = await supabase
+    const { data: publishedVersions, count: versionCount, error: versionError } = await supabase
       .from('horario_versoes')
-      .select('id, turma_id')
+      .select('id, turma_id', { count: 'exact' })
       .eq('escola_id', escolaId)
       .eq('status', 'publicada')
       .in('turma_id', allowedTurmaIds)
       .limit(1000)
-    if (versionError || publishedVersions?.length === 1000) throw new TeacherAssignmentReadError('Não foi possível confirmar as versões dos horários.', 503)
+    if (versionError || versionCount !== (publishedVersions ?? []).length) throw new TeacherAssignmentReadError('Não foi possível confirmar as versões dos horários.', 503)
     const versions = new Map((publishedVersions ?? []).map(row => [row.id, row.turma_id]))
     if (!versions.size) return empty()
-    const { data, error: quadroErr } = await supabase
+    const { data, count: quadroCount, error: quadroErr } = await supabase
       .from('quadro_horarios')
-      .select('slot_id, turma_id, disciplina_id, sala_id, versao_id')
+      .select('slot_id, turma_id, disciplina_id, sala_id, versao_id', { count: 'exact' })
       .eq('escola_id', escolaId)
       .eq('professor_id', professorId)
       .in('versao_id', [...versions.keys()])
       .in('turma_id', allowedTurmaIds)
       .limit(1000)
-    if (quadroErr || data?.length === 1000) throw new TeacherAssignmentReadError('Não foi possível confirmar os tempos lectivos.', 503)
+    if (quadroErr || quadroCount !== (data ?? []).length) throw new TeacherAssignmentReadError('Não foi possível confirmar os tempos lectivos.', 503)
     const quadroRows = (data ?? []).filter(row =>
       row.turma_id && row.disciplina_id && row.versao_id &&
       versions.get(row.versao_id) === row.turma_id &&
@@ -73,37 +73,23 @@ export async function GET(req: Request) {
 
     const [slotsRes, turmasRes, salasRes] = await Promise.all([
       slotIds.length
-        ? applyKf2ListInvariants(
-            supabase
-              .from('horario_slots')
-              .select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo')
-              .eq('escola_id', escolaId)
-              .in('id', slotIds)
-          )
-        : Promise.resolve({ data: [] as SlotRow[] }),
+        ? supabase.from('horario_slots').select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo', { count: 'exact' })
+          .eq('escola_id', escolaId).in('id', slotIds).limit(1000)
+        : Promise.resolve({ data: [] as SlotRow[], count: 0, error: null }),
       turmaIds.length
-        ? applyKf2ListInvariants(
-            supabase
-              .from('turmas')
-              .select('id, nome, sala, session_id')
-              .eq('escola_id', escolaId)
-              .eq('session_id', academicContext.anoLetivoId)
-              .eq('ano_letivo_id', academicContext.anoLetivoId)
-              .in('id', turmaIds)
-          )
-        : Promise.resolve({ data: [] as TurmaRow[] }),
+        ? supabase.from('turmas').select('id, nome, sala, session_id', { count: 'exact' })
+          .eq('escola_id', escolaId)
+          .eq('session_id', academicContext.anoLetivoId)
+          .eq('ano_letivo_id', academicContext.anoLetivoId)
+          .in('id', turmaIds).limit(1000)
+        : Promise.resolve({ data: [] as TurmaRow[], count: 0, error: null }),
       salaIds.length
-        ? applyKf2ListInvariants(
-            supabase
-              .from('salas')
-              .select('id, nome')
-              .eq('escola_id', escolaId)
-              .in('id', salaIds)
-          )
-        : Promise.resolve({ data: [] as SalaRow[] }),
+        ? supabase.from('salas').select('id, nome', { count: 'exact' })
+          .eq('escola_id', escolaId).in('id', salaIds).limit(1000)
+        : Promise.resolve({ data: [] as SalaRow[], count: 0, error: null }),
     ])
-
-    if ([slotsRes, turmasRes, salasRes].some(result => 'error' in result && result.error)) throw new TeacherAssignmentReadError('Não foi possível confirmar os dados do horário.', 503)
+    if ([slotsRes, turmasRes, salasRes].some(result => result.error || result.count !== (result.data ?? []).length))
+      throw new TeacherAssignmentReadError('Não foi possível confirmar os dados do horário.', 503)
     const slotMap = new Map<string, SlotRow>()
     for (const s of ((slotsRes as { data?: SlotRow[] }).data || [])) slotMap.set(s.id, s)
     const turmaMap = new Map<string, string | null>()
@@ -140,7 +126,7 @@ export async function GET(req: Request) {
       })
       .filter(Boolean)
 
-    return NextResponse.json({ ok: true, context: academicContext, items })
+    return NextResponse.json({ ok: true, context: academicContext, items, ...assignmentPayload })
   } catch (err) {
     if (err instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: err.code, message: err.message }, { status: err.status })
