@@ -80,8 +80,8 @@ def main(argv=None, *, credential=None, report=None):
             network = route.status()
             send({"action":"heartbeat","state":state,"fingerprint":hw,
                   "network_route":network})
-            observe("network_warning" if network in ("modem_default_route", "modem_metric_lower")
-                    else "ready" if state == "ready_for_test" else state)
+            observe(state if state != "ready_for_test" else
+                    "network_warning" if network in ("modem_default_route", "modem_metric_lower") else "ready")
             # Even absent hosts may reconcile an old authorization. They cannot claim new work.
             processed = process_one(send, ledger, lambda: open_checked(port))
             delay=5

@@ -11,7 +11,7 @@ MESSAGES = {
     "absent": ("Ligue o modem", "Ligue o modem USB associado. A reconexão é automática."),
     "not_ready": ("Modem indisponível", "Verifique o cartão SIM e a cobertura móvel."),
     "unverified": ("Modem não confirmado", "Verifique se o modem associado está ligado e livre."),
-    "offline": ("Sem ligação ao KLASSE", "Verifique o Wi-Fi ou cabo. Tentaremos novamente automaticamente."),
+    "offline": ("Ligação temporariamente indisponível", "Verifique a internet da escola. Tentaremos novamente automaticamente."),
     "revoked": ("Associação indisponível", "Contacte o administrador da escola para verificar a associação."),
     "stale": ("Agente não confirmado", "Abra o KLASSE Connect e inicie o agente se necessário."),
     "network_warning": ("Verifique a internet", "Use o Wi-Fi ou cabo da escola em vez da internet do modem."),

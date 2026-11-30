@@ -10,6 +10,7 @@ if ($Phase -eq 'Payload') {
     )) {
         $argsList=@('--noconfirm','--clean','--onedir','--name',$entry.Name)
         if ($entry.Gui) { $argsList += '--windowed' }
+        $argsList += @('--hidden-import','pystray._win32')
         python -m PyInstaller @argsList $entry.Source
         if ($LASTEXITCODE -ne 0) { throw 'Payload build failed' }
     }
@@ -19,6 +20,8 @@ if ($Phase -eq 'Payload') {
     Copy-Item windows/Install.ps1 -Destination installer-payload
     $smoke=Start-Process dist/KLASSE-Setup/KLASSE-Setup.exe -ArgumentList '--self-test' -Wait -PassThru
     if ($smoke.ExitCode -ne 0) { throw 'Setup smoke failed' }
+    $tray=Start-Process dist/KLASSE-Background/KLASSE-Background.exe -ArgumentList '--tray-self-test' -Wait -PassThru
+    if ($tray.ExitCode -ne 0) { throw 'Tray backend packaging smoke failed' }
     & dist/KLASSE-Connect/KLASSE-Connect.exe --help
     if ($LASTEXITCODE -ne 0) { throw 'CLI smoke failed' }
 } else {
