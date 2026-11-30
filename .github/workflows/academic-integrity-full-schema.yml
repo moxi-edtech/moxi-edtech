@@ -1,13 +1,7 @@
-name: Academic integrity — full Supabase schema
+name: Academic integrity — optional historical replay
+# Historical reconstruction is independent of incremental migration approval.
+# Manual only; never a pull-request or deployment gate.
 on:
-  pull_request:
-    paths:
-      - 'supabase/migrations/**'
-      - 'supabase/migration_drafts/academic_assessment_context_guard.sql'
-      - 'supabase/migration_drafts/curriculum_publication_integrity.sql'
-      - 'supabase/migration_drafts/super_admin_onboarding_tenant_guard.sql'
-      - 'supabase/ops/tests/academic_integrity_full*'
-      - '.github/workflows/academic-integrity-full-schema.yml'
   workflow_dispatch:
 permissions:
   contents: read
