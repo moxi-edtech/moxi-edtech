@@ -1,6 +1,6 @@
 // Retry only a database-confirmed rollback. Never retry unknown HTTP/network outcomes,
 // financial commands, or an optimistic-lock rejection raised by application code.
-type RpcResult = { error: { code?: string; message?: string } | null };
+type RpcResult = { data: unknown; error: { code?: string; message?: string } | null };
 export function isRetryableDatabaseRollback(error: RpcResult["error"]) {
   return error?.code === "40P01" ||
     (error?.code === "40001" && /^could not serialize access\b/i.test(error.message ?? ""));
