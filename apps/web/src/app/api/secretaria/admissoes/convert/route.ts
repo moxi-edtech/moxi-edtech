@@ -1,3 +1,4 @@
+import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 // apps/web/src/app/api/secretaria/admissoes/convert/route.ts
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
@@ -751,9 +752,7 @@ export async function POST(request: Request) {
       typeof error === 'object' && error && 'message' in error
         ? String((error as { message?: string }).message ?? '')
         : '';
-    if (errorMessage === 'IDENTITY_REVIEW_REQUIRED' || errorMessage === 'IDENTITY_ARCHIVE_LINK_ACTIVE') {
-      return NextResponse.json({ ok: false, code: 'IDENTITY_REVIEW_REQUIRED', error: 'Identidade em conflito. Reveja os processos na Gestão de Alunos antes de finalizar a matrícula.' }, { status: 409 });
-    }
+    if (isIdentityConflict(errorMessage) && escolaIdContext) return identityConflictResponse(supabase as any, escolaIdContext, 'admission', candidatura_id);
     const errorDetails =
       typeof error === 'object' && error && 'details' in error
         ? String((error as { details?: string }).details ?? '')
