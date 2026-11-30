@@ -109,7 +109,7 @@ CREATE INDEX sms_automation_day ON klasse_connect_private.sms_outbox(escola_id,o
 -- Caller holds the school modem lock before reserving quota.
 CREATE FUNCTION klasse_connect_private.sms_daily_budget(p_school uuid,p_day date)
 RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT coalesce((SELECT greatest(m.automation_daily_limit-(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation' AND o.origin_day=p_day),0)::integer
+ SELECT coalesce((SELECT greatest(m.automation_daily_limit-(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind IN ('automation','manual') AND o.origin_day=p_day),0)::integer
  FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled),0);
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_daily_budget(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
@@ -123,7 +123,7 @@ RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   ELSE greatest(0,ceil(m.automation_daily_limit*m.automation_priority_reserve_percent/100.0)::int-q.priority_used) END)::int
  FROM klasse_connect_private.school_modem m
  CROSS JOIN LATERAL (SELECT count(*) AS used,count(*) FILTER(WHERE o.dispatch_priority<=2) AS priority_used
-  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=m.escola_id AND o.origin_kind='automation' AND o.origin_day=p_day) q
+  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=m.escola_id AND o.origin_kind IN ('automation','manual') AND o.origin_day=p_day) q
  WHERE m.escola_id=p_school AND m.automation_enabled),0);
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_event_budget(uuid,date,text) FROM PUBLIC,anon,authenticated,service_role;
@@ -176,7 +176,7 @@ BEGIN
  SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
  RETURN jsonb_build_object('pilot_enabled',coalesce(m.automation_enabled,false),'events',result,
  'daily_limit',m.automation_daily_limit,'daily_ceiling',m.automation_daily_ceiling,
- 'used_today',(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation' AND o.origin_day=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date));
+ 'used_today',(SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind IN ('automation','manual') AND o.origin_day=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date));
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.automation_settings(uuid,text,boolean) TO authenticated;

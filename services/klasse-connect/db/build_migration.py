@@ -21,7 +21,7 @@ ORDER = [
     "admission_automations.sql", "secretary_automations.sql",
     "scholarship_automations.sql", "renewal_automations.sql",
     "audience_automations.sql", "teacher_automations.sql", "observability.sql",
-    "renewal_raa_parity.sql",
+    "renewal_raa_parity.sql", "manual_communications.sql",
 ]
 def digest(data):
     return hashlib.sha256(data).hexdigest()
