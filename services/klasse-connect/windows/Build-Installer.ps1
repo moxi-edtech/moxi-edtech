@@ -17,6 +17,7 @@ if ($Phase -eq 'Payload') {
     if (Test-Path 'installer-payload') { Remove-Item 'installer-payload' -Recurse -Force }
     New-Item -ItemType Directory -Path 'installer-payload/app' -Force | Out-Null
     Copy-Item dist/KLASSE-Connect,dist/KLASSE-Background,dist/KLASSE-Setup -Destination 'installer-payload/app' -Recurse
+    Set-Content -LiteralPath 'installer-payload/app/graceful-upgrade-v1' -Value '1' -Encoding Ascii
     Copy-Item windows/Install.ps1 -Destination installer-payload
     $smoke=Start-Process dist/KLASSE-Setup/KLASSE-Setup.exe -ArgumentList '--self-test' -Wait -PassThru
     if ($smoke.ExitCode -ne 0) { throw 'Setup smoke failed' }

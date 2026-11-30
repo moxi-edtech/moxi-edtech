@@ -48,14 +48,19 @@ exit 0
         raise OSError("Assinatura digital inválida ou inconsistente.")
     return result.returncode == 10
 
+class UpgradeBusy(OSError):
+    pass
+
 def install(root, installer, *, run=subprocess.run):
     unsigned = verify(root, installer, run=run)
     args = [str(powershell()), "-NoProfile", "-NonInteractive", "-File", str(root / "Install.ps1")]
     if unsigned:
         args.append("-AllowUnsignedPilot")
     result = run(args,
-                 shell=False, capture_output=True, timeout=180,
+                 shell=False, capture_output=True, timeout=420,
                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode == 20:
+        raise UpgradeBusy('legacy agent active')
     if result.returncode:
         raise OSError("Não foi possível instalar. Os dados existentes foram preservados. Contacte o suporte KLASSE.")
 
@@ -100,6 +105,8 @@ def show_install(root, executable):
         try:
             install(root,executable)
             result.put(0)
+        except UpgradeBusy:
+            result.put(20)
         except Exception:
             result.put(1)
     def poll():
@@ -114,7 +121,7 @@ def show_install(root, executable):
             window.destroy()
         else:
             progress.pack_forget()
-            message.set("Não foi possível concluir a instalação. Utilize o instalador oficial ou contacte o suporte KLASSE.")
+            message.set("O agente anterior está activo. Contacte o administrador da escola para actualizar sem interromper SMS." if code==20 else "Não foi possível concluir a instalação. Utilize o instalador oficial ou contacte o suporte KLASSE.")
             ttk.Button(panel,text="Fechar",command=window.destroy).pack(anchor="e")
             window.protocol("WM_DELETE_WINDOW",window.destroy)
     window.protocol("WM_DELETE_WINDOW",lambda:None)

@@ -102,6 +102,9 @@ def run_background():
     logger.addHandler(handler)
     try:
         with exclusive(root):
+            stop_file = root.parent / '.upgrade-state' / 'stop'
+            if stop_file.exists():
+                return 0
             cfg=load(root)
             if not cfg["paired"]:
                 logger.warning("Enrollment pending.")
@@ -116,7 +119,8 @@ def run_background():
             tray_stop = start_tray(root)
             try:
                 return worker.main(args,credential=cfg["token"],
-                                   report=lambda state:write_status(root,state)) or 0
+                                   report=lambda state:write_status(root,state),
+                                   should_stop=stop_file.exists) or 0
             except SystemExit as exc:
                 logger.warning("Agent stopped (code %s).",exc.code if isinstance(exc.code,int) else 1)
                 return exc.code if isinstance(exc.code,int) else 1

@@ -66,3 +66,11 @@ Patches locais de diagnóstico de rede, assistente CLI e planeador de codificaç
 - Gates: CI, build PyInstaller com pystray/Pillow, smoke da bandeja e instalador no Windows real, hotplug e recuperação após suspensão, escala DPI e troca de rede, validação em staging. Não declarar homologação nem distribuir antes dos gates.
 
 - Fecho de empacotamento: inclusão explícita do backend Win32 da bandeja e smoke do executável para validar importação e ícone, sem iniciar agente ou enviar SMS. Não equivale a confirmar a área de notificação real. Upgrade de versão diferente continua bloqueado pelo instalador existente; é necessário homologar atualização com preservação de dados e ledger antes de distribuição às instalações anteriores.
+
+
+## 30/11/2026 — actualização Windows sobre instalação existente (candidato)
+
+- O instalador reconhece o mesmo payload e reabre; versões diferentes são preparadas e comparadas integralmente por SHA-256, com troca de directórios no mesmo volume, cópia anterior e journal para recuperação na próxima execução. Preserva a tarefa do utilizador, atalho, DPAPI, SQLite e todos os dados fora de app. Mantém assinatura/política e sem elevação.
+- Agente novo drena claim/START/ACK antes de sair cooperativamente; pausa interrompível entre ciclos. Tarefa desactivada durante a troca e lock de byte do worker antes de mover os binários. Recuperação não copia nem restaura o ledger (evita ressuscitar tentativas). Após commit restaura estado anterior da tarefa. Nenhum Stop-Process/Stop-ScheduledTask no caminho de upgrade.
+- **Limite da versão 0.1.0:** não possui contrato de drenagem. Actualização de instalação inactiva é suportada; agente antigo activo retorna código 20 e não é terminado à força. Necessita janela operacional segura com envio cloud suspenso, confirmação de inexistência de envio em curso e encerramento controlado do agente anterior. Não prometer zero fricção neste primeiro salto. Um corte de energia pode exigir executar novamente o instalador para recuperar a troca; não é recuperação autónoma pré-login.
+- Gate: testes Windows reais de upgrade com DPAPI/SQLite, rollback e falha de reinício; validar task scheduler e lock entre processos. Sem publicação, merge, alterações de flags ou envio.
