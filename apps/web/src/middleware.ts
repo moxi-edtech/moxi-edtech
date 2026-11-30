@@ -933,6 +933,13 @@ export async function middleware(request: NextRequest) {
     }
   }
 
+  // Bound traffic to missing teacher pages without limiting valid navigation.
+  const professorSuffix = pathname.match(/^\/escola\/[^/]+(\/professor(?:\/.*)?)$/)?.[1]
+    ?? (pathname === '/professor' || pathname.startsWith('/professor/') ? pathname : null);
+  if (professorSuffix && !isProfessorPagePath(professorSuffix) && await isRateLimited(ip, 'PUBLIC')) {
+    return finalizeResponse(request, new NextResponse(null, { status: 429 }), allowedOrigin);
+  }
+
   // 3. Rate Limiting para APIs operacionais (OPERATIONAL)
   if (isOperationalApiPath(pathname)) {
     if (await isRateLimited(ip, 'OPERATIONAL')) {

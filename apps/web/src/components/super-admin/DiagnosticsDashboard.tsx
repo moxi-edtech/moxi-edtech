@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Professor404Panel } from "./Professor404Panel";
 
 type OutboxSummaryEntry = {
   total: number;
@@ -83,6 +84,8 @@ export default function DiagnosticsDashboard() {
       ) : error ? (
         <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">{error}</div>
       ) : null}
+
+      <Professor404Panel revision={revision} />
 
       <section className="grid gap-4 md:grid-cols-2">
         {outboxStatuses.map((status) => {

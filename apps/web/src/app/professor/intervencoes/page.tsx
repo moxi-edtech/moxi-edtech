@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { ProfessorIntervencoesSkeleton } from "@/components/professor/ProfessorLoadingSkeletons";
@@ -23,6 +25,8 @@ type Intervention = {
 };
 
 export default function ProfessorIntervencoesPage() {
+  const school = getEscolaParamFromPath(usePathname());
+  const home = buildPortalHref(school, "/professor");
   const { success, error: toastError } = useToast();
   const [interventions, setInterventions] = useState<Intervention[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,8 +75,8 @@ export default function ProfessorIntervencoesPage() {
             title="Radar & Fila de Intervenção Pedagógica"
             description="Ações proativas para suporte e acompanhamento de alunos em risco académico."
             breadcrumbs={[
-              { label: "Início", href: "/professor" },
-              { label: "Pedagógico", href: "/professor" },
+              { label: "Início", href: home },
+              { label: "Pedagógico", href: home },
               { label: "Intervenções" },
             ]}
           />

@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
       .eq("escola_id", escolaId)
       .eq("professor_id", professor.id)
       .maybeSingle();
-    if (!aula) return NextResponse.json({ ok: false, error: "Aula não encontrada" }, { status: 404 });
+    if (!aula) return reportProfessor404(escolaId, "/api/professor/aulas/iniciar", NextResponse.json({ ok: false, error: "Aula não encontrada" }, { status: 404 }));
     await assertProfessorLessonAssignmentYear(supabase, escolaId, aula.turma_disciplina_id, body.ano_letivo_id);
     lessonDate = aula.data;
     lessonStart = aula.inicio_previsto;
@@ -106,7 +107,7 @@ export async function POST(req: Request) {
       .eq("id", body.turma_id)
       .eq("escola_id", escolaId)
       .maybeSingle();
-    if (!turma?.curso_id || !turma?.classe_id) return NextResponse.json({ ok: false, error: "Turma inválida" }, { status: 404 });
+    if (!turma?.curso_id || !turma?.classe_id) return reportProfessor404(escolaId, "/api/professor/aulas/iniciar", NextResponse.json({ ok: false, error: "Turma inválida" }, { status: 404 }));
 
     const { data: matriz } = await supabase
       .from("curso_matriz")
@@ -117,7 +118,7 @@ export async function POST(req: Request) {
       .eq("disciplina_id", body.disciplina_id)
       .eq("ativo", true)
       .maybeSingle();
-    if (!matriz?.id) return NextResponse.json({ ok: false, error: "Disciplina não pertence à turma" }, { status: 404 });
+    if (!matriz?.id) return reportProfessor404(escolaId, "/api/professor/aulas/iniciar", NextResponse.json({ ok: false, error: "Disciplina não pertence à turma" }, { status: 404 }));
 
     const { data: turmaDisciplina } = await supabase
       .from("turma_disciplinas")
@@ -126,7 +127,7 @@ export async function POST(req: Request) {
       .eq("turma_id", body.turma_id)
       .eq("curso_matriz_id", matriz.id)
       .maybeSingle();
-    if (!turmaDisciplina?.id) return NextResponse.json({ ok: false, error: "Atribuição não encontrada" }, { status: 404 });
+    if (!turmaDisciplina?.id) return reportProfessor404(escolaId, "/api/professor/aulas/iniciar", NextResponse.json({ ok: false, error: "Atribuição não encontrada" }, { status: 404 }));
 
     const { data: sharedAssignment } = await supabase
       .from("turma_disciplinas_professores")

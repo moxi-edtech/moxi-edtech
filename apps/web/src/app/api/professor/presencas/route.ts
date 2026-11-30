@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -125,7 +126,7 @@ export async function POST(req: Request) {
       .eq('id', body.turma_id)
       .eq('escola_id', escolaId)
       .maybeSingle()
-    if (!turma) return NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404 })
+    if (!turma) return reportProfessor404(escolaId, "/api/professor/presencas", NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404 }))
     try {
       await assertAcademicYearEntity(supabase as any, {
         table: 'turmas',

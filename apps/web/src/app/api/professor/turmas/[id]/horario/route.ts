@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -20,7 +21,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const { data: assignment } = await supabase.from("turma_disciplinas_professores").select("id").eq("escola_id", escolaId).eq("professor_id", professor.id).eq("turma_id", turmaId).limit(1).maybeSingle();
     if (!assignment?.id) return NextResponse.json({ ok: false, error: "Você não está associado a esta turma" }, { status: 403 });
     const { data: turma } = await supabase.from("turmas").select("id, nome, session_id").eq("id", turmaId).eq("escola_id", escolaId).eq("session_id", academicContext.anoLetivoId).maybeSingle();
-    if (!turma) return NextResponse.json({ ok: false, error: "Turma não encontrada no ano letivo ativo" }, { status: 404 });
+    if (!turma) return reportProfessor404(escolaId, "/api/professor/turmas/[id]/horario", NextResponse.json({ ok: false, error: "Turma não encontrada no ano letivo ativo" }, { status: 404 }));
     const { data: versao } = await supabase.from("horario_versoes").select("id, publicado_em").eq("escola_id", escolaId).eq("turma_id", turmaId).eq("status", "publicada").order("publicado_em", { ascending: false }).limit(1).maybeSingle();
     if (!versao) return NextResponse.json({ ok: true, context: academicContext, turma, publicado: false, items: [] });
     const { data: quadro, error } = await supabase.from("quadro_horarios").select("slot_id, disciplina_id, professor_id, sala_id").eq("escola_id", escolaId).eq("turma_id", turmaId).eq("versao_id", versao.id).limit(100);

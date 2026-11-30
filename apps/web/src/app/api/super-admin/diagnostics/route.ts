@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceRoleClient } from "@moxi/tenant-sdk";
 import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 import { readOutboxSummary, readOutboxFailures } from "@/lib/server/super-admin-diagnostics";
+import { readProfessor404Events } from "@/lib/server/professor-http-404-reader";
 import { parseFailureFilters } from "@/lib/super-admin/outbox-diagnostics";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,9 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
   try {
     const params = new URL(request.url).searchParams;
+    if (params.get("view") === "http404") {
+      return NextResponse.json({ ok: true, ...await readProfessor404Events() }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     if (params.get("view") === "failures") {
       const filters = parseFailureFilters(params, Date.now());
       if (!filters) return NextResponse.json({ ok: false, error: "Filtro inválido" }, { status: 400, headers: { "Cache-Control": "private, no-store" } });

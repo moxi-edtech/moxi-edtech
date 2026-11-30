@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -26,7 +27,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   if (!parsed.success) return noStore({ ok: false, error: "Nota ou feedback inválido" }, { status: 400 });
 
   const { data: activity } = await supabase.from("atividades_pedagogicas").select("id, nota_maxima").eq("id", id).eq("escola_id", escolaId).eq("created_by", user.id).maybeSingle();
-  if (!activity) return noStore({ ok: false, error: "Actividade não encontrada", next_action: { type: "return_to_activities", label: "Voltar às actividades", href: "/professor/atividades" } }, { status: 404 });
+  if (!activity) return reportProfessor404(escolaId, "/api/professor/atividades/[id]/entregas/[entregaId]", noStore({ ok: false, error: "Actividade não encontrada", next_action: { type: "return_to_activities", label: "Voltar às actividades", href: "/professor/atividades" } }, { status: 404 }));
   if (parsed.data.nota > Number(activity.nota_maxima)) return noStore({ ok: false, error: `A nota não pode exceder ${activity.nota_maxima} pontos` }, { status: 400 });
 
   const { data: entrega, error } = await supabase.from("atividade_entregas")
@@ -34,6 +35,6 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     .eq("id", entregaId).eq("escola_id", escolaId).eq("atividade_id", id)
     .select("id, atividade_id, aluno_id, estado, nota, feedback, graded_at, updated_at").maybeSingle();
   if (error) return noStore({ ok: false, error: error.message }, { status: 400 });
-  if (!entrega) return noStore({ ok: false, error: "Entrega não encontrada" }, { status: 404 });
+  if (!entrega) return reportProfessor404(escolaId, "/api/professor/atividades/[id]/entregas/[entregaId]", noStore({ ok: false, error: "Entrega não encontrada" }, { status: 404 }));
   return noStore({ ok: true, entrega });
 }

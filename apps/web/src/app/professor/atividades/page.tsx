@@ -355,8 +355,8 @@ export default function ProfessorAtividadesPage() {
             title="Aprendizagem Contínua & Actividades"
             description="Crie quizzes, exercícios, tarefas e simulados para acompanhamento contínuo dos alunos."
             breadcrumbs={[
-              { label: "Início", href: "/professor" },
-              { label: "Pedagógico", href: "/professor" },
+              { label: "Início", href: professorHref("/professor") },
+              { label: "Pedagógico", href: professorHref("/professor") },
               { label: "Actividades" },
             ]}
           />
@@ -543,7 +543,7 @@ export default function ProfessorAtividadesPage() {
                   </div>
                   {nextActionError.next_action && (
                     <Link
-                      href={nextActionError.next_action.href}
+                      href={professorHref(nextActionError.next_action.href)}
                       className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
                     >
                       <span>{nextActionError.next_action.label}</span>

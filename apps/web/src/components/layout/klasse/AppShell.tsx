@@ -141,7 +141,7 @@ export default function AppShell({
     [safePathname],
   );
 
-  const navEscolaId = escolaSlug || escolaIdFromPath || escolaIdFromSession;
+  const navEscolaId = inferredRole === "professor" ? escolaIdFromPath : escolaSlug || escolaIdFromPath || escolaIdFromSession;
   const displayedEscolaNome = navEscolaId ? escolaNome : null;
   const displayedPlanoNome = navEscolaId ? planoNome : null;
 
