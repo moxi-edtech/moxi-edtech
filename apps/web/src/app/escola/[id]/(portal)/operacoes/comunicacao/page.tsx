@@ -1,1 +1,2 @@
-export { default, dynamic } from "@/app/escola/[id]/(portal)/admin/comunicacao/page";
+export const dynamic = "force-dynamic";
+export { default } from "@/app/escola/[id]/(portal)/admin/comunicacao/page";

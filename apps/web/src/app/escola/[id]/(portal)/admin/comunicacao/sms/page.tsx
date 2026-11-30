@@ -149,12 +149,15 @@ function SmsCentral({id}:{id:string}) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[[metrics.pending,"Em processamento"],[metrics.uncertain,"Por confirmar"],[metrics.notSent+metrics.expired,"Não enviados"],[remaining??"—","Quota automática restante hoje"]].map(([value,label])=><div key={label} className="rounded-xl border border-border p-3"><p className="text-lg font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{label}</p></div>)}
         </div>
-        <p className="text-xs text-muted-foreground">Aceitação pelo modem não confirma entrega ao destinatário.</p>
+        <p className="text-xs text-muted-foreground">Mensagens registadas nas últimas 24h. Aceitação pelo modem não confirma entrega ao destinatário.</p>
+        {!data.modem_bound&&<Button tone="gold" onClick={()=>{setView("equipment");setup();}}><Usb/> Configurar SMS</Button>}
+        {data.modem_bound&&!host&&<Button variant="outline" onClick={()=>setView("equipment")}><Settings/> Ver ligação</Button>}
+        {data.automations&&<p className="text-sm text-muted-foreground">{data.automations.events.filter(e=>e.implemented&&e.enabled).length} automações seleccionadas{!data.automations.pilot_enabled?" · Envio automático ainda indisponível":""}</p>}
       </CardContent></Card>
       <div className="flex flex-wrap gap-2">
-        <Button variant={view==="history"?"solid":"outline"} tone={view==="history"?"gold":undefined} aria-pressed={view==="history"} onClick={()=>setView("history")}><History/> Histórico</Button>
+        <Button variant={view==="history"?"default":"outline"} tone={view==="history"?"gold":undefined} aria-pressed={view==="history"} onClick={()=>setView("history")}><History/> Histórico</Button>
         {data.automations&&<Button variant="outline" disabled={busy} onClick={()=>{setNotice("");setModal("automations");}}><Zap/> Automações</Button>}
-        <Button variant={view==="equipment"?"solid":"outline"} tone={view==="equipment"?"gold":undefined} aria-pressed={view==="equipment"} onClick={()=>setView("equipment")}><Settings/> Equipamento</Button>
+        <Button variant={view==="equipment"?"default":"outline"} tone={view==="equipment"?"gold":undefined} aria-pressed={view==="equipment"} onClick={()=>setView("equipment")}><Settings/> Equipamento</Button>
       </div>
       {feedback&&<p role="status" className="text-sm text-foreground">{feedback}</p>}
       {view==="equipment"&&<>
@@ -191,7 +194,7 @@ function SmsCentral({id}:{id:string}) {
           <select aria-label="Filtrar estado" className={field+" max-w-full"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos os estados</option>{["queued","sending","accepted","uncertain","not_sent","expired"].map(s=><option key={s} value={s}>{smsStateLabel(s)}</option>)}</select>
         </div>
       </CardHeader><CardContent>
-        {!jobs.length?<p className="text-sm text-muted-foreground">Nenhuma mensagem neste estado.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="py-2 pr-3">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{(j.is_test||j.origin_kind==="finance_charge"||j.origin_kind==="automation")&&<span className="block font-sans text-xs text-muted-foreground">{smsJobLabel(j,eventLabels)}</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{smsStateLabel(j.state)}</Badge></td><td className="py-3 pr-3">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
+        {!jobs.length?<p className="text-sm text-muted-foreground">{search.trim()||filter!=="all"?"Nenhuma mensagem corresponde aos filtros.":"Ainda não existem mensagens recentes."}</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="hidden py-2 pr-3 md:table-cell">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{(j.is_test||j.origin_kind==="finance_charge"||j.origin_kind==="automation")&&<span className="block font-sans text-xs text-muted-foreground">{smsJobLabel(j,eventLabels)}</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{smsStateLabel(j.state)}</Badge></td><td className="hidden py-3 pr-3 md:table-cell">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
         <p className="mt-3 text-xs text-muted-foreground">Últimos 50 registos · Actualizado {date(data.as_of)}</p>
       </CardContent></Card>}
     </>}
@@ -205,7 +208,7 @@ function SmsCentral({id}:{id:string}) {
           <p>Mensagem: KLASSE: teste de SMS da escola.</p>
           <label className="block">Número angolano<input className={field+" mt-2 w-full"} type="tel" value={phone} onChange={e=>setPhone(e.target.value)} maxLength={13} disabled={busy||attempted}/></label>
           <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy||attempted}/> Confirmo que este número autorizou o envio de teste.</label>
-          <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||(!attempted && (!data?.test_enabled || !ready))} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();setFeedback("SMS de teste registado na fila. Consulte o histórico para acompanhar o resultado.");setView("history");}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
+          <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||(!attempted && (!data?.test_enabled || !ready))} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();if(alive.current){setFeedback("SMS de teste registado na fila. Consulte o histórico para acompanhar o resultado.");setView("history");}}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
         </>}
         {modal==="automations"&&data?.automations&&<>
           <p className="text-sm font-medium">{data.automations.pilot_enabled?"Automações disponíveis":"Automações ainda não libertadas para envio"}</p><p className="text-sm text-muted-foreground">{data.automations.used_today} / {data.automations.daily_limit??"—"} SMS automáticos reservados hoje</p>

@@ -13,7 +13,7 @@ const stateNames:Record<string,string> = {
   uncertain:"Resultado por confirmar", not_sent:"Não enviado", expired:"Expirado"
 };
 export function smsStateLabel(state:string) {
-  return Object.hasOwn(stateNames,state) ? stateNames[state] : "Estado indisponível";
+  return Object.prototype.hasOwnProperty.call(stateNames,state) ? stateNames[state] : "Estado indisponível";
 }
 export function smsJobLabel(job:CommunicationJob, labels:ReadonlyMap<string,string>) {
   if(job.is_test) return "Teste";
