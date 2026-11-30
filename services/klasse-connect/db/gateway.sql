@@ -32,6 +32,7 @@ CREATE TABLE klasse_connect_private.school_modem (
  escola_id uuid PRIMARY KEY REFERENCES public.escolas(id) ON DELETE CASCADE,
  fingerprint text NOT NULL UNIQUE CHECK(fingerprint ~ '^[a-f0-9]{64}$'),
  active_gateway uuid,
+ epoch bigint NOT NULL DEFAULT 0 CHECK(epoch>=0),
  FOREIGN KEY(escola_id,active_gateway) REFERENCES klasse_connect_private.gateways(escola_id,id) ON DELETE SET NULL (active_gateway)
 );
 ALTER TABLE klasse_connect_private.school_modem ENABLE ROW LEVEL SECURITY;

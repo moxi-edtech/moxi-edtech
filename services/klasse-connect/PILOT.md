@@ -31,3 +31,11 @@ Estado: candidato, não activado. Não executar SQL de candidato directamente no
 ## Excepção de escopo — PR #517
 
 Por decisão do proprietário, replay histórico não é requisito desta rodada de estabilização de CI. Os jobs full-schema ficam fora da execução automática exclusivamente na PR #517, disponíveis manualmente. Manter a migration verificada e os contratos incrementais PostgreSQL 17, ACL, JWT/PostgREST e web. Esta excepção não equivale a homologação real de esquema, não activa adaptadores e não autoriza produção.
+
+## Consistência estrutural — rodada de fencing
+
+- A fila PostgreSQL continua a ser SSOT; `lease_id` é o token opaco de capacidade vinculado ao epoch persistido. O contrato HTTP não muda.
+- Uma mudança de autoridade incrementa o epoch sob lock do modem lógico. Um envio autorizado bloqueia a eleição durante a janela de cinco minutos; expiração nunca prova não submissão.
+- ACK tardio do agente original autenticado pode resolver um orphan; não autoriza START, não reabre fila e não altera a autoridade actual. Um resultado incerto sem evidência não gera polling infinito.
+- Transições de estado/epoch são auditadas sem telefone, mensagem ou credencial. A tabela não é exposta à escola; agregação e retenção no Super Admin ainda precisam de homologação.
+- Testes de regressão em PostgreSQL 17 foram adicionados ao contrato existente. CI e teste físico com suspensão, USB removido e dois computadores continuam gates. Não há garantia exactly-once física, nem reenvio automático, nem activação de produção.

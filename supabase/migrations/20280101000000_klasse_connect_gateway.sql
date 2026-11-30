@@ -2,7 +2,7 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
--- SOURCE: gateway.sql SHA256 7e0b0ba856b2e80bca117e0a9fd0b46e107d572112048bbd567eccd1c8c1ae46
+-- SOURCE: gateway.sql SHA256 8bd832c4471eea6a83e703c70e1c3e5a51f6f3c1d009e283c80663b347cb0701
 -- Candidate migration; apply only in disposable DB until registered in ledger.
 CREATE SCHEMA klasse_connect_private;
 REVOKE ALL ON SCHEMA klasse_connect_private FROM PUBLIC, anon, authenticated;
@@ -36,6 +36,7 @@ CREATE TABLE klasse_connect_private.school_modem (
  escola_id uuid PRIMARY KEY REFERENCES public.escolas(id) ON DELETE CASCADE,
  fingerprint text NOT NULL UNIQUE CHECK(fingerprint ~ '^[a-f0-9]{64}$'),
  active_gateway uuid,
+ epoch bigint NOT NULL DEFAULT 0 CHECK(epoch>=0),
  FOREIGN KEY(escola_id,active_gateway) REFERENCES klasse_connect_private.gateways(escola_id,id) ON DELETE SET NULL (active_gateway)
 );
 ALTER TABLE klasse_connect_private.school_modem ENABLE ROW LEVEL SECURITY;
@@ -179,7 +180,7 @@ END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) TO service_role;
 
--- SOURCE: queue.sql SHA256 6478211b4d1dc81daea9491fd5a57dc6880eb87f0391416cbf474b0ae6009196
+-- SOURCE: queue.sql SHA256 56fc91f657f1550a21cd35d5245bfa1e7d592f5c19fedb805353bbcc47880582
 -- Candidate SQL, after gateway.sql; never apply directly to production.
 CREATE TABLE klasse_connect_private.sms_outbox (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -198,6 +199,9 @@ CREATE TABLE klasse_connect_private.sms_outbox (
  state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','leased','sending','accepted','not_sent','uncertain')),
  gateway_id uuid,
  lease_id uuid,
+ lease_epoch bigint CHECK(lease_epoch>0),
+ reconciled_at timestamptz,
+ CHECK((state='queued')=(lease_epoch IS NULL)),
  lease_until timestamptz,
  started_at timestamptz,
  finished_at timestamptz,
@@ -217,6 +221,39 @@ CREATE INDEX sms_queue_ready_idx ON klasse_connect_private.sms_outbox(escola_id,
 CREATE INDEX sms_queue_lease_idx ON klasse_connect_private.sms_outbox(escola_id,lease_until,created_at,id) WHERE state='leased';
 -- One outstanding pre-submit lease or in-flight send per SCHOOL.
 CREATE UNIQUE INDEX sms_school_inflight_idx ON klasse_connect_private.sms_outbox(escola_id) WHERE state IN ('leased','sending');
+CREATE INDEX sms_orphan_reconcile_idx ON klasse_connect_private.sms_outbox(escola_id,gateway_id,finished_at,id)
+ WHERE state='uncertain' AND failure_reason='orphaned_sending' AND reconciled_at IS NULL;
+
+-- Append-only transition evidence; no recipient, payload or credentials.
+CREATE TABLE klasse_connect_private.sms_transitions (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ escola_id uuid NOT NULL,
+ job_id uuid NOT NULL,
+ gateway_id uuid,
+ lease_epoch bigint,
+ previous_state text,
+ state text NOT NULL,
+ reason text,
+ occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE klasse_connect_private.sms_transitions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_transitions FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX sms_transitions_school_job_idx ON klasse_connect_private.sms_transitions(escola_id,job_id,id);
+CREATE FUNCTION klasse_connect_private.audit_sms_transition()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF TG_OP='INSERT' THEN
+  INSERT INTO klasse_connect_private.sms_transitions(escola_id,job_id,gateway_id,lease_epoch,state,reason)
+  VALUES(NEW.escola_id,NEW.id,NEW.gateway_id,NEW.lease_epoch,NEW.state,NEW.failure_reason);
+ ELSIF OLD.state IS DISTINCT FROM NEW.state OR OLD.lease_epoch IS DISTINCT FROM NEW.lease_epoch THEN
+  INSERT INTO klasse_connect_private.sms_transitions(escola_id,job_id,gateway_id,lease_epoch,previous_state,state,reason)
+  VALUES(NEW.escola_id,NEW.id,coalesce(NEW.gateway_id,OLD.gateway_id),coalesce(NEW.lease_epoch,OLD.lease_epoch),OLD.state,NEW.state,NEW.failure_reason);
+ END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.audit_sms_transition() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER sms_transition_audit AFTER INSERT OR UPDATE ON klasse_connect_private.sms_outbox
+ FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.audit_sms_transition();
 
 -- Trusted server producer only. No public arbitrary recipient endpoint.
 -- The caller must already authorize the school/recipient/event/consent.
@@ -264,6 +301,14 @@ BEGIN
      IF j.started_at>n-interval '5 minutes' THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
      RETURN jsonb_build_object('ok',true,'reconcile',jsonb_build_object('id',j.id,'lease',j.lease_id));
    END IF;
+   -- Late evidence from the original authenticated host does not restore authority.
+   SELECT * INTO j FROM klasse_connect_private.sms_outbox
+    WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='uncertain'
+      AND failure_reason='orphaned_sending' AND reconciled_at IS NULL
+    ORDER BY finished_at,id LIMIT 1 FOR UPDATE;
+   IF FOUND THEN
+     RETURN jsonb_build_object('ok',true,'reconcile',jsonb_build_object('id',j.id,'lease',j.lease_id));
+   END IF;
    IF g.modem_state<>'ready_for_test' OR g.modem_fingerprint IS DISTINCT FROM m.fingerprint
       OR g.last_seen_at IS NULL OR g.last_seen_at<=n-interval '90 seconds'
      THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
@@ -273,15 +318,19 @@ BEGIN
        AND h.revoked_at IS NULL AND h.modem_state='ready_for_test' AND h.modem_fingerprint=m.fingerprint
        AND h.last_seen_at>n-interval '90 seconds')
      THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
-   UPDATE klasse_connect_private.school_modem SET active_gateway=g.id WHERE escola_id=g.escola_id AND active_gateway IS DISTINCT FROM g.id;
-   -- Never requeue an authorized SMS. After five minutes, a different active host
-   -- may close an orphan as uncertain and continue with unrelated messages.
+   -- A different host must not acquire authority while a submission is in flight.
+   -- Five minutes is a conservative cloud quarantine, not proof of physical completion.
    UPDATE klasse_connect_private.sms_outbox SET state='uncertain',finished_at=n,failure_reason='orphaned_sending'
    WHERE escola_id=g.escola_id AND gateway_id<>g.id AND state='sending' AND started_at<=n-interval '5 minutes';
    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND state='sending')
      THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
-   UPDATE klasse_connect_private.sms_outbox SET state='queued',gateway_id=NULL,lease_id=NULL,lease_until=NULL
-   WHERE escola_id=g.escola_id AND state='leased' AND (gateway_id<>g.id OR lease_until<=n OR expires_at<=n);
+   UPDATE klasse_connect_private.school_modem SET active_gateway=g.id,epoch=epoch+1
+    WHERE escola_id=g.escola_id AND active_gateway IS DISTINCT FROM g.id RETURNING * INTO m;
+   IF NOT FOUND THEN
+     SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=g.escola_id;
+   END IF;
+   UPDATE klasse_connect_private.sms_outbox SET state='queued',gateway_id=NULL,lease_id=NULL,lease_epoch=NULL,lease_until=NULL
+   WHERE escola_id=g.escola_id AND state='leased' AND (gateway_id<>g.id OR lease_epoch<>m.epoch OR lease_until<=n OR expires_at<=n);
    SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=g.escola_id AND gateway_id=g.id AND state='leased' FOR UPDATE;
    IF FOUND THEN
      RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id));
@@ -312,11 +361,14 @@ BEGIN
  RAISE WARNING 'klasse_sms_audience_discovery_failed: %',SQLSTATE;
      END;
    END IF;
+   -- Discovery can be slow: do not allocate an already expired lease.
+   n:=clock_timestamp();
+   IF g.last_seen_at<=n-interval '90 seconds' THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
    SELECT * INTO j FROM klasse_connect_private.sms_outbox
      WHERE escola_id=g.escola_id AND expires_at>n AND (state='queued' OR (state='leased' AND lease_until<=n))
      ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
    IF NOT FOUND THEN RETURN jsonb_build_object('ok',true,'job',NULL); END IF;
-   UPDATE klasse_connect_private.sms_outbox SET state='leased',gateway_id=g.id,lease_id=gen_random_uuid(),lease_until=n+interval '45 seconds'
+   UPDATE klasse_connect_private.sms_outbox SET state='leased',gateway_id=g.id,lease_id=gen_random_uuid(),lease_epoch=m.epoch,lease_until=n+interval '45 seconds'
      WHERE id=j.id RETURNING * INTO j;
    RETURN jsonb_build_object('ok',true,'job',jsonb_build_object('id',j.id,'lease',j.lease_id));
  ELSIF p_action='start' THEN
@@ -324,7 +376,7 @@ BEGIN
    -- The optional integration is installed after this candidate queue.
    SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE id=p_job AND escola_id=g.escola_id
       AND gateway_id=g.id AND lease_id=p_lease AND state='leased' AND lease_until>n AND expires_at>n
-      AND m.active_gateway=g.id AND g.modem_fingerprint=m.fingerprint
+      AND m.active_gateway=g.id AND lease_epoch=m.epoch AND g.modem_fingerprint=m.fingerprint
       AND g.modem_state='ready_for_test' AND g.last_seen_at>n-interval '90 seconds' FOR UPDATE;
    IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
    IF j.origin_kind='finance_charge' THEN
@@ -345,7 +397,7 @@ BEGIN
    UPDATE klasse_connect_private.sms_outbox SET state='sending',lease_until=NULL,started_at=n
     WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease
       AND state='leased' AND lease_until>n AND expires_at>n
-      AND m.active_gateway=g.id AND g.modem_fingerprint=m.fingerprint
+      AND m.active_gateway=g.id AND lease_epoch=m.epoch AND g.modem_fingerprint=m.fingerprint
       AND g.modem_state='ready_for_test' AND g.last_seen_at>n-interval '90 seconds'
     RETURNING * INTO j;
    IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
@@ -357,6 +409,16 @@ BEGIN
       THEN RETURN jsonb_build_object('ok',false,'code','invalid'); END IF;
    UPDATE klasse_connect_private.sms_outbox SET state=p_result,reference=p_reference,finished_at=n,failure_reason=CASE p_result WHEN 'not_sent' THEN 'modem_not_sent' WHEN 'uncertain' THEN 'modem_uncertain' ELSE NULL END
     WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease AND state='sending'
+    RETURNING * INTO j;
+   IF FOUND THEN RETURN jsonb_build_object('ok',true); END IF;
+   -- A stale epoch cannot START; its original job/lease can only report evidence.
+   -- Orphan uncertainty never becomes queued, even when late evidence is not_sent.
+   UPDATE klasse_connect_private.sms_outbox SET
+    state=p_result,reference=p_reference,reconciled_at=n,
+    failure_reason=CASE p_result WHEN 'accepted' THEN NULL WHEN 'not_sent' THEN 'modem_not_sent' ELSE 'orphaned_sending' END
+    WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id AND lease_id=p_lease
+      AND state='uncertain' AND failure_reason='orphaned_sending'
+      AND (p_result<>'uncertain' OR reconciled_at IS NULL)
     RETURNING * INTO j;
    IF FOUND THEN RETURN jsonb_build_object('ok',true); END IF;
    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id=p_job AND escola_id=g.escola_id AND gateway_id=g.id
