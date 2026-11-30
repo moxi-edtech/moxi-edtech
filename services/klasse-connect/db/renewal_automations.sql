@@ -10,6 +10,20 @@ CREATE TABLE klasse_connect_private.sms_renewal_scan (
 ALTER TABLE klasse_connect_private.sms_renewal_scan ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE klasse_connect_private.sms_renewal_scan FROM PUBLIC,anon,authenticated,service_role;
 
+-- One invitation per exact student/window, not one forever per historical
+-- matricula. The opaque source ID is immutable once a queue item exists.
+CREATE TABLE klasse_connect_private.sms_renewal_invites (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ aluno_id uuid NOT NULL,
+ window_id uuid NOT NULL,
+ origin_matricula_id uuid NOT NULL,
+ captured_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(escola_id,aluno_id,window_id)
+);
+ALTER TABLE klasse_connect_private.sms_renewal_invites ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_renewal_invites FROM PUBLIC,anon,authenticated,service_role;
+
 -- Canonical database eligibility projection, shared by the portal verification gate and SMS.
 -- Invitation suppression (an existing payment workflow) is separate from eligibility.
 CREATE FUNCTION klasse_connect_private.renewal_sms_window(p_school uuid)
@@ -145,13 +159,13 @@ REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_invitation_source(uuid
 CREATE FUNCTION klasse_connect_private.renewal_sms_source(p_school uuid,p_source uuid)
 RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
- FROM klasse_connect_private.sms_source_signals s
- JOIN public.matriculas m ON m.escola_id=s.escola_id AND m.id=s.source_id
+ FROM klasse_connect_private.sms_renewal_invites s
+ JOIN public.matriculas m ON m.escola_id=s.escola_id AND m.id=s.origin_matricula_id AND m.aluno_id=s.aluno_id
  JOIN public.alunos a ON a.escola_id=m.escola_id AND a.id=m.aluno_id
- WHERE s.escola_id=p_school AND s.event_key='enrollment.renewal' AND s.source_id=p_source
+ WHERE s.escola_id=p_school AND s.id=p_source
  AND s.captured_at>statement_timestamp()-interval '6 hours'
  AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date
- AND klasse_connect_private.renewal_sms_invitation_source(p_school,a.id,CASE WHEN pg_input_is_valid(s.source_version,'uuid') THEN s.source_version::uuid END)=m.id;
+ AND klasse_connect_private.renewal_sms_invitation_source(p_school,a.id,s.window_id)=m.id;
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.renewal_sms_source(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION klasse_connect_private.automation_source(p_school uuid,p_event text,p_source uuid)
@@ -187,7 +201,7 @@ $$;
 CREATE INDEX IF NOT EXISTS klasse_sms_alunos_school_id_idx ON public.alunos(escola_id,id);
 CREATE FUNCTION klasse_connect_private.discover_renewal_sms(p_school uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE w record; scan record; c record; src uuid; result jsonb; last_id uuid; checked integer:=0; queued integer:=0; n timestamptz:=clock_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date;
+DECLARE w record; scan record; c record; src uuid; invite_id uuid; result jsonb; last_id uuid; checked integer:=0; queued integer:=0; n timestamptz:=clock_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date;
 BEGIN
  PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school AND automation_enabled FOR UPDATE;
  IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_event_preferences p JOIN klasse_connect_private.sms_event_catalog e
@@ -206,22 +220,20 @@ BEGIN
    checked:=checked+1;last_id:=c.aluno_id;
    IF NOT klasse_connect_private.student_sms_policy_allowed(p_school,c.aluno_id,c.phone) THEN CONTINUE; END IF;
    IF EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation'
-   AND ((o.destination=c.phone AND o.origin_day=d) OR (o.automation_event='enrollment.renewal' AND o.origin_aluno=c.aluno_id
-   AND EXISTS(SELECT 1 FROM klasse_connect_private.sms_source_signals x WHERE x.escola_id=p_school AND x.event_key='enrollment.renewal'
-   AND x.source_id=o.automation_source AND x.source_version=w.window_id::text)))) THEN CONTINUE; END IF;
+   AND o.destination=c.phone AND o.origin_day=d)
+   OR EXISTS(SELECT 1 FROM klasse_connect_private.sms_renewal_invites i WHERE i.escola_id=p_school AND i.aluno_id=c.aluno_id AND i.window_id=w.window_id)
+   THEN CONTINUE; END IF;
    src:=klasse_connect_private.renewal_sms_invitation_source(p_school,c.aluno_id,w.window_id);
    IF src IS NULL THEN CONTINUE; END IF;
-   INSERT INTO klasse_connect_private.sms_source_signals(escola_id,event_key,source_id,captured_at,source_version)
-   VALUES(p_school,'enrollment.renewal',src,clock_timestamp(),w.window_id::text) ON CONFLICT DO NOTHING;
+   INSERT INTO klasse_connect_private.sms_renewal_invites(escola_id,aluno_id,window_id,origin_matricula_id)
+   VALUES(p_school,c.aluno_id,w.window_id,src) ON CONFLICT DO NOTHING RETURNING id INTO invite_id;
    IF NOT FOUND THEN CONTINUE; END IF;
-   result:=klasse_connect_private.automation_enqueue(p_school,'enrollment.renewal',ARRAY[src]);
+   result:=klasse_connect_private.automation_enqueue(p_school,'enrollment.renewal',ARRAY[invite_id]);
    IF result->>'queued'='1' THEN
       queued:=queued+1;
-      UPDATE klasse_connect_private.sms_source_signals SET processed_at=clock_timestamp()
-      WHERE escola_id=p_school AND event_key='enrollment.renewal' AND source_id=src;
    ELSE
-      -- Quota/daily suppression is not a terminal decision: retry on later sweep.
-      DELETE FROM klasse_connect_private.sms_source_signals WHERE escola_id=p_school AND event_key='enrollment.renewal' AND source_id=src AND processed_at IS NULL;
+      -- No job was reserved. Later sweeps may retry this window, never an existing job.
+      DELETE FROM klasse_connect_private.sms_renewal_invites WHERE escola_id=p_school AND id=invite_id;
    END IF;
  END LOOP;
  UPDATE klasse_connect_private.sms_renewal_scan SET after_student=CASE WHEN checked<5 THEN NULL ELSE last_id END,

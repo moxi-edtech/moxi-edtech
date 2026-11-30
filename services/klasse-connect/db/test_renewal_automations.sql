@@ -114,3 +114,21 @@ BEGIN
  IF (SELECT state FROM klasse_connect_private.sms_outbox WHERE id=j) IS DISTINCT FROM 'not_sent' THEN RAISE EXCEPTION 'invalid renewal not canceled'; END IF;
 END $$;
 RESET ROLE;
+
+-- A distinct later window may produce a new invitation for the same origin;
+-- reopening the same window does not bypass idempotence. Only fixture shifts the daily quota.
+DELETE FROM public.mensalidades WHERE aluno_id='40000000-0000-4000-8000-000000000012';
+UPDATE klasse_connect_private.sms_outbox SET origin_day=origin_day-1 WHERE automation_event='enrollment.renewal';
+UPDATE public.rematricula_janelas SET ativa=false WHERE escola_id='10000000-0000-4000-8000-000000000001';
+INSERT INTO public.rematricula_janelas VALUES('c0000000-0000-4000-8000-000000000088','10000000-0000-4000-8000-000000000001',2027,true,now()-interval '1 minute',now()+interval '1 hour');
+DO $
+DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; i integer;
+BEGIN
+ FOR i IN 1..5 LOOP
+   PERFORM klasse_connect_private.discover_renewal_sms(s);
+   UPDATE klasse_connect_private.sms_renewal_scan SET next_scan_at=now()-interval '1 second' WHERE escola_id=s;
+ END LOOP;
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE escola_id=s AND automation_event='enrollment.renewal')<>2 THEN RAISE EXCEPTION 'new window invitation missing'; END IF;
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=s AND o.automation_event='enrollment.renewal' AND klasse_connect_private.automation_still_valid(s,o.id))<>1 THEN RAISE EXCEPTION 'old window revived'; END IF;
+ IF (SELECT count(*) FROM klasse_connect_private.sms_renewal_invites WHERE escola_id=s AND aluno_id='40000000-0000-4000-8000-000000000012')<>2 THEN RAISE EXCEPTION 'window identity invalid'; END IF;
+END $;
