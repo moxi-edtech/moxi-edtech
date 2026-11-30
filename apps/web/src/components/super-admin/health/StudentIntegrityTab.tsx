@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, ArrowLeft, ArrowRight, ClipboardCopy, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { WorkspaceLink } from "@/components/super-admin/workspace-navigation";
 
 type IntegrityCase = {
@@ -38,11 +38,26 @@ export function StudentIntegrityTab(){
  const [busy,setBusy]=useState(true);
  const [error,setError]=useState<string|null>(null);
  const [revision,setRevision]=useState(0);
- const [draft,setDraft]=useState<{id:string;text:string}|null>(null);
- const [copied,setCopied]=useState(false);
+ const [evidence,setEvidence]=useState<{id:string;kind:string;status:string;response:string|null;document_reference:string|null}[]>([]);
+ const [evidenceCase,setEvidenceCase]=useState("");
+ const [evidenceBusy,setEvidenceBusy]=useState(false);
+ const [evidenceError,setEvidenceError]=useState("");
+ async function loadEvidence(id:string,kind?:"identity"|"academic"){
+   if(evidenceBusy)return;
+   setEvidenceBusy(true);setEvidenceCase(id);setEvidence([]);setEvidenceError("");
+   try{
+     if(kind){
+       const post=await fetch("/api/super-admin/integridade/evidencias",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({caseId:id,kind})});
+       const result=await post.json();if(!post.ok||!result.ok)throw new Error(result.error??"Não foi possível enviar.");
+     }
+     const res=await fetch("/api/super-admin/integridade/evidencias?caseId="+encodeURIComponent(id),{cache:"no-store"});
+     const data=await res.json();if(!res.ok||!data.ok||!Array.isArray(data.items))throw new Error(data.error??"Consulta indisponível.");
+     setEvidence(data.items);
+   }catch(e){setEvidenceError(e instanceof Error?e.message:"Operação indisponível.");}finally{setEvidenceBusy(false);}
+ }
  useEffect(()=>{
    const abort=new AbortController();
-   setBusy(true);setError(null);setItems([]);setMore(false);setDraft(null);setCopied(false);
+   setBusy(true);setError(null);setItems([]);setMore(false);setEvidenceCase("");setEvidence([]);setEvidenceError("");
    void(async()=>{
      try{
        const res=await fetch("/api/super-admin/integridade/alunos"+(cursor?"?after="+encodeURIComponent(cursor):""),{cache:"no-store",signal:abort.signal});
@@ -67,8 +82,15 @@ export function StudentIntegrityTab(){
        <p className="text-sm text-muted-foreground">{item.left_processo&&item.right_processo?`Processos ${item.left_processo} · ${item.right_processo}`:item.source?`Origem: ${item.source} · ${item.occurrences??1} ocorrência(s)`:"Processos por diagnosticar"}</p>
        <p className="break-all font-mono text-xs text-muted-foreground">Ref. {item.id}</p>
        {item.context_id&&<p className="break-all font-mono text-xs text-muted-foreground">Contexto: {item.context_id}</p>}
-       {request?<button className={btn} type="button" onClick={()=>{setDraft({id:item.id,text:request});setCopied(false);}}>Preparar pedido de confirmação</button>:<p className="text-sm text-muted-foreground">Tratamento interno KLASSE. Não solicitar intervenção técnica à escola.</p>}
-       {draft?.id===item.id&&<div className="space-y-2 rounded-xl border border-border p-3"><p className="whitespace-pre-wrap text-sm">{draft.text}</p><button type="button" className={btn} onClick={async()=>{try{await navigator.clipboard.writeText(draft.text);setCopied(true);}catch{setCopied(false);}}}><ClipboardCopy size={16}/>{copied?"Copiado":"Copiar pedido"}</button></div>}
+       {request?<div className="flex flex-wrap gap-2">
+         {(item.reason==="identity_evidence"||item.reason==="identity_and_academic_evidence")&&<button type="button" className={btn} disabled={evidenceBusy} onClick={()=>void loadEvidence(item.id,"identity")}>Solicitar confirmação de identidade</button>}
+         {(item.reason==="academic_evidence"||item.reason==="identity_and_academic_evidence")&&<button type="button" className={btn} disabled={evidenceBusy} onClick={()=>void loadEvidence(item.id,"academic")}>Solicitar confirmação da pauta</button>}
+         <button type="button" className={btn} disabled={evidenceBusy} onClick={()=>void loadEvidence(item.id)}>Consultar respostas</button>
+       </div>:<p className="text-sm text-muted-foreground">Tratamento interno KLASSE. Não solicitar intervenção técnica à escola.</p>}
+       {evidenceCase===item.id&&<div className="space-y-2 rounded-xl border border-border p-3 text-sm">
+         {evidenceBusy?<p role="status">A consultar...</p>:evidenceError?<p role="alert" className="text-red-600">{evidenceError}</p>:evidence.length===0?<p>Nenhum pedido enviado.</p>:evidence.map(e=><div key={e.id} className="space-y-1"><p className="font-semibold">{e.kind==="identity"?"Identidade":"Pauta"} · {e.status==="received"?"Recebida":"Solicitada"}</p>{e.status==="received"&&<><p className="whitespace-pre-wrap">{e.response}</p><p className="text-muted-foreground">Referência: {e.document_reference}</p></>}</div>)}
+       </div>}
+
      </article>;
    })}</div>}
    <div className="flex justify-between"><button type="button" className={btn} disabled={busy||!history.length} onClick={()=>{setCursor(history[history.length-1]??"");setHistory(v=>v.slice(0,-1));}}><ArrowLeft size={16}/> Anterior</button><button type="button" className={btn} disabled={busy||!more} onClick={()=>{const last=items[items.length-1];if(last){setHistory(v=>[...v,cursor]);setCursor(last.id);}}}>Seguinte <ArrowRight size={16}/></button></div>
