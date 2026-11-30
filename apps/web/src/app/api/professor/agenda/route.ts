@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
+import { selectTeacherAgendaRows } from '@/lib/professor/select-agenda-rows'
 import { readTeacherAssignments, TeacherAssignmentReadError } from '@/lib/professor/read-teacher-assignments'
 import type { Database } from '~types/supabase'
 import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/academic-year/context'
@@ -49,17 +50,14 @@ export async function GET(req: Request) {
     if (!versions.size) return empty()
     const { data, count: quadroCount, error: quadroErr } = await supabase
       .from('quadro_horarios')
-      .select('slot_id, turma_id, disciplina_id, sala_id, versao_id', { count: 'exact' })
+      .select('slot_id, turma_id, disciplina_id, sala_id, versao_id, professor_id', { count: 'exact' })
       .eq('escola_id', escolaId)
       .eq('professor_id', professorId)
       .in('versao_id', [...versions.keys()])
       .in('turma_id', allowedTurmaIds)
       .limit(1000)
     if (quadroErr || quadroCount !== (data ?? []).length) throw new TeacherAssignmentReadError('Não foi possível confirmar os tempos lectivos.', 503)
-    const quadroRows = (data ?? []).filter(row =>
-      row.turma_id && row.disciplina_id && row.versao_id &&
-      versions.get(row.versao_id) === row.turma_id &&
-      allowedPairs.has(`${row.turma_id}:${row.disciplina_id}`))
+    const quadroRows = selectTeacherAgendaRows(data ?? [], versions, allowedPairs, professorId)
 
     const slotIds: string[] = Array.from(
       new Set((quadroRows || []).map((r: QuadroRow) => r.slot_id).filter((id): id is string => Boolean(id)))
