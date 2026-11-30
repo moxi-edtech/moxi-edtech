@@ -69,7 +69,7 @@ export function ProfessorTurmaWorkspace({ turmaId, yearId, historical, assignmen
       {actions.map(({ id, label }) => <button key={id} id={prefix + "-tab-" + id} type="button"
         aria-pressed={tab === id} aria-controls={prefix + "-panel-" + id} disabled={navigation?.busy}
         onClick={() => activate(tab === id ? "alunos" : id)}
-        className={`min-h-11 rounded-xl px-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-klasse-gold ${id === "horario" ? "col-span-2 border border-border" : ""} ${tab === id || (tab === "alunos" && id === "chamada") ? "bg-klasse-gold text-slate-950" : id === "horario" ? "bg-card text-foreground" : "bg-muted text-foreground"}`}>
+        className={`min-h-11 rounded-xl px-2 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-klasse-gold ${id === "horario" ? "col-span-2 border border-border" : ""} ${tab === id || (tab === "alunos" && id === "chamada") ? "bg-klasse-gold text-klasse-gold-900" : id === "horario" ? "bg-card text-foreground" : "bg-muted text-foreground"}`}>
         {label}
       </button>)}
     </div>
