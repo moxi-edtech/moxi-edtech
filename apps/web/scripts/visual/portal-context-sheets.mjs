@@ -442,7 +442,9 @@ async function validateDashboardNavigation() {
         {id:"periodo-aberto",numero:2,data_inicio:"2000-01-01",data_fim:"2099-12-31",trava_notas_em:null}
       ]}});
       if (path === "/api/professor/pauta") return route.fulfill({json:[
-        {aluno_id:"fixture-student",matricula_id:"fixture-enrollment",nome:"Aluno sintético",numero_chamada:1,mac:12,npt:14,mt:13}
+        new URL(route.request().url()).searchParams.get("turmaId") === "turma-manha"
+          ? {aluno_id:"aluno-manha",matricula_id:"mat-manha",nome:"Aluno da manhã",numero_chamada:1,mac:13,npt:15,mt:14}
+          : {aluno_id:"fixture-student",matricula_id:"fixture-enrollment",nome:"Aluno sintético",numero_chamada:1,mac:12,npt:14,mt:13}
       ],headers:{"x-klasse-grade-max":"20","x-klasse-grade-components":"MAC,NPT"}});
       const data = path.endsWith("/calendario") ? {ok:true,periodos:[],items:[{id:"evt",nome:"Reunião sintética",descricao:"Detalhe do evento",data_inicio:"2099-12-01",data_fim:"2099-12-01",tipo:"REUNIAO"}]} : path.endsWith("/avisos") ? {ok:true,avisos:[{id:"notice",titulo:"Circular sintética",resumo:"Mensagem"}]}
         : path.endsWith("/financeiro") ? {ok:true,mensalidades:[{id:"month",competencia:"2026-11",valor:500,status:"pendente"}],servicos:[{id:"service",nome:"Serviço sintético",valor:500,status:"pendente",acao:{label:"Consultar",href:"/aluno/documentos?servico=DOC"}}],movimentos:[]}
@@ -530,7 +532,7 @@ async function validateDashboardNavigation() {
     await close();
     console.log("Drawer footprint (diagnostic, not physical-device heap budget):",JSON.stringify({initial:initialFootprint,visited:visitedFootprint,closed:await footprint()}));
     await page.getByRole("button",{name:/Biologia/}).first().click();
-    await dialog.getByText("Aluno da manhã",{exact:true}).waitFor();
+    await dialog.getByRole("region",{name:"Alunos da turma",exact:true}).getByText("Aluno da manhã",{exact:true}).waitFor();
     assert.equal(await dialog.getByText("Aluno sintético",{exact:true}).count(),0);
     const singleDepth = await page.evaluate(() => history.length);
     await assertNoRepeat(["/api/*"], () => tab("Chamada"), "Primeira entrada na turma com disciplina única");
