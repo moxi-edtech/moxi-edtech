@@ -274,6 +274,9 @@ try {
       await agendaButton.click();
       const aulaSheet=page.getByRole("dialog",{name:"Matemática"});
       await aulaSheet.getByText("Sala sintética",{exact:true}).waitFor();
+      await aulaSheet.getByText("08:00 – 08:45",{exact:true}).waitFor();
+      assert.equal(await aulaSheet.getByText("Sem turma",{exact:true}).count(),0);
+      assert.match(await aulaSheet.locator("dd").first().innerText(), /7.*Classe/);
       await page.keyboard.press("Escape");
       await aulaSheet.waitFor({state:"hidden"});
 
@@ -545,6 +548,9 @@ async function validateDashboardNavigation() {
     assert.equal(await page.evaluate(() => history.length),singleDepth);
     await close();
     await page.locator('button[aria-expanded][aria-haspopup="dialog"]').filter({hasText:"08:00"}).first().click();
+    await dialog.getByText("08:00 – 08:45",{exact:true}).waitFor();
+    assert.equal(await dialog.getByText("Sem turma",{exact:true}).count(),0);
+    assert.match(await dialog.locator("dd").first().innerText(), /7.*Classe/);
     for (const [label,title] of [["Chamada","Registar chamada"],["Notas","Lançamento de notas"],["Plano de aula","Planos de aula"]]) await child(label,title);
     await close();
     for (const [label,title] of [["Ver calendário","Calendário académico"],["Calendário de Avaliações","Calendário de avaliações"]]) {
