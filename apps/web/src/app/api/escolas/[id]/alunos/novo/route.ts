@@ -1,3 +1,4 @@
+import { retryRolledBackTransaction } from "@/lib/student-integrity/retry-transaction";
 import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -77,9 +78,9 @@ export async function POST(
     // Student and durable Auth job commit together. No external account is
     // created before the database has accepted this identity and plan quota.
     if (!body.email) return NextResponse.json({ok:false,error:'E-mail obrigatório.'},{status:400})
-    const {data:registration,error:registrationErr}=await (s as any).rpc('student_integrity_register',{
+    const {data:registration,error:registrationErr}=await retryRolledBackTransaction<{data:any;error:{code?:string;message?:string}|null}>(() => (s as any).rpc('student_integrity_register',{
       p_escola_id:resolvedEscolaId,p_payload:body,
-    })
+    }))
     if (isIdentityConflict(registrationErr?.message)) return identityConflictResponse(s as any,resolvedEscolaId,'registration')
     if (registrationErr?.message==='PLAN_LIMIT') {
       const check=await checkAlunoPlanLimit(s as any,resolvedEscolaId,1)
