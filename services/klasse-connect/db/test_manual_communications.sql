@@ -35,6 +35,7 @@ SELECT set_config('request.jwt.claim.sub','a4000000-0000-4000-8000-000000000001'
 DO $$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; t uuid:='a1000000-0000-4000-8000-000000000004'; p jsonb; a jsonb; k uuid:=gen_random_uuid(); search_result jsonb;
 BEGIN
+ IF public.klasse_sms_manual(s,'status','student')->>'enabled' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'manual status'; END IF;
  search_result:=public.klasse_sms_manual(s,'search','student',NULL,NULL,'Aluno Manual');
  IF jsonb_array_length(search_result->'items')<>4 OR search_result::text LIKE '%929555%' THEN RAISE EXCEPTION 'search privacy or scope'; END IF;
  IF jsonb_array_length(public.klasse_sms_manual(s,'search','course',NULL,NULL,'Curso Manual')->'items')<>1 THEN RAISE EXCEPTION 'course search'; END IF;
@@ -47,11 +48,19 @@ BEGIN
  a:=public.klasse_sms_manual(s,'enqueue','classroom',t,'notice',NULL,k,p->>'preview');
  IF a->>'total' IS DISTINCT FROM '2' OR a->>'existing' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'manual enqueue'; END IF;
  IF public.klasse_sms_manual(s,'enqueue','classroom',t,'notice',NULL,k,p->>'preview')->>'existing' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'manual replay'; END IF;
+ IF jsonb_array_length(public.klasse_sms_manual(s,'history','student')->'items')<>1 THEN RAISE EXCEPTION 'manual history'; END IF;
  IF public.klasse_sms_manual(s,'preview','classroom',t,'notice')->>'total' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'duplicate template contact'; END IF;
  IF (public.klasse_sms_manual(s,'preview','classroom',t,'meeting')->>'remaining')::int<>(p->>'remaining')::int-2 THEN RAISE EXCEPTION 'shared budget'; END IF;
  BEGIN PERFORM public.klasse_sms_manual('10000000-0000-4000-8000-000000000002','search','student',NULL,NULL,'Aluno'); RAISE EXCEPTION 'cross tenant'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.klasse_connect_manage(s,'issue','not allowed'); RAISE EXCEPTION 'secretaria gained modem privilege'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','20000000-0000-4000-8000-000000000001',true);
+DO $$ BEGIN
+ IF jsonb_array_length(public.klasse_sms_manual('10000000-0000-4000-8000-000000000001','history','student')->'items')<>0 THEN RAISE EXCEPTION 'history actor leak'; END IF;
+END $$;
+SELECT set_config('request.jwt.claim.sub','a4000000-0000-4000-8000-000000000001',true);
 RESET ROLE;
 DO $$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; j uuid;
@@ -59,6 +68,9 @@ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE origin_kind='manual')<>2 THEN RAISE EXCEPTION 'duplicate physical job'; END IF;
  SELECT id INTO j FROM klasse_connect_private.sms_outbox WHERE origin_kind='manual' AND origin_aluno='a2000000-0000-4000-8000-000000000001';
  IF j IS NULL OR NOT klasse_connect_private.manual_sms_still_valid(s,j) THEN RAISE EXCEPTION 'manual START predicate'; END IF;
+ UPDATE klasse_connect_private.sms_outbox SET approved_by=NULL WHERE id=j;
+ IF klasse_connect_private.manual_sms_still_valid(s,j) THEN RAISE EXCEPTION 'deleted actor allowed'; END IF;
+ UPDATE klasse_connect_private.sms_outbox SET approved_by='a4000000-0000-4000-8000-000000000001' WHERE id=j;
  UPDATE klasse_connect_private.sms_guardian_consent SET revoked_at=now() WHERE escola_id=s AND aluno_id='a2000000-0000-4000-8000-000000000001';
  IF klasse_connect_private.manual_sms_still_valid(s,j) THEN RAISE EXCEPTION 'revoked consent START'; END IF;
  UPDATE public.escola_users SET papel='professor' WHERE escola_id=s AND user_id='a4000000-0000-4000-8000-000000000001';

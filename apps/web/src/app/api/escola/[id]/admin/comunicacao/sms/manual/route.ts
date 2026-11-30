@@ -7,6 +7,7 @@ export const dynamic="force-dynamic";
 const kind=z.enum(["student","classroom","class","course"]);
 const template=z.enum(["notice","meeting","contact"]);
 const schema=z.discriminatedUnion("action",[
+ z.object({action:z.literal("history"),kind:z.literal("student")}).strict(),
  z.object({action:z.literal("search"),kind,search:z.string().trim().min(2).max(80)}).strict(),
  z.object({action:z.literal("preview"),kind,scope:z.string().uuid(),template}).strict(),
  z.object({action:z.literal("enqueue"),kind,scope:z.string().uuid(),template,key:z.string().uuid(),preview:z.string().regex(/^[a-f0-9]{64}$/)}).strict()
@@ -25,7 +26,7 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
   if(body.status!==200)return reply(body.status,{ok:false,error:body.error});
   const p=schema.safeParse(body.value);if(!p.success)return reply(400,{ok:false,error:"Pedido inválido."});
   const d=p.data;
-  const result=await db.rpc("klasse_sms_manual",{p_school:school,p_action:d.action,p_kind:d.kind,p_scope:d.action==="search"?null:d.scope,p_template:d.action==="search"?null:d.template,p_search:d.action==="search"?d.search:null,p_key:d.action==="enqueue"?d.key:null,p_preview:d.action==="enqueue"?d.preview:null});
+  const result=await db.rpc("klasse_sms_manual",{p_school:school,p_action:d.action,p_kind:d.kind,p_scope:d.action==="preview"||d.action==="enqueue"?d.scope:null,p_template:d.action==="preview"||d.action==="enqueue"?d.template:null,p_search:d.action==="search"?d.search:null,p_key:d.action==="enqueue"?d.key:null,p_preview:d.action==="enqueue"?d.preview:null});
   if(result.error){
    const messages:Record<string,string>={MANUAL_SMS_DISABLED:"Envio manual ainda não disponibilizado para esta escola.",AUDIENCE_TOO_LARGE:"Mais de 100 contactos. Seleccione uma turma ou um grupo menor.",AUDIENCE_CHANGED:"Os destinatários ou as autorizações mudaram. Reveja a pré-visualização.",MANUAL_SMS_BUDGET:"Não há capacidade suficiente para todos os destinatários.",IDEMPOTENCY_CONFLICT:"Este pedido já foi utilizado."};
    return reply(result.error.code==="42501"?403:result.error.code==="22023"?409:503,{ok:false,error:messages[result.error.message]??"Não foi possível concluir o pedido."});

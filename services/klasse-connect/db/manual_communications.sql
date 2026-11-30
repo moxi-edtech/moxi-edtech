@@ -29,8 +29,9 @@ ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_outbox_origin_c
  ELSE false END);
 ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_manual_origin_contract CHECK (
  CASE WHEN origin_kind='manual' THEN
- (manual_batch_id IS NOT NULL AND manual_evidence_id IS NOT NULL AND approved_by IS NOT NULL) IS TRUE
+ (manual_batch_id IS NOT NULL AND manual_evidence_id IS NOT NULL) IS TRUE
  ELSE manual_batch_id IS NULL AND manual_evidence_id IS NULL END);
+CREATE INDEX sms_manual_actor_recent ON klasse_connect_private.sms_manual_batches(escola_id,requested_by,created_at DESC,id);
 CREATE UNIQUE INDEX sms_manual_batch_phone ON klasse_connect_private.sms_outbox(escola_id,manual_batch_id,destination) WHERE origin_kind='manual';
 CREATE INDEX sms_manual_school_day ON klasse_connect_private.sms_outbox(escola_id,origin_day,destination) WHERE origin_kind='manual';
 
@@ -101,11 +102,25 @@ DECLARE u uuid:=auth.uid(); n timestamptz:=clock_timestamp(); d date; body_text 
  rows_json jsonb; total_count integer; raw_count integer; budget integer; digest_value text; j uuid; r record;
 BEGIN
  IF NOT klasse_connect_private.manual_sms_actor(p_school,u) THEN RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
- IF p_action IS NULL OR p_action NOT IN ('search','preview','enqueue') OR p_kind IS NULL OR p_kind NOT IN ('student','classroom','class','course') THEN RAISE EXCEPTION 'INVALID_REQUEST' USING ERRCODE='22023'; END IF;
+ IF p_action IS NULL OR p_action NOT IN ('status','history','search','preview','enqueue') OR p_kind IS NULL OR p_kind NOT IN ('student','classroom','class','course') THEN RAISE EXCEPTION 'INVALID_REQUEST' USING ERRCODE='22023'; END IF;
  -- All reservation paths serialize on the same school modem row. Search is read-only.
  IF p_action='enqueue' THEN
  SELECT * INTO modrow FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
  ELSE SELECT * INTO modrow FROM klasse_connect_private.school_modem WHERE escola_id=p_school; END IF;
+ IF p_action='status' THEN RETURN jsonb_build_object('enabled',coalesce(modrow.manual_sms_enabled AND modrow.automation_enabled,false)); END IF;
+ -- Scoped readback remains available even if the school pauses future manual sends.
+ IF p_action='history' THEN
+ SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id),'[]'::jsonb) INTO rows_json FROM (
+ SELECT b.id,b.template_key,b.total,b.created_at,
+ count(o.id) FILTER(WHERE o.state='accepted')::int AS accepted,
+ count(o.id) FILTER(WHERE o.state IN ('queued','leased','sending') AND (o.state='sending' OR o.expires_at>statement_timestamp()))::int AS pending,
+ count(o.id) FILTER(WHERE o.state='uncertain')::int AS uncertain,
+ count(o.id) FILTER(WHERE o.state='not_sent' OR (o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp()))::int AS not_sent
+ FROM (SELECT * FROM klasse_connect_private.sms_manual_batches WHERE escola_id=p_school AND requested_by=u ORDER BY created_at DESC,id LIMIT 20) b
+ LEFT JOIN klasse_connect_private.sms_outbox o ON o.escola_id=b.escola_id AND o.manual_batch_id=b.id
+ GROUP BY b.id,b.template_key,b.total,b.created_at) x;
+ RETURN jsonb_build_object('items',rows_json);
+ END IF;
  IF NOT FOUND OR NOT modrow.manual_sms_enabled OR NOT modrow.automation_enabled THEN RAISE EXCEPTION 'MANUAL_SMS_DISABLED' USING ERRCODE='42501'; END IF;
  n:=clock_timestamp(); d:=(n AT TIME ZONE 'Africa/Luanda')::date;
  IF p_action='search' THEN
