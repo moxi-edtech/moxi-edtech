@@ -4,7 +4,7 @@ CREATE TABLE klasse_connect_private.sms_outbox (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
  idempotency_key uuid NOT NULL,
- origin_kind text CHECK(origin_kind IN ('finance_charge')),
+ origin_kind text CHECK(origin_kind IN ('finance_charge','automation')),
  destination text NOT NULL CHECK(destination ~ '^\+[1-9][0-9]{6,14}$'),
  body text NOT NULL CHECK(char_length(body) BETWEEN 1 AND 70 AND btrim(body)<>''),
  created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
@@ -117,6 +117,12 @@ BEGIN
    IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','conflict'); END IF;
    IF j.origin_kind='finance_charge' THEN
      IF NOT klasse_connect_private.finance_still_valid(g.escola_id,j.id) THEN
+       UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n WHERE id=j.id;
+       RETURN jsonb_build_object('ok',false,'code','conflict');
+     END IF;
+   END IF;
+   IF j.origin_kind='automation' THEN
+     IF NOT klasse_connect_private.automation_still_valid(g.escola_id,j.id) THEN
        UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,started_at=n,finished_at=n WHERE id=j.id;
        RETURN jsonb_build_object('ok',false,'code','conflict');
      END IF;

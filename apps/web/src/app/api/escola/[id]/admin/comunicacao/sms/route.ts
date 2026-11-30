@@ -9,6 +9,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("issue"), label: z.string().trim().min(1).max(80) }).strict(),
   z.object({ action: z.literal("bind_modem"), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
   z.object({ action: z.literal("revoke"), id: z.string().uuid() }).strict(),
+  z.object({ action: z.literal("automation"), event: z.string().regex(/^[a-z_]+\.[a-z_0-9]+$/).max(64), enabled: z.boolean() }).strict(),
   z.object({ action: z.literal("test"), key: z.string().uuid(), phone: z.string().regex(/^\+2449[0-9]{8}$/), consent: z.literal(true) }).strict(),
 ]);
 const reply = (status: number, data: object) => NextResponse.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -33,7 +34,10 @@ export async function GET(_:Request,ctx:Context) {
     if(a.response) return a.response;
     const r=await a.db.rpc("klasse_connect_central",{p_school:a.school,p_action:"list"});
     if(r.error) return failure(r.error);
-    return reply(200,{ok:true,data:{...r.data,test_enabled:r.data?.test_enabled===true&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"}});
+    const automation = process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED==="true"
+      ?await a.db.rpc("klasse_sms_automation_settings",{p_school:a.school}):null;
+    if(automation?.error)return failure(automation.error);
+    return reply(200,{ok:true,data:{...r.data,automations:automation?.data??null,test_enabled:r.data?.test_enabled===true&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"}});
   } catch {return reply(503,{ok:false,error:"Operação indisponível."});}
 }
 export async function POST(request:Request,ctx:Context) {
@@ -56,6 +60,12 @@ export async function POST(request:Request,ctx:Context) {
     if(!p.success) return reply(400,{ok:false,error:"Pedido inválido."});
     const d=p.data;
     if(d.action==="test"&&process.env.KLASSE_CONNECT_QUEUE_ENABLED!=="true") return reply(403,{ok:false,error:"Teste ainda indisponível."});
+    if(d.action==="automation"){
+      if(process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED!=="true")return reply(403,{ok:false,error:"Automações indisponíveis."});
+      const settings=await a.db.rpc("klasse_sms_automation_settings",{p_school:a.school,p_event:d.event,p_enabled:d.enabled});
+      if(settings.error)return failure(settings.error);
+      return reply(200,{ok:true,data:settings.data});
+    }
     const r=d.action==="test"
       ?await a.db.rpc("klasse_connect_central",{p_school:a.school,p_action:"test",p_key:d.key,p_phone:d.phone,p_consent:d.consent})
       :await a.db.rpc("klasse_connect_manage",{p_school:a.school,p_action:d.action,p_label:d.action==="issue"?d.label:d.action==="bind_modem"?d.fingerprint:null,p_gateway:d.action==="revoke"?d.id:null});

@@ -13,9 +13,10 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { buildContextualPortalHref } from "@/lib/navigation";
 
 type Host = {id:string;label:string;connection_state:string;modem_state:string;active_host:boolean;last_seen_at:string|null};
-type Job = {id:string;state:string;recipient:string;created_at:string;finished_at:string|null;host:string|null;is_test:boolean;origin_kind?:string|null};
-type Data = {items:Host[];queue:Job[];modem_bound:boolean;test_enabled:boolean;as_of:string};
-type Modal = "setup"|"test"|"revoke"|null;
+type Job = {id:string;state:string;recipient:string;created_at:string;finished_at:string|null;host:string|null;is_test:boolean;origin_kind?:string|null;automation_event?:string|null};
+type AutomationEvent={key:string;category:string;label:string;implemented:boolean;enabled:boolean};
+type Data = {automations?:{pilot_enabled:boolean;events:AutomationEvent[]}|null;items:Host[];queue:Job[];modem_bound:boolean;test_enabled:boolean;as_of:string};
+type Modal = "setup"|"test"|"revoke"|"automations"|null;
 const labels:Record<string,string> = {
   online:"Online",offline:"Offline",pending:"Por associar",expired:"Expirado",revoked:"Revogado",
   ready_for_test:"Detectado",absent:"Sem modem",unverified:"Por verificar",not_ready:"Indisponível",
@@ -140,6 +141,7 @@ function SmsCentral({id}:{id:string}) {
           <CardContent><div className="text-3xl font-semibold tabular-nums">{data.items.filter(h=>h.connection_state==="online").length}</div><p className="text-sm text-muted-foreground">Online · {data.items.filter(h=>!["revoked","expired"].includes(h.connection_state)).length} registados</p></CardContent>
         </Card>
       </div>
+      {data.automations&&<Card><CardHeader><CardTitle>Automações SMS</CardTitle></CardHeader><CardContent className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium">{data.automations.events.filter(e=>e.implemented&&e.enabled).length} preferências activas</p><p className="text-xs text-muted-foreground">{data.automations.pilot_enabled?"Piloto habilitado":"Piloto ainda indisponível"}</p></div><Button variant="outline" onClick={()=>{setNotice("");setModal("automations");}}>Configurar automações</Button></CardContent></Card>}
       <Card><CardHeader><CardTitle>Computadores autorizados</CardTitle></CardHeader><CardContent className="divide-y divide-border">
         {!data.items.length&&<p className="text-sm text-muted-foreground">Nenhum computador associado.</p>}
         {data.items.map(h=><div key={h.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -152,11 +154,11 @@ function SmsCentral({id}:{id:string}) {
       <Card><CardHeader className="flex-row flex-wrap items-center justify-between gap-3"><CardTitle>Mensagens recentes</CardTitle>
         <label className="text-sm">Estado <select className={field+" ml-2 max-w-48"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos</option>{["queued","leased","sending","accepted","uncertain","not_sent","expired"].map(s=><option key={s} value={s}>{stateLabel(s)}</option>)}</select></label>
       </CardHeader><CardContent>
-        {!jobs.length?<p className="text-sm text-muted-foreground">Nenhuma mensagem neste estado.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="py-2 pr-3">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{(j.is_test||j.origin_kind==="finance_charge")&&<span className="block font-sans text-xs text-muted-foreground">{j.is_test?"Teste":"Propina"}</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{stateLabel(j.state)}</Badge></td><td className="py-3 pr-3">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
+        {!jobs.length?<p className="text-sm text-muted-foreground">Nenhuma mensagem neste estado.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="py-2 pr-3">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{(j.is_test||j.origin_kind==="finance_charge"||j.origin_kind==="automation")&&<span className="block font-sans text-xs text-muted-foreground">{j.is_test?"Teste":j.origin_kind==="automation"?(data.automations?.events.find(e=>e.key===j.automation_event)?.label??"Automação"):"Propina"}</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{stateLabel(j.state)}</Badge></td><td className="py-3 pr-3">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
         <p className="mt-3 text-xs text-muted-foreground">Últimos 50 registos · Actualizado {date(data.as_of)}</p>
       </CardContent></Card>
     </>}
-    <ModalShell open={modal!==null} title={modal==="setup"?"Configuração do KLASSE Connect":modal==="test"?"Enviar SMS de teste":"Revogar computador"} onClose={close}>
+    <ModalShell open={modal!==null} title={modal==="setup"?"Configuração do KLASSE Connect":modal==="test"?"Enviar SMS de teste":modal==="automations"?"Automações SMS":"Revogar computador"} onClose={close}>
       <div className="space-y-4 text-sm">
         {modal==="setup"&&<>
           <p className="text-xs text-muted-foreground">Passo {step+1} de 3</p>
@@ -167,6 +169,12 @@ function SmsCentral({id}:{id:string}) {
           <label className="block">Número angolano<input className={field+" mt-2 w-full"} type="tel" value={phone} onChange={e=>setPhone(e.target.value)} maxLength={13} disabled={busy||attempted}/></label>
           <label className="flex gap-2 items-start"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy||attempted}/> Confirmo que este número autorizou o envio de teste.</label>
           <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||!consent||!data?.test_enabled} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent})){close();}}}><Send/> {attempted?"Verificar / repetir pedido":"Enviar teste"}</Button>
+        </>}
+        {modal==="automations"&&data?.automations&&<>
+          {["financeiro","academico","secretaria","operacional"].map(category=><section key={category} className="space-y-2"><h3 className="font-semibold capitalize">{category==="academico"?"Académico":category}</h3>
+            {data.automations!.events.filter(e=>e.category===category).map(e=><label key={e.key} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span>{e.label}{!e.implemented&&<span className="block text-xs text-muted-foreground">Em desenvolvimento</span>}</span><input type="checkbox" checked={e.enabled&&e.implemented} disabled={busy||!e.implemented} onChange={event=>void act({action:"automation",event:e.key,enabled:event.target.checked})} aria-label={e.label}/></label>)}
+          </section>)}
+          <Button variant="outline" onClick={close}>Concluir</Button>
         </>}
         {modal==="revoke"&&target&&<><p>O computador {target.label} deixará de poder processar novas mensagens. A fila da escola será preservada.</p><Button tone="red" loading={busy} onClick={async()=>{if(await act({action:"revoke",id:target.id}))close();}}><Trash2/> Confirmar revogação</Button></>}
         {notice&&<p role="status" className="text-muted-foreground">{notice}</p>}

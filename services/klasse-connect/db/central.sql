@@ -16,7 +16,7 @@ BEGIN
  IF p_action='list' THEN
    SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
    SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id),'[]'::jsonb) INTO result
-   FROM (SELECT o.id,o.created_at,o.finished_at,o.is_test,o.origin_kind,
+   FROM (SELECT o.id,o.created_at,o.finished_at,o.is_test,o.origin_kind,to_jsonb(o)->>'automation_event' AS automation_event,
      CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=n THEN 'expired' ELSE o.state END AS state,
      '••••'||right(o.destination,4) AS recipient,
      g.label AS host

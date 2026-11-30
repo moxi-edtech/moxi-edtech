@@ -9,6 +9,7 @@ ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN consent_at timestamptz;
 ALTER TABLE klasse_connect_private.sms_outbox ADD CHECK (
  (origin_kind IS NULL AND origin_matricula IS NULL AND origin_aluno IS NULL AND origin_day IS NULL AND consent_at IS NULL)
  OR (origin_kind='finance_charge' AND origin_matricula IS NOT NULL AND origin_aluno IS NOT NULL AND origin_day IS NOT NULL AND consent_at IS NOT NULL AND NOT is_test)
+ OR (origin_kind='automation' AND origin_matricula IS NULL AND origin_aluno IS NOT NULL AND origin_day IS NOT NULL AND consent_at IS NULL AND NOT is_test)
 );
 CREATE UNIQUE INDEX sms_finance_daily_student ON klasse_connect_private.sms_outbox(escola_id,origin_aluno,origin_day) WHERE origin_kind='finance_charge';
 CREATE INDEX sms_finance_daily_school ON klasse_connect_private.sms_outbox(escola_id,origin_day) WHERE origin_kind='finance_charge';
@@ -76,8 +77,8 @@ BEGIN
  END IF;
  IF p_consent IS DISTINCT FROM true OR p_contact_version IS DISTINCT FROM v_version
  THEN RAISE EXCEPTION 'CONSENT_REQUIRED' USING ERRCODE='22023'; END IF;
- SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind='finance_charge'
-   AND origin_aluno=c.aluno_id AND origin_day=d;
+ SELECT * INTO j FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind IN ('finance_charge','automation')
+   AND origin_aluno=c.aluno_id AND origin_day=d ORDER BY created_at,id LIMIT 1;
  IF FOUND THEN RETURN jsonb_build_object('id',j.id,'state',j.state,'existing',true); END IF;
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE escola_id=p_school AND origin_kind='finance_charge' AND origin_day=d)>=20
  THEN RAISE EXCEPTION 'FINANCE_SMS_LIMIT' USING ERRCODE='22023'; END IF;
