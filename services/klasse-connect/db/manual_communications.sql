@@ -247,4 +247,59 @@ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_manual(uuid,text,text,uuid,text,text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_manual(uuid,text,text,uuid,text,text,uuid,text) TO authenticated;
+-- Reserve the campaign and its financial SMS jobs in one transaction.
+CREATE FUNCTION public.klasse_sms_finance_campaign(
+  p_school uuid, p_year uuid, p_key uuid, p_name text, p_targets jsonb
+) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+DECLARE
+  campaign record;
+  target record;
+  job jsonb;
+  jobs uuid[] := '{}';
+  phones text[] := '{}';
+  phone text;
+  signature text;
+BEGIN
+  IF auth.uid() IS NULL OR p_school IS NULL OR p_key IS NULL OR p_year IS NULL OR
+     nullif(btrim(p_name),'') IS NULL OR jsonb_typeof(p_targets) IS DISTINCT FROM 'array'
+  THEN RAISE EXCEPTION 'INVALID_CAMPAIGN' USING ERRCODE='22023'; END IF;
+  IF jsonb_array_length(p_targets)=0 THEN RAISE EXCEPTION 'EMPTY_CAMPAIGN' USING ERRCODE='22023'; END IF;
+  signature := encode(sha256(convert_to(jsonb_build_array(p_school,p_year,p_name,p_targets)::text,'UTF8')),'hex');
+  INSERT INTO public.financeiro_campanhas_cobranca
+    (id,escola_id,nome,canal,status,data_agendamento,criado_por,destinatarios_stats)
+  VALUES (p_key,p_school,p_name,'sms','enviando',now(),auth.uid(),jsonb_build_object('signature',signature))
+  ON CONFLICT (id) DO NOTHING RETURNING * INTO campaign;
+  IF NOT FOUND THEN
+    SELECT * INTO campaign FROM public.financeiro_campanhas_cobranca
+    WHERE id=p_key AND escola_id=p_school AND criado_por=auth.uid() AND canal='sms'
+      AND destinatarios_stats->>'signature'=signature;
+    IF NOT FOUND THEN RAISE EXCEPTION 'CAMPAIGN_CONFLICT' USING ERRCODE='22023'; END IF;
+    RETURN to_jsonb(campaign);
+  END IF;
+  FOR target IN SELECT * FROM jsonb_to_recordset(p_targets) AS t(matricula uuid,version text)
+  LOOP
+    SELECT regexp_replace(a.telefone_responsavel,'[ ()-]','','g') INTO phone
+    FROM public.matriculas m JOIN public.alunos a ON a.id=m.aluno_id AND a.escola_id=m.escola_id
+    WHERE m.escola_id=p_school AND m.session_id=p_year AND m.id=target.matricula;
+    IF NOT FOUND OR phone IS NULL THEN RAISE EXCEPTION 'AUDIENCE_CHANGED' USING ERRCODE='22023'; END IF;
+    -- The preview checks the live debt, authorisation, feature and contact.
+    job := public.klasse_connect_finance(p_school,'preview',target.matricula);
+    IF (job->>'contact_version') IS DISTINCT FROM target.version THEN
+      RAISE EXCEPTION 'AUDIENCE_CHANGED' USING ERRCODE='22023';
+    END IF;
+    phone := right(phone,9);
+    IF NOT phone=ANY(phones) THEN
+      job := public.klasse_connect_finance(p_school,'enqueue',target.matricula,target.version,true);
+      phones := array_append(phones,phone);
+      jobs := array_append(jobs,(job->>'id')::uuid);
+    END IF;
+  END LOOP;
+  UPDATE public.financeiro_campanhas_cobranca
+  SET destinatarios_stats=jsonb_build_object('signature',signature,'tipo','selecionados','total',cardinality(jobs),'jobs',jobs)
+  WHERE id=p_key AND escola_id=p_school RETURNING * INTO STRICT campaign;
+  RETURN to_jsonb(campaign);
+END $;
+REVOKE ALL ON FUNCTION public.klasse_sms_finance_campaign(uuid,uuid,uuid,text,jsonb) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_finance_campaign(uuid,uuid,uuid,text,jsonb) TO authenticated;
+
 COMMIT;

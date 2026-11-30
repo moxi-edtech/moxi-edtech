@@ -2,6 +2,7 @@
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { normalizeSmsGuardianPhone, smsFinanceContactVersion } from "@/lib/klasse-connect/communication-view";
 import { Plus, X } from "lucide-react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import RadarInadimplenciaActive, {
@@ -50,6 +51,8 @@ export default function SistemaCobrancas() {
   const searchParams = useSearchParams();
   const academicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM);
   const [writeBlockedByAcademicYear, setWriteBlockedByAcademicYear] = useState(false);
+  const campaignRequest = useRef<{identity:string;key:string}|null>(null);
+  const sending = useRef(false);
   const hasFetched = useRef(false);
   const { success, error } = useToast();
 
@@ -135,17 +138,34 @@ export default function SistemaCobrancas() {
       return;
     }
 
+    if(sending.current)return;
+    sending.current=true;
     setSubmitting(true);
     try {
       const alunosSelecionados = Array.from(
         new Set(selecionadosRadar.map((entry) => entry.aluno_id))
       );
       
+      let sms;
+      if(novaCampanha.canal==="sms"){
+        const targets = await Promise.all(selecionadosRadar.map(async entry=>{
+          const phone=normalizeSmsGuardianPhone(entry.telefone);
+          if(!entry.smsTarget || !phone) throw new Error("A selecção inclui um aluno sem contacto ou matrícula elegível.");
+          const {school,matricula}=entry.smsTarget;
+          return {matricula,version:await smsFinanceContactVersion(school,matricula,phone)};
+        }));
+        targets.sort((a,b)=>a.matricula.localeCompare(b.matricula));
+        const school=selecionadosRadar[0].smsTarget!.school;
+        const identity=JSON.stringify([school,academicYearId,novaCampanha.nome,targets]);
+        if(campaignRequest.current?.identity!==identity)campaignRequest.current={identity,key:crypto.randomUUID()};
+        sms={school,key:campaignRequest.current.key,consent:true,targets};
+      }
       const payload = {
+        sms,
         escolaId,
         nome: novaCampanha.nome,
         canal: novaCampanha.canal,
-        templateId: novaCampanha.template_id ?? null,
+        templateId: sms ? null : novaCampanha.template_id ?? null,
         destinatariosTipo: "selecionados",
         destinatariosIds: alunosSelecionados,
         dataAgendamento: new Date().toISOString(),
@@ -164,7 +184,8 @@ export default function SistemaCobrancas() {
         throw new Error(json?.error || json?.message || "Erro ao criar campanha.");
       }
 
-      success("Campanha criada com sucesso.");
+      success(sms ? "Cobranças registadas na fila de SMS." : "Campanha criada com sucesso.");
+      campaignRequest.current=null;
       setMostrarCriarCampanha(false);
       
       const created = json.campaign ?? json.data;
@@ -180,6 +201,7 @@ export default function SistemaCobrancas() {
       const message = err instanceof Error ? err.message : "Erro desconhecido";
       error(message);
     } finally {
+      sending.current=false;
       setSubmitting(false);
     }
   };
@@ -339,13 +361,13 @@ export default function SistemaCobrancas() {
                       required
                     >
                       <option value="whatsapp">WhatsApp</option>
-                      <option value="sms">SMS</option>
+                      <option value="sms" disabled={!selecionadosRadar.length || selecionadosRadar.some(entry=>!entry.smsTarget || !normalizeSmsGuardianPhone(entry.telefone))}>SMS</option>
                       <option value="email">Email</option>
                       <option value="push">Push</option>
                     </select>
                   </div>
 
-                  <div>
+                  {novaCampanha.canal==="sms" ? <p className="text-sm">KLASSE: consulte a situação financeira no portal da escola.</p> : <div>
                     <label className="block text-sm font-semibold text-foreground mb-1.5">Template</label>
                     <select
                       value={novaCampanha.template_id ?? ""}
@@ -359,16 +381,17 @@ export default function SistemaCobrancas() {
                         </option>
                       ))}
                     </select>
-                  </div>
+                  </div>}
                 </div>
 
+                {novaCampanha.canal==="sms" && <p className="text-xs text-muted-foreground">Ao enviar, confirma a autorização dos contactos seleccionados.</p>}
                 <div className="pt-2">
                   <button
                     type="submit"
                     disabled={submitting || writeBlockedByAcademicYear}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 py-3 text-sm font-bold text-white transition-all hover:bg-emerald/90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {submitting ? "A criar campanha..." : "Disparar Campanha"}
+                    {submitting ? "A registar…" : novaCampanha.canal==="sms" ? "Enviar SMS" : "Disparar Campanha"}
                   </button>
                   {selecionadosRadar.length === 0 && (
                     <p className="text-center text-xs text-rose-600 mt-2 font-medium">

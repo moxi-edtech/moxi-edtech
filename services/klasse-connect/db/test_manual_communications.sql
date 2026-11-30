@@ -33,6 +33,39 @@ INSERT INTO public.profiles VALUES('a4000000-0000-4000-8000-000000000001',NULL);
 INSERT INTO public.escola_users VALUES('10000000-0000-4000-8000-000000000001','a4000000-0000-4000-8000-000000000001','k12','secretaria',NULL);
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','a4000000-0000-4000-8000-000000000001',true);
+
+SAVEPOINT campaign_test;
+RESET ROLE;
+CREATE TABLE IF NOT EXISTS public.financeiro_campanhas_cobranca (
+ id uuid PRIMARY KEY, escola_id uuid, nome text, canal text, status text, data_agendamento timestamptz,
+ criado_por uuid, destinatarios_stats jsonb
+);
+GRANT SELECT,INSERT,UPDATE ON public.financeiro_campanhas_cobranca TO authenticated;
+GRANT SELECT ON public.matriculas,public.alunos TO authenticated;
+UPDATE public.escola_users SET papel='admin' WHERE user_id=auth.uid();
+UPDATE klasse_connect_private.school_modem SET finance_sms_enabled=true WHERE escola_id='10000000-0000-4000-8000-000000000001';
+INSERT INTO public.school_operating_profiles(school_id,status,finance_model,effective_from) VALUES('10000000-0000-4000-8000-000000000001','active','tuition',current_date-1);
+INSERT INTO public.mensalidades(escola_id,aluno_id,ano_letivo,status,data_vencimento,valor_previsto,valor_pago_total)
+SELECT escola_id,id,'2027','pendente',current_date-1,100,0 FROM public.alunos WHERE id::text LIKE 'a2000000-%';
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+ s uuid:='10000000-0000-4000-8000-000000000001';
+ y uuid:='a1000000-0000-4000-8000-000000000001';
+ k uuid:=gen_random_uuid(); targets jsonb; campaign jsonb;
+BEGIN
+ SELECT jsonb_agg(jsonb_build_object('matricula',id,'version',public.klasse_connect_finance(s,'preview',id)->>'contact_version') ORDER BY id)
+ INTO targets FROM public.matriculas WHERE session_id=y AND id::text LIKE 'a3000000-%';
+ BEGIN
+  PERFORM public.klasse_sms_finance_campaign(s,y,k,'teste',jsonb_set(targets,'{3,version}','"invalid"'));
+  RAISE EXCEPTION 'accepted changed contact';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ IF EXISTS(SELECT 1 FROM public.financeiro_campanhas_cobranca WHERE id=k) THEN RAISE EXCEPTION 'partial campaign'; END IF;
+ campaign:=public.klasse_sms_finance_campaign(s,y,k,'teste',targets);
+ IF (campaign#>>'{destinatarios_stats,total}')::int IS DISTINCT FROM 3 THEN RAISE EXCEPTION 'expected three unique contacts'; END IF;
+ IF public.klasse_sms_finance_campaign(s,y,k,'teste',targets) IS DISTINCT FROM campaign THEN RAISE EXCEPTION 'campaign retry changed'; END IF;
+END $$;
+ROLLBACK TO SAVEPOINT campaign_test;
 DO $$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; t uuid:='a1000000-0000-4000-8000-000000000004'; p jsonb; a jsonb; k uuid:=gen_random_uuid(); search_result jsonb;
 BEGIN
