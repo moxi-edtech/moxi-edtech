@@ -10,7 +10,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM jsonb_object_keys(p_patch) k WHERE k NOT IN ('nome','nome_anterior','email','telefone','data_nascimento','sexo','bi_numero','tipo_documento','numero_documento','naturalidade','provincia','pai_nome','mae_nome','nif','endereco','encarregado_email','encarregado_relacao','responsavel','telefone_responsavel','responsavel_financeiro_nome','responsavel_financeiro_nif','mesmo_que_encarregado','status','documentos','campos_extras')) THEN RAISE EXCEPTION 'INVALID_PATCH' USING ERRCODE='22023'; END IF;
  v_name_only:=p_patch?'nome' AND (p_patch-ARRAY['nome','nome_anterior']::text[])='{}'::jsonb;
  IF NOT coalesce(public.user_has_role_in_school(p_escola_id,
-   CASE WHEN v_name_only THEN ARRAY['secretaria','admin','admin_escola','staff_admin','financeiro','diretor']::text[] ELSE ARRAY['secretaria','admin','admin_escola','staff_admin','financeiro']::text[] END),false) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+   CASE WHEN v_name_only THEN ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin','financeiro','admin_secretaria','admin_secretario','diretor']::text[] ELSE ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin','financeiro']::text[] END),false) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
  PERFORM internal.student_identity_fence(p_escola_id);
  SELECT * INTO v_student FROM public.alunos WHERE id=p_aluno_id AND escola_id=p_escola_id AND deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'STUDENT_NOT_FOUND' USING ERRCODE='P0002'; END IF;
