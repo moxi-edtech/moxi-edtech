@@ -52,6 +52,17 @@ REVOKE ALL ON TABLE klasse_connect_private.sms_manual_pending FROM PUBLIC,anon,a
 CREATE INDEX sms_manual_pending_dispatch ON klasse_connect_private.sms_manual_pending(escola_id,batch_id,id) WHERE state='pending';
 CREATE INDEX sms_manual_pending_day ON klasse_connect_private.sms_manual_pending(escola_id,origin_day) WHERE state<>'queued';
 CREATE INDEX sms_manual_pending_phone ON klasse_connect_private.sms_manual_pending(escola_id,origin_day,phone);
+CREATE INDEX sms_manual_backlog_school ON klasse_connect_private.sms_manual_pending(escola_id,expires_at) WHERE state<>'queued';
+CREATE OR REPLACE FUNCTION klasse_connect_private.sms_manual_backlog(p_school uuid)
+RETURNS TABLE(pending bigint,oldest_pending timestamptz,expired bigint,not_sent bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT count(*) FILTER(WHERE p.state='pending' AND p.expires_at>statement_timestamp()),
+ min(b.created_at) FILTER(WHERE p.state='pending' AND p.expires_at>statement_timestamp()),
+ count(*) FILTER(WHERE p.state='pending' AND p.expires_at<=statement_timestamp() AND b.created_at>=statement_timestamp()-interval '24 hours'),
+ count(*) FILTER(WHERE p.state='not_sent' AND b.created_at>=statement_timestamp()-interval '24 hours')
+ FROM klasse_connect_private.sms_manual_pending p JOIN klasse_connect_private.sms_manual_batches b ON b.escola_id=p.escola_id AND b.id=p.batch_id
+ WHERE p.state<>'queued' AND (p_school IS NULL OR p.escola_id=p_school)
+$$;
 CREATE OR REPLACE FUNCTION klasse_connect_private.sms_used_on_day(p_school uuid,p_day date)
 RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT (SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind IN ('automation','manual','finance_charge') AND o.origin_day=p_day)

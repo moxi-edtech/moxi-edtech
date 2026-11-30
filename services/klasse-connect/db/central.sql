@@ -6,6 +6,15 @@ ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN is_test boolean NOT NUL
 CREATE INDEX sms_school_recent_idx ON klasse_connect_private.sms_outbox(escola_id,created_at DESC,id);
 CREATE INDEX sms_test_quota_idx ON klasse_connect_private.sms_outbox(escola_id,created_at DESC) WHERE is_test;
 
+-- Empty until the manual audience source is installed, allowing the
+-- incremental central/queue fixtures to run independently.
+CREATE FUNCTION klasse_connect_private.sms_manual_backlog(p_school uuid)
+RETURNS TABLE(pending bigint,oldest_pending timestamptz,expired bigint,not_sent bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT 0::bigint,NULL::timestamptz,0::bigint,0::bigint
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_manual_backlog(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION klasse_connect_private.central(p_school uuid,p_action text,p_key uuid,p_phone text,p_consent boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE hosts jsonb; m klasse_connect_private.school_modem%ROWTYPE;
@@ -26,8 +35,12 @@ BEGIN
    RETURN hosts||jsonb_build_object('modem_bound',m.escola_id IS NOT NULL,
      'test_enabled',coalesce(m.pilot_test_enabled,false),'queue',result,
      'metrics_24h',(SELECT coalesce(jsonb_object_agg(state,total),'{}'::jsonb) FROM
-       (SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=n THEN 'expired' ELSE o.state END AS state,count(*) AS total
-        FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.created_at>=n-interval '24 hours' GROUP BY 1) x));
+       (SELECT state,sum(total)::bigint AS total FROM (
+        SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=n THEN 'expired' ELSE o.state END AS state,count(*) AS total
+        FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.created_at>=n-interval '24 hours' GROUP BY 1
+        UNION ALL SELECT v.state,v.total FROM klasse_connect_private.sms_manual_backlog(p_school) b
+        CROSS JOIN LATERAL (VALUES ('queued',b.pending),('expired',b.expired),('not_sent',b.not_sent)) v(state,total) WHERE v.total>0
+       ) counts GROUP BY state) x));
  ELSIF p_action='test' THEN
    IF p_key IS NULL OR p_phone IS NULL OR p_phone !~ '^\+2449[0-9]{8}$' OR p_consent IS DISTINCT FROM true
      THEN RAISE EXCEPTION 'INVALID_TEST' USING ERRCODE='22023'; END IF;
@@ -74,8 +87,12 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   AND g.paired_at IS NOT NULL AND g.modem_state='ready_for_test' AND g.modem_fingerprint=m.fingerprint
   AND g.last_seen_at>statement_timestamp()-interval '90 seconds')),
  'messages_24h',(SELECT coalesce(jsonb_object_agg(state,total),'{}'::jsonb) FROM
-  (SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp() THEN 'expired' ELSE o.state END AS state,count(*) AS total
-   FROM klasse_connect_private.sms_outbox o WHERE o.created_at>=statement_timestamp()-interval '24 hours' GROUP BY 1) x),
+  (SELECT state,sum(total)::bigint AS total FROM (
+   SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp() THEN 'expired' ELSE o.state END AS state,count(*) AS total
+   FROM klasse_connect_private.sms_outbox o WHERE o.created_at>=statement_timestamp()-interval '24 hours' GROUP BY 1
+   UNION ALL SELECT v.state,v.total FROM klasse_connect_private.sms_manual_backlog(NULL) b
+   CROSS JOIN LATERAL (VALUES ('queued',b.pending),('expired',b.expired),('not_sent',b.not_sent)) v(state,total) WHERE v.total>0
+  ) counts GROUP BY state) x),
  'failures_24h',(SELECT coalesce(jsonb_object_agg(failure_reason,total),'{}'::jsonb) FROM
   (SELECT failure_reason,count(*) AS total FROM klasse_connect_private.sms_outbox WHERE created_at>=statement_timestamp()-interval '24 hours' AND failure_reason IS NOT NULL GROUP BY 1) x)
  );

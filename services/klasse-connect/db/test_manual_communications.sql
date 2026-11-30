@@ -117,6 +117,9 @@ DO $$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; before_count bigint; n integer; i integer; target uuid;
 BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE origin_kind='manual')<>20 OR (SELECT count(*) FROM klasse_connect_private.sms_manual_pending WHERE state='pending')<>830 THEN RAISE EXCEPTION 'initial expansion unbounded'; END IF;
+ IF (SELECT pending FROM klasse_connect_private.sms_manual_backlog(s))<>830 OR (SELECT pending FROM klasse_connect_private.sms_manual_backlog('10000000-0000-4000-8000-000000000002'))<>0 THEN RAISE EXCEPTION 'backlog scope or count'; END IF;
+ IF (klasse_connect_private.sms_school_health(s)->>'queue_pending')::bigint<850 THEN RAISE EXCEPTION 'Super Admin missing pending expansion'; END IF;
+ IF has_function_privilege('authenticated','klasse_connect_private.sms_manual_backlog(uuid)','EXECUTE') THEN RAISE EXCEPTION 'backlog privilege leak'; END IF;
  before_count:=klasse_connect_private.sms_used_on_day(s,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date);
  SELECT id INTO target FROM klasse_connect_private.sms_manual_pending WHERE state='pending' ORDER BY id LIMIT 1;
  UPDATE klasse_connect_private.sms_manual_pending SET expires_at=now()-interval '1 second' WHERE id=target;

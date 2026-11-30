@@ -13,8 +13,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  'automation_enabled',coalesce(m.automation_enabled,false),
  'daily_limit',m.automation_daily_limit,'priority_reserve_percent',m.automation_priority_reserve_percent,
  'normal_remaining',klasse_connect_private.sms_school_remaining(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date),'daily_remaining',klasse_connect_private.sms_school_remaining(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date),
- 'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
- 'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
+ 'queue_pending',q.pending+mb.pending,'oldest_pending_at',least(q.oldest_pending,mb.oldest_pending),
+ 'not_sent_24h',q.not_sent+mb.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired+mb.expired,
  'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,
  'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying,'prequeue_failed_24h',f.total,
  'capture_recovery_pending',r.pending,'capture_recovery_exhausted',r.exhausted)
@@ -38,6 +38,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=e.id
  AND (o.created_at>=statement_timestamp()-interval '24 hours' OR o.state IN ('queued','leased','sending') AND (o.expires_at>statement_timestamp() OR o.state='sending'))
  ) q
+ CROSS JOIN LATERAL klasse_connect_private.sms_manual_backlog(e.id) mb
  CROSS JOIN LATERAL (
  SELECT count(*) FILTER(WHERE outcome='failed') AS failed,count(*) FILTER(WHERE processed_at IS NULL AND attempts>0) AS retrying
  FROM klasse_connect_private.sms_source_signals WHERE escola_id=e.id AND captured_at>=statement_timestamp()-interval '24 hours'

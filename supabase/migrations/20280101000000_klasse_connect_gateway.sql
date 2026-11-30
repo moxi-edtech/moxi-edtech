@@ -515,13 +515,22 @@ END $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_ack_diagnosed(text,uuid,uuid,text,integer,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_ack_diagnosed(text,uuid,uuid,text,integer,text,text) TO service_role;
 
--- SOURCE: central.sql SHA256 7cf74b6bd5a137bae7c97bde550ee71cd3f97f5bce548a51a9b79499f7af0e92
+-- SOURCE: central.sql SHA256 cd555a62a198888d7a757fbc823a850b355d01cca8a28b44b050a299b8119fc0
 -- Candidate, after gateway.sql and queue.sql.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN pilot_test_enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN test_requested_by uuid REFERENCES auth.users(id) ON DELETE SET NULL;
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN is_test boolean NOT NULL DEFAULT false;
 CREATE INDEX sms_school_recent_idx ON klasse_connect_private.sms_outbox(escola_id,created_at DESC,id);
 CREATE INDEX sms_test_quota_idx ON klasse_connect_private.sms_outbox(escola_id,created_at DESC) WHERE is_test;
+
+-- Empty until the manual audience source is installed, allowing the
+-- incremental central/queue fixtures to run independently.
+CREATE FUNCTION klasse_connect_private.sms_manual_backlog(p_school uuid)
+RETURNS TABLE(pending bigint,oldest_pending timestamptz,expired bigint,not_sent bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT 0::bigint,NULL::timestamptz,0::bigint,0::bigint
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.sms_manual_backlog(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION klasse_connect_private.central(p_school uuid,p_action text,p_key uuid,p_phone text,p_consent boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -543,8 +552,12 @@ BEGIN
    RETURN hosts||jsonb_build_object('modem_bound',m.escola_id IS NOT NULL,
      'test_enabled',coalesce(m.pilot_test_enabled,false),'queue',result,
      'metrics_24h',(SELECT coalesce(jsonb_object_agg(state,total),'{}'::jsonb) FROM
-       (SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=n THEN 'expired' ELSE o.state END AS state,count(*) AS total
-        FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.created_at>=n-interval '24 hours' GROUP BY 1) x));
+       (SELECT state,sum(total)::bigint AS total FROM (
+        SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=n THEN 'expired' ELSE o.state END AS state,count(*) AS total
+        FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.created_at>=n-interval '24 hours' GROUP BY 1
+        UNION ALL SELECT v.state,v.total FROM klasse_connect_private.sms_manual_backlog(p_school) b
+        CROSS JOIN LATERAL (VALUES ('queued',b.pending),('expired',b.expired),('not_sent',b.not_sent)) v(state,total) WHERE v.total>0
+       ) counts GROUP BY state) x));
  ELSIF p_action='test' THEN
    IF p_key IS NULL OR p_phone IS NULL OR p_phone !~ '^\+2449[0-9]{8}$' OR p_consent IS DISTINCT FROM true
      THEN RAISE EXCEPTION 'INVALID_TEST' USING ERRCODE='22023'; END IF;
@@ -591,8 +604,12 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
   AND g.paired_at IS NOT NULL AND g.modem_state='ready_for_test' AND g.modem_fingerprint=m.fingerprint
   AND g.last_seen_at>statement_timestamp()-interval '90 seconds')),
  'messages_24h',(SELECT coalesce(jsonb_object_agg(state,total),'{}'::jsonb) FROM
-  (SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp() THEN 'expired' ELSE o.state END AS state,count(*) AS total
-   FROM klasse_connect_private.sms_outbox o WHERE o.created_at>=statement_timestamp()-interval '24 hours' GROUP BY 1) x),
+  (SELECT state,sum(total)::bigint AS total FROM (
+   SELECT CASE WHEN o.state IN ('queued','leased') AND o.expires_at<=statement_timestamp() THEN 'expired' ELSE o.state END AS state,count(*) AS total
+   FROM klasse_connect_private.sms_outbox o WHERE o.created_at>=statement_timestamp()-interval '24 hours' GROUP BY 1
+   UNION ALL SELECT v.state,v.total FROM klasse_connect_private.sms_manual_backlog(NULL) b
+   CROSS JOIN LATERAL (VALUES ('queued',b.pending),('expired',b.expired),('not_sent',b.not_sent)) v(state,total) WHERE v.total>0
+  ) counts GROUP BY state) x),
  'failures_24h',(SELECT coalesce(jsonb_object_agg(failure_reason,total),'{}'::jsonb) FROM
   (SELECT failure_reason,count(*) AS total FROM klasse_connect_private.sms_outbox WHERE created_at>=statement_timestamp()-interval '24 hours' AND failure_reason IS NOT NULL GROUP BY 1) x)
  );
@@ -2633,7 +2650,7 @@ END $$;
 
 -- Candidate remains unavailable outside disposable tests until homologated.
 
--- SOURCE: observability.sql SHA256 2228190d44a13f5d1d6fd601063a667d87a944582e4c3263b5b083e2f2ff6ee0
+-- SOURCE: observability.sql SHA256 dedc45a2d95efc0e132805c43e221238a44ef2fd91a945bca941a3444647589d
 -- School-scoped operational diagnostics, after all source adapters.
 CREATE INDEX sms_signal_school_recent_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at DESC);
 CREATE FUNCTION klasse_connect_private.sms_school_health(p_school uuid)
@@ -2648,8 +2665,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  'automation_enabled',coalesce(m.automation_enabled,false),
  'daily_limit',m.automation_daily_limit,'priority_reserve_percent',m.automation_priority_reserve_percent,
  'normal_remaining',klasse_connect_private.sms_school_remaining(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date),'daily_remaining',klasse_connect_private.sms_school_remaining(e.id,(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date),
- 'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
- 'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
+ 'queue_pending',q.pending+mb.pending,'oldest_pending_at',least(q.oldest_pending,mb.oldest_pending),
+ 'not_sent_24h',q.not_sent+mb.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired+mb.expired,
  'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,
  'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying,'prequeue_failed_24h',f.total,
  'capture_recovery_pending',r.pending,'capture_recovery_exhausted',r.exhausted)
@@ -2673,6 +2690,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=e.id
  AND (o.created_at>=statement_timestamp()-interval '24 hours' OR o.state IN ('queued','leased','sending') AND (o.expires_at>statement_timestamp() OR o.state='sending'))
  ) q
+ CROSS JOIN LATERAL klasse_connect_private.sms_manual_backlog(e.id) mb
  CROSS JOIN LATERAL (
  SELECT count(*) FILTER(WHERE outcome='failed') AS failed,count(*) FILTER(WHERE processed_at IS NULL AND attempts>0) AS retrying
  FROM klasse_connect_private.sms_source_signals WHERE escola_id=e.id AND captured_at>=statement_timestamp()-interval '24 hours'
@@ -3101,7 +3119,7 @@ BEGIN
 END;
 $function$;
 
--- SOURCE: manual_communications.sql SHA256 de95b891c0ceffb430bbafeccd6eb7a29e00e8bbab430aaaf999ebf332ed93cc
+-- SOURCE: manual_communications.sql SHA256 8e566dda6059ffa64cd1a388cbc023fce51e27dde4aad709abdc7490203bf9c8
 -- Manual school communication. Candidate only; same queue, lock and daily budget.
 ALTER TABLE klasse_connect_private.school_modem ADD COLUMN manual_sms_enabled boolean NOT NULL DEFAULT false;
 CREATE TABLE klasse_connect_private.sms_manual_batches (
@@ -3155,6 +3173,17 @@ REVOKE ALL ON TABLE klasse_connect_private.sms_manual_pending FROM PUBLIC,anon,a
 CREATE INDEX sms_manual_pending_dispatch ON klasse_connect_private.sms_manual_pending(escola_id,batch_id,id) WHERE state='pending';
 CREATE INDEX sms_manual_pending_day ON klasse_connect_private.sms_manual_pending(escola_id,origin_day) WHERE state<>'queued';
 CREATE INDEX sms_manual_pending_phone ON klasse_connect_private.sms_manual_pending(escola_id,origin_day,phone);
+CREATE INDEX sms_manual_backlog_school ON klasse_connect_private.sms_manual_pending(escola_id,expires_at) WHERE state<>'queued';
+CREATE OR REPLACE FUNCTION klasse_connect_private.sms_manual_backlog(p_school uuid)
+RETURNS TABLE(pending bigint,oldest_pending timestamptz,expired bigint,not_sent bigint)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT count(*) FILTER(WHERE p.state='pending' AND p.expires_at>statement_timestamp()),
+ min(b.created_at) FILTER(WHERE p.state='pending' AND p.expires_at>statement_timestamp()),
+ count(*) FILTER(WHERE p.state='pending' AND p.expires_at<=statement_timestamp() AND b.created_at>=statement_timestamp()-interval '24 hours'),
+ count(*) FILTER(WHERE p.state='not_sent' AND b.created_at>=statement_timestamp()-interval '24 hours')
+ FROM klasse_connect_private.sms_manual_pending p JOIN klasse_connect_private.sms_manual_batches b ON b.escola_id=p.escola_id AND b.id=p.batch_id
+ WHERE p.state<>'queued' AND (p_school IS NULL OR p.escola_id=p_school)
+$$;
 CREATE OR REPLACE FUNCTION klasse_connect_private.sms_used_on_day(p_school uuid,p_day date)
 RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT (SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind IN ('automation','manual','finance_charge') AND o.origin_day=p_day)
