@@ -135,3 +135,5 @@ END $$;
 \ir test_admission_automations.sql
 
 \ir test_secretary_automations.sql
+
+\ir test_scholarship_automations.sql
