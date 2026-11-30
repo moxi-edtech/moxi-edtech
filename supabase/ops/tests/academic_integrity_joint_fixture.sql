@@ -40,7 +40,7 @@ END $$;
 CREATE FUNCTION public.curriculo_publish_legacy(p_escola_id uuid,p_curso_id uuid,p_ano_letivo_id uuid,p_version integer,p_rebuild_turmas boolean)
 RETURNS TABLE(ok boolean,message text,published_curriculo_id uuid,previous_published_curriculo_id uuid,pendencias jsonb,pendencias_count integer)
 LANGUAGE sql AS $$ SELECT false,'legacy fixture not available',NULL::uuid,NULL::uuid,'[]'::jsonb,0 $$;
-INSERT INTO public.periodos_letivos SELECT sync_fixture_id(500+y.ano-2025+CASE WHEN y.escola_id=sync_fixture_id(2) THEN 20 ELSE 0 END+10*n),y.escola_id,y.id,'TRIMESTRE',n FROM public.anos_letivos y CROSS JOIN generate_series(1,3)n;
+INSERT INTO public.periodos_letivos SELECT sync_fixture_id(500+y.ano-2025+CASE WHEN y.escola_id=sync_fixture_id(2) THEN 100 ELSE 0 END+10*n),y.escola_id,y.id,'TRIMESTRE',n FROM public.anos_letivos y CROSS JOIN generate_series(1,3)n;
 INSERT INTO public.curso_curriculos(id,escola_id,ano_letivo_id,curso_id,classe_id,status,version)
 SELECT sync_fixture_id(440),escola_id,ano_letivo_id,curso_id,classe_id,'draft',2 FROM public.curso_curriculos WHERE id=sync_fixture_id(40);
 INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria_semanal,ativo,entra_no_horario,classificacao,periodos_ativos,avaliacao_mode,avaliacao_disciplina_id,avaliacao_modelo_id,conta_para_media_med,ordem)
