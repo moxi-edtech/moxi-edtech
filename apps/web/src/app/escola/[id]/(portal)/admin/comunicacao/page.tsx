@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { MessageSquare, RadioTower, Megaphone, Wallet, ChevronRight } from "lucide-react";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { communicationAccess, canComposeSms } from "@/lib/klasse-connect/communication-view";
+import { communicationAccess, canComposeSms, manualSmsEnabled } from "@/lib/klasse-connect/communication-view";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { buildPortalHref } from "@/lib/navigation";
 
@@ -25,7 +25,7 @@ export default async function CommunicationsPage({params}:{params:Promise<{id:st
   const manualEnabled=enabled&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"&&process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED==="true";
   const manualStatus=manualEnabled&&canComposeSms(membership.papel??membership.role,membership.tenant_type)
     ? await db.rpc("klasse_sms_manual" as never,{p_school:school,p_action:"status",p_kind:"student"} as never):null;
-  const mayCompose=!manualStatus?.error&&(manualStatus?.data as {enabled?:boolean}|null)?.enabled===true;
+  const mayCompose=!manualStatus?.error&&manualSmsEnabled(manualStatus?.data);
   const items=[
     ...(mayCompose?[{title:"Enviar SMS",description:"Escolha um aluno, turma, classe ou curso.",icon:MessageSquare,path:"/operacoes/comunicacao/enviar"}]:[]),
     ...(enabled&&access.smsManagement?[{title:"SMS",description:"Automações, histórico e equipamento da escola.",icon:RadioTower,path:"/operacoes/comunicacao/sms"}]:[]),

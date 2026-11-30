@@ -3,6 +3,9 @@ const MANAGE = new Set(["admin","admin_escola","staff_admin","diretor"]);
 const FINANCE = new Set([...MANAGE,"admin_financeiro","financeiro"]);
 const MANUAL = new Set([...MANAGE,"secretaria","admin_secretaria","admin_financeiro","secretaria_financeiro"]);
 export function canComposeSms(role:string|null|undefined,tenant:string|null|undefined) {return tenant==="k12"&&MANUAL.has((role??"").trim().toLowerCase());}
+export function manualSmsEnabled(value:unknown):boolean {
+ return typeof value==="object"&&value!==null&&"enabled" in value&&value.enabled===true;
+}
 const NOTICE = new Set(["admin_escola","secretaria","admin","staff_admin","admin_financeiro"]);
 export function communicationAccess(role: string | null | undefined, tenantType: string | null | undefined) {
   const value = (role ?? "").trim().toLowerCase();

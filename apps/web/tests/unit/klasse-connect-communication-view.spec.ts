@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canComposeSms, communicationAccess, filterSmsHistory, smsStateLabel, smsWindowMetrics } from "../../src/lib/klasse-connect/communication-view";
+import { manualSmsEnabled, canComposeSms, communicationAccess, filterSmsHistory, smsStateLabel, smsWindowMetrics } from "../../src/lib/klasse-connect/communication-view";
 test("communication cards respect the separate existing role boundaries",()=>{
  assert.deepEqual(communicationAccess("admin","k12"),{smsManagement:true,finance:true,notices:true});
  assert.deepEqual(communicationAccess("secretaria","k12"),{smsManagement:false,finance:false,notices:true});
@@ -35,4 +35,9 @@ test("manual SMS role remains separate from modem administration and finance",()
  for(const role of ["professor","aluno","financeiro",null])assert.equal(canComposeSms(role,"k12"),false);
  assert.equal(canComposeSms("admin","formacao"),false);
  assert.equal(communicationAccess("secretaria","k12").smsManagement,false);
+});
+
+test("manual SMS gate only accepts explicit true from a structured RPC response",()=>{
+ for(const value of [undefined,null,false,true,"true",{}, {enabled:false},{enabled:"true"}])assert.equal(manualSmsEnabled(value),false);
+ assert.equal(manualSmsEnabled({enabled:true}),true);
 });
