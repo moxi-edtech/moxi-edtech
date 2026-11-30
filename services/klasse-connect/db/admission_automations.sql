@@ -14,6 +14,43 @@ ALTER TABLE klasse_connect_private.sms_outbox ADD CONSTRAINT sms_candidate_event
  ELSE origin_candidatura IS NULL END
 );
 ALTER TABLE klasse_connect_private.sms_source_signals ADD COLUMN source_version text;
+-- A new business transition has a new opaque source ID. Old queue IDs never revive.
+CREATE TABLE klasse_connect_private.sms_versioned_occurrences (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ event_key text NOT NULL REFERENCES klasse_connect_private.sms_event_catalog(key),
+ entity_id uuid NOT NULL,
+ source_version text NOT NULL,
+ invalidated_at timestamptz,
+ CHECK(event_key IN ('admission.decision','admission.documents','scholarship.changed'))
+);
+CREATE UNIQUE INDEX sms_occurrence_current ON klasse_connect_private.sms_versioned_occurrences(escola_id,event_key,entity_id) WHERE invalidated_at IS NULL;
+ALTER TABLE klasse_connect_private.sms_versioned_occurrences ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_versioned_occurrences FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION klasse_connect_private.capture_sms_occurrence(p_school uuid,p_event text,p_entity uuid,p_version text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE x uuid;
+BEGIN
+ IF p_version IS NULL OR NOT EXISTS(
+ SELECT 1 FROM klasse_connect_private.school_modem m JOIN klasse_connect_private.sms_event_preferences p
+ ON p.escola_id=m.escola_id AND p.event_key=p_event AND p.enabled
+ JOIN klasse_connect_private.sms_event_catalog e ON e.key=p.event_key AND e.implemented
+ WHERE m.escola_id=p_school AND m.automation_enabled) THEN RETURN; END IF;
+ INSERT INTO klasse_connect_private.sms_versioned_occurrences(escola_id,event_key,entity_id,source_version)
+ VALUES(p_school,p_event,p_entity,p_version)
+ ON CONFLICT(escola_id,event_key,entity_id) WHERE invalidated_at IS NULL DO NOTHING RETURNING id INTO x;
+ IF x IS NOT NULL THEN
+   PERFORM klasse_connect_private.capture_sms_signal(p_school,p_event,x);
+ END IF;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.capture_sms_occurrence(uuid,text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION klasse_connect_private.invalidate_sms_occurrence(p_school uuid,p_event text,p_entity uuid)
+RETURNS void LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path='' AS $$
+ UPDATE klasse_connect_private.sms_versioned_occurrences SET invalidated_at=clock_timestamp()
+ WHERE escola_id=p_school AND event_key=p_event AND entity_id=p_entity AND invalidated_at IS NULL;
+$$;
+REVOKE ALL ON FUNCTION klasse_connect_private.invalidate_sms_occurrence(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Fixed, non-PII version derived only from the canonical candidature state.
 CREATE FUNCTION klasse_connect_private.admission_sms_version(p_event text,p_status text,p_data jsonb)
@@ -35,7 +72,7 @@ $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.admission_sms_version(text,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Only actual transitions of existing candidaturas. A signal is never revived
--- after its original decision/request ceases to be valid. One per event/candidate.
+-- after its original decision/request ceases to be valid. One per transition.
 CREATE FUNCTION klasse_connect_private.capture_admission_sms()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE k text; old_v text; new_v text;
@@ -44,19 +81,12 @@ BEGIN
   old_v:=klasse_connect_private.admission_sms_version(k,OLD.status::text,OLD.dados_candidato);
   new_v:=klasse_connect_private.admission_sms_version(k,NEW.status::text,NEW.dados_candidato);
   IF OLD.escola_id IS DISTINCT FROM NEW.escola_id OR NEW.aluno_id IS NOT NULL OR old_v IS DISTINCT FROM new_v THEN
-   UPDATE klasse_connect_private.sms_source_signals SET source_version=NULL,processed_at=coalesce(processed_at,clock_timestamp())
-   WHERE escola_id=OLD.escola_id AND event_key=k AND source_id=OLD.id AND source_version IS NOT NULL;
+   PERFORM klasse_connect_private.invalidate_sms_occurrence(OLD.escola_id,k,OLD.id);
   END IF;
   IF NEW.aluno_id IS NOT NULL OR OLD.aluno_id IS NOT NULL OR OLD.escola_id IS DISTINCT FROM NEW.escola_id
     OR NOT klasse_connect_private.candidate_sms_status(OLD.status::text,OLD.aluno_id)
-    OR new_v IS NULL OR old_v IS NOT DISTINCT FROM new_v
-    OR OLD.status IS NOT DISTINCT FROM NEW.status THEN CONTINUE; END IF;
-  -- Existing preference/master gates, no historical replay.
-  PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,k,NEW.id);
-  -- capture_sms_signal does not reopen candidate signals. Only stamp a freshly inserted signal.
-  UPDATE klasse_connect_private.sms_source_signals SET source_version=new_v
-  WHERE escola_id=NEW.escola_id AND event_key=k AND source_id=NEW.id
-    AND processed_at IS NULL AND source_version IS NULL;
+    OR new_v IS NULL OR old_v IS NOT DISTINCT FROM new_v THEN CONTINUE; END IF;
+  PERFORM klasse_connect_private.capture_sms_occurrence(NEW.escola_id,k,NEW.id,new_v);
  END LOOP;
  RETURN NEW;
 END $$;
@@ -69,7 +99,8 @@ CREATE FUNCTION klasse_connect_private.admission_sms_recipient(p_school uuid,p_e
 RETURNS TABLE(candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT c.id,klasse_connect_private.candidate_guardian_phone(c.dados_candidato),NULL::uuid
  FROM klasse_connect_private.sms_source_signals s
- JOIN public.candidaturas c ON c.escola_id=s.escola_id AND c.id=s.source_id
+ JOIN klasse_connect_private.sms_versioned_occurrences v ON v.escola_id=s.escola_id AND v.event_key=s.event_key AND v.id=s.source_id AND v.invalidated_at IS NULL
+ JOIN public.candidaturas c ON c.escola_id=v.escola_id AND c.id=v.entity_id
  WHERE s.escola_id=p_school AND s.event_key=p_event AND s.source_id=p_source
  AND p_event IN ('admission.decision','admission.documents')
  AND klasse_connect_private.candidate_sms_status(c.status::text,c.aluno_id)
@@ -78,8 +109,7 @@ RETURNS TABLE(candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STAB
  WHERE x.escola_id=c.escola_id AND x.subject_kind='candidate' AND x.subject_id=c.id)
  AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_candidate_consent x
  WHERE x.escola_id=c.escola_id AND x.candidatura_id=c.id AND x.revoked_at IS NOT NULL)
- AND s.source_version IS NOT NULL
- AND s.source_version=klasse_connect_private.admission_sms_version(p_event,c.status::text,c.dados_candidato)
+ AND v.source_version=klasse_connect_private.admission_sms_version(p_event,c.status::text,c.dados_candidato)
  AND s.captured_at>statement_timestamp()-interval '6 hours'
  AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
 $$;

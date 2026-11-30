@@ -39,3 +39,14 @@ BEGIN
  IF klasse_connect_private.automation_still_valid(s,a) THEN RAISE EXCEPTION 'obsolete decision revived'; END IF;
  IF has_function_privilege('authenticated','klasse_connect_private.automation_recipient(uuid,text,uuid)','EXECUTE') THEN RAISE EXCEPTION 'recipient exposure'; END IF;
 END $$;
+
+-- A second documentary request for the same application receives a new ID.
+UPDATE klasse_connect_private.sms_outbox SET origin_day=origin_day-1 WHERE automation_event='admission.documents';
+UPDATE public.candidaturas SET status='pendente',dados_candidato=dados_candidato||jsonb_build_object('pendencias',jsonb_build_array(jsonb_build_object('id','foto')),'pendencia_at',clock_timestamp(),'pendencia_expira_at',now()+interval '1 day') WHERE id='a0000000-0000-4000-8000-000000000005';
+SET ROLE service_role;
+SELECT klasse_connect_private.drain_sms_signals('10000000-0000-4000-8000-000000000001');
+RESET ROLE;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='admission.documents' AND origin_candidatura='a0000000-0000-4000-8000-000000000005')<>2 THEN RAISE EXCEPTION 'repeated document request not queued'; END IF;
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.automation_event='admission.documents' AND klasse_connect_private.automation_still_valid(o.escola_id,o.id))<>1 THEN RAISE EXCEPTION 'stale document occurrence revived'; END IF;
+END $$;

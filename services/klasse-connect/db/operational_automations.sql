@@ -6,6 +6,10 @@ CREATE TABLE klasse_connect_private.sms_source_signals (
  source_id uuid NOT NULL,
  captured_at timestamptz NOT NULL,
  processed_at timestamptz,
+ attempts smallint NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 5),
+ next_attempt_at timestamptz,
+ outcome text CHECK(outcome IN ('queued','suppressed','expired','failed')),
+ last_sqlstate text CHECK(last_sqlstate ~ '^[0-9A-Z]{5}$'),
  PRIMARY KEY(escola_id,event_key,source_id)
 );
 ALTER TABLE klasse_connect_private.sms_source_signals ENABLE ROW LEVEL SECURITY;
@@ -23,7 +27,7 @@ BEGIN
  WHERE m.escola_id=p_school AND m.automation_enabled) THEN RETURN; END IF;
  INSERT INTO klasse_connect_private.sms_source_signals AS s(escola_id,event_key,source_id,captured_at)
  VALUES(p_school,p_event,p_source,clock_timestamp())
- ON CONFLICT(escola_id,event_key,source_id) DO UPDATE SET captured_at=excluded.captured_at,processed_at=NULL
+ ON CONFLICT(escola_id,event_key,source_id) DO UPDATE SET captured_at=excluded.captured_at,processed_at=NULL,attempts=0,next_attempt_at=NULL,outcome=NULL,last_sqlstate=NULL
  WHERE p_event='attendance.limit' AND s.processed_at IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox o WHERE o.escola_id=p_school AND o.origin_kind='automation'
  AND o.automation_event=p_event AND o.automation_source=p_source);
@@ -191,16 +195,40 @@ $$;
 -- school_modem lock. Bounded work; no extra scheduler or polling request.
 CREATE FUNCTION klasse_connect_private.drain_sms_signals(p_school uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE s record; r jsonb; total integer:=0;
+DECLARE s record; r jsonb; total integer:=0; n timestamptz:=clock_timestamp(); d date:=(n AT TIME ZONE 'Africa/Luanda')::date; err text;
 BEGIN
- FOR s IN SELECT event_key,source_id FROM klasse_connect_private.sms_source_signals
- WHERE escola_id=p_school AND processed_at IS NULL
+ -- Same lock order as worker claim, including trusted direct invocation.
+ PERFORM 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+ IF NOT FOUND THEN RETURN 0; END IF;
+ FOR s IN SELECT event_key,source_id,captured_at,attempts FROM klasse_connect_private.sms_source_signals
+ WHERE escola_id=p_school AND processed_at IS NULL AND (next_attempt_at IS NULL OR next_attempt_at<=n)
  ORDER BY CASE event_key WHEN 'attendance.limit' THEN 0 ELSE 1 END,captured_at,event_key,source_id
  LIMIT 20 FOR UPDATE SKIP LOCKED LOOP
-   r:=klasse_connect_private.automation_enqueue(p_school,s.event_key,ARRAY[s.source_id]);
-   UPDATE klasse_connect_private.sms_source_signals SET processed_at=clock_timestamp()
-   WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
-   total:=total+coalesce((r->>'queued')::integer,0);
+   IF s.captured_at<=n-interval '6 hours' OR (s.captured_at AT TIME ZONE 'Africa/Luanda')::date<>d THEN
+     UPDATE klasse_connect_private.sms_source_signals SET processed_at=n,outcome='expired'
+     WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+     CONTINUE;
+   END IF;
+   IF klasse_connect_private.sms_daily_budget(p_school,d)=0 AND EXISTS(
+     SELECT 1 FROM klasse_connect_private.school_modem m WHERE m.escola_id=p_school AND m.automation_enabled) THEN
+     UPDATE klasse_connect_private.sms_source_signals SET next_attempt_at=n+interval '5 minutes'
+     WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+     CONTINUE;
+   END IF;
+   BEGIN
+     r:=klasse_connect_private.automation_enqueue(p_school,s.event_key,ARRAY[s.source_id]);
+     UPDATE klasse_connect_private.sms_source_signals SET processed_at=clock_timestamp(),
+     outcome=CASE WHEN r->>'queued'='1' THEN 'queued' ELSE 'suppressed' END,last_sqlstate=NULL,next_attempt_at=NULL
+     WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+     total:=total+coalesce((r->>'queued')::integer,0);
+   EXCEPTION WHEN OTHERS THEN
+     GET STACKED DIAGNOSTICS err=RETURNED_SQLSTATE;
+     UPDATE klasse_connect_private.sms_source_signals SET attempts=s.attempts+1,last_sqlstate=err,
+     next_attempt_at=CASE WHEN s.attempts<4 THEN n+make_interval(secs=>30*(1<<s.attempts)) END,
+     processed_at=CASE WHEN s.attempts>=4 THEN n END,
+     outcome=CASE WHEN s.attempts>=4 THEN 'failed' END
+     WHERE escola_id=p_school AND event_key=s.event_key AND source_id=s.source_id;
+   END;
  END LOOP;
  RETURN total;
 END $$;

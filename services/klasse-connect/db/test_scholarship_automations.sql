@@ -32,8 +32,8 @@ BEGIN
  SELECT id INTO a FROM klasse_connect_private.sms_outbox WHERE automation_event='scholarship.changed' AND origin_aluno='40000000-0000-4000-8000-000000000010';
  SELECT id INTO b FROM klasse_connect_private.sms_outbox WHERE automation_event='scholarship.changed' AND origin_aluno='40000000-0000-4000-8000-000000000011';
  IF a IS NULL OR b IS NULL THEN RAISE EXCEPTION 'scholarship queue missing (integral %, partial %)',a IS NOT NULL,b IS NOT NULL; END IF;
- IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.scholarship_sms_source(s,'50000000-0000-4000-8000-000000000010')) THEN RAISE EXCEPTION 'scholarship integral source invalid'; END IF;
- IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.scholarship_sms_source(s,'50000000-0000-4000-8000-000000000011')) THEN RAISE EXCEPTION 'scholarship partial source invalid'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.scholarship_sms_source(s,(SELECT automation_source FROM klasse_connect_private.sms_outbox WHERE id=a))) THEN RAISE EXCEPTION 'scholarship integral source invalid'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.scholarship_sms_source(s,(SELECT automation_source FROM klasse_connect_private.sms_outbox WHERE id=b))) THEN RAISE EXCEPTION 'scholarship partial source invalid'; END IF;
  IF klasse_connect_private.automation_still_valid(s,a) IS DISTINCT FROM true THEN RAISE EXCEPTION 'scholarship integral START invalid'; END IF;
  IF klasse_connect_private.automation_still_valid(s,b) IS DISTINCT FROM true THEN RAISE EXCEPTION 'scholarship partial START invalid'; END IF;
  IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='scholarship.changed')<>2 THEN RAISE EXCEPTION 'duplicate scholarship'; END IF;
@@ -41,4 +41,14 @@ BEGIN
  UPDATE public.matriculas SET bolsa_integral=false,bolsa_integral_inicio=NULL WHERE id='50000000-0000-4000-8000-000000000010';
  UPDATE public.matriculas SET bolsa_parcial_percentagem=25,bolsa_parcial_periodos='[{"inicio":"2026-01-01","percentagem":25}]' WHERE id='50000000-0000-4000-8000-000000000011';
  IF klasse_connect_private.automation_still_valid(s,a) OR klasse_connect_private.automation_still_valid(s,b) THEN RAISE EXCEPTION 'stale scholarship'; END IF;
+END $$;
+
+-- Simulate next-day quota in fixture only; new business transitions are independently deduplicated.
+UPDATE klasse_connect_private.sms_outbox SET origin_day=origin_day-1 WHERE automation_event='scholarship.changed';
+SET ROLE service_role;
+SELECT klasse_connect_private.drain_sms_signals('10000000-0000-4000-8000-000000000001');
+RESET ROLE;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE automation_event='scholarship.changed')<>4 THEN RAISE EXCEPTION 'scholarship recurrence missing'; END IF;
+ IF (SELECT count(*) FROM klasse_connect_private.sms_outbox o WHERE o.automation_event='scholarship.changed' AND klasse_connect_private.automation_still_valid(o.escola_id,o.id))<>2 THEN RAISE EXCEPTION 'obsolete scholarship revived'; END IF;
 END $$;

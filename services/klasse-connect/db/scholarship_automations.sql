@@ -4,7 +4,7 @@ BEGIN;
 -- Strip free text from the competence chronology before deriving a version.
 CREATE FUNCTION klasse_connect_private.scholarship_sms_version(p_integral boolean,p_inicio date,p_percent numeric,p_periodos jsonb)
 RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path='' AS $$
- SELECT md5(jsonb_build_array(coalesce(p_integral,false),p_inicio,trim_scale(coalesce(p_percent,0)),
+ SELECT md5(jsonb_build_array(coalesce(p_integral,false),(p_inicio-DATE '2000-01-01'),trim_scale(coalesce(p_percent,0)),
  coalesce((SELECT jsonb_agg(jsonb_build_array(item->>'inicio',trim_scale((item->>'percentagem')::numeric)) ORDER BY n)
  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_periodos)='array' THEN p_periodos ELSE '[]'::jsonb END) WITH ORDINALITY AS q(item,n)), '[]'::jsonb))::text);
 $$;
@@ -17,18 +17,14 @@ BEGIN
  IF TG_OP='UPDATE' THEN
    old_v:=klasse_connect_private.scholarship_sms_version(OLD.bolsa_integral,OLD.bolsa_integral_inicio,OLD.bolsa_parcial_percentagem,OLD.bolsa_parcial_periodos);
    IF old_v=v THEN RETURN NEW; END IF;
-   UPDATE klasse_connect_private.sms_source_signals SET source_version=NULL,processed_at=coalesce(processed_at,clock_timestamp())
-   WHERE escola_id=OLD.escola_id AND event_key='scholarship.changed' AND source_id=OLD.id AND source_version IS NOT NULL;
+   PERFORM klasse_connect_private.invalidate_sms_occurrence(OLD.escola_id,'scholarship.changed',OLD.id);
    IF NOT (coalesce(OLD.bolsa_integral,false) OR coalesce(OLD.bolsa_parcial_percentagem,0)>0
      OR coalesce(NEW.bolsa_integral,false) OR coalesce(NEW.bolsa_parcial_percentagem,0)>0) THEN RETURN NEW; END IF;
  ELSE
    IF NOT (coalesce(NEW.bolsa_integral,false) OR coalesce(NEW.bolsa_parcial_percentagem,0)>0) THEN RETURN NEW; END IF;
  END IF;
  IF NEW.status::text IS DISTINCT FROM 'ativo' OR NEW.ativo IS DISTINCT FROM true OR NEW.aluno_id IS NULL THEN RETURN NEW; END IF;
- PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'scholarship.changed',NEW.id);
- UPDATE klasse_connect_private.sms_source_signals SET source_version=v
- WHERE escola_id=NEW.escola_id AND event_key='scholarship.changed' AND source_id=NEW.id
- AND processed_at IS NULL AND source_version IS NULL;
+ PERFORM klasse_connect_private.capture_sms_occurrence(NEW.escola_id,'scholarship.changed',NEW.id,v);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
  RAISE WARNING 'klasse_sms_capture_scholarship_failed: %',SQLSTATE;
@@ -41,11 +37,12 @@ CREATE FUNCTION klasse_connect_private.scholarship_sms_source(p_school uuid,p_so
 RETURNS TABLE(aluno_id uuid,phone text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT a.id,klasse_connect_private.angola_mobile(a.telefone_responsavel)
  FROM klasse_connect_private.sms_source_signals s
- JOIN public.matriculas m ON m.escola_id=s.escola_id AND m.id=s.source_id
+ JOIN klasse_connect_private.sms_versioned_occurrences v ON v.escola_id=s.escola_id AND v.event_key=s.event_key AND v.id=s.source_id AND v.invalidated_at IS NULL
+ JOIN public.matriculas m ON m.escola_id=v.escola_id AND m.id=v.entity_id
  JOIN public.alunos a ON a.escola_id=m.escola_id AND a.id=m.aluno_id
  WHERE s.escola_id=p_school AND s.event_key='scholarship.changed' AND s.source_id=p_source
  AND m.status::text='ativo' AND m.ativo IS TRUE
- AND s.source_version=klasse_connect_private.scholarship_sms_version(m.bolsa_integral,m.bolsa_integral_inicio,m.bolsa_parcial_percentagem,m.bolsa_parcial_periodos)
+ AND v.source_version=klasse_connect_private.scholarship_sms_version(m.bolsa_integral,m.bolsa_integral_inicio,m.bolsa_parcial_percentagem,m.bolsa_parcial_periodos)
  AND s.captured_at>statement_timestamp()-interval '6 hours'
  AND (s.captured_at AT TIME ZONE 'Africa/Luanda')::date=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
 $$;
