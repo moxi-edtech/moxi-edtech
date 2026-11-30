@@ -27,6 +27,7 @@ BEGIN
  PERFORM klasse_connect_private.capture_sms_occurrence(NEW.escola_id,'scholarship.changed',NEW.id,v);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'scholarship.changed','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_scholarship_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;

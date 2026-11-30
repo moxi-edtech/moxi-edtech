@@ -150,4 +150,28 @@ REVOKE ALL ON FUNCTION public.klasse_connect_pair(text,text) FROM PUBLIC,anon,au
 REVOKE ALL ON FUNCTION public.klasse_connect_heartbeat(text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_pair(text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_heartbeat(text,text,text) TO service_role;
+-- Append only on exceptional paths; no contention on an aggregate counter.
+CREATE TABLE klasse_connect_private.sms_prequeue_faults (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ operation text NOT NULL CHECK(operation IN ('payment.confirmed','receipt.available','attendance.capture','enrollment.confirmed','secretary.document','scholarship.changed','teacher.assignment','admission.capture','exam.scheduled','results.published','review.decision','schedule.changed','calendar.changed','announcement.published','signal.drain','enrollment.renewal','audience.discovery')),
+ stage text NOT NULL CHECK(stage IN ('capture','discovery','signal_drain')),
+ sqlstate text NOT NULL CHECK(sqlstate ~ '^[0-9A-Z]{5}$'),
+ occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE klasse_connect_private.sms_prequeue_faults ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_prequeue_faults FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX sms_prequeue_fault_school_recent ON klasse_connect_private.sms_prequeue_faults(escola_id,occurred_at DESC,id);
+CREATE FUNCTION klasse_connect_private.record_sms_prequeue_fault(p_school uuid,p_operation text,p_stage text,p_sqlstate text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ -- No raw exception message, source identifier, credential or recipient.
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school) THEN RETURN; END IF;
+ INSERT INTO klasse_connect_private.sms_prequeue_faults(escola_id,operation,stage,sqlstate)
+ VALUES(p_school,p_operation,p_stage,p_sqlstate);
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_prequeue_telemetry_failed: %',SQLSTATE;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) TO service_role;
 COMMIT;

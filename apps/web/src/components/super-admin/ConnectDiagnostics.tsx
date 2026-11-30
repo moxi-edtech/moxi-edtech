@@ -4,7 +4,7 @@ import { Eye, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { Button } from "@/components/ui/Button";
 
-type Health = {school_id:string;school_name:string;modem_status:string;last_seen_at:string|null;hosts_online:number;hosts_paired:number;automation_enabled:boolean;daily_limit:number|null;daily_remaining:number|null;queue_pending:number;oldest_pending_at:string|null;not_sent_24h:number;uncertain_24h:number;expired_24h:number;accepted_24h:number;invalidated_24h:number;signal_failed_24h:number;signal_retrying_24h:number};
+type Health = {school_id:string;school_name:string;modem_status:string;last_seen_at:string|null;hosts_online:number;hosts_paired:number;automation_enabled:boolean;daily_limit:number|null;daily_remaining:number|null;queue_pending:number;oldest_pending_at:string|null;not_sent_24h:number;uncertain_24h:number;expired_24h:number;accepted_24h:number;invalidated_24h:number;signal_failed_24h:number;signal_retrying_24h:number;prequeue_failed_24h:number};
 type Incident={id:string;operation:string;stage:string;reason:string;status:string;occurred_at:string;sqlstate:string|null;attempts:number};
 type Payload={ok:boolean;schools?:Health[];next_cursor?:string|null;school?:Health;incidents?:Incident[];error?:string};
 const modem:Record<string,string>={ready:"Disponível",offline:"Sem heartbeat",unbound:"Sem modem associado",fingerprint_mismatch:"Modem diferente do associado",modem_absent:"Modem ausente",modem_not_ready:"Modem não preparado"};
@@ -14,13 +14,14 @@ const reasons:Record<string,[string,string]> = {
  modem_not_sent:["Agente confirmou que não enviou","Verificar modem, SIM e ligação."],
  modem_uncertain:["Resultado físico incerto","Confirmar no ledger local; não reenviar."],
  expired:["Mensagem expirou antes de START","Verificar disponibilidade e pressão da fila."],
+ prequeue_fault:["Falha antes de criar a mensagem","Consultar SQLSTATE e origem; não existe SMS para reenviar."],
  signal_failed:["Tentativas de processamento esgotadas","Consultar SQLSTATE e adaptador."],
  signal_retrying:["Falha transitória no processamento","Acompanhar nova tentativa automática."],
  unknown:["Motivo não registado","Correlacionar o ID com os logs."],
 };
-const stages:Record<string,string>={start:"START / revalidação",reconciliation:"Reconciliação",queue:"Fila",ack:"Confirmação do agente",enqueue:"Criação do job"};
+const stages:Record<string,string>={start:"START / revalidação",reconciliation:"Reconciliação",queue:"Fila",ack:"Confirmação do agente",enqueue:"Criação do job",capture:"Captura da origem",discovery:"Descoberta de destinatários",signal_drain:"Processamento de sinais"};
 const fmt=(x:string|null)=>x?new Date(x).toLocaleString("pt-PT",{timeZone:"Africa/Luanda"}):"—";
-function issues(s:Health){return s.not_sent_24h+s.uncertain_24h+s.expired_24h+s.signal_failed_24h+s.signal_retrying_24h;}
+function issues(s:Health){return s.not_sent_24h+s.uncertain_24h+s.expired_24h+s.signal_failed_24h+s.signal_retrying_24h+(s.prequeue_failed_24h??0);}
 export function ConnectDiagnostics(){
  const [open,setOpen]=useState(false),[school,setSchool]=useState<string|null>(null),[cursors,setCursors]=useState<(string|null)[]>([null]),[revision,setRevision]=useState(0);
  const [data,setData]=useState<Payload|null>(null),[error,setError]=useState<string|null>(null),[loading,setLoading]=useState(false);
@@ -67,14 +68,14 @@ export function ConnectDiagnostics(){
     </>}
     {school&&data?.school&&<>
      <div className="grid grid-cols-2 gap-2">
-      {[["Modem",modem[data.school.modem_status]??data.school.modem_status],["Computadores activos",data.school.hosts_online+"/"+data.school.hosts_paired],["Último heartbeat",fmt(data.school.last_seen_at)],["Fila pendente",data.school.queue_pending],["Mais antigo",fmt(data.school.oldest_pending_at)],["Quota restante",data.school.daily_remaining??"—"],["Cancelados pela política (24h)",data.school.invalidated_24h],["Aceites pelo modem (24h)",data.school.accepted_24h]].map(([k,v])=><div key={k} className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="font-medium break-words">{v}</p></div>)}
+      {[["Modem",modem[data.school.modem_status]??data.school.modem_status],["Computadores activos",data.school.hosts_online+"/"+data.school.hosts_paired],["Último heartbeat",fmt(data.school.last_seen_at)],["Fila pendente",data.school.queue_pending],["Mais antigo",fmt(data.school.oldest_pending_at)],["Quota restante",data.school.daily_remaining??"—"],["Falhas antes da fila (24h)",data.school.prequeue_failed_24h??0],["Cancelados pela política (24h)",data.school.invalidated_24h],["Aceites pelo modem (24h)",data.school.accepted_24h]].map(([k,v])=><div key={k} className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="font-medium break-words">{v}</p></div>)}
      </div>
      <h3 className="font-semibold">Incidentes recentes</h3>
      <div className="divide-y divide-border">
       {(data.incidents??[]).map((i,index)=>{const [reason,action]=reasons[i.reason]??reasons.unknown;return <div key={[i.id,i.operation,i.stage,i.occurred_at,index].join(":")} className="space-y-1 py-3">
        <div className="flex flex-wrap justify-between gap-1"><p className="font-medium break-all">{i.operation}</p><span className="text-xs text-muted-foreground">{fmt(i.occurred_at)}</span></div>
        <p>{stages[i.stage]??i.stage} · {reason}</p>
-       {i.sqlstate&&<p className="font-mono text-xs">SQLSTATE {i.sqlstate} · {i.attempts} tentativas</p>}
+       {i.sqlstate&&<p className="font-mono text-xs">SQLSTATE {i.sqlstate}{i.attempts>0?` · ${i.attempts} tentativas`:""}</p>}
        <p className="break-all font-mono text-xs text-muted-foreground">ID {i.id}</p>
        <p className="text-xs text-muted-foreground">{action}</p>
       </div>;})}

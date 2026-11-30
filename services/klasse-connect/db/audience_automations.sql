@@ -135,6 +135,7 @@ BEGIN
  WHERE escola_id=school AND event_key=k AND entity_id=entity AND invalidated_at IS NULL;
  IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(school,k,'capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_audience_capture_failed: %, %',k,SQLSTATE;
  IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
 END $$;

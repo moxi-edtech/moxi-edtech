@@ -38,6 +38,7 @@ BEGIN
  END IF;
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'secretary.document','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_secretary_document_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;

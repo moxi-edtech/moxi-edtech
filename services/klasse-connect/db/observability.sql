@@ -15,7 +15,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
  'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
  'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,
- 'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying)
+ 'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying,'prequeue_failed_24h',f.total)
  FROM public.escolas e LEFT JOIN klasse_connect_private.school_modem m ON m.escola_id=e.id
  CROSS JOIN LATERAL (
  SELECT count(*) FILTER(WHERE g.paired_at IS NOT NULL) AS paired,
@@ -40,6 +40,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT count(*) FILTER(WHERE outcome='failed') AS failed,count(*) FILTER(WHERE processed_at IS NULL AND attempts>0) AS retrying
  FROM klasse_connect_private.sms_source_signals WHERE escola_id=e.id AND captured_at>=statement_timestamp()-interval '24 hours'
  ) s
+ CROSS JOIN LATERAL (SELECT count(*) AS total FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=e.id AND f.occurred_at>=statement_timestamp()-interval '24 hours') f
  WHERE e.id=p_school AND (m.escola_id IS NOT NULL OR h.paired>0);
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_school_health(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -78,6 +79,9 @@ BEGIN
  CASE WHEN s.outcome='failed' THEN 'failed' ELSE 'retrying' END,coalesce(s.processed_at,s.captured_at),s.last_sqlstate,s.attempts
  FROM klasse_connect_private.sms_source_signals s WHERE s.escola_id=p_school AND s.captured_at>=n-interval '24 hours'
  AND (s.outcome='failed' OR s.processed_at IS NULL AND s.attempts>0)
+ UNION ALL
+ SELECT f.id::text,f.operation,f.stage,'prequeue_fault','failed',f.occurred_at,f.sqlstate,0::smallint
+ FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=p_school AND f.occurred_at>=n-interval '24 hours'
  )
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,id,operation,stage,reason),'[]'::jsonb) INTO items FROM
  (SELECT * FROM incidents ORDER BY occurred_at DESC,id,operation,stage,reason LIMIT 50) x;

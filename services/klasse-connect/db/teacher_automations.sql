@@ -52,6 +52,7 @@ BEGIN
  PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,k,x);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(CASE WHEN TG_OP='DELETE' THEN OLD.escola_id ELSE NEW.escola_id END,'teacher.assignment','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_teacher_capture_failed: %',SQLSTATE;
  IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
 END $$;

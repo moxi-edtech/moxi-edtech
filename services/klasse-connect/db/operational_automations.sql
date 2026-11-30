@@ -46,6 +46,7 @@ BEGIN
  END IF;
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'payment.confirmed','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_payment_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;
@@ -57,6 +58,7 @@ BEGIN
  END IF;
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'receipt.available','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_receipt_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;
@@ -71,6 +73,7 @@ BEGIN
  PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'attendance.limit',NEW.matricula_id);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'attendance.capture','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_attendance_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;
@@ -91,6 +94,7 @@ BEGIN
  PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'enrollment.confirmed',NEW.id);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'enrollment.confirmed','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_enrollment_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;

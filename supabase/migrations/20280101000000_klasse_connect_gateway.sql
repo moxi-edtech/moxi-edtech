@@ -2,7 +2,7 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
--- SOURCE: gateway.sql SHA256 b042363ac8bb4f3e55163da87965ab73093c6c623cda110fa452282c203d9bd4
+-- SOURCE: gateway.sql SHA256 7e0b0ba856b2e80bca117e0a9fd0b46e107d572112048bbd567eccd1c8c1ae46
 -- Candidate migration; apply only in disposable DB until registered in ledger.
 CREATE SCHEMA klasse_connect_private;
 REVOKE ALL ON SCHEMA klasse_connect_private FROM PUBLIC, anon, authenticated;
@@ -154,8 +154,32 @@ REVOKE ALL ON FUNCTION public.klasse_connect_pair(text,text) FROM PUBLIC,anon,au
 REVOKE ALL ON FUNCTION public.klasse_connect_heartbeat(text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_pair(text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_heartbeat(text,text,text) TO service_role;
+-- Append only on exceptional paths; no contention on an aggregate counter.
+CREATE TABLE klasse_connect_private.sms_prequeue_faults (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+ operation text NOT NULL CHECK(operation IN ('payment.confirmed','receipt.available','attendance.capture','enrollment.confirmed','secretary.document','scholarship.changed','teacher.assignment','admission.capture','exam.scheduled','results.published','review.decision','schedule.changed','calendar.changed','announcement.published','signal.drain','enrollment.renewal','audience.discovery')),
+ stage text NOT NULL CHECK(stage IN ('capture','discovery','signal_drain')),
+ sqlstate text NOT NULL CHECK(sqlstate ~ '^[0-9A-Z]{5}$'),
+ occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE klasse_connect_private.sms_prequeue_faults ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_connect_private.sms_prequeue_faults FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX sms_prequeue_fault_school_recent ON klasse_connect_private.sms_prequeue_faults(escola_id,occurred_at DESC,id);
+CREATE FUNCTION klasse_connect_private.record_sms_prequeue_fault(p_school uuid,p_operation text,p_stage text,p_sqlstate text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ -- No raw exception message, source identifier, credential or recipient.
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE escola_id=p_school) THEN RETURN; END IF;
+ INSERT INTO klasse_connect_private.sms_prequeue_faults(escola_id,operation,stage,sqlstate)
+ VALUES(p_school,p_operation,p_stage,p_sqlstate);
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'klasse_sms_prequeue_telemetry_failed: %',SQLSTATE;
+END $$;
+REVOKE ALL ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.record_sms_prequeue_fault(uuid,text,text,text) TO service_role;
 
--- SOURCE: queue.sql SHA256 6fdbb84686a3cb763e1c6d68c1f6ea39195b2290e3e9536f7eaa696d09a0f4e4
+-- SOURCE: queue.sql SHA256 da34b3f3a1e87e0ee8be41b46f9a682667b43d10b39b67c1ab8896ba184e1b59
 -- Candidate SQL, after gateway.sql; never apply directly to production.
 CREATE TABLE klasse_connect_private.sms_outbox (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -263,7 +287,8 @@ BEGIN
      BEGIN
        PERFORM klasse_connect_private.drain_sms_signals(g.escola_id);
      EXCEPTION WHEN OTHERS THEN
-       RAISE WARNING 'klasse_sms_signal_drain_failed: %',SQLSTATE;
+       PERFORM klasse_connect_private.record_sms_prequeue_fault(g.escola_id,'signal.drain','signal_drain',SQLSTATE);
+ RAISE WARNING 'klasse_sms_signal_drain_failed: %',SQLSTATE;
      END;
    END IF;
    -- Bounded consent-first discovery, optional until the renewal adapter is installed.
@@ -271,14 +296,16 @@ BEGIN
      BEGIN
        PERFORM klasse_connect_private.discover_renewal_sms(g.escola_id);
      EXCEPTION WHEN OTHERS THEN
-       RAISE WARNING 'klasse_sms_renewal_discovery_failed: %',SQLSTATE;
+       PERFORM klasse_connect_private.record_sms_prequeue_fault(g.escola_id,'enrollment.renewal','discovery',SQLSTATE);
+ RAISE WARNING 'klasse_sms_renewal_discovery_failed: %',SQLSTATE;
      END;
    END IF;
    IF to_jsonb(m)->>'automation_enabled'='true' AND to_regprocedure('klasse_connect_private.discover_sms_audiences(uuid)') IS NOT NULL THEN
      BEGIN
        PERFORM klasse_connect_private.discover_sms_audiences(g.escola_id);
      EXCEPTION WHEN OTHERS THEN
-       RAISE WARNING 'klasse_sms_audience_discovery_failed: %',SQLSTATE;
+       PERFORM klasse_connect_private.record_sms_prequeue_fault(g.escola_id,'audience.discovery','discovery',SQLSTATE);
+ RAISE WARNING 'klasse_sms_audience_discovery_failed: %',SQLSTATE;
      END;
    END IF;
    SELECT * INTO j FROM klasse_connect_private.sms_outbox
@@ -792,7 +819,7 @@ $$;
 REVOKE ALL ON FUNCTION public.klasse_sms_automation_enqueue(uuid,text,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_sms_automation_enqueue(uuid,text,uuid[]) TO service_role;
 
--- SOURCE: operational_automations.sql SHA256 ba9bdf57003c238083908c8c1cf1a66ad64e3dbfd21b3d67044f0268a109768d
+-- SOURCE: operational_automations.sql SHA256 d42e908b086aa21f9a78627dd26543294665729e78a488296524919652b6ad93
 -- Candidate after automations.sql. Capture committed canonical transitions only.
 CREATE TABLE klasse_connect_private.sms_source_signals (
  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
@@ -840,6 +867,7 @@ BEGIN
  END IF;
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'payment.confirmed','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_payment_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;
@@ -851,6 +879,7 @@ BEGIN
  END IF;
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'receipt.available','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_receipt_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;
@@ -865,6 +894,7 @@ BEGIN
  PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'attendance.limit',NEW.matricula_id);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'attendance.capture','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_attendance_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;
@@ -885,6 +915,7 @@ BEGIN
  PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,'enrollment.confirmed',NEW.id);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'enrollment.confirmed','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_enrollment_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;
@@ -1154,7 +1185,7 @@ RETURNS TABLE(candidatura_id uuid,phone text,evidence_id uuid) LANGUAGE sql STAB
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.candidate_sms_recipient(uuid,uuid,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 
--- SOURCE: admission_automations.sql SHA256 c35e7b0905b790b3a93bb1789548819662ac9f927aeb78b9d28b4508e71d7f34
+-- SOURCE: admission_automations.sql SHA256 0bdc493307d8fe734ca5ef0b4bd5e563fe0e28fac6f381e8f8af5a1eae698a30
 -- Candidate after candidate_consent.sql. One queue, two mutually exclusive identities.
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_candidatura uuid;
 ALTER TABLE klasse_connect_private.sms_outbox DROP CONSTRAINT sms_outbox_origin_contract;
@@ -1245,6 +1276,10 @@ BEGIN
   PERFORM klasse_connect_private.capture_sms_occurrence(NEW.escola_id,k,NEW.id,new_v);
  END LOOP;
  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'admission.capture','capture',SQLSTATE);
+ RAISE WARNING 'klasse_sms_admission_capture_failed: %',SQLSTATE;
+ RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.capture_admission_sms() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER klasse_sms_admission_capture AFTER UPDATE OF status,dados_candidato,aluno_id,escola_id ON public.candidaturas
@@ -1331,7 +1366,7 @@ END $$;
 
 UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key IN ('admission.decision','admission.documents');
 
--- SOURCE: secretary_automations.sql SHA256 ef14cf0feb59d36159608392ca57b622f4dd980cec638add685cefb924d8ce39
+-- SOURCE: secretary_automations.sql SHA256 29135fae2518cf23b00d4fb03a62704cf7114fa8b50ff0356249c716c92e366a
 -- Candidate after admission_automations.sql. A document must be issued AND
 -- accessible through the canonical portal policy, not just paid.
 CREATE FUNCTION klasse_connect_private.secretary_document_type(p_type text)
@@ -1371,6 +1406,7 @@ BEGIN
  END IF;
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'secretary.document','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_secretary_document_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;
@@ -1448,7 +1484,7 @@ $$;
 
 UPDATE klasse_connect_private.sms_event_catalog SET implemented=true WHERE key IN ('document.available','service.completed');
 
--- SOURCE: scholarship_automations.sql SHA256 cf772cb3d7095c5b4614d48864646f47be57ceb1e8327a31587c9a699e1985fd
+-- SOURCE: scholarship_automations.sql SHA256 ce4749c8bd0f9a52d2568c6bcf8c212ba2065292944a224d4990ceac5cb90e15
 -- Candidate after secretary_automations.sql.
 -- Only explicit scholarship fields, not generic commercial discounts or reasons.
 -- Strip free text from the competence chronology before deriving a version.
@@ -1477,6 +1513,7 @@ BEGIN
  PERFORM klasse_connect_private.capture_sms_occurrence(NEW.escola_id,'scholarship.changed',NEW.id,v);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'scholarship.changed','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_capture_scholarship_failed: %',SQLSTATE;
  RETURN NEW;
 END $$;
@@ -1770,7 +1807,7 @@ GRANT EXECUTE ON FUNCTION klasse_connect_private.discover_renewal_sms(uuid) TO s
 -- Intentionally disabled in the catalog until real-schema equivalence and concurrency
 -- tests pass. Synthetic fixture explicitly opts in only in its disposable database.
 
--- SOURCE: audience_automations.sql SHA256 aad7a063f0244e642b5a12b85f18bab7376bec33ca823c72431408f4b4b652ba
+-- SOURCE: audience_automations.sql SHA256 71513ccfd7fe81315abac032677dcedad52f883f95a131ac0d280ff752989249
 -- Candidate after renewal_automations.sql. No SMS provider or new scheduler.
 CREATE TABLE klasse_connect_private.sms_audience_batches (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1907,6 +1944,7 @@ BEGIN
  WHERE escola_id=school AND event_key=k AND entity_id=entity AND invalidated_at IS NULL;
  IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(school,k,'capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_audience_capture_failed: %, %',k,SQLSTATE;
  IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
 END $$;
@@ -2055,7 +2093,7 @@ $$;
 
 -- Candidate adapters; do not enable until fixture, real-schema and capacity gates pass.
 
--- SOURCE: teacher_automations.sql SHA256 0f6e4a5f3ef4419f6a4a21fa6a1112103d3aa4c2d4377d44093d1f132ab76c19
+-- SOURCE: teacher_automations.sql SHA256 8de5c8c3c0c0e54e1aeccfc82b3db8b6d47cff1e3d8c9e0a6404fa41eb1fa0d6
 -- Candidate after audience_automations.sql. A professor is not a student.
 ALTER TABLE klasse_connect_private.sms_outbox ADD COLUMN origin_professor uuid;
 ALTER TABLE klasse_connect_private.sms_outbox DROP CONSTRAINT sms_outbox_origin_contract;
@@ -2109,6 +2147,7 @@ BEGIN
  PERFORM klasse_connect_private.capture_sms_signal(NEW.escola_id,k,x);
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(CASE WHEN TG_OP='DELETE' THEN OLD.escola_id ELSE NEW.escola_id END,'teacher.assignment','capture',SQLSTATE);
  RAISE WARNING 'klasse_sms_teacher_capture_failed: %',SQLSTATE;
  IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
 END $$;
@@ -2220,7 +2259,7 @@ END $$;
 
 -- Candidate remains unavailable outside disposable tests until homologated.
 
--- SOURCE: observability.sql SHA256 19d68cc9962d7c2c2b9b4b98764e6508a6063df53454ea1fecc81363a8fc718c
+-- SOURCE: observability.sql SHA256 259ebac3386a47fe5ddfe1765737b2b709c00eff4a917b29160a13a30bff7814
 -- School-scoped operational diagnostics, after all source adapters.
 CREATE INDEX sms_signal_school_recent_idx ON klasse_connect_private.sms_source_signals(escola_id,captured_at DESC);
 CREATE FUNCTION klasse_connect_private.sms_school_health(p_school uuid)
@@ -2237,7 +2276,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  'queue_pending',q.pending,'oldest_pending_at',q.oldest_pending,
  'not_sent_24h',q.not_sent,'uncertain_24h',q.uncertain,'expired_24h',q.expired,
  'accepted_24h',q.accepted,'invalidated_24h',q.invalidated,
- 'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying)
+ 'signal_failed_24h',s.failed,'signal_retrying_24h',s.retrying,'prequeue_failed_24h',f.total)
  FROM public.escolas e LEFT JOIN klasse_connect_private.school_modem m ON m.escola_id=e.id
  CROSS JOIN LATERAL (
  SELECT count(*) FILTER(WHERE g.paired_at IS NOT NULL) AS paired,
@@ -2262,6 +2301,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT count(*) FILTER(WHERE outcome='failed') AS failed,count(*) FILTER(WHERE processed_at IS NULL AND attempts>0) AS retrying
  FROM klasse_connect_private.sms_source_signals WHERE escola_id=e.id AND captured_at>=statement_timestamp()-interval '24 hours'
  ) s
+ CROSS JOIN LATERAL (SELECT count(*) AS total FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=e.id AND f.occurred_at>=statement_timestamp()-interval '24 hours') f
  WHERE e.id=p_school AND (m.escola_id IS NOT NULL OR h.paired>0);
 $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_school_health(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -2300,6 +2340,9 @@ BEGIN
  CASE WHEN s.outcome='failed' THEN 'failed' ELSE 'retrying' END,coalesce(s.processed_at,s.captured_at),s.last_sqlstate,s.attempts
  FROM klasse_connect_private.sms_source_signals s WHERE s.escola_id=p_school AND s.captured_at>=n-interval '24 hours'
  AND (s.outcome='failed' OR s.processed_at IS NULL AND s.attempts>0)
+ UNION ALL
+ SELECT f.id::text,f.operation,f.stage,'prequeue_fault','failed',f.occurred_at,f.sqlstate,0::smallint
+ FROM klasse_connect_private.sms_prequeue_faults f WHERE f.escola_id=p_school AND f.occurred_at>=n-interval '24 hours'
  )
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY occurred_at DESC,id,operation,stage,reason),'[]'::jsonb) INTO items FROM
  (SELECT * FROM incidents ORDER BY occurred_at DESC,id,operation,stage,reason LIMIT 50) x;

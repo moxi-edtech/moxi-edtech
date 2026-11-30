@@ -106,7 +106,8 @@ BEGIN
      BEGIN
        PERFORM klasse_connect_private.drain_sms_signals(g.escola_id);
      EXCEPTION WHEN OTHERS THEN
-       RAISE WARNING 'klasse_sms_signal_drain_failed: %',SQLSTATE;
+       PERFORM klasse_connect_private.record_sms_prequeue_fault(g.escola_id,'signal.drain','signal_drain',SQLSTATE);
+ RAISE WARNING 'klasse_sms_signal_drain_failed: %',SQLSTATE;
      END;
    END IF;
    -- Bounded consent-first discovery, optional until the renewal adapter is installed.
@@ -114,14 +115,16 @@ BEGIN
      BEGIN
        PERFORM klasse_connect_private.discover_renewal_sms(g.escola_id);
      EXCEPTION WHEN OTHERS THEN
-       RAISE WARNING 'klasse_sms_renewal_discovery_failed: %',SQLSTATE;
+       PERFORM klasse_connect_private.record_sms_prequeue_fault(g.escola_id,'enrollment.renewal','discovery',SQLSTATE);
+ RAISE WARNING 'klasse_sms_renewal_discovery_failed: %',SQLSTATE;
      END;
    END IF;
    IF to_jsonb(m)->>'automation_enabled'='true' AND to_regprocedure('klasse_connect_private.discover_sms_audiences(uuid)') IS NOT NULL THEN
      BEGIN
        PERFORM klasse_connect_private.discover_sms_audiences(g.escola_id);
      EXCEPTION WHEN OTHERS THEN
-       RAISE WARNING 'klasse_sms_audience_discovery_failed: %',SQLSTATE;
+       PERFORM klasse_connect_private.record_sms_prequeue_fault(g.escola_id,'audience.discovery','discovery',SQLSTATE);
+ RAISE WARNING 'klasse_sms_audience_discovery_failed: %',SQLSTATE;
      END;
    END IF;
    SELECT * INTO j FROM klasse_connect_private.sms_outbox

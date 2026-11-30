@@ -89,6 +89,10 @@ BEGIN
   PERFORM klasse_connect_private.capture_sms_occurrence(NEW.escola_id,k,NEW.id,new_v);
  END LOOP;
  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+ PERFORM klasse_connect_private.record_sms_prequeue_fault(NEW.escola_id,'admission.capture','capture',SQLSTATE);
+ RAISE WARNING 'klasse_sms_admission_capture_failed: %',SQLSTATE;
+ RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION klasse_connect_private.capture_admission_sms() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER klasse_sms_admission_capture AFTER UPDATE OF status,dados_candidato,aluno_id,escola_id ON public.candidaturas
