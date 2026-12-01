@@ -23,6 +23,11 @@ on:
       - "supabase/ops/tests/atomic_enrollment_tuition_sync.sql"
       - "supabase/ops/tests/atomic_enrollment_tuition_concurrency.sh"
       - "supabase/ops/proposals/atomic_enrollment_tuition_sync.sql"
+      - "apps/web/src/lib/server/payments/providers/appypay/**"
+      - "apps/web/src/app/api/financeiro/appypay/references/route.ts"
+      - "apps/web/tests/unit/appypay*.spec.ts"
+      - "apps/web/src/app/api/super-admin/alunos/reclassificar/route.ts"
+      - "apps/web/src/components/super-admin/StudentReclassificationTool.tsx"
       - "scripts/ci/guard-fiscal-scope.mjs"
       - "scripts/ci/tests/guard-fiscal-scope.spec.mjs"
       - ".github/workflows/current-enrollment-recovery-integrity.yml"
@@ -55,6 +60,8 @@ jobs:
         run: node --test --import tsx apps/web/tests/unit/class-rectification-tuition-repricing.spec.ts
       - name: Primary 6th to Secondary 7th class correction
         run: node --test --import tsx apps/web/tests/unit/class-rectification-primary-first-cycle.spec.ts
+      - name: Provider reference, verified callback and HTTP boundaries
+        run: node --test --import tsx apps/web/tests/unit/appypay.spec.ts apps/web/tests/unit/appypay-portal.spec.ts apps/web/tests/unit/appypay-http.spec.ts
       - name: TypeScript
         env:
           NODE_OPTIONS: --max-old-space-size=5120
