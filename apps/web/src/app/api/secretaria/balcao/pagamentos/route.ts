@@ -1,3 +1,4 @@
+import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
 import { operationDiagnostics } from "@/lib/command-center/operation-failure";
 import { NextResponse } from "next/server";
 import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
@@ -378,6 +379,8 @@ export async function POST(request: Request) {
     });
 
     if (pgError) {
+      const conflict=archivedStudentConflictResponse(pgError,escolaId,"balcao.payment");
+      if(conflict)return conflict;
       return diagnostic.failure(pgError, phase, 400, "Não foi possível registar o pagamento.");
     }
     phase = "receipt";
