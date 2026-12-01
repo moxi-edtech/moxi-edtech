@@ -21,6 +21,7 @@ on:
       - "supabase/migrations/20271116090000_balcao_retificacao_classe_repreco_pendentes.sql"
       - "supabase/ops/tests/class_rectification_tuition_repricing.sql"
       - "supabase/ops/tests/atomic_enrollment_tuition_sync.sql"
+      - "supabase/ops/tests/atomic_enrollment_tuition_concurrency.sh"
       - "supabase/ops/proposals/atomic_enrollment_tuition_sync.sql"
       - "scripts/ci/guard-fiscal-scope.mjs"
       - "scripts/ci/tests/guard-fiscal-scope.spec.mjs"
@@ -133,3 +134,7 @@ jobs:
         env:
           PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_atomic_tuition
         run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/atomic_enrollment_tuition_sync.sql
+      - name: Concurrent transfers, payments and stale external references
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_atomic_tuition
+        run: bash supabase/ops/tests/atomic_enrollment_tuition_concurrency.sh
