@@ -83,33 +83,6 @@ const buildPendenciasMessage = (args: {
 
 type SyncMode = 'additive' | 'reconcile';
 
-type ObsoleteTurmaDisciplinaRow = {
-  id: string;
-  turma_id: string;
-  curso_matriz_id: string | null;
-  disciplina_id: string | null;
-};
-
-type SyncExistingTurmasResult = {
-  ok: boolean;
-  executed: boolean;
-  attempted: number;
-  inserted: number;
-  updated: number;
-  skipped_duplicates: number;
-  turmas_scanned: number;
-  matriz_rows: number;
-  sync_mode: SyncMode;
-  reconcile_confirmed: boolean;
-  obsolete_count: number;
-  obsolete_sample: Array<{ turma_id: string; turma_disciplina_id: string; curso_matriz_id: string | null; disciplina_id: string | null }>;
-  reconcile_removed: number;
-  reconcile_blocked: number;
-  reconcile_pending_confirmation: boolean;
-  skipped_reason: string | null;
-  error?: string | null;
-};
-
 function normalizeText(value: string) {
   return value
     .normalize('NFD')
@@ -292,278 +265,6 @@ async function silentlyPrepareSchedulesForCourse(args: {
   return { draftTurmas };
 }
 
-async function syncPublishedMatrizToExistingTurmas(args: {
-  supabase: any;
-  resolvedEscolaId: string;
-  cursoId: string;
-  anoLetivoId: string;
-  syncMode: SyncMode;
-  confirmReconcileSync: boolean;
-}): Promise<SyncExistingTurmasResult> {
-  const { supabase, resolvedEscolaId, cursoId, anoLetivoId, syncMode, confirmReconcileSync } = args;
-
-  const { data: turmasRows, error: turmasErr } = await supabase
-    .from('turmas')
-    .select('id, classe_id')
-    .eq('escola_id', resolvedEscolaId)
-    .eq('curso_id', cursoId)
-    .eq('ano_letivo_id', anoLetivoId);
-  if (turmasErr) throw new Error(turmasErr.message || 'Falha ao carregar turmas para sincronização.');
-
-  const turmas = (turmasRows || [])
-    .filter((row: any) => row?.id && row?.classe_id)
-    .map((row: any) => ({ id: String(row.id), classe_id: String(row.classe_id) }));
-  if (turmas.length === 0) {
-    return {
-      ok: true,
-      executed: false,
-      attempted: 0,
-      inserted: 0,
-      updated: 0,
-      skipped_duplicates: 0,
-      turmas_scanned: 0,
-      matriz_rows: 0,
-      sync_mode: syncMode,
-      reconcile_confirmed: confirmReconcileSync,
-      obsolete_count: 0,
-      obsolete_sample: [],
-      reconcile_removed: 0,
-      reconcile_blocked: 0,
-      reconcile_pending_confirmation: false,
-      skipped_reason: 'no_existing_turmas',
-    };
-  }
-
-  const { data: publishedCurriculos, error: currErr } = await supabase
-    .from('curso_curriculos')
-    .select('id, classe_id')
-    .eq('escola_id', resolvedEscolaId)
-    .eq('curso_id', cursoId)
-    .eq('ano_letivo_id', anoLetivoId)
-    .eq('status', 'published');
-  if (currErr) throw new Error(currErr.message || 'Falha ao carregar currículos publicados.');
-
-  const publishedByClasse = new Map<string, string[]>();
-  for (const row of publishedCurriculos || []) {
-    if (!row?.id || !row?.classe_id) continue;
-    const key = String(row.classe_id);
-    const arr = publishedByClasse.get(key) ?? [];
-    arr.push(String(row.id));
-    publishedByClasse.set(key, arr);
-  }
-  if (publishedByClasse.size === 0) {
-    return {
-      ok: true,
-      executed: false,
-      attempted: 0,
-      inserted: 0,
-      updated: 0,
-      skipped_duplicates: 0,
-      turmas_scanned: turmas.length,
-      matriz_rows: 0,
-      sync_mode: syncMode,
-      reconcile_confirmed: confirmReconcileSync,
-      obsolete_count: 0,
-      obsolete_sample: [],
-      reconcile_removed: 0,
-      reconcile_blocked: 0,
-      reconcile_pending_confirmation: false,
-      skipped_reason: 'no_published_curriculo',
-    };
-  }
-
-  const curriculoIds = Array.from(new Set(Array.from(publishedByClasse.values()).flat()));
-  const { data: matrizRows, error: matrizErr } = await supabase
-    .from('curso_matriz')
-    .select('id, classe_id')
-    .eq('escola_id', resolvedEscolaId)
-    .eq('curso_id', cursoId)
-    .eq('ativo', true)
-    .in('curso_curriculo_id', curriculoIds);
-  if (matrizErr) throw new Error(matrizErr.message || 'Falha ao carregar matriz publicada.');
-
-  const matrizByClasse = new Map<string, string[]>();
-  for (const row of matrizRows || []) {
-    if (!row?.id || !row?.classe_id) continue;
-    const key = String(row.classe_id);
-    const arr = matrizByClasse.get(key) ?? [];
-    arr.push(String(row.id));
-    matrizByClasse.set(key, arr);
-  }
-
-  const insertsRaw: Array<{ escola_id: string; turma_id: string; curso_matriz_id: string; professor_id: null }> = [];
-  for (const turma of turmas) {
-    const matrizIds = matrizByClasse.get(turma.classe_id) ?? [];
-    for (const cursoMatrizId of matrizIds) {
-      insertsRaw.push({
-        escola_id: resolvedEscolaId,
-        turma_id: turma.id,
-        curso_matriz_id: cursoMatrizId,
-        professor_id: null,
-      });
-    }
-  }
-
-  const dedupMap = new Map<string, { escola_id: string; turma_id: string; curso_matriz_id: string; professor_id: null }>();
-  for (const row of insertsRaw) {
-    dedupMap.set(`${row.escola_id}:${row.turma_id}:${row.curso_matriz_id}`, row);
-  }
-  const inserts = Array.from(dedupMap.values());
-  const skippedDuplicates = Math.max(0, insertsRaw.length - inserts.length);
-
-  if (inserts.length === 0) {
-    return {
-      ok: true,
-      executed: false,
-      attempted: 0,
-      inserted: 0,
-      updated: 0,
-      skipped_duplicates: skippedDuplicates,
-      turmas_scanned: turmas.length,
-      matriz_rows: (matrizRows || []).length,
-      sync_mode: syncMode,
-      reconcile_confirmed: confirmReconcileSync,
-      obsolete_count: 0,
-      obsolete_sample: [],
-      reconcile_removed: 0,
-      reconcile_blocked: 0,
-      reconcile_pending_confirmation: false,
-      skipped_reason: 'no_matriz_rows_for_existing_classes',
-    };
-  }
-
-  const desiredKeySet = new Set(inserts.map((row) => `${row.escola_id}:${row.turma_id}:${row.curso_matriz_id}`));
-  const turmaIds = Array.from(new Set(inserts.map((row) => row.turma_id)));
-  const cursoMatrizIds = Array.from(new Set(inserts.map((row) => row.curso_matriz_id)));
-  const { data: existingRows, error: existingErr } = await supabase
-    .from('turma_disciplinas')
-    .select('turma_id, curso_matriz_id')
-    .eq('escola_id', resolvedEscolaId)
-    .in('turma_id', turmaIds)
-    .in('curso_matriz_id', cursoMatrizIds);
-  if (existingErr) throw new Error(existingErr.message || 'Falha ao mapear vínculos existentes de turma_disciplinas.');
-
-  const existingKeySet = new Set<string>();
-  for (const row of existingRows || []) {
-    if (!row?.turma_id || !row?.curso_matriz_id) continue;
-    existingKeySet.add(`${resolvedEscolaId}:${row.turma_id}:${row.curso_matriz_id}`);
-  }
-
-  const { data: existingTurmaDisciplinasRows, error: existingTdErr } = await supabase
-    .from('turma_disciplinas')
-    .select('id, turma_id, curso_matriz_id, curso_matriz:curso_matriz_id(disciplina_id)')
-    .eq('escola_id', resolvedEscolaId)
-    .in('turma_id', turmaIds);
-  if (existingTdErr) throw new Error(existingTdErr.message || 'Falha ao carregar turma_disciplinas para detectar obsoletas.');
-
-  const obsoleteCandidates = (existingTurmaDisciplinasRows || [])
-    .filter((row: any) => row?.id && row?.turma_id && !desiredKeySet.has(`${resolvedEscolaId}:${row.turma_id}:${row.curso_matriz_id}`))
-    .map((row: any) => ({
-      id: String(row.id),
-      turma_id: String(row.turma_id),
-      curso_matriz_id: row?.curso_matriz_id ? String(row.curso_matriz_id) : null,
-      disciplina_id: row?.curso_matriz?.disciplina_id ? String(row.curso_matriz.disciplina_id) : null,
-    })) as ObsoleteTurmaDisciplinaRow[];
-
-  const obsoleteSample = obsoleteCandidates.slice(0, 20).map((row) => ({
-    turma_id: row.turma_id,
-    turma_disciplina_id: row.id,
-    curso_matriz_id: row.curso_matriz_id,
-    disciplina_id: row.disciplina_id,
-  }));
-
-  const attempted = inserts.length;
-  const updated = inserts.reduce((acc, row) => acc + (existingKeySet.has(`${row.escola_id}:${row.turma_id}:${row.curso_matriz_id}`) ? 1 : 0), 0);
-  const inserted = Math.max(0, attempted - updated);
-
-  const { error: upErr } = await supabase
-    .from('turma_disciplinas')
-    .upsert(inserts, {
-      onConflict: 'escola_id,turma_id,curso_matriz_id',
-      ignoreDuplicates: true,
-    });
-  if (upErr) throw new Error(upErr.message || 'Falha ao sincronizar turma_disciplinas.');
-
-  let reconcileRemoved = 0;
-  let reconcileBlocked = 0;
-  let reconcilePendingConfirmation = false;
-  if (syncMode === 'reconcile' && obsoleteCandidates.length > 0) {
-    if (!confirmReconcileSync) {
-      reconcilePendingConfirmation = true;
-    } else {
-      const obsoleteIds = obsoleteCandidates.map((row) => row.id);
-      const { data: avaliacaoRows, error: avalErr } = await supabase
-        .from('avaliacoes')
-        .select('turma_disciplina_id')
-        .eq('escola_id', resolvedEscolaId)
-        .in('turma_disciplina_id', obsoleteIds);
-      if (avalErr) throw new Error(avalErr.message || 'Falha ao verificar dependências de avaliações.');
-      const avalBlocked = new Set((avaliacaoRows || []).map((row: any) => String(row.turma_disciplina_id)));
-
-      const { data: aulaRows, error: aulaErr } = await supabase
-        .from('aulas')
-        .select('turma_disciplina_id')
-        .eq('escola_id', resolvedEscolaId)
-        .in('turma_disciplina_id', obsoleteIds);
-      if (aulaErr) throw new Error(aulaErr.message || 'Falha ao verificar dependências de aulas.');
-      const aulaBlocked = new Set((aulaRows || []).map((row: any) => String(row.turma_disciplina_id)));
-
-      const obsoleteDisciplinaIds = Array.from(new Set(obsoleteCandidates.map((row) => row.disciplina_id).filter(Boolean))) as string[];
-      let alocacaoBlocked = new Set<string>();
-      if (obsoleteDisciplinaIds.length > 0) {
-        const { data: tdpRows, error: tdpErr } = await supabase
-          .from('turma_disciplinas_professores')
-          .select('turma_id, disciplina_id')
-          .eq('escola_id', resolvedEscolaId)
-          .in('turma_id', turmaIds)
-          .in('disciplina_id', obsoleteDisciplinaIds);
-        if (tdpErr) throw new Error(tdpErr.message || 'Falha ao verificar dependências de alocação docente.');
-
-        const blockedPairs = new Set((tdpRows || []).map((row: any) => `${row.turma_id}:${row.disciplina_id}`));
-        alocacaoBlocked = new Set(
-          obsoleteCandidates
-            .filter((row) => row.disciplina_id && blockedPairs.has(`${row.turma_id}:${row.disciplina_id}`))
-            .map((row) => row.id)
-        );
-      }
-
-      const safeToDeleteIds = obsoleteCandidates
-        .filter((row) => !avalBlocked.has(row.id) && !aulaBlocked.has(row.id) && !alocacaoBlocked.has(row.id))
-        .map((row) => row.id);
-      reconcileBlocked = Math.max(0, obsoleteCandidates.length - safeToDeleteIds.length);
-
-      if (safeToDeleteIds.length > 0) {
-        const { error: delErr } = await supabase
-          .from('turma_disciplinas')
-          .delete()
-          .eq('escola_id', resolvedEscolaId)
-          .in('id', safeToDeleteIds);
-        if (delErr) throw new Error(delErr.message || 'Falha ao remover vínculos obsoletos no modo reconcile.');
-        reconcileRemoved = safeToDeleteIds.length;
-      }
-    }
-  }
-
-  return {
-    ok: true,
-    executed: true,
-    attempted,
-    inserted,
-    updated,
-    skipped_duplicates: skippedDuplicates,
-    turmas_scanned: turmas.length,
-    matriz_rows: (matrizRows || []).length,
-    sync_mode: syncMode,
-    reconcile_confirmed: confirmReconcileSync,
-    obsolete_count: obsoleteCandidates.length,
-    obsolete_sample: obsoleteSample,
-    reconcile_removed: reconcileRemoved,
-    reconcile_blocked: reconcileBlocked,
-    reconcile_pending_confirmation: reconcilePendingConfirmation,
-    skipped_reason: null,
-  };
-}
-
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: requestedEscolaId } = await params;
@@ -612,6 +313,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
       requestedAcademicYearId: anoLetivoId,
+      requestedEscolaId: resolvedEscolaId,
       operation: 'WRITE',
     });
     if (academicContext.escolaId !== resolvedEscolaId) {
@@ -619,13 +321,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     const idempotencyKey = req.headers.get('Idempotency-Key') ?? randomUUID();
 
-    const { count: turmasExistentesAntes } = await supabase
+    const { count: turmasExistentesAntes, error: countError } = await supabase
       .from('turmas')
-      .select('id', { count: 'estimated', head: true })
+      .select('id', { count: 'exact', head: true })
       .eq('escola_id', resolvedEscolaId)
       .eq('curso_id', cursoId)
       .eq('ano_letivo_id', anoLetivoId);
 
+    if (countError) return NextResponse.json({ ok: false, error: 'Não foi possível confirmar as turmas existentes.' }, { status: 503 });
     const existingTurmasCount = Number(turmasExistentesAntes ?? 0);
     if (requiresNoRebuildConfirmation({
       rebuildTurmas,
@@ -644,17 +347,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }, { status: 409 });
     }
 
-    const { data, error } = await supabase.rpc('curriculo_publish', {
+    const { data, error } = await (supabase as any).rpc('curriculo_publish_atomic_v2', {
       p_escola_id: resolvedEscolaId,
       p_curso_id: cursoId,
       p_ano_letivo_id: anoLetivoId,
       p_version: version,
-      p_rebuild_turmas: rebuildTurmas,
+      p_rebuild_turmas: false,
       p_classe_id: bulk ? null : (classeId ?? null),
     });
 
     if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      const unavailable = ['42883', 'PGRST202'].includes(error.code ?? '');
+      const retry = ['40001', '40P01', '55P03'].includes(error.code ?? '');
+      return NextResponse.json({ ok: false, code: unavailable ? 'CURRICULUM_ATOMIC_RPC_UNAVAILABLE' : retry ? 'ACADEMIC_CONTEXT_RETRY' : error.message,
+        error: unavailable ? 'Publicação temporariamente indisponível. Actualize o sistema.' : retry ? 'Outra operação académica está em curso. Tente novamente.' : error.message },
+        { status: unavailable ? 503 : retry || error.code === '23514' ? 409 : error.code === '42501' ? 403 : 400 });
     }
 
     const result = Array.isArray(data) ? data[0] : data;
@@ -886,81 +593,34 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     let autoGenerateExecuted = false;
     let autoGenerateSkippedReason: string | null = null;
     let silentScheduleDraftTurmas: string[] = [];
-    let syncExistingTurmas: SyncExistingTurmasResult = {
+    // The RPC returns the committed counts; never issue a second write or
+    // remove an archived offering after publication. Reconciliation is a
+    // separate review, even if an older client sent confirmReconcileSync.
+    const atomicSync = result.sync_summary;
+    const updated = Number(atomicSync?.updated ?? 0);
+    const inserted = Number(atomicSync?.inserted ?? 0);
+    const retained = Number(atomicSync?.archived_retained ?? 0);
+    const syncExistingTurmas = {
       ok: true,
-      executed: false,
-      attempted: 0,
-      inserted: 0,
-      updated: 0,
+      executed: true,
+      attempted: updated + inserted,
+      inserted,
+      updated,
       skipped_duplicates: 0,
       turmas_scanned: existingTurmasCount,
-      matriz_rows: 0,
+      matriz_rows: updated + inserted,
       sync_mode: syncMode,
-      reconcile_confirmed: confirmReconcileSync,
-      obsolete_count: 0,
+      reconcile_confirmed: false,
+      reconcile_requested: confirmReconcileSync,
+      obsolete_count: retained,
       obsolete_sample: [],
       reconcile_removed: 0,
-      reconcile_blocked: 0,
+      reconcile_blocked: retained,
       reconcile_pending_confirmation: false,
-      skipped_reason: rebuildTurmas ? 'rebuild_requested' : 'not_required',
+      review_required: retained > 0,
+      assessments_created: Number(atomicSync?.assessments_created ?? 0),
+      skipped_reason: null,
     };
-
-    if (!rebuildTurmas && existingTurmasCount > 0) {
-      try {
-        syncExistingTurmas = await syncPublishedMatrizToExistingTurmas({
-          supabase: supabase as any,
-          resolvedEscolaId,
-          cursoId,
-          anoLetivoId,
-          syncMode,
-          confirmReconcileSync,
-        });
-      } catch (syncErr) {
-        const message = syncErr instanceof Error ? syncErr.message : String(syncErr);
-        syncExistingTurmas = {
-          ok: false,
-          executed: false,
-          attempted: 0,
-          inserted: 0,
-          updated: 0,
-          skipped_duplicates: 0,
-          turmas_scanned: existingTurmasCount,
-          matriz_rows: 0,
-          sync_mode: syncMode,
-          reconcile_confirmed: confirmReconcileSync,
-          obsolete_count: 0,
-          obsolete_sample: [],
-          reconcile_removed: 0,
-          reconcile_blocked: 0,
-          reconcile_pending_confirmation: false,
-          skipped_reason: 'sync_error',
-          error: message,
-        };
-      }
-    }
-
-    if (syncExistingTurmas.reconcile_pending_confirmation) {
-      return NextResponse.json({
-        ok: false,
-        code: 'CURRICULO_SYNC_RECONCILE_CONFIRM_REQUIRED',
-        error: 'Modo reconcile detectou vínculos obsoletos. Confirme para remover os vínculos seguros.',
-        details: {
-          sync_mode: syncMode,
-          obsolete_count: syncExistingTurmas.obsolete_count,
-          action_required: 'confirmReconcileSync=true',
-        },
-        sync_existing_turmas: syncExistingTurmas,
-      }, { status: 409 });
-    }
-
-    if (!syncExistingTurmas.ok) {
-      return NextResponse.json({
-        ok: false,
-        error: syncExistingTurmas.error || 'Falha ao sincronizar turmas existentes.',
-        code: 'SYNC_EXISTING_TURMAS_FAILED',
-        sync_existing_turmas: syncExistingTurmas,
-      }, { status: 409 });
-    }
 
     if (shouldGenerateTurmas) {
       const { data: anoLetivoRow } = await supabase
@@ -971,7 +631,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         .maybeSingle();
 
       if (anoLetivoRow?.ano) {
-        const { data: publishedClassesRows } = await supabase
+        const { data: publishedClassesRows, error: publishedClassesError } = await supabase
           .from('curso_curriculos')
           .select('classe_id')
           .eq('escola_id', resolvedEscolaId)
@@ -979,23 +639,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           .eq('ano_letivo_id', anoLetivoId)
           .eq('status', 'published');
 
+        if (publishedClassesError) autoGenerateSkippedReason = 'published_classes_read_failed';
         const publishedClassIds = Array.from(
           new Set(
             (publishedClassesRows || [])
               .map((row: any) => row?.classe_id)
-              .filter(Boolean)
+              .filter((value: any) => value && (bulk || !classeId || value === classeId))
               .map((value: any) => String(value))
           )
         );
 
-        const { data: classes } = await supabase
+        const { data: classes, error: classesError } = await supabase
           .from('classes')
           .select('id, nome, turno')
           .eq('escola_id', resolvedEscolaId)
           .eq('curso_id', cursoId)
-          .in('id', publishedClassIds.length > 0 ? publishedClassIds : ['']);
+          .in('id', publishedClassIds.length > 0 ? publishedClassIds : ['00000000-0000-0000-0000-000000000000']);
 
-        const { data: existingTurmasRows } = await supabase
+        const { data: existingTurmasRows, error: existingTurmasReadError } = await supabase
           .from('turmas')
           .select('classe_id')
           .eq('escola_id', resolvedEscolaId)
@@ -1013,7 +674,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           (row: any) => row?.id && !existingClassIds.has(String(row.id))
         );
 
-        if (missingClassRows.length > 0) {
+        if (publishedClassesError || classesError || existingTurmasReadError) {
+          autoGenerateSkippedReason = 'auto_generate_read_failed';
+        } else if (missingClassRows.length > 0) {
           const turmasPayload = missingClassRows.map((row: any) => ({
             classeId: String(row.id),
             nome: String(row.nome ?? 'Turma'),
@@ -1034,16 +697,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           });
 
           if (genError) {
-            return NextResponse.json({
-              ok: false,
-              error: genError.message || 'Falha ao gerar turmas para classes novas.',
-              code: 'AUTO_GENERATE_MISSING_CLASSES_FAILED',
-              details: {
-                missing_classes: turmasPayload.map((item) => item.nome),
-              },
-            }, { status: 409 });
-          }
-
+            // Publication already committed. Report the remaining task as
+            // pending instead of telling the user publication rolled back.
+            autoGenerateSkippedReason = 'auto_generate_failed';
+            console.error('[curriculo.publish] geração complementar falhou', { escolaId: resolvedEscolaId, cursoId, code: genError.code });
+          } else {
           autoGenerateExecuted = true;
           autoGenerateSkippedReason = null;
           try {
@@ -1062,6 +720,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             silentScheduleDraftTurmas = schedulePrep.draftTurmas;
           } catch (scheduleErr) {
             console.warn('Falha ao preparar horários silenciosamente após gerar turmas:', scheduleErr);
+          }
           }
         } else {
           autoGenerateSkippedReason = 'all_published_classes_already_have_turmas';
@@ -1082,7 +741,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const turmasCountAfter = Number(turmasDepoisPublish ?? existingTurmasCount);
     const syncTurmas = buildSyncTurmasSummary({
-      rebuildTurmas,
+      rebuildTurmas: false,
       existingTurmasCount,
       turmasCountAfter,
       shouldGenerateTurmas,
@@ -1096,7 +755,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       context: academicContext,
       data: result,
       idempotency_key: idempotencyKey,
-      sync_turmas: syncTurmas,
+      sync_turmas: { ...syncTurmas, requested_rebuild: rebuildTurmas },
+      publication_committed: true,
+      pending: { archived_offerings: retained, auto_generate: ['auto_generate_failed', 'auto_generate_read_failed', 'ano_letivo_not_found'].includes(autoGenerateSkippedReason ?? '') },
       sync_existing_turmas: syncExistingTurmas,
       silent_schedule: {
         draft_turmas: silentScheduleDraftTurmas,

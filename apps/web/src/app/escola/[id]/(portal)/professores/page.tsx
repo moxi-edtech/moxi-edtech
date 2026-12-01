@@ -661,12 +661,14 @@ export default function ProfessoresPage() {
   const [atribDisciplinaId,  setAtribDisciplinaId]  = useState("")
   const [atribuindo,         setAtribuindo]          = useState(false)
   const [turmaAssignments,   setTurmaAssignments]   = useState<any[] | null>(null)
+  const assignmentRequestEpoch = useRef(0)
   const [replaceAssignment,  setReplaceAssignment]  = useState<{
     cursoMatrizId: string;
     disciplinaNome: string;
     professorNome: string;
+    professorId: string;
   } | null>(null)
-  const [confirmRemove,      setConfirmRemove]       = useState<{ disciplinaId: string } | null>(null)
+  const [confirmRemove,      setConfirmRemove]       = useState<{ turmaId: string; disciplinaId: string; professorId: string; expectedMatrizIds?: string[]; subjectIds: string[] } | null>(null)
   const [removing,           setRemoving]            = useState(false)
   const [quickAssignSelection, setQuickAssignSelection] = useState("")
   const [quickAssignTurmaId, setQuickAssignTurmaId] = useState<string | null>(null)
@@ -983,13 +985,15 @@ export default function ProfessoresPage() {
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const loadTurmaAssignments = async (turmaId: string) => {
-    if (!turmaId) { setTurmaAssignments(null); return }
+    const epoch = ++assignmentRequestEpoch.current
+    setTurmaAssignments(null)
+    if (!turmaId) return
     try {
-      const res  = await fetch(`/api/escolas/${escolaId}/turmas/${turmaId}/disciplinas`, { cache: "no-store" })
+      const res = await fetch(`/api/escolas/${escolaId}/turmas/${turmaId}/disciplinas`, { cache: "no-store" })
       const json = await res.json().catch(() => null)
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar atribuições")
-      setTurmaAssignments(json.items || [])
-    } catch { setTurmaAssignments([]) }
+      if (!res.ok || !json?.ok || !Array.isArray(json.items)) throw new Error(json?.error || "Falha ao carregar atribuições")
+      if (epoch === assignmentRequestEpoch.current) setTurmaAssignments(json.items.filter((item: any) => item.turma_id === turmaId))
+    } catch { if (epoch === assignmentRequestEpoch.current) setTurmaAssignments([]) }
   }
 
   const handleSubmitAtribuir = async (e: React.FormEvent) => {
@@ -1006,15 +1010,18 @@ export default function ProfessoresPage() {
     }
     setAtribuindo(true)
     try {
-      const res  = await fetch(`/api/escolas/${escolaId}/turmas/${atribTurmaId}/atribuir-professor`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          curso_matriz_id: atribDisciplinaId,
-          disciplina_id: selectedDisciplina?.catalogoId ?? atribDisciplinaId,
-          professor_user_id: atribProfessorUserId,
-          replace_existing: replacingSelected,
-        }),
-      })
+      const res = replacingSelected && replaceAssignment
+        ? await fetch(`/api/escolas/${escolaId}/professores/trocar-atribuicao`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ turma_id: atribTurmaId, curso_matriz_id: atribDisciplinaId,
+              professor_anterior_id: replaceAssignment.professorId, professor_novo_user_id: atribProfessorUserId }),
+          })
+        : await fetch(`/api/escolas/${escolaId}/turmas/${atribTurmaId}/atribuir-professor`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ curso_matriz_id: atribDisciplinaId,
+              disciplina_id: selectedDisciplina?.catalogoId ?? atribDisciplinaId,
+              professor_user_id: atribProfessorUserId, replace_existing: false }),
+          })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir")
       showToast("Atribuição salva com sucesso.", "success")
@@ -1075,16 +1082,21 @@ export default function ProfessoresPage() {
   }
 
   const handleRemoveAtribuicao = async () => {
-    if (!confirmRemove) return
+    if (!confirmRemove || removing || confirmRemove.turmaId !== atribTurmaId) return
     setRemoving(true)
     try {
-      const res  = await fetch(`/api/escolas/${escolaId}/turmas/${atribTurmaId}/disciplinas/${confirmRemove.disciplinaId}`, { method: "DELETE" })
+      const res = await fetch(`/api/escolas/${escolaId}/turmas/${confirmRemove.turmaId}/disciplinas/${confirmRemove.disciplinaId}`, {
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ professor_anterior_id: confirmRemove.professorId,
+          scope: confirmRemove.expectedMatrizIds ? 'titular' : 'subject',
+          ...(confirmRemove.expectedMatrizIds ? { expected_matriz_ids: confirmRemove.expectedMatrizIds } : {}) }),
+      })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao remover")
       showToast("Atribuição removida.", "success")
       setDisciplinas((prev) =>
         prev.map((disciplina) =>
-          disciplina.catalogoId === confirmRemove.disciplinaId
+          disciplina.catalogoId != null && confirmRemove.subjectIds.includes(disciplina.catalogoId)
             ? { ...disciplina, professorNome: null, professorEmail: null }
             : disciplina
         )
@@ -1685,7 +1697,7 @@ export default function ProfessoresPage() {
             ) : null}
             <button type="submit" disabled={atribuindo}
               className="rounded-xl bg-klasse-gold px-5 py-2.5 text-sm font-bold text-klasse-gold-900 hover:brightness-95 disabled:opacity-60 transition-all active:scale-95">
-              {atribuindo ? "A guardar…" : replaceAssignment ? "Confirmar Troca" : "Confirmar Atribuição"}
+              {atribuindo ? "A guardar…" : replaceAssignment ? "Trocar professor" : "Atribuir professor"}
             </button>
           </form>
 
@@ -1729,11 +1741,14 @@ export default function ProfessoresPage() {
                               <div className="flex justify-end gap-2">
                                 <button
                                   type="button"
+                                  disabled={a.turma_id !== atribTurmaId || !a.professor?.id || a.curriculo_status !== "published" || atribuindo || removing}
                                   onClick={() => {
+                                    if (a.turma_id !== atribTurmaId || !a.professor?.id) return
                                     setReplaceAssignment({
                                       cursoMatrizId: a.curso_matriz_id,
                                       disciplinaNome: a.disciplina?.nome || "Disciplina",
                                       professorNome: a.professor?.nome || a.professor?.email || "professor actual",
+                                      professorId: a.professor.id,
                                     })
                                     setAtribDisciplinaId(a.curso_matriz_id)
                                   }}
@@ -1741,9 +1756,18 @@ export default function ProfessoresPage() {
                                   Trocar
                                 </button>
                                 <button
-                                  onClick={() => setConfirmRemove({ disciplinaId: a.disciplina?.id })}
+                                  type="button" disabled={a.turma_id !== atribTurmaId || !a.professor?.id || !a.disciplina?.id || a.curriculo_status !== "published" || atribuindo || removing}
+                                  onClick={() => {
+                                    if (a.turma_id !== atribTurmaId || !a.professor?.id || !a.disciplina?.id) return
+                                    const own = (turmaAssignments ?? []).filter((item: any) => item.curriculo_status === "published" && item.professor?.id === a.professor.id)
+                                    const titular = a.turma?.professor_titular_id === a.professor.id
+                                    const whole = titular && (a.turma?.regime_docencia === "monodocencia" || own.length === 1)
+                                    setConfirmRemove({ turmaId: atribTurmaId, disciplinaId: a.disciplina.id, professorId: a.professor.id,
+                                      subjectIds: whole ? own.map((item: any) => item.disciplina.id) : [a.disciplina.id],
+                                      ...(whole ? { expectedMatrizIds: own.map((item: any) => item.curso_matriz_id) } : {}) })
+                                  }}
                                   className="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition-colors">
-                                  Remover
+                                  {a.turma?.professor_titular_id === a.professor?.id && (a.turma?.regime_docencia === 'monodocencia' || (turmaAssignments ?? []).filter((item: any) => item.curriculo_status === 'published' && item.professor?.id === a.professor?.id).length === 1) ? 'Remover titular' : 'Remover'}
                                 </button>
                               </div>
                             </td>
@@ -2093,7 +2117,7 @@ export default function ProfessoresPage() {
       {/* ── Confirm: remover atribuição ─────────────────────────────────────── */}
       <ConfirmDialog
         open={Boolean(confirmRemove)}
-        message="Remover esta atribuição? O professor perderá acesso à turma e disciplina."
+        message={confirmRemove?.expectedMatrizIds ? `Remover o professor titular e as suas ${confirmRemove.expectedMatrizIds.length} atribuições nesta turma? Os especialistas e o histórico serão preservados.` : "Remover esta atribuição? O professor perderá acesso à disciplina."}
         loading={removing}
         onConfirm={handleRemoveAtribuicao}
         onCancel={() => setConfirmRemove(null)}

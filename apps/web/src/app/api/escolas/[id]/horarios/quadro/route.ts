@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { reconcileMissingTeachers, type AcademicOwner, type ScheduleTeacherRow } from '@/lib/horarios/reconcile-missing-teachers'
 import { resourceConflicts, slotsOverlap, type LessonSlot } from '@/lib/horarios/temporal-conflicts'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -25,6 +26,7 @@ const BodySchema = z.object({
     })
   ).max(500),
   mode: z.enum(['draft', 'publish', 'validate']).optional(),
+  sync_missing_teachers: z.literal(true).optional(),
 })
 
 type PublishWarning = {
@@ -78,6 +80,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
       requestedAcademicYearId: searchParams.get('ano_letivo_id'),
+      requestedEscolaId: escolaIdResolved,
       operation: 'READ',
     })
     await assertAcademicYearEntity(supabase, {
@@ -143,6 +146,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
       requestedAcademicYearId: parsed.data.ano_letivo_id,
+      requestedEscolaId: escolaIdResolved,
       operation: 'WRITE',
     })
     await assertAcademicYearEntity(supabase, {
@@ -151,7 +155,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     })
 
     const { data: turma, error: turmaError } = await supabase.from('turmas')
-      .select('turno').eq('escola_id', escolaIdResolved).eq('id', parsed.data.turma_id).maybeSingle()
+      .select('turno, curso_id, classe_id, ano_letivo_id').eq('escola_id', escolaIdResolved).eq('id', parsed.data.turma_id).maybeSingle()
     if (turmaError || !turma) return NextResponse.json({ ok: false, error: 'Não foi possível validar o turno da turma.' }, { status: 409 })
     const turn = String(turma.turno ?? '').toUpperCase()
     const expectedShift = turn === 'M' ? 'matinal' : turn === 'T' ? 'tarde' : turn === 'N' ? 'noite' : null
@@ -217,18 +221,69 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       }
       sourceStatus = sourceVersion.status
     }
-    const { data: previousRows, error: previousRowsError } = sourceVersionId ? await supabase
+    const { data: previousRows, count: previousRowsCount, error: previousRowsError } = sourceVersionId ? await supabase
       .from('quadro_horarios')
-      .select('slot_id, disciplina_id, professor_id, sala_id, versao_id')
+      .select('slot_id, disciplina_id, professor_id, sala_id, versao_id', { count: 'exact' })
       .eq('escola_id', escolaIdResolved)
       .eq('turma_id', parsed.data.turma_id)
       .eq('versao_id', sourceVersionId)
-      .limit(500) : { data: [], error: null }
+      .limit(500) : { data: [], count: 0, error: null }
 
-    if (previousRowsError) return NextResponse.json({ ok: false, error: 'Não foi possível preservar o horário anterior.' }, { status: 503 })
+    if (previousRowsError || previousRowsCount !== (previousRows ?? []).length) return NextResponse.json({ ok: false, error: 'Não foi possível preservar o horário anterior.' }, { status: 503 })
+    // Reconcile by creating an editable version. An official timetable is
+    // immutable; validation and publication remain explicit and atomic.
+    let syncItems: ScheduleTeacherRow[] | null = null
+    let syncedTeachers = 0
+    if (parsed.data.sync_missing_teachers) {
+      if (mode !== 'draft' || sourceStatus !== 'publicada' || sourceVersionId !== previousPublishedVersion?.id
+        || turma.ano_letivo_id !== academicContext.anoLetivoId || !turma.curso_id || !turma.classe_id) {
+        return NextResponse.json({ ok: false, error: 'Abra o horário publicado do ano activo para sincronizar os docentes.' }, { status: 409 })
+      }
+      const current = (previousRows ?? []) as ScheduleTeacherRow[]
+      const requested = new Set(parsed.data.items.map(row => `${row.slot_id}:${row.disciplina_id}`))
+      if (current.length !== parsed.data.items.length || requested.size !== current.length
+        || current.some(row => !requested.has(`${row.slot_id}:${row.disciplina_id}`))) {
+        return NextResponse.json({ ok: false, error: 'A distribuição mudou. Recarregue o horário publicado.' }, { status: 409 })
+      }
+
+      const { data: curricula, count: curriculumCount, error: curriculumError } = await supabase
+        .from('curso_curriculos').select('id', { count: 'exact' })
+        .eq('escola_id', escolaIdResolved).eq('ano_letivo_id', academicContext.anoLetivoId)
+        .eq('status', 'published').limit(500)
+      if (curriculumError || curriculumCount !== (curricula ?? []).length || !curricula?.length)
+        return NextResponse.json({ ok: false, error: 'Currículo publicado indisponível.' }, { status: 409 })
+      const { data: matrices, count: matrixCount, error: matrixError } = await supabase
+        .from('curso_matriz').select('id, disciplina_id', { count: 'exact' })
+        .eq('escola_id', escolaIdResolved).eq('curso_id', turma.curso_id).eq('classe_id', turma.classe_id)
+        .eq('ativo', true).in('curso_curriculo_id', curricula.map((row: { id: string }) => row.id)).limit(500)
+      if (matrixError || matrixCount !== (matrices ?? []).length || !matrices?.length)
+        return NextResponse.json({ ok: false, error: 'Matriz publicada indisponível.' }, { status: 409 })
+      const [direct, legacy] = await Promise.all([
+        supabase.from('turma_disciplinas').select('curso_matriz_id, professor_id', { count: 'exact' })
+          .eq('escola_id', escolaIdResolved).eq('turma_id', parsed.data.turma_id)
+          .in('curso_matriz_id', matrices.map((row: { id: string }) => row.id)).limit(500),
+        supabase.from('turma_disciplinas_professores').select('disciplina_id, professor_id', { count: 'exact' })
+          .eq('escola_id', escolaIdResolved).eq('turma_id', parsed.data.turma_id).limit(500),
+      ])
+      if (direct.error || legacy.error || direct.count !== (direct.data ?? []).length
+        || legacy.count !== (legacy.data ?? []).length)
+        return NextResponse.json({ ok: false, error: 'Não foi possível confirmar todas as atribuições.' }, { status: 503 })
+      const subjectByMatrix = new Map<string, string>(matrices.map((row: { id: string; disciplina_id: string }) => [row.id, row.disciplina_id]))
+      const owners: AcademicOwner[] = (direct.data ?? []).flatMap((row: { curso_matriz_id: string; professor_id: string | null }) => {
+        const subject = subjectByMatrix.get(row.curso_matriz_id)
+        if (!subject) return []
+        const alternatives = (legacy.data ?? []).filter((item: { disciplina_id: string }) => item.disciplina_id === subject)
+        return [{ disciplina_id: subject, canonical: row.professor_id, legacy: alternatives.length === 1 ? alternatives[0].professor_id : null }]
+      })
+      const reconciliation = reconcileMissingTeachers(current, owners)
+      syncItems = reconciliation.items
+      syncedTeachers = reconciliation.filled
+      if (!syncedTeachers) return NextResponse.json({ ok: false, error: 'Não existem tempos vazios com atribuições concordantes para sincronizar.' }, { status: 409 })
+    }
+
     const previousBySlot = new Map<string, { slot_id: string; sala_id?: string | null }>()
     for (const row of previousRows || []) previousBySlot.set(row.slot_id, row)
-    const payload = parsed.data.items.map((item) => ({
+    const payload = (syncItems ?? parsed.data.items).map((item) => ({
       escola_id: escolaIdResolved,
       turma_id: parsed.data.turma_id,
       disciplina_id: item.disciplina_id,
@@ -461,7 +516,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
 
     emitObs('success', 200, { published: false, versao_id: versaoId })
-    const response = NextResponse.json({ ok: true, context: academicContext, versao_id: versaoId, status: 'draft', items: data || [] })
+    const response = NextResponse.json({ ok: true, context: academicContext, versao_id: versaoId, status: 'draft', items: data || [], synced_teachers: syncedTeachers })
     response.headers.set('Server-Timing', `app;dur=${Date.now() - start}`)
     return response
   } catch (e) {

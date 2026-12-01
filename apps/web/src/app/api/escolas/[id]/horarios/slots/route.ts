@@ -225,7 +225,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       .select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo')
 
     if (error) {
-      if (error.code === '40001' || /HORARIO_SLOT_REFERENCED|HORARIO_RETRY/.test(error.message || '')) {
+      if (error.message?.includes('TEACHER_DURATION_LOAD_EXCEEDED_OR_UNDEFINED')) {
+        return NextResponse.json({ ok: false, error: 'A duração proposta excede ou torna indefinida a carga lectiva de um professor. Ajuste os tempos antes de guardar.' }, { status: 409 })
+      }
+      if (error.code === '40001' || /HORARIO_SLOT_REFERENCED|HORARIO_RETRY|TEACHER_DURATION_RETRY/.test(error.message || '')) {
         return NextResponse.json({ ok: false, error: 'Este tempo pertence a uma versão oficial ou está em edição. Recarregue antes de alterar.' }, { status: 409 })
       }
       if (error.message?.includes('excl_horario_slots_temporal')) {

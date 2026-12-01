@@ -22,6 +22,11 @@ try {
         await sidebar.waitFor();
         await page.evaluate(() => document.fonts.ready);
         const nav = sidebar.getByRole("navigation", { name: "Menus do portal" });
+        if (role === "operacoes" || role === "superadmin" || role === "admin") {
+          const connect = nav.getByRole("link", { name: "KLASSE Connect", exact: true });
+          await connect.waitFor();
+          assert.match(await connect.getAttribute("href"), role === "superadmin" ? /\/super-admin\/klasse-connect$/ : /\/comunicacao\/sms$/);
+        }
         // The brand sidebar must stay dark and legible when the surrounding portal changes theme.
         const stressRow = nav.getByRole("button", { name: "Menu de teste com um título excepcionalmente longo" });
         const colors = async () => ({

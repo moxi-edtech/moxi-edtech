@@ -1,0 +1,62 @@
+name: Teacher timetable synchronization PG17
+on:
+  pull_request:
+    paths:
+      - 'supabase/migration_drafts/teacher_timetable_sync.sql'
+      - 'supabase/migrations/20280106000000_teacher_assignment_pair_integrity.sql'
+      - 'supabase/ops/tests/teacher_timetable_sync*'
+      - 'supabase/tests/teacher_assignment_disposable_schema.sql'
+      - 'supabase/migrations/*teacher*'
+      - 'supabase/migrations/*professor*'
+      - 'supabase/migrations/*horarios*'
+      - '.github/workflows/teacher-timetable-sync-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  teacher-timetable-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: teacher_sync_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test
+      PGDATABASE: teacher_sync_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build disposable schema and install exact migration candidates
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/teacher_assignment_disposable_schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271117110000_assign_professor_multiplas_turmas.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271117111500_professor_assignment_roster_academic_year.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271117172000_trocar_professor_turma_disciplina_atomic.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271204034000_teacher_workload_docencia.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_timetable_sync_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271204031100_horarios_publication_guard.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migration_drafts/teacher_timetable_sync.sql
+      - name: Verify atomic assignments, snapshots, conflicts, workload and tenant isolation
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_timetable_sync_cases.sql
+      - name: Install pair and duration candidate on disposable database
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER TABLE public.turma_disciplinas_professores ADD COLUMN syllabus_id uuid"
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280106000000_teacher_assignment_pair_integrity.sql
+      - name: Verify removal and duration guards
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_timetable_sync_removal_duration_cases.sql
+      - name: Verify concurrency in independent PostgreSQL sessions
+        run: bash supabase/ops/tests/teacher_timetable_sync_concurrency.sh

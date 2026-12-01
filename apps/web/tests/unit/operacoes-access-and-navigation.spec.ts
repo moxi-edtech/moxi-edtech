@@ -220,3 +220,14 @@ test("Acessos ao Portal is a single entry pointing to the complete student acces
   assert.match(source, /<AcessoPortalManager/);
   assert.match(source, /initialAlunoId=\{params.alunoId \?\? null\}/);
 });
+
+test("Comunicações tem entrada unificada e alias SMS no contexto Operações", () => {
+  const group=sidebarConfig.operacoes?.find(item=>item.label==="Comunicações");
+  assert.equal(group?.href,"/escola/[escolaId]/operacoes/comunicacao");
+  assert.ok(group?.children?.some(item=>item.href==="/escola/[escolaId]/operacoes/comunicacao/whatsapp"));
+  assert.equal(toContextualPortalPath("/admin/comunicacao/sms","/escola/demo/operacoes/comunicacao"),"/operacoes/comunicacao/sms");
+  const testDir=dirname(fileURLToPath(import.meta.url));
+  const root="../../src/app/escola/[id]/(portal)/";
+  assert.match(readFileSync(resolve(testDir,root+"operacoes/comunicacao/sms/page.tsx"),"utf8"),/admin\/comunicacao\/sms\/page/);
+  assert.match(readFileSync(resolve(testDir,root+"operacoes/comunicacao/page.tsx"),"utf8"),/admin\/comunicacao\/page/);
+});

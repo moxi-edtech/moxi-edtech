@@ -1,3 +1,4 @@
+import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -108,15 +109,9 @@ export async function POST(req: Request) {
   const { data: professor } = await supabase.from("professores")
     .select("id").eq("escola_id", escolaId).eq("profile_id", user.id).maybeSingle();
   if (!professor?.id) return NextResponse.json({ ok: false, error: "Professor não encontrado" }, { status: 403 });
-  if (td.professor_id !== professor.id) {
-    const { data: assignment } = await supabase.from("turma_disciplinas_professores")
-      .select("id").eq("escola_id", escolaId).eq("professor_id", professor.id)
-      .eq("turma_id", parsed.data.turma_id)
-      .eq("disciplina_id", parsed.data.disciplina_id).maybeSingle();
-    if (!assignment?.id) return NextResponse.json({
-      ok: false, error: "Não tens atribuição nesta turma e disciplina.",
-    }, { status: 403 });
-  }
+  const assignment = await resolveProfessorAcademicContext({ supabase, escolaId, userId: user.id,
+    turmaId: parsed.data.turma_id, turmaDisciplinaId: td.id, anoLetivoId: parsed.data.ano_letivo_id });
+  if (!assignment) return NextResponse.json({ ok: false, error: "Não tens atribuição nesta turma e disciplina." }, { status: 403 });
 
   // A autorização existente verifica o ID avaliado, o mesmo que fica no pedido.
   const { data: existing, error: existingError } = await supabase.from("excecoes_pauta")

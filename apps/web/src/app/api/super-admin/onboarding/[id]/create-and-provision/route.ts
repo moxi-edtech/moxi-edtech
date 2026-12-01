@@ -1,29 +1,19 @@
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import type { DBWithRPC } from "@/types/supabase-augment";
-import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
 import { CreateEscolaBodySchema, CreateSchoolError, finalizeSchoolAdminAndEmails, provisionStaffContact } from "@/lib/escolas/create-school";
-import { applyCurriculumPreset, type CurriculumKey } from "@/lib/academico/curriculum-apply";
 
 export const dynamic = "force-dynamic";
 
 async function requireSuperAdmin() {
   const supabase = await supabaseRouteClient<DBWithRPC>();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError || !user) {
     return { ok: false as const, response: NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 }) };
   }
-
-  let role = user.app_metadata?.role ?? user.user_metadata?.role ?? null;
-  if (!role) {
-    const { data: profile } = await supabase.from("profiles").select("role").eq("user_id", user.id).maybeSingle();
-    role = profile?.role ?? null;
-  }
-
-  if (!isSuperAdminRole(typeof role === "string" ? role : null)) {
+  // Database authorization, not user-editable metadata or unverified session.
+  const { data: allowed, error: roleError } = await (supabase as any).rpc("check_super_admin_role");
+  if (roleError || allowed !== true) {
     return { ok: false as const, response: NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 }) };
   }
 
@@ -96,16 +86,20 @@ export async function POST(
 
     const anoLetivoId = (payload?.provision as any)?.ano_letivo_id;
 
+    let curriculumProvisioning: { ok: boolean; status: 'not_requested' | 'pending' | 'published'; message?: string } = { ok: true, status: 'not_requested' };
     const staffProvisioning: Array<Awaited<ReturnType<typeof provisionStaffContact>>> = [];
 
     // Apply curriculum preset automatically if defined in the onboarding request
     if (anoLetivoId) {
+      curriculumProvisioning = { ok: false, status: 'pending', message: 'Instalação curricular por confirmar.' };
       try {
-        const { data: reqData } = await (auth.supabase
+        const { data: reqData, error: requestError } = await (auth.supabase
           .from("onboarding_requests")
           .select("curriculum_preset, financeiro, contacto_secretaria, contacto_financeiro, contacto_pedagogico")
           .eq("id", id) as any)
           .maybeSingle();
+
+        if (requestError) throw requestError;
 
         // Provision organizational contacts if present
         if (reqData) {
@@ -144,48 +138,19 @@ export async function POST(
           }
         }
 
-        const presetKey = (reqData as any)?.curriculum_preset || (reqData as any)?.financeiro?.curriculum_preset;
-
-        if (presetKey) {
-          const { data: anoLetivoRow } = await auth.supabase
-            .from("anos_letivos")
-            .select("ano")
-            .eq("id", anoLetivoId)
-            .maybeSingle();
-
-          const ano = anoLetivoRow?.ano ? Number(anoLetivoRow.ano) : new Date().getFullYear();
-
-          const applyResult = await applyCurriculumPreset({
-            supabase: auth.supabase,
-            escolaId: escolaId,
-            presetKey: presetKey as CurriculumKey,
-            createTurmas: false,
-            createCurriculo: true,
-            anoLetivoId,
-            anoLetivo: ano,
-          });
-
-          if (applyResult?.curriculo?.id) {
-            const { error: publishError } = await auth.supabase.rpc("curriculo_publish", {
-              p_escola_id: escolaId,
-              p_curso_id: applyResult.curso.id,
-              p_ano_letivo_id: anoLetivoId,
-              p_version: applyResult.curriculo.version,
-              p_rebuild_turmas: true,
-              p_classe_id: null,
-            });
-
-            if (publishError) {
-              console.error("[onboarding.create-and-provision] Falha ao publicar curriculo auto-instalado:", publishError);
-            } else {
-              // Rebuild the dashboard counts and curriculum stats
-              try {
-                await auth.supabase.rpc("refresh_mv_escola_cursos_stats");
-              } catch {}
-            }
-          }
+        const { data: scoped, error: scopeError } = await (auth.supabase as any).rpc("super_admin_install_onboarding_curriculum", {
+          p_request_id: id,
+          p_escola_id: escolaId,
+          p_ano_letivo_id: anoLetivoId,
+        });
+        if (scopeError || scoped?.ok !== true) {
+          curriculumProvisioning = { ok: false, status: 'pending', message: scopeError?.message ?? scoped?.message ?? 'Instalação curricular não confirmada.' };
+          console.error("[onboarding.create-and-provision] Falha na instalação curricular", { escolaId: escolaId, code: scopeError?.code });
+        } else {
+          curriculumProvisioning = { ok: true, status: ['published', 'already_published'].includes(scoped.status) ? 'published' : 'not_requested' };
         }
       } catch (err) {
+        if (curriculumProvisioning.status === 'pending') curriculumProvisioning = { ok: false, status: 'pending', message: 'Instalação curricular não concluída; retome a configuração da escola.' };
         console.error("[onboarding.create-and-provision] Erro ao auto-instalar preset curricular:", err);
       }
     }
@@ -196,6 +161,7 @@ export async function POST(
       escola: payload?.escola ?? null,
       provision: payload?.provision ?? null,
       staffProvisioning,
+      curriculumProvisioning,
       ...effects,
     });
   } catch (err) {

@@ -42,6 +42,13 @@ if (typeof window !== "undefined" && new URLSearchParams(window.location.search)
     const dashboardMode = mode.startsWith("dashboard-");
     const docsStatus = mode === "dashboard-rejected" ? "rejected" : mode === "dashboard-pending" ? "pending" : "granted";
     const documents = dashboardMode && (mode === "dashboard-clean" || mode === "dashboard-rematricula" || mode === "dashboard-overdue" || mode === "dashboard-empty" || mode === "dashboard-approved") ? [] : [{ ...doc, status: dashboardMode ? docsStatus : doc.status, reject_reason: mode === "dashboard-rejected" ? "O comprovativo não está legível." : doc.reject_reason }];
+    const professorContext = { escolaId: SCHOOL, anoLetivoId: "00000000-0000-4000-8000-000000000404", mode: "CURRENT", anoLetivoLabel: "2026/2027", status: "ACTIVE", timezone: "Africa/Luanda", resolvedFrom: "ACTIVE_DEFAULT" };
+    const professorAssignments = [
+      { id: "td-mat", turma_disciplina_id: "td-mat", curso_matriz_id: "matrix-mat", turma: { id: "turma-fixture", nome: "7ª Classe A", status_fecho: null }, disciplina: { id: "disc-mat", nome: "Matemática" } },
+      { id: "td-por", turma_disciplina_id: "td-por", curso_matriz_id: "matrix-por", turma: { id: "turma-fixture", nome: "7ª Classe A", status_fecho: null }, disciplina: { id: "disc-por", nome: "Língua Portuguesa" } },
+      { id: "td-bio", turma_disciplina_id: "td-bio", curso_matriz_id: "matrix-bio", turma: { id: "turma-manha", nome: "8ª Classe Manhã", status_fecho: null }, disciplina: { id: "disc-bio", nome: "Biologia" } },
+    ];
+    const includeAssignments = new URL(target, window.location.origin).searchParams.get("include_assignments") === "1";
     const replies: Record<string, object> = {
       "/api/aluno/dashboard": { ok: true, ano_letivo: mode === "dashboard-empty" ? null : 2026, turma_nome: mode === "dashboard-empty" ? null : "7.ª Classe A",
         proxima_aula: mode === "dashboard-empty" ? null : { weekday: 3, inicio: "08:00", fim: "09:00", sala: "04", slot_id: "slot-fixture" },
@@ -70,14 +77,10 @@ if (typeof window !== "undefined" && new URLSearchParams(window.location.search)
       "/api/aluno/raa/melhoria": { ok: true, sessoes: [] },
       "/api/aluno/raa/dependencias": { ok: true, summary: { total: 0, abertas: 0, resolvidas: 0 }, items: [] },
       "/api/aluno/disciplinas": { ok: true, disciplinas: [{ id: "disc-1", nome: "Matemática", periodos_ativos: [1,2,3] }, { id: "disc-2", nome: "Língua Portuguesa", periodos_ativos: [1,2,3] }, { id: "disc-3", nome: "Biologia", periodos_ativos: [1] }, { id: "disc-4", nome: "História", periodos_ativos: [2,3] }], context: { anoLetivoLabel: "2026" } },
-      "/api/professor/atribuicoes": { ok: true, context: { anoLetivoId: "00000000-0000-4000-8000-000000000404", mode: "CURRENT", anoLetivoLabel: "2026/2027" }, items: [
-        { turma: { id: "turma-fixture", nome: "7ª Classe A" }, disciplina: { id: "disc-mat", nome: "Matemática" } },
-        { turma: { id: "turma-fixture", nome: "7ª Classe A" }, disciplina: { id: "disc-por", nome: "Língua Portuguesa" } },
-        { turma: { id: "turma-manha", nome: "8ª Classe Manhã" }, disciplina: { id: "disc-bio", nome: "Biologia" } },
-      ] },
-      "/api/professor/agenda": { ok: true, items: [{
-        turma_id: "turma-fixture", disciplina_id: "disc-mat", turma_nome: "7ª Classe A", disciplina_nome: "Matemática",
-        sala_nome: "Sala sintética", dia_semana: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Luanda", weekday: "short" }).format(new Date())) || 7, inicio: "08:00", fim: "08:45",
+      "/api/professor/atribuicoes": { ok: true, escola_id: SCHOOL, context: professorContext, items: professorAssignments },
+      "/api/professor/agenda": { ok: true, context: professorContext, ...(includeAssignments ? { assignments: professorAssignments } : {}), items: [{
+        slot_id: "slot-professor-mat", turma_id: "turma-fixture", disciplina_id: "disc-mat", turma_nome: "7ª Classe A", disciplina_nome: "Matemática",
+        sala_nome: "Sala sintética", dia_semana: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Luanda", weekday: "short" }).format(new Date())) || 7, inicio: "08:00:00", fim: "08:45:00",
       }] },
       "/api/professor/turmas/turma-manha/alunos": { ok: true, turmaId: "turma-manha", items: [{ matricula_id: "mat-manha", id: "aluno-manha", nome: "Aluno da manhã" }] },
       "/api/professor/turmas/turma-fixture/alunos": { ok: true, turmaId: "turma-fixture", items: [{ matricula_id: "fixture-enrollment", id: "fixture-student", nome: "Aluno sintético" }] },

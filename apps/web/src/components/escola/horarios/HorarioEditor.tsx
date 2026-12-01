@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useParams, useSearchParams, usePathname, useRouter } from "next/navigation";
-import { Save, WifiOff, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History } from "lucide-react";
+import { Save, WifiOff, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
 import { SchedulerBoard } from "@/components/escola/horarios/SchedulerBoard";
 import { HorariosWorkspace } from "@/components/escola/horarios/HorariosWorkspace";
 import { ImportHorarioDialog } from "@/components/escola/horarios/ImportHorarioDialog";
@@ -842,7 +842,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const submitQuadro = async (
     nextGrid: Record<string, string | null>,
     mode: "draft" | "publish" | "validate",
-    options?: { successTitle?: string; successMessage?: string }
+    options?: { successTitle?: string; successMessage?: string; syncMissingTeachers?: boolean }
   ): Promise<boolean> => {
     if (!escolaId || !turmaId || !selectedTurma || !versaoId || isLoading || baseError || turmaError || versionError || saving || publishing || validating || !turnoId || !Object.keys(slotLookup).length) return false;
     if (Object.entries(nextGrid).some(([key, id]) => id && !slotLookup[key])) {
@@ -896,11 +896,13 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       turma_id: turmaId,
       items,
       mode,
+      ...(options?.syncMissingTeachers ? { sync_missing_teachers: true } : {}),
     };
 
     setGrid(() => nextGrid);
 
     try {
+      if (!online && options?.syncMissingTeachers) { error("Conecte-se para confirmar as atribuições actuais."); return false; }
       if (!online && mode === "draft") {
         await enqueueOfflineAction({
           url: `/api/escolas/${escolaId}/horarios/quadro`,
@@ -999,7 +1001,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       success(
         options?.successTitle ?? (mode === "publish" ? "Quadro publicado." : "Quadro salvo."),
         options?.successMessage
-          ?? (mode === "publish"
+          ?? (options?.syncMissingTeachers ? `${json.synced_teachers ?? 0} tempo(s) preenchidos no rascunho. Valide os conflitos e publique quando estiver correcto.` : mode === "publish"
             ? "Horário disponível para consulta."
             : "Rascunho guardado. O horário publicado não foi alterado.")
       );
@@ -1014,6 +1016,16 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       else if (mode === "validate") setValidating(false);
       else setPublishing(false);
     }
+  };
+
+  const missingScheduledTeachers = existingAssignments.filter(row => !row.professor_id && aulas.some(aula => aula.id === row.disciplina_id && aula.professorId)).length;
+  const canSyncMissingTeachers = horarioStatus === "publicado" && !hasSavedDraft && !autoDraftDirty
+    && missingScheduledTeachers > 0 && online && !isLoading && !saving && !publishing && !validating
+    && !autoScheduling && !baseError && !turmaError && !versionError && Boolean(versaoId);
+  const handleSyncMissingTeachers = async () => {
+    if (!canSyncMissingTeachers) return;
+    if (!(await confirm({ title: "Sincronizar docentes?", message: "Os tempos sem professor e com atribuições concordantes serão preenchidos num novo rascunho. O horário oficial será preservado até validar e publicar.", confirmLabel: "Preparar rascunho" }))) return;
+    await submitQuadro(grid, "draft", { syncMissingTeachers: true, successTitle: "Docentes sincronizados no rascunho" });
   };
 
   const handleSalvar = (nextGrid: Record<string, string | null>) => submitQuadro(nextGrid, "draft");
@@ -1589,6 +1601,12 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         )}
         {turmaId && (
           <>
+          {horarioStatus === "publicado" && !hasSavedDraft && !autoDraftDirty && !isLoading && missingScheduledTeachers > 0 && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
+              <p className="text-sm text-muted-foreground">{missingScheduledTeachers} tempo(s) sem docente no quadro com professor atribuído à disciplina.</p>
+              <Button type="button" variant="outline" disabled={!canSyncMissingTeachers} onClick={() => void handleSyncMissingTeachers()}><UserCheck size={16}/> Sincronizar docentes</Button>
+            </div>
+          )}
           <div className="mb-3 flex flex-wrap items-center gap-2"><button type="button" disabled={isLoading||!versaoId||!aulas.length||!totalSlots||saving||publishing||validating||autoScheduling||!!turmaError||!!baseError} onClick={()=>setImportOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><FileSpreadsheet size={16}/> Importar Excel</button><button type="button" disabled={isLoading||!versaoId||!aulas.length||!totalSlots||!copyCandidates.length||saving||publishing||validating||autoScheduling||!online} onClick={()=>setCopyOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><Copy size={16}/> Copiar de outra turma</button><button type="button" disabled={isLoading||historyLoading||saving||publishing||validating||autoScheduling} onClick={()=>void openHistory()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><History size={16}/> Histórico</button><button type="button" disabled={!canPublicar||autoScheduling} onClick={()=>void submitQuadro(grid,"validate")} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><CheckCircle2 size={16}/> Validar conflitos</button><button type="button" disabled={!undoStack.length||saving||publishing||validating||autoScheduling} onClick={undoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Undo2 size={16}/> Desfazer</button><button type="button" disabled={!redoStack.length||saving||publishing||validating||autoScheduling} onClick={redoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Redo2 size={16}/> Refazer</button><button type="button" disabled={!filledSlots||saving||publishing||validating||autoScheduling} onClick={handleClearQuadro} className="rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40">Limpar edição</button></div>
           <SchedulerBoard
             externalActions

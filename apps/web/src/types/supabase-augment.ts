@@ -1012,6 +1012,18 @@ export type DBWithRPC = Omit<Database, "public"> & {
         };
         Returns: Json;
       };
+      super_admin_mensalidades_transfer_revisao: {
+        Args: { p_escola_id: string; p_aluno_id: string };
+        Returns: Json;
+      };
+      super_admin_reconciliar_mensalidade_transferida: {
+        Args: { p_escola_id: string; p_mensalidade_id: string };
+        Returns: Json;
+      };
+      financeiro_estado_cobranca_mensalidade: {
+        Args: { p_escola_id: string; p_aluno_id: string; p_mensalidade_id: string };
+        Returns: Json;
+      };
       super_admin_reclassificar_aluno_turma: {
         Args: {
           p_matricula_id: string;

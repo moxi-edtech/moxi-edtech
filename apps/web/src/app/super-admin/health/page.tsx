@@ -6,10 +6,11 @@ import { useSuperAdminWorkspace, WorkspaceLink } from "@/components/super-admin/
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useHealthData } from './hooks';
-import { StudentIntegrityTab } from "@/components/super-admin/health/StudentIntegrityTab";
 import { AlertsTab } from '@/components/super-admin/health/AlertsTab';
 import { SchoolsTab } from '@/components/super-admin/health/SchoolsTab';
 import { WorkersTab } from '@/components/super-admin/health/WorkersTab';
+import { StudentIntegrityTab } from "@/components/super-admin/health/StudentIntegrityTab";
+import { ArchivedStudentIntegrityTab } from "@/components/super-admin/health/ArchivedStudentIntegrityTab";
 import { InfraTab } from '@/components/super-admin/health/InfraTab';
 import { SystemStatus } from '@/components/super-admin/health/SystemStatus';
 import AuditPageView from '@/components/audit/AuditPageView';
@@ -118,7 +119,7 @@ export default function AdminHealthDashboard() {
               onRecalcAggregates={handleRecalcAggregates}
             />
           </TabsContent>
-          <TabsContent value="integridade"><StudentIntegrityTab /></TabsContent>
+          <TabsContent value="integridade" className="space-y-6"><StudentIntegrityTab /><ArchivedStudentIntegrityTab /></TabsContent>
           <TabsContent value="infra">
             {infraMetrics ? <InfraTab
               infraMetrics={infraMetrics}
