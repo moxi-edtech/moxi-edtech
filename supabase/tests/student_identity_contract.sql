@@ -30,11 +30,13 @@ BEGIN
  BEGIN
    INSERT INTO public.alunos(id,escola_id,nome,data_nascimento,bi_numero) VALUES('30000000-0000-0000-0000-000000000006','10000000-0000-0000-0000-000000000001','Other Person','2014-01-01','AB 123');
    RAISE EXCEPTION 'duplicate document accepted' USING ERRCODE='XX000';
- EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'IDENTITY_REVIEW_REQUIRED' THEN RAISE; END IF; END;
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'STUDENT_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
+ -- #525 allows legitimate generic archive; roll this test back without altering fixtures.
  BEGIN
    UPDATE public.alunos SET deleted_at=clock_timestamp() WHERE id='30000000-0000-0000-0000-000000000001';
-   RAISE EXCEPTION 'generic archive bypass' USING ERRCODE='XX000';
- EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'IDENTITY_REVIEW_REQUIRED' THEN RAISE; END IF; END;
+   IF NOT FOUND THEN RAISE EXCEPTION 'legitimate archive blocked'; END IF;
+   RAISE EXCEPTION 'rollback test archive' USING ERRCODE='P1234';
+ EXCEPTION WHEN SQLSTATE 'P1234' THEN NULL; END;
 END $$;
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','',false);
@@ -72,13 +74,21 @@ BEGIN
  v:=public.student_identity_archive_list('10000000-0000-0000-0000-000000000001');
  a:=(v->0->>'archive_id')::uuid;
  IF a IS NULL THEN RAISE EXCEPTION 'archive missing'; END IF;
- v:=public.student_identity_restore('10000000-0000-0000-0000-000000000001',a,'60000000-0000-0000-0000-000000000003','Synthetic reversal by platform administrator');
- IF NOT (v->>'ok')::boolean THEN RAISE EXCEPTION 'restore failed'; END IF;
+ BEGIN
+  PERFORM public.student_identity_restore('10000000-0000-0000-0000-000000000001',a,'60000000-0000-0000-0000-000000000003','Synthetic reversal by platform administrator');
+  RAISE EXCEPTION 'conflicting restore accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'STUDENT_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
 END $$;
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','',false);
 DO $$ BEGIN
- IF internal.student_integrity_process_pair('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000002')<>'exception' THEN RAISE EXCEPTION 'restored pair was automatically archived again'; END IF;
- IF (SELECT count(*) FROM internal.student_identity_archive_events)<>2 THEN RAISE EXCEPTION 'audit event count mismatch'; END IF;
- IF (SELECT count(*) FROM public.notas)<>2 OR (SELECT count(*) FROM public.alunos WHERE deleted_at IS NULL)<>5 THEN RAISE EXCEPTION 'restore lost history'; END IF;
+ IF (SELECT count(*) FROM internal.student_identity_archive_events)<>1 OR (SELECT count(*) FROM internal.student_identity_archive_links)<>1 THEN RAISE EXCEPTION 'rejected restore changed audit or alias'; END IF;
+ IF (SELECT count(*) FROM public.notas)<>2 OR (SELECT count(*) FROM public.alunos WHERE deleted_at IS NULL)<>4 THEN RAISE EXCEPTION 'rejected restore altered history'; END IF;
+ IF internal.resolve_student_identity('10000000-0000-0000-0000-000000000001','Ana Teste','2012-01-01','AB123',NULL,NULL) IS DISTINCT FROM '30000000-0000-0000-0000-000000000001'::uuid THEN RAISE EXCEPTION 'admission/import canonical reuse failed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM internal.archived_identity_matches('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001',NULL,NULL,'AB123',NULL) WHERE aluno_id='30000000-0000-0000-0000-000000000002') THEN RAISE EXCEPTION 'financial guard lost raw alias visibility'; END IF;
+ BEGIN
+  PERFORM internal.resolve_student_identity('10000000-0000-0000-0000-000000000001','Ana Teste','2012-01-01','AB123',NULL,'30000000-0000-0000-0000-000000000002');
+  RAISE EXCEPTION 'archived explicit identity accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'STUDENT_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
+ IF has_function_privilege('authenticated','internal.student_identity_resolver_matches(uuid,uuid,text,date,text,text)','EXECUTE') THEN RAISE EXCEPTION 'alias resolver exposed'; END IF;
 END $$;

@@ -13,7 +13,7 @@ BEGIN
  BEGIN
    PERFORM public.student_integrity_edit('10000000-0000-0000-0000-000000000001',v_id,'{"nome":"Nome Alterado","bi_numero":"AB 123"}');
    RAISE EXCEPTION 'edit should have failed' USING ERRCODE='XX000';
- EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'IDENTITY_REVIEW_REQUIRED' THEN RAISE; END IF; END;
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM NOT IN ('IDENTITY_REVIEW_REQUIRED','STUDENT_IDENTITY_CONFLICT') THEN RAISE; END IF; END;
  IF (SELECT nome FROM public.alunos WHERE id=v_id)<>'Nova Identidade' THEN RAISE EXCEPTION 'partial name edit escaped rollback'; END IF;
  BEGIN
    PERFORM public.student_integrity_edit('10000000-0000-0000-0000-000000000002',v_id,'{"telefone":"123"}');

@@ -76,5 +76,5 @@ jobs:
             exit 1
           fi
           wait "$first_pid"
-          grep -q IDENTITY_REVIEW_REQUIRED /tmp/identity-second.log
+          grep -q STUDENT_IDENTITY_CONFLICT /tmp/identity-second.log
           test "$(psql -Atc "select count(*) from public.alunos where nome='Concurrent Test'")" = 1

@@ -88,3 +88,13 @@ test("student integrity shares the existing #525 write fence and error contract"
  assert.match(helper,/message === "STUDENT_IDENTITY_CONFLICT"/);
  assert.match(helper,/message === "ARCHIVED_STUDENT_IDENTITY_CONFLICT"/);
 });
+
+test("reviewed aliases affect resolution only, not the deployed write guards",()=>{
+ const guard=sql("student_identity_guard.sql"), review=sql("student_identity_review.sql");
+ assert.match(guard,/RETURN internal\.resolve_student_identity/);
+ assert.doesNotMatch(guard,/CREATE TRIGGER|CREATE INDEX/);
+ assert.match(review,/CREATE OR REPLACE FUNCTION internal\.resolve_student_identity/);
+ assert.match(review,/IDENTITY_CANONICAL_RESOLVER_DRIFT/);
+ assert.doesNotMatch(review,/CREATE OR REPLACE FUNCTION internal\.archived_identity_matches/);
+ assert.match(review,/STUDENT_IDENTITY_CONFLICT/);
+});
