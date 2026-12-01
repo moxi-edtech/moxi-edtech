@@ -49,26 +49,6 @@ export async function GET(
       disciplinaId: disciplinaId ?? undefined, anoLetivoId: academicContext.anoLetivoId });
 
     if (!hasAccess) {
-      const { data: directAssignments } = await supabase
-        .from("turma_disciplinas")
-        .select("curso_matriz_id")
-        .eq("escola_id", escolaId)
-        .eq("turma_id", turmaId)
-        .eq("professor_id", professorId)
-      const matrizIds = (directAssignments ?? []).map((row: any) => row.curso_matriz_id).filter(Boolean)
-      if (matrizIds.length > 0) {
-        let matrizQuery = supabase
-          .from("curso_matriz")
-          .select("id")
-          .eq("escola_id", escolaId)
-          .in("id", matrizIds)
-        if (disciplinaId) matrizQuery = matrizQuery.eq("disciplina_id", disciplinaId)
-        const { data: matchingMatrizes } = await matrizQuery.limit(1)
-        hasAccess = Boolean(matchingMatrizes?.length)
-      }
-    }
-
-    if (!hasAccess) {
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
