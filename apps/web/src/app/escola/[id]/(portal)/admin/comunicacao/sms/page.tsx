@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Check, Copy, Laptop, Plus, RadioTower, Download, RefreshCw, Send, Usb, Trash2, Settings, History, Zap, Search } from "lucide-react";
+import { ArrowLeft, Check, Copy, Laptop, Plus, RadioTower, Download, RefreshCw, Send, Usb, Trash2, Settings, History, Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -17,7 +17,7 @@ type Host = {id:string;label:string;connection_state:string;modem_state:string;a
 type Job = {id:string;state:string;recipient:string;created_at:string;finished_at:string|null;host:string|null;is_test:boolean;origin_kind?:string|null;automation_event?:string|null};
 type AutomationEvent={key:string;category:string;label:string;implemented:boolean;enabled:boolean};
 type Data = {manual_enabled?:boolean;windows_release?:{url:string;sha256:string;version:string}|null;automations?:{pilot_enabled:boolean;events:AutomationEvent[];daily_limit:number|null;daily_ceiling:number|null;used_today:number}|null;metrics_24h?:Record<string,number>;items:Host[];queue:Job[];modem_bound:boolean;test_enabled:boolean;as_of:string};
-type Modal = "setup"|"test"|"revoke"|"automations"|null;
+type Modal = "setup"|"test"|"revoke"|null;
 const labels:Record<string,string> = {
   online:"Online",offline:"Offline",pending:"Por associar",expired:"Expirado",revoked:"Revogado",
   ready_for_test:"Detectado",absent:"Sem modem",unverified:"Por verificar",not_ready:"Indisponível",
@@ -153,12 +153,11 @@ function SmsCentral({id}:{id:string}) {
         </div>
         {!data.modem_bound&&<Button tone="gold" onClick={()=>{setView("equipment");setup();}}><Usb/> Configurar SMS</Button>}
         {data.modem_bound&&!host&&<Button variant="outline" onClick={()=>setView("equipment")}><Settings/> Ver ligação</Button>}
-        {data.automations&&<p className="text-sm text-muted-foreground">{data.automations.events.filter(e=>e.implemented&&e.enabled).length} automações seleccionadas{!data.automations.pilot_enabled?" · Envio automático ainda indisponível":""}</p>}
+        {data.automations?.pilot_enabled&&<p className="text-sm text-muted-foreground">Comunicações automáticas activas</p>}
       </CardContent></Card>
       <div className="flex flex-wrap gap-2">
         {data.manual_enabled&&<Button asChild tone="gold"><Link href={buildContextualPortalHref(id,"/admin/comunicacao/enviar",pathname)}><Send/> Enviar SMS</Link></Button>}
         <Button variant={view==="history"?"default":"outline"} tone={view==="history"?"gold":undefined} aria-pressed={view==="history"} onClick={()=>setView("history")}><History/> Histórico</Button>
-        {data.automations&&<Button variant="outline" disabled={busy} onClick={()=>{setNotice("");setModal("automations");}}><Zap/> Automações</Button>}
         <Button variant={view==="equipment"?"default":"outline"} tone={view==="equipment"?"gold":undefined} aria-pressed={view==="equipment"} onClick={()=>setView("equipment")}><Settings/> Equipamento</Button>
       </div>
       {feedback&&<p role="status" className="text-sm text-foreground">{feedback}</p>}
@@ -200,7 +199,7 @@ function SmsCentral({id}:{id:string}) {
         <p className="mt-3 text-xs text-muted-foreground">Últimos 50 registos · Actualizado {date(data.as_of)}</p>
       </CardContent></Card>}
     </>}
-    <ModalShell open={modal!==null} title={modal==="setup"?"Configuração do KLASSE Connect":modal==="test"?"Enviar SMS de teste":modal==="automations"?"Automações SMS":"Revogar computador"} onClose={close} mobileFullscreen keyboardAware>
+    <ModalShell open={modal!==null} title={modal==="setup"?"Configuração do KLASSE Connect":modal==="test"?"Enviar SMS de teste":"Revogar computador"} onClose={close} mobileFullscreen keyboardAware>
       <div className="space-y-4 text-sm">
         {modal==="setup"&&<>
           <p className="text-xs text-muted-foreground">Passo {step+1} de 2</p>
@@ -216,14 +215,6 @@ function SmsCentral({id}:{id:string}) {
           <p>KLASSE: teste de SMS da escola.</p>
           <label className="block">Número autorizado para o teste<input className={field+" mt-2 w-full"} type="tel" value={phone} onChange={e=>setPhone(e.target.value)} maxLength={13} disabled={busy||attempted}/></label>
           <Button tone="gold" loading={busy} disabled={!phonePattern.test(phone)||(!attempted && (!data?.test_enabled || !ready))} onClick={async()=>{setAttempted(true);if(await act({action:"test",key,phone,consent:true})){close();if(alive.current){setFeedback("SMS de teste registado na fila. Consulte o histórico para acompanhar o resultado.");setView("history");}}}}><Send/> {attempted?"Repetir pedido":"Enviar SMS"}</Button>
-        </>}
-        {modal==="automations"&&data?.automations&&<>
-          <p className="text-sm font-medium">{data.automations.pilot_enabled?"Automações disponíveis":"Automações ainda não libertadas para envio"}</p><p className="text-sm text-muted-foreground">{data.automations.used_today} SMS reservados hoje</p>
-          <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer font-medium">Controlo de consumo (opcional)</summary><form key={String(data.automations.daily_limit)} className="mt-3 flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const raw=String(new FormData(e.currentTarget).get("limit")??"").trim();const value=raw===""?null:Number(raw);if(value!==null&&(!Number.isInteger(value)||value<1||value>2147483647))return;void act({action:"automation_limit",limit:value});}}><label className="min-w-0 flex-1 text-sm">Limite diário<input name="limit" type="number" min={1} max={2147483647} step={1} placeholder="Sem limite" defaultValue={data.automations.daily_limit??""} className={field+" mt-1 w-full"} disabled={busy}/></label><Button type="submit" variant="outline" loading={busy}>Guardar</Button></form>{data.automations.daily_limit!==null&&<Button type="button" variant="outline" className="mt-2" disabled={busy} onClick={()=>void act({action:"automation_limit",limit:null})}>Remover limite</Button>}</details>
-          {["financeiro","academico","secretaria","operacional"].map(category=><section key={category} className="space-y-2"><h3 className="font-semibold capitalize">{category==="academico"?"Académico":category}</h3>
-            {data.automations!.events.filter(e=>e.category===category).map(e=><label key={e.key} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"><span>{e.label}{!e.implemented&&<span className="block text-xs text-muted-foreground">Ainda não disponível</span>}</span><input type="checkbox" checked={e.enabled&&e.implemented} disabled={busy||!e.implemented} onChange={event=>void act({action:"automation",event:e.key,enabled:event.target.checked})} aria-label={e.label}/></label>)}
-          </section>)}
-          <Button variant="outline" onClick={close}>Concluir</Button>
         </>}
         {modal==="revoke"&&target&&<><p>Revogar o acesso de {target.label} ao modem?</p><Button tone="red" loading={busy} onClick={async()=>{if(await act({action:"revoke",id:target.id}))close();}}><Trash2/> Confirmar revogação</Button></>}
         {notice&&<p role="status" className="text-muted-foreground">{notice}</p>}
