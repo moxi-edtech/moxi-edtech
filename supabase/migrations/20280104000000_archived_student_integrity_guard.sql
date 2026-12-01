@@ -18,6 +18,9 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path='' AS $$
  SELECT nullif(regexp_replace(translate(lower(p_value),'áàâãäéèêëíìîïóòôõöúùûüçñ','aaaaaeeeeiiiiooooouuuucn'),'[^a-z0-9]','','g'),'')
 $$;
 REVOKE ALL ON FUNCTION internal.archived_student_doc(text),internal.archived_student_name(text) FROM PUBLIC,anon,authenticated,service_role;
+-- Expression indexes execute these pure, immutable normalizers under the writer's role.
+-- No table access or privileged business RPC is granted.
+GRANT EXECUTE ON FUNCTION internal.archived_student_doc(text),internal.archived_student_name(text) TO authenticated,service_role;
 CREATE INDEX idx_archived_identity_name_birth ON public.alunos(escola_id,internal.archived_student_name(coalesce(nullif(btrim(nome),''),nome_completo)),data_nascimento);
 CREATE INDEX idx_archived_identity_bi ON public.alunos(escola_id,internal.archived_student_doc(bi_numero)) WHERE bi_numero IS NOT NULL;
 CREATE INDEX idx_archived_identity_doc ON public.alunos(escola_id,internal.archived_student_doc(numero_documento)) WHERE numero_documento IS NOT NULL;

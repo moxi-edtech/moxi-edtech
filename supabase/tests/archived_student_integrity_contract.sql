@@ -114,3 +114,17 @@ DO $$ BEGIN
  EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'STUDENT_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
 END $$;
 RESET ROLE;
+
+-- Legitimate inserts must maintain expression indexes under both writer roles.
+SET ROLE authenticated;
+INSERT INTO public.alunos(escola_id,nome,data_nascimento,bi_numero,numero_documento)
+VALUES('20000000-0000-4000-8000-000000000001','New authenticated pupil','2013-04-05','AUTH-NEW','AUTH-NEW');
+RESET ROLE;
+SET ROLE service_role;
+INSERT INTO public.alunos(escola_id,nome,data_nascimento,bi_numero,numero_documento)
+VALUES('20000000-0000-4000-8000-000000000001','New service pupil','2013-04-06','SERVICE-NEW','SERVICE-NEW');
+RESET ROLE;
+DO $$ BEGIN
+ IF has_function_privilege('anon','internal.archived_student_name(text)','EXECUTE') OR has_function_privilege('anon','internal.archived_student_doc(text)','EXECUTE') THEN RAISE EXCEPTION 'anonymous normalization privilege'; END IF;
+ IF has_function_privilege('authenticated','internal.archived_identity_fence(uuid)','EXECUTE') OR has_function_privilege('service_role','internal.resolve_student_identity(uuid,text,date,text,text,uuid)','EXECUTE') THEN RAISE EXCEPTION 'privileged identity API exposed'; END IF;
+END $$;
