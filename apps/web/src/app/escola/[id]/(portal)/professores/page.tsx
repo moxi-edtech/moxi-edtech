@@ -665,8 +665,9 @@ export default function ProfessoresPage() {
     cursoMatrizId: string;
     disciplinaNome: string;
     professorNome: string;
+    professorId: string;
   } | null>(null)
-  const [confirmRemove,      setConfirmRemove]       = useState<{ disciplinaId: string } | null>(null)
+  const [confirmRemove,      setConfirmRemove]       = useState<{ turmaId: string; disciplinaId: string; professorId: string } | null>(null)
   const [removing,           setRemoving]            = useState(false)
   const [quickAssignSelection, setQuickAssignSelection] = useState("")
   const [quickAssignTurmaId, setQuickAssignTurmaId] = useState<string | null>(null)
@@ -1006,15 +1007,18 @@ export default function ProfessoresPage() {
     }
     setAtribuindo(true)
     try {
-      const res  = await fetch(`/api/escolas/${escolaId}/turmas/${atribTurmaId}/atribuir-professor`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          curso_matriz_id: atribDisciplinaId,
-          disciplina_id: selectedDisciplina?.catalogoId ?? atribDisciplinaId,
-          professor_user_id: atribProfessorUserId,
-          replace_existing: replacingSelected,
-        }),
-      })
+      const res = replacingSelected && replaceAssignment
+        ? await fetch(`/api/escolas/${escolaId}/professores/trocar-atribuicao`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ turma_id: atribTurmaId, curso_matriz_id: atribDisciplinaId,
+              professor_anterior_id: replaceAssignment.professorId, professor_novo_user_id: atribProfessorUserId }),
+          })
+        : await fetch(`/api/escolas/${escolaId}/turmas/${atribTurmaId}/atribuir-professor`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ curso_matriz_id: atribDisciplinaId,
+              disciplina_id: selectedDisciplina?.catalogoId ?? atribDisciplinaId,
+              professor_user_id: atribProfessorUserId, replace_existing: false }),
+          })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir")
       showToast("Atribuição salva com sucesso.", "success")
@@ -1075,10 +1079,13 @@ export default function ProfessoresPage() {
   }
 
   const handleRemoveAtribuicao = async () => {
-    if (!confirmRemove) return
+    if (!confirmRemove || removing || confirmRemove.turmaId !== atribTurmaId) return
     setRemoving(true)
     try {
-      const res  = await fetch(`/api/escolas/${escolaId}/turmas/${atribTurmaId}/disciplinas/${confirmRemove.disciplinaId}`, { method: "DELETE" })
+      const res = await fetch(`/api/escolas/${escolaId}/turmas/${confirmRemove.turmaId}/disciplinas/${confirmRemove.disciplinaId}`, {
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ professor_anterior_id: confirmRemove.professorId }),
+      })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao remover")
       showToast("Atribuição removida.", "success")
@@ -1685,7 +1692,7 @@ export default function ProfessoresPage() {
             ) : null}
             <button type="submit" disabled={atribuindo}
               className="rounded-xl bg-klasse-gold px-5 py-2.5 text-sm font-bold text-klasse-gold-900 hover:brightness-95 disabled:opacity-60 transition-all active:scale-95">
-              {atribuindo ? "A guardar…" : replaceAssignment ? "Confirmar Troca" : "Confirmar Atribuição"}
+              {atribuindo ? "A guardar…" : replaceAssignment ? "Trocar professor" : "Atribuir professor"}
             </button>
           </form>
 
@@ -1729,11 +1736,14 @@ export default function ProfessoresPage() {
                               <div className="flex justify-end gap-2">
                                 <button
                                   type="button"
+                                  disabled={!a.professor?.id || a.curriculo_status !== "published" || atribuindo || removing}
                                   onClick={() => {
+                                    if (!a.professor?.id) return
                                     setReplaceAssignment({
                                       cursoMatrizId: a.curso_matriz_id,
                                       disciplinaNome: a.disciplina?.nome || "Disciplina",
                                       professorNome: a.professor?.nome || a.professor?.email || "professor actual",
+                                      professorId: a.professor.id,
                                     })
                                     setAtribDisciplinaId(a.curso_matriz_id)
                                   }}
@@ -1741,7 +1751,8 @@ export default function ProfessoresPage() {
                                   Trocar
                                 </button>
                                 <button
-                                  onClick={() => setConfirmRemove({ disciplinaId: a.disciplina?.id })}
+                                  type="button" disabled={!a.professor?.id || !a.disciplina?.id || a.curriculo_status !== "published" || atribuindo || removing}
+                                  onClick={() => { if (a.professor?.id && a.disciplina?.id) setConfirmRemove({ turmaId: atribTurmaId, disciplinaId: a.disciplina.id, professorId: a.professor.id }) }}
                                   className="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition-colors">
                                   Remover
                                 </button>
