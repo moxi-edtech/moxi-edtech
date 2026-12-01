@@ -158,40 +158,32 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.79.0
-      - name: Create audited migration artifact (no historical replay or remote connection)
+      - name: Verify immutable published migration and export artifact (no historical replay)
         shell: bash
         run: |
           set -euo pipefail
           supabase --version
           supabase migration new --help
           python3 - <<'PY'
-          from datetime import datetime, timedelta
           from pathlib import Path
-          import hashlib, json, re, subprocess
+          import hashlib, json, re
           root = Path("supabase/migrations")
           src = Path("supabase/ops/proposals/atomic_enrollment_tuition_sync.sql")
+          name = "20280103000000_atomic_enrollment_tuition_sync.sql"
+          expected = "2a59ff89fe4fc217c9088aa21069e1f013490e2f2d92c8db46ba45517393d037"
           data = src.read_bytes()
           assert data.decode().count("\nBEGIN;") == 1
           assert data.decode().strip().endswith("COMMIT;")
-          before = set(root.glob("*.sql"))
-          versions = [p.name[:14] for p in before if re.fullmatch(r"[0-9]{14}_.+\.sql", p.name)]
-          assert len(versions) == len(set(versions)), "Historical migration version collision"
-          floor = max(versions + ["20280102000000"])
-          version = (datetime.strptime(floor[:8], "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d") + "000000"
-          committed = [p for p in before if p.name.endswith("_atomic_enrollment_tuition_sync.sql")]
-          assert len(committed) <= 1
-          if committed:
-              target = committed[0]
-              assert target.read_bytes() == data, "Committed migration differs from tested SQL"
-              assert target.name[:14] > max([v for v in versions if v != target.name[:14]] + ["20280102000000"])
-          else:
-              subprocess.run(["supabase", "migration", "new", "atomic_enrollment_tuition_sync"], check=True)
-              new = set(root.glob("*.sql")) - before
-              assert len(new) == 1
-              target = root / (version + "_atomic_enrollment_tuition_sync.sql")
-              assert not target.exists()
-              new.pop().rename(target)
-              target.write_bytes(data)
+          files = list(root.glob("*.sql"))
+          versions = [p.name[:14] for p in files if re.fullmatch(r"[0-9]{14}_.+\.sql", p.name)]
+          assert len(versions) == len(set(versions)), "Migration version collision"
+          target = root / name
+          assert [p for p in files if p.name.endswith("_atomic_enrollment_tuition_sync.sql")] == [target], "Published migration missing, renamed or duplicated"
+          assert (root / "20280102000000_klasse_connect_school_provisioning.sql").is_file(), "Missing predecessor"
+          assert target.read_bytes() == data, "Committed migration differs from tested SQL"
+          assert hashlib.sha256(data).hexdigest() == expected, "Published tuition migration digest mismatch"
+          # Later migrations are independent successors, not prerequisites.
+          # A missing published migration is never regenerated.
           out = Path("/tmp/klasse-tuition-migration")
           out.mkdir(parents=True, exist_ok=True)
           (out / target.name).write_bytes(data)
