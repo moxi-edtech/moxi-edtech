@@ -7,8 +7,10 @@ CREATE ROLE anon;
 CREATE ROLE authenticated;
 CREATE ROLE service_role;
 CREATE SCHEMA internal;
-CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE AS $ SELECT false $;
+CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.is_super_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 CREATE SCHEMA auth;
+CREATE TABLE public.alunos(id uuid PRIMARY KEY, escola_id uuid NOT NULL, usuario_auth_id uuid, profile_id uuid);
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
 $$ SELECT nullif(current_setting('klasse.fixture_actor',true),'')::uuid $$;
 CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS
@@ -51,7 +53,7 @@ CREATE TABLE public.pautas_oficiais(id uuid,turma_id uuid);
 CREATE TABLE public.pagamentos(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),aluno_id uuid,escola_id uuid,
  mensalidade_id uuid, status text, valor_pago numeric);
-CREATE TABLE public.financeiro_cobrancas(id uuid,aluno_id uuid,escola_id uuid,mensalidade_id uuid);
+CREATE TABLE public.financeiro_cobrancas(id uuid,aluno_id uuid,escola_id uuid,mensalidade_id uuid,status text);
 CREATE TABLE public.financeiro_contratos(
  id uuid, matricula_id uuid, escola_id uuid, desconto_percentual numeric);
 CREATE TABLE public.financeiro_lancamentos(id uuid,matricula_id uuid);
@@ -59,7 +61,8 @@ CREATE TABLE public.exame_resultados(id uuid,matricula_id uuid);
 CREATE TABLE public.frequencia_status_periodo(id uuid,matricula_id uuid);
 CREATE TABLE public.documentos_emitidos(id uuid, escola_id uuid, aluno_id uuid, mensalidade_id uuid);
 CREATE TABLE public.pagamento_intents(id uuid, escola_id uuid, aluno_id uuid, meta jsonb, status text);
-CREATE TABLE public.financeiro_pagamento_alocacoes(id uuid, escola_id uuid, mensalidade_id uuid);
+CREATE TABLE public.financeiro_pagamento_alocacoes(id uuid, escola_id uuid, mensalidade_id uuid,natureza text);
+CREATE TABLE public.payment_references(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),school_id uuid,obligation_id uuid,amount numeric,status text);
 CREATE TABLE public.audit_logs(
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  escola_id uuid, actor_id uuid, action text, entity text, entity_id text,
@@ -105,8 +108,6 @@ CREATE TRIGGER fixture_enrollment_guard BEFORE UPDATE OF turma_id ON public.matr
 FOR EACH ROW EXECUTE FUNCTION public.fixture_enrollment_guard();
 
 COMMIT;
-
-\ir ../proposals/atomic_enrollment_tuition_sync.sql
 
 BEGIN;
 SELECT set_config('klasse.fixture_actor','22222222-2222-2222-2222-222222222222',true);
@@ -224,6 +225,14 @@ VALUES
  ('11111111-1111-1111-1111-111111111111','25252525-2525-4252-8252-252525252525',
   '14141414-1414-4141-8414-141414141414','16161616-1616-4161-8161-161616161616',
   '2026','pendente',3000,3000,3000,0,0,'23232323-2323-4232-8232-232323232323');
+
+COMMIT;
+\ir ../proposals/atomic_enrollment_tuition_sync.sql
+
+BEGIN;
+SELECT set_config('klasse.fixture_actor','22222222-2222-2222-2222-222222222222',true);
+SELECT set_config('klasse.fixture_school','11111111-1111-1111-1111-111111111111',true);
+SELECT set_config('klasse.fixture_allowed','on',true);
 
 DO $case$
 DECLARE
@@ -356,5 +365,56 @@ BEGIN
  IF (SELECT count(*) FROM public.audit_logs WHERE action='MATRICULA_FINANCEIRO_REVISAO_NECESSARIA' AND portal='super_admin')<>2
  THEN RAISE EXCEPTION 'Protected unpaid title diagnostics missing'; END IF;
 END $same$;
+
+DO $protected$
+DECLARE v_id uuid; v_denied boolean; v_school constant uuid:='11111111-1111-1111-1111-111111111111';
+ v_student constant uuid:='33333333-3333-3333-3333-333333333333';
+BEGIN
+ IF (SELECT count(*) FROM internal.mensalidade_transfer_holds WHERE escola_id=v_school)<>2 THEN
+   RAISE EXCEPTION 'Expected durable holds for discounted and evidence-bearing titles'; END IF;
+ FOR v_id IN SELECT mensalidade_id FROM internal.mensalidade_transfer_holds WHERE escola_id=v_school LOOP
+   IF (public.financeiro_estado_cobranca_mensalidade(v_school,v_student,v_id)->>'bloqueada')::boolean IS DISTINCT FROM true
+   THEN RAISE EXCEPTION 'Hold missing from scoped read'; END IF;
+   BEGIN
+     INSERT INTO public.pagamentos(escola_id,aluno_id,mensalidade_id,status,valor_pago)
+       VALUES(v_school,v_student,v_id,'pending',100);
+     RAISE EXCEPTION 'Held payment accepted';
+   EXCEPTION WHEN SQLSTATE 'P1061' THEN NULL; END;
+   BEGIN
+     INSERT INTO public.financeiro_pagamento_alocacoes VALUES(gen_random_uuid(),v_school,v_id,'aplicacao');
+     RAISE EXCEPTION 'Held allocation accepted';
+   EXCEPTION WHEN SQLSTATE 'P1061' THEN NULL; END;
+   BEGIN
+     INSERT INTO public.payment_references(school_id,obligation_id,amount,status) VALUES(v_school,v_id,4000,'pending');
+     RAISE EXCEPTION 'Held reference accepted';
+   EXCEPTION WHEN SQLSTATE 'P1061' THEN NULL; END;
+   BEGIN
+     INSERT INTO public.financeiro_cobrancas VALUES(gen_random_uuid(),v_student,v_school,v_id,'enviada');
+     RAISE EXCEPTION 'Held collection accepted';
+   EXCEPTION WHEN SQLSTATE 'P1061' THEN NULL; END;
+ END LOOP;
+ SELECT id INTO v_id FROM public.mensalidades
+  WHERE matricula_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' AND status='pendente' AND valor=5000 LIMIT 1;
+ INSERT INTO public.payment_references(school_id,obligation_id,amount,status) VALUES(v_school,v_id,5000,'pending');
+ BEGIN
+   INSERT INTO public.payment_references(school_id,obligation_id,amount,status) VALUES(v_school,v_id,4000,'pending');
+   RAISE EXCEPTION 'Stale amount accepted';
+ EXCEPTION WHEN SQLSTATE 'P1063' THEN NULL; END;
+ BEGIN
+   INSERT INTO public.pagamentos(escola_id,aluno_id,mensalidade_id,status,valor_pago)
+     VALUES('31313131-3131-3131-3131-313131313131',v_student,v_id,'pending',100);
+   RAISE EXCEPTION 'Cross-tenant payment accepted';
+ EXCEPTION WHEN SQLSTATE 'P1060' THEN NULL; END;
+ PERFORM set_config('klasse.fixture_school','31313131-3131-3131-3131-313131313131',true);
+ BEGIN
+   PERFORM public.financeiro_estado_cobranca_mensalidade(v_school,v_student,v_id);
+   RAISE EXCEPTION 'Cross-tenant hold read accepted';
+ EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+ PERFORM set_config('klasse.fixture_school',v_school::text,true);
+ IF has_table_privilege('authenticated','internal.mensalidade_transfer_holds','UPDATE')
+ OR has_table_privilege('authenticated','internal.mensalidade_transfer_holds','DELETE')
+ OR has_function_privilege('anon','public.financeiro_estado_cobranca_mensalidade(uuid,uuid,uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'Hold access leaked'; END IF;
+END $protected$;
 ROLLBACK;
 \echo 'Atomic enrollment tuition synchronization regression passed'
