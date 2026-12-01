@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import traceback
+import re
 import sys
 
 REQUIRED = (
@@ -24,15 +25,33 @@ def powershell():
     return Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
 
 def diagnostic_line(path, message):
-    """Only used by the disposable Windows CI smoke; never dump local secrets."""
+    """Diagnostics must never prevent installation or contain credentials."""
     if path is not None:
-        with path.open("a", encoding="utf-8") as stream:
-            stream.write(message + "\n")
+        try:
+            with path.open("a", encoding="utf-8") as stream:
+                stream.write(message + "\n")
+        except OSError:
+            pass
 
-def diagnostic_output(path, data):
+def diagnostic_output(path, data, *, sanitized=False):
     if path is not None and isinstance(data, bytes):
-        # PowerShell 5.1 may use a Windows console code page.
-        diagnostic_line(path, data[:8192].decode("utf-8", errors="replace"))
+        # Keep raw child output only in the disposable CI fixture.
+        decoded = data[:8192].decode("utf-8", errors="replace")
+        if not sanitized:
+            diagnostic_line(path, decoded)
+            return
+        for line in decoded.splitlines():
+            if re.fullmatch(r"KLASSE_INSTALL_ERROR stage=[a-z_]+ category=[A-Za-z]+ line=\d+ hresult=-?\d+", line.strip()):
+                diagnostic_line(path, line.strip())
+
+def production_diagnostic():
+    # Unique file in the current user's temp folder; no overwriting an existing path.
+    try:
+        fd, name = tempfile.mkstemp(prefix="klasse-connect-install-", suffix=".log")
+        os.close(fd)
+        return Path(name)
+    except OSError:
+        return None
 
 def child_environment():
     env = dict(os.environ)
@@ -73,7 +92,7 @@ def run_external(args, **kwargs):
     finally:
         set_directory(str(sys._MEIPASS))
 
-def verify(root, installer, *, run=run_external, diagnostic=None):
+def verify(root, installer, *, run=run_external, diagnostic=None, sanitized=False):
     """Return True for unsigned pilot; reject invalid or mixed signatures."""
     paths = payload(root)
     env = dict(child_environment(), KLASSE_SETUP_EXE=str(installer), KLASSE_INSTALL_SCRIPT=str(paths[0]),
@@ -100,8 +119,8 @@ exit 0
                  env=env, shell=False, capture_output=True, timeout=90,
                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     diagnostic_line(diagnostic, "signature_exit=" + str(result.returncode))
-    diagnostic_output(diagnostic, getattr(result, "stdout", None))
-    diagnostic_output(diagnostic, getattr(result, "stderr", None))
+    diagnostic_output(diagnostic, getattr(result, "stdout", None), sanitized=sanitized)
+    diagnostic_output(diagnostic, getattr(result, "stderr", None), sanitized=sanitized)
     if result.returncode not in (0, 10):
         raise OSError("Assinatura digital inválida ou inconsistente.")
     return result.returncode == 10
@@ -109,9 +128,9 @@ exit 0
 class UpgradeBusy(OSError):
     pass
 
-def install(root, installer, *, run=run_external, diagnostic=None):
+def install(root, installer, *, run=run_external, diagnostic=None, sanitized=False):
     diagnostic_line(diagnostic, "stage=payload")
-    unsigned = verify(root, installer, run=run, diagnostic=diagnostic)
+    unsigned = verify(root, installer, run=run, diagnostic=diagnostic, sanitized=sanitized)
     args = [str(powershell()), "-NoProfile", "-NonInteractive", "-File", str(root / "Install.ps1")]
     if unsigned:
         args.append("-AllowUnsignedPilot")
@@ -127,7 +146,7 @@ def install(root, installer, *, run=run_external, diagnostic=None):
         finally:
             if diagnostic is not None:
                 output.seek(0)
-                diagnostic_output(diagnostic, output.read(8192))
+                diagnostic_output(diagnostic, output.read(8192), sanitized=sanitized)
     if result.returncode == 20:
         raise UpgradeBusy('legacy agent active')
     if result.returncode:
@@ -146,13 +165,13 @@ def main():
     if sys.platform != "win32" or not getattr(sys, "frozen", False) or (sys.argv[1:] and not ci_smoke):
         return 1
     diagnostic = (Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) /
-                  "klasse-install-smoke.log") if ci_smoke else None
+                  "klasse-install-smoke.log") if ci_smoke else production_diagnostic()
     diagnostic_line(diagnostic, "stage=gui_start")
     try:
         return show_install(root, Path(sys.executable), ci_smoke=ci_smoke, diagnostic=diagnostic)
     except Exception:
         if diagnostic is not None:
-            diagnostic_line(diagnostic, traceback.format_exc(limit=8))
+            diagnostic_line(diagnostic, traceback.format_exc(limit=8) if ci_smoke else "error=gui_failure")
             return 1
         raise
 
@@ -183,14 +202,14 @@ def show_install(root, executable, *, ci_smoke=False, diagnostic=None):
     code=1
     def perform():
         try:
-            install(root,executable,diagnostic=diagnostic)
+            install(root,executable,diagnostic=diagnostic,sanitized=not ci_smoke)
             result.put(0)
         except UpgradeBusy:
             result.put(20)
-        except Exception:
+        except Exception as exc:
             try:
                 if diagnostic is not None:
-                    diagnostic_line(diagnostic, traceback.format_exc(limit=8))
+                    diagnostic_line(diagnostic, traceback.format_exc(limit=8) if ci_smoke else "error="+type(exc).__name__)
             finally:
                 result.put(1)
     def poll():
@@ -205,8 +224,17 @@ def show_install(root, executable, *, ci_smoke=False, diagnostic=None):
             window.destroy()
         else:
             progress.pack_forget()
-            message.set("O agente anterior está activo. Contacte o administrador da escola para actualizar sem interromper SMS." if code==20 else "Não foi possível concluir a instalação. Utilize o instalador oficial ou contacte o suporte KLASSE.")
-            ttk.Button(panel,text="Fechar",command=window.destroy).pack(anchor="e")
+            message.set("O agente anterior está activo. A instalação foi preservada." if code==20 else "Não foi possível concluir a instalação. Pode tentar novamente sem perder os seus dados.")
+            if diagnostic is not None:
+                def copy_diagnostic():
+                    try:
+                        window.clipboard_clear()
+                        window.clipboard_append(diagnostic.read_text(encoding="utf-8")[:4096])
+                        window.update()
+                    except OSError:
+                        message.set("Diagnóstico local indisponível.")
+                ttk.Button(panel,text="Copiar diagnóstico",command=copy_diagnostic).pack(side="left")
+            ttk.Button(panel,text="Fechar",command=window.destroy).pack(side="right")
             window.protocol("WM_DELETE_WINDOW",window.destroy)
     window.protocol("WM_DELETE_WINDOW",lambda:None)
     threading.Thread(target=perform,daemon=True).start()
