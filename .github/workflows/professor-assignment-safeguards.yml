@@ -7,7 +7,7 @@ on:
       - 'apps/web/src/lib/professor/**'
       - 'apps/web/src/app/api/professor/**'
       - 'apps/web/tests/unit/audit-professor-assignments.spec.ts'
-      - 'supabase/migration_drafts/teacher_assignment_pair_integrity.sql'
+      - 'supabase/migrations/20280106000000_teacher_assignment_pair_integrity.sql'
       - 'apps/web/src/app/api/escolas/**/professores/**'
       - 'apps/web/src/lib/escola/disciplinas.ts'
       - 'apps/web/src/app/api/escolas/**/professores/**'

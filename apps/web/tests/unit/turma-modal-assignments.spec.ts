@@ -287,7 +287,7 @@ describe('Paridade da gestão de docentes', () => {
   const roster = readFileSync(new URL('../../src/app/escola/[id]/(portal)/professores/page.tsx', import.meta.url), 'utf8')
   const removeRoute = readFileSync(new URL('../../src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts', import.meta.url), 'utf8')
   const removeWrapper = readFileSync(new URL('../../src/app/api/escolas/[id]/turmas/[turmaId]/disciplinas/[disciplinaId]/route.ts', import.meta.url), 'utf8')
-  const candidate = readFileSync(new URL('../../../../supabase/migration_drafts/teacher_assignment_pair_integrity.sql', import.meta.url), 'utf8')
+  const candidate = readFileSync(new URL('../../../../supabase/migrations/20280106000000_teacher_assignment_pair_integrity.sql', import.meta.url), 'utf8')
   it('substitui pelo mesmo endpoint CAS da gestão de turma', () => {
     assert.match(roster, /professor_anterior_id: replaceAssignment\.professorId/)
     assert.match(roster, /professores\/trocar-atribuicao/)

@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - 'supabase/migration_drafts/teacher_timetable_sync.sql'
-      - 'supabase/migration_drafts/teacher_assignment_pair_integrity.sql'
+      - 'supabase/migrations/20280106000000_teacher_assignment_pair_integrity.sql'
       - 'supabase/ops/tests/teacher_timetable_sync*'
       - 'supabase/tests/teacher_assignment_disposable_schema.sql'
       - 'supabase/migrations/*teacher*'
@@ -55,7 +55,7 @@ jobs:
       - name: Install pair and duration candidate on disposable database
         run: |
           psql -X -v ON_ERROR_STOP=1 -c "ALTER TABLE public.turma_disciplinas_professores ADD COLUMN syllabus_id uuid"
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migration_drafts/teacher_assignment_pair_integrity.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280106000000_teacher_assignment_pair_integrity.sql
       - name: Verify removal and duration guards
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_timetable_sync_removal_duration_cases.sql
       - name: Verify concurrency in independent PostgreSQL sessions
