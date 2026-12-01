@@ -72,10 +72,12 @@ export default function AppShell({
   children,
   mobileNav,
   hideSidebarOnMobile = false,
+  canManageConnect = false,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
   hideSidebarOnMobile?: boolean;
+  canManageConnect?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -141,7 +143,7 @@ export default function AppShell({
     [safePathname],
   );
 
-  const navEscolaId = inferredRole === "professor" ? escolaIdFromPath : escolaSlug || escolaIdFromPath || escolaIdFromSession;
+  const navEscolaId = inferredRole === "professor" ? escolaIdFromPath : escolaIdFromPath || escolaSlug || escolaIdFromSession;
   const displayedEscolaNome = navEscolaId ? escolaNome : null;
   const displayedPlanoNome = navEscolaId ? planoNome : null;
 
@@ -152,7 +154,7 @@ export default function AppShell({
   const navItems = useMemo(() => {
     if (!navRole) return [];
     
-    let items = sidebarConfig[navRole] || [];
+    let items = (sidebarConfig[navRole] || []).filter(item => navRole === "superadmin" || item.label !== "KLASSE Connect" || canManageConnect);
     
     if (
       navRole === "admin" ||
@@ -206,7 +208,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect]);
 
   useEffect(() => {
     if (!navEscolaId) return;
