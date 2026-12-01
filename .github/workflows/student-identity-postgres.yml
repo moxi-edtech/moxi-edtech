@@ -40,6 +40,15 @@ jobs:
       - name: Apply candidate on isolated synthetic fixture
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_fixture.sql
+          # Install the real #525 identity core from the immutable incremental migration.
+          python3 - <<'PY'
+          from pathlib import Path
+          sql=Path("supabase/migrations/20280105000000_archived_student_integrity_guard.sql").read_text()
+          start=sql.index("CREATE TABLE internal.archived_student_identity_fence")
+          end=sql.index("CREATE FUNCTION internal.assert_archived_student_write",start)
+          Path("/tmp/identity-core.sql").write_text(sql[start:end])
+          PY
+          psql -v ON_ERROR_STOP=1 -f /tmp/identity-core.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_guard.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_review.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_integrity_engine.sql
@@ -78,3 +87,47 @@ jobs:
           wait "$first_pid"
           grep -q STUDENT_IDENTITY_CONFLICT /tmp/identity-second.log
           test "$(psql -Atc "select count(*) from public.alunos where nome='Concurrent Test'")" = 1
+
+  combined-archived-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: identity_combined
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: identity_combined
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - name: Install real #525 guards with #518 canonical resolver
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_rpc_baseline.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          ALTER TABLE public.alunos ADD COLUMN deleted_by uuid, ADD COLUMN deletion_reason text, ADD COLUMN status text DEFAULT 'ativo', ADD COLUMN profile_id uuid, ADD COLUMN usuario_auth_id uuid, ADD COLUMN acesso_liberado boolean DEFAULT false;
+          INSERT INTO public.alunos(id,escola_id,nome,data_nascimento,bi_numero)
+          VALUES ('10000000-0000-4000-8000-000000000021','20000000-0000-4000-8000-000000000001','Alias Teste','2013-03-03','AL-123'),
+                 ('10000000-0000-4000-8000-000000000022','20000000-0000-4000-8000-000000000001','Alias Teste','2013-03-03','AL123');
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20280105000000_archived_student_integrity_guard.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_guard.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_review.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_contract.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_combined_contract.sql
