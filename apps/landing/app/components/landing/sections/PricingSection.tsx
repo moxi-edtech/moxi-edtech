@@ -129,7 +129,7 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
               <label><input type="radio" name="pricing-billing" checked={billing === 'monthly'} onChange={() => setBilling('monthly')} /><span>Mensal</span></label>
               <label><input type="radio" name="pricing-billing" checked={billing === 'annual'} onChange={() => setBilling('annual')} /><span>Anual</span></label>
             </div>
-            <p>2 meses grátis no anual</p>
+            <p>{pricingPlans.filter(plan => plan.annualPaidMonths !== null).map(plan => 12 - (plan.annualPaidMonths ?? 12)).every(months => months === 2) ? '2 meses grátis no anual' : 'Condições anuais por plano'}</p>
           </fieldset>
           <div className={styles.sliderPanel}>
             <div className={styles.sliderHeading}>
@@ -146,7 +146,7 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
                 setStudents(Number(event.currentTarget.value))
                 setHasSelectedStudents(true)
               }} />
-            <div className={styles.rangeLabels}><span>100</span><span>600</span><span>1.500</span><span>2.000</span></div>
+            <div className={styles.rangeLabels}><span>{format(MIN_STUDENTS)}</span><span>{format(MAX_STUDENTS)}</span></div>
             <p className={styles.suggestion} aria-live="polite">Plano sugerido pela dimensão: <strong>{recommended?.name}</strong></p>
           </div>
         </div>
