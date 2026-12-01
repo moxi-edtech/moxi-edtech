@@ -1,0 +1,65 @@
+.section{background:var(--bg);color:var(--t1);scroll-margin-top:var(--nav-h);padding:clamp(60px,8vw,110px) 0}
+.header{text-align:center;max-width:690px;margin:0 auto 30px}
+.header :global(.sec-eyebrow){justify-content:center}
+.header p{color:var(--t2);font-size:16px}
+.controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);gap:16px;margin-bottom:24px;align-items:stretch}
+.billing,.sliderPanel{min-width:0;background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:20px}
+.billing{margin:0;display:flex;flex-direction:column;justify-content:center;gap:12px}
+.billing legend{padding:0 6px;font-weight:700;color:var(--t1);font-size:13px}
+.billing p{color:var(--t2);font-size:13px;text-align:center;margin:0}
+.toggle{display:grid;grid-template-columns:1fr 1fr;padding:4px;gap:4px;background:var(--s2);border-radius:999px}
+.toggle label{position:relative;display:block;cursor:pointer}
+.toggle input,.srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;clip-path:inset(50%);border:0}
+.toggle label span{display:grid;place-items:center;min-height:44px;padding:6px 10px;border-radius:999px;font-weight:700;font-size:14px;color:var(--t2);transition:background .2s,color .2s,box-shadow .2s}
+.toggle input:checked+span{background:var(--g);color:white;box-shadow:0 2px 8px rgba(6,32,20,.12)}
+.toggle input:focus-visible+span,.range:focus-visible,.cta:focus-visible{outline:2px solid var(--g);outline-offset:4px}
+.sliderHeading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.sliderHeading label{font-size:14px;font-weight:700}
+.studentCount{font-family:var(--font-sora),sans-serif;color:var(--g);font-size:clamp(24px,3vw,36px);font-weight:800;font-variant-numeric:tabular-nums}
+.studentCount small{font-size:12px;color:var(--t2);font-weight:600}
+.bars{display:flex;align-items:flex-end;gap:3px;height:42px;margin-top:14px}
+.bars span{flex:1;min-width:0;background:var(--s2);border-radius:3px;transition:background .15s}
+.bars span[data-filled=true]{background:var(--g)}
+.range{display:block;width:100%;height:34px;accent-color:var(--g);cursor:pointer;touch-action:pan-y;margin:0}
+.rangeLabels{display:flex;justify-content:space-between;color:var(--t2);font-size:11px;font-variant-numeric:tabular-nums}
+.suggestion{font-size:13px;color:var(--t2);margin:12px 0 0}
+.suggestion strong{color:var(--g)}
+.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
+.plan{display:flex;flex-direction:column;gap:16px;min-width:0;padding:24px;border:1px solid var(--bd);border-radius:12px;background:var(--s1);color:var(--t1);transition:transform .24s ease,border-color .24s ease,background .24s ease,color .24s ease}
+.plan.recommended{background:var(--dk);border-color:var(--dk);color:var(--s1)}
+.planHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-height:28px}
+.planHeader h3{font-family:var(--font-sora),sans-serif;font-size:21px;font-weight:800;line-height:1.2;margin:0}
+.recommendationBadge{font-size:10px;line-height:1.2;border-radius:999px;padding:5px 8px;background:var(--gold);color:var(--t1);font-weight:800}
+.description,.billingNote{font-size:13px;line-height:1.5;color:var(--t2);margin:0}
+.description{min-height:3em}
+.priceBlock{display:flex;flex-direction:column;gap:6px;min-height:112px}
+.priceRow{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px;font-family:var(--font-sora),sans-serif;font-size:clamp(28px,3.1vw,43px);line-height:1.2;font-weight:800;letter-spacing:-.045em;white-space:nowrap}
+.unit,.approx{font-size:12px;letter-spacing:0;color:var(--t2);font-weight:600}
+.rollingPrice{position:relative;display:inline-flex}
+.digits{display:inline-flex;align-items:baseline;font-variant-numeric:tabular-nums}
+.digit{display:inline-block;overflow:hidden;height:1.2em;line-height:1.2em;width:.65em;vertical-align:bottom;letter-spacing:0}
+.digitStrip{display:flex;flex-direction:column;height:12em;transition:transform .42s cubic-bezier(.2,.8,.2,1)}
+.digitStrip>span{display:block;height:1.2em;flex:0 0 1.2em;text-align:center}
+.customPrice{font-family:var(--font-sora),sans-serif;font-size:clamp(26px,3vw,39px);font-weight:800;line-height:1.2}
+.saving{color:var(--g);font-size:12px;font-weight:700}
+.capacity{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;background:var(--s2);padding:12px 8px;border-radius:12px;margin:0}
+.capacity div{display:flex;flex-direction:column-reverse;gap:4px;min-width:0}
+.capacity dt{font-size:10px;overflow-wrap:anywhere;color:var(--t2)}
+.capacity dd{font-size:13px;font-weight:800;margin:0;overflow-wrap:anywhere}
+.features{display:flex;flex-direction:column;gap:10px;padding:0;margin:0;list-style:none;font-size:13px;line-height:1.45;color:var(--t2)}
+.features li{display:flex;align-items:baseline;gap:8px}
+.features li::before{content:"";width:6px;height:6px;flex:0 0 6px;background:var(--g);border-radius:50%}
+.cta{display:flex;align-items:center;justify-content:center;min-height:46px;text-align:center;text-decoration:none;margin-top:auto;border:1px solid var(--g);border-radius:12px;color:var(--g);font-size:14px;font-weight:800;padding:10px 12px;transition:background .2s,color .2s}
+.cta:hover{background:var(--gx)}
+.recommended .description,.recommended .billingNote,.recommended .unit,.recommended .approx,.recommended .capacity dt,.recommended .features{color:var(--dkt2)}
+.recommended .capacity{background:rgba(255,255,255,.09)}
+.recommended .saving{color:var(--gold-light)}
+.recommended .features li::before{background:var(--gold)}
+.recommended .cta{background:var(--gold);color:var(--t1);border-color:var(--gold)}
+.recommended .cta:hover{background:var(--gold-light)}
+.recommended .cta:focus-visible{outline-color:var(--gold-light)}
+.note{text-align:center;color:var(--t2);font-size:12px;margin:24px 0 0}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){.plan:hover{transform:translateY(-4px)}}
+@media (max-width:900px){.controls,.plans{grid-template-columns:1fr}.description{min-height:0}.priceBlock{min-height:0}.plan{padding:22px}.priceRow{font-size:36px}.capacity{padding:12px}.capacity dd{font-size:15px}}
+@media (max-width:360px){.plan,.billing,.sliderPanel{padding:16px}.priceRow{font-size:30px}.capacity dt{font-size:9px}}
+@media (prefers-reduced-motion:reduce){.plan,.digitStrip,.bars span,.toggle label span,.cta{transition:none}}
