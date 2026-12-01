@@ -11,7 +11,9 @@ import re
 GATEWAY = "20280101000000_klasse_connect_gateway.sql"
 ROLE = "20280101000100_klasse_connect_admin_financeiro_access.sql"
 PROVISIONING = "20280102000000_klasse_connect_school_provisioning.sql"
+CENTRAL_POLICY = "20280104000000_klasse_connect_central_automation_policy.sql"
 PUBLISHED = {
+    CENTRAL_POLICY: "2d2a9a69cb7c4ef7c3dc71b81c510769788103aee75019457c8637458f43373c",
     GATEWAY: "12651991ba2932aa8bce3fcc0591093fb42329dfdabb2637ef45ea81d6671aba",
     ROLE: "884a71f15f94e40e10f2388ce842bd525e4edf74780c5856c64c796cf5cb64a4",
     PROVISIONING: "a9659f53d99d496f9936a6070904a8663cc90cfec5a7afb9c6d98815480025d6",

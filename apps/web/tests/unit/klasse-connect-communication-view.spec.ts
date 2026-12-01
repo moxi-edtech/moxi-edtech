@@ -111,3 +111,20 @@ test("dedicated Connect routes and tenant navigation are wired", async()=>{
  const superRoute=readFileSync(new URL(root+"app/api/super-admin/diagnostics/route.ts",import.meta.url),"utf8");
  assert.ok(superRoute.indexOf("await requireSuperAdminRoute()")<superRoute.indexOf('params.get("view") === "sms-summary"'));
 });
+
+test("Connect association needs neither an equipment name nor a separate registry step",()=>{
+ const page=readFileSync(new URL("../../src/app/escola/[id]/(portal)/admin/comunicacao/sms/page.tsx",import.meta.url),"utf8");
+ const api=readFileSync(new URL("../../src/app/api/escola/[id]/admin/comunicacao/sms/route.ts",import.meta.url),"utf8");
+ assert.doesNotMatch(page,/Nome do computador|Associar computador|Autorizar computador|setStep\(|setName\(/);
+ assert.match(page,/act\(\{action:"issue_setup"\}\)/);
+ assert.match(page,/Gerar código de associação/);
+ assert.match(page,/pairingHost=data\?\.items.find\(h=>h.id===pairHostId\)/);
+ assert.match(api,/z.literal\("issue_setup"\), label: z.string\(\).trim\(\).min\(1\).max\(80\).optional\(\)/);
+ assert.match(api,/p_label:d.action==="issue_setup"\?/);
+ assert.match(api,/crypto.randomUUID\(\)/);
+ assert.match(api,/request.headers.get\("origin"\)!==new URL\(request.url\).origin/);
+ assert.match(api,/resolveEscolaIdForUser/);
+ assert.match(page,/Segurança da ligação/);
+ assert.match(page,/action:"revoke",id:target.id/);
+ assert.doesNotMatch(page,/setModal\("automations"\)|action:"automation_limit"/);
+});

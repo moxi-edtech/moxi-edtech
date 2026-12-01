@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 85 previously reviewed migrations + exactly the SHA256-pinned tuition synchronization migration.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 86);
+  // 86 previously reviewed migrations + exactly the SHA256-pinned central policy migration.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 87);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280102000000_klasse_connect_school_provisioning.sql"));
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20271204020000_operational_receipt_batch_ssot.sql"));
   const reativacao = "20271119093000_matricula_desistencia_reativacao_v2.sql";
@@ -644,4 +644,14 @@ test("atomic tuition migration is exact and cannot bypass financial history or f
     assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n" + hostile).some(x => x.includes("Fiscal/AGT activation")), hostile);
   }
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280103000001_unreviewed.sql"])[0], /Unapproved database migration/);
+});
+
+test("central automation policy migration is content-pinned and cannot disable RLS",()=>{
+ const path="supabase/migrations/20280104000000_klasse_connect_central_automation_policy.sql";
+ const content=readFileSync(path,"utf8");
+ assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
+ for(const extra of ["-- changed","ALTER TABLE public.pagamentos DISABLE ROW LEVEL SECURITY;","UPDATE public.mensalidades SET valor=0;"]){
+   assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n"+extra).some(x=>x.includes("Connect central policy migration differs")));
+ }
+ assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280104000001_unreviewed.sql"])[0],/Unapproved database migration/);
 });

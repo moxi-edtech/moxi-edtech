@@ -24,6 +24,7 @@ jobs:
       - name: Published migration integrity, future successors and negative cases
         run: python3 services/klasse-connect/db/test_migration_ledger.py
       - run: python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/connect-provisioning
+      - run: python3 services/klasse-connect/db/build_central_policy_migration.py /tmp/connect-provisioning
       - uses: actions/upload-artifact@v4
         with:
           name: connect-provisioning-forward-migration
