@@ -281,3 +281,31 @@ describe('Regressão: atribuição invisível e telemetria', () => {
     assert.doesNotMatch(singleAssignRoute, /emitirEvento/)
   })
 })
+
+describe('Paridade da gestão de docentes', () => {
+  const roster = readFileSync(new URL('../../src/app/escola/[id]/(portal)/professores/page.tsx', import.meta.url), 'utf8')
+  const removeRoute = readFileSync(new URL('../../src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts', import.meta.url), 'utf8')
+  const removeWrapper = readFileSync(new URL('../../src/app/api/escolas/[id]/turmas/[turmaId]/disciplinas/[disciplinaId]/route.ts', import.meta.url), 'utf8')
+  const candidate = readFileSync(new URL('../../../../supabase/migration_drafts/teacher_assignment_pair_integrity.sql', import.meta.url), 'utf8')
+  it('substitui pelo mesmo endpoint CAS da gestão de turma', () => {
+    assert.match(roster, /professor_anterior_id: replaceAssignment\.professorId/)
+    assert.match(roster, /professores\/trocar-atribuicao/)
+    assert.doesNotMatch(roster, /replace_existing: replacingSelected/)
+  })
+  it('remove somente com o professor esperado e a escola explícita', () => {
+    assert.match(roster, /professor_anterior_id: confirmRemove\.professorId/)
+    assert.match(removeRoute, /authorizeTeacherManage/)
+    assert.match(removeRoute, /remove_teacher_assignment_atomic/)
+    assert.doesNotMatch(removeRoute, /\.delete\(/)
+    assert.match(removeWrapper, /id: escolaId, turmaId, disciplinaId/)
+  })
+  it('candidato protege a representação auxiliar inclusive sem quadro publicado', () => {
+    assert.match(candidate, /CREATE CONSTRAINT TRIGGER trg_teacher_assignment_pair_td/)
+    assert.match(candidate, /CREATE CONSTRAINT TRIGGER trg_teacher_assignment_pair_tdp/)
+    assert.match(candidate, /DEFERRABLE INITIALLY DEFERRED/)
+    assert.match(candidate, /REVOKE TRUNCATE, TRIGGER/)
+    assert.match(candidate, /TEACHER_REMOVE_PREVIOUS_MISMATCH/)
+    assert.match(candidate, /TEACHER_REMOVE_METADATA_PROTECTED/)
+    assert.doesNotMatch(candidate, /DELETE FROM public\.turma_disciplinas\s/)
+  })
+})
