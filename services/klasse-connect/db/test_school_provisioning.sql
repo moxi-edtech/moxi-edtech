@@ -25,15 +25,15 @@ ALTER TABLE klasse_connect_private.school_modem
  ADD COLUMN automation_enabled boolean NOT NULL DEFAULT false;
 \ir school_provisioning.sql
 BEGIN;
-DO $$ BEGIN
+DO $fixture_1$ BEGIN
  IF has_function_privilege('authenticated','public.klasse_connect_school_provisioning(uuid,uuid,jsonb,jsonb)','EXECUTE')
  OR has_function_privilege('anon','public.klasse_connect_school_provisioning(uuid,uuid,jsonb,jsonb)','EXECUTE')
  OR has_table_privilege('authenticated','klasse_connect_private.school_provisioning_pending','SELECT,INSERT,UPDATE,DELETE')
  OR has_table_privilege('service_role','klasse_connect_private.school_provisioning_audit','INSERT,UPDATE,DELETE')
  THEN RAISE EXCEPTION 'provisioning privileges exposed'; END IF;
-END $$;
+END $fixture_1$;
 SET LOCAL ROLE service_role;
-DO $$
+DO $fixture_2$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; b uuid:='10000000-0000-4000-8000-000000000002';
  a uuid:='20000000-0000-4000-8000-000000000001'; school_admin uuid:='20000000-0000-4000-8000-000000000002';
  off_flags jsonb:='{"test":false,"manual":false,"finance":false,"automation":false}';
@@ -58,29 +58,29 @@ BEGIN
  EXCEPTION WHEN serialization_failure THEN NULL; END;
  PERFORM public.klasse_connect_school_provisioning(s,a,on_flags,on_flags);
  IF public.klasse_connect_school_provisioning(gen_random_uuid(),a) IS NOT NULL THEN RAISE EXCEPTION 'unknown school returned'; END IF;
-END $$;
+END $fixture_2$;
 RESET ROLE;
-DO $$ BEGIN
+DO $fixture_3$ BEGIN
  IF EXISTS(SELECT 1 FROM klasse_connect_private.school_modem) THEN RAISE EXCEPTION 'fake modem created'; END IF;
  IF (SELECT count(*) FROM klasse_connect_private.school_provisioning_audit)<>1 THEN RAISE EXCEPTION 'audit or no-op invalid'; END IF;
-END $$;
+END $fixture_3$;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','20000000-0000-4000-8000-000000000002',true);
 SELECT set_config('test.setup',public.klasse_connect_manage('10000000-0000-4000-8000-000000000001','issue_setup','Secretaria')::text,true);
 RESET ROLE;
 SET LOCAL ROLE service_role;
-DO $$
+DO $fixture_4$
 DECLARE h text:=encode(sha256(convert_to(current_setting('test.setup')::jsonb->>'pairing_code','UTF8')),'hex');
 BEGIN
  IF public.klasse_connect_pair_setup(h,repeat('a',64),repeat('f',64)) IS DISTINCT FROM true THEN RAISE EXCEPTION 'setup failed'; END IF;
  IF public.klasse_connect_pair_setup(h,repeat('b',64),repeat('f',64)) THEN RAISE EXCEPTION 'setup replay'; END IF;
-END $$;
+END $fixture_4$;
 RESET ROLE;
-DO $$ BEGIN
+DO $fixture_5$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE escola_id='10000000-0000-4000-8000-000000000001' AND fingerprint=repeat('f',64) AND pilot_test_enabled AND manual_sms_enabled AND finance_sms_enabled AND automation_enabled) THEN RAISE EXCEPTION 'authorization not transferred'; END IF;
  IF EXISTS(SELECT 1 FROM klasse_connect_private.school_provisioning_pending) THEN RAISE EXCEPTION 'pending not consumed'; END IF;
  IF (SELECT count(*) FROM klasse_connect_private.school_provisioning_audit)<>2 THEN RAISE EXCEPTION 'association audit missing'; END IF;
-END $$;
+END $fixture_5$;
 SET LOCAL ROLE service_role;
 SELECT public.klasse_connect_heartbeat(repeat('a',64),'ready_for_test',repeat('f',64));
 RESET ROLE;
@@ -89,29 +89,29 @@ SELECT set_config('test.job',public.klasse_connect_central('10000000-0000-4000-8
 RESET ROLE;
 SET LOCAL ROLE service_role;
 SELECT set_config('test.claim',public.klasse_sms_worker(repeat('a',64),'claim')::text,true);
-DO $ BEGIN
+DO $fixture_6$ BEGIN
  IF current_setting('test.claim')::jsonb->'job'->>'id' IS DISTINCT FROM current_setting('test.job') THEN RAISE EXCEPTION 'test not leased'; END IF;
-END $;
+END $fixture_6$;
 SET LOCAL ROLE service_role;
-DO $
+DO $fixture_7$
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='20000000-0000-4000-8000-000000000001';
  off_flags jsonb:='{"test":false,"manual":false,"finance":false,"automation":false}';
  on_flags jsonb:='{"test":true,"manual":true,"finance":true,"automation":true}'; r jsonb;
 BEGIN
  r:=public.klasse_connect_school_provisioning(s,a,on_flags,off_flags);
  IF r->'flags' IS DISTINCT FROM off_flags OR r->>'modem_bound' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'disable failed'; END IF;
-END $$;
-DO $
+END $fixture_7$;
+DO $fixture_8$
 DECLARE r jsonb;
 BEGIN
  r:=public.klasse_sms_worker(repeat('a',64),'start',current_setting('test.job')::uuid,(current_setting('test.claim')::jsonb->'job'->>'lease')::uuid);
  IF r->>'ok' IS DISTINCT FROM 'false' OR r ? 'job' THEN RAISE EXCEPTION 'disabled test START released payload'; END IF;
-END $;
+END $fixture_8$;
 RESET ROLE;
-DO $ BEGIN
+DO $fixture_9$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id=current_setting('test.job')::uuid AND state='not_sent' AND failure_reason='business_invalidated') THEN RAISE EXCEPTION 'disabled test not terminal'; END IF;
  IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_transitions WHERE job_id=current_setting('test.job')::uuid AND state='not_sent' AND reason='business_invalidated') THEN RAISE EXCEPTION 'missing terminal audit'; END IF;
  IF EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE pilot_test_enabled OR manual_sms_enabled OR finance_sms_enabled OR automation_enabled) THEN RAISE EXCEPTION 'disable not effective'; END IF;
  IF (SELECT count(*) FROM klasse_connect_private.school_provisioning_audit)<>3 THEN RAISE EXCEPTION 'disable audit missing'; END IF;
-END $$;
+END $fixture_9$;
 ROLLBACK;
