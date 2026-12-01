@@ -33,6 +33,14 @@ def setup(s):
 
 def seed_job(s, token, fingerprint, suffix):
     student, enrollment, source = (str(uuid4()) for _ in range(3))
+    # The real worker drains all captured business signals before leasing.
+    # Restrict this synthetic tenant to the event under test using the actual
+    # central policy RPC; inserting a matrícula otherwise queues another SMS.
+    policy = json.loads(service(f"SELECT public.klasse_connect_central_policy('{A}','{s}');"))
+    for event in policy["events"]:
+        if event["key"] != EVENT and event["implemented"] and event["enabled"]:
+            service(f"SELECT public.klasse_connect_central_policy('{A}','{s}','event','{event['key']}','{json.dumps(dict(enabled=event['override']))}','{{\"enabled\":false}}');")
+    assert run(f"SELECT count(*) FROM klasse_connect_private.sms_outbox WHERE escola_id='{s}' AND state IN ('queued','leased','sending');") == "0"
     service(f"SELECT public.klasse_connect_school_provisioning('{s}','{A}','{json.dumps(OFF)}','{json.dumps(ON)}');")
     run(f"""
     INSERT INTO public.alunos(id,escola_id,telefone_responsavel) VALUES ('{student}','{s}','92700000{suffix}');
@@ -48,7 +56,7 @@ def seed_job(s, token, fingerprint, suffix):
     assert run(f"SELECT klasse_connect_private.automation_still_valid('{s}','{job}');") == "t"
     assert service(f"SELECT public.klasse_connect_heartbeat('{token}','ready_for_test','{fingerprint}');") == "t"
     claim = json.loads(service(f"SELECT public.klasse_sms_worker('{token}','claim');"))
-    assert claim["job"]["id"] == job, claim
+    assert claim["job"] and claim["job"]["id"] == job, (claim, run(f"SELECT id||':'||coalesce(automation_event,origin_kind)||':'||state FROM klasse_connect_private.sms_outbox WHERE escola_id='{s}' ORDER BY created_at;"))
     return job, claim["job"]["lease"]
 
 def start(token, job, lease):
