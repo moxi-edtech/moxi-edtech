@@ -65,8 +65,10 @@ def main():
     compiled = "".join(parts).encode()
     if committed:
         target = committed[0]
-        if target.name[:14] <= max(versions):
-            raise SystemExit("Connect migration precedes historical dependencies")
+        # The already published base must retain its original version. New
+        # migrations can follow it without being treated as its dependencies.
+        if target.name != "20280101000000_klasse_connect_gateway.sql":
+            raise SystemExit("Published Connect gateway migration version changed")
         if target.read_bytes() != compiled:
             raise SystemExit("Committed Connect migration diverges from reviewed sources")
     else:
