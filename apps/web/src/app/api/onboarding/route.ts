@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
+import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../../packages/commercial-pricing";
 
 export const dynamic = "force-dynamic";
 
@@ -113,7 +114,13 @@ export async function POST(request: Request) {
     const totalAlunos = integer(body.total_alunos, 0, { min: 0 });
     const trialDays = integer(body.commercial?.trial_days, 15, { min: 0, max: 30 });
     const taxaAtivacao = integer(body.commercial?.taxa_ativacao, 50000, { min: 0 });
-    const mensalidadeKz = integer(body.commercial?.mensalidade_kz, 0, { min: 0 });
+    const premiumStudents = parseQuoteStudents(body.total_alunos);
+    if (planoInteresse === "premium" && premiumStudents === null) {
+      return NextResponse.json({ ok: false, error: "Número de alunos inválido para o plano Premium." }, { status: 400 });
+    }
+    const mensalidadeKz = planoInteresse === "premium" && premiumStudents !== null
+      ? premiumMonthlyQuote(premiumStudents)
+      : integer(body.commercial?.mensalidade_kz, 0, { min: 0 });
     const curriculumPresetRaw = text(body.commercial?.curriculum_preset, 80);
     const curriculumPreset = VALID_PRESETS.has(curriculumPresetRaw) ? curriculumPresetRaw : null;
 
