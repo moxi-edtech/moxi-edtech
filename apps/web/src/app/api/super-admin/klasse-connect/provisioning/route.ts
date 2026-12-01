@@ -19,7 +19,7 @@ async function provision(school:string,actor:string,change?:z.infer<typeof mutat
   });
   if(error) {
     if(error.code==="42501") return reply(403,{ok:false,error:"Sem acesso."});
-    if(error.code==="40001") return reply(409,{ok:false,error:"A configuração mudou. Actualize e tente novamente."});
+    if(error.code==="40001") return reply(409,{ok:false,code:"PROVISIONING_CONFLICT",error:"A configuração mudou. Actualize e tente novamente."});
     if(error.code==="22023") return reply(400,{ok:false,error:"Configuração inválida."});
     return reply(503,{ok:false,error:"Configuração indisponível."});
   }
