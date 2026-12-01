@@ -2,12 +2,13 @@
 -- No production changes. All checks operate within a school.
 BEGIN;
 CREATE SCHEMA IF NOT EXISTS internal;
-CREATE TABLE internal.student_identity_write_fence (
-  escola_id uuid PRIMARY KEY,
-  version bigint NOT NULL DEFAULT 0
-);
-ALTER TABLE internal.student_identity_write_fence ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON internal.student_identity_write_fence FROM PUBLIC, anon, authenticated, service_role;
+-- #525 owns the per-school transactional fence. Never create a second lock domain.
+DO $$ BEGIN
+  IF to_regprocedure('internal.archived_identity_fence(uuid)') IS NULL
+    OR to_regclass('internal.archived_student_identity_fence') IS NULL THEN
+    RAISE EXCEPTION 'IDENTITY_CANONICAL_FENCE_REQUIRED';
+  END IF;
+END $$;
 
 CREATE FUNCTION internal.student_identity_doc(p text) RETURNS text
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = '' AS $$
@@ -30,10 +31,8 @@ CREATE FUNCTION internal.student_identity_fence(p_escola_id uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = '' AS $$
 BEGIN
   IF p_escola_id IS NULL THEN RAISE EXCEPTION 'IDENTITY_SCHOOL_REQUIRED' USING ERRCODE='22023'; END IF;
-  -- A real row update, not a check-then-insert race or advisory lock alone.
-  -- READ COMMITTED sees prior committed writers; stronger isolation fails with serialization error.
-  INSERT INTO internal.student_identity_write_fence AS f(escola_id, version) VALUES(p_escola_id, 1)
-  ON CONFLICT(escola_id) DO UPDATE SET version = f.version + 1;
+  -- Serialize with the deployed #525 writers, including archived finance guards.
+  PERFORM internal.archived_identity_fence(p_escola_id);
 END $$;
 REVOKE ALL ON FUNCTION internal.student_identity_fence(uuid) FROM PUBLIC, anon, authenticated, service_role;
 

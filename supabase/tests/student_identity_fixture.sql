@@ -4,6 +4,20 @@ CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN;
 CREATE SCHEMA auth;
 CREATE SCHEMA internal;
+-- Actual fence definition from #525, isolated fixture only; not a second production fence.
+CREATE TABLE internal.archived_student_identity_fence (
+ escola_id uuid PRIMARY KEY, version bigint NOT NULL DEFAULT 0
+);
+ALTER TABLE internal.archived_student_identity_fence ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON internal.archived_student_identity_fence FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION internal.archived_identity_fence(p_school uuid) RETURNS void
+LANGUAGE sql VOLATILE SET search_path='' AS $$
+ INSERT INTO internal.archived_student_identity_fence AS f(escola_id,version)
+ VALUES(p_school,1) ON CONFLICT(escola_id) DO UPDATE SET version=f.version+1
+$$;
+REVOKE ALL ON FUNCTION internal.archived_identity_fence(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text);
 CREATE TABLE public.profiles(user_id uuid,role text,deleted_at timestamptz);

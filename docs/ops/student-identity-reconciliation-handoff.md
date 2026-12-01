@@ -40,3 +40,9 @@ A Secretaria não executa reconciliação técnica, não escolhe processo princi
 - Super Admin: estado mínimo do pedido de evidência incluído na consulta paginada (sem N+1 HTTP). Não pedir novamente quando já solicitado/recebido; consulta detalhada apenas quando recebida. A resposta permanece não verificada até avaliação de evidência.
 - Critério de aceitação transversal: nenhuma tarefa técnica na Secretaria; recuperação automática segura; pedir somente factos indisponíveis e não duplicar solicitações; feedback curto e não técnico.
 - Mantêm-se bloqueios: consolidação financeira, restauro de matrículas transferidas, reprocessamento de admissões/importações, GoTrue real, migrações definitivas e CI do HEAD final. Sem deploy ou dados reais alterados.
+
+
+## Compatibility stage — 2026-12-01, #525 already deployed
+- Production fingerprints for admission/import matched the deployed #525 implementations, not the stale #518 snapshots. Replace those snapshots with a read-only fail-closed contract check; preserve current RPCs, grants and financial behavior. Outbox fingerprint 5ecdf92447bf58f5b057f3a64af9c81d remains compatible.
+- Delegate the #518 fence to the #525 fence; synthetic fixture installs the actual canonical fence definition. No second per-school fence table. API recognizes the #525 conflict codes as well.
+- Remaining release gates: consolidate resolver/normalization and guard behavior with reviewed archive aliases; #525 intentionally rejects restoring a duplicate and its resolver currently considers archived document matches. Do not weaken these protections or claim that canonical reuse/restore is homologated yet. Review admission/import behavior delta, synchronize main, test combined schema and Auth/outbox; formalize incremental migration before deployment. Do not activate cron or academic move until homologated.

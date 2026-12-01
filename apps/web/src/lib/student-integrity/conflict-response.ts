@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 
 type Source = "registration" | "admission" | "import" | "restore" | "edit" | "archive";
 export function isIdentityConflict(message?: string | null) {
-  return message === "IDENTITY_REVIEW_REQUIRED" || message === "IDENTITY_ARCHIVE_LINK_ACTIVE";
+  return message === "IDENTITY_REVIEW_REQUIRED" || message === "IDENTITY_ARCHIVE_LINK_ACTIVE"
+    || message === "STUDENT_IDENTITY_CONFLICT" || message === "ARCHIVED_STUDENT_IDENTITY_CONFLICT";
 }
 // Separate transaction from the rejected write. Never claim support was notified
 // unless the durable report was actually stored. No names, documents or notes in logs.

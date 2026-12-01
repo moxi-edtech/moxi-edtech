@@ -49,10 +49,11 @@ test("nonempty academic candidate retains enrollment identity and financial diag
 });
 test("admission and import use canonical resolver",()=>{
  const source=sql("student_identity_rpc_integration.sql");
- assert.match(source,/v_aluno_id := internal\.student_identity_resolve/);
- assert.match(source,/sa\.escola_id = p_escola_id/);
- assert.match(source,/auth\.uid\(\) IS NULL/);
- assert.doesNotMatch(source,/ORDER BY a\.created_at DESC NULLS LAST\s+LIMIT 1/);
+ assert.match(source,/internal\.resolve_student_identity/);
+ assert.match(source,/IDENTITY_RPC_BASE_DRIFT/);
+ assert.match(source,/1d5f64f0110257f9128af057cabbbaf2/);
+ assert.match(source,/b0bfad84183a4e15e74c6a4cf0b64848/);
+ assert.doesNotMatch(source,/CREATE\s+OR\s+REPLACE\s+FUNCTION/i);
  assert.match(web("app/api/secretaria/admissoes/convert/route.ts"),/identityConflictResponse/);
  assert.doesNotMatch(web("app/api/migracao/alunos/importar/route.ts"),/findImportIdentityBlocks/);
 });
@@ -77,4 +78,13 @@ test("automatic archive remains internal, reversible, guarded and evidence-drive
  assert.match(engine,/FOR UPDATE SKIP LOCKED/);
  assert.doesNotMatch(review+engine,/DELETE FROM public\.alunos/);
  assert.match(sql("student_integrity_schedule.sql"),/cron\.schedule/);
+});
+
+test("student integrity shares the existing #525 write fence and error contract",()=>{
+ const guard=sql("student_identity_guard.sql");
+ assert.match(guard,/PERFORM internal\.archived_identity_fence\(p_escola_id\)/);
+ assert.doesNotMatch(guard,/CREATE TABLE internal\.student_identity_write_fence/);
+ const helper=web("lib/student-integrity/conflict-response.ts");
+ assert.match(helper,/message === "STUDENT_IDENTITY_CONFLICT"/);
+ assert.match(helper,/message === "ARCHIVED_STUDENT_IDENTITY_CONFLICT"/);
 });
