@@ -805,6 +805,33 @@ async function sendExpedienteSummary(admin: NonNullable<ReturnType<typeof getAdm
   if(!result.ok)throw new Error("expediente email delivery failed");
 }
 
+// Registration owns a durable DB reservation. A timed-out GoTrue request is
+// recovered using server-owned metadata, never by searching for a matching email.
+async function provisionRegisteredStudent(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent) {
+  const getContext = async () => {
+    const {data,error}=await (admin as any).rpc("student_integrity_auth_context",{p_event_id:event.id});
+    if(error||!data||data.escola_id!==event.escola_id||data.aluno_id!==event.payload?.aluno_id) throw new Error("AUTH_REQUEST_CONTEXT_INVALID");
+    return data as {email:string;aluno_id:string;escola_id:string;nome:string;user_id:string|null;bound:boolean};
+  };
+  let context=await getContext();
+  if(!context.user_id){
+    const creation=await admin.auth.admin.createUser({
+      email:context.email,email_confirm:true,
+      user_metadata:{nome:context.nome},
+      app_metadata:{student_integrity_event_id:event.id,student_integrity_aluno_id:context.aluno_id},
+    });
+    // Even a success response is insufficient without DB-side marker verification.
+    context=await getContext();
+    if(!context.user_id) throw new Error(creation.error?"AUTH_CREATE_PENDING_OR_CONFLICT":"AUTH_MARKER_NOT_VISIBLE");
+  }
+  const {data,error}=await (admin as any).rpc("student_integrity_auth_bind",{p_event_id:event.id,p_user_id:context.user_id});
+  if(error||data?.ok!==true)throw new Error("AUTH_BIND_FAILED");
+  const {error:metadataError}=await admin.auth.admin.updateUserById(context.user_id,{
+    app_metadata:{student_integrity_event_id:event.id,student_integrity_aluno_id:context.aluno_id,role:"aluno",escola_id:context.escola_id},
+  });
+  if(metadataError)throw new Error("AUTH_METADATA_SYNC_FAILED");
+}
+
 async function runOutboxWorker(req: Request) {
   if (!isAuthorizedJobRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
@@ -852,6 +879,7 @@ async function runOutboxWorker(req: Request) {
   const authResults = await processTopic("auth_provision_student", (event) =>
     provisionStudent(admin, event)
   );
+  const registrationAuthResults=await processTopic("auth_provision_student_registration",event=>provisionRegisteredStudent(admin,event));
 
   // Receipt-topic events are exclusively consumed by Supabase pg_cron.
 
@@ -859,7 +887,7 @@ async function runOutboxWorker(req: Request) {
   const communicationWhatsappResults = await processCommunicationOutbox(admin);
 
   const expedienteEmailResults = await processTopic("secretaria_expediente_email", event => sendExpedienteSummary(admin,event));
-  const results = [...authResults,...expedienteEmailResults];
+  const results = [...authResults,...registrationAuthResults,...expedienteEmailResults];
   return NextResponse.json({
     ok: true,
     processed: results.length + whatsappResults.length + communicationWhatsappResults.length,

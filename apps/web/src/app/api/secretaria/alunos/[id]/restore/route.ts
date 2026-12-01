@@ -1,3 +1,4 @@
+import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 import { NextResponse } from "next/server";
 import { requireRoleInSchool } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -53,6 +54,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
       .from('alunos')
       .update({ deleted_at: null, deleted_by: null, deletion_reason: null, status: 'ativo' } as any)
       .eq('id', alunoId)
+    if (isIdentityConflict(updErr?.message)) return identityConflictResponse(s as any, escolaFromProfile, 'restore', alunoId)
     if (updErr) return NextResponse.json({ ok: false, error: updErr.message }, { status: 400 })
 
     try {

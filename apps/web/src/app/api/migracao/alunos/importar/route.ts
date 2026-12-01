@@ -1,3 +1,4 @@
+import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -94,6 +95,7 @@ export async function POST(request: Request) {
   const sameEscola = await importBelongsToEscola(supabase, importId, escolaId);
   if (!sameEscola) return NextResponse.json({ error: "Importação não pertence à escola" }, { status: 403 });
 
+  // Identity is validated for the complete batch inside importar_alunos_v4, under the database write fence.
   const { count: stagedCount } = await supabase
     .from("staging_alunos")
     .select("id", { count: "exact", head: true })
@@ -144,6 +146,9 @@ export async function POST(request: Request) {
   const { data, error } = await (supabase as any).rpc("importar_alunos_v4", params);
 
   if (error) {
+    if (isIdentityConflict(error.message)) return identityConflictResponse(supabase as any, escolaId, "import", importId);
+    if (error.code === "42501") return NextResponse.json({ ok: false, error: "Sem permissão para importar nesta escola." }, { status: 403 });
+    if (error.code === "40001" || error.code === "40P01") return NextResponse.json({ ok: false, code: "IMPORT_RETRY", error: "Outra operação alterou as identidades. Tente novamente." }, { status: 409 });
     console.error("[importar_alunos_v4] rpc error", error);
     return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   }
@@ -228,6 +233,8 @@ export async function POST(request: Request) {
       throw new Error("ano_letivo não encontrado na staging_alunos para este importId");
     }
 
+    // Never apply batch financial exemptions after a partial or rejected import.
+    if (!okImportacao) throw new Error("Importação com bloqueios; contexto financeiro não aplicado.");
     financeResult = await aplicarContextoFinanceiro({
       supabase,
       escolaId,
