@@ -50,6 +50,8 @@ export async function POST(request:Request) {
     // Global kill switches remain authoritative; disabling a school's capabilities remains possible.
     if(process.env.KLASSE_CONNECT_QUEUE_ENABLED!=="true" && Object.keys(d.flags).some(k=>d.flags[k as keyof typeof d.flags]&&!d.expected[k as keyof typeof d.expected]))
       return reply(409,{ok:false,error:"Envios indisponíveis na plataforma."});
+    if(process.env.KLASSE_CONNECT_FINANCE_ENABLED!=="true" && d.flags.finance&&!d.expected.finance)
+      return reply(409,{ok:false,error:"Cobranças SMS indisponíveis na plataforma."});
     if(process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED!=="true" &&
       ((d.flags.automation&&!d.expected.automation)||(d.flags.manual&&!d.expected.manual)))
       return reply(409,{ok:false,error:"Comunicações indisponíveis na plataforma."});
