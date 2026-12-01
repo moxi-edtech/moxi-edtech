@@ -140,13 +140,13 @@ GRANT EXECUTE ON FUNCTION public.klasse_connect_school_provisioning(uuid,uuid,js
 -- Check the same permission set as the school Central, at START, under the
 -- school_modem row lock already held by the worker. Do not expose test data.
 CREATE FUNCTION klasse_connect_private.test_sms_actor_valid(p_school uuid,p_actor uuid)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $test_actor$
  SELECT p_actor IS NOT NULL
  AND EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=p_actor AND p.deleted_at IS NULL)
  AND EXISTS(SELECT 1 FROM public.escola_users e WHERE e.escola_id=p_school AND e.user_id=p_actor
  AND e.tenant_type='k12' AND lower(btrim(coalesce(e.papel::text,e.role::text)))
  IN ('admin','admin_escola','staff_admin','diretor','admin_financeiro'))
-$;
+$test_actor$;
 REVOKE ALL ON FUNCTION klasse_connect_private.test_sms_actor_valid(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION klasse_connect_private.test_sms_actor_valid(uuid,uuid) TO service_role;
 
