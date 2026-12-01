@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "batch": "09",
+  "title": "Dispositivos e motion",
+  "status": "draft_blocked_pending_validation",
+  "productSha": "7bd8001eda67e7dfbfaaaa915a89d7558ca3ed59",
+  "masterFigma": "https://www.figma.com/design/tIk9zH78wEf3f0TJBWSopN",
+  "reference": "docs/motion/visual-reference.md",
+  "destinationPage": "Motion — 09 Dispositivos e motion",
+  "episodes": [
+    "Todos"
+  ],
+  "dependsOn": [
+    "00"
+  ],
+  "components": [
+    {
+      "id": "B09-C01",
+      "name": "smartphone",
+      "nativeEditable": true
+    },
+    {
+      "id": "B09-C02",
+      "name": "notebook",
+      "nativeEditable": true
+    },
+    {
+      "id": "B09-C03",
+      "name": "viewport",
+      "nativeEditable": true
+    },
+    {
+      "id": "B09-C04",
+      "name": "máscara",
+      "nativeEditable": true
+    },
+    {
+      "id": "B09-C05",
+      "name": "cursor",
+      "nativeEditable": true
+    },
+    {
+      "id": "B09-C06",
+      "name": "toque",
+      "nativeEditable": true
+    },
+    {
+      "id": "B09-C07",
+      "name": "caret",
+      "nativeEditable": true
+    },
+    {
+      "id": "B09-C08",
+      "name": "fundo",
+      "nativeEditable": true
+    },
+    {
+      "id": "B09-C09",
+      "name": "sombras",
+      "nativeEditable": true
+    }
+  ],
+  "requiredGates": [
+    "Roteiro e UI auditados no GitHub",
+    "Revalidar referência Figma original e disponibilidade de quota",
+    "Validar nomes e camadas, dimensões, dados fictícios e permissões",
+    "Homologar mockups e proporções; sem deformar UI"
+  ],
+  "rules": {
+    "noScreenshots": true,
+    "noFlattening": true,
+    "noInventedUi": true,
+    "preserveOriginalFrames": true,
+    "preferMasterFile": true,
+    "reuseNativeComponents": true,
+    "editableText": true
+  },
+  "output": {
+    "nodeIds": [],
+    "homologated": false
+  },
+  "note": "Manifesto de escopo inicial. Preencher especificação de cada frame e estado antes da chamada de geração."
+}

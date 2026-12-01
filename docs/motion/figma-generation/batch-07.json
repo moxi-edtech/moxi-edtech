@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "batch": "07",
+  "title": "Aulas e planos",
+  "status": "draft_blocked_pending_validation",
+  "productSha": "7bd8001eda67e7dfbfaaaa915a89d7558ca3ed59",
+  "masterFigma": "https://www.figma.com/design/tIk9zH78wEf3f0TJBWSopN",
+  "reference": "docs/motion/visual-reference.md",
+  "destinationPage": "Motion — 07 Aulas e planos",
+  "episodes": [
+    "EP07",
+    "EP08"
+  ],
+  "dependsOn": [
+    "00"
+  ],
+  "components": [
+    {
+      "id": "B07-C01",
+      "name": "app/professor/page.tsx",
+      "nativeEditable": true
+    },
+    {
+      "id": "B07-C02",
+      "name": "components/professor/ProfessorTurmaWorkspace.tsx",
+      "nativeEditable": true
+    },
+    {
+      "id": "B07-C03",
+      "name": "app/api/professor/aulas/iniciar/route.ts",
+      "nativeEditable": true
+    },
+    {
+      "id": "B07-C04",
+      "name": "app/api/professor/aulas/finalizar/route.ts",
+      "nativeEditable": true
+    },
+    {
+      "id": "B07-C05",
+      "name": "app/api/secretaria/ponto-professores/fechamento/route.ts",
+      "nativeEditable": true
+    },
+    {
+      "id": "B07-C06",
+      "name": "app/professor/planos-aula/page.tsx",
+      "nativeEditable": true
+    },
+    {
+      "id": "B07-C07",
+      "name": "app/api/professor/planos-aula/route.ts",
+      "nativeEditable": true
+    },
+    {
+      "id": "B07-C08",
+      "name": "app/api/secretaria/planos-aula/route.ts",
+      "nativeEditable": true
+    }
+  ],
+  "requiredGates": [
+    "Roteiro e UI auditados no GitHub",
+    "Revalidar referência Figma original e disponibilidade de quota",
+    "Validar nomes e camadas, dimensões, dados fictícios e permissões",
+    "Confirmar entrada/saída, resumos e planos"
+  ],
+  "rules": {
+    "noScreenshots": true,
+    "noFlattening": true,
+    "noInventedUi": true,
+    "preserveOriginalFrames": true,
+    "preferMasterFile": true,
+    "reuseNativeComponents": true,
+    "editableText": true
+  },
+  "output": {
+    "nodeIds": [],
+    "homologated": false
+  },
+  "note": "Manifesto de escopo inicial. Preencher especificação de cada frame e estado antes da chamada de geração."
+}

@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "batch": "06",
+  "title": "Calendário",
+  "status": "draft_blocked_pending_validation",
+  "productSha": "7bd8001eda67e7dfbfaaaa915a89d7558ca3ed59",
+  "masterFigma": "https://www.figma.com/design/tIk9zH78wEf3f0TJBWSopN",
+  "reference": "docs/motion/visual-reference.md",
+  "destinationPage": "Motion — 06 Calendário",
+  "episodes": [
+    "EP06"
+  ],
+  "dependsOn": [
+    "00"
+  ],
+  "components": [
+    {
+      "id": "B06-C01",
+      "name": "components/academico/CalendarioAvaliacoesClient.tsx",
+      "nativeEditable": true
+    },
+    {
+      "id": "B06-C02",
+      "name": "components/provas/ProvasSchedulePanel.tsx",
+      "nativeEditable": true
+    },
+    {
+      "id": "B06-C03",
+      "name": "app/api/escola/[id]/calendario-avaliacoes/route.ts",
+      "nativeEditable": true
+    },
+    {
+      "id": "B06-C04",
+      "name": "app/api/escola/[id]/provas/agendamento/route.ts",
+      "nativeEditable": true
+    },
+    {
+      "id": "B06-C05",
+      "name": "app/api/professor/calendario/route.ts",
+      "nativeEditable": true
+    }
+  ],
+  "requiredGates": [
+    "Roteiro e UI auditados no GitHub",
+    "Revalidar referência Figma original e disponibilidade de quota",
+    "Validar nomes e camadas, dimensões, dados fictícios e permissões",
+    "Confirmar agendamento e estados"
+  ],
+  "rules": {
+    "noScreenshots": true,
+    "noFlattening": true,
+    "noInventedUi": true,
+    "preserveOriginalFrames": true,
+    "preferMasterFile": true,
+    "reuseNativeComponents": true,
+    "editableText": true
+  },
+  "output": {
+    "nodeIds": [],
+    "homologated": false
+  },
+  "note": "Manifesto de escopo inicial. Preencher especificação de cada frame e estado antes da chamada de geração."
+}
