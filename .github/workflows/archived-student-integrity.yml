@@ -69,3 +69,40 @@ jobs:
           wait "$writer"
           grep -F 'ARCHIVED_STUDENT_IDENTITY_CONFLICT' /tmp/archive-payment.log
           test "$(psql -Atc 'SELECT count(*) FROM public.pagamentos WHERE valor_pago=777')" = "0"
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.79.0
+      - name: Generate forward-only migration via pinned CLI
+        run: |
+          set -euo pipefail
+          supabase migration new --help
+          python3 - <<'PY'
+          from pathlib import Path
+          from datetime import datetime,timedelta
+          import subprocess,hashlib,re
+          root=Path("supabase/migrations")
+          source=Path("supabase/migration_candidates/archived_student_integrity_guard.sql")
+          before=set(root.glob("*.sql"))
+          existing=[p for p in before if p.name.endswith("_archived_student_integrity_guard.sql")]
+          if existing:
+              assert len(existing)==1 and existing[0].read_bytes()==source.read_bytes()
+              target=existing[0]
+          else:
+              versions=[p.name[:14] for p in before if re.fullmatch(r"\d{14}_.+\.sql",p.name)]
+              subprocess.run(["supabase","migration","new","archived_student_integrity_guard"],check=True)
+              generated,=set(root.glob("*.sql"))-before
+              version=(datetime.strptime(max(versions)[:8],"%Y%m%d")+timedelta(days=1)).strftime("%Y%m%d")+"000000"
+              target=root/(version+"_archived_student_integrity_guard.sql")
+              assert not target.exists()
+              generated.rename(target)
+              target.write_bytes(source.read_bytes())
+          out=Path("/tmp/archived-student-migration")
+          out.mkdir(exist_ok=True)
+          (out/target.name).write_bytes(target.read_bytes())
+          print("FORMAL_CANDIDATE",target.name,"SHA256",hashlib.sha256(target.read_bytes()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archived-student-integrity-migration
+          path: /tmp/archived-student-migration/*.sql
