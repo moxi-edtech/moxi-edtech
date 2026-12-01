@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Check, Copy, Laptop, Plus, RadioTower, Download, RefreshCw, Send, Usb, Trash2, Settings, History, Search } from "lucide-react";
+import { ArrowLeft, Check, Copy, Laptop, RadioTower, Download, RefreshCw, Send, Usb, Trash2, Settings, History, Search } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -45,8 +45,6 @@ function SmsCentral({id}:{id:string}) {
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [modal,setModal]=useState<Modal>(null);
-  const [step,setStep]=useState(0);
-  const [name,setName]=useState("");
   const [pair,setPair]=useState<{pairing_code:string;expires_at:string;gateway_id:string}|null>(null);
   const [pairHostId,setPairHostId]=useState<string|null>(null);
   const [phone,setPhone]=useState("+244");
@@ -122,7 +120,7 @@ function SmsCentral({id}:{id:string}) {
     if(mutation.current)return;
     setModal(null);setPair(null);setPairHostId(null);setNotice("");setTarget(null);
   }
-  function setup(){setStep(0);setName("");setPair(null);setPairHostId(null);setNotice("");setModal("setup");}
+  function setup(){setPair(null);setPairHostId(null);setNotice("");setModal("setup");}
   function openTest(){setPhone("+244");setKey(crypto.randomUUID());setAttempted(false);setNotice("");setModal("test");}
   const pairingHost=data?.items.find(h=>h.id===pairHostId);
   const pairingConfirmed=pairingHost?.connection_state==="online"||pairingHost?.connection_state==="offline";
@@ -131,6 +129,8 @@ function SmsCentral({id}:{id:string}) {
   useEffect(()=>{if(pairingConfirmed)setPair(null);},[pairingConfirmed]);
   const host=data?.items.find(h=>h.active_host);
   const ready=data?.items.some(h=>h.connection_state==="online"&&h.modem_state==="ready_for_test");
+  const online=data?.items.some(h=>h.connection_state==="online");
+  const connectionLabel=host?"Conectado":!online?"Desconectado":ready?"A ligar":data?.items.some(h=>h.connection_state==="online"&&h.modem_state!=="absent")?"A verificar":"Sem modem";
   const eventLabels=new Map(data?.automations?.events.map(e=>[e.key,e.label])??[]);
   const jobs=filterSmsHistory(data?.queue??[],filter,search,eventLabels);
   const metrics=smsWindowMetrics(data?.metrics_24h);
@@ -146,7 +146,7 @@ function SmsCentral({id}:{id:string}) {
       <Card className="border-border"><CardContent className="space-y-4 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><p className="text-sm font-medium text-muted-foreground">Aceites pelo modem · últimas 24h</p><p className="mt-1 text-3xl font-semibold tabular-nums text-klasse-green">{metrics.accepted}</p></div>
-          <Badge variant="outline">{host?"Modem activo":!data.modem_bound?"Por configurar":ready?"A verificar":"Indisponível"}</Badge>
+          <Badge variant="outline">{connectionLabel}</Badge>
         </div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-3 sm:grid-cols-4">
           {[[metrics.pending,"Em processamento"],[metrics.uncertain,"Por confirmar"],[metrics.notSent+metrics.expired,"Não enviados"],[data.automations?.used_today??"—","SMS reservados hoje"]].map(([value,label])=><div key={label} className="min-w-0"><p className="text-lg font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{label}</p></div>)}
@@ -165,28 +165,26 @@ function SmsCentral({id}:{id:string}) {
       <div className="grid gap-4 md:grid-cols-2">
         <Card><CardHeader><CardTitle className="flex items-center gap-2"><RadioTower className="size-5 text-klasse-green"/> Modem da escola</CardTitle></CardHeader>
           <CardContent className="space-y-3">
-            <Badge variant="outline">{host?"Activo":!data.modem_bound?"Por configurar":ready?"A verificar":"Indisponível"}</Badge>
-            <p className="text-sm text-muted-foreground">{host?host.label:data.modem_bound?"Conecte o modem num computador autorizado.":"Associe o modem e os computadores da escola."}</p>
+            <Badge variant="outline">{connectionLabel}</Badge>
+            <p className="text-sm text-muted-foreground">{host?"O serviço está disponível.":data.modem_bound?"Ligue o modem da escola a um equipamento com o KLASSE Connect associado.":"Instale o KLASSE Connect e associe-o à escola."}</p>
             <div className="flex flex-wrap gap-2">
-              <Button tone="gold" onClick={setup}><Plus/> {data.modem_bound?"Associar computador":"Configurar"}</Button>
+              <Button tone="gold" onClick={setup}><Usb/> Configurar ligação</Button>
               <Button variant="outline" disabled={!data.test_enabled||!data.modem_bound||!ready} onClick={openTest}><Send/> SMS de teste</Button>
             </div>
           </CardContent>
         </Card>
-        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Laptop className="size-5 text-klasse-green"/> Computadores</CardTitle></CardHeader>
-          <CardContent><div className="text-3xl font-semibold tabular-nums">{data.items.filter(h=>h.connection_state==="online").length}</div><p className="text-sm text-muted-foreground">Online · {data.items.filter(h=>!["revoked","expired"].includes(h.connection_state)).length} registados</p></CardContent>
-        </Card>
       </div>
-
-      <Card><CardHeader><CardTitle>Computadores autorizados</CardTitle></CardHeader><CardContent className="divide-y divide-border">
-        {!data.items.length&&<p className="text-sm text-muted-foreground">Nenhum computador associado.</p>}
-        {data.items.map(h=><div key={h.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="min-w-0"><p className="flex items-center gap-2 font-medium"><Laptop className="size-4 shrink-0 text-muted-foreground"/><span className="break-all">{h.label}</span></p><p className="text-xs text-muted-foreground">{date(h.last_seen_at)} · {stateLabel(h.modem_state)}</p></div>
-          <div className="flex flex-wrap items-center gap-2"><Badge variant="outline">{h.active_host?"Modem activo":stateLabel(h.connection_state)}</Badge>
-            {!["revoked","expired"].includes(h.connection_state)&&<Button variant="outline" tone="red" size="sm" onClick={()=>{setTarget(h);setNotice("");setModal("revoke");}}><Trash2/> Revogar</Button>}
-          </div>
-        </div>)}
-      </CardContent></Card>
+      {/* Emergency revocation remains available to school administrators, not part of setup. */}
+      <details className="rounded-xl border border-border px-4 py-3">
+        <summary className="cursor-pointer text-sm font-medium">Segurança da ligação</summary>
+        <div className="mt-3 divide-y divide-border">
+          {data.items.filter(h=>!["revoked","expired"].includes(h.connection_state)).length===0&&<p className="py-2 text-sm text-muted-foreground">Nenhum acesso activo.</p>}
+          {data.items.filter(h=>!["revoked","expired"].includes(h.connection_state)).map(h=><div key={h.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-0"><p className="flex items-center gap-2 font-medium"><Laptop className="size-4 shrink-0 text-muted-foreground"/><span className="break-all">{h.label}</span></p><p className="text-xs text-muted-foreground">{date(h.last_seen_at)} · {stateLabel(h.connection_state)}</p></div>
+            <Button variant="outline" tone="red" size="sm" onClick={()=>{setTarget(h);setNotice("");setModal("revoke");}}><Trash2/> Revogar acesso</Button>
+          </div>)}
+        </div>
+      </details>
       </>}
       {view==="history"&&
       <Card><CardHeader className="flex-row flex-wrap items-center justify-between gap-3"><CardTitle>Mensagens recentes</CardTitle>
@@ -195,21 +193,21 @@ function SmsCentral({id}:{id:string}) {
           <select aria-label="Filtrar estado" className={field+" max-w-full"} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos os estados</option>{["queued","sending","accepted","uncertain","not_sent","expired"].map(s=><option key={s} value={s}>{smsStateLabel(s)}</option>)}</select>
         </div>
       </CardHeader><CardContent>
-        {!jobs.length?<p className="text-sm text-muted-foreground">{search.trim()||filter!=="all"?"Nenhuma mensagem corresponde aos filtros.":"Ainda não existem mensagens recentes."}</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="hidden py-2 pr-3 md:table-cell">Computador</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{(j.is_test||j.origin_kind==="finance_charge"||j.origin_kind==="automation"||j.origin_kind==="manual")&&<span className="block font-sans text-xs text-muted-foreground">{smsJobLabel(j,eventLabels)}</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{smsStateLabel(j.state)}</Badge></td><td className="hidden py-3 pr-3 md:table-cell">{j.host??"—"}</td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
+        {!jobs.length?<p className="text-sm text-muted-foreground">{search.trim()||filter!=="all"?"Nenhuma mensagem corresponde aos filtros.":"Ainda não existem mensagens recentes."}</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-muted-foreground"><tr><th className="py-2 pr-3">Destino</th><th className="py-2 pr-3">Estado</th><th className="py-2">Registo</th></tr></thead><tbody>{jobs.map(j=><tr key={j.id} className="border-t border-border"><td className="py-3 pr-3 font-mono">{j.recipient}{(j.is_test||j.origin_kind==="finance_charge"||j.origin_kind==="automation"||j.origin_kind==="manual")&&<span className="block font-sans text-xs text-muted-foreground">{smsJobLabel(j,eventLabels)}</span>}</td><td className="py-3 pr-3"><Badge variant="outline">{smsStateLabel(j.state)}</Badge></td><td className="py-3 whitespace-nowrap">{date(j.created_at)}</td></tr>)}</tbody></table></div>}
         <p className="mt-3 text-xs text-muted-foreground">Últimos 50 registos · Actualizado {date(data.as_of)}</p>
       </CardContent></Card>}
     </>}
     <ModalShell open={modal!==null} title={modal==="setup"?"Configuração do KLASSE Connect":modal==="test"?"Enviar SMS de teste":"Revogar computador"} onClose={close} mobileFullscreen keyboardAware>
       <div className="space-y-4 text-sm">
         {modal==="setup"&&<>
-          <p className="text-xs text-muted-foreground">Passo {step+1} de 2</p>
-          {step===0?<><h2 className="font-semibold">Instalar e associar</h2>
+          <h2 className="font-semibold">Instalar e associar à escola</h2>
           {data?.windows_release?<div className="space-y-2 rounded-xl border border-border p-3"><Button asChild tone="gold"><a href={data.windows_release.url} rel="noopener noreferrer"><Download/> Descarregar para Windows</a></Button><p className="text-xs text-muted-foreground">Versão {data.windows_release.version}</p></div>:<p className="rounded-xl border border-border p-3 text-sm">O instalador oficial ainda não está disponível.</p>}
-          <p>Ligue o modem USB e abra o assistente no Windows.</p>
-          <label className="block">Nome do computador<input className={field+" mt-2 w-full"} value={name} maxLength={80} onChange={e=>setName(e.target.value)} placeholder="Secretaria"/></label>
-          <Button tone="gold" loading={busy} disabled={!name.trim()} onClick={async()=>{const r=await act({action:"issue_setup",label:name.trim()});if(r?.pairing_code&&r?.gateway_id){setPair(r);setPairHostId(r.gateway_id);setStep(1);}}}>Autorizar computador</Button></>:<><h2 className="font-semibold">Ligar o computador</h2>
-          {pairingConfirmed?<div className="space-y-2 rounded-xl border border-border p-3"><p className="flex items-center gap-2 font-medium"><Check className="size-4 text-klasse-green"/> Computador associado</p><p className="text-sm text-muted-foreground">{pairingReady?"Computador online e modem detectado.":pairingHost?.connection_state==="online"?"Computador online. Ligue o modem da escola se pretender utilizá-lo neste computador.":"Associação confirmada. Abra o assistente Windows para iniciar o agente."}</p></div>:pair?<><p>Cole o código no assistente Windows até {date(pair.expires_at)}.</p><div className="break-all rounded-xl border border-border p-3 font-mono select-all">{pair.pairing_code}</div><Button variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(pair.pairing_code);setNotice("Código copiado.");}catch{setNotice("Seleccione o código para copiar.");}}}><Copy/> Copiar código</Button><p role="status" className="text-xs text-muted-foreground">A aguardar associação…</p></>:<p>{pairingHost?.connection_state==="revoked"?"A associação foi revogada.":"Código expirado ou indisponível."} Consulte os computadores e gere outro código, se necessário.</p>}
-          <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw/> Verificar ligação</Button><Button tone="gold" onClick={close}>{pairingConfirmed?"Concluir":"Fechar"}</Button></div></>}
+          {pairingConfirmed?<div className="space-y-2 rounded-xl border border-border p-3"><p className="flex items-center gap-2 font-medium"><Check className="size-4 text-klasse-green"/> Associação concluída</p><p className="text-sm text-muted-foreground">{pairingReady?"Modem detectado. O serviço está a ligar.":pairingHost?.connection_state==="online"?"Ligue o modem da escola.":"Abra o KLASSE Connect no Windows para iniciar a ligação."}</p></div>:pair?<><p>Cole o código no assistente Windows até {date(pair.expires_at)}.</p><div className="break-all rounded-xl border border-border p-3 font-mono select-all">{pair.pairing_code}</div><Button variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(pair.pairing_code);setNotice("Código copiado.");}catch{setNotice("Seleccione o código para copiar.");}}}><Copy/> Copiar código</Button><p role="status" className="text-xs text-muted-foreground">A aguardar associação…</p></>:<>
+            <p>Abra o assistente Windows e ligue o modem USB. Gere o código quando estiver pronto para associar.</p>
+            {pairHostId&&<p className="text-sm text-muted-foreground">Código expirado ou revogado.</p>}
+            <Button tone="gold" loading={busy} disabled={busy||!data?.windows_release} onClick={async()=>{const r=await act({action:"issue_setup"});if(r?.pairing_code&&r?.gateway_id){setPair(r);setPairHostId(r.gateway_id);}}}>Gerar código de associação</Button>
+          </>}
+          <div className="flex flex-wrap gap-2">{(pair||pairingConfirmed)&&<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw/> Verificar ligação</Button>}<Button variant="outline" disabled={busy} onClick={close}>{pairingConfirmed?"Concluir":"Fechar"}</Button></div>
         </>}
         {modal==="test"&&<>
           <p>KLASSE: teste de SMS da escola.</p>
