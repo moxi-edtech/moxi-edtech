@@ -35,7 +35,15 @@ def main():
     committed = [p for p in before if p.name.endswith("_klasse_connect_gateway.sql")]
     if len(committed) > 1:
         raise SystemExit("Multiple Connect migration candidates")
-    versions = [p.name[:14] for p in before if p not in committed and re.fullmatch(r"[0-9]{14}_.+\.sql", p.name)]
+    # This already-published base is immutable. The audited role patch is a
+    # successor, not a historical prerequisite of the original migration.
+    successors = [p for p in before if p.name == "20280101000100_klasse_connect_admin_financeiro_access.sql"]
+    if successors and (not committed or any(p.name[:14] <= committed[0].name[:14] for p in successors)):
+        raise SystemExit("Connect role migration must follow the committed base")
+    all_versions = [p.name[:14] for p in before if re.fullmatch(r"[0-9]{14}_.+\.sql", p.name)]
+    if len(all_versions) != len(set(all_versions)):
+        raise SystemExit("Migration version collision")
+    versions = [p.name[:14] for p in before if p not in committed and p not in successors and re.fullmatch(r"[0-9]{14}_.+\.sql", p.name)]
     if not versions:
         raise SystemExit("Missing historical ledger")
     if len(versions) != len(set(versions)):
