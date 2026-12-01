@@ -20,6 +20,8 @@ on:
       - "apps/web/src/app/api/secretaria/matriculas/**/rectify-class/**"
       - "supabase/migrations/20271116090000_balcao_retificacao_classe_repreco_pendentes.sql"
       - "supabase/ops/tests/class_rectification_tuition_repricing.sql"
+      - "supabase/ops/tests/atomic_enrollment_tuition_sync.sql"
+      - "supabase/ops/proposals/atomic_enrollment_tuition_sync.sql"
       - "scripts/ci/guard-fiscal-scope.mjs"
       - "scripts/ci/tests/guard-fiscal-scope.spec.mjs"
       - ".github/workflows/current-enrollment-recovery-integrity.yml"
@@ -105,3 +107,29 @@ jobs:
         env:
           PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_reprice
         run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_rectification_tuition_repricing.sql
+
+  atomic-enrollment-tuition-postgres:
+    name: Shared enrollment tuition synchronization — PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: klasse_atomic_tuition
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d klasse_atomic_tuition"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: PostgreSQL client is installed
+        run: psql --version
+      - name: Legacy price inference, shared trigger, protected records and rollback
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_atomic_tuition
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/atomic_enrollment_tuition_sync.sql
