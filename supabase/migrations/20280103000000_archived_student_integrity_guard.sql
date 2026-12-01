@@ -348,7 +348,7 @@ REVOKE ALL ON FUNCTION public.archived_student_integrity_cases(uuid,integer) FRO
 GRANT EXECUTE ON FUNCTION public.archived_student_integrity_cases(uuid,integer) TO authenticated;
 
 -- Identity resolution at the actual admission/import and rollover consumers.
-DO $ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.importar_alunos_v4(uuid,uuid,text,date)'::regprocedure) IS DISTINCT FROM 'fd9a899b396fa1e3e4a32bc35dd1ab3c' THEN RAISE EXCEPTION 'IDENTITY_RPC_BASE_DRIFT_importar_alunos_v4'; END IF; END $;
+DO $$ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.importar_alunos_v4(uuid,uuid,text,date)'::regprocedure) IS DISTINCT FROM 'fd9a899b396fa1e3e4a32bc35dd1ab3c' THEN RAISE EXCEPTION 'IDENTITY_RPC_BASE_DRIFT_importar_alunos_v4'; END IF; END $$;
 CREATE OR REPLACE FUNCTION public.importar_alunos_v4(p_import_id uuid, p_escola_id uuid, p_modo text DEFAULT 'migracao'::text, p_data_inicio_financeiro date DEFAULT NULL::date)
  RETURNS TABLE(ok boolean, imported integer, turmas_created integer, matriculas_pendentes integer, errors integer)
  LANGUAGE plpgsql
@@ -685,7 +685,7 @@ begin
   return query select true, v_imported, v_turmas_created, v_matriculas_pendentes, v_erros;
 end;
 $function$;
-DO $ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.admissao_convert_to_matricula(uuid,uuid,jsonb)'::regprocedure) IS DISTINCT FROM 'bafc8b3d3d4ffce3b0efcbec9a33bb20' THEN RAISE EXCEPTION 'IDENTITY_RPC_BASE_DRIFT_admissao_convert_to_matricula'; END IF; END $;
+DO $$ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.admissao_convert_to_matricula(uuid,uuid,jsonb)'::regprocedure) IS DISTINCT FROM 'bafc8b3d3d4ffce3b0efcbec9a33bb20' THEN RAISE EXCEPTION 'IDENTITY_RPC_BASE_DRIFT_admissao_convert_to_matricula'; END IF; END $$;
 CREATE OR REPLACE FUNCTION public.admissao_convert_to_matricula(p_escola_id uuid, p_candidatura_id uuid, p_metadata jsonb DEFAULT '{}'::jsonb)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -1056,7 +1056,7 @@ BEGIN
   RETURN v_matricula_id;
 END;
 $function$;
-DO $ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.get_pos_virada_pendencias(uuid,uuid,uuid)'::regprocedure) IS DISTINCT FROM 'dd6f0087ec30dcfa625b8ce6cc3fca1b' THEN RAISE EXCEPTION 'IDENTITY_RPC_BASE_DRIFT_get_pos_virada_pendencias'; END IF; END $;
+DO $$ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.get_pos_virada_pendencias(uuid,uuid,uuid)'::regprocedure) IS DISTINCT FROM 'dd6f0087ec30dcfa625b8ce6cc3fca1b' THEN RAISE EXCEPTION 'IDENTITY_RPC_BASE_DRIFT_get_pos_virada_pendencias'; END IF; END $$;
 CREATE OR REPLACE FUNCTION public.get_pos_virada_pendencias(p_escola_id uuid, p_origem_session_id uuid, p_destino_session_id uuid)
  RETURNS TABLE(matricula_id uuid, reclassificacao_id uuid, aluno_id uuid, nome text, turma text, status_matricula text, saldo numeric, motivo text, tipo text)
  LANGUAGE plpgsql
