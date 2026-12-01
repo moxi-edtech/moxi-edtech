@@ -109,3 +109,13 @@ class InstallerTests(unittest.TestCase):
         run = Mock(side_effect=[SimpleNamespace(returncode=0), SimpleNamespace(returncode=1)])
         with self.assertRaises(OSError):
             installer.install(self.root, Path("setup.exe"), run=run)
+
+    def test_production_diagnostic_never_copies_raw_child_output(self):
+        log = self.root / "production.log"
+        installer.diagnostic_output(log, b"token=private-test-value\nC:\\Users\\fixture\\secret\nKLASSE_INSTALL_ERROR stage=register_task category=PermissionDenied line=42 hresult=-1\n", sanitized=True)
+        self.assertEqual(log.read_text(encoding="utf-8"), "KLASSE_INSTALL_ERROR stage=register_task category=PermissionDenied line=42 hresult=-1\n")
+
+    def test_diagnostic_failure_does_not_block_installation(self):
+        run = Mock(side_effect=[SimpleNamespace(returncode=10), SimpleNamespace(returncode=0)])
+        installer.install(self.root, Path("setup.exe"), run=run, diagnostic=self.root/"missing"/"log.txt", sanitized=True)
+        self.assertEqual(run.call_count, 2)
