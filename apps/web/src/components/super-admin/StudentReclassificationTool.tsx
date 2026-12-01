@@ -27,6 +27,14 @@ type TurmaItem = {
   ano_letivo: number | string | null;
 };
 
+type TechnicalReview = {
+  mensalidade_id: string;
+  motivo: string;
+  status: string;
+  valor: number;
+  data_vencimento: string | null;
+};
+
 type RpcResult = {
   valor_novo?: number | string | null;
   turma_destino_nome?: string | null;
@@ -47,6 +55,9 @@ export default function StudentReclassificationTool() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RpcResult | null>(null);
+  const [reviews, setReviews] = useState<TechnicalReview[]>([]);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [reviewMessage, setReviewMessage] = useState<string | null>(null);
 
   const selectedTarget = useMemo(
     () => turmas.find((turma) => turma.id === targetTurmaId) ?? null,
@@ -86,6 +97,8 @@ export default function StudentReclassificationTool() {
   }, [query]);
 
   useEffect(() => {
+    setReviews([]);
+    setReviewMessage(null);
     if (!selectedStudent?.escola_id) {
       setTurmas([]);
       setTargetTurmaId("");
@@ -101,6 +114,7 @@ export default function StudentReclassificationTool() {
         const params = new URLSearchParams({
           escolaId: student.escola_id ?? "",
           anoLetivo: String(student.ano_letivo ?? ""),
+          alunoId: student.aluno_id,
         });
         const response = await fetch(`/api/super-admin/alunos/reclassificar?${params.toString()}`, {
           cache: "no-store",
@@ -109,7 +123,9 @@ export default function StudentReclassificationTool() {
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.error ?? "Erro ao carregar turmas");
         const availableTurmas = (payload.turmas ?? []).filter((turma: TurmaItem) => turma.id !== student.turma_id);
+        if (controller.signal.aborted) return;
         setTurmas(availableTurmas);
+        setReviews(Array.isArray(payload.revisao) ? payload.revisao : []);
         setTargetTurmaId("");
       } catch (err) {
         if ((err as Error).name !== "AbortError") setError((err as Error).message);
@@ -150,7 +166,33 @@ export default function StudentReclassificationTool() {
     }
   }
 
-  const canSubmit = Boolean(selectedStudent && targetTurmaId && motivo.trim().length >= 8 && !isSubmitting);
+  async function retryReview(id: string) {
+    if (!selectedStudent?.escola_id || retryingId) return;
+    const student = selectedStudent;
+    setRetryingId(id);
+    setReviewMessage(null);
+    try {
+      const response = await fetch("/api/super-admin/alunos/reclassificar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reconciliar_mensalidade", escolaId: student.escola_id, mensalidadeId: id }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.ok) throw new Error(payload.error ?? "Não foi possível reconciliar");
+      if (payload.result?.estado === "resolvida" || payload.result?.estado === "sem_bloqueio") {
+        setReviews((current) => current.filter((item) => item.mensalidade_id !== id));
+        setReviewMessage("Mensalidade reconciliada.");
+      } else {
+        setReviewMessage("A evidência financeira ainda não permite libertar esta mensalidade.");
+      }
+    } catch {
+      setReviewMessage("Não foi possível concluir a reconciliação. O bloqueio mantém-se.");
+    } finally {
+      setRetryingId(null);
+    }
+  }
+
+  const canSubmit = Boolean(selectedStudent && targetTurmaId && motivo.trim().length >= 8 && !isSubmitting && !retryingId);
 
   return (
     <div className="space-y-6">
@@ -179,6 +221,7 @@ export default function StudentReclassificationTool() {
                 <button
                   key={student.matricula_id}
                   type="button"
+                  disabled={Boolean(retryingId)}
                   onClick={() => {
                     setSelectedStudent(student);
                     setResult(null);
@@ -282,6 +325,26 @@ export default function StudentReclassificationTool() {
                 <p className="text-xs text-muted-foreground">{selectedStudent.escola_nome}</p>
               </div>
             </div>
+
+            {reviews.length > 0 && (
+              <div className="mt-6 border-t border-border pt-4">
+                <h3 className="text-sm font-semibold text-foreground">Mensalidades em revisão ({reviews.length})</h3>
+                <div className="mt-3 space-y-2">
+                  {reviews.map((review) => (
+                    <div key={review.mensalidade_id} className="rounded-xl border border-border p-3 text-sm">
+                      <p className="font-medium text-foreground">{review.data_vencimento ?? "Sem competência"} · {new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA" }).format(Number(review.valor))}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{review.motivo.replaceAll("_", " ")}</p>
+                      <button type="button" disabled={Boolean(retryingId) || isSubmitting} onClick={() => retryReview(review.mensalidade_id)}
+                        className="mt-2 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50">
+                        {retryingId === review.mensalidade_id && <Loader2 className="h-4 w-4 animate-spin" />}
+                        Reconciliar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {reviewMessage && <p role="status" className="mt-3 text-xs text-muted-foreground">{reviewMessage}</p>}
 
             {result && (
               <div className="mt-6 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 p-4">
