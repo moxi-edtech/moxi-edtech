@@ -11,7 +11,8 @@ VALUES ('13000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-00000000
 -- Verify that the incremental migration does not change flags or old explicit choices.
 CREATE TEMP TABLE old_policy AS SELECT escola_id,event_key,enabled FROM klasse_connect_private.sms_event_preferences;
 CREATE TEMP TABLE old_flags AS SELECT escola_id,automation_enabled FROM klasse_connect_private.school_modem;
-\ir central_automation_policy.sql
+\ir ../../../supabase/migrations/20280102000000_klasse_connect_school_provisioning.sql
+\ir ../../../supabase/migrations/20280104000000_klasse_connect_central_automation_policy.sql
 BEGIN;
 DO $acl$
 BEGIN
