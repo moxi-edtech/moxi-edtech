@@ -18,19 +18,18 @@ const subjects = [
   { id:"bio", nome:"Biologia" }, { id:"geo", nome:"Geografia" }, { id:"hist", nome:"História" },
 ];
 
-test("o docente vê atribuições directas e alternativas, sem depender de horário agendado", () => {
+test("o docente vê somente atribuições canónicas, sem depender de horário agendado", () => {
   const items = selectTeacherCanonicalAssignments({
     professorId, classes, matrices, subjects,
     links: [
       { id:"td-bio", turma_id:"turma-a", curso_matriz_id:"mat-bio", professor_id:professorId },
       { id:"td-geo", turma_id:"turma-b", curso_matriz_id:"mat-geo", professor_id:null },
     ],
-    alternate: [{ turma_id:"turma-b", disciplina_id:"geo" }],
     publishedCurriculumIds: new Set(["curr-2026"]),
   });
-  assert.equal(items.length, 2);
-  assert.deepEqual(items.map((item) => item.disciplina.nome), ["Biologia", "Geografia"]);
-  assert.deepEqual(items.map((item) => item.turma.nome), ["8.ª A", "9.ª B"]);
+  assert.equal(items.length, 1);
+  assert.deepEqual(items.map((item) => item.disciplina.nome), ["Biologia"]);
+  assert.deepEqual(items.map((item) => item.turma.nome), ["8.ª A"]);
 });
 
 test("não expõe professor estranho, matriz de outro ano ou classe diferente", () => {
@@ -41,7 +40,6 @@ test("não expõe professor estranho, matriz de outro ano ou classe diferente", 
       { id:"td-old", turma_id:"turma-a", curso_matriz_id:"mat-old", professor_id:professorId },
       { id:"td-wrong-class", turma_id:"turma-a", curso_matriz_id:"mat-geo", professor_id:professorId },
     ],
-    alternate: [],
     publishedCurriculumIds: new Set(["curr-2026"]),
   });
   assert.equal(items.length, 0);
@@ -55,7 +53,7 @@ test("registos de avaliação duplicados com matrizes divergentes não entram na
     links: ["mat-bio", "mat-bio-2", "mat-bio-3"].map((id) => ({
       id:`td-${id}`, turma_id:"turma-a", curso_matriz_id:id, professor_id:professorId,
     })),
-    alternate: [], publishedCurriculumIds:new Set(["curr-2026"]),
+    publishedCurriculumIds: new Set(["curr-2026"]),
   });
   assert.equal(items.length, 0);
 });
@@ -66,4 +64,20 @@ test("a pauta selecciona o trimestre corrente no fuso de Luanda", () => {
   assert.match(page, /currentGradePeriod\(canonicalPeriods\)/);
   assert.match(page, /requestedTrimestreValid/);
   assert.match(api, /trava_notas_em/);
+});
+
+test("todos os consumidores operacionais delegam ao resolvedor canónico", () => {
+  const files = ["atividades/route.ts", "pedagogia/diario/route.ts", "turmas/[id]/alunos/route.ts",
+    "planos-aula/route.ts", "turmas/[id]/horario/route.ts", "aulas/iniciar/route.ts",
+    "presencas/route.ts", "calendario/route.ts", "notas/reabertura/route.ts", "dashboard/pendencias/route.ts"];
+  for (const file of files) {
+    const source = readFileSync(resolve(process.cwd(), "src/app/api/professor", file), "utf8");
+    assert.match(source, /resolveProfessorAcademicContext|readTeacherAssignments/, file);
+    assert.doesNotMatch(source, /from\(["']turma_disciplinas_professores["']\)/, file);
+  }
+  const reader = readFileSync(resolve(process.cwd(), "src/lib/professor/read-teacher-assignments.ts"), "utf8");
+  const context = readFileSync(resolve(process.cwd(), "src/lib/professor/resolveProfessorAcademicContext.ts"), "utf8");
+  assert.doesNotMatch(reader, /turma_disciplinas_professores/);
+  assert.match(context, /readTeacherAssignments/);
+  assert.match(context, /turma\.session_id !== turma\.ano_letivo_id/);
 });

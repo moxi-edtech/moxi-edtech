@@ -1,3 +1,4 @@
+import { readTeacherAssignments } from "@/lib/professor/read-teacher-assignments";
 import { printAssessmentCalendar,parseAssessmentPrintTerm,assessmentPrintError } from "@/lib/academico/assessment-calendar-print-server";
 import { NextResponse } from "next/server";
 import { readPublishedAssessmentEvents } from "@/lib/academico/published-assessment-events";
@@ -121,33 +122,14 @@ export async function GET(req: Request) {
     // A teacher is authorized for their explicitly assigned disciplines,
     // including shared teachers, or an assigned class-director relationship.
     // Never infer ownership from arbitrary turma query parameters.
-    const [{ data: sharedLinks, error: sharedError },
-      { data: primaryLinks, error: primaryError },
-      { data: directedClasses, error: directedError }] = await Promise.all([
-      supabase.from("turma_disciplinas_professores")
-        .select("turma_id").eq("escola_id", escolaId)
-        .eq("professor_id", professor.id).limit(1000),
-      supabase.from("turma_disciplinas")
-        .select("turma_id").eq("escola_id", escolaId)
-        .eq("professor_id", professor.id).limit(1000),
-      supabase.from("turmas").select("id,curso_id")
-        .eq("escola_id", escolaId).eq("ano_letivo_id", academicContext.anoLetivoId)
-        .eq("diretor_turma_id", professor.id).limit(200),
+    const [{ items: assignments }, { data: directedClasses, error: directedError }] = await Promise.all([
+      readTeacherAssignments(supabase, user.id, academicContext),
+      supabase.from("turmas").select("id,curso_id").eq("escola_id", escolaId)
+        .eq("ano_letivo_id", academicContext.anoLetivoId).eq("diretor_turma_id", professor.id).limit(200),
     ]);
-    if (sharedError || primaryError || directedError) {
-      throw sharedError ?? primaryError ?? directedError;
-    }
-    if ((sharedLinks ?? []).length >= 1000 || (primaryLinks ?? []).length >= 1000 ||
-      (directedClasses ?? []).length >= 200) {
-      return NextResponse.json({
-        ok: false, code: "CALENDAR_ASSIGNMENT_LIMIT_REACHED",
-        error: "Existem atribuições a mais para resolver este calendário com segurança.",
-      }, { status: 409 });
-    }
-    const turmaIds = [...new Set([
-      ...(sharedLinks ?? []).map((link: { turma_id: string }) => link.turma_id),
-      ...(primaryLinks ?? []).map((link: { turma_id: string }) => link.turma_id),
-    ])];
+    if (directedError) throw directedError;
+    if ((directedClasses ?? []).length >= 200) return NextResponse.json({ ok: false, error: "Lista de direcção de turmas incompleta." }, { status: 409 });
+    const turmaIds = [...new Set(assignments.map(item => item.turma.id))];
     const { data: linkedClasses, error: classError } = turmaIds.length
       ? await supabase.from("turmas").select("id,curso_id")
           .eq("escola_id", escolaId)
