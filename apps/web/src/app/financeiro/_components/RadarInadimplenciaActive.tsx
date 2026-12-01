@@ -14,12 +14,14 @@ import {
   Clock3,
 } from "lucide-react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { FinanceSmsButton } from "@/components/klasse-connect/FinanceSmsButton";
 import { formatTurmaDisplayName } from "@/utils/formatters";
 
 // --- Tipos vindos da API (view vw_radar_inadimplencia) ---
 type RadarRowFromApi = {
   mensalidade_id: string | null;
   aluno_id: string;
+  smsTarget?: { school: string; matricula: string } | null;
   nome_aluno: string;
   numero_matricula?: string | null;
   responsavel: string | null;
@@ -49,6 +51,7 @@ type RadarRowFromApi = {
 export type RadarEntry = {
   id: string;
   aluno_id: string;
+  smsTarget?: { school: string; matricula: string } | null;
   mensalidade_id?: string | null;
   nome_aluno: string;
   numero_matricula: string | null;
@@ -219,6 +222,7 @@ export default function RadarInadimplenciaActive({
           const mapped: RadarEntry[] = rows.map((row) => ({
             id: row.aluno_id,
             aluno_id: row.aluno_id,
+            smsTarget: row.smsTarget,
             mensalidade_id: row.mensalidade_id ?? null,
             nome_aluno: row.nome_aluno,
             numero_matricula: row.numero_matricula ?? null,
@@ -744,6 +748,7 @@ export default function RadarInadimplenciaActive({
                     </td>
                     <td className="px-4 py-3 text-center">
                       <div className="flex justify-center gap-1">
+                        {item.smsTarget && item.valor_divida > 0 && <FinanceSmsButton school={item.smsTarget.school} matricula={item.smsTarget.matricula} phone={item.telefone} disabled={disableActions} />}
                         <button
                           onClick={() => handleCobrancaIndividual(item)}
                           disabled={disableActions}

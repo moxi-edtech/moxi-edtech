@@ -176,6 +176,10 @@ export async function GET(req: Request) {
       new Set(agrupadosList.map((i) => i.aluno_id).filter(Boolean))
     );
 
+    const smsEnabled = process.env.KLASSE_CONNECT_ENABLED === "true"
+      && process.env.KLASSE_CONNECT_QUEUE_ENABLED === "true"
+      && process.env.KLASSE_CONNECT_FINANCE_ENABLED === "true";
+    const smsMatricula = new Map<string, string | null>();
     const numeroPorAluno: Record<string, string | null> = {};
     const turmaPorAluno: Record<string, string | null> = {};
     const turmaNomePorAluno: Record<string, string | null> = {};
@@ -185,7 +189,7 @@ export async function GET(req: Request) {
     if (alunoIds.length > 0) {
       const { data: mats, error: matsError } = await s
         .from("matriculas")
-        .select("aluno_id, numero_matricula, turma_id, session_id, ano_letivo, created_at, turma:turmas(nome, classe_id)")
+        .select("id, aluno_id, numero_matricula, turma_id, session_id, ano_letivo, created_at, turma:turmas(nome, classe_id)")
         .in("aluno_id", alunoIds)
         .eq("escola_id", escolaId)
         .eq("session_id", context.anoLetivoId)
@@ -226,6 +230,7 @@ export async function GET(req: Request) {
 
         for (const m of scopedMatriculas) {
           if (!m.aluno_id) continue;
+          smsMatricula.set(m.aluno_id, smsMatricula.has(m.aluno_id) ? null : m.id);
           if (numeroPorAluno[m.aluno_id]) continue;
 
           const turma = Array.isArray((m as any).turma) ? (m as any).turma[0] : (m as any).turma;
@@ -243,6 +248,7 @@ export async function GET(req: Request) {
     const enriched = agrupadosList
       .map((item) => ({
         ...item,
+        smsTarget: smsEnabled && smsMatricula.get(item.aluno_id) ? {school: escolaId, matricula: smsMatricula.get(item.aluno_id)} : null,
         numero_matricula: item.numero_matricula ?? numeroPorAluno[item.aluno_id] ?? null,
         turma_id: turmaPorAluno[item.aluno_id] ?? null,
         nome_turma: turmaNomePorAluno[item.aluno_id] ?? item.nome_turma ?? null,

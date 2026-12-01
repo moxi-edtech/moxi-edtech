@@ -16,6 +16,7 @@ import {
   WalletCards,
 } from "lucide-react";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
+import { FinanceSmsButton } from "@/components/klasse-connect/FinanceSmsButton";
 import { ModalPagamentoRapido } from "@/components/secretaria/ModalPagamentoRapido";
 
 type FinancialStatus = "sem_lancamentos" | "regular" | "pendente" | "atrasado";
@@ -54,6 +55,7 @@ type PortfolioItem = {
 type PortfolioResponse = {
   ok: boolean;
   items?: PortfolioItem[];
+  smsEnabled?: boolean;
   error?: string;
   pagination?: {
     page: number;
@@ -133,6 +135,7 @@ export default function CarteiraCobrancasClient() {
   const anoLetivoId = searchParams?.get("ano_letivo_id") ?? "";
   const confirm = useConfirm();
   const { error: showError, success, warning } = useToast();
+  const [smsEnabled,setSmsEnabled]=useState(false);
   const [items, setItems] = useState<PortfolioItem[]>([]);
   const [turmas, setTurmas] = useState<TurmaOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -210,6 +213,7 @@ export default function CarteiraCobrancasClient() {
       }
 
       setItems(payload.items ?? []);
+      setSmsEnabled(payload.smsEnabled === true);
       setTotal(payload.pagination?.total ?? 0);
       setTotalPages(payload.pagination?.totalPages ?? 1);
     } catch (loadError) {
@@ -528,6 +532,7 @@ export default function CarteiraCobrancasClient() {
                           {sendingWhatsappAlunoId === item.aluno_id ? "A enviar…" : "Cobrar"}
                         </button>
                       ) : null}
+                      {smsEnabled && escolaId && Number(item.valor_em_atraso) > 0 && <FinanceSmsButton school={item.escola_id} matricula={item.matricula_id} phone={item.telefone} />}
                       <button
                         type="button"
                         disabled={loadingPaymentAlunoId === item.aluno_id}

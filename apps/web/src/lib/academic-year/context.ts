@@ -114,6 +114,7 @@ export async function resolveAcademicYearScope(
   const { data, error } = await query
     .order("data_inicio", { ascending: false, nullsFirst: false })
     .order("ano", { ascending: false })
+    .order("id", { ascending: true })
     .limit(10);
   if (error) throw error;
 

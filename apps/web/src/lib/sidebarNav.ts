@@ -162,10 +162,11 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     {
-      href: "/escola/[escolaId]/operacoes/comunicacao/whatsapp",
-      label: "WhatsApp KLASSE",
+      href: "/escola/[escolaId]/operacoes/comunicacao",
+      label: "Comunicações",
       icon: "MessageSquare",
       children: [
+        { href: "/escola/[escolaId]/operacoes/comunicacao", label: "Visão geral" },
         { href: "/escola/[escolaId]/operacoes/comunicacao/whatsapp", label: "Central WhatsApp" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/comunicacao", label: "Configurar sessão" },
       ],
@@ -240,7 +241,10 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     { href: "/escola/[escolaId]/admin/avisos", label: "Avisos", icon: "Megaphone" },
-    { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "WhatsApp KLASSE", icon: "MessageSquare" },
+    { href: "/escola/[escolaId]/admin/comunicacao", label: "Comunicações", icon: "MessageSquare", children: [
+      { href: "/escola/[escolaId]/admin/comunicacao", label: "Visão geral" },
+      { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "Central WhatsApp" },
+    ] },
     { href: "/escola/[escolaId]/admin/ai/actions", label: "Central IA", icon: "ClipboardList" },
     { href: "/escola/[escolaId]/horarios/quadro", label: "Horários", icon: "CalendarClock" },
     {
@@ -298,7 +302,10 @@ export const sidebarConfig: SidebarConfig = {
     { href: "/escola/[escolaId]/secretaria/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
     { href: "/escola/[escolaId]/secretaria/recebimentos", label: "Recebimentos", icon: "Wallet" },
     { href: "/escola/[escolaId]/secretaria/acesso", label: "Acesso ao Portal", icon: "KeyRound" },
-    { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "WhatsApp KLASSE", icon: "MessageSquare" },
+    { href: "/escola/[escolaId]/operacoes/comunicacao", label: "Comunicações", icon: "MessageSquare", children: [
+      { href: "/escola/[escolaId]/operacoes/comunicacao", label: "Visão geral" },
+      { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "Central WhatsApp" },
+    ] },
     {
       href: "/escola/[escolaId]/secretaria/turmas",
       label: "Turmas",
