@@ -23,6 +23,6 @@ export async function readProfessor404Events() {
   const ids = [...new Set(rows.flatMap(r => r.schoolId ? [r.schoolId] : []))];
   const schools = ids.length ? await admin.from("escolas").select("id,nome").in("id", ids) : { data: [], error: null };
   if (schools.error) throw new Error("PROFESSOR_HTTP_404_SCHOOLS_UNAVAILABLE");
-  const names = new Map<string, string>((schools.data ?? []).map(s => [s.id, s.nome]));
+  const names = new Map<string, string>((schools.data ?? []).map((s): [string, string] => [s.id, s.nome]));
   return { items: rows.map(r => ({ ...r, school: r.schoolId ? names.get(r.schoolId) ?? r.schoolId : "Não identificada" })), truncated: result.data.length > 50 };
 }
