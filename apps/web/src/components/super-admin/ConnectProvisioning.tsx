@@ -56,7 +56,7 @@ export function ConnectProvisioning() {
     try {
       const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({school,expected:current.flags,flags:draft})});
       const json=await res.json();
-      if(res.status===409){setNotice("Actualize a configuração antes de tentar novamente.");setRevision(v=>v+1);return;}
+      if(res.status===409&&json.code==="PROVISIONING_CONFLICT"){setNotice("A configuração mudou. Reveja as opções actualizadas.");setRevision(v=>v+1);return;}
       if(!res.ok||!json.ok||json.data?.school_id!==school)throw new Error(json.error||"Não foi possível guardar.");
       setCurrent(json.data);setDraft(json.data.flags);setNotice("Configuração guardada.");
     }catch(e){setError(e instanceof Error?e.message:"Não foi possível guardar.");}
