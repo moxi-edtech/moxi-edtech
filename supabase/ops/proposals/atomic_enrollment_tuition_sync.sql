@@ -170,6 +170,9 @@ DECLARE
  v_changed integer := 0;
  v_delta numeric := 0;
  v_reason text;
+ v_rate numeric;
+ v_target_net numeric;
+ v_expected_origin numeric;
 BEGIN
  -- A historical transfer or promotion must use its separate academic workflow.
  IF NEW.turma_id IS NOT DISTINCT FROM OLD.turma_id
@@ -243,6 +246,12 @@ BEGIN
  LOOP
    v_total := v_total+1;
    v_reason := NULL;
+   v_rate := 0;
+   v_target_net := NULL;
+   IF NOT v_same_class AND coalesce(NEW.bolsa_parcial_periodos,'[]'::jsonb)<>'[]'::jsonb
+      AND v_bill.data_vencimento IS NOT NULL THEN
+     v_rate := public.klasse_percentagem_bolsa_parcial(NEW.bolsa_parcial_periodos,v_bill.data_vencimento);
+   END IF;
    IF EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds h
         WHERE h.mensalidade_id=v_bill.id AND h.escola_id=NEW.escola_id) THEN
      v_reason := 'revisao_anterior';
@@ -259,10 +268,12 @@ BEGIN
    THEN v_reason := 'evidencia_financeira';
    ELSIF NOT v_same_class AND (
       coalesce(NEW.percentagem_desconto,0)<>0 OR coalesce(NEW.bolsa_integral,false)
-      OR coalesce(NEW.bolsa_parcial_percentagem,0)<>0 OR coalesce(NEW.bolsa_parcial_periodos,'[]'::jsonb)<>'[]'::jsonb
-      OR coalesce(v_bill.desconto_aplicado,0)<>0 OR coalesce(v_bill.bolsa_isencao_integral,false)
+      OR (coalesce(NEW.bolsa_parcial_percentagem,0)<>0 AND coalesce(NEW.bolsa_parcial_periodos,'[]'::jsonb)='[]'::jsonb)
+      OR (coalesce(NEW.bolsa_parcial_periodos,'[]'::jsonb)<>'[]'::jsonb AND v_bill.data_vencimento IS NULL)
+      OR v_rate IS NULL OR v_rate<0 OR v_rate>=100
+      OR coalesce(v_bill.bolsa_isencao_integral,false)
       OR v_bill.valor IS NULL OR v_bill.valor_previsto IS DISTINCT FROM v_bill.valor
-      OR (v_bill.valor_original IS NOT NULL AND v_bill.valor_original IS DISTINCT FROM v_bill.valor)
+      OR (v_rate=0 AND (coalesce(v_bill.desconto_aplicado,0)<>0 OR (v_bill.valor_original IS NOT NULL AND v_bill.valor_original IS DISTINCT FROM v_bill.valor)))
       OR EXISTS(SELECT 1 FROM public.financeiro_contratos fc WHERE fc.escola_id=NEW.escola_id AND fc.matricula_id=NEW.id AND coalesce(fc.desconto_percentual,0)<>0)
    ) THEN v_reason := 'condicao_financeira_especial';
    ELSIF NOT v_same_class THEN
@@ -280,7 +291,21 @@ BEGIN
      ELSE
        SELECT * INTO STRICT v_old_price FROM public.financeiro_tabelas
        WHERE id=v_price_ids[1] AND escola_id=NEW.escola_id AND ano_letivo=NEW.ano_letivo FOR SHARE;
-       IF v_old_price.valor_mensalidade IS DISTINCT FROM v_bill.valor THEN v_reason:='valor_origem_divergente'; END IF;
+       IF v_rate>0 THEN
+         IF v_old_price.valor_mensalidade<0.01 OR v_price.valor_mensalidade<0.01
+           OR v_bill.valor_original IS DISTINCT FROM v_old_price.valor_mensalidade
+         THEN v_reason:='base_bolsa_indeterminada';
+         ELSE
+           v_expected_origin := greatest(0.01,round(v_old_price.valor_mensalidade*(1-v_rate/100),2));
+           IF v_bill.valor IS DISTINCT FROM v_expected_origin
+             OR v_bill.desconto_aplicado IS DISTINCT FROM v_old_price.valor_mensalidade-v_expected_origin
+           THEN v_reason:='desconto_origem_divergente';
+           ELSE v_target_net := greatest(0.01,round(v_price.valor_mensalidade*(1-v_rate/100),2));
+           END IF;
+         END IF;
+       ELSIF v_old_price.valor_mensalidade IS DISTINCT FROM v_bill.valor THEN v_reason:='valor_origem_divergente';
+       ELSE v_target_net:=v_price.valor_mensalidade;
+       END IF;
      END IF;
    END IF;
    IF v_reason IS NOT NULL THEN
@@ -305,13 +330,18 @@ BEGIN
        RETURNING * INTO STRICT v_after;
    ELSE
      UPDATE public.mensalidades SET turma_id=NEW.turma_id,tabela_id=v_price.id,
-       valor=v_price.valor_mensalidade,valor_previsto=v_price.valor_mensalidade,valor_original=v_price.valor_mensalidade
+       valor=v_target_net,valor_previsto=v_target_net,valor_original=v_price.valor_mensalidade,
+       desconto_aplicado=v_price.valor_mensalidade-v_target_net
      WHERE id=v_bill.id AND escola_id=NEW.escola_id RETURNING * INTO STRICT v_after;
    END IF;
    IF v_after.turma_id IS DISTINCT FROM NEW.turma_id OR v_after.valor_pago_total IS DISTINCT FROM v_bill.valor_pago_total
      OR v_after.matricula_id IS DISTINCT FROM v_bill.matricula_id OR v_after.aluno_id IS DISTINCT FROM v_bill.aluno_id
      OR v_after.escola_id IS DISTINCT FROM v_bill.escola_id
      OR v_after.status NOT IN ('pendente','atrasado','isento')
+     OR (v_after.status IN ('pendente','atrasado') AND NOT v_same_class AND
+       (v_after.valor IS DISTINCT FROM v_target_net OR v_after.valor_previsto IS DISTINCT FROM v_target_net
+        OR v_after.valor_original IS DISTINCT FROM v_price.valor_mensalidade
+        OR v_after.desconto_aplicado IS DISTINCT FROM v_price.valor_mensalidade-v_target_net))
    THEN RAISE EXCEPTION 'FINANCEIRO: pós-condições de sincronização violadas.'; END IF;
    v_delta := v_delta+coalesce(v_after.valor_previsto, v_after.valor,0)-coalesce(v_bill.valor_previsto,v_bill.valor,0);
    v_changed:=v_changed+1;
