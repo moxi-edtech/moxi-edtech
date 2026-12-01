@@ -64,3 +64,19 @@ test("a pauta selecciona o trimestre corrente no fuso de Luanda", () => {
   assert.match(page, /requestedTrimestreValid/);
   assert.match(api, /trava_notas_em/);
 });
+
+test("todos os consumidores operacionais delegam ao resolvedor canónico", () => {
+  const files = ["atividades/route.ts", "pedagogia/diario/route.ts", "turmas/[id]/alunos/route.ts",
+    "planos-aula/route.ts", "turmas/[id]/horario/route.ts", "aulas/iniciar/route.ts",
+    "presencas/route.ts", "calendario/route.ts", "notas/reabertura/route.ts", "dashboard/pendencias/route.ts"];
+  for (const file of files) {
+    const source = readFileSync(resolve(process.cwd(), "src/app/api/professor", file), "utf8");
+    assert.match(source, /resolveProfessorAcademicContext|readTeacherAssignments/, file);
+    assert.doesNotMatch(source, /from\(["']turma_disciplinas_professores["']\)/, file);
+  }
+  const reader = readFileSync(resolve(process.cwd(), "src/lib/professor/read-teacher-assignments.ts"), "utf8");
+  const context = readFileSync(resolve(process.cwd(), "src/lib/professor/resolveProfessorAcademicContext.ts"), "utf8");
+  assert.doesNotMatch(reader, /turma_disciplinas_professores/);
+  assert.match(context, /readTeacherAssignments/);
+  assert.match(context, /turma\.session_id !== turma\.ano_letivo_id/);
+});
