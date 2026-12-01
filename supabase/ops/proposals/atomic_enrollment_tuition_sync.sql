@@ -140,8 +140,8 @@ BEGIN
    v_delta := v_delta+coalesce(v_after.valor_previsto, v_after.valor,0)-coalesce(v_bill.valor_previsto,v_bill.valor,0);
    v_changed:=v_changed+1;
  END LOOP;
- INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
- VALUES(NEW.escola_id,auth.uid(),'MATRICULA_FINANCEIRO_SINCRONIZADO','matriculas',NEW.id::text,'super_admin',
+ INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,created_at,details)
+ VALUES(NEW.escola_id,auth.uid(),'MATRICULA_FINANCEIRO_SINCRONIZADO','matriculas',NEW.id::text,'super_admin',clock_timestamp(),
    jsonb_build_object('txid',txid_current()::text,'turma_origem_id',OLD.turma_id,'turma_destino_id',NEW.turma_id,
      'abertas',v_total,'sincronizadas',v_changed,'pendentes_protegidas',v_review,'ajuste_total',v_delta,
      'tabela_destino_id',v_price.id,'propina_destino',v_price.valor_mensalidade));
@@ -269,6 +269,7 @@ BEGIN
  WHERE al.escola_id=v_escola AND al.entity_id=v_m.id::text
    AND al.action='MATRICULA_FINANCEIRO_SINCRONIZADO'
    AND al.details->>'txid'=txid_current()::text
+   AND al.details->>'turma_origem_id'=v_origem.id::text AND al.details->>'turma_destino_id'=v_destino.id::text
  ORDER BY al.created_at DESC, al.id DESC LIMIT 1;
  IF NOT FOUND THEN RAISE EXCEPTION 'INTEGRIDADE: sincronização financeira não executada.'; END IF;
 
@@ -343,7 +344,8 @@ BEGIN
  WHERE id=v_m.id AND escola_id=v_m.escola_id;
  SELECT al.details INTO STRICT v_details FROM public.audit_logs al WHERE al.escola_id=v_m.escola_id
  AND al.entity_id=v_m.id::text AND al.action='MATRICULA_FINANCEIRO_SINCRONIZADO'
- AND al.details->>'txid'=txid_current()::text ORDER BY al.created_at DESC,al.id DESC LIMIT 1;
+ AND al.details->>'txid'=txid_current()::text
+ AND al.details->>'turma_origem_id'=v_source.id::text AND al.details->>'turma_destino_id'=v_target.id::text ORDER BY al.created_at DESC,al.id DESC LIMIT 1;
  INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
  VALUES(v_m.escola_id,auth.uid(),'SUPER_ADMIN_RECLASSIFICAR_ALUNO_TURMA','matriculas',v_m.id::text,'super_admin',
    v_details||jsonb_build_object('motivo',p_motivo));
