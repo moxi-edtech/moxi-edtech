@@ -198,7 +198,8 @@ describe('Carga lectiva: edição contextual sem perder atribuição', () => {
     assert.match(modal, /setSingleRetry\(\{ matrizId: disc\.curso_matriz_id, userId: professor\.user_id/)
     assert.match(modal, /Tentar atribuir novamente/)
     assert.match(modal, /handleAssign\(disc, p\)/)
-    assert.match(modal, /onSaved=\{\(\) => \{ setClassError\(null\); setClassReviewed\(false\); \}\}/)
+    assert.match(modal, /onSaved=\{\(\) => \{ setClassError\(null\); \}\}/)
+    assert.doesNotMatch(modal, /setClassReviewed|setReplaceReviewed|Rever troca|Confirmar troca/)
   })
 })
 
