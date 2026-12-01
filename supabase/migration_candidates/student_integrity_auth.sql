@@ -62,21 +62,43 @@ END $$;
 
 CREATE FUNCTION public.student_integrity_auth_bind(p_event_id uuid,p_user_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE r internal.student_integrity_auth_requests%ROWTYPE; a public.alunos%ROWTYPE; v jsonb;
+DECLARE r internal.student_integrity_auth_requests%ROWTYPE; a public.alunos%ROWTYPE; p public.profiles%ROWTYPE; v jsonb;
 BEGIN
  SELECT * INTO r FROM internal.student_integrity_auth_requests WHERE event_id=p_event_id FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'AUTH_REQUEST_NOT_FOUND' USING ERRCODE='P0002'; END IF;
  PERFORM internal.student_identity_fence(r.escola_id);
  SELECT * INTO a FROM public.alunos WHERE escola_id=r.escola_id AND id=r.aluno_id AND deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'AUTH_REQUEST_STALE' USING ERRCODE='P0001'; END IF;
- PERFORM 1 FROM auth.users WHERE id=p_user_id FOR SHARE;
+ -- The real GoTrue trigger creates an unassigned encarregado profile before bind.
+ -- Lock the Auth user first; the profile role trigger also updates this row.
+ PERFORM 1 FROM auth.users WHERE id=p_user_id FOR UPDATE;
  v:=public.student_integrity_auth_context(p_event_id);
- IF p_user_id IS NULL OR (v->>'user_id')::uuid IS DISTINCT FROM p_user_id THEN RAISE EXCEPTION 'AUTH_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
- IF EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=p_user_id AND (p.role::text IS DISTINCT FROM 'aluno' OR p.escola_id IS DISTINCT FROM r.escola_id OR p.deleted_at IS NOT NULL))
- OR EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.user_id=p_user_id AND (eu.escola_id IS DISTINCT FROM r.escola_id OR eu.papel IS DISTINCT FROM 'aluno'))
+ IF p_user_id IS NULL OR (v->>'user_id')::uuid IS DISTINCT FROM p_user_id
+    OR (r.bound_user_id IS NOT NULL AND r.bound_user_id IS DISTINCT FROM p_user_id) THEN
+   RAISE EXCEPTION 'AUTH_IDENTITY_CONFLICT' USING ERRCODE='P0001';
+ END IF;
+ IF EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.user_id=p_user_id AND (eu.escola_id IS DISTINCT FROM r.escola_id OR eu.papel IS DISTINCT FROM 'aluno' OR eu.tenant_type IS DISTINCT FROM 'k12'))
  OR EXISTS(SELECT 1 FROM public.alunos other WHERE other.id<>a.id AND (other.profile_id=p_user_id OR other.usuario_auth_id=p_user_id)) THEN RAISE EXCEPTION 'AUTH_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
- INSERT INTO public.profiles(user_id,email,nome,role,escola_id,current_escola_id)
- VALUES(p_user_id,r.email,a.nome,'aluno',r.escola_id,r.escola_id) ON CONFLICT(user_id) DO NOTHING;
+ SELECT * INTO p FROM public.profiles WHERE user_id=p_user_id FOR UPDATE;
+ IF FOUND THEN
+   IF p.deleted_at IS NOT NULL OR p.global_role IS NOT NULL OR lower(btrim(p.email)) IS DISTINCT FROM r.email THEN
+     RAISE EXCEPTION 'AUTH_IDENTITY_CONFLICT' USING ERRCODE='P0001';
+   END IF;
+   IF p.role::text='encarregado' AND p.escola_id IS NULL AND p.current_escola_id IS NULL
+      AND p.onboarding_finalizado IS FALSE AND r.bound_at IS NULL
+      AND a.profile_id IS NULL AND a.usuario_auth_id IS NULL
+      AND NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.user_id=p_user_id)
+      AND NOT EXISTS(SELECT 1 FROM public.teachers t WHERE t.profile_id=p_user_id) THEN
+     UPDATE public.profiles SET role='aluno',escola_id=r.escola_id,current_escola_id=r.escola_id
+      WHERE user_id=p_user_id;
+   ELSIF p.role::text IS DISTINCT FROM 'aluno' OR p.escola_id IS DISTINCT FROM r.escola_id
+      OR (p.current_escola_id IS NOT NULL AND p.current_escola_id IS DISTINCT FROM r.escola_id) THEN
+     RAISE EXCEPTION 'AUTH_IDENTITY_CONFLICT' USING ERRCODE='P0001';
+   END IF;
+ ELSE
+   INSERT INTO public.profiles(user_id,email,nome,role,escola_id,current_escola_id)
+   VALUES(p_user_id,r.email,a.nome,'aluno',r.escola_id,r.escola_id);
+ END IF;
  INSERT INTO public.escola_users(escola_id,user_id,papel,tenant_type)
  VALUES(r.escola_id,p_user_id,'aluno','k12') ON CONFLICT(escola_id,user_id) DO NOTHING;
  UPDATE public.alunos SET profile_id=p_user_id,usuario_auth_id=p_user_id WHERE id=a.id AND escola_id=r.escola_id;

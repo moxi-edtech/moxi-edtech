@@ -1,5 +1,5 @@
 \set ON_ERROR_STOP on
--- Tests use synthetic SQL mock of Auth. Real GoTrue contract remains a release gate.
+-- SQL mock models the deployed Auth bootstrap and role sync. Real GoTrue HTTP remains a release gate.
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000001',false);
 DO $$
@@ -28,6 +28,18 @@ DO $$ DECLARE r internal.student_integrity_auth_requests%ROWTYPE; BEGIN
  IF (SELECT count(*) FROM public.outbox_events WHERE event_type='auth_provision_student_registration')<>1 THEN RAISE EXCEPTION 'duplicate Auth event'; END IF;
  INSERT INTO auth.users VALUES('90000000-0000-0000-0000-000000000009',r.email,jsonb_build_object('student_integrity_event_id',r.event_id,'student_integrity_aluno_id',r.aluno_id),NULL);
  PERFORM set_config('test.event_id',r.event_id::text,false);
+ IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE user_id='90000000-0000-0000-0000-000000000009' AND role='encarregado' AND escola_id IS NULL) THEN RAISE EXCEPTION 'live bootstrap not modeled'; END IF;
+ -- A marker alone cannot convert a previously assigned or globally privileged profile.
+ BEGIN
+   UPDATE public.profiles SET escola_id='10000000-0000-0000-0000-000000000002' WHERE user_id='90000000-0000-0000-0000-000000000009';
+   PERFORM public.student_integrity_auth_bind(r.event_id,'90000000-0000-0000-0000-000000000009');
+   RAISE EXCEPTION 'cross-tenant profile takeover accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'AUTH_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
+ BEGIN
+   UPDATE public.profiles SET global_role='admin' WHERE user_id='90000000-0000-0000-0000-000000000009';
+   PERFORM public.student_integrity_auth_bind(r.event_id,'90000000-0000-0000-0000-000000000009');
+   RAISE EXCEPTION 'global profile takeover accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'AUTH_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
 END $$;
 SET ROLE service_role;
 DO $$ DECLARE v jsonb; e uuid:=current_setting('test.event_id')::uuid; BEGIN
@@ -40,6 +52,8 @@ END $$;
 RESET ROLE;
 DO $$ BEGIN
  IF (SELECT count(*) FROM public.alunos WHERE profile_id='90000000-0000-0000-0000-000000000009' AND usuario_auth_id=profile_id)<>1 OR (SELECT count(*) FROM public.escola_users WHERE user_id='90000000-0000-0000-0000-000000000009')<>1 THEN RAISE EXCEPTION 'Auth links not atomic'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE user_id='90000000-0000-0000-0000-000000000009' AND role='aluno' AND escola_id='10000000-0000-0000-0000-000000000001' AND current_escola_id=escola_id) THEN RAISE EXCEPTION 'Auth bootstrap profile was not safely bound'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id='90000000-0000-0000-0000-000000000009' AND raw_app_meta_data->>'role'='aluno' AND raw_app_meta_data->>'student_integrity_event_id'=current_setting('test.event_id')) THEN RAISE EXCEPTION 'role sync lost reservation marker'; END IF;
  IF has_function_privilege('authenticated','public.student_integrity_auth_bind(uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'Auth bind exposed to school'; END IF;
  PERFORM set_config('test.case_id',(SELECT id::text FROM internal.student_integrity_cases WHERE reason='academic_evidence' LIMIT 1),false);
 END $$;

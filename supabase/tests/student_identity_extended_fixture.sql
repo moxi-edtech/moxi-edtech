@@ -11,6 +11,7 @@ ALTER TABLE public.alunos
 ALTER TABLE public.profiles ADD PRIMARY KEY(user_id);
 ALTER TABLE public.profiles ADD COLUMN escola_id uuid, ADD COLUMN current_escola_id uuid, ADD COLUMN nome text,
  ADD COLUMN email text, ADD COLUMN telefone text, ADD COLUMN data_nascimento date, ADD COLUMN sexo text, ADD COLUMN bi_numero text,
+ ADD COLUMN global_role text, ADD COLUMN onboarding_finalizado boolean DEFAULT false,
  ADD COLUMN naturalidade text, ADD COLUMN provincia text, ADD COLUMN nif text, ADD COLUMN encarregado_relacao text;
 ALTER TABLE public.escola_users ADD COLUMN tenant_type text;
 ALTER TABLE public.escola_users ADD UNIQUE(escola_id,user_id);
@@ -26,3 +27,19 @@ BEGIN
  UPDATE public.alunos SET nome=p_nome WHERE id=p_aluno_id AND escola_id=p_escola_id;
  RETURN p_nome;
 END $$;
+
+-- Mirror the live Auth bootstrap and role synchronization, not a blank profiles table.
+CREATE TABLE public.teachers(profile_id uuid);
+CREATE FUNCTION public.test_auth_profile_bootstrap() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ INSERT INTO public.profiles(user_id,nome,email,role,onboarding_finalizado,escola_id,current_escola_id)
+ VALUES(NEW.id,'Novo Usuário',NEW.email,'encarregado',false,NULL,NULL);
+ RETURN NEW;
+END $$;
+CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.test_auth_profile_bootstrap();
+CREATE FUNCTION public.test_auth_role_sync() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ UPDATE auth.users SET raw_app_meta_data=coalesce(raw_app_meta_data,'{}'::jsonb)||jsonb_build_object('role',NEW.role) WHERE id=NEW.user_id;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER on_profile_role_update AFTER UPDATE OF role ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.test_auth_role_sync();
