@@ -16,10 +16,10 @@ INSERT INTO auth.users VALUES ('20000000-0000-4000-8000-000000000001'),('2000000
 INSERT INTO public.profiles(user_id,role) VALUES ('20000000-0000-4000-8000-000000000001','super_admin'),('20000000-0000-4000-8000-000000000002','admin');
 INSERT INTO public.escola_users VALUES ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','k12','admin',NULL);
 \ir gateway.sql
--- The four columns mirror the later queue/automation components; this fixture
--- exercises provisioning and the real gateway pairing, not the complete SMS worker.
+\ir queue.sql
+\ir central.sql
+-- Remaining flags mirror the full integration schema; the full replay tests the actual schema.
 ALTER TABLE klasse_connect_private.school_modem
- ADD COLUMN pilot_test_enabled boolean NOT NULL DEFAULT false,
  ADD COLUMN manual_sms_enabled boolean NOT NULL DEFAULT false,
  ADD COLUMN finance_sms_enabled boolean NOT NULL DEFAULT false,
  ADD COLUMN automation_enabled boolean NOT NULL DEFAULT false;
@@ -82,7 +82,18 @@ DO $$ BEGIN
  IF (SELECT count(*) FROM klasse_connect_private.school_provisioning_audit)<>2 THEN RAISE EXCEPTION 'association audit missing'; END IF;
 END $$;
 SET LOCAL ROLE service_role;
-DO $$
+SELECT public.klasse_connect_heartbeat(repeat('a',64),'ready_for_test',repeat('f',64));
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+SELECT set_config('test.job',public.klasse_connect_central('10000000-0000-4000-8000-000000000001','test',gen_random_uuid(),'+244923000001',true)->>'id',true);
+RESET ROLE;
+SET LOCAL ROLE service_role;
+SELECT set_config('test.claim',public.klasse_sms_worker(repeat('a',64),'claim')::text,true);
+DO $ BEGIN
+ IF current_setting('test.claim')::jsonb->'job'->>'id' IS DISTINCT FROM current_setting('test.job') THEN RAISE EXCEPTION 'test not leased'; END IF;
+END $;
+SET LOCAL ROLE service_role;
+DO $
 DECLARE s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='20000000-0000-4000-8000-000000000001';
  off_flags jsonb:='{"test":false,"manual":false,"finance":false,"automation":false}';
  on_flags jsonb:='{"test":true,"manual":true,"finance":true,"automation":true}'; r jsonb;
@@ -90,8 +101,16 @@ BEGIN
  r:=public.klasse_connect_school_provisioning(s,a,on_flags,off_flags);
  IF r->'flags' IS DISTINCT FROM off_flags OR r->>'modem_bound' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'disable failed'; END IF;
 END $$;
+DO $
+DECLARE r jsonb;
+BEGIN
+ r:=public.klasse_sms_worker(repeat('a',64),'start',current_setting('test.job')::uuid,(current_setting('test.claim')::jsonb->'job'->>'lease')::uuid);
+ IF r->>'ok' IS DISTINCT FROM 'false' OR r ? 'job' THEN RAISE EXCEPTION 'disabled test START released payload'; END IF;
+END $;
 RESET ROLE;
-DO $$ BEGIN
+DO $ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_outbox WHERE id=current_setting('test.job')::uuid AND state='not_sent' AND failure_reason='business_invalidated') THEN RAISE EXCEPTION 'disabled test not terminal'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM klasse_connect_private.sms_transitions WHERE job_id=current_setting('test.job')::uuid AND state='not_sent' AND reason='business_invalidated') THEN RAISE EXCEPTION 'missing terminal audit'; END IF;
  IF EXISTS(SELECT 1 FROM klasse_connect_private.school_modem WHERE pilot_test_enabled OR manual_sms_enabled OR finance_sms_enabled OR automation_enabled) THEN RAISE EXCEPTION 'disable not effective'; END IF;
  IF (SELECT count(*) FROM klasse_connect_private.school_provisioning_audit)<>3 THEN RAISE EXCEPTION 'disable audit missing'; END IF;
 END $$;
