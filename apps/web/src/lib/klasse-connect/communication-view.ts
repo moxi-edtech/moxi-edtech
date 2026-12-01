@@ -1,5 +1,5 @@
 // Presentation only. Server RPCs remain the authorization and queue authority.
-const MANAGE = new Set(["admin","admin_escola","staff_admin","diretor"]);
+const MANAGE = new Set(["admin","admin_escola","staff_admin","diretor","admin_financeiro"]);
 const FINANCE = new Set([...MANAGE,"admin_financeiro","financeiro"]);
 const MANUAL = new Set([...MANAGE,"secretaria","admin_secretaria","admin_financeiro","secretaria_financeiro"]);
 export function canComposeSms(role:string|null|undefined,tenant:string|null|undefined) {return tenant==="k12"&&MANUAL.has((role??"").trim().toLowerCase());}

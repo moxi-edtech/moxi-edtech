@@ -2,13 +2,14 @@ import { supabaseServer } from "@/lib/supabaseServer";
 import { redirect } from "next/navigation";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
 import { isSuperAdminRole } from "./requireSuperAdminAccess";
+import { communicationAccess } from "@/lib/klasse-connect/communication-view";
 
 /**
  * Utilitário Server-Side para garantir que a escola está activa.
  * Redireciona para /escola/suspensa se estiver suspensa.
  * Ignora o bloqueio se o utilizador for Super Admin.
  */
-export async function requireSchoolActive(escolaId: string) {
+export async function requireSchoolActive(escolaId: string, includeConnectAccess = false) {
   const supabase = await supabaseServer();
   
   // 1. Verificar se o utilizador é Super Admin
@@ -21,14 +22,14 @@ export async function requireSchoolActive(escolaId: string) {
       .single();
     
     if (isSuperAdminRole(profile?.role)) {
-      return { status: 'ativa', isSuperAdmin: true };
+      return { status: 'ativa', isSuperAdmin: true, canManageConnect: false };
     }
   }
 
   // 2. Verificar Status da Escola
   const resolved = await resolveEscolaParam(supabase as any, escolaId);
   if (!resolved.escolaId && resolved.paramType === "slug") {
-    return { status: 'not_found' };
+    return { status: 'not_found', canManageConnect: false };
   }
 
   const resolvedId = resolved.escolaId ?? escolaId;
@@ -39,11 +40,19 @@ export async function requireSchoolActive(escolaId: string) {
     .eq("id", resolvedId)
     .single();
 
-  if (error || !escola) return { status: 'not_found' };
+  if (error || !escola) return { status: 'not_found', canManageConnect: false };
 
   if (escola.status === 'suspensa') {
     redirect('/escola/suspensa');
   }
 
-  return { status: escola.status, isSuperAdmin: false };
+  let canManageConnect = false;
+  if (includeConnectAccess && user) {
+    const { data: membership, error: membershipError } = await supabase
+      .from("escola_users").select("papel,role,tenant_type")
+      .eq("escola_id", resolvedId).eq("user_id", user.id).maybeSingle();
+    canManageConnect = !membershipError && !!membership &&
+      communicationAccess(membership.papel ?? membership.role, membership.tenant_type).smsManagement;
+  }
+  return { status: escola.status, isSuperAdmin: false, canManageConnect };
 }

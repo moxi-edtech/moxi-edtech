@@ -37,6 +37,7 @@ export const sidebarConfig: SidebarConfig = {
     { href: "/super-admin", label: "Dashboard", icon: "LayoutDashboard" },
     { href: "/super-admin/health", label: "Saúde", icon: "HeartPulse" },
     { href: "/super-admin/diagnostics", label: "Diagnostics", icon: "Activity" },
+    { href: "/super-admin/klasse-connect", label: "KLASSE Connect", icon: "RadioTower" },
     { href: "/super-admin/escolas", label: "Escolas", icon: "Building2" },
     { href: "/super-admin/centros-formacao", label: "Centros Formação", icon: "GraduationCap" },
     { href: "/super-admin/onboarding", label: "Onboarding", icon: "UserPlus", badge: "Novo" },
@@ -51,6 +52,7 @@ export const sidebarConfig: SidebarConfig = {
   operacoes: [
     { href: "/escola/[escolaId]/operacoes/dashboard", label: "Dashboard", icon: "LayoutDashboard" },
     { href: "/escola/[escolaId]/operacoes/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
+    { href: "/escola/[escolaId]/operacoes/comunicacao/sms", label: "KLASSE Connect", icon: "RadioTower" },
     { href: "/escola/[escolaId]/operacoes/alunos", label: "Alunos", icon: "Users" },
     {
       href: "/escola/[escolaId]/operacoes/matriculas",
@@ -208,6 +210,7 @@ export const sidebarConfig: SidebarConfig = {
   admin: [
     { href: "/escola/[escolaId]/admin/dashboard", label: "Dashboard", icon: "LayoutDashboard" },
     { href: "/escola/[escolaId]/admin/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
+    { href: "/escola/[escolaId]/admin/comunicacao/sms", label: "KLASSE Connect", icon: "RadioTower" },
     { href: "/escola/[escolaId]/admin/alunos", label: "Alunos", icon: "Users" },
     {
       href: "/escola/[escolaId]/secretaria/admissoes",
