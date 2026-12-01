@@ -9,7 +9,7 @@ export class TeacherAssignmentReadError extends Error {
 
 /** Request-local, RLS-scoped assignment resolver used by the portal and agenda. */
 export async function readTeacherAssignments(
-  supabase: SupabaseClient<Database>, userId: string, academicContext: AcademicWorkspaceContext,
+  supabase: SupabaseClient<Database>, userId: string, academicContext: Pick<AcademicWorkspaceContext, 'escolaId' | 'anoLetivoId'>, turmaId?: string,
 ): Promise<{ items: TeacherAcademicAssignment[]; candidateTurmaCount: number; professorId: string | null }> {
   const escolaId = academicContext.escolaId
   const { data: professor, error: professorError } = await supabase
@@ -34,32 +34,15 @@ export async function readTeacherAssignments(
     return { items: [], candidateTurmaCount: 0, professorId }
   }
 
-  const { data: assignments, count: alternateCount, error } = await supabase
-    .from('turma_disciplinas_professores')
-    .select('turma_id, disciplina_id', { count: 'exact' })
-    .eq('escola_id', escolaId)
-    .eq('professor_id', professorId).limit(1000)
-  if (error) throw new TeacherAssignmentReadError('Não foi possível consultar as atribuições.', 503)
-
-  // Reconciliação canónica dos dois modos de atribuição: por vínculo da
-  // disciplina e por turma_disciplinas_professores. Não depende do horário.
-  // O RPC legado devolve apenas os vínculos da tabela alternativa e pode
-  // omitir disciplinas atribuídas directamente a turma_disciplinas.
-  const { data: directLinks, count: directCount, error: directError } = await supabase
-    .from('turma_disciplinas')
+  let directQuery = supabase.from('turma_disciplinas')
     .select('id, turma_id, curso_matriz_id, professor_id', { count: 'exact' })
-    .eq('escola_id', escolaId)
-    .eq('professor_id', professorId)
-    .limit(1000)
-  if (directError) throw new TeacherAssignmentReadError('Não foi possível consultar as atribuições directas.', 500)
-  if (directCount !== (directLinks ?? []).length || alternateCount !== (assignments ?? []).length) {
-    throw new TeacherAssignmentReadError('A lista de atribuições ultrapassa o limite seguro. Solicita paginação à Direção.', 409)
+    .eq('escola_id', escolaId).eq('professor_id', professorId)
+  if (turmaId) directQuery = directQuery.eq('turma_id', turmaId)
+  const { data: directLinks, count: directCount, error: directError } = await directQuery.limit(1000)
+  if (directError || directCount !== (directLinks ?? []).length) {
+    throw new TeacherAssignmentReadError('Não foi possível consultar todas as atribuições.', 503)
   }
-
-  const candidateTurmaIds = Array.from(new Set([
-    ...(assignments ?? []).map((row) => row.turma_id).filter((id): id is string => Boolean(id)),
-    ...(directLinks ?? []).map((row) => row.turma_id).filter((id): id is string => Boolean(id)),
-  ]))
+  const candidateTurmaIds = Array.from(new Set((directLinks ?? []).map(row => row.turma_id).filter((id): id is string => Boolean(id))))
   if (candidateTurmaIds.length === 0) {
     return { items: [], candidateTurmaCount: 0, professorId }
   }
@@ -129,8 +112,6 @@ export async function readTeacherAssignments(
     links: canonicalLinks,
     matrices: publishedMatrices,
     subjects: subjects ?? [],
-    alternate: (assignments ?? []).filter((row): row is { turma_id: string; disciplina_id: string } =>
-      Boolean(row.turma_id && row.disciplina_id)),
     publishedCurriculumIds: publishedCurriculoSet,
   })
 
