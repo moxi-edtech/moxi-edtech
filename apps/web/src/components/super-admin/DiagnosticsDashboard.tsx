@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Professor404Panel } from "./Professor404Panel";
+import { ConnectDiagnostics } from "./ConnectDiagnostics";
 
 type OutboxSummaryEntry = {
   total: number;
@@ -18,6 +19,8 @@ type DiagnosticsPayload = {
     end_time: string | null;
     return_message: string | null;
   }>;
+  sms_status?: "disabled" | "available" | "unavailable";
+  sms?: {schools_bound:number;schools_online:number;messages_24h:Record<string,number>;failures_24h:Record<string,number>} | null;
   error?: string;
 };
 
@@ -85,8 +88,6 @@ export default function DiagnosticsDashboard() {
         <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">{error}</div>
       ) : null}
 
-      <Professor404Panel revision={revision} />
-
       <section className="grid gap-4 md:grid-cols-2">
         {outboxStatuses.map((status) => {
           const entry = outboxEntries[status] ?? { total: data?.ok ? 0 : null, oldest_age_minutes: null };
@@ -104,6 +105,17 @@ export default function DiagnosticsDashboard() {
         })}
       </section>
 
+      <Professor404Panel revision={revision} />
+      {data?.sms&&<section className="rounded-xl border border-border bg-card p-4">
+        <h2 className="text-sm font-semibold text-klasse-green">KLASSE Connect · últimas 24 horas</h2>
+        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+          {[["Escolas associadas",data.sms.schools_bound],["Modems disponíveis",data.sms.schools_online],["Aceites pelo modem",data.sms.messages_24h.accepted??0],["Não enviados",data.sms.messages_24h.not_sent??0],["Incertos",data.sms.messages_24h.uncertain??0],["Expirados",data.sms.messages_24h.expired??0]].map(([label,value])=><div key={label} className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="text-xl font-semibold tabular-nums">{value}</p></div>)}
+        </div>
+        <ConnectDiagnostics />
+        <p className="mt-3 text-xs text-muted-foreground">Aceitação pelo modem não confirma entrega. Invalidada pela fonte: {data.sms.failures_24h.business_invalidated??0} · Envio órfão: {data.sms.failures_24h.orphaned_sending??0}.</p>
+      </section>}
+
+      {data?.sms_status==="unavailable"&&<section role="alert" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">KLASSE Connect: diagnóstico indisponível. <ConnectDiagnostics /></section>}
       <section className="rounded-xl border border-border bg-card p-4 shadow-sm">
         <div className="text-sm font-semibold text-foreground">Cron · Últimas execuções</div>
         <div className="mt-3 overflow-x-auto">
