@@ -1,3 +1,5 @@
+import { PREMIUM_BASE_KZ, PREMIUM_ANNUAL_PAID_MONTHS } from '../../../../packages/commercial-pricing'
+
 export const navLinks = [
   { href: '#produto', label: 'Produto' },
   { href: '#portais', label: 'Portais' },
@@ -184,9 +186,9 @@ export interface PricingPlan {
   name: string
   slug: 'basic' | 'pro' | 'enterprise'
   description: string
-  price: number | null
+  price: number
   priceNote: string
-  annualPaidMonths: number | null
+  annualPaidMonths: number
   capacity: {
     alunos: number | null
     utilizadores: string
@@ -249,13 +251,13 @@ export const pricingPlans: PricingPlan[] = [
     name: 'Premium',
     slug: 'enterprise',
     description: 'Para redes escolares ou escolas com múltiplos campi.',
-    price: null,
-    priceNote: 'Negociado',
-    annualPaidMonths: null,
+    price: PREMIUM_BASE_KZ,
+    priceNote: 'por mês',
+    annualPaidMonths: PREMIUM_ANNUAL_PAID_MONTHS,
     capacity: {
       alunos: null,
       utilizadores: 'Ilimitado',
-      storage: '100 GB+',
+      storage: '100 GB',
     },
     features: [
       'Todos os portais + API',
@@ -264,7 +266,7 @@ export const pricingPlans: PricingPlan[] = [
       'Suporte dedicado',
       'SLA 99.9% uptime',
     ],
-    cta: 'Fale conosco',
+    cta: 'Escolher Premium',
     ctaHref: '/onboarding',
     featured: false,
   },
