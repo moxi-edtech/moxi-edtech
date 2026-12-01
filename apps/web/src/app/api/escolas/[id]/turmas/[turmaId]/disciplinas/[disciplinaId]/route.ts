@@ -4,6 +4,6 @@ export async function DELETE(
   req: Request,
   ctx: { params: Promise<{ id: string; turmaId: string; disciplinaId: string }> }
 ) {
-  const { turmaId, disciplinaId } = await ctx.params
-  return legacyDelete(req, { params: Promise.resolve({ id: turmaId, disciplinaId }) })
+  const { id: escolaId, turmaId, disciplinaId } = await ctx.params
+  return legacyDelete(req, { params: Promise.resolve({ id: turmaId, disciplinaId }), escolaId })
 }
