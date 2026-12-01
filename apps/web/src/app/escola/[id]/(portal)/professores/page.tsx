@@ -661,6 +661,7 @@ export default function ProfessoresPage() {
   const [atribDisciplinaId,  setAtribDisciplinaId]  = useState("")
   const [atribuindo,         setAtribuindo]          = useState(false)
   const [turmaAssignments,   setTurmaAssignments]   = useState<any[] | null>(null)
+  const assignmentRequestEpoch = useRef(0)
   const [replaceAssignment,  setReplaceAssignment]  = useState<{
     cursoMatrizId: string;
     disciplinaNome: string;
@@ -984,13 +985,15 @@ export default function ProfessoresPage() {
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const loadTurmaAssignments = async (turmaId: string) => {
-    if (!turmaId) { setTurmaAssignments(null); return }
+    const epoch = ++assignmentRequestEpoch.current
+    setTurmaAssignments(null)
+    if (!turmaId) return
     try {
-      const res  = await fetch(`/api/escolas/${escolaId}/turmas/${turmaId}/disciplinas`, { cache: "no-store" })
+      const res = await fetch(`/api/escolas/${escolaId}/turmas/${turmaId}/disciplinas`, { cache: "no-store" })
       const json = await res.json().catch(() => null)
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar atribuições")
-      setTurmaAssignments(json.items || [])
-    } catch { setTurmaAssignments([]) }
+      if (!res.ok || !json?.ok || !Array.isArray(json.items)) throw new Error(json?.error || "Falha ao carregar atribuições")
+      if (epoch === assignmentRequestEpoch.current) setTurmaAssignments(json.items.filter((item: any) => item.turma_id === turmaId))
+    } catch { if (epoch === assignmentRequestEpoch.current) setTurmaAssignments([]) }
   }
 
   const handleSubmitAtribuir = async (e: React.FormEvent) => {
@@ -1738,9 +1741,9 @@ export default function ProfessoresPage() {
                               <div className="flex justify-end gap-2">
                                 <button
                                   type="button"
-                                  disabled={!a.professor?.id || a.curriculo_status !== "published" || atribuindo || removing}
+                                  disabled={a.turma_id !== atribTurmaId || !a.professor?.id || a.curriculo_status !== "published" || atribuindo || removing}
                                   onClick={() => {
-                                    if (!a.professor?.id) return
+                                    if (a.turma_id !== atribTurmaId || !a.professor?.id) return
                                     setReplaceAssignment({
                                       cursoMatrizId: a.curso_matriz_id,
                                       disciplinaNome: a.disciplina?.nome || "Disciplina",
@@ -1753,9 +1756,9 @@ export default function ProfessoresPage() {
                                   Trocar
                                 </button>
                                 <button
-                                  type="button" disabled={!a.professor?.id || !a.disciplina?.id || a.curriculo_status !== "published" || atribuindo || removing}
+                                  type="button" disabled={a.turma_id !== atribTurmaId || !a.professor?.id || !a.disciplina?.id || a.curriculo_status !== "published" || atribuindo || removing}
                                   onClick={() => {
-                                    if (!a.professor?.id || !a.disciplina?.id) return
+                                    if (a.turma_id !== atribTurmaId || !a.professor?.id || !a.disciplina?.id) return
                                     const own = (turmaAssignments ?? []).filter((item: any) => item.curriculo_status === "published" && item.professor?.id === a.professor.id)
                                     const titular = a.turma?.professor_titular_id === a.professor.id
                                     const whole = titular && (a.turma?.regime_docencia === "monodocencia" || own.length === 1)
