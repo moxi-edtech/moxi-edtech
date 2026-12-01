@@ -232,6 +232,14 @@ $task=Get-ConnectTask -AllowMissing
 if ($null -eq $task -or -not (Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $repair) -or
     @($executables | Where-Object { -not (Test-Path -LiteralPath (Join-Path $app $_) -PathType Leaf) }).Count -gt 0) {
     $installStage='repair_payload'
+    # Only the known KLASSE payload layout may be moved into the recovery journal.
+    # An unrelated folder is never adopted or recursively deleted.
+    if (Test-Path -LiteralPath $app) {
+        $known=@('KLASSE-Connect','KLASSE-Background','KLASSE-Setup','graceful-upgrade-v1')
+        if (@(Get-ChildItem -LiteralPath $app -Force | Where-Object { $_.Name -notin $known }).Count -gt 0) {
+            throw 'Pasta de aplicação inesperada. Dados preservados.'
+        }
+    }
     if ($task -and $task.State -eq 'Running') { exit 20 }
     if (@(Get-AppProcesses @('KLASSE-Background')).Count -gt 0) { exit 20 }
     Close-SetupWindow
