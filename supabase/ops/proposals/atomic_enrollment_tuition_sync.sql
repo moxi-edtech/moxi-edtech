@@ -2,6 +2,158 @@
 -- No backfill or changes to existing paid/cancelled/isento records.
 BEGIN;
 
+-- Operational holds are separate from accounting status: no fake cancellation,
+-- waiver, settled payment or ledger event is introduced by a technical review.
+CREATE TABLE IF NOT EXISTS internal.mensalidade_transfer_holds (
+ mensalidade_id uuid PRIMARY KEY REFERENCES public.mensalidades(id) ON DELETE RESTRICT,
+ escola_id uuid NOT NULL, aluno_id uuid NOT NULL, matricula_id uuid NOT NULL,
+ turma_origem_id uuid, turma_destino_id uuid NOT NULL,
+ motivo text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE internal.mensalidade_transfer_holds ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE internal.mensalidade_transfer_holds FROM PUBLIC,anon,authenticated,service_role;
+
+-- Same row lock used by the synchronization trigger. Do not lock the
+-- enrollment here: it may already be locked by a transfer waiting on this title.
+CREATE OR REPLACE FUNCTION internal.assert_mensalidade_cobravel_v1(
+ p_school uuid,p_student uuid,p_bill uuid,p_full_amount numeric DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $charge$
+DECLARE v_bill public.mensalidades%ROWTYPE; v_enrollment public.matriculas%ROWTYPE;
+BEGIN
+ SELECT * INTO v_bill FROM public.mensalidades
+ WHERE id=p_bill AND escola_id=p_school AND aluno_id=p_student FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'FINANCEIRO: mensalidade não encontrada.' USING ERRCODE='P1060'; END IF;
+ SELECT * INTO v_enrollment FROM public.matriculas
+ WHERE id=v_bill.matricula_id AND escola_id=p_school AND aluno_id=p_student;
+ IF EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds h
+           WHERE h.mensalidade_id=v_bill.id AND h.escola_id=p_school)
+   OR (FOUND AND v_enrollment.ativo IS TRUE
+       AND v_bill.ano_letivo=v_enrollment.ano_letivo::text
+       AND v_bill.turma_id IS DISTINCT FROM v_enrollment.turma_id)
+ THEN RAISE EXCEPTION 'FINANCEIRO: mensalidade temporariamente indisponível para pagamento.' USING ERRCODE='P1061'; END IF;
+ IF v_bill.status IS NULL OR v_bill.status NOT IN ('pendente','atrasado','parcial','pago_parcial')
+   OR coalesce(v_bill.valor_previsto,v_bill.valor,0)-coalesce(v_bill.valor_pago_total,0)<=0
+ THEN RAISE EXCEPTION 'FINANCEIRO: mensalidade sem saldo disponível.' USING ERRCODE='P1062'; END IF;
+ IF p_full_amount IS NOT NULL AND round(p_full_amount,2) IS DISTINCT FROM
+       round(coalesce(v_bill.valor_previsto,v_bill.valor,0)-coalesce(v_bill.valor_pago_total,0),2)
+ THEN RAISE EXCEPTION 'FINANCEIRO: saldo alterado, actualize a cobrança.' USING ERRCODE='P1063'; END IF;
+END;
+$charge$;
+REVOKE ALL ON FUNCTION internal.assert_mensalidade_cobravel_v1(uuid,uuid,uuid,numeric) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION internal.guard_mensalidade_payment_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $pay$
+BEGIN
+ IF NEW.mensalidade_id IS NULL OR NEW.status::text NOT IN ('pending','settled') THEN RETURN NEW; END IF;
+ IF TG_OP='UPDATE' THEN
+   IF ROW(NEW.status,NEW.valor_pago,NEW.mensalidade_id,NEW.escola_id,NEW.aluno_id)
+      IS NOT DISTINCT FROM ROW(OLD.status,OLD.valor_pago,OLD.mensalidade_id,OLD.escola_id,OLD.aluno_id)
+   THEN RETURN NEW; END IF;
+ END IF;
+ PERFORM internal.assert_mensalidade_cobravel_v1(NEW.escola_id,NEW.aluno_id,NEW.mensalidade_id,NULL);
+ RETURN NEW;
+END;
+$pay$;
+REVOKE ALL ON FUNCTION internal.guard_mensalidade_payment_v1() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS trg_transfer_hold_payment ON public.pagamentos;
+CREATE TRIGGER trg_transfer_hold_payment BEFORE INSERT OR UPDATE ON public.pagamentos
+ FOR EACH ROW EXECUTE FUNCTION internal.guard_mensalidade_payment_v1();
+
+-- Covers allocations that bypass a single-title payment and legacy settlement
+-- writers that update the bill directly. Do not block reversals or receipt reads.
+CREATE OR REPLACE FUNCTION internal.guard_mensalidade_liquidacao_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $settle$
+BEGIN
+ IF coalesce(NEW.valor_pago_total,0)>coalesce(OLD.valor_pago_total,0)
+   OR (NEW.status IN ('pago','pago_parcial','parcial') AND NEW.status IS DISTINCT FROM OLD.status)
+ THEN
+   PERFORM internal.assert_mensalidade_cobravel_v1(OLD.escola_id,OLD.aluno_id,OLD.id,NULL);
+ END IF;
+ RETURN NEW;
+END;
+$settle$;
+REVOKE ALL ON FUNCTION internal.guard_mensalidade_liquidacao_v1() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS trg_transfer_hold_liquidacao ON public.mensalidades;
+CREATE TRIGGER trg_transfer_hold_liquidacao BEFORE UPDATE OF valor_pago_total,status ON public.mensalidades
+ FOR EACH ROW EXECUTE FUNCTION internal.guard_mensalidade_liquidacao_v1();
+
+CREATE OR REPLACE FUNCTION internal.guard_mensalidade_alocacao_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $alloc$
+DECLARE v_student uuid;
+BEGIN
+ IF NEW.natureza::text <> 'aplicacao' THEN RETURN NEW; END IF;
+ SELECT aluno_id INTO v_student FROM public.mensalidades WHERE id=NEW.mensalidade_id AND escola_id=NEW.escola_id;
+ PERFORM internal.assert_mensalidade_cobravel_v1(NEW.escola_id,v_student,NEW.mensalidade_id,NULL);
+ RETURN NEW;
+END;
+$alloc$;
+REVOKE ALL ON FUNCTION internal.guard_mensalidade_alocacao_v1() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS trg_transfer_hold_alocacao ON public.financeiro_pagamento_alocacoes;
+CREATE TRIGGER trg_transfer_hold_alocacao BEFORE INSERT ON public.financeiro_pagamento_alocacoes
+ FOR EACH ROW EXECUTE FUNCTION internal.guard_mensalidade_alocacao_v1();
+
+CREATE OR REPLACE FUNCTION internal.guard_mensalidade_reference_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $ref$
+DECLARE v_student uuid;
+BEGIN
+ IF NEW.status::text NOT IN ('pending','active') THEN RETURN NEW; END IF;
+ SELECT aluno_id INTO v_student FROM public.mensalidades WHERE id=NEW.obligation_id AND escola_id=NEW.school_id;
+ PERFORM internal.assert_mensalidade_cobravel_v1(NEW.school_id,v_student,NEW.obligation_id,NEW.amount);
+ RETURN NEW;
+END;
+$ref$;
+REVOKE ALL ON FUNCTION internal.guard_mensalidade_reference_v1() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS trg_transfer_hold_reference ON public.payment_references;
+CREATE TRIGGER trg_transfer_hold_reference BEFORE INSERT OR UPDATE OF status,amount,school_id,obligation_id ON public.payment_references
+ FOR EACH ROW EXECUTE FUNCTION internal.guard_mensalidade_reference_v1();
+
+CREATE OR REPLACE FUNCTION internal.guard_mensalidade_cobranca_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $collection$
+BEGIN
+ IF NEW.mensalidade_id IS NOT NULL THEN
+   IF TG_OP='UPDATE' THEN
+     -- Updating the response to a historic collection is not a new charge.
+     IF ROW(NEW.mensalidade_id,NEW.escola_id,NEW.aluno_id,NEW.status)
+        IS NOT DISTINCT FROM ROW(OLD.mensalidade_id,OLD.escola_id,OLD.aluno_id,OLD.status)
+       OR NEW.status IN ('respondida','cancelada') THEN RETURN NEW; END IF;
+   END IF;
+   PERFORM internal.assert_mensalidade_cobravel_v1(NEW.escola_id,NEW.aluno_id,NEW.mensalidade_id,NULL);
+ END IF;
+ RETURN NEW;
+END;
+$collection$;
+REVOKE ALL ON FUNCTION internal.guard_mensalidade_cobranca_v1() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS trg_transfer_hold_cobranca ON public.financeiro_cobrancas;
+CREATE TRIGGER trg_transfer_hold_cobranca BEFORE INSERT OR UPDATE OF mensalidade_id,escola_id,aluno_id,status ON public.financeiro_cobrancas
+ FOR EACH ROW EXECUTE FUNCTION internal.guard_mensalidade_cobranca_v1();
+
+-- Only a positively scoped read is exposed. No client can delete a hold.
+CREATE OR REPLACE FUNCTION public.financeiro_estado_cobranca_mensalidade(
+ p_escola_id uuid,p_aluno_id uuid,p_mensalidade_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $read$
+DECLARE v_bill public.mensalidades%ROWTYPE; v_enrollment public.matriculas%ROWTYPE; v_blocked boolean;
+BEGIN
+ IF auth.uid() IS NULL OR NOT (
+   coalesce(public.is_super_admin(),false)
+   OR (public.current_tenant_escola_id() IS NOT DISTINCT FROM p_escola_id
+       AND (coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['admin_escola','secretaria','financeiro','secretaria_financeiro','admin_financeiro','admin','staff_admin']),false)
+        OR EXISTS(SELECT 1 FROM public.alunos a WHERE a.escola_id=p_escola_id AND a.id=p_aluno_id
+          AND (a.usuario_auth_id=auth.uid() OR a.profile_id=auth.uid()))))
+ ) THEN RAISE EXCEPTION 'AUTH: permissão negada.' USING ERRCODE='42501'; END IF;
+ SELECT * INTO v_bill FROM public.mensalidades WHERE id=p_mensalidade_id AND escola_id=p_escola_id AND aluno_id=p_aluno_id;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'bloqueada',true); END IF;
+ SELECT * INTO v_enrollment FROM public.matriculas WHERE id=v_bill.matricula_id AND escola_id=p_escola_id AND aluno_id=p_aluno_id;
+ v_blocked := EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds h WHERE h.mensalidade_id=v_bill.id AND h.escola_id=p_escola_id)
+  OR (v_enrollment.ativo IS TRUE AND v_bill.ano_letivo=v_enrollment.ano_letivo::text
+      AND v_bill.turma_id IS DISTINCT FROM v_enrollment.turma_id);
+ RETURN jsonb_build_object('ok',true,'bloqueada',coalesce(v_blocked,false)
+   AND v_bill.status IN ('pendente','atrasado','parcial','pago_parcial'));
+END;
+$read$;
+REVOKE ALL ON FUNCTION public.financeiro_estado_cobranca_mensalidade(uuid,uuid,uuid) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.financeiro_estado_cobranca_mensalidade(uuid,uuid,uuid) TO authenticated;
+
 CREATE OR REPLACE FUNCTION internal.sync_matricula_financeiro_turma_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $sync$
 DECLARE
@@ -39,10 +191,24 @@ BEGIN
  v_same_class := v_source.classe_id IS NOT DISTINCT FROM v_target.classe_id
              AND v_source.curso_id IS NOT DISTINCT FROM v_target.curso_id;
 
+ -- The existing canonical checkout uses this per-student advisory key.
+ -- A trigger already owns an enrollment row; do not wait for an inverse
+ -- lock ordering. Abort/retry rather than permit a deadlock.
+ IF NOT pg_try_advisory_xact_lock(hashtextextended(
+   'financeiro:student:'||NEW.escola_id::text||':'||NEW.aluno_id::text,0))
+ THEN RAISE EXCEPTION 'FINANCEIRO: pagamento em processamento; tente novamente.' USING ERRCODE='40001'; END IF;
  -- All writers converge here. Lock titles before inspecting payment evidence.
  PERFORM 1 FROM public.mensalidades mn WHERE mn.escola_id=NEW.escola_id
    AND mn.matricula_id=NEW.id AND mn.aluno_id=NEW.aluno_id
  ORDER BY mn.id FOR UPDATE;
+
+ -- Never change academic context while an external reference or submitted
+ -- payment is live: local cancellation cannot revoke an external commitment.
+ IF EXISTS(SELECT 1 FROM public.mensalidades mn
+   WHERE mn.escola_id=NEW.escola_id AND mn.matricula_id=NEW.id
+    AND (EXISTS(SELECT 1 FROM public.pagamentos p WHERE p.escola_id=NEW.escola_id AND p.mensalidade_id=mn.id AND p.status::text='pending')
+     OR EXISTS(SELECT 1 FROM public.payment_references r WHERE r.school_id=NEW.escola_id AND r.obligation_id=mn.id AND r.status::text IN ('pending','active'))))
+ THEN RAISE EXCEPTION 'FINANCEIRO: existe um pagamento ou referência em processamento; tente novamente após conciliação.' USING ERRCODE='P1064'; END IF;
 
  IF NOT v_same_class AND EXISTS (
    SELECT 1 FROM public.mensalidades mn WHERE mn.escola_id=NEW.escola_id
@@ -77,7 +243,10 @@ BEGIN
  LOOP
    v_total := v_total+1;
    v_reason := NULL;
-   IF v_bill.turma_id IS DISTINCT FROM OLD.turma_id AND v_bill.turma_id IS NOT NULL THEN
+   IF EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds h
+        WHERE h.mensalidade_id=v_bill.id AND h.escola_id=NEW.escola_id) THEN
+     v_reason := 'revisao_anterior';
+   ELSIF v_bill.turma_id IS DISTINCT FROM OLD.turma_id AND v_bill.turma_id IS NOT NULL THEN
      v_reason := 'origem_divergente';
    ELSIF v_bill.status NOT IN ('pendente','atrasado') OR v_bill.valor_pago_total IS DISTINCT FROM 0
       OR v_bill.fiscal_documento_id IS NOT NULL OR coalesce(v_bill.status_fiscal,'pending')<>'pending'
@@ -116,6 +285,13 @@ BEGIN
    END IF;
    IF v_reason IS NOT NULL THEN
      v_review:=v_review+1;
+     INSERT INTO internal.mensalidade_transfer_holds(mensalidade_id,escola_id,aluno_id,matricula_id,turma_origem_id,turma_destino_id,motivo)
+     VALUES(v_bill.id,NEW.escola_id,NEW.aluno_id,NEW.id,v_bill.turma_id,NEW.turma_id,v_reason)
+     ON CONFLICT(mensalidade_id) DO UPDATE SET turma_destino_id=EXCLUDED.turma_destino_id,updated_at=now()
+       WHERE internal.mensalidade_transfer_holds.escola_id=EXCLUDED.escola_id
+         AND internal.mensalidade_transfer_holds.aluno_id=EXCLUDED.aluno_id
+         AND internal.mensalidade_transfer_holds.matricula_id=EXCLUDED.matricula_id;
+     IF NOT FOUND THEN RAISE EXCEPTION 'FINANCEIRO: bloqueio com contexto inválido.'; END IF;
      INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
      VALUES(NEW.escola_id,auth.uid(),'MATRICULA_FINANCEIRO_REVISAO_NECESSARIA','mensalidades',v_bill.id::text,'super_admin',
        jsonb_build_object('matricula_id',NEW.id,'turma_origem_id',OLD.turma_id,'turma_destino_id',NEW.turma_id,'motivo',v_reason));
@@ -240,6 +416,8 @@ BEGIN
  ) INTO v_historico;
  IF EXISTS(SELECT 1 FROM jsonb_each_text(v_historico) AS h(k,v) WHERE v::integer>0) AND NOT coalesce(p_confirmar_historico,false)
  THEN RAISE EXCEPTION 'CONFIRMACAO: Revise o histórico e confirme a preservação dos registos anteriores.'; END IF;
+ IF NOT pg_try_advisory_xact_lock(hashtextextended('financeiro:student:'||v_m.escola_id::text||':'||v_m.aluno_id::text,0))
+ THEN RAISE EXCEPTION 'FINANCEIRO: pagamento em processamento; tente novamente.' USING ERRCODE='40001'; END IF;
  -- Lock all monthly records (including paid ones) before moving the enrollment.
  -- Settlements racing with this correction must finish first or see the new price.
  PERFORM 1 FROM public.mensalidades mn
