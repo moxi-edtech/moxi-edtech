@@ -19,7 +19,6 @@ export type PublishedSubjectMatrix = {
   curso_curriculo_id: string | null;
 };
 export type SubjectName = { id: string; nome: string | null };
-export type AlternateTeacherAssignment = { turma_id: string; disciplina_id: string };
 
 export type TeacherAcademicAssignment = {
   id: string;
@@ -39,13 +38,11 @@ export function selectTeacherCanonicalAssignments(scope: {
   links: ReadonlyArray<CanonicalClassSubject>;
   matrices: ReadonlyArray<PublishedSubjectMatrix>;
   subjects: ReadonlyArray<SubjectName>;
-  alternate: ReadonlyArray<AlternateTeacherAssignment>;
   publishedCurriculumIds: ReadonlySet<string>;
 }): TeacherAcademicAssignment[] {
   const classes = new Map(scope.classes.map((turma) => [turma.id, turma]));
   const matrices = new Map(scope.matrices.map((matrix) => [matrix.id, matrix]));
   const names = new Map(scope.subjects.map((subject) => [subject.id, subject.nome]));
-  const alternate = new Set(scope.alternate.map((row) => `${row.turma_id}:${row.disciplina_id}`));
   const unique = new Map<string, TeacherAcademicAssignment>();
   const seenCanonical = new Map<string, string>();
   const ambiguous = new Set<string>();
@@ -67,9 +64,8 @@ export function selectTeacherCanonicalAssignments(scope: {
       continue;
     }
     seenCanonical.set(key, link.id);
-    // Legacy-only ownership is compatible only if the canonical offering has no
-    // explicit owner. A stale alternate link cannot grant access to another teacher.
-    if (link.professor_id ? link.professor_id !== scope.professorId : !alternate.has(key)) continue;
+    // Compatibility mirrors cannot grant academic access.
+    if (link.professor_id !== scope.professorId) continue;
     unique.set(key, {
       id: link.id,
       turma_disciplina_id: link.id,

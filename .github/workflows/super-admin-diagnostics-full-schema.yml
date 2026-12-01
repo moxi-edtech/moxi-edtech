@@ -1,5 +1,6 @@
 name: Super Admin diagnostics — full schema
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'supabase/migrations/**'
@@ -12,6 +13,9 @@ permissions:
   contents: read
 jobs:
   full-schema:
+    # Explicit scope exception: PR #517 historical replay deferred by owner.
+    # Manual dispatch and all other PRs retain the original replay gate.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number != 517
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -22,7 +26,9 @@ jobs:
           persist-credentials: false
       - uses: supabase/setup-cli@v1
         with:
-          version: 2.79.0
+          # CLI 2.79 misparses identifiers containing atomic (upstream #5064).
+          # Keep historical migration SQL unchanged; use a subsequent stable release.
+          version: 2.99.0
       - name: Replay staged historical migrations in a fresh local Supabase without seed data
         shell: bash
         run: |

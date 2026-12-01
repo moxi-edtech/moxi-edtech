@@ -9,7 +9,6 @@ export const PROFESSOR_RESOURCE_404_ROUTES = [
   "/api/professor/aulas/iniciar",
   "/api/professor/pauta",
   "/api/professor/periodos",
-  "/api/professor/planos-aula",
   "/api/professor/presencas",
   "/api/professor/profile",
   "/api/professor/turmas/[id]/horario"

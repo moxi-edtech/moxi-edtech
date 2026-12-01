@@ -1,4 +1,4 @@
-import { reportProfessor404 } from "@/lib/server/professor-http-404";
+import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -32,17 +32,9 @@ const PlanSchema = z.object({
 async function getContext(supabase: any, userId: string, turmaId: string, disciplinaId: string) {
   const escolaId = await resolveEscolaIdForUser(supabase, userId);
   if (!escolaId) return { error: NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 }) };
-  const [{ data: professor }, { data: turma }] = await Promise.all([
-    supabase.from("professores").select("id").eq("escola_id", escolaId).eq("profile_id", userId).maybeSingle(),
-    supabase.from("turmas").select("id, curso_id, classe_id").eq("escola_id", escolaId).eq("id", turmaId).maybeSingle(),
-  ]);
-  if (!professor?.id || !turma?.curso_id || !turma?.classe_id) return { error: NextResponse.json({ ok: false, error: "Professor ou turma inválida" }, { status: 403 }) };
-  const { data: matriz } = await supabase.from("curso_matriz").select("id").eq("escola_id", escolaId).eq("curso_id", turma.curso_id).eq("classe_id", turma.classe_id).eq("disciplina_id", disciplinaId).eq("ativo", true).maybeSingle();
-  if (!matriz?.id) return { error: reportProfessor404(escolaId, "/api/professor/planos-aula", NextResponse.json({ ok: false, error: "Disciplina não pertence à turma" }, { status: 404 })) };
-  const { data: assignment } = await supabase.from("turma_disciplinas").select("id, professor_id").eq("escola_id", escolaId).eq("turma_id", turmaId).eq("curso_matriz_id", matriz.id).maybeSingle();
-  const { data: shared } = await supabase.from("turma_disciplinas_professores").select("id").eq("escola_id", escolaId).eq("turma_id", turmaId).eq("disciplina_id", disciplinaId).eq("professor_id", professor.id).limit(1);
-  if (!assignment?.id || (assignment.professor_id !== professor.id && !(shared ?? []).length)) return { error: NextResponse.json({ ok: false, error: "Professor não atribuído a esta disciplina" }, { status: 403 }) };
-  return { escolaId, professorId: professor.id, turmaDisciplinaId: assignment.id };
+  const assignment = await resolveProfessorAcademicContext({ supabase, escolaId, userId, turmaId, disciplinaId, requireActiveYear: true });
+  if (!assignment) return { error: NextResponse.json({ ok: false, error: "Professor não atribuído a esta disciplina" }, { status: 403 }) };
+  return { escolaId, professorId: assignment.professorId, turmaDisciplinaId: assignment.turmaDisciplinaId };
 }
 
 export async function GET(req: Request) {

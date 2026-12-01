@@ -37,6 +37,7 @@ export const sidebarConfig: SidebarConfig = {
     { href: "/super-admin", label: "Dashboard", icon: "LayoutDashboard" },
     { href: "/super-admin/health", label: "Saúde", icon: "HeartPulse" },
     { href: "/super-admin/diagnostics", label: "Diagnostics", icon: "Activity" },
+    { href: "/super-admin/klasse-connect", label: "KLASSE Connect", icon: "RadioTower" },
     { href: "/super-admin/escolas", label: "Escolas", icon: "Building2" },
     { href: "/super-admin/centros-formacao", label: "Centros Formação", icon: "GraduationCap" },
     { href: "/super-admin/onboarding", label: "Onboarding", icon: "UserPlus", badge: "Novo" },
@@ -51,6 +52,7 @@ export const sidebarConfig: SidebarConfig = {
   operacoes: [
     { href: "/escola/[escolaId]/operacoes/dashboard", label: "Dashboard", icon: "LayoutDashboard" },
     { href: "/escola/[escolaId]/operacoes/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
+    { href: "/escola/[escolaId]/operacoes/comunicacao/sms", label: "KLASSE Connect", icon: "RadioTower" },
     { href: "/escola/[escolaId]/operacoes/alunos", label: "Alunos", icon: "Users" },
     {
       href: "/escola/[escolaId]/operacoes/matriculas",
@@ -162,10 +164,11 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     {
-      href: "/escola/[escolaId]/operacoes/comunicacao/whatsapp",
-      label: "WhatsApp KLASSE",
+      href: "/escola/[escolaId]/operacoes/comunicacao",
+      label: "Comunicações",
       icon: "MessageSquare",
       children: [
+        { href: "/escola/[escolaId]/operacoes/comunicacao", label: "Visão geral" },
         { href: "/escola/[escolaId]/operacoes/comunicacao/whatsapp", label: "Central WhatsApp" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/comunicacao", label: "Configurar sessão" },
       ],
@@ -207,6 +210,7 @@ export const sidebarConfig: SidebarConfig = {
   admin: [
     { href: "/escola/[escolaId]/admin/dashboard", label: "Dashboard", icon: "LayoutDashboard" },
     { href: "/escola/[escolaId]/admin/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
+    { href: "/escola/[escolaId]/admin/comunicacao/sms", label: "KLASSE Connect", icon: "RadioTower" },
     { href: "/escola/[escolaId]/admin/alunos", label: "Alunos", icon: "Users" },
     {
       href: "/escola/[escolaId]/secretaria/admissoes",
@@ -240,7 +244,10 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     { href: "/escola/[escolaId]/admin/avisos", label: "Avisos", icon: "Megaphone" },
-    { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "WhatsApp KLASSE", icon: "MessageSquare" },
+    { href: "/escola/[escolaId]/admin/comunicacao", label: "Comunicações", icon: "MessageSquare", children: [
+      { href: "/escola/[escolaId]/admin/comunicacao", label: "Visão geral" },
+      { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "Central WhatsApp" },
+    ] },
     { href: "/escola/[escolaId]/admin/ai/actions", label: "Central IA", icon: "ClipboardList" },
     { href: "/escola/[escolaId]/horarios/quadro", label: "Horários", icon: "CalendarClock" },
     {
@@ -298,7 +305,10 @@ export const sidebarConfig: SidebarConfig = {
     { href: "/escola/[escolaId]/secretaria/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
     { href: "/escola/[escolaId]/secretaria/recebimentos", label: "Recebimentos", icon: "Wallet" },
     { href: "/escola/[escolaId]/secretaria/acesso", label: "Acesso ao Portal", icon: "KeyRound" },
-    { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "WhatsApp KLASSE", icon: "MessageSquare" },
+    { href: "/escola/[escolaId]/operacoes/comunicacao", label: "Comunicações", icon: "MessageSquare", children: [
+      { href: "/escola/[escolaId]/operacoes/comunicacao", label: "Visão geral" },
+      { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "Central WhatsApp" },
+    ] },
     {
       href: "/escola/[escolaId]/secretaria/turmas",
       label: "Turmas",

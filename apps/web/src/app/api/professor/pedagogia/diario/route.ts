@@ -1,3 +1,5 @@
+import { readTeacherAssignments } from "@/lib/professor/read-teacher-assignments";
+import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRoleInSchool } from "@/lib/authz";
@@ -38,13 +40,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Professor sem perfil pedagógico", next_action: { type: "contact_admin", label: "Contactar a secretaria", href: "/professor/avisos" } }, { status: 403 });
     }
 
-    const { data: assignments } = await supabase
-      .from("turma_disciplinas_professores")
-      .select("turma_id")
-      .eq("escola_id", escolaId)
-      .eq("professor_id", professor.id)
-      .limit(100);
-    const turmaIds = Array.from(new Set((assignments ?? []).map((row) => row.turma_id).filter(Boolean)));
+    const year = await resolveAcademicYearScope(supabase, { escolaId });
+    const { items: assignments } = await readTeacherAssignments(supabase, user.id, { escolaId, anoLetivoId: year.id });
+    const turmaIds = Array.from(new Set(assignments.map(row => row.turma.id)));
     if (turmaIds.length === 0) {
       return NextResponse.json({ ok: false, error: "Não possui turmas atribuídas", next_action: { type: "contact_admin", label: "Contactar a secretaria", href: "/professor/avisos" } }, { status: 403 });
     }
@@ -55,6 +53,7 @@ export async function POST(request: Request) {
       .eq("escola_id", escolaId)
       .eq("aluno_id", parsed.data.aluno_id)
       .in("turma_id", turmaIds)
+      .eq("session_id", year.id)
       .in("status", ["ativa", "ativo"])
       .limit(1)
       .maybeSingle();

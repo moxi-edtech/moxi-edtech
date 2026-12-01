@@ -1,0 +1,139 @@
+name: KLASSE Connect modem
+on:
+  pull_request:
+    paths:
+      - 'services/klasse-connect/**'
+      - 'apps/web/src/app/api/workers/klasse-connect/**'
+      - '.github/workflows/klasse-connect-modem.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/klasse-connect/**'
+      - '.github/workflows/klasse-connect-modem.yml'
+permissions:
+  contents: read
+jobs:
+  modem-probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: services/klasse-connect
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v
+      - run: python probe.py --help
+      - run: python probe.py --list
+
+  gateway-db:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: connect_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gateway authorization and presence contract (disposable fixture)
+        env:
+          PGPASSWORD: test-only
+        run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_gateway.sql
+      - name: Concurrent automatic modem association (disposable fixture)
+        env:
+          PGPASSWORD: test-only
+        run: python3 services/klasse-connect/db/test_setup_concurrency.py
+      - name: Install exact existing platform rate-limit fixture and test Connect guard
+        env:
+          PGPASSWORD: test-only
+        run: |
+          python3 services/klasse-connect/db/prepare_rate_limit_fixture.py | psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1
+          psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_request_limit.sql
+      - name: Distributed API guard saturation (concurrent PostgreSQL connections)
+        env:
+          PGPASSWORD: test-only
+        run: python3 services/klasse-connect/db/test_request_saturation.py
+      - name: Queue contract
+        env:
+          PGPASSWORD: test-only
+        run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_queue.sql
+      - name: Concurrent gateway claims and starts
+        env:
+          PGPASSWORD: test-only
+        run: python3 services/klasse-connect/db/test_concurrency.py
+      - name: Central authorization, privacy and test quota
+        env:
+          PGPASSWORD: test-only
+        run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_central.sql
+
+      - name: Finance SMS live source and authorization contract
+        env:
+          PGPASSWORD: test-only
+        run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_integrations.sql
+
+      - name: Automation policy, consent and source deduplication
+        env:
+          PGPASSWORD: test-only
+        run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_automations.sql
+
+      - name: Payment, receipt and attendance automation source contracts
+        env:
+          PGPASSWORD: test-only
+        run: psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_operational_automations.sql
+
+      - name: Concurrent collective SMS reservations (isolated PG17 fixture)
+        env:
+          PGPASSWORD: test-only
+        run: python3 services/klasse-connect/db/test_manual_concurrency.py
+
+      - name: Historical RAA human and service parity (isolated PG17 fixture)
+        env:
+          PGPASSWORD: test-only
+        run: |
+          psql -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE connect_raa_test'
+          psql -h localhost -U postgres -d connect_raa_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_renewal_raa_parity.sql
+
+      - name: Central automation policy successor — ACL, inheritance and isolation
+        env:
+          PGPASSWORD: test-only
+        run: psql -X -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_central_automation_policy.sql
+      - name: Central policy concurrency — real PostgreSQL pairing and START races
+        env:
+          PGPASSWORD: test-only
+        run: python3 services/klasse-connect/db/test_central_policy_concurrency.py
+
+  windows-pilot-package:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: services/klasse-connect
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python -m pip install -r requirements.txt -r requirements-build.txt
+      - run: python -m unittest -v test_windows_store
+      - name: Build unsigned pilot installer candidate
+        run: |
+          ./windows/Build-Installer.ps1 -Phase Payload
+          ./windows/Build-Installer.ps1 -Phase Installer
+      - name: Windows real install, reopen and uninstall smoke
+        timeout-minutes: 20
+        run: ./windows/Test-Installer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klasse-connect-windows-unsigned-candidate
+          path: services/klasse-connect/dist/KLASSE-Connect-Setup.exe
+          if-no-files-found: error
+          retention-days: 7

@@ -281,6 +281,7 @@ export async function resolveRaaProgressionForMatricula(
   supabase: any,
   escolaId: string,
   matricula: { id: string; aluno_id?: string | null; turma_id: string },
+  options: { canonicalOnly?: boolean } = {},
 ): Promise<RaaProgressionServerResult> {
   const { data: databaseResult, error: databaseError } = await supabase.rpc(
     "resolve_raa_progression_for_matricula",
@@ -293,7 +294,7 @@ export async function resolveRaaProgressionForMatricula(
     const databaseDisciplinas = (databaseResult.disciplinas ?? []) as Array<{ disciplina_id: string; status: RaaAcademicStatus }>
     // The database has already resolved eligibility. Re-reading classifications
     // would incorrectly require a paid boletim to rematriculate.
-    const legal = databaseResult.grade_details_restricted === true ? null : await resolveDecretoDecision(
+    const legal = options.canonicalOnly || databaseResult.grade_details_restricted === true ? null : await resolveDecretoDecision(
       supabase,
       escolaId,
       matricula.id,
@@ -359,6 +360,8 @@ export async function resolveRaaProgressionForMatricula(
     }
     throw databaseError
   }
+
+  if (options.canonicalOnly) throw new RaaProgressionUnavailableError('ACADEMIC_RESULT_INVALID', 'A decisão académica oficial está indisponível.')
 
   const [links, { data: config, error: configError }] = await Promise.all([
     loadCanonicalRaaLinks(supabase, escolaId, matricula.turma_id),

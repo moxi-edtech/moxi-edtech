@@ -1,6 +1,8 @@
 export function usePathname() {
   // The theme preview exercises admin mode; other fixtures keep their student path.
   const search = new URLSearchParams(window.location.search);
+  if (search.get("story") === "connect-school") return "/escola/fixture/operacoes/comunicacao/sms";
+  if (search.get("story") === "connect-super-admin") return "/super-admin/klasse-connect";
   if (search.get("story") === "theme-switcher") {
     const portal = search.get("portal");
     if (portal === "super-admin") return "/super-admin";

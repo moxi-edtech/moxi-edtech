@@ -22,6 +22,9 @@ on:
       - 'apps/web/src/components/providers/ThemeProvider.tsx'
       - 'apps/web/src/app/globals.css'
       - 'apps/web/visual-harness/**'
+      - 'apps/web/src/components/klasse-connect/**'
+      - 'apps/web/scripts/visual/klasse-connect-composer.mjs'
+      - 'apps/web/scripts/visual/klasse-connect-portals.mjs'
       - 'apps/web/src/lib/sidebarPresentation.ts'
       - 'apps/web/src/lib/sidebarNav.ts'
       - 'apps/web/src/components/layout/klasse/Sidebar.tsx'
@@ -102,6 +105,14 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/sidebar-overflow.mjs
+      - name: SMS composer desktop and mobile interactions (synthetic)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/klasse-connect-composer.mjs
+      - name: Connect central and diagnostics responsive interactions
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/klasse-connect-portals.mjs
       - name: Capture synthetic responsive/zoom matrix
         if: ${{ !cancelled() }}
         env:

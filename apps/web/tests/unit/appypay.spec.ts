@@ -11,10 +11,11 @@ const paid = (r = reference()): Charge => ({ id: r.provider_reference_id, mercha
 
 // In-memory PostgREST contract double. No real tenant data or charges are touched.
 class Store {
-  tables: Record<string, any[]> = { mensalidades: [{ id: 'obligation1', escola_id: school, valor: 1500, valor_pago_total: 0, status: 'pendente' }], payment_references: [], payment_provider_events: [], finance_payment_intents: [], payment_provider_transactions: [] };
+  tables: Record<string, any[]> = { mensalidades: [{ id: 'obligation1', escola_id: school, aluno_id: 'student1', valor: 1500, valor_pago_total: 0, status: 'pendente' }], payment_references: [], payment_provider_events: [], finance_payment_intents: [], payment_provider_transactions: [] };
   confirms = 0;
   failTable = '';
   concurrentBalanceChange = false;
+  collectionHeld = false;
   from(table: string) {
     let op = 'select'; let payload: any; let options: any = {}; const predicates: ((r: any) => boolean)[] = [];
     const matches = () => this.tables[table].filter(r => predicates.every(p => p(r)));
@@ -49,6 +50,7 @@ class Store {
     }; return q;
   }
   async rpc(name: string, args: any) {
+    if (name === 'financeiro_estado_cobranca_mensalidade') return { data: { ok: true, bloqueada: this.collectionHeld }, error: null };
     assert.equal(name, 'appypay_confirm_payment');
     if (this.concurrentBalanceChange) return { data: null, error: { message: 'APPYPAY_BALANCE_CHANGED' } };
     const intent = this.tables.finance_payment_intents.find(r => r.id === args.p_intent_id);
@@ -205,3 +207,15 @@ test('duplicate callback preserves the original paid_at timestamp', async () => 
   assert.equal(store.tables.payment_references[0].paid_at, '2026-10-01T09:00:00Z');
   assert.equal(store.confirms, 1);
 });
+
+ test('a held monthly obligation cannot issue or reuse a reference; verified money is queued for technical review', async () => {
+  const store = new Store(), r = reference(); store.collectionHeld = true;
+  let calls = 0;
+  await assert.rejects(issueReference(db(store), { createReference: async () => { calls++; } } as any, school, 'provider1', 'obligation1'), /indisponível/);
+  store.tables.payment_references.push(r);
+  await assert.rejects(issueReference(db(store), {} as any, school, 'provider1', 'obligation1'), /indisponível/);
+  assert.equal(calls, 0);
+  assert.equal((await reconcileCharge(db(store), clientFor(paid(r)), r)).status, 'manual_review');
+  assert.equal(store.confirms, 0);
+  assert.equal(store.tables.payment_provider_events[0].status, 'manual_review');
+ });

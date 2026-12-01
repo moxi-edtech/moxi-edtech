@@ -10,6 +10,10 @@ import { requireFinanceChargeMessages } from '@/lib/school-profile/guards';
 export const dynamic = 'force-dynamic';
 
 const NovaCampanhaSchema = z.object({
+  sms: z.object({
+    key: z.string().uuid(), consent: z.literal(true), school: z.string().uuid(),
+    targets: z.array(z.object({ matricula: z.string().uuid(), version: z.string().regex(/^[a-f0-9]{64}$/) })).min(1),
+  }).optional(),
   nome: z.string().min(1, 'Nome da campanha é obrigatório.'),
   canal: z.enum(['whatsapp', 'sms', 'email', 'push']),
   templateId: z.string().uuid('Template inválido').optional().nullable(),
@@ -63,6 +67,20 @@ export async function POST(request: Request) {
       operation: 'WRITE',
     });
 
+    if (canal === 'sms') {
+      const sms = parsedBody.data.sms;
+      if (request.headers.get('origin') !== new URL(request.url).origin || sms?.school !== escolaId)
+        return NextResponse.json({error:'Contexto da escola inválido.'},{status:403});
+      if (process.env.KLASSE_CONNECT_ENABLED !== 'true' || process.env.KLASSE_CONNECT_QUEUE_ENABLED !== 'true' || process.env.KLASSE_CONNECT_FINANCE_ENABLED !== 'true')
+        return NextResponse.json({error:'SMS financeiro indisponível.'},{status:403});
+      if (!sms || destinatariosTipo !== 'selecionados' || templateId || parsedBody.data.mensagemPersonalizada || Date.parse(dataAgendamento)>Date.now()+30000)
+        return NextResponse.json({error:'Seleccione os contactos para uma cobrança SMS imediata.'},{status:409});
+      const {data:campaign,error:failure}=await (supabase as any).rpc('klasse_sms_finance_campaign',{
+        p_school:escolaId,p_year:academicContext.anoLetivoId,p_key:sms.key,p_name:nome,p_targets:sms.targets,
+      });
+      if(failure) return NextResponse.json({error: failure.code==='42501'?'Sem autorização para esta cobrança.':failure.code==='22023'?'Contactos, dívidas ou disponibilidade alterados. Actualize o Radar.':'Sem confirmação. Repita o mesmo pedido.'},{status:failure.code==='42501'?403:failure.code==='22023'?409:503});
+      return NextResponse.json({ok:true,campaign});
+    }
     if (destinatariosIds?.length) {
       const { data: memberships, error: membershipError } = await supabase
         .from('matriculas')

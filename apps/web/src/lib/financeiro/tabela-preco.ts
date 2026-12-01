@@ -93,6 +93,7 @@ export async function resolveTabelaPreco(
       .order("ano_letivo", { ascending: false })
       .order("updated_at", { ascending: false })
       .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
       .limit(1);
 
     const { data, error } = await prioritized;
