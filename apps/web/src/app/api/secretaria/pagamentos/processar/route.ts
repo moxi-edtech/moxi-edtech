@@ -1,3 +1,4 @@
+import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
 import { NextResponse } from "next/server";
 import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
 import { resolveCheckoutOriginMatricula } from "@/lib/financeiro/checkout-origin";
@@ -307,6 +308,8 @@ export async function POST(request: Request) {
   );
 
   if (batchError) {
+    const conflict=archivedStudentConflictResponse(batchError,escolaId,"balcao.payment.batch");
+    if(conflict)return conflict;
     console.error("[SECRETARIA-PAGAMENTOS-BATCH][RPC_ERROR]", {
       message: batchError.message,
       code: batchError.code ?? null,
