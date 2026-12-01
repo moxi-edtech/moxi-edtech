@@ -1,0 +1,71 @@
+name: Archived student integrity · PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - 'supabase/migration_candidates/archived_student_integrity_guard.sql'
+      - 'supabase/tests/archived_student_integrity*.sql'
+      - '.github/workflows/archived-student-integrity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: archived_integrity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d archived_integrity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: archived_integrity
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install candidate and execute contracts
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/archived_student_integrity_guard.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_contract.sql
+      - name: Concurrent identity creation and historical payment
+        run: |
+          set -euo pipefail
+          PGAPPNAME=archive_identity_writer psql -v ON_ERROR_STOP=1 <<'SQL' > /tmp/archive-identity-writer.log 2>&1 &
+          BEGIN;
+          INSERT INTO public.alunos(id,escola_id,nome,data_nascimento,bi_numero)
+          VALUES('10000000-0000-4000-8000-000000000009','20000000-0000-4000-8000-000000000001','Histórico Único','2012-01-01','E999');
+          SELECT pg_sleep(5);
+          COMMIT;
+          SQL
+          writer=$!
+          ready=0
+          for i in $(seq 1 40); do
+            if [ "$(psql -Atc "SELECT count(*) FROM pg_stat_activity WHERE application_name='archive_identity_writer' AND wait_event='PgSleep'")" = "1" ]; then
+              ready=1
+              break
+            fi
+            sleep .1
+          done
+          if [ "$ready" != 1 ]; then
+            cat /tmp/archive-identity-writer.log
+            exit 1
+          fi
+          if psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.pagamentos(escola_id,aluno_id,valor_pago,status) VALUES('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003',777,'settled')" > /tmp/archive-payment.log 2>&1; then
+            cat /tmp/archive-payment.log
+            echo "Concurrent identity conflict was missed"
+            exit 1
+          fi
+          wait "$writer"
+          grep -F 'ARCHIVED_STUDENT_IDENTITY_CONFLICT' /tmp/archive-payment.log
+          test "$(psql -Atc 'SELECT count(*) FROM public.pagamentos WHERE valor_pago=777')" = "0"
