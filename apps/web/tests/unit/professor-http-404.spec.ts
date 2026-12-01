@@ -56,3 +56,20 @@ test("missing pages and endpoints return actual HTTP status, and the admin reade
   assert.match(read("lib/server/professor-http-404-reader.ts"),/\.eq\("command_center_source", "server_operation"\)/);
   assert.match(read("lib/server/professor-http-404-reader.ts"),/\.limit\(51\)/);
 });
+
+test("404 metadata rejects malformed types and cross-category route templates", () => {
+  const routes = [...HTTP_404_PAGE_ROUTES, HTTP_404_API_FALLBACK, ...PROFESSOR_RESOURCE_404_ROUTES];
+  for (const route of routes) {
+    assert.equal(HTTP_404_ACTIONS.filter(action => isHttp404Route(action, route)).length, 1, route);
+    for (const action of HTTP_404_ACTIONS) {
+      assert.equal(isHttp404Route(action, route + "?secret=1"), false);
+      assert.equal(isHttp404Route(action, route + "/"), false);
+    }
+    for (const action of [null, undefined, {}, "constructor", "__proto__"]) {
+      assert.equal(isHttp404Route(action, route), false);
+    }
+  }
+  for (const invalid of [null, undefined, {}, [], 404, "12345678-1234-1234-1234-123456789abc "]) {
+    assert.equal(isCorrelationId(invalid), false);
+  }
+});
