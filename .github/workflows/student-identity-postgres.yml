@@ -5,6 +5,8 @@ on:
       - 'supabase/migration_candidates/student_identity_*.sql'
       - 'supabase/migration_candidates/student_integrity_*.sql'
       - 'supabase/tests/student_identity_*.sql'
+      - 'supabase/scripts/build_student_integrity_migration.py'
+      - 'supabase/migrations/*_student_integrity_canonical.sql'
       - '.github/workflows/student-identity-postgres.yml'
 permissions:
   contents: read
@@ -127,7 +129,28 @@ jobs:
                  ('10000000-0000-4000-8000-000000000022','20000000-0000-4000-8000-000000000001','Alias Teste','2013-03-03','AL123');
           SQL
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20280105000000_archived_student_integrity_guard.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_rpc_integration.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_guard.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/student_identity_review.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_contract.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/student_identity_combined_contract.sql
+
+  formalize-incremental-migration:
+    needs: [disposable-postgres, combined-archived-contract]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.79.0
+      - name: Generate and verify forward-only migration
+        run: |
+          set -euo pipefail
+          supabase migration new --help
+          python3 supabase/scripts/build_student_integrity_migration.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: student-integrity-incremental-migration
+          path: /tmp/student-integrity-migration/*.sql
+          if-no-files-found: error
