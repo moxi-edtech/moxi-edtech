@@ -9,7 +9,7 @@ Referência visual: [original](https://www.figma.com/design/tIk9zH78wEf3f0TJBWSo
 | S03 | identificação vazia → preenchida → Perguntas | inputs, selects, texto, caret, CTA |
 | S04 | pergunta vazia → enunciado digitado | editor, texto, cursor, teclado |
 | S05 | Fórmula → Criar expressão livre → 2x + 4 = 12 → Inserir fórmula | teclas, expressão vectorial por elemento, cursor |
-| S06 | cotação incompleta → quatro questões de 5 valores | campo, cotação, indicador 20/20, navegação |
+| S06 | equação, fracções, potências/raízes e geometria → 20/20 | numeradores, denominadores, expoentes, radicais, campos, cotação e navegação |
 | S07 | editor → Pré-visualizar | botão, preview A4, scroll |
 | S08 | prévia → Enviar para revisão → Confirmar → em revisão | CTA, confirmação, estado |
 | S09 | escola abre lista → prova em revisão | shell desktop real, filtros, linha, detalhe |
@@ -24,3 +24,7 @@ Camadas persistentes: device, viewport/clip, shell, modal/surface, modal/header,
 Pendências: validar a sequência de edição da expressão em viewport real de referência sem gravar; revalidar componentes do Figma original e shell escola. Estado visual confirmado: Publicada. Ver state-matrix.md para campos, condições e camadas. Gerar lote 01 primeiro após o gate; lote 02 depois. Sem nova chamada ao Figma neste commit.
 
 A matriz detalhada [state-matrix.md](state-matrix.md) prevalece sobre a descrição abreviada desta tabela. Não gastar quota até validar os gates.
+
+## Fixture canónica
+
+Usar [prova-matematica-demo.json](prova-matematica-demo.json) como única fonte de conteúdo. Reutilizar as expressões e enunciados sem substituições. Os elementos matemáticos e figura opcional devem manter camadas editáveis no Figma, mesmo quando a aplicação recebe imagem raster. Não representar importação de SVG no produto. Confirmar perfil e figura antes de homologar. Preservar os 12 IDs de cena e acrescentar os subestados S06-C/D/E conforme matriz.

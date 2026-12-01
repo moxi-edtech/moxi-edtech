@@ -1,4 +1,4 @@
-# EP01 — Matriz de estados e contrato de camadas v2
+# EP01 — Matriz de estados e contrato de camadas v3
 
 Produto: 7bd8001eda67e7dfbfaaaa915a89d7558ca3ed59. UI canónica: [primeiro Figma](https://www.figma.com/design/tIk9zH78wEf3f0TJBWSopN), professor mobile node 1:140 (ID registado, ainda não revalidado). Sem captura como activo final. Roteiro de 55 s proposto; subestados não equivalem a frames finais de vídeo.
 
@@ -14,13 +14,16 @@ Produto: 7bd8001eda67e7dfbfaaaa915a89d7558ca3ed59. UI canónica: [primeiro Figma
 | EP01-S03-B | 03 | 7.ª classe · Matemática (opção inclui curso); 1.º trimestre; Duração (min.) 45; Título automático | valor, caret, campos, resumo |
 | EP01-S03-C | 03 | Agendamento Por agendar e Opções avançadas recolhidos; Série A; apresentação automática; Perguntas habilitado | details, resumo, CTA |
 | EP01-S04-A | 04 | Pergunta discursiva; editor de enunciado; cotação ainda incompleta | Tipo, editor, barra, Opções, footer |
-| EP01-S04-B | 04 | Digitar «Resolve a equação:» | texto editável, caret, teclado externo |
+| EP01-S04-B | 04 | Digitar «Resolva a seguinte equação, apresentando os cálculos:» | texto editável, caret, teclado externo |
 | EP01-S05-A | 05 | Tocar Fórmula; Expressão matemática; Criar expressão livre / Modelos matemáticos / Cancelar | editor, botões, catálogo fechado |
 | EP01-S05-B | 05 | Expressão livre; Número / variável e ferramentas matemáticas rápidas | canvas, slots, input, operadores, CTA |
 | EP01-S05-C | 05 | Construir 2x + 4 = 12 com slots e operadores; Inserir fórmula | tokens separados, foco, teclado, CTA |
 | EP01-S05-D | 05 | Expressão inserida no enunciado, retomar edição | rich text, fórmula vectorial, caret |
 | EP01-S06-A | 06 | Cotação 5; barra 5/20 | input, valor, barra |
-| EP01-S06-B | 06 | Adicionar perguntas restantes, uma por vez; 10/20, 15/20, 20/20 | navegação, enunciados, campos, barra |
+| EP01-S06-B | 06 | Q02: inserir 3/4 + 2/3 − 1/6; cotação 5; total 10/20 | numeradores, denominadores, barras, operadores, foco, cotação |
+| EP01-S06-C | 06 | Q03: inserir 3² + √49 − 2³; cotação 5; total 15/20 | base, expoente, radical, radicando, operadores, foco |
+| EP01-S06-D | 06 | Q04: rectângulo 8 cm × 5 cm, área e perímetro; cotação 5 | enunciado, figura facultativa, dimensões, cotação |
+| EP01-S06-E | 06 | Total 20/20; barra completa verde | indicador, barra, CTA de prévia |
 | EP01-S07-A | 07 | Pré-visualizar; documento com quatro questões | preview, página, footer, scroll |
 | EP01-S08-A | 08 | Enviar para revisão; confirmação «Confirmar: Guardar e enviar para revisão?» | CTA, área de confirmação, Cancelar, Confirmar |
 | EP01-S08-B | 08 | Prova persistida; estado Em revisão; preview permanece | header, estado, preview |
@@ -58,7 +61,7 @@ Produto: 7bd8001eda67e7dfbfaaaa915a89d7558ca3ed59. UI canónica: [primeiro Figma
 
 ## Dados e continuidade
 
-Usar o mesmo conjunto de quatro perguntas do roteiro, 5 valores cada, total 20/20; escola e turma sintéticas. Não duplicar dados de produção. 45 min é valor escolhido para a narrativa. Ano lectivo e nomenclatura do curso devem corresponder às opções do ambiente fictício. Os textos finais e a folha A4 devem corresponder à prévia.
+Usar exclusivamente [prova-matematica-demo.json](prova-matematica-demo.json) e [prova-matematica-demo.md](prova-matematica-demo.md), 5 valores cada, total 20/20; escola e turma sintéticas. Não duplicar dados de produção. 45 min é valor escolhido para a narrativa. Ano lectivo e nomenclatura do curso devem corresponder às opções do ambiente fictício. Os textos finais e a folha A4 devem corresponder à prévia.
 
 ## Contrato de geração
 
@@ -66,3 +69,7 @@ Usar o mesmo conjunto de quatro perguntas do roteiro, 5 valores cada, total 20/2
 - Camadas: device (externo), viewport/clip, shell, modal/header, modal/content, modal/footer, field/label, field/value, field/caret, action, gesture, camera. Cada texto, ícone, operador, botão e segmento de barra é editável separadamente. Não usar SVG monolítico.
 - Estados persistentes compartilham componente principal e variantes, sem duplicar tokens. Clonar somente quando necessário; conservar a primeira entrega intacta. Importar/consolidar componentes nativos com variáveis e instâncias verificadas.
 - Gate pendente: reabrir Figma original, validar fonte Sora, componentes, layout desktop escolar e correspondência exacta do editor matemático; verificar permissões e quota; validar script de geração antes de escrever. Auditoria de código não é homologação visual. Nenhuma chamada Figma nesta revisão.
+
+### Continuidade matemática
+
+Q02 usa estruturas de fracção, com preenchimento de numerador e denominador; Q03 usa potência e raiz. Confirmar o percurso de foco no RecursiveFormulaEditor antes de desenhar. Q04 tem enunciado autónomo e figura opcional; importação de imagem suportada em ProvasWorkspace quando o perfil permite, não ferramenta de desenho. Escolher presença ou ausência da figura uma única vez e manter na prévia, revisão e impressão. Gabarito exclusivamente interno. IDs anteriores preservados; S06-C/D/E adicionados.

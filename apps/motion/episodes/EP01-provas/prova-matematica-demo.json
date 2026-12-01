@@ -1,0 +1,55 @@
+{
+  "id": "EP01-MATH-01",
+  "version": 1,
+  "synthetic": true,
+  "school": "Escola Demonstração KLASSE",
+  "type": "Prova Trimestral",
+  "subject": "Matemática",
+  "grade": "7.ª classe",
+  "academicYear": "2026/2027",
+  "term": 1,
+  "series": "A",
+  "durationMinutes": 45,
+  "totalCent": 2000,
+  "questions": [
+    {
+      "id": "Q01",
+      "topic": "Equações",
+      "prompt": "Resolva a seguinte equação, apresentando os cálculos:",
+      "formula": "2x+4=12",
+      "scoreCent": 500,
+      "answer": "x = 4"
+    },
+    {
+      "id": "Q02",
+      "topic": "Operações com números racionais",
+      "prompt": "Calcule e apresente o resultado na forma de fracção irredutível:",
+      "formula": "\\frac{3}{4}+\\frac{2}{3}-\\frac{1}{6}",
+      "scoreCent": 500,
+      "answer": "5/4"
+    },
+    {
+      "id": "Q03",
+      "topic": "Potências e raízes",
+      "prompt": "Determine o valor da expressão:",
+      "formula": "3^{2}+\\sqrt{49}-2^{3}",
+      "scoreCent": 500,
+      "answer": "8"
+    },
+    {
+      "id": "Q04",
+      "topic": "Geometria",
+      "prompt": "Considere um rectângulo com comprimento de 8 cm e largura de 5 cm. Calcule a área e o perímetro do rectângulo.",
+      "figure": {
+        "kind": "rectangle",
+        "widthCm": 8,
+        "heightCm": 5,
+        "alt": "Rectângulo com comprimento de 8 cm e largura de 5 cm",
+        "status": "optional_pending_visual_validation"
+      },
+      "scoreCent": 500,
+      "answer": "Área: 40 cm²; perímetro: 26 cm"
+    }
+  ],
+  "notes": "Fixture documental para Motion, não payload da API; tópicos e respostas são metadados de produção, não conteúdo adicional visível na prova. Conteúdo curricular oficial não homologado. Figura facultativa, enunciado autónomo. A versão visual deverá ser idêntica na elaboração, revisão e impressão."
+}

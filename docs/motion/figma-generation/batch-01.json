@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "batch": "01",
   "title": "Professor — criação de provas",
   "status": "draft_blocked_pending_validation",
@@ -68,7 +68,10 @@
     "Referência professor mobile aprovada",
     "Reutilizar node professor 1:140 e drawer original",
     "Confirmar navegação via Elaborar ou editar prova",
-    "Conferir editor livre e teclado real antes de desenhar"
+    "Conferir editor livre e teclado real antes de desenhar",
+    "Preservar quatro perguntas e 2000 centésimos de valor em todos os estados",
+    "Definir figura Q04 uma vez, sem inventar ferramenta geométrica",
+    "Conferir montagem da fracção e potência/raiz com camadas independentes"
   ],
   "rules": {
     "noScreenshots": true,
@@ -83,7 +86,8 @@
     "nodeIds": [],
     "homologated": false
   },
-  "note": "Matriz de estados detalhada e rótulos auditados no snapshot; bloqueado até inspecção visual do primeiro Figma e validação de layout, editor e script. Nenhuma geração efectuada.",
+  "note": "Conteúdo matemático canónico definido; manter bloqueio até homologação visual, dependências e script de geração.",
   "stateMatrix": "apps/motion/episodes/EP01-provas/state-matrix.md",
-  "frameRange": "EP01-S01-A–EP01-S08-B"
+  "frameRange": "EP01-S01-A–EP01-S08-B",
+  "contentFixture": "apps/motion/episodes/EP01-provas/prova-matematica-demo.json"
 }
