@@ -374,7 +374,7 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
     }
     let sqlForFiscalScan = executableSql;
     if (name === "20280103000000_atomic_enrollment_tuition_sync.sql") {
-      if (createHash("sha256").update(content, "utf8").digest("hex") !== "2315b4f2f773bf849131e0928a7ed245538db7cf30d04036c536be6f5775ab2b") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "2a59ff89fe4fc217c9088aa21069e1f013490e2f2d92c8db46ba45517393d037") {
         violations.push("Tuition integrity migration differs from reviewed candidate: " + path);
       }
       for (const token of [

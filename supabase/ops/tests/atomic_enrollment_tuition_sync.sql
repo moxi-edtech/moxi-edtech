@@ -523,5 +523,29 @@ BEGIN
  THEN RAISE EXCEPTION 'Unsafe hold released'; END IF;
  PERFORM set_config('klasse.fixture_super_admin','off',true);
 END $review$;
+-- The fixture's historical protection is intentionally stronger than the real
+-- canonical settlement/reversal RPC. Disable only that fixture-only guard
+-- inside this rolled-back transaction to exercise legitimate balance writes.
+ALTER TABLE public.mensalidades DISABLE TRIGGER fixture_monthly_guard;
+DO $settlement_reversal$
+DECLARE v_id uuid;
+BEGIN
+ INSERT INTO public.mensalidades(escola_id,aluno_id,matricula_id,turma_id,ano_letivo,status,valor,valor_previsto,valor_pago_total)
+ VALUES('11111111-1111-1111-1111-111111111111','eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee','dddddddd-dddd-dddd-dddd-dddddddddddd','35353535-3535-4535-8535-353535353535','2026','pendente',4000,4000,0)
+ RETURNING id INTO v_id;
+ UPDATE public.mensalidades SET status='pago',valor_pago_total=4000 WHERE id=v_id;
+ UPDATE public.mensalidades SET status='pago_parcial',valor_pago_total=2000 WHERE id=v_id;
+ IF NOT EXISTS(SELECT 1 FROM public.mensalidades WHERE id=v_id AND status='pago_parcial' AND valor_pago_total=2000)
+ THEN RAISE EXCEPTION 'Legitimate partial reversal was blocked'; END IF;
+ -- A hold must continue to reject an increase, even after a partial reversal.
+ INSERT INTO internal.mensalidade_transfer_holds(mensalidade_id,escola_id,aluno_id,matricula_id,turma_origem_id,turma_destino_id,motivo)
+ VALUES(v_id,'11111111-1111-1111-1111-111111111111','eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee','dddddddd-dddd-dddd-dddd-dddddddddddd','35353535-3535-4535-8535-353535353535','35353535-3535-4535-8535-353535353535','evidencia_financeira');
+ BEGIN
+   UPDATE public.mensalidades SET status='pago',valor_pago_total=4000 WHERE id=v_id;
+   RAISE EXCEPTION 'Held title accepted settlement';
+ EXCEPTION WHEN SQLSTATE 'P1061' THEN NULL; END;
+END $settlement_reversal$;
+ALTER TABLE public.mensalidades ENABLE TRIGGER fixture_monthly_guard;
+
 ROLLBACK;
 \echo 'Atomic enrollment tuition synchronization regression passed'

@@ -95,7 +95,9 @@ CREATE OR REPLACE FUNCTION internal.guard_mensalidade_liquidacao_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $settle$
 BEGIN
  IF coalesce(NEW.valor_pago_total,0)>coalesce(OLD.valor_pago_total,0)
-   OR (NEW.status IN ('pago','pago_parcial','parcial') AND NEW.status IS DISTINCT FROM OLD.status)
+   OR (NEW.status IN ('pago','pago_parcial','parcial') AND NEW.status IS DISTINCT FROM OLD.status
+       AND NOT (OLD.status='pago' AND NEW.status IN ('pago_parcial','parcial')
+         AND coalesce(NEW.valor_pago_total,0)<coalesce(OLD.valor_pago_total,0)))
  THEN
    PERFORM internal.assert_mensalidade_cobravel_v1(OLD.escola_id,OLD.aluno_id,OLD.id,NULL);
  END IF;
