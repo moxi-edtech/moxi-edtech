@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "batch": "01",
   "title": "Professor — criação de provas",
   "status": "draft_blocked_pending_validation",
@@ -86,8 +86,16 @@
     "nodeIds": [],
     "homologated": false
   },
-  "note": "Conteúdo matemático canónico definido; manter bloqueio até homologação visual, dependências e script de geração.",
+  "note": "Conteúdo matemático canónico definido; manter bloqueio até homologação visual, dependências e script de geração. Referência original do professor reinspeccionada; reutilizar nodes registados. Homologação de novos frames permanece pendente.",
   "stateMatrix": "apps/motion/episodes/EP01-provas/state-matrix.md",
   "frameRange": "EP01-S01-A–EP01-S08-B",
-  "contentFixture": "apps/motion/episodes/EP01-provas/prova-matematica-demo.json"
+  "contentFixture": "apps/motion/episodes/EP01-provas/prova-matematica-demo.json",
+  "referenceNodes": "docs/motion/figma-generation/reference-nodes.json",
+  "referenceInspection": {
+    "access": "confirmed",
+    "dashboardVisual": "inspected",
+    "nativeStructure": "confirmed",
+    "bindings": "pending",
+    "newFrames": "not_generated"
+  }
 }

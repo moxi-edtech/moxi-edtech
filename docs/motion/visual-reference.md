@@ -40,3 +40,26 @@ O GitHub é fonte de comportamento e de estados reais; o primeiro Figma é fonte
 ## Decisão reafirmada — 01/12/2026
 
 O fundador confirmou expressamente a primeira entrega Figma como referência de UI. Prioridade absoluta: manter a linguagem visual desse ficheiro. Não usar o ZIP nem o MP4 conceptual como base. A referência deve ser reaberta e inspeccionada antes de qualquer mutação; os IDs acima são registos anteriores, não uma nova leitura. Se a quota impedir essa inspecção, o lote permanece bloqueado. Preparar tudo no GitHub antes de usar Figma.
+
+## Reinspecção do mestre — 01/12/2026
+
+Acesso pela conta colaboradora Motion confirmado. O dashboard professor foi visualmente inspeccionado em 390×1370. O layout preserva card âmbar com assinatura cultural, topbar branca, fundo neutro, cartões brancos com contorno, ícones cinza e navegação activa em verde. O mestre é a referência aprovada pelo fundador; esta reinspecção não homologa as novas telas do EP01.
+
+| Elemento original | ID | Dimensões / posição |
+|---|---|---|
+| Dashboard professor | 1:140 | 390×1370 |
+| Topbar | 1:141 | 390×65 |
+| Conteúdo rolável | 1:152 | x12, y78, 366×1177 |
+| PortalBottomNav | 1:276 | y1302, 390×70 |
+| Drawer turma | 1:933 | 390×844 |
+| Topbar drawer | 1:934 | 390×65 |
+| Welcome card original | 1:945 | x12, y80, 366×180 |
+| Overlay | 1:985 | 390×844 |
+| PortalSheet | 1:986 | y84, 390×760 |
+| Drawer chamada | 1:1021 | sheet 1:1074 |
+| Drawer notas | 1:1110 | sheet 1:1163 |
+| Professor desktop | 1:1638 | 1440×1000, sidebar 1:1639, topbar 1:1655, conteúdo 1:1666 |
+
+Estrutura nativa confirmada: dashboard com 39 layers de texto, shell e conteúdo separados; drawers com overlay e sheet independentes. Não foi inspeccionada a tipografia exacta, vínculos de variáveis, instâncias ou layout do editor de provas nesta rodada. A altura do dashboard excede a viewport narrativa de 844 px: manter topbar e bottom nav fixas no recorte, conteúdo rolável sem escala artificial; corrigir eventual extrapolação de 2 px do bottom nav no clone, não no original. 
+
+O nome fictício visível no original é «Escola Fictícia de Testes»; nos clones EP01 substituir apenas o texto para «Escola Demonstração KLASSE» conforme fixture, preservando estilo e continuidade. Não alterar o mestre. O drawer original é de turma, não de provas: reutilizar estrutura visual, reconstruir conteúdo de Provas conforme código auditado. O desktop professor não é shell de Administração/Secretaria; estes continuam pendentes. Nenhuma mutação Figma realizada.

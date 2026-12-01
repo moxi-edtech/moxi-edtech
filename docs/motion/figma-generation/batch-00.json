@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "batch": "00",
   "title": "Foundations",
   "status": "draft_blocked_pending_validation",
@@ -82,5 +82,13 @@
     "nodeIds": [],
     "homologated": false
   },
-  "note": "Manifesto de escopo inicial. Preencher especificação de cada frame e estado antes da chamada de geração."
+  "note": "Manifesto de escopo inicial. Preencher especificação de cada frame e estado antes da chamada de geração. Referência original do professor reinspeccionada; reutilizar nodes registados. Homologação de novos frames permanece pendente.",
+  "referenceNodes": "docs/motion/figma-generation/reference-nodes.json",
+  "referenceInspection": {
+    "access": "confirmed",
+    "dashboardVisual": "inspected",
+    "nativeStructure": "confirmed",
+    "bindings": "pending",
+    "newFrames": "not_generated"
+  }
 }

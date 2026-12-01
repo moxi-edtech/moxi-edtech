@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "status": "reference_inspected_partial",
+  "fileKey": "tIk9zH78wEf3f0TJBWSopN",
+  "page": "Page 1",
+  "dashboard": {
+    "id": "1:140",
+    "width": 390,
+    "height": 1370,
+    "topbar": "1:141",
+    "scrollContent": "1:152",
+    "bottomNav": "1:276",
+    "textLayers": 39
+  },
+  "drawer": {
+    "frame": "1:933",
+    "width": 390,
+    "height": 844,
+    "topbar": "1:934",
+    "welcomeCard": "1:945",
+    "overlay": "1:985",
+    "sheet": "1:986",
+    "sheetY": 84,
+    "sheetHeight": 760
+  },
+  "attendance": {
+    "frame": "1:1021",
+    "sheet": "1:1074"
+  },
+  "grades": {
+    "frame": "1:1110",
+    "sheet": "1:1163"
+  },
+  "desktopProfessor": {
+    "frame": "1:1638",
+    "width": 1440,
+    "height": 1000,
+    "sidebar": "1:1639",
+    "topbar": "1:1655",
+    "content": "1:1666"
+  },
+  "scope": "Read-only inspection; dashboard screenshot and native structure of five frames. No new frames generated. Tokens, component bindings and school shells pending."
+}
