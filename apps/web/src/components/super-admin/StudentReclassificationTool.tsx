@@ -333,7 +333,7 @@ export default function StudentReclassificationTool() {
                   {reviews.map((review) => (
                     <div key={review.mensalidade_id} className="rounded-xl border border-border p-3 text-sm">
                       <p className="font-medium text-foreground">{review.data_vencimento ?? "Sem competência"} · {new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA" }).format(Number(review.valor))}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{review.motivo.replaceAll("_", " ")}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{review.motivo.replace(/_/g, " ")}</p>
                       <button type="button" disabled={Boolean(retryingId) || isSubmitting} onClick={() => retryReview(review.mensalidade_id)}
                         className="mt-2 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50">
                         {retryingId === review.mensalidade_id && <Loader2 className="h-4 w-4 animate-spin" />}
