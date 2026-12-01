@@ -43,6 +43,7 @@ jobs:
           PY
           python3 supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
           python3 services/klasse-connect/db/build_migration.py /tmp/klasse-connect-migration
+          python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/klasse-connect-migration
       - uses: actions/upload-artifact@v4
         with:
           name: klasse-connect-forward-migration

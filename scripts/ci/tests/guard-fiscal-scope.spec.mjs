@@ -19,8 +19,9 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 83 previously reviewed migrations + the exact Connect admin_financeiro role patch.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 84);
+  // 84 previously reviewed migrations + exactly the SHA256-pinned Connect provisioning migration.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 85);
+  assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280102000000_klasse_connect_school_provisioning.sql"));
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20271204020000_operational_receipt_batch_ssot.sql"));
   const reativacao = "20271119093000_matricula_desistencia_reativacao_v2.sql";
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has(reativacao));
@@ -587,4 +588,39 @@ test("PR #477: operational receipt SSOT permits only the audited migration and p
   assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n-- changed").some(x=>x.includes("Connect role migration differs from reviewed SQL")));
   assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nSELECT public.agt_activate();").some(x=>x.includes("Fiscal/AGT activation")));
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280101000101_unreviewed_role.sql"])[0],/Unapproved database migration/);
+});
+
+test("Connect provisioning migration is exact, content-pinned and remains subject to fiscal freeze", () => {
+  const name="20280102000000_klasse_connect_school_provisioning.sql";
+  const path="supabase/migrations/"+name;
+  const content=readFileSync(path,"utf8");
+  assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has(name));
+  assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n-- changed").some(x=>x.includes("Connect provisioning migration differs")));
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nSELECT public.agt_activate();").some(x=>x.includes("Fiscal/AGT activation")));
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nALTER TABLE classe_connect_private.school_modem DISABLE ROW LEVEL SECURITY;").some(x=>x.includes("disable RLS")));
+  for (const hostile of [
+    "CREATE TABLE public.fiscal_config(enabled boolean);",
+    "CREATE TABLE public.saft_exports(id uuid);",
+    "SELECT public.agt_activate();",
+  ]) {
+    const errors=checkFiscalAndSchemaScope([path],()=>content+"\n"+hostile);
+    assert.ok(errors.some(x=>x.includes("Connect provisioning migration differs")),hostile);
+    assert.ok(errors.some(x=>x.includes("Fiscal/AGT activation")),hostile);
+  }
+  for (const hostile of [
+    "UPDATE public.pagamentos SET valor_pago=1;",
+    "UPDATE public.mensalidades SET status='pago';",
+    "DELETE FROM public.notas;",
+    "ALTER TABLE klasse_connect_private.school_modem DISABLE ROW LEVEL SECURITY;",
+  ]) {
+    const errors=checkFiscalAndSchemaScope([path],()=>content+"\n"+hostile);
+    assert.ok(errors.some(x=>x.includes("Connect provisioning migration differs")),hostile);
+    assert.ok(errors.some(x=>x.includes("cannot rewrite academic/financial records or disable RLS")),hostile);
+  }
+  for (const hostile of [
+    "GRANT EXECUTE ON FUNCTION public.klasse_connect_school_provisioning(uuid,uuid,jsonb,jsonb) TO authenticated;",
+    "GRANT ALL ON TABLE klasse_connect_private.school_provisioning_pending TO anon;",
+  ]) assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n"+hostile).some(x=>x.includes("Connect provisioning migration differs")),hostile);
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280102000001_unreviewed.sql"])[0],/Unapproved database migration/);
 });

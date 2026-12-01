@@ -11,9 +11,12 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  // PR #523: exact candidate bytes; no change to fiscal modules or scanner.
+  "20280103000000_atomic_enrollment_tuition_sync.sql",
   // PR #517: exact candidate SMS schema; digest and existing fiscal scanner both enforced.
   "20280101000000_klasse_connect_gateway.sql",
   "20280101000100_klasse_connect_admin_financeiro_access.sql",
+  "20280102000000_klasse_connect_school_provisioning.sql",
   // PR #477: only the tested operational receipt contract; fiscal scanner still applies.
   "20271204020000_operational_receipt_batch_ssot.sql",
   "20261028211345_lifecycle_p0_revoke_legacy_writers_20261028.sql",
@@ -361,7 +364,33 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
         violations.push("Connect migration cannot rewrite academic/financial records or disable RLS: " + path);
       }
     }
+    if (name === "20280102000000_klasse_connect_school_provisioning.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "a9659f53d99d496f9936a6070904a8663cc90cfec5a7afb9c6d98815480025d6") {
+        violations.push("Connect provisioning migration differs from reviewed SQL: " + path);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
+        violations.push("Connect provisioning cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+    }
     let sqlForFiscalScan = executableSql;
+    if (name === "20280103000000_atomic_enrollment_tuition_sync.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "2315b4f2f773bf849131e0928a7ed245538db7cf30d04036c536be6f5775ab2b") {
+        violations.push("Tuition integrity migration differs from reviewed candidate: " + path);
+      }
+      for (const token of [
+        "ALTER TABLE internal.mensalidade_transfer_holds ENABLE ROW LEVEL SECURITY",
+        "REVOKE ALL ON TABLE internal.mensalidade_transfer_holds FROM PUBLIC,anon,authenticated,service_role",
+        "CREATE TRIGGER trg_sync_matricula_financeiro_turma_v1",
+        "FOR UPDATE",
+        "public.klasse_percentagem_bolsa_parcial",
+        "P1061", "P1063", "P1064",
+      ]) if (!content.includes(token)) violations.push("Tuition integrity guard missing: " + token);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|notas|historico_anos|historico_disciplinas)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
+        violations.push("Tuition migration cannot rewrite historical payments or disable security: " + path);
+      }
+      // Only the existing protective, read-only checks are exempted.
+      sqlForFiscalScan = executableSql.replace(/\bv_bill\.fiscal_documento_id IS NOT NULL OR coalesce\(v_bill\.status_fiscal,'pending'\)<>'pending'/g, "");
+    }
     if (name === "20271202030000_bolsa_integral_matricula_ssot.sql") {
       for (const token of [
         "ADD COLUMN IF NOT EXISTS bolsa_integral boolean NOT NULL DEFAULT false",
