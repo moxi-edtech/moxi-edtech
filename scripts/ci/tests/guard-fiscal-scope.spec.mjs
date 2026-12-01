@@ -588,3 +588,15 @@ test("PR #477: operational receipt SSOT permits only the audited migration and p
   assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nSELECT public.agt_activate();").some(x=>x.includes("Fiscal/AGT activation")));
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280101000101_unreviewed_role.sql"])[0],/Unapproved database migration/);
 });
+
+test("Connect provisioning migration is exact, content-pinned and remains subject to fiscal freeze", () => {
+  const name="20280102000000_klasse_connect_school_provisioning.sql";
+  const path="supabase/migrations/"+name;
+  const content=readFileSync(path,"utf8");
+  assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has(name));
+  assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n-- changed").some(x=>x.includes("Connect provisioning migration differs")));
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nSELECT public.agt_activate();").some(x=>x.includes("Fiscal/AGT activation")));
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nALTER TABLE classe_connect_private.school_modem DISABLE ROW LEVEL SECURITY;").some(x=>x.includes("disable RLS")));
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280102000001_unreviewed.sql"])[0],/Unapproved database migration/);
+});
