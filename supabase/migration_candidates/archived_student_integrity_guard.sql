@@ -74,10 +74,10 @@ CREATE FUNCTION internal.assert_archived_student_write(p_school uuid,p_student u
 LANGUAGE plpgsql VOLATILE SET search_path='' AS $$
 DECLARE a public.alunos%ROWTYPE;
 BEGIN
- IF p_student IS NULL THEN RAISE EXCEPTION 'STUDENT_CONTEXT_MISSING' USING ERRCODE='23514'; END IF;
+ IF p_student IS NULL OR p_school IS NULL THEN RAISE EXCEPTION 'STUDENT_CONTEXT_MISSING' USING ERRCODE='23514'; END IF;
  -- FOR SHARE serializes against deletion/archival and changes in identity.
  -- Active students do not touch the per-school write fence.
- SELECT * INTO a FROM public.alunos WHERE id=p_student AND (p_school IS NULL OR escola_id=p_school) FOR SHARE;
+ SELECT * INTO a FROM public.alunos WHERE id=p_student AND escola_id=p_school FOR SHARE;
  IF NOT FOUND OR a.escola_id IS NULL THEN RAISE EXCEPTION 'STUDENT_CONTEXT_MISMATCH' USING ERRCODE='23514'; END IF;
  IF a.deleted_at IS NULL THEN RETURN; END IF;
  PERFORM internal.archived_identity_fence(a.escola_id);
@@ -101,7 +101,7 @@ END $$;
 REVOKE ALL ON FUNCTION internal.assert_archived_enrollment_write(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION internal.guard_archived_payment_write() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE m public.mensalidades%ROWTYPE;
+DECLARE m public.mensalidades%ROWTYPE; i public.pagamento_intents%ROWTYPE;
 BEGIN
  IF TG_OP='UPDATE' THEN
    IF (NEW.escola_id,NEW.aluno_id,NEW.mensalidade_id,NEW.valor_pago,NEW.status,NEW.pagamento_intent_id)
@@ -111,7 +111,15 @@ BEGIN
       (NEW.escola_id,NEW.aluno_id,NEW.mensalidade_id,NEW.valor_pago,NEW.pagamento_intent_id)
       IS NOT DISTINCT FROM (OLD.escola_id,OLD.aluno_id,OLD.mensalidade_id,OLD.valor_pago,OLD.pagamento_intent_id) THEN RETURN NEW; END IF;
  END IF;
+ IF TG_OP='UPDATE' AND (NEW.escola_id,NEW.aluno_id,NEW.mensalidade_id,NEW.pagamento_intent_id) IS DISTINCT FROM (OLD.escola_id,OLD.aluno_id,OLD.mensalidade_id,OLD.pagamento_intent_id) THEN
+   IF OLD.aluno_id IS NOT NULL THEN PERFORM internal.assert_archived_student_write(OLD.escola_id,OLD.aluno_id); END IF;
+ END IF;
  IF NEW.aluno_id IS NOT NULL THEN PERFORM internal.assert_archived_student_write(NEW.escola_id,NEW.aluno_id); END IF;
+ IF NEW.pagamento_intent_id IS NOT NULL THEN
+   SELECT * INTO i FROM public.pagamento_intents WHERE id=NEW.pagamento_intent_id AND escola_id=NEW.escola_id FOR SHARE;
+   IF NOT FOUND OR (NEW.aluno_id IS NOT NULL AND i.aluno_id IS DISTINCT FROM NEW.aluno_id) THEN RAISE EXCEPTION 'STUDENT_CONTEXT_MISMATCH' USING ERRCODE='23514'; END IF;
+   PERFORM internal.assert_archived_student_write(i.escola_id,i.aluno_id);
+ END IF;
  IF NEW.mensalidade_id IS NOT NULL THEN
    SELECT * INTO m FROM public.mensalidades WHERE id=NEW.mensalidade_id AND escola_id=NEW.escola_id FOR SHARE;
    IF NOT FOUND OR (NEW.aluno_id IS NOT NULL AND m.aluno_id IS DISTINCT FROM NEW.aluno_id) THEN RAISE EXCEPTION 'STUDENT_CONTEXT_MISMATCH' USING ERRCODE='23514'; END IF;
@@ -158,11 +166,32 @@ END $$;
 REVOKE ALL ON FUNCTION internal.guard_archived_monthly_write() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER zz_archived_monthly_write BEFORE INSERT OR UPDATE ON public.mensalidades FOR EACH ROW EXECUTE FUNCTION internal.guard_archived_monthly_write();
 
+CREATE FUNCTION internal.guard_archived_enrollment_write() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF TG_OP='UPDATE' THEN
+   IF (NEW.escola_id,NEW.aluno_id,NEW.turma_id,NEW.session_id,NEW.ano_letivo)
+      IS NOT DISTINCT FROM (OLD.escola_id,OLD.aluno_id,OLD.turma_id,OLD.session_id,OLD.ano_letivo)
+      AND (NEW.ativo IS NOT TRUE OR OLD.ativo IS TRUE)
+      AND (NEW.status IS NOT DISTINCT FROM OLD.status OR NEW.status NOT IN ('ativo','ativa','active','matriculado'))
+   THEN RETURN NEW; END IF;
+   IF (NEW.escola_id,NEW.aluno_id) IS DISTINCT FROM (OLD.escola_id,OLD.aluno_id) THEN
+     PERFORM internal.assert_archived_student_write(OLD.escola_id,OLD.aluno_id);
+   END IF;
+ END IF;
+ PERFORM internal.assert_archived_student_write(NEW.escola_id,NEW.aluno_id);
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION internal.guard_archived_enrollment_write() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER zz_archived_enrollment_write BEFORE INSERT OR UPDATE ON public.matriculas FOR EACH ROW EXECUTE FUNCTION internal.guard_archived_enrollment_write();
+
 CREATE FUNCTION internal.guard_archived_grade_write() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  IF TG_OP='UPDATE' THEN
    IF (NEW.escola_id,NEW.matricula_id,NEW.avaliacao_id,NEW.valor,NEW.is_isento)
       IS NOT DISTINCT FROM (OLD.escola_id,OLD.matricula_id,OLD.avaliacao_id,OLD.valor,OLD.is_isento) THEN RETURN NEW; END IF;
+ END IF;
+ IF TG_OP='UPDATE' AND (NEW.escola_id,NEW.matricula_id) IS DISTINCT FROM (OLD.escola_id,OLD.matricula_id) THEN
+   PERFORM internal.assert_archived_enrollment_write(OLD.escola_id,OLD.matricula_id);
  END IF;
  PERFORM internal.assert_archived_enrollment_write(NEW.escola_id,NEW.matricula_id);
  RETURN NEW;
@@ -204,7 +233,7 @@ CREATE FUNCTION public.archived_student_integrity_cases(p_after uuid DEFAULT NUL
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER STABLE SET search_path='' AS $$
 DECLARE v jsonb;
 BEGIN
- IF auth.uid() IS NULL OR NOT coalesce(public.is_super_admin(),false) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ IF auth.uid() IS NULL OR NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND p.deleted_at IS NULL AND p.role::text='super_admin') THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
  SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.id),'[]'::jsonb) INTO v FROM (
    SELECT a.id,a.escola_id,a.numero_processo,a.deleted_at,
      (SELECT count(*) FROM internal.archived_identity_matches(a.escola_id,a.id,coalesce(nullif(btrim(a.nome),''),a.nome_completo),a.data_nascimento,a.bi_numero,a.numero_documento)) AS candidates,
