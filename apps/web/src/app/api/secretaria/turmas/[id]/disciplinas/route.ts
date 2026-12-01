@@ -94,7 +94,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         : Promise.resolve({ data: [] as any[] }),
       supabase
         .from('turmas')
-        .select('id, ano_letivo_id, ano_letivo, curso_id, classe_id')
+        .select('id, ano_letivo_id, ano_letivo, curso_id, classe_id, regime_docencia, professor_titular_id')
         .eq('escola_id', escolaId)
         .eq('id', turmaId)
         .maybeSingle(),
@@ -421,6 +421,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         turma: {
           id: turmaRes.data?.id ?? turmaId,
           ano_letivo_id: turmaRes.data?.ano_letivo_id ?? null,
+          regime_docencia: turmaRes.data?.regime_docencia ?? null,
+          professor_titular_id: turmaRes.data?.professor_titular_id ?? null,
         },
         professor: { id: professorId, nome: profile?.nome ?? null, email: profile?.email ?? null },
         horarios: assignment?.horarios ?? null,
