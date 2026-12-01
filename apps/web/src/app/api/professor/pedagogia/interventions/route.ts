@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRoleInSchool } from "@/lib/authz";
@@ -45,6 +46,6 @@ export async function PATCH(request: Request) {
   if (authz.error) return authz.error;
   const { data, error } = await supabase.from("intervencoes_pedagogicas").update({ status: parsed.data.status, completed_at: parsed.data.status === "concluida" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", parsed.data.id).eq("escola_id", escolaId).or(`created_by.eq.${user.id},assigned_to.eq.${user.id}`).select("id, status, completed_at, updated_at").maybeSingle();
   if (error) return noStore({ ok: false, error: error.message }, { status: 400 });
-  if (!data) return noStore({ ok: false, error: "Intervenção não encontrada", next_action: { type: "reload_queue", label: "Actualizar fila", href: "/professor/intervencoes" } }, { status: 404 });
+  if (!data) return reportProfessor404(escolaId, "/api/professor/pedagogia/interventions", noStore({ ok: false, error: "Intervenção não encontrada", next_action: { type: "reload_queue", label: "Actualizar fila", href: "/professor/intervencoes" } }, { status: 404 }));
   return noStore({ ok: true, item: data, next_action: { type: "reload_queue", label: "Voltar à fila", href: "/professor/intervencoes" } });
 }

@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
       .eq("escola_id", escolaId)
       .eq("professor_id", professor.id)
       .maybeSingle();
-    if (!aula) return NextResponse.json({ ok: false, error: "Aula não encontrada" }, { status: 404 });
+    if (!aula) return reportProfessor404(escolaId, "/api/professor/aulas/iniciar", NextResponse.json({ ok: false, error: "Aula não encontrada" }, { status: 404 }));
     await assertProfessorLessonAssignmentYear(supabase, escolaId, aula.turma_disciplina_id, body.ano_letivo_id);
     const { data: offering } = await supabase.from("turma_disciplinas").select("turma_id").eq("escola_id", escolaId).eq("id", aula.turma_disciplina_id).maybeSingle();
     if (!offering?.turma_id || !await resolveProfessorAcademicContext({ supabase, escolaId, userId: auth.user.id, turmaId: offering.turma_id,
@@ -103,7 +104,7 @@ export async function POST(req: Request) {
   }
 
   const aulaId = body.aula_id;
-  if (!aulaId) return NextResponse.json({ ok: false, error: "Aula não encontrada" }, { status: 404 });
+  if (!aulaId) return reportProfessor404(escolaId, "/api/professor/aulas/iniciar", NextResponse.json({ ok: false, error: "Aula não encontrada" }, { status: 404 }));
 
   const { data, error } = await supabase.rpc("professor_iniciar_aula", {
     p_escola_id: escolaId,

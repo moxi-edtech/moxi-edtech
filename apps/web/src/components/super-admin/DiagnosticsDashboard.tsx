@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Professor404Panel } from "./Professor404Panel";
 import { ConnectDiagnostics } from "./ConnectDiagnostics";
 
 type OutboxSummaryEntry = {
@@ -104,6 +105,7 @@ export default function DiagnosticsDashboard() {
         })}
       </section>
 
+      <Professor404Panel revision={revision} />
       {data?.sms&&<section className="rounded-xl border border-border bg-card p-4">
         <h2 className="text-sm font-semibold text-klasse-green">KLASSE Connect · últimas 24 horas</h2>
         <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">

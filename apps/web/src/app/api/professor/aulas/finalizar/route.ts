@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
   if (!professor?.id) return NextResponse.json({ ok: false, error: "Professor não encontrado" }, { status: 403 });
 
   const { data: aula } = await supabase.from("aulas").select("data, inicio_previsto, fim_previsto, turma_disciplina_id").eq("id", parsed.data.aula_id).eq("escola_id", escolaId).eq("professor_id", professor.id).maybeSingle();
-  if (!aula) return NextResponse.json({ ok: false, error: "Aula não encontrada" }, { status: 404 });
+  if (!aula) return reportProfessor404(escolaId, "/api/professor/aulas/finalizar", NextResponse.json({ ok: false, error: "Aula não encontrada" }, { status: 404 }));
   await assertProfessorLessonAssignmentYear(supabase, escolaId, aula.turma_disciplina_id, parsed.data.ano_letivo_id);
   if (!isWithinSchoolLessonWindow(aula.data, aula.inicio_previsto, aula.fim_previsto)) {
     return NextResponse.json({ ok: false, error: "A aula só pode ser finalizada durante o horário desta disciplina." }, { status: 409 });

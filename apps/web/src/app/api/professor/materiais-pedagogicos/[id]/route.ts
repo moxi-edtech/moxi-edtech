@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -41,6 +42,6 @@ export async function PATCH(
     .select("id, titulo, status, published_at, updated_at")
     .maybeSingle();
   if (error) return noStore({ ok: false, error: error.message }, { status: 400 });
-  if (!item) return noStore({ ok: false, error: "Material não encontrado", next_action: { type: "return_to_materials", label: "Voltar aos materiais", href: "/professor/materiais" } }, { status: 404 });
+  if (!item) return reportProfessor404(escolaId, "/api/professor/materiais-pedagogicos/[id]", noStore({ ok: false, error: "Material não encontrado", next_action: { type: "return_to_materials", label: "Voltar aos materiais", href: "/professor/materiais" } }, { status: 404 }));
   return noStore({ ok: true, item });
 }

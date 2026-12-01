@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createServiceRoleClient } from "@moxi/tenant-sdk";
 import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 import { readOutboxSummary, readOutboxFailures } from "@/lib/server/super-admin-diagnostics";
+import { readProfessor404Events } from "@/lib/server/professor-http-404-reader";
 import { parseFailureFilters } from "@/lib/super-admin/outbox-diagnostics";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,9 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
   try {
     const params = new URL(request.url).searchParams;
+    if (params.get("view") === "http404") {
+      return NextResponse.json({ ok: true, ...await readProfessor404Events() }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     if (params.get("view") === "sms-summary") {
       const headers = { "Cache-Control": "private, no-store" };
       if (process.env.KLASSE_CONNECT_ENABLED !== "true") return NextResponse.json({ok:false,error:"KLASSE Connect indisponível"},{status:503,headers});

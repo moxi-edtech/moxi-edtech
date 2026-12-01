@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server';
 import { isEscolaUuid } from '@/lib/tenant/escolaSlug';
 import { resolveEscolaParam } from '@/lib/tenant/resolveEscolaParam';
 import { logAuthEvent } from '@/lib/auth/logAuthEvent';
+import { isProfessorPagePath, resolveLegacyProfessorPath } from '@/lib/professor/route-contract';
 import {
   buildProductRedirectUrl,
   createMiddlewareSupabaseClient,
@@ -932,6 +933,13 @@ export async function middleware(request: NextRequest) {
     }
   }
 
+  // Bound traffic to missing teacher pages without limiting valid navigation.
+  const professorSuffix = pathname.match(/^\/escola\/[^/]+(\/professor(?:\/.*)?)$/)?.[1]
+    ?? (pathname === '/professor' || pathname.startsWith('/professor/') ? pathname : null);
+  if (professorSuffix && !isProfessorPagePath(professorSuffix) && await isRateLimited(ip, 'PUBLIC')) {
+    return finalizeResponse(request, new NextResponse(null, { status: 429 }), allowedOrigin);
+  }
+
   // 3. Rate Limiting para APIs operacionais (OPERATIONAL)
   if (isOperationalApiPath(pathname)) {
     if (await isRateLimited(ip, 'OPERATIONAL')) {
@@ -1166,6 +1174,21 @@ export async function middleware(request: NextRequest) {
     const deniedUrl = request.nextUrl.clone();
     deniedUrl.pathname = getLandingPathByContext(authContext);
     return finalizeResponse(request, NextResponse.redirect(deniedUrl), allowedOrigin);
+  }
+
+  // Canonicalize only known teacher pages, after session, product and role checks.
+  // Never redirect an unknown URL to a working page or derive a tenant from query input.
+  if ((request.method === 'GET' || request.method === 'HEAD') && isProfessorPagePath(pathname)) {
+    const destination = authContext.escolaId
+      ? resolveLegacyProfessorPath(pathname, authContext.tenantSlug || authContext.escolaId)
+      : null;
+    if (!destination) return finalizeResponse(request, createForbiddenResponse(response, false), allowedOrigin);
+    const url = request.nextUrl.clone();
+    url.pathname = destination;
+    const redirected = NextResponse.redirect(url, 307);
+    applyResponseCookies(response, redirected);
+    redirected.headers.set('Cache-Control', 'private, no-store');
+    return finalizeResponse(request, redirected, allowedOrigin);
   }
 
   return finalizeResponse(request, response, allowedOrigin);

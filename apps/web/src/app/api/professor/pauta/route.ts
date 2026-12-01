@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -93,7 +94,7 @@ export async function GET(req: Request) {
       .eq('id', turmaIdValue)
       .eq('escola_id', escolaId)
       .maybeSingle()
-    if (!turma) return NextResponse.json({ error: 'Turma não encontrada' }, { status: 404 })
+    if (!turma) return reportProfessor404(escolaId, "/api/professor/pauta", NextResponse.json({ error: 'Turma não encontrada' }, { status: 404 }))
     const turmaRow = turma as TurmaRow
     if (!turmaRow.curso_id || !turmaRow.classe_id) {
       return NextResponse.json({ error: 'Turma sem curso/classe associada' }, { status: 422 })
@@ -139,7 +140,7 @@ export async function GET(req: Request) {
     }
 
     if (!turmaDisciplina) {
-      return NextResponse.json({ error: 'Disciplina não atribuída à turma' }, { status: 404 })
+      return reportProfessor404(escolaId, "/api/professor/pauta", NextResponse.json({ error: 'Disciplina não atribuída à turma' }, { status: 404 }))
     }
 
     const professorContext = await resolveProfessorAcademicContext({
