@@ -943,7 +943,7 @@ function OnboardingContent() {
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Plano de Interesse</p><p className="font-bold text-[#1F6B3B]">{PLANOS_INTERESSE.find(p => p.value === form.plano_interesse)?.label}</p></div>
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Trial</p><p className="font-bold text-slate-700">{form.commercial.trial_days || 0} dias</p></div>
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Taxa de Ativação</p><p className="font-bold text-slate-700">Kz {Number(form.commercial.taxa_ativacao || 0).toLocaleString("pt-PT")}</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Mensalidade SaaS</p><p className="font-bold text-slate-700">{monthlyEstimate ? `Kz ${Number(monthlyEstimate).toLocaleString("pt-PT")}` : "A validar"}</p></div>
+                  <div><p className="text-[10px] font-bold text-muted-foreground uppercase mb-0.5">Mensalidade SaaS</p><p className="font-bold text-foreground">{monthlyEstimate ? `Kz ${Number(monthlyEstimate).toLocaleString("pt-PT")}` : "A validar"}</p></div>
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Preset Curricular</p><p className="font-bold text-slate-700">{CURRICULUM_PRESETS.find(p => p.value === form.commercial.curriculum_preset)?.label || "Manual"}</p></div>
                   <div className="col-span-2">
                     <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Classes Activas</p>
