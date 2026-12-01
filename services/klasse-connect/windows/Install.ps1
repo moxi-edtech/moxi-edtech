@@ -2,6 +2,14 @@
 [CmdletBinding()]
 param([switch]$AllowUnsignedPilot)
 $ErrorActionPreference = 'Stop'
+$installStage='preflight'
+# Stable diagnostics only; no path, token, SID or exception text in this record.
+trap {
+    $category=[string]$_.CategoryInfo.Category
+    $line=[int]$_.InvocationInfo.ScriptLineNumber
+    Write-Output ("KLASSE_INSTALL_ERROR stage={0} category={1} line={2} hresult={3}" -f $installStage,$category,$line,$_.Exception.HResult)
+    exit 1
+}
 # Use inbox Windows PowerShell modules, never inherited PowerShell 7/user modules.
 Import-Module "$PSHOME\Modules\ScheduledTasks\ScheduledTasks.psd1" -ErrorAction Stop
 # Signed releases require trusted signatures; unsigned pilot is explicitly selected by the embedded launcher.
@@ -215,11 +223,15 @@ Assert-Shortcut
 foreach ($exe in $executables) {
     if (-not (Test-Path -LiteralPath (Join-Path $src $exe) -PathType Leaf)) { throw 'Pacote incompleto.' }
 }
+$installStage='recover_upgrade'
 Recover-Upgrade
+$installStage='inspect_task'
 $task=Get-ConnectTask -AllowMissing
 # A missing task or missing app is recoverable, including interrupted first installs.
 # Never execute old orphaned binaries: replace them with the verified incoming payload.
-if ($null -eq $task -or -not (Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $repair)) {
+if ($null -eq $task -or -not (Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $repair) -or
+    @($executables | Where-Object { -not (Test-Path -LiteralPath (Join-Path $app $_) -PathType Leaf) }).Count -gt 0) {
+    $installStage='repair_payload'
     if ($task -and $task.State -eq 'Running') { exit 20 }
     if (@(Get-AppProcesses @('KLASSE-Background')).Count -gt 0) { exit 20 }
     Close-SetupWindow
@@ -241,7 +253,9 @@ if ($null -eq $task -or -not (Test-Path -LiteralPath $app) -or (Test-Path -Liter
             Move-Item -LiteralPath $repairCandidate -Destination $app
         }
         if (-not (Test-SamePayload $src $app)) { throw 'Verificação do pacote falhou.' }
+        $installStage='shortcut'
         Ensure-Shortcut
+        $installStage='register_task'
         if ($null -eq $task) { Register-ConnectTask }
         $task=Get-ConnectTask
         if (-not $task.Settings.Enabled) { Enable-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction Stop | Out-Null }
@@ -250,18 +264,21 @@ if ($null -eq $task -or -not (Test-Path -LiteralPath $app) -or (Test-Path -Liter
         # At this point the exact new payload, shortcut and limited task are present.
         Remove-Item -LiteralPath $repair -Recurse -Force
     } finally { $lock.Dispose() }
+    $installStage='launch_wizard'
     Start-Process -FilePath $wizard -ErrorAction Stop
     Write-Host 'KLASSE Connect instalado. Conclua a associação no assistente.'
     return
 }
 if (Test-Path -LiteralPath $app) {
     if (-not (Test-Path -LiteralPath $wizard) -or -not (Test-Path -LiteralPath $background)) { throw 'Instalação anterior incompleta. Dados preservados.' }
+    $installStage='validate_existing'
     $task=Get-ConnectTask
     Ensure-Shortcut
     if (Test-SamePayload $src $app) {
         Start-Process -FilePath $wizard
         return
     }
+    $installStage='upgrade_payload'
     $graceful=Test-Path -LiteralPath (Join-Path $app 'graceful-upgrade-v1') -PathType Leaf
     $running=Test-AgentActive
     # The original 0.1.0 worker cannot drain on demand. Never kill it.
