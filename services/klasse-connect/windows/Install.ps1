@@ -54,8 +54,16 @@ function Test-SamePayload([string]$Left,[string]$Right) {
     }
     return $true
 }
-function Get-ConnectTask {
-    $task=Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction Stop
+function Get-ConnectTask([switch]$AllowMissing) {
+    try {
+        $task=Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction Stop
+    } catch {
+        # Only the CIM query's explicit no-match result is absence. Access denied,
+        # a stopped scheduler, module failure or other errors must fail closed.
+        if ($AllowMissing -and $_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound*') { return $null }
+        throw
+    }
+    if (@($task).Count -ne 1) { throw 'Tarefa inesperada. Dados preservados.' }
     if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ne $background -or
         $task.Actions[0].Arguments -or $task.Actions[0].WorkingDirectory -ne $app -or
         $task.Principal.RunLevel -ne 'Limited' -or $task.Principal.LogonType -ne 'Interactive') {
@@ -65,6 +73,14 @@ function Get-ConnectTask {
         ([System.Security.Principal.NTAccount]::new([string]$task.Principal.UserId)).Translate([System.Security.Principal.SecurityIdentifier]).Value
     }
     if ($principalSid -ne $sid) { throw 'Tarefa de outro utilizador.' }
+    if ($task.Triggers.Count -ne 1 -or $task.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger') {
+        throw 'Gatilho de arranque inesperado. Dados preservados.'
+    }
+    $triggerUser=[string]$task.Triggers[0].UserId
+    $triggerSid=if ($triggerUser -match '^S-1-') { $triggerUser } else {
+        ([System.Security.Principal.NTAccount]::new($triggerUser)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+    }
+    if ($triggerSid -ne $sid) { throw 'Gatilho de outro utilizador.' }
     return $task
 }
 function Get-AppProcesses([string[]]$Names) {
@@ -144,11 +160,104 @@ function Recover-Upgrade {
     }
     Remove-Item -LiteralPath $journal -Recurse -Force
 }
+function Assert-PlainPath([string]$Path,[switch]$Tree) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $item=Get-Item -LiteralPath $Path -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { throw 'Caminho redireccionado. Dados preservados.' }
+    if ($Tree -and $item.PSIsContainer) {
+        # Walk one level at a time; never recurse through a junction.
+        foreach ($child in @(Get-ChildItem -LiteralPath $Path -Force)) { Assert-PlainPath $child.FullName -Tree }
+    }
+}
+function Assert-Shortcut {
+    if (-not (Test-Path -LiteralPath $shortcut)) { return }
+    Assert-PlainPath $shortcut
+    $shell=New-Object -ComObject WScript.Shell
+    $link=$shell.CreateShortcut($shortcut)
+    if ($link.TargetPath -ne $wizard -or $link.Arguments -or $link.WorkingDirectory -ne $app) {
+        throw 'Atalho existente inesperado. Dados preservados.'
+    }
+}
+function Ensure-Shortcut {
+    Assert-Shortcut
+    if (-not (Test-Path -LiteralPath $shortcut)) {
+        $shell=New-Object -ComObject WScript.Shell
+        $link=$shell.CreateShortcut($shortcut)
+        $link.TargetPath=$wizard
+        $link.WorkingDirectory=$app
+        $link.Description='Configurar KLASSE Connect'
+        $link.Save()
+    }
+    if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'Atalho não criado.' }
+    Assert-Shortcut
+}
+function Register-ConnectTask {
+    $action=New-ScheduledTaskAction -Execute $background -WorkingDirectory $app
+    $trigger=New-ScheduledTaskTrigger -AtLogOn -User $sid
+    $principal=New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
+    $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    # Do not use -Force: a foreign task created concurrently must not be overwritten.
+    Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -ErrorAction Stop | Out-Null
+    $null=Get-ConnectTask
+}
+$repair=Join-Path $root '.install-recovery'
+$repairBackup=Join-Path $repair 'previous'
+$repairCandidate=Join-Path $repair 'candidate'
+
+# Validate paths before any recovery or removal; keep the data directory intact.
+Assert-PlainPath $root
+Assert-PlainPath $app -Tree
+Assert-PlainPath $journal -Tree
+Assert-PlainPath $repair -Tree
+Assert-PlainPath (Join-Path $root 'data')
+Assert-PlainPath (Join-Path $root 'data\worker.lock')
+Assert-Shortcut
+foreach ($exe in $executables) {
+    if (-not (Test-Path -LiteralPath (Join-Path $src $exe) -PathType Leaf)) { throw 'Pacote incompleto.' }
+}
 Recover-Upgrade
+$task=Get-ConnectTask -AllowMissing
+# A missing task or missing app is recoverable, including interrupted first installs.
+# Never execute old orphaned binaries: replace them with the verified incoming payload.
+if ($null -eq $task -or -not (Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $repair)) {
+    if ($task -and $task.State -eq 'Running') { exit 20 }
+    if (@(Get-AppProcesses @('KLASSE-Background')).Count -gt 0) { exit 20 }
+    Close-SetupWindow
+    New-Item -ItemType Directory -Path $root -Force | Out-Null
+    $lock=Open-WorkerLock
+    try {
+        if ($task) { Disable-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction Stop | Out-Null }
+        if (-not (Test-Path -LiteralPath $repair)) { New-Item -ItemType Directory -Path $repair | Out-Null }
+        # A partially copied candidate is disposable; the installed and previous
+        # payload are not removed until the new files and registration validate.
+        if (Test-Path -LiteralPath $repairCandidate) { Remove-Item -LiteralPath $repairCandidate -Recurse -Force }
+        if (-not (Test-SamePayload $src $app)) {
+            if ((Test-Path -LiteralPath $app) -and (Test-Path -LiteralPath $repairBackup)) {
+                throw 'Recuperação de outra versão pendente. Dados preservados.'
+            }
+            Copy-Item -LiteralPath $src -Destination $repairCandidate -Recurse
+            if (-not (Test-SamePayload $src $repairCandidate)) { throw 'Cópia incompleta.' }
+            if (Test-Path -LiteralPath $app) { Move-Item -LiteralPath $app -Destination $repairBackup }
+            Move-Item -LiteralPath $repairCandidate -Destination $app
+        }
+        if (-not (Test-SamePayload $src $app)) { throw 'Verificação do pacote falhou.' }
+        Ensure-Shortcut
+        if ($null -eq $task) { Register-ConnectTask }
+        $task=Get-ConnectTask
+        if (-not $task.Settings.Enabled) { Enable-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction Stop | Out-Null }
+        $task=Get-ConnectTask
+        if (-not $task.Settings.Enabled) { throw 'Arranque não confirmado.' }
+        # At this point the exact new payload, shortcut and limited task are present.
+        Remove-Item -LiteralPath $repair -Recurse -Force
+    } finally { $lock.Dispose() }
+    Start-Process -FilePath $wizard -ErrorAction Stop
+    Write-Host 'KLASSE Connect instalado. Conclua a associação no assistente.'
+    return
+}
 if (Test-Path -LiteralPath $app) {
-    if (-not (Test-Path -LiteralPath $wizard) -or -not (Test-Path -LiteralPath $background) -or
-        -not (Test-Path -LiteralPath $shortcut)) { throw 'Instalação anterior incompleta. Dados preservados.' }
+    if (-not (Test-Path -LiteralPath $wizard) -or -not (Test-Path -LiteralPath $background)) { throw 'Instalação anterior incompleta. Dados preservados.' }
     $task=Get-ConnectTask
+    Ensure-Shortcut
     if (Test-SamePayload $src $app) {
         Start-Process -FilePath $wizard
         return
@@ -191,45 +300,7 @@ if (Test-Path -LiteralPath $app) {
     Write-Host 'KLASSE Connect actualizado. Dados locais preservados.'
     return
 }
-if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) { throw 'Tarefa anterior encontrada. Contacte o suporte KLASSE.' }
-if (Test-Path $shortcut) { throw 'Atalho anterior encontrado. Contacte o suporte KLASSE.' }
-$src = Join-Path $PSScriptRoot 'app'
-foreach ($exe in @('KLASSE-Connect\KLASSE-Connect.exe','KLASSE-Background\KLASSE-Background.exe','KLASSE-Setup\KLASSE-Setup.exe')) {
-    if (-not (Test-Path (Join-Path $src $exe) -PathType Leaf)) { throw 'Pacote incompleto.' }
-}
-New-Item -ItemType Directory -Path $root -Force | Out-Null
-$staging = Join-Path $root ('.install-' + [Guid]::NewGuid().ToString('N'))
-$installed = $false
-$registered = $false
-$shortcutCreated = $false
-try {
-    Copy-Item -LiteralPath $src -Destination $staging -Recurse
-    Move-Item -LiteralPath $staging -Destination $app
-    $installed = $true
-    $action = New-ScheduledTaskAction -Execute $background -WorkingDirectory $app
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $sid
-    $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
-    $registered = $true
-    $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut($shortcut)
-    $link.TargetPath = $wizard
-    $link.WorkingDirectory = $app
-    $link.Description = 'Configurar KLASSE Connect'
-    $link.Save()
-    $shortcutCreated = $true
-} catch {
-    if ($shortcutCreated) { Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue }
-    if ($registered) { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue }
-    if ($installed) { Remove-Item -LiteralPath $app -Recurse -Force -ErrorAction SilentlyContinue }
-    throw
-} finally {
-    if (Test-Path $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
-}
-# Wizard starts the existing worker only after confirmed pairing. No test SMS.
-Start-Process -FilePath $wizard
-Write-Host 'KLASSE Connect instalado. Conclua a associacao no assistente.'
+throw 'Estado de instalação inesperado. Dados preservados.'
 
 } finally {
     if ($held) { $mutex.ReleaseMutex() }
