@@ -15,7 +15,7 @@ test('HTTP authentication, financial permission, tenant scope, input boundary an
   const folder = await mkdtemp(join(tmpdir(), 'appypay-http-'));
   const saved = { enabled: process.env.APPYPAY_ENABLED, config: process.env.APPYPAY_CONFIG, url: process.env.NEXT_PUBLIC_SUPABASE_URL, role: process.env.SUPABASE_SERVICE_ROLE_KEY };
   const originalFetch = globalThis.fetch;
-  const state = { user: null as unknown, school: 'f406f5a7-a077-431c-b118-297224925726', allowed: false, dbCalls: 0, requested: null as string | null, ctx: null as any, tables: {} as Record<string, any[]> };
+  const state = { user: null as unknown, school: 'f406f5a7-a077-431c-b118-297224925726', allowed: false, collectionHeld: false, dbCalls: 0, requested: null as string | null, ctx: null as any, tables: {} as Record<string, any[]> };
   (globalThis as any).__appyHttp = state;
   const bundle = async (file: string, name: string) => {
     const outfile = join(folder, name + '.mjs');
@@ -27,7 +27,7 @@ test('HTTP authentication, financial permission, tenant scope, input boundary an
         ? `import {createClient} from '@/lib/supabase/server'; export async function getAlunoContext(){return {supabase:createClient(),ctx:globalThis.__appyHttp.ctx};}`
         : args.path.includes('resolveEscola')
         ? 'export async function resolveEscolaIdForUser(db, uid, requested) { const s=globalThis.__appyHttp; s.requested=requested; return requested && requested !== s.school ? null : s.school; }'
-        : `export function createClient() { const s = globalThis.__appyHttp; return { auth: { getUser: async () => ({ data: { user: s.user } }) }, rpc: async () => ({ data: s.allowed }), from: table => { s.dbCalls++; const filters=[]; const q={select:()=>q,eq:(k,v)=>{filters.push(r=>r[k]===v);return q;},in:(k,v)=>{filters.push(r=>v.includes(r[k]));return q;},order:()=>q,limit:()=>q,then:(yes,no)=>Promise.resolve({data:(s.tables[table]||[]).filter(r=>filters.every(f=>f(r))),error:null}).then(yes,no),maybeSingle:async()=>({data:(s.tables[table]||[]).find(r=>filters.every(f=>f(r)))??null,error:null})};return q;} }; }` }));
+        : `export function createClient() { const s = globalThis.__appyHttp; return { auth: { getUser: async () => ({ data: { user: s.user } }) }, rpc: async (name) => ({ data: name === 'financeiro_estado_cobranca_mensalidade' ? { ok: true, bloqueada: s.collectionHeld === true } : s.allowed }), from: table => { s.dbCalls++; const filters=[]; const q={select:()=>q,eq:(k,v)=>{filters.push(r=>r[k]===v);return q;},in:(k,v)=>{filters.push(r=>v.includes(r[k]));return q;},order:()=>q,limit:()=>q,then:(yes,no)=>Promise.resolve({data:(s.tables[table]||[]).filter(r=>filters.every(f=>f(r))),error:null}).then(yes,no),maybeSingle:async()=>({data:(s.tables[table]||[]).find(r=>filters.every(f=>f(r)))??null,error:null})};return q;} }; }` }));
       b.onResolve({ filter: /^@\// }, args => ({ path: resolve(appSourceRoot, args.path.slice(2) + '.ts') }));
     } }] });
     return import(pathToFileURL(outfile).href);
@@ -79,6 +79,10 @@ test('HTTP authentication, financial permission, tenant scope, input boundary an
     state.tables.payment_references=[{id:'ref1',school_id:state.school,obligation_id:obligationId,provider_id:'provider1',entity:'00123',reference:'123456789',amount:1000,status:'active',currency:'AOA',expires_at:'2030-12-31',provider_payload:{merchant_id:'private-merchant'}}];
     preview=await human.GET(previewRequest());value=await preview.json();assert.equal(value.canIssue,false);assert.equal(value.reference.entity,'00123');assert.ok(!JSON.stringify(value).includes('private-merchant'));assert.ok(!JSON.stringify(value).includes('fixture'));
     state.tables.mensalidades[0].valor_pago_total=1000;
+    state.collectionHeld=true;
+    const heldPreview=await human.GET(previewRequest()); const heldValue=await heldPreview.json();
+    assert.equal(heldValue.canIssue,false); assert.equal(heldValue.reference,null);
+    state.collectionHeld=false;
     const changedPreview=await human.GET(previewRequest());const changed=await changedPreview.json();
     assert.equal(changed.amount,500);assert.equal(changed.reference,null);assert.equal(changed.canIssue,false);
     const foreign=await human.GET(new Request(`https://app.klasse.ao/api/financeiro/appypay/references?obligationId=${obligationId}`,{headers:{'x-escola-id':'foreign'}}));
