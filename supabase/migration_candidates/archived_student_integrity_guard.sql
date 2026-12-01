@@ -1,6 +1,7 @@
 -- Migration candidate; activate after the PostgreSQL contract and full-schema review.
 -- Preserve existing rows. The guard runs only on new or materially changed operations.
 BEGIN;
+SET LOCAL lock_timeout='5s';
 CREATE SCHEMA IF NOT EXISTS internal;
 CREATE TABLE internal.archived_student_identity_fence (
  escola_id uuid PRIMARY KEY, version bigint NOT NULL DEFAULT 0
@@ -139,6 +140,9 @@ BEGIN
    IF NEW.status IN ('canceled','failed') AND (NEW.escola_id,NEW.aluno_id,NEW.amount,NEW.servico_pedido_id)
       IS NOT DISTINCT FROM (OLD.escola_id,OLD.aluno_id,OLD.amount,OLD.servico_pedido_id) THEN RETURN NEW; END IF;
  END IF;
+ IF TG_OP='UPDATE' AND (NEW.escola_id,NEW.aluno_id) IS DISTINCT FROM (OLD.escola_id,OLD.aluno_id) THEN
+   PERFORM internal.assert_archived_student_write(OLD.escola_id,OLD.aluno_id);
+ END IF;
  PERFORM internal.assert_archived_student_write(NEW.escola_id,NEW.aluno_id);
  RETURN NEW;
 END $$;
@@ -158,6 +162,10 @@ BEGIN
       AND (NEW.status IS NOT DISTINCT FROM OLD.status OR NEW.status IN ('cancelado','isento')
         OR (OLD.status IN ('pago','parcial') AND coalesce(NEW.valor_pago_total,0)<coalesce(OLD.valor_pago_total,0)))
    THEN RETURN NEW; END IF;
+ END IF;
+ IF TG_OP='UPDATE' AND (NEW.escola_id,NEW.aluno_id,NEW.matricula_id) IS DISTINCT FROM (OLD.escola_id,OLD.aluno_id,OLD.matricula_id) THEN
+   PERFORM internal.assert_archived_student_write(OLD.escola_id,OLD.aluno_id);
+   IF OLD.matricula_id IS NOT NULL THEN PERFORM internal.assert_archived_enrollment_write(OLD.escola_id,OLD.matricula_id,OLD.aluno_id); END IF;
  END IF;
  PERFORM internal.assert_archived_student_write(NEW.escola_id,NEW.aluno_id);
  IF NEW.matricula_id IS NOT NULL THEN PERFORM internal.assert_archived_enrollment_write(NEW.escola_id,NEW.matricula_id,NEW.aluno_id); END IF;
@@ -205,6 +213,10 @@ BEGIN
    IF (NEW.escola_id,NEW.aluno_id,NEW.matricula_id,NEW.ano_letivo,NEW.ano_letivo_id,NEW.turma_id,NEW.resultado_final,NEW.media_geral,NEW.status_final)
       IS NOT DISTINCT FROM (OLD.escola_id,OLD.aluno_id,OLD.matricula_id,OLD.ano_letivo,OLD.ano_letivo_id,OLD.turma_id,OLD.resultado_final,OLD.media_geral,OLD.status_final) THEN RETURN NEW; END IF;
  END IF;
+ IF TG_OP='UPDATE' AND (NEW.escola_id,NEW.aluno_id,NEW.matricula_id) IS DISTINCT FROM (OLD.escola_id,OLD.aluno_id,OLD.matricula_id) THEN
+   PERFORM internal.assert_archived_student_write(OLD.escola_id,OLD.aluno_id);
+   IF OLD.matricula_id IS NOT NULL THEN PERFORM internal.assert_archived_enrollment_write(OLD.escola_id,OLD.matricula_id,OLD.aluno_id); END IF;
+ END IF;
  PERFORM internal.assert_archived_student_write(NEW.escola_id,NEW.aluno_id);
  IF NEW.matricula_id IS NOT NULL THEN PERFORM internal.assert_archived_enrollment_write(NEW.escola_id,NEW.matricula_id,NEW.aluno_id); END IF;
  RETURN NEW;
@@ -218,6 +230,11 @@ BEGIN
  IF TG_OP='UPDATE' THEN
    IF (NEW.historico_ano_id,NEW.disciplina_id,NEW.media_final,NEW.resultado,NEW.nota_final,NEW.status_final,NEW.notas_detalhe,NEW.faltas_totais)
       IS NOT DISTINCT FROM (OLD.historico_ano_id,OLD.disciplina_id,OLD.media_final,OLD.resultado,OLD.nota_final,OLD.status_final,OLD.notas_detalhe,OLD.faltas_totais) THEN RETURN NEW; END IF;
+ END IF;
+ IF TG_OP='UPDATE' AND NEW.historico_ano_id IS DISTINCT FROM OLD.historico_ano_id THEN
+   SELECT * INTO h FROM public.historico_anos WHERE id=OLD.historico_ano_id FOR SHARE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'STUDENT_CONTEXT_MISSING' USING ERRCODE='23514'; END IF;
+   PERFORM internal.assert_archived_student_write(h.escola_id,h.aluno_id);
  END IF;
  SELECT * INTO h FROM public.historico_anos WHERE id=NEW.historico_ano_id FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'STUDENT_CONTEXT_MISSING' USING ERRCODE='23514'; END IF;
