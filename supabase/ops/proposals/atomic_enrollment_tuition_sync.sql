@@ -127,6 +127,14 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $ref$
 DECLARE v_student uuid;
 BEGIN
  IF NEW.status::text NOT IN ('pending','active') THEN RETURN NEW; END IF;
+ -- A prior external reservation may already have been issued. Persist its
+ -- provider identity for reconciliation; do not mistake recovery for new issuance.
+ IF TG_OP='UPDATE' THEN
+   IF OLD.status::text IN ('pending','active') AND NEW.status::text='active'
+     AND ROW(NEW.school_id,NEW.obligation_id,NEW.amount)
+       IS NOT DISTINCT FROM ROW(OLD.school_id,OLD.obligation_id,OLD.amount)
+   THEN RETURN NEW; END IF;
+ END IF;
  SELECT aluno_id INTO v_student FROM public.mensalidades WHERE id=NEW.obligation_id AND escola_id=NEW.school_id;
  PERFORM internal.assert_mensalidade_cobravel_v1(NEW.school_id,v_student,NEW.obligation_id,NEW.amount);
  RETURN NEW;
@@ -237,7 +245,10 @@ BEGIN
  IF EXISTS(SELECT 1 FROM public.mensalidades mn
    WHERE mn.escola_id=NEW.escola_id AND mn.matricula_id=NEW.id
     AND (EXISTS(SELECT 1 FROM public.pagamentos p WHERE p.escola_id=NEW.escola_id AND p.mensalidade_id=mn.id AND p.status::text='pending')
-     OR EXISTS(SELECT 1 FROM public.payment_references r WHERE r.school_id=NEW.escola_id AND r.obligation_id=mn.id AND r.status::text IN ('pending','active'))))
+     OR EXISTS(SELECT 1 FROM public.payment_references r WHERE r.school_id=NEW.escola_id AND r.obligation_id=mn.id AND r.status::text IN ('pending','active'))
+     OR EXISTS(SELECT 1 FROM public.finance_payment_intents pi WHERE pi.escola_id=NEW.escola_id AND pi.mensalidade_id=mn.id AND pi.status::text='pending')
+     OR EXISTS(SELECT 1 FROM public.pagamento_intents pi WHERE pi.escola_id=NEW.escola_id AND pi.aluno_id=NEW.aluno_id
+       AND pi.meta->>'mensalidade_id'=mn.id::text AND coalesce(pi.status,'') NOT IN ('settled','canceled','cancelado','cancelled','failed','expired'))))
  THEN RAISE EXCEPTION 'FINANCEIRO: existe um pagamento ou referência em processamento; tente novamente após conciliação.' USING ERRCODE='P1064'; END IF;
 
  IF NOT v_same_class AND EXISTS (
@@ -291,7 +302,7 @@ BEGIN
       OR EXISTS(SELECT 1 FROM public.documentos_emitidos d WHERE d.escola_id=NEW.escola_id AND d.mensalidade_id=v_bill.id)
       OR EXISTS(SELECT 1 FROM public.financeiro_cobrancas c WHERE c.escola_id=NEW.escola_id AND c.mensalidade_id=v_bill.id)
       OR EXISTS(SELECT 1 FROM public.pagamento_intents pi WHERE pi.escola_id=NEW.escola_id AND pi.aluno_id=NEW.aluno_id
-        AND (pi.meta->>'mensalidade_id'=v_bill.id::text OR coalesce(pi.status,'') NOT IN ('settled','cancelado','cancelled','failed','expired')))
+        AND (pi.meta->>'mensalidade_id'=v_bill.id::text OR coalesce(pi.status,'') NOT IN ('settled','canceled','cancelado','cancelled','failed','expired')))
    THEN v_reason := 'evidencia_financeira';
    ELSIF NOT v_same_class AND (
       coalesce(NEW.percentagem_desconto,0)<>0 OR coalesce(NEW.bolsa_integral,false)
@@ -594,4 +605,109 @@ END;
 $admin$;
 REVOKE ALL ON FUNCTION public.super_admin_reclassificar_aluno_turma(uuid,uuid,boolean,boolean,text) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.super_admin_reclassificar_aluno_turma(uuid,uuid,boolean,boolean,text) TO authenticated;
+
+-- Existing Super Admin operational surface can query technical cases with
+-- explicit school/student scope; no administrative or student client can
+-- mutate the private queue directly.
+CREATE OR REPLACE FUNCTION public.super_admin_mensalidades_transfer_revisao(p_escola_id uuid,p_aluno_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $list$
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.check_super_admin_role(),false)
+ THEN RAISE EXCEPTION 'AUTH: Somente Super Admin.' USING ERRCODE='42501'; END IF;
+ IF p_escola_id IS NULL OR p_aluno_id IS NULL THEN RAISE EXCEPTION 'DATA: contexto obrigatório.'; END IF;
+ RETURN coalesce((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.created_at,q.mensalidade_id)
+ FROM (SELECT h.mensalidade_id,h.matricula_id,h.turma_origem_id,h.turma_destino_id,h.motivo,h.created_at,
+             m.status,m.valor,m.valor_pago_total,m.data_vencimento
+       FROM internal.mensalidade_transfer_holds h JOIN public.mensalidades m
+         ON m.id=h.mensalidade_id AND m.escola_id=h.escola_id AND m.aluno_id=h.aluno_id
+       WHERE h.escola_id=p_escola_id AND h.aluno_id=p_aluno_id
+       ORDER BY h.created_at,h.mensalidade_id LIMIT 100) q),'[]'::jsonb);
+END;
+$list$;
+REVOKE ALL ON FUNCTION public.super_admin_mensalidades_transfer_revisao(uuid,uuid) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.super_admin_mensalidades_transfer_revisao(uuid,uuid) TO authenticated;
+
+-- Restricted deterministic retry. No arbitrary manual "unblock" or price
+-- input. Cases with financial evidence or special discounts remain held.
+CREATE OR REPLACE FUNCTION public.super_admin_reconciliar_mensalidade_transferida(p_escola_id uuid,p_mensalidade_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $retry$
+DECLARE
+ v_h internal.mensalidade_transfer_holds%ROWTYPE;
+ v_m public.matriculas%ROWTYPE; v_bill public.mensalidades%ROWTYPE; v_after public.mensalidades%ROWTYPE;
+ v_source public.turmas%ROWTYPE; v_target public.turmas%ROWTYPE;
+ v_price public.financeiro_tabelas%ROWTYPE; v_origin public.financeiro_tabelas%ROWTYPE;
+ v_ids uuid[];
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.check_super_admin_role(),false)
+ THEN RAISE EXCEPTION 'AUTH: Somente Super Admin.' USING ERRCODE='42501'; END IF;
+ SELECT * INTO v_h FROM internal.mensalidade_transfer_holds WHERE escola_id=p_escola_id AND mensalidade_id=p_mensalidade_id;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',true,'estado','sem_bloqueio'); END IF;
+ SELECT * INTO v_m FROM public.matriculas WHERE id=v_h.matricula_id AND escola_id=p_escola_id AND aluno_id=v_h.aluno_id FOR UPDATE;
+ IF NOT FOUND OR v_m.ativo IS DISTINCT FROM true OR v_m.turma_id IS DISTINCT FROM v_h.turma_destino_id
+ THEN RETURN jsonb_build_object('ok',false,'estado','contexto_alterado'); END IF;
+ IF NOT pg_try_advisory_xact_lock(hashtextextended('financeiro:student:'||p_escola_id::text||':'||v_h.aluno_id::text,0))
+ THEN RAISE EXCEPTION 'FINANCEIRO: operação concorrente.' USING ERRCODE='40001'; END IF;
+ SELECT * INTO v_bill FROM public.mensalidades WHERE id=p_mensalidade_id AND escola_id=p_escola_id
+   AND aluno_id=v_h.aluno_id AND matricula_id=v_m.id FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'estado','contexto_alterado'); END IF;
+ PERFORM 1 FROM internal.mensalidade_transfer_holds h WHERE h.mensalidade_id=v_bill.id AND h.escola_id=p_escola_id
+   AND h.turma_destino_id=v_m.turma_id FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'estado','contexto_alterado'); END IF;
+ IF v_bill.ano_letivo IS DISTINCT FROM v_m.ano_letivo::text
+   OR v_bill.status NOT IN ('pendente','atrasado') OR v_bill.valor_pago_total IS DISTINCT FROM 0
+   OR v_bill.fiscal_documento_id IS NOT NULL OR coalesce(v_bill.status_fiscal,'pending')<>'pending'
+   OR coalesce(v_m.percentagem_desconto,0)<>0 OR coalesce(v_m.bolsa_integral,false)
+   OR coalesce(v_m.bolsa_parcial_percentagem,0)<>0 OR coalesce(v_m.bolsa_parcial_periodos,'[]'::jsonb)<>'[]'::jsonb
+   OR coalesce(v_bill.desconto_aplicado,0)<>0 OR coalesce(v_bill.bolsa_isencao_integral,false)
+   OR v_bill.valor IS NULL OR v_bill.valor_previsto IS DISTINCT FROM v_bill.valor
+   OR (v_bill.valor_original IS NOT NULL AND v_bill.valor_original IS DISTINCT FROM v_bill.valor)
+   OR EXISTS(SELECT 1 FROM public.financeiro_contratos c WHERE c.escola_id=p_escola_id AND c.matricula_id=v_m.id AND coalesce(c.desconto_percentual,0)<>0)
+   OR EXISTS(SELECT 1 FROM public.pagamentos p WHERE p.escola_id=p_escola_id AND p.mensalidade_id=v_bill.id)
+   OR EXISTS(SELECT 1 FROM public.financeiro_pagamento_alocacoes p WHERE p.escola_id=p_escola_id AND p.mensalidade_id=v_bill.id)
+   OR EXISTS(SELECT 1 FROM public.financeiro_cobrancas p WHERE p.escola_id=p_escola_id AND p.mensalidade_id=v_bill.id)
+   OR EXISTS(SELECT 1 FROM public.documentos_emitidos p WHERE p.escola_id=p_escola_id AND p.mensalidade_id=v_bill.id)
+   OR EXISTS(SELECT 1 FROM public.payment_references p WHERE p.school_id=p_escola_id AND p.obligation_id=v_bill.id)
+   OR EXISTS(SELECT 1 FROM public.finance_payment_intents p WHERE p.escola_id=p_escola_id AND p.mensalidade_id=v_bill.id)
+   OR EXISTS(SELECT 1 FROM public.pagamento_intents p WHERE p.escola_id=p_escola_id AND p.aluno_id=v_h.aluno_id
+       AND (p.meta->>'mensalidade_id'=v_bill.id::text OR coalesce(p.status,'') NOT IN ('settled','canceled','cancelado','cancelled','failed','expired')))
+ THEN RETURN jsonb_build_object('ok',false,'estado','revisao_financeira_necessaria'); END IF;
+ SELECT * INTO v_source FROM public.turmas WHERE id=coalesce(v_bill.turma_id,v_h.turma_origem_id) AND escola_id=p_escola_id AND session_id=v_m.session_id;
+ SELECT * INTO v_target FROM public.turmas WHERE id=v_m.turma_id AND escola_id=p_escola_id AND session_id=v_m.session_id;
+ IF v_source.id IS NULL OR v_target.id IS NULL THEN RETURN jsonb_build_object('ok',false,'estado','origem_indeterminada'); END IF;
+ SELECT array_agg(id ORDER BY id) INTO v_ids FROM (
+   SELECT f.id,dense_rank() OVER(ORDER BY CASE WHEN f.session_id=v_m.session_id THEN 0 ELSE 1 END) priority
+   FROM public.financeiro_tabelas f WHERE f.escola_id=p_escola_id AND f.ano_letivo=v_m.ano_letivo
+    AND (f.session_id=v_m.session_id OR f.session_id IS NULL) AND f.curso_id=v_source.curso_id AND f.classe_id=v_source.classe_id
+    AND (v_bill.tabela_id IS NULL OR f.id=v_bill.tabela_id) AND f.valor_mensalidade>=0
+ ) ranked WHERE priority=1;
+ IF coalesce(cardinality(v_ids),0)<>1 THEN RETURN jsonb_build_object('ok',false,'estado','origem_indeterminada'); END IF;
+ SELECT * INTO STRICT v_origin FROM public.financeiro_tabelas WHERE id=v_ids[1] AND escola_id=p_escola_id FOR SHARE;
+ IF v_origin.valor_mensalidade IS DISTINCT FROM v_bill.valor THEN RETURN jsonb_build_object('ok',false,'estado','valor_origem_divergente'); END IF;
+ SELECT array_agg(id ORDER BY id) INTO v_ids FROM (
+   SELECT f.id,dense_rank() OVER(ORDER BY CASE WHEN f.session_id=v_m.session_id THEN 0 ELSE 1 END) priority
+   FROM public.financeiro_tabelas f WHERE f.escola_id=p_escola_id AND f.ano_letivo=v_m.ano_letivo
+     AND (f.session_id=v_m.session_id OR f.session_id IS NULL) AND f.curso_id=v_target.curso_id AND f.classe_id=v_target.classe_id AND f.valor_mensalidade>=0
+ ) ranked WHERE priority=1;
+ IF coalesce(cardinality(v_ids),0)<>1 THEN RETURN jsonb_build_object('ok',false,'estado','destino_indeterminado'); END IF;
+ SELECT * INTO STRICT v_price FROM public.financeiro_tabelas WHERE id=v_ids[1] AND escola_id=p_escola_id FOR SHARE;
+ UPDATE public.mensalidades SET turma_id=v_target.id,tabela_id=v_price.id,valor=v_price.valor_mensalidade,
+    valor_previsto=v_price.valor_mensalidade,valor_original=v_price.valor_mensalidade,desconto_aplicado=0
+ WHERE id=v_bill.id AND escola_id=p_escola_id RETURNING * INTO STRICT v_after;
+ IF v_after.turma_id IS DISTINCT FROM v_m.turma_id OR v_after.valor_pago_total IS DISTINCT FROM 0
+   OR v_after.status NOT IN ('pendente','atrasado','isento')
+   OR (v_after.status IN ('pendente','atrasado') AND (v_after.valor IS DISTINCT FROM v_price.valor_mensalidade
+     OR v_after.valor_previsto IS DISTINCT FROM v_price.valor_mensalidade))
+ THEN RAISE EXCEPTION 'FINANCEIRO: pós-condição de reconciliação violada.'; END IF;
+ DELETE FROM internal.mensalidade_transfer_holds WHERE mensalidade_id=v_bill.id AND escola_id=p_escola_id;
+ INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details,before,after)
+ VALUES(p_escola_id,auth.uid(),'MATRICULA_FINANCEIRO_REVISAO_RESOLVIDA','mensalidades',v_bill.id::text,'super_admin',
+    jsonb_build_object('motivo_original',v_h.motivo,'matricula_id',v_m.id),
+    jsonb_build_object('turma_id',v_bill.turma_id,'valor',v_bill.valor),
+    jsonb_build_object('turma_id',v_after.turma_id,'valor',v_after.valor,'status',v_after.status));
+ RETURN jsonb_build_object('ok',true,'estado','resolvida','mensalidade_id',v_bill.id);
+END;
+$retry$;
+REVOKE ALL ON FUNCTION public.super_admin_reconciliar_mensalidade_transferida(uuid,uuid) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.super_admin_reconciliar_mensalidade_transferida(uuid,uuid) TO authenticated;
+
 COMMIT;
