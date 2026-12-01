@@ -137,11 +137,12 @@ const replaceMigration = readFileSync(
 )
 
 describe('Troca explícita de docente: segurança e UI', () => {
-  it('apresenta confirmação específica e não mistura substituições no lote', () => {
+  it('executa troca explícita num único clique sem substituir implicitamente', () => {
     assert.match(modal, /Trocar professor/)
-    assert.match(modal, /Rever troca/)
-    assert.match(modal, /Confirmar troca/)
-    assert.match(modal, /setReplaceReviewed\(false\)/)
+    assert.doesNotMatch(modal, /Rever troca|Confirmar troca|replaceReviewed|classReviewed/)
+    assert.match(modal, /onClick=\{\(\) => void handleReplace\(disc\)\}/)
+    assert.match(modal, /expected: selected\.map/)
+    assert.match(modal, /previousId === next\.professor_id/)
     assert.match(modal, /professor_anterior_id: previousId/)
     assert.match(modal, /professor_novo_user_id: next\.user_id/)
     assert.doesNotMatch(modal, /replace_existing: true/)
