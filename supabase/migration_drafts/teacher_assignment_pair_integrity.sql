@@ -33,6 +33,10 @@ BEGIN
   SELECT count(*)::int,(array_agg(tdp.professor_id))[1] INTO v_mirrors,v_mirror
   FROM public.turma_disciplinas_professores tdp
   WHERE tdp.escola_id=p_school AND tdp.turma_id=p_class AND tdp.disciplina_id=p_subject;
+  IF v_count=1 AND EXISTS(SELECT 1 FROM public.turmas t
+    WHERE t.id=p_class AND t.escola_id=p_school AND t.regime_docencia='monodocencia'
+      AND t.professor_titular_id IS DISTINCT FROM v_owner)
+  THEN RAISE EXCEPTION 'TEACHER_ASSIGNMENT_TITULAR_DIVERGENT' USING ERRCODE='23514'; END IF;
   IF v_assigned=0 AND v_mirrors=0 THEN RETURN; END IF;
   IF v_count<>1 OR v_assigned<>1 OR v_mirrors<>1 OR v_owner IS DISTINCT FROM v_mirror
     OR NOT EXISTS(SELECT 1 FROM public.professores p WHERE p.id=v_owner AND p.escola_id=p_school)
@@ -227,6 +231,10 @@ BEGIN
     SELECT tdp.* INTO v_tdp FROM public.turma_disciplinas_professores tdp
       WHERE tdp.escola_id=p_escola_id AND tdp.turma_id=p_turma_id AND tdp.disciplina_id=v_subject FOR UPDATE;
     IF p_scope='subject' AND v_td.professor_id IS NULL AND v_tdp.id IS NULL THEN
+      IF EXISTS(SELECT 1 FROM public.quadro_horarios q JOIN public.horario_versoes hv
+        ON hv.id=q.versao_id AND hv.escola_id=q.escola_id AND hv.turma_id=q.turma_id AND hv.status='publicada'
+        WHERE q.escola_id=p_escola_id AND q.turma_id=p_turma_id AND q.disciplina_id=v_subject AND q.professor_id IS NOT NULL)
+      THEN RAISE EXCEPTION 'TEACHER_REMOVE_TIMETABLE_PENDING' USING ERRCODE='23514'; END IF;
       RETURN jsonb_build_object('ok',true,'removed',false,'count',0);
     END IF;
     IF v_td.professor_id IS DISTINCT FROM p_professor_anterior_id OR v_tdp.professor_id IS DISTINCT FROM p_professor_anterior_id
