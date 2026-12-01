@@ -1,0 +1,18 @@
+{
+  "name": "klasse-motion-preview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "render": "remotion render src/index.jsx EP01-Mobile-Typing out/EP01-Mobile-Typing.mp4",
+    "test": "node --test src/timeline.test.mjs"
+  },
+  "dependencies": {
+    "remotion": "4.0.534",
+    "@remotion/cli": "4.0.534",
+    "@remotion/google-fonts": "4.0.534",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}
