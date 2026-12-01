@@ -477,7 +477,7 @@ begin
         end;
         v_section := nullif(upper(regexp_replace(coalesce(r.turma_letra, ''), '[^A-Za-z0-9]', '', 'g')), '');
 
-        if v_code is not null and v_code ~ '^[A-Z0-9]{2,8}-\d{1,2}-(M|T|N)-[A-Z0-9]{1,3} then
+        if v_code is not null and v_code ~ '^[A-Z0-9]{2,8}-\d{1,2}-(M|T|N)-[A-Z0-9]{1,3}$' then
           v_course_code := coalesce(v_course_code, split_part(v_code, '-', 1));
           v_class_num := coalesce(v_class_num, split_part(v_code, '-', 2)::int);
           v_shift := coalesce(v_shift, split_part(v_code, '-', 3));
