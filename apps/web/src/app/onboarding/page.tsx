@@ -290,7 +290,16 @@ function OnboardingContent() {
   const parceiroRef = (searchParams?.get("ref") || "").trim().toUpperCase();
 
   const [passo, setPasso]       = useState(1);
-  const [form, setForm]         = useState<FormData>(FORM_INICIAL);
+  const [form, setForm]         = useState<FormData>(() => {
+    const plano = PLANOS_INTERESSE.find(item => item.value === searchParams?.get("plano"))?.value;
+    const alunos = searchParams?.get("alunos") ?? "";
+    const validAlunos = /^[1-9][0-9]{0,5}$/.test(alunos);
+    return {
+      ...FORM_INICIAL,
+      plano_interesse: plano ?? FORM_INICIAL.plano_interesse,
+      total_alunos: validAlunos ? alunos : FORM_INICIAL.total_alunos,
+    };
+  });
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone]         = useState(false);
   const [erro, setErro]         = useState<string | null>(null);
