@@ -22,7 +22,11 @@ raw=source.read_bytes()
 compiled=b"-- Forward-only Connect provisioning; source SHA256 "+hashlib.sha256(raw).hexdigest().encode()+b"\n"+raw
 if existing:
     target=existing[0]
-    assert target.name[:14]>max(versions),"provisioning migration must follow existing ledger"
+    # A published migration is immutable; later unrelated migrations are valid.
+    # Only the generation path allocates a version after the entire ledger.
+    assert target.name=="20280102000000_klasse_connect_school_provisioning.sql","published provisioning migration version changed"
+    assert target.name[:14] not in versions,"provisioning migration version collision"
+    assert target.name[:14]>"20280101000100","provisioning migration must follow Connect role dependency"
     assert target.read_bytes()==compiled,"provisioning source and migration diverge"
 else:
     subprocess.run(["supabase","migration","new","--help"],check=True)
