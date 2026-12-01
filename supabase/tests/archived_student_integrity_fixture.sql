@@ -12,7 +12,7 @@ INSERT INTO public.profiles VALUES
  ('00000000-0000-4000-8000-000000000001','super_admin',NULL),
  ('00000000-0000-4000-8000-000000000002','secretaria',NULL),
  ('00000000-0000-4000-8000-000000000003','super_admin',now());
-CREATE TABLE public.alunos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,nome text,nome_completo text,data_nascimento date,bi_numero text,numero_documento text,deleted_at timestamptz,telefone text);
+CREATE TABLE public.alunos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,nome text,nome_completo text,data_nascimento date,bi_numero text,numero_documento text,deleted_at timestamptz,telefone text,numero_processo text);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,aluno_id uuid NOT NULL REFERENCES public.alunos(id),turma_id uuid,session_id uuid,ano_letivo integer,ativo boolean,status text);
 CREATE TABLE public.mensalidades(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,aluno_id uuid NOT NULL REFERENCES public.alunos(id),matricula_id uuid REFERENCES public.matriculas(id),turma_id uuid,ano_letivo text,ano_referencia integer,mes_referencia smallint,valor numeric,valor_previsto numeric,valor_pago_total numeric,status text,fiscal_documento_id uuid);
 CREATE TABLE public.pagamento_intents(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,aluno_id uuid NOT NULL,amount numeric,status text,servico_pedido_id uuid);
