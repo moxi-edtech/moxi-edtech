@@ -7,7 +7,7 @@ CREATE ROLE anon;
 CREATE ROLE authenticated;
 CREATE ROLE service_role;
 CREATE SCHEMA internal;
-CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('klasse.fixture_super_admin',true)='on',false) $$;
 CREATE FUNCTION public.is_super_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 CREATE SCHEMA auth;
 CREATE TABLE public.alunos(id uuid PRIMARY KEY, escola_id uuid NOT NULL, usuario_auth_id uuid, profile_id uuid);
@@ -68,6 +68,7 @@ CREATE TABLE public.documentos_emitidos(id uuid, escola_id uuid, aluno_id uuid, 
 CREATE TABLE public.pagamento_intents(id uuid, escola_id uuid, aluno_id uuid, meta jsonb, status text);
 CREATE TABLE public.financeiro_pagamento_alocacoes(id uuid, escola_id uuid, mensalidade_id uuid,natureza text);
 CREATE TABLE public.payment_references(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),school_id uuid,obligation_id uuid,amount numeric,status text);
+CREATE TABLE public.finance_payment_intents(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,mensalidade_id uuid,status text);
 CREATE TABLE public.audit_logs(
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  escola_id uuid, actor_id uuid, action text, entity text, entity_id text,
@@ -475,5 +476,52 @@ BEGIN
  WHERE h.matricula_id='47474747-4747-4747-8747-474747474747' AND m.status='pendente' AND m.valor=4000)
  THEN RAISE EXCEPTION 'Full scholarship protection failed'; END IF;
 END $integral$;
+
+-- Technical holds cannot be released by school roles or an unrelated school
+-- selector. A deterministic retry releases only the title with proven price.
+DO $review$
+DECLARE v_good uuid; v_bad uuid; v_res jsonb;
+ v_school constant uuid:='11111111-1111-1111-1111-111111111111';
+ v_student constant uuid:='eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+ v_enrollment constant uuid:='dddddddd-dddd-dddd-dddd-dddddddddddd';
+ v_current constant uuid:='35353535-3535-4535-8535-353535353535';
+BEGIN
+ INSERT INTO public.mensalidades(escola_id,aluno_id,matricula_id,turma_id,ano_letivo,status,valor,valor_previsto,valor_original,valor_pago_total,desconto_aplicado)
+ VALUES(v_school,v_student,v_enrollment,NULL,'2026','pendente',4000,4000,3500,0,0) RETURNING id INTO v_good;
+ IF (public.financeiro_estado_cobranca_mensalidade(v_school,v_student,v_good)->>'bloqueada')::boolean
+ THEN RAISE EXCEPTION 'Price-proven legacy title falsely blocked'; END IF;
+ INSERT INTO public.mensalidades(escola_id,aluno_id,matricula_id,turma_id,ano_letivo,status,valor,valor_previsto,valor_pago_total,desconto_aplicado)
+ VALUES(v_school,v_student,v_enrollment,NULL,'2026','pendente',3500,3500,0,0) RETURNING id INTO v_bad;
+ IF (public.financeiro_estado_cobranca_mensalidade(v_school,v_student,v_bad)->>'bloqueada')::boolean IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'Unknown legacy price accepted'; END IF;
+ -- A protected title with no financial evidence and exact source price.
+ INSERT INTO public.mensalidades(escola_id,aluno_id,matricula_id,turma_id,ano_letivo,status,valor,valor_previsto,valor_original,valor_pago_total,desconto_aplicado)
+ VALUES(v_school,v_student,v_enrollment,'55555555-5555-5555-5555-555555555555','2026','pendente',4000,4000,4000,0,0) RETURNING id INTO v_good;
+ INSERT INTO internal.mensalidade_transfer_holds(mensalidade_id,escola_id,aluno_id,matricula_id,turma_origem_id,turma_destino_id,motivo)
+ VALUES(v_good,v_school,v_student,v_enrollment,'55555555-5555-5555-5555-555555555555',v_current,'origem_preco_indeterminada');
+ BEGIN
+   PERFORM public.super_admin_reconciliar_mensalidade_transferida(v_school,v_good);
+   RAISE EXCEPTION 'School role released hold';
+ EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+ PERFORM set_config('klasse.fixture_super_admin','on',true);
+ v_res:=public.super_admin_reconciliar_mensalidade_transferida('31313131-3131-3131-3131-313131313131',v_good);
+ IF v_res->>'estado'<>'sem_bloqueio' OR NOT EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds WHERE mensalidade_id=v_good)
+ THEN RAISE EXCEPTION 'Wrong school mutated hold'; END IF;
+ IF jsonb_array_length(public.super_admin_mensalidades_transfer_revisao(v_school,v_student))<>1
+ THEN RAISE EXCEPTION 'Review queue missing protected title'; END IF;
+ v_res:=public.super_admin_reconciliar_mensalidade_transferida(v_school,v_good);
+ IF v_res->>'estado'<>'resolvida'
+   OR EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds WHERE mensalidade_id=v_good)
+   OR NOT EXISTS(SELECT 1 FROM public.mensalidades WHERE id=v_good AND turma_id=v_current AND valor=4000)
+ THEN RAISE EXCEPTION 'Deterministic release failed'; END IF;
+ IF (public.financeiro_estado_cobranca_mensalidade(v_school,v_student,v_good)->>'bloqueada')::boolean
+ THEN RAISE EXCEPTION 'Reconciled title remains blocked'; END IF;
+ -- Protected discounted title cannot be cleared by pressing retry.
+ SELECT mensalidade_id INTO v_bad FROM internal.mensalidade_transfer_holds WHERE motivo='condicao_financeira_especial' LIMIT 1;
+ v_res:=public.super_admin_reconciliar_mensalidade_transferida(v_school,v_bad);
+ IF v_res->>'estado'<>'revisao_financeira_necessaria' OR NOT EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds WHERE mensalidade_id=v_bad)
+ THEN RAISE EXCEPTION 'Unsafe hold released'; END IF;
+ PERFORM set_config('klasse.fixture_super_admin','off',true);
+END $review$;
 ROLLBACK;
 \echo 'Atomic enrollment tuition synchronization regression passed'
