@@ -22,6 +22,7 @@ jobs:
         with:
           version: 2.79.0
       - run: python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/connect-provisioning
+      - run: python3 services/klasse-connect/db/build_central_policy_migration.py /tmp/connect-provisioning
       - uses: actions/upload-artifact@v4
         with:
           name: connect-provisioning-forward-migration
