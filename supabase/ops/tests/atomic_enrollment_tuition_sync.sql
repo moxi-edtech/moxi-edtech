@@ -63,7 +63,7 @@ CREATE TABLE public.financeiro_pagamento_alocacoes(id uuid, escola_id uuid, mens
 CREATE TABLE public.audit_logs(
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  escola_id uuid, actor_id uuid, action text, entity text, entity_id text,
- portal text, details jsonb, before jsonb, after jsonb);
+ portal text, details jsonb, before jsonb, after jsonb, created_at timestamptz DEFAULT now());
 CREATE TABLE public.fixture_ledger(
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  mensalidade_id uuid, delta numeric);
