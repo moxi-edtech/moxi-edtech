@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 84 previously reviewed migrations + exactly the SHA256-pinned Connect provisioning migration.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 85);
+  // 85 previously reviewed migrations + exactly the SHA256-pinned tuition synchronization migration.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 86);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280102000000_klasse_connect_school_provisioning.sql"));
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20271204020000_operational_receipt_batch_ssot.sql"));
   const reativacao = "20271119093000_matricula_desistencia_reativacao_v2.sql";
@@ -623,4 +623,25 @@ test("Connect provisioning migration is exact, content-pinned and remains subjec
     "GRANT ALL ON TABLE klasse_connect_private.school_provisioning_pending TO anon;",
   ]) assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n"+hostile).some(x=>x.includes("Connect provisioning migration differs")),hostile);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280102000001_unreviewed.sql"])[0],/Unapproved database migration/);
+});
+
+test("atomic tuition migration is exact and cannot bypass financial history or fiscal protections", () => {
+  const name = "20280103000000_atomic_enrollment_tuition_sync.sql";
+  const path = "supabase/migrations/" + name;
+  const content = readFileSync(path, "utf8");
+  assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has(name));
+  assert.deepEqual(checkFiscalAndSchemaScope([path]), []);
+  assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n-- changed").some(x => x.includes("Tuition integrity migration differs")));
+  for (const hostile of [
+    "UPDATE public.pagamentos SET valor_pago=1;",
+    "ALTER TABLE internal.mensalidade_transfer_holds DISABLE ROW LEVEL SECURITY;",
+  ]) {
+    const errors = checkFiscalAndSchemaScope([path], () => content + "\n" + hostile);
+    assert.ok(errors.some(x => x.includes("Tuition integrity migration differs")), hostile);
+    assert.ok(errors.some(x => x.includes("cannot rewrite historical payments or disable security")), hostile);
+  }
+  for (const hostile of ["SELECT public.agt_activate();", "CREATE TABLE public.fiscal_config(enabled boolean);", "CREATE TABLE public.saft_exports(id uuid);"]) {
+    assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n" + hostile).some(x => x.includes("Fiscal/AGT activation")), hostile);
+  }
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280103000001_unreviewed.sql"])[0], /Unapproved database migration/);
 });

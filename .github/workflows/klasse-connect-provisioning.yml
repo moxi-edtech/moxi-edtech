@@ -21,6 +21,8 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.79.0
+      - name: Published migration integrity, future successors and negative cases
+        run: python3 services/klasse-connect/db/test_migration_ledger.py
       - run: python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/connect-provisioning
       - uses: actions/upload-artifact@v4
         with:
