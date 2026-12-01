@@ -33,19 +33,8 @@ type RpcResult = {
   matriculas_atualizadas?: number;
   mensalidades_turma_atualizadas?: number;
   mensalidades_abertas_reprecificadas?: number;
-  mensalidades_pagas_reprecificadas?: number;
-  pagamentos_reprecificados?: number;
-  lancamentos_reprecificados?: number;
+  mensalidades_para_revisao?: number;
 };
-
-function formatMoney(value: number | string | null | undefined) {
-  const numeric = Number(value ?? 0);
-  return new Intl.NumberFormat("pt-AO", {
-    style: "currency",
-    currency: "AOA",
-    maximumFractionDigits: 0,
-  }).format(Number.isFinite(numeric) ? numeric : 0);
-}
 
 export default function StudentReclassificationTool() {
   const [query, setQuery] = useState("");
@@ -53,8 +42,6 @@ export default function StudentReclassificationTool() {
   const [turmas, setTurmas] = useState<TurmaItem[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<StudentItem | null>(null);
   const [targetTurmaId, setTargetTurmaId] = useState("");
-  const [reprecificarAbertas, setReprecificarAbertas] = useState(true);
-  const [reprecificarPagas, setReprecificarPagas] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -149,8 +136,6 @@ export default function StudentReclassificationTool() {
         body: JSON.stringify({
           matriculaId: selectedStudent.matricula_id,
           turmaDestinoId: targetTurmaId,
-          reprecificarAbertas,
-          reprecificarPagas,
           motivo,
         }),
       });
@@ -251,34 +236,6 @@ export default function StudentReclassificationTool() {
               </select>
             </label>
 
-            <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
-              <label className="flex items-start gap-3 rounded-xl border border-border bg-muted p-4">
-                <input
-                  type="checkbox"
-                  checked={reprecificarAbertas}
-                  onChange={(event) => setReprecificarAbertas(event.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-border accent-klasse-green"
-                />
-                <span>
-                  <span className="block text-sm font-semibold text-foreground">Atualizar meses abertos</span>
-                  <span className="block text-xs leading-relaxed text-muted-foreground">Pendente, parcial ou isento sem pagamento.</span>
-                </span>
-              </label>
-
-              <label className="flex items-start gap-3 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 p-4">
-                <input
-                  type="checkbox"
-                  checked={reprecificarPagas}
-                  onChange={(event) => setReprecificarPagas(event.target.checked)}
-                  className="mt-1 h-4 w-4 rounded border-border accent-destructive"
-                />
-                <span>
-                  <span className="block text-sm font-semibold text-rose-950 dark:text-rose-100">Atualizar meses pagos</span>
-                  <span className="block text-xs leading-relaxed text-rose-700 dark:text-rose-300">Altera mensalidades pagas e pagamentos vinculados.</span>
-                </span>
-              </label>
-            </div>
-
             <label className="mt-5 block">
               <span className="text-xs font-medium tracking-tight text-muted-foreground">Motivo</span>
               <textarea
@@ -334,10 +291,6 @@ export default function StudentReclassificationTool() {
                 </div>
                 <dl className="mt-4 grid grid-cols-1 gap-3 text-xs">
                   <div className="flex justify-between gap-4">
-                    <dt className="text-emerald-700 dark:text-emerald-300">Propina nova</dt>
-                    <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{formatMoney(result.valor_novo)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-4">
                     <dt className="text-emerald-700 dark:text-emerald-300">Mensalidades movidas</dt>
                     <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{result.mensalidades_turma_atualizadas ?? 0}</dd>
                   </div>
@@ -345,14 +298,12 @@ export default function StudentReclassificationTool() {
                     <dt className="text-emerald-700 dark:text-emerald-300">Abertas reprecificadas</dt>
                     <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{result.mensalidades_abertas_reprecificadas ?? 0}</dd>
                   </div>
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-emerald-700 dark:text-emerald-300">Pagas reprecificadas</dt>
-                    <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{result.mensalidades_pagas_reprecificadas ?? 0}</dd>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-emerald-700 dark:text-emerald-300">Pagamentos alterados</dt>
-                    <dd className="font-semibold text-emerald-950 dark:text-emerald-100">{result.pagamentos_reprecificados ?? 0}</dd>
-                  </div>
+                  {(result.mensalidades_para_revisao ?? 0) > 0 && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-amber-800 dark:text-amber-200">Títulos em revisão técnica</dt>
+                      <dd className="font-semibold text-foreground">{result.mensalidades_para_revisao}</dd>
+                    </div>
+                  )}
                 </dl>
               </div>
             )}
