@@ -107,6 +107,10 @@ jobs:
         env:
           PGPASSWORD: test-only
         run: psql -X -h localhost -U postgres -d connect_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_central_automation_policy.sql
+      - name: Central policy concurrency — real PostgreSQL pairing and START races
+        env:
+          PGPASSWORD: test-only
+        run: python3 services/klasse-connect/db/test_central_policy_concurrency.py
 
   windows-pilot-package:
     runs-on: windows-latest
