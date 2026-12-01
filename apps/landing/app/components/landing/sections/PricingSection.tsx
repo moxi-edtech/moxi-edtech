@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { track } from '@vercel/analytics'
 
 import type { PricingPlan } from '../../../data/landing'
@@ -119,15 +119,16 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
   const activeRef = useRef(1)
   const railRef = useRef<HTMLDivElement>(null)
 
-  function selectPlan(index: number) {
+  const selectPlan = useCallback((index: number, animate = false) => {
     const rail = railRef.current
     const card = rail?.children.item(index) as HTMLElement | null
     if (!rail || !card) return
     activeRef.current = index
     setActive(index)
     const left = card.offsetLeft - (rail.clientWidth - card.offsetWidth) / 2
-    rail.scrollTo({ left, behavior: 'auto' })
-  }
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    rail.scrollTo({ left, behavior: animate && !reduceMotion ? 'smooth' : 'auto' })
+  }, [])
 
   function syncActive() {
     const rail = railRef.current
@@ -156,7 +157,7 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
       media.removeEventListener('change', align)
       window.removeEventListener('resize', align)
     }
-  }, [])
+  }, [selectPlan])
 
   return (
     <section className={styles.section} id="precos" aria-labelledby="pricing-title">
@@ -181,7 +182,7 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
             onChange={e => selectPlan(Number(e.currentTarget.value))} />
           <div className={styles.planLabels}>
             {pricingPlans.map((plan, index) => <button key={plan.slug} type="button" aria-current={active === index ? 'true' : undefined}
-              onClick={() => selectPlan(index)}>{plan.name}</button>)}
+              onClick={() => selectPlan(index, true)}>{plan.name}</button>)}
           </div>
         </div>
         <p className={styles.note}>{note}</p>
