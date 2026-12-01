@@ -14,6 +14,39 @@ CREATE TABLE IF NOT EXISTS internal.mensalidade_transfer_holds (
 ALTER TABLE internal.mensalidade_transfer_holds ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE internal.mensalidade_transfer_holds FROM PUBLIC,anon,authenticated,service_role;
 
+
+-- Legacy titles without turma_id may be legitimate: use the scoped
+-- enrollment and exact current price only when that equivalence is provable.
+-- A real divergent turma or a persistent hold is never inferred away.
+CREATE OR REPLACE FUNCTION internal.mensalidade_em_revisao_v1(
+ p_bill public.mensalidades,p_enrollment public.matriculas)
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path='' AS $review$
+DECLARE v_price numeric; v_count bigint;
+BEGIN
+ IF EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds h
+   WHERE h.mensalidade_id=p_bill.id AND h.escola_id=p_bill.escola_id) THEN RETURN true; END IF;
+ IF p_enrollment.id IS NULL OR p_enrollment.ativo IS DISTINCT FROM TRUE
+   OR p_bill.ano_letivo IS DISTINCT FROM p_enrollment.ano_letivo::text THEN RETURN false; END IF;
+ IF p_bill.turma_id IS NOT NULL THEN RETURN p_bill.turma_id IS DISTINCT FROM p_enrollment.turma_id; END IF;
+ IF p_enrollment.turma_id IS NULL OR coalesce(p_enrollment.percentagem_desconto,0)<>0
+   OR coalesce(p_enrollment.bolsa_integral,false)
+   OR coalesce(p_enrollment.bolsa_parcial_percentagem,0)<>0
+   OR coalesce(p_enrollment.bolsa_parcial_periodos,'[]'::jsonb)<>'[]'::jsonb
+   OR coalesce(p_bill.desconto_aplicado,0)<>0 OR coalesce(p_bill.bolsa_isencao_integral,false)
+ THEN RETURN true; END IF;
+ SELECT count(*),min(valor_mensalidade) INTO v_count,v_price FROM (
+   SELECT f.valor_mensalidade,dense_rank() OVER(ORDER BY CASE WHEN f.session_id=p_enrollment.session_id THEN 0 ELSE 1 END) priority
+   FROM public.financeiro_tabelas f JOIN public.turmas t ON t.id=p_enrollment.turma_id AND t.escola_id=p_enrollment.escola_id
+   WHERE f.escola_id=p_enrollment.escola_id AND f.ano_letivo=p_enrollment.ano_letivo
+     AND (f.session_id=p_enrollment.session_id OR f.session_id IS NULL)
+     AND f.curso_id=t.curso_id AND f.classe_id=t.classe_id AND f.valor_mensalidade>=0
+ ) ranked WHERE priority=1;
+ RETURN v_count<>1 OR p_bill.valor IS DISTINCT FROM v_price
+   OR coalesce(p_bill.valor_previsto,p_bill.valor) IS DISTINCT FROM v_price;
+END;
+$review$;
+REVOKE ALL ON FUNCTION internal.mensalidade_em_revisao_v1(public.mensalidades,public.matriculas) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Same row lock used by the synchronization trigger. Do not lock the
 -- enrollment here: it may already be locked by a transfer waiting on this title.
 CREATE OR REPLACE FUNCTION internal.assert_mensalidade_cobravel_v1(
@@ -26,11 +59,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'FINANCEIRO: mensalidade não encontrada.' USING ERRCODE='P1060'; END IF;
  SELECT * INTO v_enrollment FROM public.matriculas
  WHERE id=v_bill.matricula_id AND escola_id=p_school AND aluno_id=p_student;
- IF EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds h
-           WHERE h.mensalidade_id=v_bill.id AND h.escola_id=p_school)
-   OR (FOUND AND v_enrollment.ativo IS TRUE
-       AND v_bill.ano_letivo=v_enrollment.ano_letivo::text
-       AND v_bill.turma_id IS DISTINCT FROM v_enrollment.turma_id)
+ IF internal.mensalidade_em_revisao_v1(v_bill,v_enrollment)
  THEN RAISE EXCEPTION 'FINANCEIRO: mensalidade temporariamente indisponível para pagamento.' USING ERRCODE='P1061'; END IF;
  IF v_bill.status IS NULL OR v_bill.status NOT IN ('pendente','atrasado','parcial','pago_parcial')
    OR coalesce(v_bill.valor_previsto,v_bill.valor,0)-coalesce(v_bill.valor_pago_total,0)<=0
@@ -134,25 +163,23 @@ CREATE OR REPLACE FUNCTION public.financeiro_estado_cobranca_mensalidade(
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $read$
 DECLARE v_bill public.mensalidades%ROWTYPE; v_enrollment public.matriculas%ROWTYPE; v_blocked boolean;
 BEGIN
- IF auth.uid() IS NULL OR NOT (
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' AND (auth.uid() IS NULL OR NOT (
    coalesce(public.is_super_admin(),false)
    OR (public.current_tenant_escola_id() IS NOT DISTINCT FROM p_escola_id
        AND (coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['admin_escola','secretaria','financeiro','secretaria_financeiro','admin_financeiro','admin','staff_admin']),false)
         OR EXISTS(SELECT 1 FROM public.alunos a WHERE a.escola_id=p_escola_id AND a.id=p_aluno_id
           AND (a.usuario_auth_id=auth.uid() OR a.profile_id=auth.uid()))))
- ) THEN RAISE EXCEPTION 'AUTH: permissão negada.' USING ERRCODE='42501'; END IF;
+ )) THEN RAISE EXCEPTION 'AUTH: permissão negada.' USING ERRCODE='42501'; END IF;
  SELECT * INTO v_bill FROM public.mensalidades WHERE id=p_mensalidade_id AND escola_id=p_escola_id AND aluno_id=p_aluno_id;
  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'bloqueada',true); END IF;
  SELECT * INTO v_enrollment FROM public.matriculas WHERE id=v_bill.matricula_id AND escola_id=p_escola_id AND aluno_id=p_aluno_id;
- v_blocked := EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds h WHERE h.mensalidade_id=v_bill.id AND h.escola_id=p_escola_id)
-  OR (v_enrollment.ativo IS TRUE AND v_bill.ano_letivo=v_enrollment.ano_letivo::text
-      AND v_bill.turma_id IS DISTINCT FROM v_enrollment.turma_id);
+ v_blocked := internal.mensalidade_em_revisao_v1(v_bill,v_enrollment);
  RETURN jsonb_build_object('ok',true,'bloqueada',coalesce(v_blocked,false)
    AND v_bill.status IN ('pendente','atrasado','parcial','pago_parcial'));
 END;
 $read$;
-REVOKE ALL ON FUNCTION public.financeiro_estado_cobranca_mensalidade(uuid,uuid,uuid) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.financeiro_estado_cobranca_mensalidade(uuid,uuid,uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.financeiro_estado_cobranca_mensalidade(uuid,uuid,uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.financeiro_estado_cobranca_mensalidade(uuid,uuid,uuid) TO authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION internal.sync_matricula_financeiro_turma_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $sync$
