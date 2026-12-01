@@ -38,13 +38,13 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_fixture.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/archived_student_integrity_guard.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_contract.sql
-      - name: Concurrent identity creation and historical payment
+      - name: Concurrent duplicate creation and historical payment
         run: |
           set -euo pipefail
           PGAPPNAME=archive_identity_writer psql -v ON_ERROR_STOP=1 <<'SQL' > /tmp/archive-identity-writer.log 2>&1 &
           BEGIN;
           INSERT INTO public.alunos(id,escola_id,nome,data_nascimento,bi_numero)
-          VALUES('10000000-0000-4000-8000-000000000009','20000000-0000-4000-8000-000000000001','Histórico Único','2012-01-01','E999');
+          VALUES('10000000-0000-4000-8000-000000000009','20000000-0000-4000-8000-000000000001','Novo Aluno','2012-02-02','E999');
           SELECT pg_sleep(5);
           COMMIT;
           SQL
@@ -57,19 +57,41 @@ jobs:
             fi
             sleep .1
           done
-          if [ "$ready" != 1 ]; then
-            cat /tmp/archive-identity-writer.log
+          test "$ready" = 1
+          if psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.alunos(escola_id,nome,data_nascimento,bi_numero) VALUES('20000000-0000-4000-8000-000000000001','NOVO ALUNO','2012-02-02','E-999')" > /tmp/archive-duplicate.log 2>&1; then
+            cat /tmp/archive-duplicate.log
+            echo "Concurrent duplicate was accepted"
             exit 1
           fi
-          if psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.pagamentos(escola_id,aluno_id,valor_pago,status) VALUES('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003',777,'settled')" > /tmp/archive-payment.log 2>&1; then
+          wait "$writer"
+          grep -F 'STUDENT_IDENTITY_CONFLICT' /tmp/archive-duplicate.log
+          test "$(psql -Atc "SELECT count(*) FROM public.alunos WHERE bi_numero IN ('E999','E-999')")" = "1"
+          # Existing conflicting active identity is being archived while a
+          # payment races with it. The payment must see the committed archive.
+          PGAPPNAME=archive_student_writer psql -v ON_ERROR_STOP=1 <<'SQL' > /tmp/archive-student-writer.log 2>&1 &
+          BEGIN;
+          UPDATE public.alunos SET deleted_at=now() WHERE id='10000000-0000-4000-8000-000000000001';
+          SELECT pg_sleep(5);
+          COMMIT;
+          SQL
+          writer=$!
+          ready=0
+          for i in $(seq 1 40); do
+            if [ "$(psql -Atc "SELECT count(*) FROM pg_stat_activity WHERE application_name='archive_student_writer' AND wait_event='PgSleep'")" = "1" ]; then
+              ready=1
+              break
+            fi
+            sleep .1
+          done
+          test "$ready" = 1
+          if psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.pagamentos(escola_id,aluno_id,valor_pago,status) VALUES('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',777,'settled')" > /tmp/archive-payment.log 2>&1; then
             cat /tmp/archive-payment.log
-            echo "Concurrent identity conflict was missed"
+            echo "Concurrent archival conflict was missed"
             exit 1
           fi
           wait "$writer"
           grep -F 'ARCHIVED_STUDENT_IDENTITY_CONFLICT' /tmp/archive-payment.log
           test "$(psql -Atc 'SELECT count(*) FROM public.pagamentos WHERE valor_pago=777')" = "0"
-
       - uses: supabase/setup-cli@v1
         with:
           version: 2.79.0
