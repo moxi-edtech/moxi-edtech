@@ -37,7 +37,7 @@ def main():
         raise SystemExit("Multiple Connect migration candidates")
     # This already-published base is immutable. The audited role patch is a
     # successor, not a historical prerequisite of the original migration.
-    successors = [p for p in before if p.name == "20280101000100_klasse_connect_admin_financeiro_access.sql"]
+    successors = [p for p in before if p.name == "20280101000100_klasse_connect_admin_financeiro_access.sql" or p.name.endswith("_klasse_connect_school_provisioning.sql")]
     if successors and (not committed or any(p.name[:14] <= committed[0].name[:14] for p in successors)):
         raise SystemExit("Connect role migration must follow the committed base")
     all_versions = [p.name[:14] for p in before if re.fullmatch(r"[0-9]{14}_.+\.sql", p.name)]

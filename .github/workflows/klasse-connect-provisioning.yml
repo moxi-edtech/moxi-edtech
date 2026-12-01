@@ -1,0 +1,51 @@
+name: KLASSE Connect provisioning
+on:
+  pull_request:
+    paths:
+      - 'services/klasse-connect/**'
+      - 'apps/web/src/app/api/super-admin/klasse-connect/**'
+      - 'apps/web/src/components/super-admin/ConnectProvisioning.tsx'
+      - 'supabase/migrations/**'
+      - '.github/workflows/klasse-connect-provisioning.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  incremental-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.79.0
+      - run: python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/connect-provisioning
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connect-provisioning-forward-migration
+          path: /tmp/connect-provisioning/
+          if-no-files-found: error
+  provisioning-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: connect_provisioning_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: test-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Permissions, tenant isolation, pairing and START denial
+        run: psql -X -h localhost -U postgres -d connect_provisioning_test -v ON_ERROR_STOP=1 -f services/klasse-connect/db/test_school_provisioning.sql
+      - name: Concurrent activation, deactivation, pairing and START
+        run: python3 services/klasse-connect/db/test_school_provisioning_concurrency.py

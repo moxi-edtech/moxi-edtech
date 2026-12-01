@@ -14,6 +14,7 @@ export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
   // PR #517: exact candidate SMS schema; digest and existing fiscal scanner both enforced.
   "20280101000000_klasse_connect_gateway.sql",
   "20280101000100_klasse_connect_admin_financeiro_access.sql",
+  "20280102000000_klasse_connect_school_provisioning.sql",
   // PR #477: only the tested operational receipt contract; fiscal scanner still applies.
   "20271204020000_operational_receipt_batch_ssot.sql",
   "20261028211345_lifecycle_p0_revoke_legacy_writers_20261028.sql",
@@ -359,6 +360,14 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       }
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
         violations.push("Connect migration cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+    }
+    if (name === "20280102000000_klasse_connect_school_provisioning.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "a9659f53d99d496f9936a6070904a8663cc90cfec5a7afb9c6d98815480025d6") {
+        violations.push("Connect provisioning migration differs from reviewed SQL: " + path);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
+        violations.push("Connect provisioning cannot rewrite academic/financial records or disable RLS: " + path);
       }
     }
     let sqlForFiscalScan = executableSql;
