@@ -202,7 +202,7 @@ def main(*, self_test=False):
 
     def ready(started=False):
         clear()
-        text("Computador associado",True)
+        text("KLASSE Connect associado",True)
         status_title = ttk.Label(body,style="Heading.TLabel")
         status_title.pack(anchor="w",pady=(6,4))
         status_detail = ttk.Label(body,wraplength=420,justify="left")
@@ -226,7 +226,7 @@ def main(*, self_test=False):
     def code_page(hw, warning=""):
         clear()
         text("2. Associar à escola",True)
-        text("Na Central de SMS, escolha «Autorizar computador» e copie o código.")
+        text("No portal KLASSE Connect, abra «Configurar ligação» e gere o código de associação.")
         if warning:
             text(warning)
         text("Código de associação")
