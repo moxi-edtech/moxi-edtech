@@ -53,6 +53,7 @@ test("registos de avaliação duplicados com matrizes divergentes não entram na
     links: ["mat-bio", "mat-bio-2", "mat-bio-3"].map((id) => ({
       id:`td-${id}`, turma_id:"turma-a", curso_matriz_id:id, professor_id:professorId,
     })),
+    publishedCurriculumIds: new Set(["curr-2026"]),
   });
   assert.equal(items.length, 0);
 });
