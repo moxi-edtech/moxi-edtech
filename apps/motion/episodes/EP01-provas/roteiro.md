@@ -15,17 +15,17 @@ Snapshot: 7bd8001eda67e7dfbfaaaa915a89d7558ca3ed59.
 ## Storyboard
 | Cena | Tempo | Portal | Acção / resultado | Motion |
 |---|---|---|---|---|
-| S01 | 00–03 | Professor / smartphone | Dashboard → Central de provas | Aproximação ao dispositivo |
+| S01 | 00–03 | Professor / smartphone | Dashboard → Provas → Elaborar ou editar prova → lista de provas | Aproximação ao dispositivo |
 | S02 | 03–06 | Professor / smartphone | Nova prova → formulário de identificação | Toque e abertura fullscreen |
-| S03 | 06–10 | Professor / smartphone | Matemática, 7.ª classe, I trimestre; demais campos conforme UI | Selecção controlada |
+| S03 | 06–10 | Professor / smartphone | Prova Trimestral, ano lectivo, Classe e disciplina, 1.º trimestre, duração 45 min | Selecção controlada |
 | S04 | 10–15 | Professor / smartphone | Perguntas → escrever enunciado | Digitação carácter por carácter |
-| S05 | 15–20 | Professor / smartphone | Editor matemático → 2x + 4 = 12 | Close-up sobre expressão e teclado real |
+| S05 | 15–20 | Professor / smartphone | Fórmula → Criar expressão livre → 2x + 4 = 12 → Inserir fórmula | Close-up sobre expressão e teclado real |
 | S06 | 20–25 | Professor / smartphone | Perguntas restantes e cotações → 20/20 | Montagem de estados; continuidade |
 | S07 | 25–29 | Professor / smartphone | Pré-visualizar → folha da prova | Reveal da prévia |
 | S08 | 29–34 | Professor / smartphone | Enviar para revisão → confirmação → em revisão | Toque, confirmação, transferência de foco |
 | S09 | 34–39 | Admin autorizado / notebook | Central de provas → abrir prova em revisão | Câmara muda de smartphone para notebook |
-| S10 | 39–44 | Admin autorizado / notebook | Rever → Publicar prova → confirmar → aprovada | Foco no CTA e estado |
-| S11 | 44–50 | Secretaria autorizada / notebook | Seleccionar destinatários → Imprimir lote / folha conforme modo | Modal e abertura do documento |
+| S10 | 39–44 | Admin autorizado / notebook | Rever → Publicar prova → confirmar → Publicada | Foco no CTA e estado |
+| S11 | 44–50 | Secretaria autorizada / notebook | Imprimir prova → Por turma → seleccionar turma → Imprimir lote | Modal e abertura do documento |
 | S12 | 50–55 | Documento A4 | Imprimir / Guardar PDF → conclusão institucional | Reveal de página e assinatura KLASSE |
 
 ## Continuidade e dados fictícios
@@ -36,3 +36,7 @@ Shell do professor; header/modal fullscreen; campos e selecções; editor de per
 
 ## Pendências
 Conferir sequência exacta de entrada na Central, todos os campos e variantes, rótulos de estado, comportamento de teclado e edição matemática, fluxo de distribuição, aparência da folha e autorização de cada papel. Homologar frames Figma e só depois construir composição Remotion. Encerramento e duração são escolhas criativas, não funcionalidades do produto.
+
+## Revisão de precisão — 01/12/2026
+
+A navegação do professor inclui o drawer Provas e o CTA «Elaborar ou editar prova» antes de «Nova prova». O estado interno `aprovada` é exibido como «Publicada» (schema.ts). Ver [matriz de estados](state-matrix.md) para as camadas e condições exactas. O tempo de 55 s é proposta de montagem, não duração de uso real. A referência Figma original ainda precisa ser inspeccionada.

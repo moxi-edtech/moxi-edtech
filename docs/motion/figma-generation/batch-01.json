@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "batch": "01",
   "title": "Professor — criação de provas",
   "status": "draft_blocked_pending_validation",
@@ -65,7 +65,10 @@
     "Revalidar referência Figma original e disponibilidade de quota",
     "Validar nomes e camadas, dimensões, dados fictícios e permissões",
     "Auditar editor e campos completos",
-    "Referência professor mobile aprovada"
+    "Referência professor mobile aprovada",
+    "Reutilizar node professor 1:140 e drawer original",
+    "Confirmar navegação via Elaborar ou editar prova",
+    "Conferir editor livre e teclado real antes de desenhar"
   ],
   "rules": {
     "noScreenshots": true,
@@ -80,5 +83,7 @@
     "nodeIds": [],
     "homologated": false
   },
-  "note": "Manifesto de escopo inicial. Preencher especificação de cada frame e estado antes da chamada de geração."
+  "note": "Matriz de estados detalhada e rótulos auditados no snapshot; bloqueado até inspecção visual do primeiro Figma e validação de layout, editor e script. Nenhuma geração efectuada.",
+  "stateMatrix": "apps/motion/episodes/EP01-provas/state-matrix.md",
+  "frameRange": "EP01-S01-A–EP01-S08-B"
 }

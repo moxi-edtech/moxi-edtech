@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "batch": "02",
   "title": "Escola — provas e impressão",
   "status": "draft_blocked_pending_validation",
@@ -56,7 +56,10 @@
     "Revalidar referência Figma original e disponibilidade de quota",
     "Validar nomes e camadas, dimensões, dados fictícios e permissões",
     "Auditar shell escola e variantes",
-    "Publicação por papel autorizado"
+    "Publicação por papel autorizado",
+    "Estado visível Publicada (schema.ts)",
+    "Conferir shell Operações e Secretaria",
+    "Modo Por turma e preparação antes de Imprimir lote"
   ],
   "rules": {
     "noScreenshots": true,
@@ -71,5 +74,7 @@
     "nodeIds": [],
     "homologated": false
   },
-  "note": "Manifesto de escopo inicial. Preencher especificação de cada frame e estado antes da chamada de geração."
+  "note": "Matriz de estados detalhada e rótulos auditados no snapshot; bloqueado até inspecção visual do primeiro Figma e validação de layout, editor e script. Nenhuma geração efectuada.",
+  "stateMatrix": "apps/motion/episodes/EP01-provas/state-matrix.md",
+  "frameRange": "EP01-S09-A–EP01-S12-B"
 }

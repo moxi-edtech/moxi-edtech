@@ -36,3 +36,7 @@ O GitHub é fonte de comportamento e de estados reais; o primeiro Figma é fonte
 - Modal/drawer e camadas independentes; não remontar visualmente drawer ao trocar abas. Separar cursor, toque, caret, mockup, viewport e efeitos de câmara.
 - Conferir relações de instâncias, estilos e variáveis depois de qualquer consolidação entre ficheiros. Preferir mestre partilhado; copiar componentes nativos, não exportar SVG como substituto do mestre.
 - Usar acesso legítimo e quotas aplicáveis. Não alternar contas para contornar limites.
+
+## Decisão reafirmada — 01/12/2026
+
+O fundador confirmou expressamente a primeira entrega Figma como referência de UI. Prioridade absoluta: manter a linguagem visual desse ficheiro. Não usar o ZIP nem o MP4 conceptual como base. A referência deve ser reaberta e inspeccionada antes de qualquer mutação; os IDs acima são registos anteriores, não uma nova leitura. Se a quota impedir essa inspecção, o lote permanece bloqueado. Preparar tudo no GitHub antes de usar Figma.
