@@ -6,13 +6,21 @@ function checked<T>(result: { data: T; error: unknown }): T {
   if (result.error) throw new PaymentError(503, 'Não foi possível persistir a operação');
   return result.data;
 }
+export async function monthlyCollectionBlocked(db: SupabaseClient, schoolId: string, studentId: string, obligationId: string): Promise<boolean> {
+  const state = checked(await db.rpc('financeiro_estado_cobranca_mensalidade', {
+    p_escola_id: schoolId, p_aluno_id: studentId, p_mensalidade_id: obligationId,
+  })) as { ok?: boolean; bloqueada?: boolean } | null;
+  if (state?.ok !== true || typeof state.bloqueada !== 'boolean') throw new PaymentError(503, 'Consulta de cobrança indisponível');
+  return state.bloqueada;
+}
 export async function issueReference(db: SupabaseClient, client: AppyPayClient, schoolId: string, providerId: string, obligationId: string, expectedAmount?: number) {
-  const obligation = checked(await db.from('mensalidades').select('id,valor,valor_previsto,valor_pago_total,status')
+  const obligation = checked(await db.from('mensalidades').select('id,aluno_id,valor,valor_previsto,valor_pago_total,status')
     .eq('id', obligationId).eq('escola_id', schoolId).maybeSingle());
   if (!obligation) throw new PaymentError(404, 'Mensalidade não encontrada');
   const amount = Math.round((Number(obligation.valor_previsto ?? obligation.valor) - Number(obligation.valor_pago_total ?? 0)) * 100) / 100;
   if (!(amount > 0) || ['pago', 'isento', 'cancelado'].includes(obligation.status)) throw new PaymentError(409, 'Mensalidade sem saldo pendente');
   if (expectedAmount !== undefined && !sameAmount(amount, expectedAmount)) throw new PaymentError(409, 'O saldo foi alterado. Consulte a mensalidade antes de emitir.');
+  if (await monthlyCollectionBlocked(db, schoolId, obligation.aluno_id, obligationId)) throw new PaymentError(409, 'Mensalidade temporariamente indisponível para pagamento');
   const existing = checked(await db.from('payment_references').select('*').eq('school_id', schoolId).eq('obligation_id', obligationId)
     .in('status', ['pending', 'active']).maybeSingle()) as Reference | null;
   if (existing) {
@@ -23,6 +31,8 @@ export async function issueReference(db: SupabaseClient, client: AppyPayClient, 
   const reserved = newReference(schoolId, providerId, obligationId, amount);
   // Reserve before calling AppyPay. The unique active-obligation index elects one creator.
   const reservation = await db.from('payment_references').insert(reserved);
+  if (reservation.error?.code === 'P1061') throw new PaymentError(409, 'Mensalidade temporariamente indisponível para pagamento');
+  if (reservation.error?.code === 'P1063') throw new PaymentError(409, 'O saldo foi alterado. Consulte a mensalidade antes de emitir.');
   if (reservation.error) throw new PaymentError(409, 'Já existe uma emissão em curso; atualize a consulta');
   // Unknown outcomes remain pending. Never retry a financial POST automatically.
   const charge = await client.createReference({ amount, merchantId: reserved.provider_payload.merchant_id!, reference: reserved.reference, expiresAt: reserved.expires_at });
@@ -81,18 +91,19 @@ export async function reconcileCharge(db: SupabaseClient, client: AppyPayClient,
     .eq('escola_id', reference.school_id).eq('dedupe_key', dedupe).single());
   if (!intent || !sameAmount(intent.amount, reference.amount) || intent.mensalidade_id !== reference.obligation_id) throw new PaymentError(409, 'Intent incompatível');
   if (intent.status !== 'confirmed') {
-    const obligation = checked(await db.from('mensalidades').select('id,valor,valor_previsto,valor_pago_total,status')
+    const obligation = checked(await db.from('mensalidades').select('id,aluno_id,valor,valor_previsto,valor_pago_total,status')
       .eq('id', reference.obligation_id).eq('escola_id', reference.school_id).maybeSingle());
     const outstanding = obligation ? Number(obligation.valor_previsto ?? obligation.valor) - Number(obligation.valor_pago_total ?? 0) : 0;
-    if (!obligation || !sameAmount(outstanding, reference.amount) || ['pago', 'isento', 'cancelado'].includes(obligation.status)) {
-      checked(await db.from('payment_provider_events').update({ status: 'manual_review', error_message: 'Saldo divergente; não baixar automaticamente' })
+    const held = obligation ? await monthlyCollectionBlocked(db, reference.school_id, obligation.aluno_id, reference.obligation_id) : false;
+    if (!obligation || held || !sameAmount(outstanding, reference.amount) || ['pago', 'isento', 'cancelado'].includes(obligation.status)) {
+      checked(await db.from('payment_provider_events').update({ status: 'manual_review', error_message: held ? 'Mensalidade em revisão técnica; pagamento externo preservado' : 'Saldo divergente; não baixar automaticamente' })
         .eq('provider_id', reference.provider_id).eq('school_id', reference.school_id).eq('idempotency_key', dedupe));
       return { status: 'manual_review' };
     }
     // This wrapper must be approved/applied before activation. It rechecks balance
     // under the same row locks as confirmation, including concurrent manual payments.
     const confirmation = await db.rpc('appypay_confirm_payment', { p_intent_id: intent.id });
-    if (confirmation.error?.message?.includes('APPYPAY_BALANCE_CHANGED')) {
+    if (confirmation.error?.message?.includes('APPYPAY_BALANCE_CHANGED') || ['P1061', 'P1063'].includes(confirmation.error?.code ?? '')) {
       checked(await db.from('payment_provider_events').update({ status: 'manual_review', error_message: 'Saldo alterado durante a confirmação' })
         .eq('provider_id', reference.provider_id).eq('school_id', reference.school_id).eq('idempotency_key', dedupe));
       return { status: 'manual_review' };
