@@ -45,10 +45,10 @@ FOR EACH ROW EXECUTE FUNCTION klasse_connect_private.sms_policy_bind_lock();
 CREATE FUNCTION klasse_connect_private.sms_policy_seed()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $seed$
 BEGIN
- INSERT INTO klasse_connect_private.sms_event_preferences(escola_id,event_key,enabled,inherited)
+ INSERT INTO klasse_connect_private.sms_event_preferences AS pref(escola_id,event_key,enabled,inherited)
  SELECT NEW.escola_id,c.key,coalesce(d.enabled,false) AND c.implemented,true
  FROM klasse_connect_private.sms_event_catalog c LEFT JOIN klasse_connect_private.sms_event_defaults d ON d.event_key=c.key
- ON CONFLICT(escola_id,event_key) DO NOTHING;
+ ON CONFLICT(escola_id,event_key) DO UPDATE SET enabled=excluded.enabled,updated_at=clock_timestamp(),updated_by=NULL WHERE pref.inherited;
  RETURN NEW;
 END $seed$;
 REVOKE ALL ON FUNCTION klasse_connect_private.sms_policy_seed() FROM PUBLIC,anon,authenticated,service_role;
@@ -73,7 +73,7 @@ REVOKE EXECUTE ON FUNCTION public.klasse_sms_set_daily_limit(uuid,integer) FROM 
 REVOKE EXECUTE ON FUNCTION klasse_connect_private.set_automation_daily_limit(uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION klasse_connect_private.central_sms_policy(p_actor uuid,p_school uuid,p_action text,p_event text,p_expected jsonb,p_value jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $policy$
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='5s' AS $policy$
 DECLARE
  v_role text; v_before jsonb; v_after jsonb; v_default boolean; v_implemented boolean;
  v_override boolean; v_limit integer; v_bound boolean:=false; v_events jsonb;
@@ -86,10 +86,14 @@ BEGIN
  IF p_action IS NULL OR p_action NOT IN ('read','event','limit') THEN RAISE EXCEPTION 'INVALID_POLICY' USING ERRCODE='22023'; END IF;
  -- Pairing takes the same lock before inserting a binding. Policy writers
  -- serialize against one another and against START through school_modem locks.
- PERFORM pg_advisory_xact_lock(hashtextextended('klasse-connect-automation-policy',0));
+ IF p_action<>'read' THEN PERFORM pg_advisory_xact_lock(hashtextextended('klasse-connect-automation-policy',0)); END IF;
  IF p_school IS NOT NULL THEN
   IF NOT EXISTS(SELECT 1 FROM public.escolas WHERE id=p_school) THEN RETURN NULL; END IF;
-  SELECT automation_daily_limit INTO v_limit FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+  IF p_action='read' THEN
+   SELECT automation_daily_limit INTO v_limit FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
+  ELSE
+   SELECT automation_daily_limit INTO v_limit FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
+  END IF;
   v_bound:=FOUND;
  END IF;
  IF p_action='event' THEN
