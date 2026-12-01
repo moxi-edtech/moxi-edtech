@@ -71,6 +71,87 @@ RETURNS TABLE(aluno_id uuid) LANGUAGE sql STABLE SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION internal.archived_identity_matches(uuid,uuid,text,date,text,text) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Prevent new duplicate keys, including restoration of an archived duplicate.
+-- Existing conflicts can still be corrected or archived; no forced bulk edits.
+CREATE FUNCTION internal.guard_new_student_identity() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER VOLATILE SET search_path='' AS $$
+DECLARE v_bi text; v_doc text; v_name text; v_birth date;
+BEGIN
+ IF NEW.escola_id IS NULL THEN RAISE EXCEPTION 'IDENTITY_SCHOOL_REQUIRED' USING ERRCODE='23514'; END IF;
+ IF TG_OP='UPDATE' THEN
+   IF NEW.id IS DISTINCT FROM OLD.id OR NEW.escola_id IS DISTINCT FROM OLD.escola_id THEN
+     RAISE EXCEPTION 'IDENTITY_SCHOOL_IMMUTABLE' USING ERRCODE='23514';
+   END IF;
+   IF NEW.deleted_at IS NOT NULL AND OLD.deleted_at IS NULL AND (NEW.nome,NEW.nome_completo,NEW.data_nascimento,NEW.bi_numero,NEW.numero_documento) IS NOT DISTINCT FROM (OLD.nome,OLD.nome_completo,OLD.data_nascimento,OLD.bi_numero,OLD.numero_documento) THEN RETURN NEW; END IF;
+   IF internal.archived_student_doc(NEW.bi_numero) IS DISTINCT FROM internal.archived_student_doc(OLD.bi_numero)
+      THEN v_bi:=NEW.bi_numero; END IF;
+   IF internal.archived_student_doc(NEW.numero_documento) IS DISTINCT FROM internal.archived_student_doc(OLD.numero_documento)
+      THEN v_doc:=NEW.numero_documento; END IF;
+   IF internal.archived_student_name(coalesce(nullif(btrim(NEW.nome),''),NEW.nome_completo))
+      IS DISTINCT FROM internal.archived_student_name(coalesce(nullif(btrim(OLD.nome),''),OLD.nome_completo))
+      OR NEW.data_nascimento IS DISTINCT FROM OLD.data_nascimento THEN
+     v_name:=coalesce(nullif(btrim(NEW.nome),''),NEW.nome_completo); v_birth:=NEW.data_nascimento;
+   END IF;
+ END IF;
+ IF TG_OP='INSERT' OR (TG_OP='UPDATE' AND OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL) THEN
+   v_bi:=NEW.bi_numero; v_doc:=NEW.numero_documento;
+   v_name:=coalesce(nullif(btrim(NEW.nome),''),NEW.nome_completo); v_birth:=NEW.data_nascimento;
+ END IF;
+ IF internal.archived_student_doc(v_bi) IS NULL AND internal.archived_student_doc(v_doc) IS NULL
+    AND (v_birth IS NULL OR internal.archived_student_name(v_name) IS NULL) THEN RETURN NEW; END IF;
+ -- Same fence used by all identity writes and the archived financial/academic guard.
+ PERFORM internal.archived_identity_fence(NEW.escola_id);
+ IF EXISTS(SELECT 1 FROM internal.archived_identity_matches(NEW.escola_id,NEW.id,v_name,v_birth,v_bi,v_doc)) THEN
+   RAISE LOG 'STUDENT_IDENTITY_CONFLICT school=% student=%',NEW.escola_id,NEW.id;
+   RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001';
+ END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION internal.guard_new_student_identity() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER zz_guard_new_student_identity AFTER INSERT OR UPDATE ON public.alunos FOR EACH ROW EXECUTE FUNCTION internal.guard_new_student_identity();
+
+-- Only a uniquely matching active identity with corroborating name, birth and
+-- supplied document(s), or an already explicit valid link, is reusable.
+-- Never pick a candidate using LIMIT 1 or matching email.
+CREATE FUNCTION internal.resolve_student_identity(p_school uuid,p_name text,p_birth date,p_bi text,p_doc text,p_explicit uuid DEFAULT NULL)
+RETURNS uuid LANGUAGE plpgsql VOLATILE SET search_path='' AS $$
+DECLARE a public.alunos%ROWTYPE; v_ids uuid[]; v_name text:=internal.archived_student_name(p_name);
+ v_bi text:=internal.archived_student_doc(p_bi); v_doc text:=internal.archived_student_doc(p_doc); v_known text[];
+BEGIN
+ IF p_school IS NULL OR v_name IS NULL THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+ PERFORM internal.archived_identity_fence(p_school);
+ SELECT array_agg(c.aluno_id ORDER BY c.aluno_id) INTO v_ids
+ FROM internal.archived_identity_matches(p_school,'00000000-0000-0000-0000-000000000000'::uuid,p_name,p_birth,p_bi,p_doc) c;
+ IF p_explicit IS NOT NULL THEN
+   SELECT * INTO a FROM public.alunos WHERE id=p_explicit AND escola_id=p_school AND deleted_at IS NULL FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+ ELSIF coalesce(cardinality(v_ids),0)=0 THEN
+   RETURN NULL;
+ ELSIF cardinality(v_ids)=1 THEN
+   SELECT * INTO a FROM public.alunos WHERE id=v_ids[1] AND escola_id=p_school AND deleted_at IS NULL FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+ ELSE
+   -- A verified document can distinguish an active pupil from archived
+   -- name/birth candidates, but only if no other record claims that document.
+   IF v_bi IS NULL AND v_doc IS NULL THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+   SELECT array_agg(c.aluno_id ORDER BY c.aluno_id) INTO v_ids
+   FROM internal.archived_identity_matches(p_school,'00000000-0000-0000-0000-000000000000'::uuid,NULL,NULL,p_bi,p_doc) c;
+   IF coalesce(cardinality(v_ids),0)<>1 THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+   SELECT * INTO a FROM public.alunos WHERE id=v_ids[1] AND escola_id=p_school AND deleted_at IS NULL FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+ END IF;
+ v_known:=array_remove(ARRAY[internal.archived_student_doc(a.bi_numero),internal.archived_student_doc(a.numero_documento)],NULL);
+ IF v_name IS DISTINCT FROM internal.archived_student_name(coalesce(nullif(btrim(a.nome),''),a.nome_completo))
+   OR (p_birth IS NOT NULL AND a.data_nascimento IS NOT NULL AND p_birth<>a.data_nascimento)
+   OR (p_explicit IS NULL AND (p_birth IS NULL OR a.data_nascimento IS DISTINCT FROM p_birth OR (v_bi IS NULL AND v_doc IS NULL)))
+   OR (v_bi IS NOT NULL AND NOT(v_bi=ANY(v_known)))
+   OR (v_doc IS NOT NULL AND NOT(v_doc=ANY(v_known)))
+   OR EXISTS(SELECT 1 FROM internal.archived_identity_matches(p_school,a.id,NULL,NULL,p_bi,p_doc))
+ THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+ RETURN a.id;
+END $$;
+REVOKE ALL ON FUNCTION internal.resolve_student_identity(uuid,text,date,text,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION internal.assert_archived_student_write(p_school uuid,p_student uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path='' AS $$
 DECLARE a public.alunos%ROWTYPE;
