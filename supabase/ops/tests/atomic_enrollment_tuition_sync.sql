@@ -23,6 +23,11 @@ LANGUAGE sql IMMUTABLE AS $$ SELECT lower($1) $$;
 CREATE FUNCTION public.turma_transfer_academic_evidence_v1(uuid) RETURNS jsonb
 LANGUAGE sql STABLE AS $$ SELECT '{"has_evidence":false}'::jsonb $$;
 
+CREATE FUNCTION public.klasse_percentagem_bolsa_parcial(p_periodos jsonb,p_mes date) RETURNS numeric
+LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
+ SELECT coalesce((SELECT (item->>'percentagem')::numeric FROM jsonb_array_elements(p_periodos) WITH ORDINALITY p(item,n)
+ WHERE (item->>'inicio')::date<=date_trunc('month',p_mes)::date ORDER BY n DESC LIMIT 1),0)
+$$;
 CREATE TABLE public.turmas(
  id uuid PRIMARY KEY, escola_id uuid NOT NULL, nome text,
  classe_id uuid, curso_id uuid, ano_letivo int, session_id uuid,
@@ -42,7 +47,7 @@ CREATE TABLE public.mensalidades(
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid,
  aluno_id uuid, matricula_id uuid, turma_id uuid, ano_letivo text,
  status text, valor numeric, valor_previsto numeric, valor_original numeric,
- valor_pago_total numeric, desconto_aplicado numeric, tabela_id uuid, updated_at timestamptz, fiscal_documento_id uuid, status_fiscal text, bolsa_isencao_integral boolean DEFAULT false);
+ valor_pago_total numeric, desconto_aplicado numeric, tabela_id uuid, updated_at timestamptz, fiscal_documento_id uuid, status_fiscal text, bolsa_isencao_integral boolean DEFAULT false, data_vencimento date);
 CREATE TABLE public.balcao_pauta_turma_correction_nonce(
  escola_id uuid, matricula_id uuid, actor_id uuid,
  turma_origem_id uuid, turma_destino_id uuid);
@@ -416,5 +421,59 @@ BEGIN
  OR has_function_privilege('anon','public.financeiro_estado_cobranca_mensalidade(uuid,uuid,uuid)','EXECUTE')
  THEN RAISE EXCEPTION 'Hold access leaked'; END IF;
 END $protected$;
+
+-- Run the scoped API under the actual database role as well as the fixture
+-- tenant claim. The private table has no client privileges.
+SET LOCAL ROLE authenticated;
+DO $role$
+BEGIN
+ BEGIN
+   PERFORM public.financeiro_estado_cobranca_mensalidade('31313131-3131-3131-3131-313131313131','33333333-3333-3333-3333-333333333333','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+   RAISE EXCEPTION 'Authenticated role crossed tenant';
+ EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+ BEGIN
+   DELETE FROM internal.mensalidade_transfer_holds;
+   RAISE EXCEPTION 'Authenticated role deleted hold';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $role$;
+RESET ROLE;
+
+-- Separate enrollment with 25% scholarship after January and no discount
+-- before its effective competence. Exact legacy base 4000 -> 5000.
+INSERT INTO public.matriculas(id,escola_id,aluno_id,turma_id,session_id,ano_letivo,ativo,status,data_inicio_financeiro,bolsa_parcial_percentagem,bolsa_parcial_periodos)
+VALUES ('45454545-4545-4545-8545-454545454545','11111111-1111-1111-1111-111111111111','46464646-4646-4646-8646-464646464646','55555555-5555-5555-5555-555555555555','44444444-4444-4444-4444-444444444444',2026,true,'ativo','2026-09-01',25,'[{"inicio":"2027-01-01","percentagem":25}]');
+INSERT INTO public.mensalidades(escola_id,aluno_id,matricula_id,turma_id,ano_letivo,status,valor,valor_previsto,valor_original,valor_pago_total,desconto_aplicado,tabela_id,data_vencimento)
+VALUES
+('11111111-1111-1111-1111-111111111111','46464646-4646-4646-8646-464646464646','45454545-4545-4545-8545-454545454545','55555555-5555-5555-5555-555555555555','2026','pendente',4000,4000,4000,0,0,NULL,'2026-12-10'),
+('11111111-1111-1111-1111-111111111111','46464646-4646-4646-8646-464646464646','45454545-4545-4545-8545-454545454545','55555555-5555-5555-5555-555555555555','2026','pendente',3000,3000,4000,0,1000,NULL,'2027-01-10');
+SELECT public.retificar_classe_matricula('45454545-4545-4545-8545-454545454545','66666666-6666-6666-6666-666666666666','Teste bolsa parcial por competência',true);
+DO $scholar$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.mensalidades WHERE matricula_id='45454545-4545-4545-8545-454545454545'
+   AND data_vencimento='2026-12-10' AND valor=5000 AND valor_original=5000 AND desconto_aplicado=0)
+ OR NOT EXISTS(SELECT 1 FROM public.mensalidades WHERE matricula_id='45454545-4545-4545-8545-454545454545'
+   AND data_vencimento='2027-01-10' AND valor=3750 AND valor_original=5000 AND desconto_aplicado=1250)
+ THEN RAISE EXCEPTION 'Scholarship rate or effective competence changed'; END IF;
+ IF (SELECT bolsa_parcial_periodos FROM public.matriculas WHERE id='45454545-4545-4545-8545-454545454545')
+   IS DISTINCT FROM '[{"inicio":"2027-01-01","percentagem":25}]'::jsonb
+ THEN RAISE EXCEPTION 'Scholarship configuration mutated'; END IF;
+END $scholar$;
+
+-- Full scholarship: never turn an existing waiver into a charge. Any open
+-- pre-existing title with an integral scholarship is held for canonical review.
+INSERT INTO public.matriculas(id,escola_id,aluno_id,turma_id,session_id,ano_letivo,ativo,status,data_inicio_financeiro,bolsa_integral)
+VALUES ('47474747-4747-4747-8747-474747474747','11111111-1111-1111-1111-111111111111','48484848-4848-4848-8848-484848484848','55555555-5555-5555-5555-555555555555','44444444-4444-4444-4444-444444444444',2026,true,'ativo','2026-09-01',true);
+INSERT INTO public.mensalidades(escola_id,aluno_id,matricula_id,turma_id,ano_letivo,status,valor,valor_previsto,valor_original,valor_pago_total,desconto_aplicado,tabela_id,data_vencimento,bolsa_isencao_integral)
+VALUES
+('11111111-1111-1111-1111-111111111111','48484848-4848-4848-8848-484848484848','47474747-4747-4747-8747-474747474747','55555555-5555-5555-5555-555555555555','2026','isento',0,0,4000,0,4000,NULL,'2027-01-10',true),
+('11111111-1111-1111-1111-111111111111','48484848-4848-4848-8848-484848484848','47474747-4747-4747-8747-474747474747','55555555-5555-5555-5555-555555555555','2026','pendente',4000,4000,4000,0,0,NULL,'2026-12-10',false);
+SELECT public.retificar_classe_matricula('47474747-4747-4747-8747-474747474747','66666666-6666-6666-6666-666666666666','Teste preservação bolsa integral',true);
+DO $integral$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.mensalidades WHERE matricula_id='47474747-4747-4747-8747-474747474747' AND status='isento' AND valor=0 AND bolsa_isencao_integral)
+ OR NOT EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds h JOIN public.mensalidades m ON m.id=h.mensalidade_id
+ WHERE h.matricula_id='47474747-4747-4747-8747-474747474747' AND m.status='pendente' AND m.valor=4000)
+ THEN RAISE EXCEPTION 'Full scholarship protection failed'; END IF;
+END $integral$;
 ROLLBACK;
 \echo 'Atomic enrollment tuition synchronization regression passed'
