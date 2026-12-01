@@ -71,6 +71,30 @@ try {
     Invoke-Installer
     if (-not (Test-Path -LiteralPath (Join-Path $app 'graceful-upgrade-v1'))) { throw 'Different payload was not upgraded' }
     Assert-LocalData
+    # Real reported failure: app and shortcut exist but the task was never registered.
+    Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false
+    Invoke-Installer
+    Assert-LocalData
+    # A newer candidate must replace the orphaned older payload, not execute it.
+    Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false
+    Remove-Item -LiteralPath (Join-Path $app 'graceful-upgrade-v1') -Force
+    Remove-Item -LiteralPath $shortcut -Force
+    Invoke-Installer
+    if (-not (Test-Path -LiteralPath (Join-Path $app 'graceful-upgrade-v1'))) { throw 'Orphaned payload not repaired' }
+    Assert-LocalData
+    # A valid task with a missing executable is also recoverable.
+    Remove-Item -LiteralPath $wizard -Force
+    Invoke-Installer
+    Assert-LocalData
+    # Simulated interruption immediately before the replacement is moved into place.
+    Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false
+    $repair=Join-Path $root '.install-recovery'
+    New-Item -ItemType Directory -Path $repair | Out-Null
+    Move-Item -LiteralPath $app -Destination (Join-Path $repair 'previous')
+    Invoke-Installer
+    if (Test-Path -LiteralPath $repair) { throw 'Repair journal not cleaned' }
+    Assert-LocalData
+    Write-Host 'WINDOWS_PARTIAL_INSTALL_RECOVERY_OK'
     # Simulate a power cut between renames: previous payload and journal remain.
     $journal=Join-Path $root '.upgrade-state'
     New-Item -ItemType Directory -Path $journal | Out-Null
