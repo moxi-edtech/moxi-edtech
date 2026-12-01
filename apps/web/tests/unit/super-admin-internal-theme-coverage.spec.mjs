@@ -49,14 +49,15 @@ test("super-admin school settings retain privileged change workflow and explicit
   assert.match(content, /tone="gold"/);
 });
 
-test("student reclassification preserves financial choice, danger colors and summary", () => {
+test("student reclassification preserves financial integrity, danger colors and summary", () => {
   const content = read("StudentReclassificationTool.tsx");
-  for (const token of ["reprecificarAbertas", "reprecificarPagas", "motivo", "canSubmit"]) {
+  for (const token of ["mensalidades_para_revisao", "motivo", "canSubmit"]) {
     assert.match(content, new RegExp("\\b" + token + "\\b"));
   }
   assert.match(content, /dark:bg-rose-950\/30/);
   assert.match(content, /dark:bg-emerald-950\/30/);
-  assert.match(content, /dark:text-rose-100/);
+  assert.match(content, /dark:text-rose-300/);
+  assert.doesNotMatch(content, /reprecificarPagas|reprecificarAbertas|Atualizar meses pagos/);
   assert.match(content, /bg-card/);
   assert.match(content, /fetch\("\/api\/super-admin\/alunos\/reclassificar"/);
 });

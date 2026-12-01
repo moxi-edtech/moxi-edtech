@@ -71,7 +71,6 @@ export default function TurmaAtribuirProfessoresModal({
   const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string } | null>(null);
   const [replaceDisciplinaId, setReplaceDisciplinaId] = useState<string | null>(null);
   const [replaceProfessorUserId, setReplaceProfessorUserId] = useState("");
-  const [replaceReviewed, setReplaceReviewed] = useState(false);
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const [disciplinas, setDisciplinas] = useState<DisciplinaItem[]>([]);
   const [professores, setProfessores] = useState<ProfessorOption[]>([]);
@@ -89,7 +88,6 @@ export default function TurmaAtribuirProfessoresModal({
   const [classScope, setClassScope] = useState<"all" | "some">("all");
   const [classSelected, setClassSelected] = useState<string[]>([]);
   const [classError, setClassError] = useState<string | null>(null);
-  const [classReviewed, setClassReviewed] = useState(false);
   const classTeacher = professores.find((p) => p.user_id === classProfessor);
   const published = disciplinas.filter((d) => d.curriculo_status === "published");
   const classTargets = classScope === "all" ? published : published.filter((d) => classSelected.includes(d.curso_matriz_id));
@@ -145,14 +143,12 @@ export default function TurmaAtribuirProfessoresModal({
       setBulkError(null);
       setReplaceDisciplinaId(null);
       setReplaceProfessorUserId("");
-      setReplaceReviewed(false);
       setReplaceError(null);
       setClassOpen(false);
       setClassProfessor("");
       setClassScope("all");
       setClassSelected([]);
       setClassError(null);
-      setClassReviewed(false);
     }
   }, [isOpen, turma.id, escolaId]);
 
@@ -203,7 +199,6 @@ export default function TurmaAtribuirProfessoresModal({
     const selected = classTargets;
     if (classScope === "all" && (published.length !== disciplinas.length || published.length === 0)) return;
     if (classScope === "some" && (selected.length === 0 || selected.length !== classSelected.length)) return;
-    if (classConflicts > 0 && !classReviewed) { setClassReviewed(true); return; }
     setSavingId("class");
     setClassError(null);
     try {
@@ -228,14 +223,12 @@ export default function TurmaAtribuirProfessoresModal({
       setClassOpen(false);
       setClassProfessor("");
       setClassSelected([]);
-      setClassReviewed(false);
       success(classConflicts > 0 ? "Professor substituído" : "Professor atribuído", "As disciplinas seleccionadas foram guardadas. O histórico foi preservado.");
       await refreshDisciplinas().catch(() => {
         toastError("Actualizar disciplinas", "A atribuição foi guardada. Reabra a turma para ver os dados actualizados.");
       });
       onUpdated?.();
     } catch (err) {
-      setClassReviewed(false);
       setClassError(err instanceof Error ? err.message : "Não foi possível atribuir o professor.");
       await refreshDisciplinas().catch(() => null);
     } finally {
@@ -251,7 +244,6 @@ export default function TurmaAtribuirProfessoresModal({
       return;
     }
     setReplaceDisciplinaId(null);
-    setReplaceReviewed(false);
     setReplaceError(null);
     setBulkDisciplinaId(disc.curso_matriz_id);
     setBulkError(null);
@@ -270,14 +262,13 @@ export default function TurmaAtribuirProfessoresModal({
       setReplaceDisciplinaId(disc.curso_matriz_id);
     }
     setReplaceProfessorUserId("");
-    setReplaceReviewed(false);
     setReplaceError(null);
   };
 
   const handleReplace = async (disc: DisciplinaItem) => {
     const previousId = disc.professor?.id;
     const next = professores.find((p) => p.user_id === replaceProfessorUserId);
-    if (!replaceReviewed || !previousId || !next?.professor_id || previousId === next.professor_id
+    if (!previousId || !next?.professor_id || previousId === next.professor_id
         || savingId || bulkSaving) return;
     setSavingId(disc.curso_matriz_id);
     setReplaceError(null);
@@ -296,14 +287,12 @@ export default function TurmaAtribuirProfessoresModal({
       if (!res.ok || !result?.ok) throw new Error(result?.error || "Não foi possível trocar o professor.");
       await refreshDisciplinas().catch(() => { toastError("Actualizar disciplinas", "A troca foi guardada. Reabra a turma para ver os dados actualizados."); });
       setReplaceDisciplinaId(null);
-      setReplaceReviewed(false);
       setReplaceProfessorUserId("");
       success("Professor substituído", "A atribuição académica foi actualizada. O histórico e os horários publicados foram preservados.");
       onUpdated?.();
     } catch (error) {
       setReplaceError(error instanceof Error ? error.message : "Falha ao trocar professor.");
       await refreshDisciplinas().catch(() => null);
-      setReplaceReviewed(false);
     } finally {
       setSavingId(null);
     }
@@ -438,7 +427,6 @@ export default function TurmaAtribuirProfessoresModal({
                     setBulkDisciplinaId(null);
                     setReplaceDisciplinaId(null);
                     setClassError(null);
-                    setClassReviewed(false);
                   }}
                   className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-semibold text-klasse-green disabled:opacity-50">
                   {classOpen ? "Cancelar" : <><Plus size={16}/> Gerir professor</>}
@@ -449,24 +437,24 @@ export default function TurmaAtribuirProfessoresModal({
                   <label className="block space-y-1">
                     <span className="text-sm font-medium">Professor</span>
                     <select className={inputClass} value={classProfessor} disabled={Boolean(savingId) || bulkSaving}
-                      onChange={(e) => { setClassProfessor(e.target.value); setClassSelected([]); setClassError(null); setClassReviewed(false); }}>
+                      onChange={(e) => { setClassProfessor(e.target.value); setClassSelected([]); setClassError(null); }}>
                       <option value="">Seleccionar professor</option>
                       {professores.filter((p) => p.professor_id).map((p) => <option key={p.user_id} value={p.user_id}>{p.nome}</option>)}
                     </select>
                   </label>
                   {classTeacher?.professor_id && <TeacherWorkloadEditor key={classTeacher.user_id}
                     escolaId={escolaId} profileId={classTeacher.user_id} name={classTeacher.nome}
-                    disabled={Boolean(savingId) || bulkSaving} onSaved={() => { setClassError(null); setClassReviewed(false); }}/>}
+                    disabled={Boolean(savingId) || bulkSaving} onSaved={() => { setClassError(null); }}/>}
                   <fieldset disabled={Boolean(savingId) || bulkSaving} className="space-y-2">
                     <legend className="mb-1 text-sm font-medium">Disciplinas a atribuir</legend>
                     <label className="flex items-center gap-2 text-sm">
                       <input type="radio" name={`class-scope-${turma.id}`} checked={classScope === "all"}
-                        onChange={() => { setClassScope("all"); setClassError(null); setClassReviewed(false); }} className="accent-klasse-gold"/>
+                        onChange={() => { setClassScope("all"); setClassError(null); }} className="accent-klasse-gold"/>
                       Todas as disciplinas
                     </label>
                     <label className="flex items-center gap-2 text-sm">
                       <input type="radio" name={`class-scope-${turma.id}`} checked={classScope === "some"}
-                        onChange={() => { setClassScope("some"); setClassError(null); setClassReviewed(false); }} className="accent-klasse-gold"/>
+                        onChange={() => { setClassScope("some"); setClassError(null); }} className="accent-klasse-gold"/>
                       Escolher disciplinas
                     </label>
                     {classScope === "some" && classTeacher && (
@@ -476,7 +464,7 @@ export default function TurmaAtribuirProfessoresModal({
                           return <label key={d.curso_matriz_id} className="flex items-center gap-2 px-3 py-2 text-sm">
                             <input type="checkbox" className="accent-klasse-gold"
                               checked={classSelected.includes(d.curso_matriz_id)}
-                              onChange={(e) => { setClassReviewed(false); setClassSelected((prev) => e.target.checked
+                              onChange={(e) => { setClassSelected((prev) => e.target.checked
                                 ? [...prev.filter((id) => id !== d.curso_matriz_id), d.curso_matriz_id]
                                 : prev.filter((id) => id !== d.curso_matriz_id)); }}/>
                             <span>{d.disciplina.nome}</span>
@@ -491,7 +479,7 @@ export default function TurmaAtribuirProfessoresModal({
                   )}
                   {classTeacher && classConflicts > 0 && (
                     <p role="status" className="rounded-xl border border-border bg-muted p-3 text-sm">
-                      {classReviewed ? "Confirme a substituição de" : "Esta operação substituirá o professor de"} {classConflicts} disciplina(s) por <strong>{classTeacher.nome}</strong>. Notas, frequências e horários publicados serão preservados.
+                      Esta operação substituirá o professor de {classConflicts} disciplina(s) por <strong>{classTeacher.nome}</strong>. Notas, frequências e horários publicados serão preservados.
                     </p>
                   )}
                   {classError && <p role="alert" className="text-sm text-red-600">{classError}</p>}
@@ -500,7 +488,7 @@ export default function TurmaAtribuirProfessoresModal({
                       (classScope === "all" ? published.length !== disciplinas.length : classSelected.length === 0)}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">
                     {classBusy ? <Loader2 size={16} className="animate-spin"/> : <Check size={16}/>}
-                    {classConflicts > 0 ? (classReviewed ? "Confirmar troca" : "Rever troca") : classScope === "all" ? "Atribuir turma completa" : "Atribuir disciplinas"}
+                    {classConflicts > 0 ? "Trocar professor" : classScope === "all" ? "Atribuir turma completa" : "Atribuir disciplinas"}
                   </button>
                 </div>
               )}
@@ -594,7 +582,6 @@ export default function TurmaAtribuirProfessoresModal({
                         disabled={Boolean(savingId)}
                         onChange={(e) => {
                           setReplaceProfessorUserId(e.target.value);
-                          setReplaceReviewed(false);
                           setReplaceError(null);
                         }}
                         className={inputClass}>
@@ -605,13 +592,13 @@ export default function TurmaAtribuirProfessoresModal({
                     </label>
                     {replaceProfessorUserId && <TeacherWorkloadEditor key={replaceProfessorUserId}
                       escolaId={escolaId} profileId={replaceProfessorUserId} disabled={Boolean(savingId) || bulkSaving}
-                      onSaved={() => { setReplaceError(null); setReplaceReviewed(false); }}/>}
+                      onSaved={() => { setReplaceError(null); }}/>}
                     {replaceError && <p role="alert" className="text-xs text-red-600">{replaceError}</p>}
-                    {replaceReviewed && replaceProfessorUserId && (
+                    {replaceProfessorUserId && (
                       <p role="status" className="rounded-xl border border-border bg-card p-3 text-xs text-foreground">
-                        Confirmar a troca de <strong>{disc.professor?.nome || "professor atual"}</strong> por{" "}
+                        Trocar <strong>{disc.professor?.nome || "professor atual"}</strong> por{" "}
                         <strong>{professores.find((prof) => prof.user_id === replaceProfessorUserId)?.nome || "novo professor"}</strong>
-                        {" "}nesta disciplina? As notas e frequências não serão alteradas.
+                        {" "}nesta disciplina. As notas e frequências não serão alteradas.
                       </p>
                     )}
                     <div className="flex justify-end gap-2">
@@ -619,9 +606,9 @@ export default function TurmaAtribuirProfessoresModal({
                         className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground">Cancelar</button>
                       <button type="button"
                         disabled={!replaceProfessorUserId || Boolean(savingId)}
-                        onClick={() => replaceReviewed ? void handleReplace(disc) : setReplaceReviewed(true)}
+                        onClick={() => void handleReplace(disc)}
                         className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">
-                        {savingId ? "A guardar…" : replaceReviewed ? "Confirmar troca" : "Rever troca"}
+                        {savingId ? "A guardar…" : "Trocar professor"}
                       </button>
                     </div>
                   </div>

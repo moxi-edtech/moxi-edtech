@@ -20,6 +20,7 @@ class Memory {
     pagamentos: [], payment_references: [], appypay_service_references: [], payment_provider_events: [],
   };
   confirmations = 0;
+  collectionHeld = false;
   from(table: string) {
     let op = 'select', payload: any; const filters: ((row: any) => boolean)[] = [];
     const run = () => {
@@ -42,6 +43,7 @@ class Memory {
     }; return q;
   }
   async rpc(name: string, args: any) {
+    if (name === 'financeiro_estado_cobranca_mensalidade') return { data: { ok: true, bloqueada: this.collectionHeld }, error: null };
     assert.equal(name, 'appypay_confirm_service_payment'); assert.equal(args.p_charge_id, chargeId);
     assert.equal(this.tables.payment_provider_events.length, 1); this.confirmations++;
     return { data: { status: 'reconciled' }, error: null };
@@ -131,3 +133,14 @@ test('simultaneous service issuers elect one creator and a timeout is never post
   await assert.rejects(portalOperation(db(memory), client, command('issue'), 'provider1'), /processamento/);
   assert.equal(posts, 1);
 });
+
+ test('technical monthly hold disables preview and does not affect unrelated services', async () => {
+  const memory = new Memory(); memory.collectionHeld = true;
+  const c = { ...command(), kind: 'monthly' as const, targetId: 'monthly1', expectedAmount: 1000 };
+  const r = { ...newReference(school, 'provider1', 'monthly1', 1000), status: 'active' };
+  memory.tables.payment_references.push(r);
+  const result = await portalOperation(db(memory), {} as any, c, 'provider1');
+  assert.equal(result.canIssue, false); assert.equal(result.reference, null);
+  await assert.rejects(portalOperation(db(memory), {} as any, { ...c, action: 'issue' }, 'provider1'), /indisponível/);
+  assert.equal((await portalOperation(db(memory), {} as any, command(), 'provider1')).canIssue, true);
+ });

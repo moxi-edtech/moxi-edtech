@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("issue"), label: z.string().trim().min(1).max(80) }).strict(),
-  z.object({ action: z.literal("issue_setup"), label: z.string().trim().min(1).max(80) }).strict(),
+  // Old portal clients may still send a label. New setup needs no human-assigned name.
+  z.object({ action: z.literal("issue_setup"), label: z.string().trim().min(1).max(80).optional() }).strict(),
   z.object({ action: z.literal("bind_modem"), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
   z.object({ action: z.literal("revoke"), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("automation_limit"), limit: z.number().int().min(1).max(2147483647).nullable() }).strict(),
@@ -43,7 +44,8 @@ export async function GET(_:Request,ctx:Context) {
     if(r.error) return failure(r.error);
     const automation = process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED==="true"
       ?await a.db.rpc("klasse_sms_automation_settings",{p_school:a.school}):null;
-    if(automation?.error)return failure(automation.error);
+    // A policy read must not prevent equipment setup or manual communication.
+
     const manual = process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"&&process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED==="true"
       ?await a.db.rpc("klasse_sms_manual",{p_school:a.school,p_action:"status",p_kind:"student"}):null;
     return reply(200,{ok:true,data:{...r.data,manual_enabled:manual?.error?false:manual?.data?.enabled===true,windows_release:approvedWindowsRelease(process.env.KLASSE_CONNECT_WINDOWS_RELEASE_URL,process.env.KLASSE_CONNECT_WINDOWS_RELEASE_SHA256,process.env.KLASSE_CONNECT_WINDOWS_RELEASE_VERSION),automations:automation?.data??null,test_enabled:r.data?.test_enabled===true&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"}});
@@ -62,17 +64,10 @@ export async function POST(request:Request,ctx:Context) {
     if(!p.success) return reply(400,{ok:false,error:"Pedido inválido."});
     const d=p.data;
     if(d.action==="test"&&process.env.KLASSE_CONNECT_QUEUE_ENABLED!=="true") return reply(403,{ok:false,error:"Teste ainda indisponível."});
-    if(d.action==="automation"||d.action==="automation_limit"){
-      if(process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED!=="true")return reply(403,{ok:false,error:"Automações indisponíveis."});
-      const settings=d.action==="automation_limit"
-        ?await a.db.rpc("klasse_sms_set_daily_limit",{p_school:a.school,p_limit:d.limit})
-        :await a.db.rpc("klasse_sms_automation_settings",{p_school:a.school,p_event:d.event,p_enabled:d.enabled});
-      if(settings.error)return failure(settings.error);
-      return reply(200,{ok:true,data:settings.data});
-    }
+    if(d.action==="automation"||d.action==="automation_limit") return reply(403,{ok:false,error:"As políticas de automação são geridas pela KLASSE."});
     const r=d.action==="test"
       ?await a.db.rpc("klasse_connect_central",{p_school:a.school,p_action:"test",p_key:d.key,p_phone:d.phone,p_consent:d.consent})
-      :await a.db.rpc("klasse_connect_manage",{p_school:a.school,p_action:d.action,p_label:d.action==="issue"||d.action==="issue_setup"?d.label:d.action==="bind_modem"?d.fingerprint:null,p_gateway:d.action==="revoke"?d.id:null});
+      :await a.db.rpc("klasse_connect_manage",{p_school:a.school,p_action:d.action,p_label:d.action==="issue_setup"?`Connect ${crypto.randomUUID().slice(0,12)}`:d.action==="issue"?d.label:d.action==="bind_modem"?d.fingerprint:null,p_gateway:d.action==="revoke"?d.id:null});
     if(r.error) return failure(r.error);
     return reply(200,{ok:true,data:r.data});
   }catch{return reply(503,{ok:false,error:"Operação indisponível."});}

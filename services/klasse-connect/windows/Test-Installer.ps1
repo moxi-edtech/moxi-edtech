@@ -14,8 +14,22 @@ $shortcut=Join-Path ([Environment]::GetFolderPath('Programs')) 'KLASSE Connect.l
 $exe=(Resolve-Path -LiteralPath 'dist/KLASSE-Connect-Setup.exe').Path
 if ((Test-Path $root) -or (Test-Path $shortcut) -or (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) { throw 'CI account is not clean' }
 function Stop-Wizard {
-    Get-Process -Name 'KLASSE-Setup' -ErrorAction SilentlyContinue |
-      Where-Object { $_.Path -eq $wizard } | Stop-Process -Force -ErrorAction Stop
+    # PyInstaller may have more than one process and Windows releases the
+    # mapped executable asynchronously. Wait for the exact installed wizard.
+    $deadline=(Get-Date).AddSeconds(20)
+    do {
+        $instances=@(Get-Process -Name 'KLASSE-Setup' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $wizard })
+        foreach ($instance in $instances) {
+            if (-not $instance.HasExited) {
+                Stop-Process -Id $instance.Id -Force -ErrorAction SilentlyContinue
+                if (-not $instance.WaitForExit(5000)) { throw 'CI wizard did not terminate' }
+            }
+        }
+        if ($instances.Count -eq 0) { return }
+        Start-Sleep -Milliseconds 250
+    } while ((Get-Date) -lt $deadline)
+    throw 'CI wizard still running after shutdown'
 }
 function Invoke-Installer {
     $log=Join-Path $env:RUNNER_TEMP 'klasse-install-smoke.log'
@@ -83,7 +97,14 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $app 'graceful-upgrade-v1'))) { throw 'Orphaned payload not repaired' }
     Assert-LocalData
     # A valid task with a missing executable is also recoverable.
-    Remove-Item -LiteralPath $wizard -Force
+    Stop-Wizard
+    # A mapped image can remain locked briefly after exit. Retry only the CI
+    # fixture mutation, never the production installer or access-denied repair.
+    $deadline=(Get-Date).AddSeconds(15)
+    do {
+        try { Remove-Item -LiteralPath $wizard -Force -ErrorAction Stop; break }
+        catch { if ((Get-Date) -ge $deadline) { throw }; Start-Sleep -Milliseconds 250 }
+    } while ($true)
     Invoke-Installer
     Assert-LocalData
     # Simulated interruption immediately before the replacement is moved into place.

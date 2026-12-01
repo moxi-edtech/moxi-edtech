@@ -177,13 +177,18 @@ export async function GET(request: Request) {
     const q = cleanSearchTerm(searchParams.get("q"));
     const escolaId = searchParams.get("escolaId");
     const anoLetivo = searchParams.get("anoLetivo");
+    const alunoId = searchParams.get("alunoId");
 
-    const [students, turmas] = await Promise.all([
+    const [students, turmas, revisao] = await Promise.all([
       q.length >= 2 ? searchStudents(supabase, q) : Promise.resolve([]),
       isUuid(escolaId) ? listTurmas(supabase, escolaId, anoLetivo) : Promise.resolve([]),
+      isUuid(escolaId) && isUuid(alunoId)
+        ? supabase.rpc("super_admin_mensalidades_transfer_revisao", { p_escola_id: escolaId, p_aluno_id: alunoId })
+        : Promise.resolve({ data: [], error: null }),
     ]);
 
-    return NextResponse.json({ ok: true, students, turmas });
+    if (revisao.error) throw revisao.error;
+    return NextResponse.json({ ok: true, students, turmas, revisao: revisao.data ?? [] });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro ao carregar dados";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
@@ -196,7 +201,18 @@ export async function POST(request: Request) {
     const access = await requireSuperAdmin(supabase);
     if (!access.ok) return access.response;
 
-    const body = parseReclassificarAlunoBody(await request.json().catch(() => null));
+    const raw = await request.json().catch(() => null);
+    if (isRecord(raw) && raw.action === "reconciliar_mensalidade") {
+      if (!isUuid(raw.escolaId) || !isUuid(raw.mensalidadeId)) {
+        return NextResponse.json({ ok: false, error: "Escola e mensalidade obrigatórias." }, { status: 400 });
+      }
+      const { data, error } = await supabase.rpc("super_admin_reconciliar_mensalidade_transferida", {
+        p_escola_id: raw.escolaId, p_mensalidade_id: raw.mensalidadeId,
+      });
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 409 });
+      return NextResponse.json({ ok: true, result: data });
+    }
+    const body = parseReclassificarAlunoBody(raw);
     const matriculaId = body?.matriculaId;
     const turmaDestinoId = body?.turmaDestinoId;
 
@@ -204,15 +220,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Matrícula e turma destino são obrigatórias." }, { status: 400 });
     }
 
-    const reprecificarAbertas = body?.reprecificarAbertas !== false;
-    const reprecificarPagas = body?.reprecificarPagas === true;
+    if (body.reprecificarAbertas === false || body.reprecificarPagas === true) {
+      return NextResponse.json({ ok: false, error: "As mensalidades abertas são sincronizadas automaticamente; os pagamentos históricos são preservados." }, { status: 400 });
+    }
     const motivo = typeof body?.motivo === "string" && body.motivo.trim() ? body.motivo.trim().slice(0, 500) : undefined;
 
     const { data, error } = await supabase.rpc("super_admin_reclassificar_aluno_turma", {
       p_matricula_id: matriculaId,
       p_turma_destino_id: turmaDestinoId,
-      p_reprecificar_abertas: reprecificarAbertas,
-      p_reprecificar_pagas: reprecificarPagas,
+      p_reprecificar_abertas: true,
+      p_reprecificar_pagas: false,
       p_motivo: motivo,
     });
 

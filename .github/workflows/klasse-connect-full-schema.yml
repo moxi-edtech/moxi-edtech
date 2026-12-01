@@ -26,7 +26,9 @@ jobs:
           persist-credentials: false
       - uses: supabase/setup-cli@v1
         with:
-          version: 2.79.0
+          # CLI 2.79 misparses identifiers containing atomic (upstream #5064).
+          # Keep historical migration SQL unchanged; use a subsequent stable release.
+          version: 2.99.0
       - name: Stage audited historical replay and compile forward migration
         shell: bash
         run: |

@@ -44,4 +44,13 @@ DO $$ BEGIN
  THEN RAISE EXCEPTION 'CONCURRENT_RETRY_OR_TENANT_ISOLATION_FAILED'; END IF;
 END $$;
 SQL
+# Assignment and duration writers must use the same lock, including slots
+# that have never been published. A competing tenant can still edit.
+hold_lock klasse:teacher-assign
+if "${PSQL[@]}" -c "BEGIN; INSERT INTO public.horario_slots(id,escola_id,dia_semana,inicio,fim,is_intervalo,turno_id) VALUES(public.sync_fixture_id(480),public.sync_fixture_id(1),2,'13:00','13:45',false,'tarde'); ROLLBACK;" >/tmp/teacher-duration-blocked.log 2>&1; then
+  echo 'Duration mutation bypassed competing assignment lock'; exit 1
+fi
+grep -q TEACHER_DURATION_RETRY /tmp/teacher-duration-blocked.log
+"${PSQL[@]}" -c "BEGIN; INSERT INTO public.horario_slots(id,escola_id,dia_semana,inicio,fim,is_intervalo,turno_id) VALUES(public.sync_fixture_id(481),public.sync_fixture_id(2),2,'13:00','13:45',false,'tarde'); ROLLBACK;"
+wait "$holder"
 echo 'teacher_timetable_sync_concurrency: OK'

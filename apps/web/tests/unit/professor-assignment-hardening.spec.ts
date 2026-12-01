@@ -167,14 +167,13 @@ describe('Agenda: regressão da aula fantasma e reconciliação de docentes', ()
     assert.equal(rows[0].professor_id, null)
     assert.equal(reconcileMissingTeachers(result.items, owners).filled, 0)
   })
-  it('um vínculo legado não concede a disciplina atribuída explicitamente a outro professor', () => {
+  it('a fonte canónica não concede a disciplina atribuída explicitamente a outro professor', () => {
     assert.deepEqual(selectTeacherCanonicalAssignments({
       professorId: 'teacher',
       classes: [{ id: '8-A', nome: '8-A', curso_id: 'curso', classe_id: '8', status_fecho: null }],
       matrices: [{ id: 'mat', curso_id: 'curso', classe_id: '8', disciplina_id: 'quimica', curso_curriculo_id: 'pub' }],
       links: [{ id: 'td', turma_id: '8-A', curso_matriz_id: 'mat', professor_id: 'other' }],
       subjects: [{ id: 'quimica', nome: 'Química' }],
-      alternate: [{ turma_id: '8-A', disciplina_id: 'quimica' }],
       publishedCurriculumIds: new Set(['pub']),
     }), [])
   })

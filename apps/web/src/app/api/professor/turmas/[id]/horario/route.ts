@@ -1,3 +1,4 @@
+import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -15,10 +16,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
     const { id: turmaId } = await ctx.params;
     const academicContext = await resolveAcademicYearContext(supabase, { userId: auth.user.id, requestedAcademicYearId: new URL(req.url).searchParams.get("ano_letivo_id"), operation: "READ" });
-    const { data: professor } = await supabase.from("professores").select("id").eq("escola_id", escolaId).eq("profile_id", auth.user.id).maybeSingle();
-    if (!professor?.id) return NextResponse.json({ ok: false, error: "Professor não encontrado" }, { status: 403 });
-    const { data: assignment } = await supabase.from("turma_disciplinas_professores").select("id").eq("escola_id", escolaId).eq("professor_id", professor.id).eq("turma_id", turmaId).limit(1).maybeSingle();
-    if (!assignment?.id) return NextResponse.json({ ok: false, error: "Você não está associado a esta turma" }, { status: 403 });
+    const assignment = await resolveProfessorAcademicContext({ supabase, escolaId, userId: auth.user.id, turmaId,
+      anoLetivoId: academicContext.anoLetivoId });
+    if (!assignment) return NextResponse.json({ ok: false, error: "Professor não atribuído à turma" }, { status: 403 });
     const { data: turma } = await supabase.from("turmas").select("id, nome, session_id").eq("id", turmaId).eq("escola_id", escolaId).eq("session_id", academicContext.anoLetivoId).maybeSingle();
     if (!turma) return NextResponse.json({ ok: false, error: "Turma não encontrada no ano letivo ativo" }, { status: 404 });
     const { data: versao } = await supabase.from("horario_versoes").select("id, publicado_em").eq("escola_id", escolaId).eq("turma_id", turmaId).eq("status", "publicada").order("publicado_em", { ascending: false }).limit(1).maybeSingle();
