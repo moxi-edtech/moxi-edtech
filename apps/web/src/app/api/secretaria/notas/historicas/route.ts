@@ -1,3 +1,4 @@
+import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -39,6 +40,8 @@ export async function POST(req: Request) {
     const { data, error } = await db.rpc("lancar_notas_historicas_individuais", {
       p_escola_id: escolaId, p_matricula_id: source.id, p_notas: body.notas, p_motivo: body.motivo,
     });
+    const conflict=archivedStudentConflictResponse(error,escolaId,"academic.history.grade");
+    if(conflict)return conflict;
     if (error || data?.ok !== true) return NextResponse.json({ ok: false,
       error: error?.message || "Não foi possível guardar. As alterações foram preservadas.", code: error?.code,
     }, { status: error?.code === "42501" ? 403 : 409 });

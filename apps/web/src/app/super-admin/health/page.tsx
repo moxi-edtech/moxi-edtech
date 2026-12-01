@@ -9,6 +9,7 @@ import { useHealthData } from './hooks';
 import { AlertsTab } from '@/components/super-admin/health/AlertsTab';
 import { SchoolsTab } from '@/components/super-admin/health/SchoolsTab';
 import { WorkersTab } from '@/components/super-admin/health/WorkersTab';
+import { ArchivedStudentIntegrityTab } from "@/components/super-admin/health/ArchivedStudentIntegrityTab";
 import { InfraTab } from '@/components/super-admin/health/InfraTab';
 import { SystemStatus } from '@/components/super-admin/health/SystemStatus';
 import AuditPageView from '@/components/audit/AuditPageView';
@@ -82,7 +83,7 @@ export default function AdminHealthDashboard() {
 
         {/* Tabs Principal */}
         <Tabs defaultValue="alertas" className="min-w-0 space-y-3">
-          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl md:grid-cols-4">
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl md:grid-cols-5">
             <TabsTrigger value="alertas" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <AlertTriangle className="h-4 w-4" />
               Alertas
@@ -94,6 +95,9 @@ export default function AdminHealthDashboard() {
             <TabsTrigger value="outbox" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <Database className="h-4 w-4" />
               Outbox & Workers
+            </TabsTrigger>
+            <TabsTrigger value="integridade" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
+              <AlertTriangle className="h-4 w-4" /> Integridade
             </TabsTrigger>
             <TabsTrigger value="infra" className="flex h-auto min-h-10 min-w-0 items-center gap-2 whitespace-normal rounded-xl px-2 text-center">
               <Cpu className="h-4 w-4" />
@@ -114,6 +118,7 @@ export default function AdminHealthDashboard() {
               onRecalcAggregates={handleRecalcAggregates}
             />
           </TabsContent>
+          <TabsContent value="integridade"><ArchivedStudentIntegrityTab /></TabsContent>
           <TabsContent value="infra">
             {infraMetrics ? <InfraTab
               infraMetrics={infraMetrics}
