@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 
-import { footerLinks, hero, navLinks, pricingNote, pricingIntro, pricingPlans } from '../../data/landing'
+import { footerLinks, hero, navLinks, pricingNote, pricingIntro } from '../../data/landing'
 
 import { AudienceSection } from './sections/AudienceSection'
 import { DashboardSection } from './sections/DashboardSection'
@@ -14,7 +14,7 @@ import { OnboardingLeadSection } from './sections/OnboardingLeadSection'
 import { PilotSection } from './sections/PilotSection'
 import { PortalsSection } from './sections/PortalsSection'
 import { ProductSection } from './sections/ProductSection'
-import { PricingPanel, PricingSection } from './sections/PricingSection'
+import { PricingSection } from './sections/PricingSection'
 import { WaveDivider } from './sections/WaveDivider'
 
 export function LandingPage() {
@@ -67,21 +67,9 @@ export function LandingPage() {
         <div className="panel panel--portals">
           <PortalsSection />
         </div>
-        <div className="panel panel--pricing-desktop">
+        <div className="panel panel--pricing-interactive">
           <PricingSection intro={pricingIntro} note={pricingNote} appUrl={appUrl} />
         </div>
-        {pricingPlans.map((plan, index) => (
-          <div key={plan.name} className="panel panel--pricing-mobile">
-            <PricingPanel
-              plan={plan}
-              intro={pricingIntro}
-              note={pricingNote}
-              appUrl={appUrl}
-              showIntro={index === 0}
-              showNote={index === pricingPlans.length - 1}
-            />
-          </div>
-        ))}
         <div className="panel panel--pilot">
           <PilotSection diagnosticCta={diagnosticCta} />
         </div>
