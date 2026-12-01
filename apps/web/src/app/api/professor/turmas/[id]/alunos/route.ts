@@ -1,3 +1,4 @@
+import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -44,27 +45,9 @@ export async function GET(
       anoLetivoId: academicContext.anoLetivoId,
     });
 
-    const { data: professor } = await supabase
-      .from("professores")
-      .select("id")
-      .eq("profile_id", user.id)
-      .eq("escola_id", escolaId)
-      .maybeSingle();
-    const professorId = (professor as { id?: string } | null)?.id;
-    if (!professorId) {
-      return NextResponse.json({ ok: false, error: "Professor não encontrado" }, { status: 403 });
-    }
+    const hasAccess = await resolveProfessorAcademicContext({ supabase, escolaId, userId: user.id, turmaId,
+      disciplinaId: disciplinaId ?? undefined, anoLetivoId: academicContext.anoLetivoId });
 
-    let tdpQuery = supabase
-      .from("turma_disciplinas_professores")
-      .select("id")
-      .eq("escola_id", escolaId)
-      .eq("turma_id", turmaId)
-      .eq("professor_id", professorId)
-    if (disciplinaId) tdpQuery = tdpQuery.eq("disciplina_id", disciplinaId)
-    const { data: tdp } = await tdpQuery.limit(1)
-
-    let hasAccess = Boolean(tdp?.length)
     if (!hasAccess) {
       const { data: directAssignments } = await supabase
         .from("turma_disciplinas")
