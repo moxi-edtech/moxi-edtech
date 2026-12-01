@@ -84,3 +84,33 @@ DO $$ BEGIN
  EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'ARCHIVED_STUDENT_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
 END $$;
 RESET ROLE;
+
+-- Check the automatic resolver without exposing its privileged internal API.
+DO $$
+DECLARE s uuid:='20000000-0000-4000-8000-000000000001'; a uuid:='10000000-0000-4000-8000-000000000001';
+BEGIN
+ IF internal.resolve_student_identity(s,'Niclénio Teste','2015-12-18','A-111',NULL,NULL) IS DISTINCT FROM a THEN RAISE EXCEPTION 'verified existing pupil was not reused'; END IF;
+ IF internal.resolve_student_identity(s,'Unique candidate','2011-01-01','UNIQUE-1',NULL,NULL) IS NOT NULL THEN RAISE EXCEPTION 'new pupil not admitted'; END IF;
+ BEGIN
+  PERFORM internal.resolve_student_identity(s,'NICLENIO TESTE','2015-12-18',NULL,NULL,NULL);
+  RAISE EXCEPTION 'ambiguous name was accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'STUDENT_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
+ BEGIN
+  PERFORM internal.resolve_student_identity(s,'NICLENIO TESTE','2015-12-18','B222',NULL,NULL);
+  RAISE EXCEPTION 'archived account was reactivated' USING ERRCODE='XX000';
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'STUDENT_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
+ IF has_function_privilege('authenticated','internal.resolve_student_identity(uuid,text,date,text,text,uuid)','EXECUTE') THEN RAISE EXCEPTION 'resolver exposed'; END IF;
+END $$;
+SET ROLE authenticated;
+DO $$ BEGIN
+ BEGIN
+   INSERT INTO public.alunos(escola_id,nome,data_nascimento,bi_numero)
+   VALUES('20000000-0000-4000-8000-000000000001','Niclénio Teste','2015-12-18','NEW-123');
+   RAISE EXCEPTION 'name/birth duplicate accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'STUDENT_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
+ BEGIN
+   UPDATE public.alunos SET deleted_at=NULL WHERE id='10000000-0000-4000-8000-000000000002';
+   RAISE EXCEPTION 'conflicting archive restored' USING ERRCODE='XX000';
+ EXCEPTION WHEN SQLSTATE 'P0001' THEN IF SQLERRM<>'STUDENT_IDENTITY_CONFLICT' THEN RAISE; END IF; END;
+END $$;
+RESET ROLE;
