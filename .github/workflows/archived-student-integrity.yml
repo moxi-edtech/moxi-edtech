@@ -36,6 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_rpc_baseline.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migration_candidates/archived_student_integrity_guard.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/archived_student_integrity_contract.sql
       - name: Concurrent duplicate creation and historical payment
