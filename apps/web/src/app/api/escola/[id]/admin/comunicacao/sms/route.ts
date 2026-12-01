@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("issue"), label: z.string().trim().min(1).max(80) }).strict(),
-  z.object({ action: z.literal("issue_setup"), label: z.string().trim().min(1).max(80) }).strict(),
+  // Old portal clients may still send a label. New setup needs no human-assigned name.
+  z.object({ action: z.literal("issue_setup"), label: z.string().trim().min(1).max(80).optional() }).strict(),
   z.object({ action: z.literal("bind_modem"), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
   z.object({ action: z.literal("revoke"), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("automation_limit"), limit: z.number().int().min(1).max(2147483647).nullable() }).strict(),
@@ -66,7 +67,7 @@ export async function POST(request:Request,ctx:Context) {
     if(d.action==="automation"||d.action==="automation_limit") return reply(403,{ok:false,error:"As políticas de automação são geridas pela KLASSE."});
     const r=d.action==="test"
       ?await a.db.rpc("klasse_connect_central",{p_school:a.school,p_action:"test",p_key:d.key,p_phone:d.phone,p_consent:d.consent})
-      :await a.db.rpc("klasse_connect_manage",{p_school:a.school,p_action:d.action,p_label:d.action==="issue"||d.action==="issue_setup"?d.label:d.action==="bind_modem"?d.fingerprint:null,p_gateway:d.action==="revoke"?d.id:null});
+      :await a.db.rpc("klasse_connect_manage",{p_school:a.school,p_action:d.action,p_label:d.action==="issue_setup"?`Connect ${crypto.randomUUID().slice(0,12)}`:d.action==="issue"?d.label:d.action==="bind_modem"?d.fingerprint:null,p_gateway:d.action==="revoke"?d.id:null});
     if(r.error) return failure(r.error);
     return reply(200,{ok:true,data:r.data});
   }catch{return reply(503,{ok:false,error:"Operação indisponível."});}
