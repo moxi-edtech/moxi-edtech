@@ -5,7 +5,7 @@ import { normalizeSmsGuardianPhone, smsFinanceContactVersion, manualSmsEnabled, 
 test("communication cards respect the separate existing role boundaries",()=>{
  assert.deepEqual(communicationAccess("admin","k12"),{smsManagement:true,finance:true,notices:true});
  assert.deepEqual(communicationAccess("secretaria","k12"),{smsManagement:false,finance:false,notices:true});
- assert.deepEqual(communicationAccess("admin_financeiro","k12"),{smsManagement:false,finance:true,notices:true});
+ assert.deepEqual(communicationAccess("admin_financeiro","k12"),{smsManagement:true,finance:true,notices:true});
  assert.deepEqual(communicationAccess("financeiro","k12"),{smsManagement:false,finance:true,notices:false});
  for(const role of ["professor","aluno","",null])assert.deepEqual(communicationAccess(role,"k12"),{smsManagement:false,finance:false,notices:false});
  assert.deepEqual(communicationAccess("admin","formacao"),{smsManagement:false,finance:false,notices:false});
@@ -93,4 +93,21 @@ test("school setup uses a single code and no manual modem field",()=>{
  assert.match(source,/action:"issue_setup"/);
  assert.doesNotMatch(source,/setFingerprint|action:"bind_modem"/);
  assert.match(source,/data\?\.windows_release/);
+});
+
+test("dedicated Connect routes and tenant navigation are wired", async()=>{
+ const {sidebarConfig}=await import("../../src/lib/sidebarNav");
+ assert.ok(sidebarConfig.superadmin?.some(x=>x.href==="/super-admin/klasse-connect"));
+ assert.ok(sidebarConfig.operacoes?.some(x=>x.href==="/escola/[escolaId]/operacoes/comunicacao/sms"));
+ assert.ok(sidebarConfig.admin?.some(x=>x.href==="/escola/[escolaId]/admin/comunicacao/sms"));
+ assert.equal(communicationAccess("admin_financeiro","formacao").smsManagement,false);
+ assert.equal(communicationAccess("admin_secretaria","k12").smsManagement,false);
+ const root="../../src/";
+ const layout=readFileSync(new URL(root+"app/escola/[id]/(portal)/admin/comunicacao/sms/layout.tsx",import.meta.url),"utf8");
+ assert.match(layout,/resolveEscolaIdForUser/);
+ assert.match(layout,/communicationAccess/);
+ const shell=readFileSync(new URL(root+"components/layout/klasse/AppShell.tsx",import.meta.url),"utf8");
+ assert.match(shell,/canManageConnect/);
+ const superRoute=readFileSync(new URL(root+"app/api/super-admin/diagnostics/route.ts",import.meta.url),"utf8");
+ assert.ok(superRoute.indexOf("await requireSuperAdminRoute()")<superRoute.indexOf('params.get("view") === "sms-summary"'));
 });

@@ -14,6 +14,14 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
   try {
     const params = new URL(request.url).searchParams;
+    if (params.get("view") === "sms-summary") {
+      const headers = { "Cache-Control": "private, no-store" };
+      if (process.env.KLASSE_CONNECT_ENABLED !== "true") return NextResponse.json({ok:false,error:"KLASSE Connect indisponível"},{status:503,headers});
+      const admin = createServiceRoleClient() as unknown as SupabaseClient;
+      const {data,error} = await admin.rpc("klasse_sms_super_admin_summary");
+      if (error || !data) return NextResponse.json({ok:false,error:"Diagnóstico SMS indisponível"},{status:503,headers});
+      return NextResponse.json({ok:true,sms:data},{headers});
+    }
     if (params.get("view") === "sms") {
       const filters = z.object({ school: z.string().uuid().nullable(), after: z.string().uuid().nullable() }).refine(v=>!v.school||!v.after).safeParse({school:params.get("school"),after:params.get("after")});
       const headers = { "Cache-Control": "private, no-store" };

@@ -38,6 +38,7 @@ import {
   Landmark,
   ClipboardList,
   MessageSquare,
+  RadioTower,
   type LucideIcon,
 } from "lucide-react";
 import type { NavItem } from "@/lib/sidebarNav";
@@ -73,6 +74,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Landmark,
   ClipboardList,
   MessageSquare,
+  RadioTower,
 };
 
 function cn(...c: Array<string | false | null | undefined>) {

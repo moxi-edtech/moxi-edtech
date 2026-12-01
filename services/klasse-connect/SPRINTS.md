@@ -90,3 +90,7 @@ Patches locais de diagnóstico de rede, assistente CLI e planeador de codificaç
 ## CI — último bloqueio Windows em 96f9f57
 - Evidência: assinatura falhou com `CouldNotAutoloadMatchingModule` em `Microsoft.PowerShell.Security` antes de Install.ps1. Os 41 outros checks aplicáveis passaram; dois replay full-schema ignorados.
 - Correcção: ambiente filho Windows PowerShell 5.1 usa exclusivamente módulos nativos (PSModulePath), PATH de sistema e não herda cache de análise de módulos de pwsh 7. Importação por caminho explícito de Security e ScheduledTasks, comandos de assinatura qualificados, sem fallback permissivo. Testes unitários simulam ambiente pwsh 7 e falha de assinatura. A origem específica da falha de importação será confirmada pelo próximo smoke Windows; sem publicação ou alteração da associação/ledger.
+
+## Acesso operacional pós-merge
+- Migração Connect aplicada em produção; instalador 0.1.1 publicado com integridade verificada. Ensaio físico pendente.
+- Candidato incremental 20280101000100: admin_financeiro pode gerir o Connect da sua escola, sem ampliação a financeiro comum ou outras escolas. Revalidação do emissor preservada. Navegação dedicada filtrada por membership; diagnóstico global independente da fila cron. Testes da migração incremental e contrato de rotas adicionados. Flags globais e activação por escola continuam separadas.

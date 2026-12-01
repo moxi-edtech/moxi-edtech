@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { communicationAccess } from "@/lib/klasse-connect/communication-view";
 import { readSmsJson } from "@/lib/klasse-connect/read-sms-json";
 import { z } from "zod";
 import { approvedWindowsRelease } from "@/lib/klasse-connect/windows-release";
@@ -25,6 +26,8 @@ async function access(ctx: Context) {
   if(error||!user) return {response:reply(401,{ok:false,error:"Sessão inválida."})};
   const school=await resolveEscolaIdForUser(db,user.id,(await ctx.params).id);
   if(!school) return {response:reply(403,{ok:false,error:"Sem acesso a esta escola."})};
+  const {data:member,error:membershipError}=await db.from("escola_users").select("papel,role,tenant_type").eq("escola_id",school).eq("user_id",user.id).maybeSingle();
+  if(membershipError||!member||!communicationAccess(member.papel??member.role,member.tenant_type).smsManagement)return {response:reply(403,{ok:false,error:"Sem acesso à Central."})};
   return {db,school};
 }
 function failure(error: {code?:string;message?:string}) {
@@ -41,7 +44,9 @@ export async function GET(_:Request,ctx:Context) {
     const automation = process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED==="true"
       ?await a.db.rpc("klasse_sms_automation_settings",{p_school:a.school}):null;
     if(automation?.error)return failure(automation.error);
-    return reply(200,{ok:true,data:{...r.data,windows_release:approvedWindowsRelease(process.env.KLASSE_CONNECT_WINDOWS_RELEASE_URL,process.env.KLASSE_CONNECT_WINDOWS_RELEASE_SHA256,process.env.KLASSE_CONNECT_WINDOWS_RELEASE_VERSION),automations:automation?.data??null,test_enabled:r.data?.test_enabled===true&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"}});
+    const manual = process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"&&process.env.KLASSE_CONNECT_AUTOMATIONS_ENABLED==="true"
+      ?await a.db.rpc("klasse_sms_manual",{p_school:a.school,p_action:"status",p_kind:"student"}):null;
+    return reply(200,{ok:true,data:{...r.data,manual_enabled:manual?.error?false:manual?.data?.enabled===true,windows_release:approvedWindowsRelease(process.env.KLASSE_CONNECT_WINDOWS_RELEASE_URL,process.env.KLASSE_CONNECT_WINDOWS_RELEASE_SHA256,process.env.KLASSE_CONNECT_WINDOWS_RELEASE_VERSION),automations:automation?.data??null,test_enabled:r.data?.test_enabled===true&&process.env.KLASSE_CONNECT_QUEUE_ENABLED==="true"}});
   } catch {return reply(503,{ok:false,error:"Operação indisponível."});}
 }
 export async function POST(request:Request,ctx:Context) {

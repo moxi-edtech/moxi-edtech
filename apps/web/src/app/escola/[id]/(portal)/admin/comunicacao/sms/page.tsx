@@ -16,7 +16,7 @@ import { filterSmsHistory, smsJobLabel, smsStateLabel, smsWindowMetrics } from "
 type Host = {id:string;label:string;connection_state:string;modem_state:string;active_host:boolean;last_seen_at:string|null};
 type Job = {id:string;state:string;recipient:string;created_at:string;finished_at:string|null;host:string|null;is_test:boolean;origin_kind?:string|null;automation_event?:string|null};
 type AutomationEvent={key:string;category:string;label:string;implemented:boolean;enabled:boolean};
-type Data = {windows_release?:{url:string;sha256:string;version:string}|null;automations?:{pilot_enabled:boolean;events:AutomationEvent[];daily_limit:number|null;daily_ceiling:number|null;used_today:number}|null;metrics_24h?:Record<string,number>;items:Host[];queue:Job[];modem_bound:boolean;test_enabled:boolean;as_of:string};
+type Data = {manual_enabled?:boolean;windows_release?:{url:string;sha256:string;version:string}|null;automations?:{pilot_enabled:boolean;events:AutomationEvent[];daily_limit:number|null;daily_ceiling:number|null;used_today:number}|null;metrics_24h?:Record<string,number>;items:Host[];queue:Job[];modem_bound:boolean;test_enabled:boolean;as_of:string};
 type Modal = "setup"|"test"|"revoke"|"automations"|null;
 const labels:Record<string,string> = {
   online:"Online",offline:"Offline",pending:"Por associar",expired:"Expirado",revoked:"Revogado",
@@ -138,7 +138,7 @@ function SmsCentral({id}:{id:string}) {
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="space-y-2">
         <Link href={configHref} className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ArrowLeft className="size-4"/> Comunicação</Link>
-        <h1 className="text-2xl font-semibold text-klasse-green">Central de SMS</h1>
+        <h1 className="text-2xl font-semibold text-klasse-green">KLASSE Connect</h1>
       </div>
       <Button variant="outline" onClick={()=>void refresh()} disabled={busy}><RefreshCw/> Actualizar</Button>
     </header>
@@ -156,6 +156,7 @@ function SmsCentral({id}:{id:string}) {
         {data.automations&&<p className="text-sm text-muted-foreground">{data.automations.events.filter(e=>e.implemented&&e.enabled).length} automações seleccionadas{!data.automations.pilot_enabled?" · Envio automático ainda indisponível":""}</p>}
       </CardContent></Card>
       <div className="flex flex-wrap gap-2">
+        {data.manual_enabled&&<Button asChild tone="gold"><Link href={buildContextualPortalHref(id,"/admin/comunicacao/enviar",pathname)}><Send/> Enviar SMS</Link></Button>}
         <Button variant={view==="history"?"default":"outline"} tone={view==="history"?"gold":undefined} aria-pressed={view==="history"} onClick={()=>setView("history")}><History/> Histórico</Button>
         {data.automations&&<Button variant="outline" disabled={busy} onClick={()=>{setNotice("");setModal("automations");}}><Zap/> Automações</Button>}
         <Button variant={view==="equipment"?"default":"outline"} tone={view==="equipment"?"gold":undefined} aria-pressed={view==="equipment"} onClick={()=>setView("equipment")}><Settings/> Equipamento</Button>

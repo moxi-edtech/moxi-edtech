@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
   // PR #517: exact candidate SMS schema; digest and existing fiscal scanner both enforced.
   "20280101000000_klasse_connect_gateway.sql",
+  "20280101000100_klasse_connect_admin_financeiro_access.sql",
   // PR #477: only the tested operational receipt contract; fiscal scanner still applies.
   "20271204020000_operational_receipt_batch_ssot.sql",
   "20261028211345_lifecycle_p0_revoke_legacy_writers_20261028.sql",
@@ -349,6 +350,9 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
     // impede que a isenção altere um título já fiscalizado. Essa leitura
     // defensiva NÃO é ativação do módulo fiscal; qualquer outra referência
     // a fiscal/AGT/SAF-T continua proibida.
+    if (name === "20280101000100_klasse_connect_admin_financeiro_access.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "884a71f15f94e40e10f2388ce842bd525e4edf74780c5856c64c796cf5cb64a4") violations.push("Connect role migration differs from reviewed SQL: " + path);
+    }
     if (name === "20280101000000_klasse_connect_gateway.sql") {
       if (createHash("sha256").update(content, "utf8").digest("hex") !== "12651991ba2932aa8bce3fcc0591093fb42329dfdabb2637ef45ea81d6671aba") {
         violations.push("Connect migration content differs from the reviewed candidate: " + path);

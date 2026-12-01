@@ -28,7 +28,7 @@ export default async function CommunicationsPage({params}:{params:Promise<{id:st
   const mayCompose=!manualStatus?.error&&manualSmsEnabled(manualStatus?.data);
   const items=[
     ...(mayCompose?[{title:"Enviar SMS",icon:MessageSquare,path:"/operacoes/comunicacao/enviar"}]:[]),
-    ...(enabled&&access.smsManagement?[{title:"Central de SMS",icon:RadioTower,path:"/operacoes/comunicacao/sms"}]:[]),
+    ...(enabled&&access.smsManagement?[{title:"KLASSE Connect",icon:RadioTower,path:"/operacoes/comunicacao/sms"}]:[]),
     ...(financeEnabled&&access.finance?[{title:"Cobranças por SMS",icon:Wallet,path:"/operacoes/financeiro/cobrancas"}]:[]),
     ...(access.notices?[{title:"Avisos no portal",icon:Megaphone,path:"/operacoes/avisos/novo"}]:[]),
     {title:"WhatsApp",icon:MessageSquare,path:"/operacoes/comunicacao/whatsapp"}

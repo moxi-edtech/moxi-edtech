@@ -120,3 +120,50 @@ DO $$ BEGIN
 END $$;
 RESET ROLE;
 ROLLBACK;
+
+-- Forward migration, actual production SQL; fixture changes roll back.
+\ir ../../../supabase/migrations/20280101000100_klasse_connect_admin_financeiro_access.sql
+BEGIN;
+INSERT INTO auth.users VALUES ('20000000-0000-4000-8000-000000000099');
+INSERT INTO public.profiles VALUES ('20000000-0000-4000-8000-000000000099',NULL);
+INSERT INTO public.escola_users VALUES ('10000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000099','k12','admin_financeiro',NULL);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','20000000-0000-4000-8000-000000000099',true);
+DO $test$
+DECLARE j jsonb;
+BEGIN
+ j:=public.klasse_connect_manage('10000000-0000-4000-8000-000000000002','list');
+ IF j IS NULL OR NOT (j ? 'items') THEN RAISE EXCEPTION 'finance admin list unavailable'; END IF;
+ BEGIN
+  PERFORM public.klasse_connect_manage('10000000-0000-4000-8000-000000000001','issue_setup','Forbidden');
+  RAISE EXCEPTION 'cross tenant setup allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ j:=public.klasse_connect_manage('10000000-0000-4000-8000-000000000002','issue_setup','Finance PC');
+ PERFORM set_config('test.finance_setup',j::text,true);
+ j:=public.klasse_connect_manage('10000000-0000-4000-8000-000000000002','issue_setup','Revoked issuer');
+ PERFORM set_config('test.finance_revoked',j::text,true);
+END $test$;
+RESET ROLE;
+SET LOCAL ROLE service_role;
+DO $test$
+BEGIN
+ IF NOT public.klasse_connect_pair_setup(encode(sha256(convert_to(current_setting('test.finance_setup')::jsonb->>'pairing_code','UTF8')),'hex'),repeat('7',64),repeat('8',64)) THEN RAISE EXCEPTION 'finance setup denied'; END IF;
+END $test$;
+RESET ROLE;
+UPDATE public.escola_users SET papel='financeiro' WHERE user_id='20000000-0000-4000-8000-000000000099';
+SET LOCAL ROLE authenticated;
+DO $test$
+BEGIN
+ BEGIN
+  PERFORM public.klasse_connect_manage('10000000-0000-4000-8000-000000000002','list');
+  RAISE EXCEPTION 'ordinary finance granted modem management';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $test$;
+RESET ROLE;
+SET LOCAL ROLE service_role;
+DO $test$
+BEGIN
+ IF public.klasse_connect_pair_setup(encode(sha256(convert_to(current_setting('test.finance_revoked')::jsonb->>'pairing_code','UTF8')),'hex'),repeat('9',64),repeat('8',64)) THEN RAISE EXCEPTION 'demoted finance issuer accepted'; END IF;
+END $test$;
+RESET ROLE;
+ROLLBACK;
