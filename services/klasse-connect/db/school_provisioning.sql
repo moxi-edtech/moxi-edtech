@@ -1,6 +1,7 @@
 -- Candidate: school-level authorization, independent of hardware association.
 -- Install after all Connect queue/automation components in a disposable database first.
 BEGIN;
+SET LOCAL lock_timeout='5s';
 CREATE TABLE klasse_connect_private.school_provisioning_pending (
  escola_id uuid PRIMARY KEY REFERENCES public.escolas(id) ON DELETE CASCADE,
  pilot_test_enabled boolean NOT NULL,
@@ -136,4 +137,45 @@ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.klasse_connect_school_provisioning(uuid,uuid,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_connect_school_provisioning(uuid,uuid,jsonb,jsonb) TO service_role;
+-- Check the same permission set as the school Central, at START, under the
+-- school_modem row lock already held by the worker. Do not expose test data.
+CREATE FUNCTION klasse_connect_private.test_sms_actor_valid(p_school uuid,p_actor uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $
+ SELECT p_actor IS NOT NULL
+ AND EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=p_actor AND p.deleted_at IS NULL)
+ AND EXISTS(SELECT 1 FROM public.escola_users e WHERE e.escola_id=p_school AND e.user_id=p_actor
+ AND e.tenant_type='k12' AND lower(btrim(coalesce(e.papel::text,e.role::text)))
+ IN ('admin','admin_escola','staff_admin','diretor','admin_financeiro'))
+$;
+REVOKE ALL ON FUNCTION klasse_connect_private.test_sms_actor_valid(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_connect_private.test_sms_actor_valid(uuid,uuid) TO service_role;
+
+-- Preserve the published worker verbatim except for the new START barrier.
+-- Fail the migration if the reviewed anchor has drifted; never silently patch
+-- a different worker. Its existing lock order, live origin checks and ACK
+-- contract remain intact.
+DO $migration$
+DECLARE v_def text; v_anchor text:=$anchor$   IF j.origin_kind='finance_charge' THEN$anchor$;
+ v_patch text:=$patch$   IF (j.is_test AND (m.pilot_test_enabled IS DISTINCT FROM true OR
+       klasse_connect_private.test_sms_actor_valid(g.escola_id,j.test_requested_by) IS DISTINCT FROM true))
+      OR (j.origin_kind='finance_charge' AND m.finance_sms_enabled IS DISTINCT FROM true)
+      OR (j.origin_kind='manual' AND m.manual_sms_enabled IS DISTINCT FROM true)
+      OR (j.origin_kind='automation' AND m.automation_enabled IS DISTINCT FROM true) THEN
+     UPDATE klasse_connect_private.sms_outbox SET state='not_sent',lease_until=NULL,
+       started_at=n,finished_at=n,failure_reason='business_invalidated'
+       WHERE id=j.id AND escola_id=g.escola_id;
+     RETURN jsonb_build_object('ok',false,'code','conflict');
+   END IF;
+   IF j.origin_kind='finance_charge' THEN$patch$;
+BEGIN
+ SELECT pg_get_functiondef('public.klasse_sms_worker(text,text,uuid,uuid,text,integer)'::regprocedure) INTO v_def;
+ IF v_def IS NULL OR (length(v_def)-length(replace(v_def,v_anchor,'')))/length(v_anchor)<>1
+ OR strpos(v_def,'SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=g.escola_id FOR UPDATE;')=0
+ OR strpos(v_def,'klasse_connect_private.manual_sms_still_valid(g.escola_id,j.id)')=0
+ OR strpos(v_def,'test_sms_actor_valid')<>0
+ THEN RAISE EXCEPTION 'CONNECT_WORKER_START_BASELINE_DRIFT'; END IF;
+ EXECUTE replace(v_def,v_anchor,v_patch);
+END $migration$;
+REVOKE ALL ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_sms_worker(text,text,uuid,uuid,text,integer) TO service_role;
 COMMIT;
