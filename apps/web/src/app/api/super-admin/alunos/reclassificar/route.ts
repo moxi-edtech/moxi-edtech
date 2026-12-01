@@ -204,15 +204,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Matrícula e turma destino são obrigatórias." }, { status: 400 });
     }
 
-    const reprecificarAbertas = body?.reprecificarAbertas !== false;
-    const reprecificarPagas = body?.reprecificarPagas === true;
+    if (body.reprecificarAbertas === false || body.reprecificarPagas === true) {
+      return NextResponse.json({ ok: false, error: "As mensalidades abertas são sincronizadas automaticamente; os pagamentos históricos são preservados." }, { status: 400 });
+    }
     const motivo = typeof body?.motivo === "string" && body.motivo.trim() ? body.motivo.trim().slice(0, 500) : undefined;
 
     const { data, error } = await supabase.rpc("super_admin_reclassificar_aluno_turma", {
       p_matricula_id: matriculaId,
       p_turma_destino_id: turmaDestinoId,
-      p_reprecificar_abertas: reprecificarAbertas,
-      p_reprecificar_pagas: reprecificarPagas,
+      p_reprecificar_abertas: true,
+      p_reprecificar_pagas: false,
       p_motivo: motivo,
     });
 
