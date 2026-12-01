@@ -51,7 +51,7 @@ test("Super Admin route inventory has an explicit page-by-page review boundary",
   const pages = readdirSync(root, { recursive: true }).filter(path => /(?:^|\/)page\.tsx$/.test(path)).sort();
   const reviewed = [
     "page.tsx", "nova/page.tsx", "dashboard/page.tsx", "health/page.tsx",
-    "diagnostics/page.tsx", "debug/page.tsx", "debug/email-preview/page.tsx",
+    "diagnostics/page.tsx", "klasse-connect/page.tsx", "debug/page.tsx", "debug/email-preview/page.tsx",
     "escolas/page.tsx", "escolas/nova/page.tsx", "escolas/[id]/page.tsx", "escolas/[id]/edit/page.tsx",
     "usuarios/page.tsx", "usuarios/novo/page.tsx", "centros-formacao/page.tsx", "centros-formacao/novo/page.tsx",
     "onboarding/page.tsx", "marketing/page.tsx", "parceiros/page.tsx", "planos/page.tsx",
@@ -81,4 +81,13 @@ test("multi-row tabs grow with their content and diagram inherits theme", () => 
   assert.match(diagram, /fill: var\(--card\)/);
   assert.match(diagram, /color: var\(--foreground\)/);
   assert.match(load("app/super-admin/fluxos/criacao-admin/page.tsx"), /klasse-super-admin-flow/);
+});
+
+ test("KLASSE Connect uses the shared frame and responsive metric layout", () => {
+  const page = load("app/super-admin/klasse-connect/page.tsx");
+  assert.match(page, /<section className="min-w-0 space-y-5">/);
+  assert.match(page, /<header className="flex flex-wrap items-center justify-between gap-3">/);
+  assert.match(page, /grid grid-cols-2 gap-3 lg:grid-cols-3/);
+  assert.match(page, /<ConnectDiagnostics\s*\/>/);
+  assert.doesNotMatch(page, /PORTAL_PAGE_(?:WIDE_|HORIZONTAL_)?INSET|className="[^"]*\bmax-w-[^\s"]+\b/);
 });
