@@ -189,7 +189,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
       const status =
         msg.includes('NOT_FOUND')
           ? 404
-          : msg.includes('SKILL_MISMATCH') || msg.includes('TURNO_MISMATCH') || msg.includes('CARGA_EXCEEDED') || msg.includes('QUADRO_CONFLICT') || msg.includes('ALREADY_ASSIGNED') || msg.includes('ANO_INCOMPATIVEL') || msg.includes('ANO_INATIVO')
+          : msg.includes('SKILL_MISMATCH') || msg.includes('TURNO_MISMATCH') || msg.includes('QUADRO_CONFLICT') || msg.includes('ALREADY_ASSIGNED') || msg.includes('ANO_INCOMPATIVEL') || msg.includes('ANO_INATIVO')
             ? 409
             : msg.includes('INVALID_INPUT')
             ? 400
@@ -205,7 +205,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
           ? 'O professor actual mudou. Actualize a turma antes de continuar.'
           : msg.includes('ANO_INCOMPATIVEL') || msg.includes('ANO_INATIVO')
             ? 'A disciplina não pertence ao ano lectivo activo.'
-            : msg
+            : 'Não foi possível atribuir o professor.'
       return NextResponse.json({ ok: false, error: errorMessage, requestId }, { status, headers })
     }
 

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'supabase/migration_drafts/teacher_timetable_sync.sql'
+      - 'supabase/migration_drafts/teacher_workload_advisory_only_cases.sql'
       - 'supabase/migrations/20280106000000_teacher_assignment_pair_integrity.sql'
       - 'supabase/ops/tests/teacher_timetable_sync*'
       - 'supabase/tests/teacher_assignment_disposable_schema.sql'
@@ -60,3 +61,21 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_timetable_sync_removal_duration_cases.sql
       - name: Verify concurrency in independent PostgreSQL sessions
         run: bash supabase/ops/tests/teacher_timetable_sync_concurrency.sh
+      - name: Verify advisory workload on a fresh disposable database
+        env:
+          PGDATABASE: teacher_advisory_test
+        run: |
+          set -euo pipefail
+          createdb teacher_advisory_test
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/teacher_assignment_disposable_schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271117110000_assign_professor_multiplas_turmas.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271117111500_professor_assignment_roster_academic_year.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271117172000_trocar_professor_turma_disciplina_atomic.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271204034000_teacher_workload_docencia.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_timetable_sync_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20271204031100_horarios_publication_guard.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261130181901_teacher_timetable_sync.sql
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER TABLE public.turma_disciplinas_professores ADD COLUMN syllabus_id uuid"
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280106000000_teacher_assignment_pair_integrity.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280108000000_teacher_workload_advisory_only.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migration_drafts/teacher_workload_advisory_only_cases.sql

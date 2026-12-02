@@ -36,11 +36,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       })
       if (error) {
         const msg = error.message || ''
-        const message = /WORKLOAD_EXCEEDED|CARGA_EXCEEDED/.test(msg)
-          ? 'O limite lectivo do professor seria ultrapassado. Nenhuma disciplina foi alterada.'
-          : /PREVIOUS_MISMATCH|ALREADY_ASSIGNED|CONFLICTING_LINKS|OFFERING_NOT_PUBLISHED/.test(msg)
+        const message = /PREVIOUS_MISMATCH|ALREADY_ASSIGNED|CONFLICTING_LINKS|OFFERING_NOT_PUBLISHED/.test(msg)
             ? 'Os vínculos da turma mudaram. Actualize e reveja a substituição.'
-            : /DURATION_UNCONFIGURED/.test(msg) ? 'Não foi possível confirmar a carga lectiva. Reveja o horário da turma.'
+            : /DURATION_UNCONFIGURED/.test(msg) ? 'Reveja a duração dos tempos da turma.'
             : 'Não foi possível substituir o professor. Nenhuma disciplina foi alterada.'
         return NextResponse.json({ ok: false, error: message }, { status: /FORBIDDEN/.test(msg) ? 403 : 409 })
       }
@@ -52,9 +50,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         p_professor_anterior_id: body.professor_anterior_id, p_professor_novo_id: body.professor_novo_id,
       })
       if (error) {
-        const message = /WORKLOAD_EXCEEDED|CARGA_EXCEEDED/.test(error.message)
-          ? 'A carga lectiva do novo professor não permite esta atribuição. Nenhuma disciplina foi alterada.'
-          : /TITULAR_CONFLICT|PREVIOUS_MISMATCH/.test(error.message)
+        const message = /TITULAR_CONFLICT|PREVIOUS_MISMATCH/.test(error.message)
             ? 'A turma foi actualizada. Reabra os dados e confirme o professor titular.'
             : 'Não foi possível trocar o professor titular. Nenhuma atribuição foi alterada.'
         return NextResponse.json({ ok: false, error: message }, { status: 409 })
@@ -67,8 +63,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       p_matriz_ids: body.regime === 'misto' ? body.matriz_ids : null,
     })
     if (error) {
-      const message = /CARGA_EXCEEDED/.test(error.message) ? 'A carga lectiva projectada ultrapassa o limite. Nenhuma atribuição foi alterada.'
-        : /DURATION_UNCONFIGURED/.test(error.message) ? 'Não foi possível confirmar a disponibilidade do professor. Peça à administração para rever o horário da turma.'
+      const message = /DURATION_UNCONFIGURED/.test(error.message) ? 'Reveja a duração dos tempos da turma.'
         : /TITULAR_CONFLICT/.test(error.message) ? 'Esta turma já tem um professor titular. Nenhuma atribuição foi alterada.'
         : /ALREADY_ASSIGNED/.test(error.message) ? 'Existem disciplinas atribuídas a outro docente. Nenhuma atribuição foi alterada.'
         : 'Não foi possível configurar a docência da turma.'

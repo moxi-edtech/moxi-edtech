@@ -20,7 +20,10 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 
 test("allows only audited enrollment and historical evidence migrations", () => {
   // 86 previously reviewed migrations + exactly the SHA256-pinned central policy migration.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 87);
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 88);
+  assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
+  assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280102000000_klasse_connect_school_provisioning.sql"));
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20271204020000_operational_receipt_batch_ssot.sql"));
   const reativacao = "20271119093000_matricula_desistencia_reativacao_v2.sql";

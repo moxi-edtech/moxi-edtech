@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  "20280108000000_teacher_workload_advisory_only.sql",
   // PR #523: exact candidate bytes; no change to fiscal modules or scanner.
   "20280103000000_atomic_enrollment_tuition_sync.sql",
   // PR #517: exact candidate SMS schema; digest and existing fiscal scanner both enforced.
@@ -380,6 +381,9 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
         violations.push("Connect central policy cannot rewrite academic/financial records or disable RLS: " + path);
       }
+    }
+    if (name === "20280108000000_teacher_workload_advisory_only.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "809a6a786522c1445666fb3a2d9eb258beb68d66e02afc7f6c77ba09c23426b9") violations.push("Teacher workload migration differs from reviewed SQL: " + path);
     }
     let sqlForFiscalScan = executableSql;
     if (name === "20280103000000_atomic_enrollment_tuition_sync.sql") {
