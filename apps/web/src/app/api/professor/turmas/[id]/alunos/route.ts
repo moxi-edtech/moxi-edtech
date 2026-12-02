@@ -1,3 +1,4 @@
+import { sortProfessorStudentRoster } from "@/lib/professor/sort-student-roster";
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -75,7 +76,7 @@ export async function GET(
       nome: row?.alunos?.nome ?? null,
     }));
 
-    return NextResponse.json({ ok: true, context: academicContext, turmaId, items });
+    return NextResponse.json({ ok: true, context: academicContext, turmaId, items: sortProfessorStudentRoster(items) });
   } catch (e) {
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.code, message: e.message }, { status: e.status });
