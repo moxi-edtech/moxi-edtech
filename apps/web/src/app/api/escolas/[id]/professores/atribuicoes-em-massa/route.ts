@@ -145,10 +145,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       p_itens: parsed.data.itens,
     })
     if (error) {
-      const conflict = /ASSIGN_BATCH_JA_ATRIBUIDA|ASSIGN_PROF_ALREADY_ASSIGNED|ASSIGN_PROF_CARGA_EXCEEDED|ASSIGN_PROF_QUADRO_CONFLICT|ASSIGN_BATCH_DISCIPLINA_INCOMPATIVEL|ASSIGN_PROF_MATRIZ_ANO_INCOMPATIVEL|ASSIGN_PROF_ANO_INATIVO/.test(error.message)
+      const conflict = /ASSIGN_BATCH_JA_ATRIBUIDA|ASSIGN_PROF_ALREADY_ASSIGNED|ASSIGN_PROF_QUADRO_CONFLICT|ASSIGN_BATCH_DISCIPLINA_INCOMPATIVEL|ASSIGN_PROF_MATRIZ_ANO_INCOMPATIVEL|ASSIGN_PROF_ANO_INATIVO/.test(error.message)
       return NextResponse.json({ ok: false, error: conflict
-        ? 'Uma das turmas já tem professor, não oferece esta disciplina ou tem conflito de horário/carga. Nenhuma atribuição foi alterada.'
-        : error.message }, { status: conflict ? 409 : 400 })
+        ? 'Uma das turmas já tem professor, não oferece esta disciplina ou tem conflito de horário.'
+        : 'Não foi possível atribuir o professor.' }, { status: conflict ? 409 : 400 })
     }
     if (Number(inserted) > 0) {
       const { data: actorLink } = await s.from('escola_users')

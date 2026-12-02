@@ -185,9 +185,9 @@ describe('Carga lectiva: edição contextual sem perder atribuição', () => {
   const editor = readFileSync(new URL('../../src/components/professores/TeacherWorkloadEditor.tsx', import.meta.url), 'utf8')
   const page = readFileSync(new URL('../../src/app/escola/[id]/(portal)/professores/page.tsx', import.meta.url), 'utf8')
   const workloadRoute = readFileSync(new URL('../../src/app/api/escolas/[id]/professores/[profileId]/carga-lectiva/route.ts', import.meta.url), 'utf8')
-  it('reutiliza o mesmo editor no perfil e na atribuição', () => {
+  it('mantém a edição da referência lectiva no perfil, fora da atribuição', () => {
     assert.match(page, /<TeacherWorkloadEditor/)
-    assert.match(modal, /<TeacherWorkloadEditor/)
+    assert.doesNotMatch(modal, /<TeacherWorkloadEditor/)
     assert.match(editor, /Editar carga lectiva/)
     assert.match(editor, /\/carga-lectiva/)
     assert.match(editor, /parseTeacherWorkload/)
@@ -198,7 +198,6 @@ describe('Carga lectiva: edição contextual sem perder atribuição', () => {
     assert.match(modal, /setSingleRetry\(\{ matrizId: disc\.curso_matriz_id, userId: professor\.user_id/)
     assert.match(modal, /Tentar atribuir novamente/)
     assert.match(modal, /handleAssign\(disc, p\)/)
-    assert.match(modal, /onSaved=\{\(\) => \{ setClassError\(null\); \}\}/)
     assert.doesNotMatch(modal, /setClassReviewed|setReplaceReviewed|Rever troca|Confirmar troca/)
   })
 })

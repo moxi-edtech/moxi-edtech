@@ -1289,7 +1289,7 @@ export default function TurmaDetailClient({
     searchTerm = "",
     items = professoresDisponiveis
   ) {
-    if (!disciplina) return [] as Array<ProfessorOption & { _meta: { rank: number; disciplinaMatch: boolean; turnoMatch: boolean; cargaAtual: number; cargaMax: number; cargaProjetada: number; cargaExcedida: boolean } }>;
+    if (!disciplina) return [] as Array<ProfessorOption & { _meta: { rank: number; disciplinaMatch: boolean; turnoMatch: boolean; cargaAtual: number; cargaMax: number; cargaProjetada: number } }>;
     return items
       .filter((professor) => {
         if (!searchTerm.trim()) return true;
@@ -1313,17 +1313,12 @@ export default function TurmaDetailClient({
         const cargaMax = Number(professor.carga_horaria_maxima ?? 0);
         const cargaDisciplina = Number(disciplina.carga_horaria_semanal ?? 0);
         const cargaProjetada = cargaAtual + cargaDisciplina;
-        const cargaExcedida = cargaMax > 0 && cargaProjetada > cargaMax;
 
-        let rank = 4;
-        if (disciplinaMatch && turnoMatch && !cargaExcedida) rank = 0;
-        else if (disciplinaMatch && !cargaExcedida) rank = 1;
-        else if (disciplinaMatch) rank = 2;
-        else if (!cargaExcedida) rank = 3;
+        const rank = disciplinaMatch ? (turnoMatch ? 0 : 1) : (turnoMatch ? 2 : 3);
 
         return {
           ...professor,
-          _meta: { rank, disciplinaMatch, turnoMatch, cargaAtual, cargaMax, cargaProjetada, cargaExcedida },
+          _meta: { rank, disciplinaMatch, turnoMatch, cargaAtual, cargaMax, cargaProjetada },
         };
       })
       .sort((a, b) => {
@@ -1359,9 +1354,7 @@ export default function TurmaDetailClient({
   const selectedProfessorStatus = selectedProfessorOption
     ? selectedProfessorOption._meta.rank === 0
       ? "Melhor opção para esta disciplina."
-      : selectedProfessorOption._meta.cargaExcedida
-        ? "Esta escolha tende a exceder a carga horária do professor."
-        : !selectedProfessorOption._meta.disciplinaMatch
+      : !selectedProfessorOption._meta.disciplinaMatch
           ? "Esta disciplina não está marcada entre as recomendadas do professor."
           : !selectedProfessorOption._meta.turnoMatch
             ? "O professor não atende ao turno desta turma."
@@ -2249,8 +2242,8 @@ export default function TurmaDetailClient({
                               <span className={`rounded-full px-2 py-1 ${professor._meta.turnoMatch ? "bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300" : "bg-rose-50 text-rose-700"}`}>
                                 {professor._meta.turnoMatch ? `Turno ${turma.turno}` : "Turno incompatível"}
                               </span>
-                              <span className={`rounded-full px-2 py-1 ${professor._meta.cargaExcedida ? "bg-rose-50 text-rose-700" : "bg-muted text-muted-foreground"}`}>
-                                Carga {professor._meta.cargaAtual}h / {professor._meta.cargaMax || "—"}h
+                              <span className="rounded-full bg-muted px-2 py-1 text-muted-foreground">
+                                Carga {professor._meta.cargaAtual} tempos/sem
                               </span>
                             </div>
 
@@ -2271,7 +2264,7 @@ export default function TurmaDetailClient({
                         ? "border-rose-200 bg-rose-50"
                         : selectedProfessorOption._meta.rank === 0
                         ? "border-klasse-green/20 bg-klasse-green/5"
-                        : selectedProfessorOption._meta.cargaExcedida || !selectedProfessorOption._meta.disciplinaMatch
+                        : !selectedProfessorOption._meta.disciplinaMatch
                           ? "border-rose-200 bg-rose-50"
                           : "border-klasse-gold/20 bg-klasse-gold/10"
                     }`}>
@@ -2308,14 +2301,12 @@ export default function TurmaDetailClient({
                         </div>
                         <div className="rounded-xl bg-card/70 p-3">
                           <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Carga atual</p>
-                          <p className="mt-1 text-sm font-semibold text-foreground">{selectedProfessorOption._meta.cargaAtual}h</p>
+                          <p className="mt-1 text-sm font-semibold text-foreground">{selectedProfessorOption._meta.cargaAtual} tempos/sem</p>
                         </div>
                         <div className="rounded-xl bg-card/70 p-3">
                           <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Carga após atribuição</p>
-                          <p className={`mt-1 text-sm font-semibold ${
-                            selectedProfessorOption._meta.cargaExcedida ? "text-rose-700" : "text-foreground"
-                          }`}>
-                            {selectedProfessorOption._meta.cargaProjetada}h / {selectedProfessorOption._meta.cargaMax || "—"}h
+                          <p className="mt-1 text-sm font-semibold text-foreground">
+                            {selectedProfessorOption._meta.cargaProjetada} tempos/sem
                           </p>
                         </div>
                         <div className="rounded-xl bg-card/70 p-3">
@@ -2350,7 +2341,7 @@ export default function TurmaDetailClient({
                             ? "text-rose-700"
                             : selectedProfessorOption._meta.rank === 0
                             ? "text-klasse-green dark:text-klasse-green-300"
-                            : selectedProfessorOption._meta.cargaExcedida || !selectedProfessorOption._meta.disciplinaMatch
+                            : !selectedProfessorOption._meta.disciplinaMatch
                               ? "text-rose-700"
                               : "text-klasse-gold-700 dark:text-klasse-gold-300"
                         }`}>

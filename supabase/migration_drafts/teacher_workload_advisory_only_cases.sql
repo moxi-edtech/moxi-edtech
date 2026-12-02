@@ -21,8 +21,9 @@ SELECT set_config('app.test_uid',public.sync_fixture_id(100)::text,true),set_con
 SET LOCAL ROLE authenticated;
 SELECT public.configure_teacher_workload_atomic(public.sync_fixture_id(1),public.sync_fixture_id(91),'minutos',45,1200);
 SELECT public.replace_teacher_titular_atomic(public.sync_fixture_id(1),public.sync_fixture_id(20),public.sync_fixture_id(92),public.sync_fixture_id(91));
-SELECT * FROM public.assign_professor_turma_disciplina_atomic(public.sync_fixture_id(1),public.sync_fixture_id(25),public.sync_fixture_id(50),public.sync_fixture_id(92));
-SELECT * FROM public.assign_professor_turma_disciplina_atomic(public.sync_fixture_id(1),public.sync_fixture_id(26),public.sync_fixture_id(50),public.sync_fixture_id(92));
+SELECT public.assign_professor_turmas_disciplina_batch(public.sync_fixture_id(1),public.sync_fixture_id(92),public.sync_fixture_id(60),jsonb_build_array(jsonb_build_object('turma_id',public.sync_fixture_id(25),'curso_matriz_id',public.sync_fixture_id(50)),jsonb_build_object('turma_id',public.sync_fixture_id(26),'curso_matriz_id',public.sync_fixture_id(50))));
+-- A reference below the existing assignments is valid.
+SELECT public.configure_teacher_workload_atomic(public.sync_fixture_id(1),public.sync_fixture_id(92),'tempos',1,NULL);
 -- Repeated assignment remains idempotent.
 SELECT * FROM public.assign_professor_turma_disciplina_atomic(public.sync_fixture_id(1),public.sync_fixture_id(26),public.sync_fixture_id(50),public.sync_fixture_id(92));
 COMMIT;

@@ -1,4 +1,4 @@
--- CANDIDATE ONLY. Promote via Supabase CLI after full-schema and regression gates.
+-- Incremental: workload references are advisory, never assignment gates.
 -- Policy: existing workload values remain informational, no data rewrite.
 -- CREATE OR REPLACE preserves current owner, grants and security attributes.
 -- Definitions checked against main and live function bodies before editing.

@@ -98,7 +98,7 @@ function workloadView(prof: Professor) {
   const pct = known ? Math.min(Math.round(real / max * 100), 100) : null
   const label = known
     ? `${workloadLabel(real, hours)} / ${workloadLabel(max, hours)}${hours ? "" : " tempos"}`
-    : max > 0 ? `Carga a confirmar · limite ${workloadLabel(max, hours)}${hours ? "" : " tempos"}` : "Carga a confirmar"
+    : max > 0 ? `Carga a confirmar · referência ${workloadLabel(max, hours)}${hours ? "" : " tempos"}` : "Carga a confirmar"
   return { max, real, pct, label }
 }
 
@@ -304,10 +304,8 @@ function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escolaId, on
   onEdit:          () => void
 }) {
   const atribuicoes = prof.atribuicoes ?? []
-  const { max: cargaMax, real: cargaReal, pct: cargaPct, label: cargaLabel } = workloadView(prof)
-  const cargaColor  = cargaReal > cargaMax ? "bg-rose-500"
-    : cargaReal >= cargaMax * 0.8 ? "bg-amber-400"
-    : "bg-klasse-green"
+  const { max: cargaMax, pct: cargaPct, label: cargaLabel } = workloadView(prof)
+  const cargaColor = "bg-klasse-green"
 
   const infoRows: Array<{ label: string; value: string | null | undefined }> = [
     { label: "BI",          value: prof.numero_bi },
@@ -366,7 +364,7 @@ function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escolaId, on
             <div className="bg-white/10 rounded-xl p-3">
               <div className="flex justify-between text-[10px] font-bold text-white/70 mb-1.5">
                 <span>Carga horária</span>
-                <span className={cargaReal > cargaMax ? "text-rose-300" : cargaReal >= cargaMax * 0.8 ? "text-amber-300" : "text-white/80"}>
+                <span className="text-white/80">
                   {cargaLabel}{cargaPct !== null ? ` · ${cargaPct}%` : ""}
                 </span>
               </div>
@@ -525,18 +523,10 @@ function ProfCard({ prof, onView, onEdit, onResend, onReset }: {
   const visible     = labels.slice(0, 2)
   const remaining   = labels.length - visible.length
 
-  const { max: cargaMax, real: cargaReal, pct: cargaPct, label: cargaLabel } = workloadView(prof)
+  const { pct: cargaPct, label: cargaLabel } = workloadView(prof)
   const avatarInitial = (prof.nome || prof.email || "?").trim().charAt(0).toUpperCase()
-  const cargaBarCls = cargaPct === null
-    ? "bg-muted-foreground/15"
-    : cargaReal > cargaMax  ? "bg-rose-500"
-    : cargaReal >= cargaMax * 0.8 ? "bg-amber-400"
-    : "bg-klasse-green"
-  const cargaPctCls = cargaPct === null
-    ? "text-muted-foreground"
-    : cargaReal > cargaMax  ? "text-rose-600"
-    : cargaReal >= cargaMax * 0.8 ? "text-amber-600"
-    : "text-klasse-green dark:text-klasse-green-300"
+  const cargaBarCls = cargaPct === null ? "bg-muted-foreground/15" : "bg-klasse-green"
+  const cargaPctCls = "text-muted-foreground"
 
   return (
     <div className="group rounded-xl border bg-card p-4 transition-all hover:shadow-md hover:border-border">
@@ -1398,7 +1388,7 @@ export default function ProfessoresPage() {
                   <h3 className="text-sm font-semibold text-foreground">Carga lectiva semanal</h3>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="block space-y-1">
-                      <span className="text-xs font-semibold text-muted-foreground">Limite semanal</span>
+                      <span className="text-xs font-semibold text-muted-foreground">Referência semanal</span>
                       <input className={inputCls} type="number" min={teacherWorkload.unidade === "tempos" ? 1 : 0.01}
                         step={teacherWorkload.unidade === "tempos" ? 1 : "any"}
                         value={teacherWorkload.limite} disabled={teacherSubmitting}
@@ -2026,7 +2016,7 @@ export default function ProfessoresPage() {
                   {["Efetivo","Colaborador","Eventual"].map((o) => <option key={o} value={o}>{o}</option>)}
                 </select>
                 <div className="space-y-1">
-                  <label htmlFor="teacher-lective-limit" className="text-xs font-semibold text-muted-foreground">Limite lectivo semanal</label>
+                  <label htmlFor="teacher-lective-limit" className="text-xs font-semibold text-muted-foreground">Referência lectiva semanal</label>
                   <div className="flex gap-2">
                     <input id="teacher-lective-limit" className={inputCls} type="number" min={0.01}
                       step={editWorkload.unidade === "tempos" ? 1 : "any"} value={editWorkload.limite}

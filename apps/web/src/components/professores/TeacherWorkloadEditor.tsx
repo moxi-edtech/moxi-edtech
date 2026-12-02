@@ -78,14 +78,14 @@ export default function TeacherWorkloadEditor({ escolaId, profileId, name, disab
       className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-klasse-green hover:bg-muted disabled:opacity-50">
       <Pencil size={16}/> {open ? "Fechar edição da carga" : "Editar carga lectiva"}
     </button>
-    {!open && saved && <p role="status" className="text-xs text-klasse-green">Carga actualizada. Pode continuar.</p>}
+    {!open && saved && <p role="status" className="text-xs text-klasse-green">Carga actualizada.</p>}
     {open && <section className="space-y-3 rounded-xl border border-border bg-card p-3 text-foreground">
       {name && <p className="text-sm font-semibold">{name}</p>}
       {loading ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 size={16} className="animate-spin"/> A consultar carga…</p> : config && <>
         <p className="text-sm text-muted-foreground">Carga atribuída: <strong className="text-foreground">{actual == null ? "A confirmar" : format(actual, config.unidade)}</strong></p>
         <fieldset disabled={disabled || saving} className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1 text-xs font-semibold">Limite semanal
+            <label className="block space-y-1 text-xs font-semibold">Referência semanal
               <input className={inputClass} type="number" min={unit === "tempos" ? 1 : 0.01} step={unit === "tempos" ? 1 : "any"} value={limit} onChange={e => setLimit(e.target.value)}/>
             </label>
             <label className="block space-y-1 text-xs font-semibold">Unidade

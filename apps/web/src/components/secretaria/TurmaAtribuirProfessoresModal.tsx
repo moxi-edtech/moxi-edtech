@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { X, UserCheck, UserX, BookOpen, AlertCircle, Loader2, Check, Plus, ChevronDown } from "lucide-react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
-import TeacherWorkloadEditor from "@/components/professores/TeacherWorkloadEditor";
 import { planTurmaModalBatch, selectedProfessorForLegacyId } from "@/lib/professores/turma-modal-assignment";
 import type { AssignmentCandidate } from "@/lib/professores/assignment-candidates";
 
@@ -223,7 +222,7 @@ export default function TurmaAtribuirProfessoresModal({
       setClassOpen(false);
       setClassProfessor("");
       setClassSelected([]);
-      success(classConflicts > 0 ? "Professor substituído" : "Professor atribuído", "As disciplinas seleccionadas foram guardadas. O histórico foi preservado.");
+      success(classConflicts > 0 ? "Professor substituído" : "Professor atribuído", "As disciplinas seleccionadas foram guardadas.");
       await refreshDisciplinas().catch(() => {
         toastError("Actualizar disciplinas", "A atribuição foi guardada. Reabra a turma para ver os dados actualizados.");
       });
@@ -288,7 +287,7 @@ export default function TurmaAtribuirProfessoresModal({
       await refreshDisciplinas().catch(() => { toastError("Actualizar disciplinas", "A troca foi guardada. Reabra a turma para ver os dados actualizados."); });
       setReplaceDisciplinaId(null);
       setReplaceProfessorUserId("");
-      success("Professor substituído", "A atribuição académica foi actualizada. O histórico e os horários publicados foram preservados.");
+      success("Professor substituído", "A atribuição foi actualizada.");
       onUpdated?.();
     } catch (error) {
       setReplaceError(error instanceof Error ? error.message : "Falha ao trocar professor.");
@@ -442,9 +441,6 @@ export default function TurmaAtribuirProfessoresModal({
                       {professores.filter((p) => p.professor_id).map((p) => <option key={p.user_id} value={p.user_id}>{p.nome}</option>)}
                     </select>
                   </label>
-                  {classTeacher?.professor_id && <TeacherWorkloadEditor key={classTeacher.user_id}
-                    escolaId={escolaId} profileId={classTeacher.user_id} name={classTeacher.nome}
-                    disabled={Boolean(savingId) || bulkSaving} onSaved={() => { setClassError(null); }}/>}
                   <fieldset disabled={Boolean(savingId) || bulkSaving} className="space-y-2">
                     <legend className="mb-1 text-sm font-medium">Disciplinas a atribuir</legend>
                     <label className="flex items-center gap-2 text-sm">
@@ -479,7 +475,7 @@ export default function TurmaAtribuirProfessoresModal({
                   )}
                   {classTeacher && classConflicts > 0 && (
                     <p role="status" className="rounded-xl border border-border bg-muted p-3 text-sm">
-                      Esta operação substituirá o professor de {classConflicts} disciplina(s) por <strong>{classTeacher.nome}</strong>. Notas, frequências e horários publicados serão preservados.
+                      Esta operação substituirá o professor de {classConflicts} disciplina(s) por <strong>{classTeacher.nome}</strong>.
                     </p>
                   )}
                   {classError && <p role="alert" className="text-sm text-red-600">{classError}</p>}
@@ -551,8 +547,6 @@ export default function TurmaAtribuirProfessoresModal({
                 {!hasProf && isPublished && singleRetry?.matrizId === disc.curso_matriz_id && (
                   <div className="mt-3 space-y-2 rounded-xl border border-border bg-muted p-3">
                     <p role="alert" className="text-sm text-red-600">{singleRetry.error}</p>
-                    <TeacherWorkloadEditor key={singleRetry.userId} escolaId={escolaId} profileId={singleRetry.userId}
-                      name={professores.find(p => p.user_id === singleRetry.userId)?.nome} disabled={Boolean(savingId) || bulkSaving}/>
                     <div className="flex flex-wrap gap-2">
                       <button type="button" disabled={Boolean(savingId) || bulkSaving}
                         onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (p) void handleAssign(disc, p); }}
@@ -590,15 +584,12 @@ export default function TurmaAtribuirProfessoresModal({
                           .map((prof) => <option key={prof.user_id} value={prof.user_id}>{prof.nome}</option>)}
                       </select>
                     </label>
-                    {replaceProfessorUserId && <TeacherWorkloadEditor key={replaceProfessorUserId}
-                      escolaId={escolaId} profileId={replaceProfessorUserId} disabled={Boolean(savingId) || bulkSaving}
-                      onSaved={() => { setReplaceError(null); }}/>}
                     {replaceError && <p role="alert" className="text-xs text-red-600">{replaceError}</p>}
                     {replaceProfessorUserId && (
                       <p role="status" className="rounded-xl border border-border bg-card p-3 text-xs text-foreground">
                         Trocar <strong>{disc.professor?.nome || "professor atual"}</strong> por{" "}
                         <strong>{professores.find((prof) => prof.user_id === replaceProfessorUserId)?.nome || "novo professor"}</strong>
-                        {" "}nesta disciplina. As notas e frequências não serão alteradas.
+                        {" "}nesta disciplina.
                       </p>
                     )}
                     <div className="flex justify-end gap-2">
@@ -635,9 +626,6 @@ export default function TurmaAtribuirProfessoresModal({
                         {professores.map((prof) => <option key={prof.user_id} value={prof.user_id}>{prof.nome}</option>)}
                       </select>
                     </label>
-                    {selectedBulkTeacher?.professor_id && <TeacherWorkloadEditor key={selectedBulkTeacher.user_id}
-                      escolaId={escolaId} profileId={selectedBulkTeacher.user_id} disabled={Boolean(savingId) || bulkSaving}
-                      onSaved={() => setBulkError(null)}/>}
                     {sourceAlreadyAssigned && !currentTeacher && (
                       <p role="alert" className="text-xs text-amber-700">Não foi possível identificar o professor atual. Recarregue os dados antes de distribuir a disciplina.</p>
                     )}
