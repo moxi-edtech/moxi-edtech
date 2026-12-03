@@ -5,6 +5,7 @@ import { requireRoleInSchool } from "@/lib/authz";
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { revalidatePath } from "next/cache";
+import { receivingPeriodBounds, type ReceivingPeriodFilter } from "@/lib/financeiro/receiving-history";
 import type { Database, Json } from "~types/supabase";
 
 export type PagamentoMetodo = Database["public"]["Enums"]["pagamento_metodo"];
@@ -150,14 +151,18 @@ export async function registrarPagamentoAction(payload: RegistrarPagamentoPayloa
 /**
  * Obtém a lista de pagamentos pendentes de validação (comprovativos enviados por alunos).
  */
-export async function getPagamentosPendentes(escolaId: string, options: {page?:number; pageSize?:number; search?:string; entity?:string} = {}) {
+export async function getPagamentosPendentes(escolaId: string, options: {page?:number; pageSize?:number; search?:string; entity?:string; estado?:string; prioridade?:string; period?:ReceivingPeriodFilter} = {}) {
   const supabase = await createClient();
   const resolvedEscolaId = await requireFinanceiroAccess(supabase, escolaId);
   const pageSize = Math.max(1, Math.min(50, Number.isInteger(options.pageSize) ? options.pageSize! : 10));
   const page = Math.max(1, Number.isSafeInteger(options.page) ? options.page! : 1);
   const offset = (page-1)*pageSize;
-  let query = (supabase as any).from("vw_recebimentos_manuais").select("*", {count:"exact"}).eq("escola_id",resolvedEscolaId);
+  let query = (supabase as any).from("vw_recebimentos_manuais_datas").select("*", {count:"exact"}).eq("escola_id",resolvedEscolaId);
   if(options.entity==="mensalidade"||options.entity==="servico") query=query.eq("tipo_entidade",options.entity);
+  if(options.estado==="sem_comprovativo"||options.estado==="comprovativo_enviado")query=query.eq("estado_operacional",options.estado);
+  if(["normal","importante","urgente"].includes(options.prioridade??""))query=query.eq("prioridade",options.prioridade);
+  const bounds=receivingPeriodBounds(options.period??{period:"all"});
+  if(bounds)query=query.gte("comprovativo_enviado_em",bounds.from).lt("comprovativo_enviado_em",bounds.toExclusive);
   const search=typeof options.search==="string"?options.search.trim().slice(0,100).replace(/[\\%_*]/g," "):"";
   if(search.trim()) query=query.ilike("search_text", `%${search}%`);
   const [list,summary]=await Promise.all([
