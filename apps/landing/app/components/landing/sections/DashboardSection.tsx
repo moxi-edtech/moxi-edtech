@@ -1,16 +1,16 @@
 'use client'
 
 import { motion } from 'framer-motion'
-import Image from 'next/image'
+import { LaptopPreview } from './LaptopPreview'
 
 import { FadeIn, FadeInStagger } from '../FadeIn'
 
 export function DashboardSection() {
   const bullets = [
-    'Receita prevista vs. receita realizada',
+    'Receita prevista e receita realizada',
     'Turmas e alunos com atraso prioritário',
     'Alertas operacionais e financeiros no mesmo painel',
-    'Direção com contexto para decisão diária',
+    'Indicadores para a gestão diária',
   ]
 
   return (
@@ -19,10 +19,10 @@ export function DashboardSection() {
         <FadeIn direction="right" className="dashboard-copy">
           <div className="sec-eyebrow">Painel de gestão</div>
           <h2 className="sec-title">
-            O director ve <span>tudo</span> em tempo real.
+            A gestão da escola num único painel.
           </h2>
           <p className="sec-sub">
-            Do fecho de caixa ao risco de inadimplência, a direção acompanha a escola com dados acionáveis num único painel.
+            Acompanhe receitas, propinas em atraso e indicadores académicos e financeiros.
           </p>
           <FadeInStagger className="dashboard-bullets">
             {bullets.map((bullet) => (
@@ -42,18 +42,7 @@ export function DashboardSection() {
           className="dashboard-visual"
           aria-label="Exemplo de dashboard KLASSE"
         >
-          <div className="dashboard-real-frame dashboard-real-frame--notebook">
-            <div className="dashboard-frame">
-              <div className="dashboard-bar"><span /><span /><span /></div>
-              <div className="dashboard-screen dashboard-screen--real">
-                <Image src="/assets/dashboard-notebook.png" alt="Dashboard KLASSE apresentado num notebook" fill sizes="(max-width: 900px) 100vw, 52vw" />
-              </div>
-            </div>
-            <div className="dashboard-neck" />
-            <div className="dashboard-stand" />
-            <div className="dashboard-base" />
-            <div className="dashboard-real-caption"><span>Produto real</span><strong>Uma visão única para a escola inteira.</strong></div>
-          </div>
+          <LaptopPreview staticPreview />
         </motion.div>
       </div>
     </section>
