@@ -383,8 +383,8 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
                       )}
                     </div>
                   ) : item.status === "em_verificacao" ? (
-                    <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-700">
-                      A aguardar validação
+                    <span className="rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground">
+                      Comprovativo enviado
                     </span>
                   ) : item.valor > 0 ? (
                     <div className="flex flex-wrap items-center gap-2">

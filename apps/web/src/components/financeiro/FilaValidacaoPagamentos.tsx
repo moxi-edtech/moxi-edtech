@@ -3,14 +3,14 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, type MutableRefObject } from "react";
 import { getPagamentosPendentes, validarPagamentoAction } from "@/features/financeiro/actions";
 import { competenceLabel } from "@/lib/financeiro/payment-priority";
-import { ManualProofPreview, manualProofHref } from "@/components/financeiro/ManualProofPreview";
+import { ManualProofPreview } from "@/components/financeiro/ManualProofPreview";
 import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import type { PagamentoPendenteRow } from "@/hooks/usePagamentosPendentes";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { OperationalTableSkeleton, OperationalTablePagination, OperationalTableFilterBar, OperationalTableEmptyState, OperationalTableErrorState } from "@/components/ui/OperationalTableStates";
-import { Loader2, CheckCircle, XCircle, ExternalLink, Clock } from "lucide-react";
+import { Loader2, CheckCircle, XCircle, Clock } from "lucide-react";
 
 const PAGE_SIZE = 10;
 
@@ -43,6 +43,13 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
   const activeSchool = useRef(escolaId);
   const [approvalTarget, setApprovalTarget] = useState<PagamentoPendenteRow | null>(null);
   const decisionLock = useRef(false);
+  const reviewOpener = useRef<HTMLButtonElement | null>(null);
+  const queueTitle = useRef<HTMLHeadingElement | null>(null);
+  const restoreReviewFocus = () => {
+    const opener = reviewOpener.current;
+    if (opener?.isConnected && !opener.disabled) opener.focus({ preventScroll: true });
+    else queueTitle.current?.focus({ preventScroll: true });
+  };
   useLayoutEffect(() => {
     if (!closeGuardRef) return;
     closeGuardRef.current = () => decisionLock.current || Boolean(approvalTarget);
@@ -119,8 +126,9 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
     if(!loading&&!fetchError&&page>Math.max(1,Math.ceil(filteredCount/PAGE_SIZE))) setPage(Math.max(1,Math.ceil(filteredCount/PAGE_SIZE)));
   },[page,filteredCount,loading,fetchError]);
 
-  const handleApprove = (pagamento: PagamentoPendenteRow) => {
+  const handleApprove = (pagamento: PagamentoPendenteRow, opener: HTMLButtonElement) => {
     if (decisionLock.current) return;
+    reviewOpener.current = opener;
     setApprovalTarget(pagamento);
   };
 
@@ -195,7 +203,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
   return (
     <div className="space-y-6">
       <header id="recebimentos" className="scroll-mt-24 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-primary">Recebimentos</h2>
+        <h2 ref={queueTitle} tabIndex={-1} className="text-lg font-semibold text-foreground">Recebimentos</h2>
         <button type="button" onClick={() => void loadPagamentos(true)} disabled={Boolean(processingId || approvalTarget)} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold">Actualizar fila</button>
       </header>
       {/* Cards de Resumo de Receita Unificada */}
@@ -286,8 +294,8 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
                   <span className="font-semibold tabular-nums">{formatKwanza(payment.valor_enviado)}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => handleApprove(payment)} disabled={Boolean(processingId) || refreshing || query !== debouncedQuery}
-                    className="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-50">
+                  <button type="button" onClick={event => handleApprove(payment, event.currentTarget)} disabled={Boolean(processingId) || refreshing || query !== debouncedQuery}
+                    className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
                     {payment.comprovante_url ? "Ver comprovativo" : "Rever pedido"}
                   </button>
                   <button type="button" onClick={() => void handleReject(payment)} disabled={Boolean(processingId) || refreshing || query !== debouncedQuery}
@@ -342,14 +350,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
                     </td>
                     <td className="px-6 py-4 text-center">
                       {p.comprovante_url ? (
-                        <a
-                          href={manualProofHref(p)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-muted px-3 py-2 text-foreground hover:bg-border transition-colors text-xs font-semibold"
-                        >
-                          Ver comprovativo <ExternalLink className="w-3 h-3" />
-                        </a>
+                        <span className="text-foreground text-xs">Anexado</span>
                       ) : (
                         <span className="text-muted-foreground italic text-xs">Não enviado</span>
                       )}
@@ -359,7 +360,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
                         <button
                           onClick={() => handleReject(p)}
                           disabled={Boolean(processingId)||refreshing||query!==debouncedQuery}
-                          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-rose-200 bg-card px-3 py-2 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-all disabled:opacity-50"
+                          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-card-foreground hover:bg-rose-50 text-xs font-bold transition-all disabled:opacity-50"
                           title="Rejeitar comprovativo"
                         >
                           {processingId === p.pagamento_id ? (
@@ -370,16 +371,16 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
                           Rejeitar
                         </button>
                         <button
-                          onClick={() => handleApprove(p)}
+                          onClick={event => handleApprove(p, event.currentTarget)}
                           disabled={Boolean(processingId)||refreshing||query!==debouncedQuery}
-                          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-white hover:bg-emerald-700 text-xs font-bold transition-all shadow-sm shadow-emerald-600/20 disabled:opacity-50"
+                          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 py-2 text-primary-foreground hover:bg-primary/90 text-xs font-bold transition-all shadow-sm shadow-emerald-600/20 disabled:opacity-50"
                         >
                           {processingId === p.pagamento_id ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
                           ) : (
                             <CheckCircle className="w-3 h-3" />
                           )}
-                          {processingId === p.pagamento_id ? "Validando..." : "Validar"}
+                          {processingId === p.pagamento_id ? "A validar…" : p.comprovante_url ? "Ver comprovativo" : "Rever pedido"}
                         </button>
                       </div>
                     </td>
@@ -404,6 +405,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
       <RecebimentoApprovalModal
         pagamento={approvalTarget}
         onClose={() => setApprovalTarget(null)}
+        onRestoreFocus={restoreReviewFocus}
         onConfirm={() => void confirmApprove()}
         processing={Boolean(approvalTarget && processingId === approvalTarget.pagamento_id)}
       />
@@ -414,11 +416,13 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
 function RecebimentoApprovalModal({
   pagamento,
   onClose,
+  onRestoreFocus,
   onConfirm,
   processing,
 }: {
   pagamento: PagamentoPendenteRow | null;
   onClose: () => void;
+  onRestoreFocus: () => void;
   onConfirm: () => void;
   processing: boolean;
 }) {
@@ -437,10 +441,10 @@ function RecebimentoApprovalModal({
           ? "Confirmar mensalidades"
           : "Confirmar pagamento";
   return (
-    <ModalShell open title="Validar recebimento" size="wide" onClose={onClose} footer={
+    <ModalShell open title="Validar recebimento" size="wide" onClose={onClose} onRestoreFocus={onRestoreFocus} footer={
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onClose} disabled={processing} className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground disabled:opacity-50">Cancelar</button>
-        <button type="button" onClick={onConfirm} disabled={processing} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{processing ? "A processar..." : label}</button>
+        <button type="button" onClick={onConfirm} disabled={processing} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">{processing ? "A processar..." : label}</button>
       </div>
     }>
       <div className="space-y-4">
@@ -449,12 +453,12 @@ function RecebimentoApprovalModal({
           <p className="mt-1 font-bold text-foreground">{pagamento.aluno_nome}</p>
           <p className="mt-1 text-xs text-foreground/80">Turma: {pagamento.turma_codigo || "Não indicada"}</p>
         </div>
-        {pagamento.comprovante_url && <ManualProofPreview payment={pagamento} />}
         <div className="grid gap-3 sm:grid-cols-2">
           <ContextDetail label="Propina ou serviço" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? pagamento.servico_nome || "Serviço escolar" : "Mensalidade"} />
           <ContextDetail label="Valor esperado" value={formatKwanza(pagamento.valor_esperado)} />
           <ContextDetail label="Valor declarado" value={formatKwanza(pagamento.valor_enviado)} />
         </div>
+        {pagamento.comprovante_url && <ManualProofPreview payment={pagamento} />}
         <details className="rounded-xl border border-border px-3 text-sm">
           <summary className="flex min-h-11 cursor-pointer items-center font-medium">Detalhes do pedido</summary>
           <div className="grid gap-2 pb-3 sm:grid-cols-3">
@@ -465,7 +469,7 @@ function RecebimentoApprovalModal({
         </details>
         {pagamento.mensagem_aluno ? <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"><p className="font-bold">Mensagem do aluno</p><p className="mt-1">{pagamento.mensagem_aluno}</p></div> : null}
         {pagamento.competencias?.length ? <div className="rounded-xl border border-border p-3"><p className="text-xs font-semibold text-muted-foreground">Propinas incluídas</p><p className="mt-1 text-sm font-medium">{[...pagamento.competencias].sort().map(competenceLabel).join(" · ")}</p></div> : null}
-        {!pagamento.comprovante_url && !isGratuito ? <p className="text-sm text-rose-700">Sem comprovativo anexado.</p> : null}
+        {!pagamento.comprovante_url && !isGratuito ? <p className="text-sm text-foreground">Sem comprovativo anexado.</p> : null}
       </div>
     </ModalShell>
   );

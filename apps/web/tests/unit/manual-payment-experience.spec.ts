@@ -65,3 +65,16 @@ test("financial admin has a mobile queue and both school roles can open the proo
   assert.match(preview, /href=\{href\} target="_blank"/);
   assert.match(preview, /<iframe[^\n]+sandbox=""[^\n]+hidden[^\n]+md:block/);
 });
+
+test("the PDF link is inside the review modal and closing returns to the originating queue action", () => {
+  const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  for (const path of ["components/financeiro/FilaValidacaoPagamentos.tsx", "components/secretaria/PagamentosPendentesWindow.tsx"]) {
+    const code = read(path);
+    assert.match(code, /reviewOpener\.current = opener/);
+    assert.match(code, /onRestoreFocus=\{restoreReviewFocus\}/);
+    assert.match(code, /opener\.focus\(\{ preventScroll: true \}\)/);
+    assert.match(code, /Valor esperado[\s\S]*Valor declarado[\s\S]*<ManualProofPreview/);
+    assert.doesNotMatch(code, /target="_blank"/);
+  }
+  assert.match(read("components/financeiro/ManualProofPreview.tsx"), /href=\{href\} target="_blank"/);
+});

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
+import { contrastRatio } from "./color-contrast.mjs";
 const mod = process.env.PLAYWRIGHT_MODULE || "playwright";
 const { chromium } = await import(mod.startsWith("/") ? pathToFileURL(mod).href : mod);
 const browser = await chromium.launch({headless:true});
@@ -43,6 +44,26 @@ try {
   await second.getByRole("alert").getByText("Falha temporária").waitFor();
   await first.getByText("Enviado",{exact:true}).waitFor();
   assert.equal(await first.locator('input[type="file"]').count(),0);
+  await first.getByText("proof.pdf",{exact:true}).waitFor();
+  await second.getByText("proof.png",{exact:true}).waitFor();
+  await second.getByText("Não enviado",{exact:true}).waitFor();
+  await sheet.getByText("1 de 2 comprovativos enviados",{exact:true}).waitFor();
+  async function checkTextContrast(locator, label) {
+    const pair=await locator.evaluate(el => {
+      let surface=el;
+      while (surface && getComputedStyle(surface).backgroundColor === "rgba(0, 0, 0, 0)") surface=surface.parentElement;
+      return [getComputedStyle(el).color,getComputedStyle(surface || document.body).backgroundColor];
+    });
+    assert.ok(contrastRatio(...pair)>=4.5, label+": "+pair.join(" on "));
+  }
+  for (const dark of [false,true]) {
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark",dark),dark);
+    await checkTextContrast(first.getByText("proof.pdf",{exact:true}),"Nome enviado");
+    await checkTextContrast(first.getByText("Enviado",{exact:true}),"Estado enviado");
+    await checkTextContrast(second.getByText("Não enviado",{exact:true}),"Estado de falha");
+    await checkTextContrast(second.getByRole("alert"),"Mensagem de falha");
+    await checkTextContrast(second.getByRole("button",{name:"Reenviar este"}),"Acção de reenvio");
+  }
   assert.equal(calls.length,2);
   assert.deepEqual(calls[0].ids,ids.slice(0,2));
   assert.deepEqual(calls[0].bytes,pdf,"PDF bytes must be preserved");
@@ -55,7 +76,11 @@ try {
     const dimensions=[bitmap.width,bitmap.height];bitmap.close();return dimensions;
   },{bytes:calls[1].bytes.toString("base64"),type:calls[1].type});
   assert.equal(Math.max(...decoded),1600);
-  await sheet.getByRole("button",{name:"Enviar restantes",exact:true}).click();
+  await second.getByRole("button",{name:"Reenviar este",exact:true}).click();
+  await sheet.getByText("2 de 2 comprovativos enviados",{exact:true}).waitFor();
+  await first.getByText("proof.pdf",{exact:true}).waitFor();
+  await second.getByText("Enviado",{exact:true}).waitFor();
+  await sheet.getByRole("button",{name:"Concluir",exact:true}).click();
   await sheet.waitFor({state:"hidden"});
   assert.equal(calls.length,3,"retry should not resubmit successful groups");
   assert.deepEqual(calls[2].ids,[ids[2]]);
