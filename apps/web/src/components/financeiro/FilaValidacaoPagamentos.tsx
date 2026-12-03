@@ -10,7 +10,7 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { OperationalTableSkeleton, OperationalTablePagination, OperationalTableFilterBar, OperationalTableEmptyState, OperationalTableErrorState } from "@/components/ui/OperationalTableStates";
-import { Loader2, CheckCircle, XCircle, ExternalLink, Clock, AlertCircle } from "lucide-react";
+import { Loader2, CheckCircle, XCircle, ExternalLink, Clock } from "lucide-react";
 
 const PAGE_SIZE = 10;
 
@@ -195,11 +195,11 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
   return (
     <div className="space-y-6">
       <header id="recebimentos" className="scroll-mt-24 flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-lg font-semibold text-primary">Central de Recebimentos</h2><p className="text-sm text-muted-foreground">Propinas e serviços por confirmar.</p></div>
+        <h2 className="text-lg font-semibold text-primary">Recebimentos</h2>
         <button type="button" onClick={() => void loadPagamentos(true)} disabled={Boolean(processingId || approvalTarget)} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold">Actualizar fila</button>
       </header>
       {/* Cards de Resumo de Receita Unificada */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="hidden gap-4 lg:grid lg:grid-cols-3">
         <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
           <div>
             <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Valor por confirmar</p>
@@ -207,7 +207,6 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
               {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(stats.total)}
             </p>
           </div>
-          <p className="text-[10px] text-muted-foreground font-semibold mt-2">Fluxo geral de entrada pendente</p>
         </div>
 
         <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
@@ -275,7 +274,29 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          <ul className="divide-y divide-border lg:hidden" aria-label="Recebimentos por validar">
+            {filteredCount === 0 && <li className="p-4">Nenhum resultado.</li>}
+            {pageItems.map((payment) => (
+              <li key={payment.pagamento_id} className="space-y-3 p-4">
+                <div className="flex flex-wrap justify-between gap-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="break-words font-semibold">{payment.aluno_nome}</p>
+                    <p className="text-muted-foreground">{payment.competencias?.length ? [...payment.competencias].sort().map(competenceLabel).join(" · ") : payment.servico_nome || "Propina"}</p>
+                  </div>
+                  <span className="font-semibold tabular-nums">{formatKwanza(payment.valor_enviado)}</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => handleApprove(payment)} disabled={Boolean(processingId) || refreshing || query !== debouncedQuery}
+                    className="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-50">
+                    {payment.comprovante_url ? "Ver comprovativo" : "Rever pedido"}
+                  </button>
+                  <button type="button" onClick={() => void handleReject(payment)} disabled={Boolean(processingId) || refreshing || query !== debouncedQuery}
+                    className="min-h-11 rounded-xl border border-border px-4 text-sm font-semibold text-rose-700 disabled:opacity-50">Rejeitar</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto lg:block">
             <table aria-label="Pagamentos aguardando validação" className="min-w-[840px] w-full text-left text-sm">
               <thead className="bg-card text-muted-foreground border-b border-border">
                 <tr>
@@ -327,7 +348,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
                           rel="noreferrer"
                           className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-muted px-3 py-2 text-foreground hover:bg-border transition-colors text-xs font-semibold"
                         >
-                          Ver Doc <ExternalLink className="w-3 h-3" />
+                          Ver comprovativo <ExternalLink className="w-3 h-3" />
                         </a>
                       ) : (
                         <span className="text-muted-foreground italic text-xs">Não enviado</span>
@@ -377,12 +398,6 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
               disabled={Boolean(processingId)||refreshing||query!==debouncedQuery}
             />
           </div>
-          <div className="bg-muted px-4 py-3 border-t border-border sm:px-6">
-            <p className="flex items-center gap-1.5 text-[10px] text-muted-foreground italic">
-              <AlertCircle className="w-3 h-3" />
-              Confirma a entrada do dinheiro antes de validar.
-            </p>
-          </div>
         </div>
       )}
 
@@ -417,22 +432,12 @@ function RecebimentoApprovalModal({
     : isGratuito
       ? "Aprovar pedido gratuito"
       : isServico
-        ? "Aprovar e liberar serviço"
+        ? "Aprovar serviço"
         : isLote
           ? "Confirmar mensalidades"
           : "Confirmar pagamento";
-  const consequence = isRematricula
-    ? "O comprovativo será confirmado. Depois, reveja a turma destino antes de concluir a rematrícula."
-    : isGratuito
-      ? "O pedido será aprovado sem cobrança e ficará registado para rastreabilidade."
-      : isServico
-        ? "O serviço solicitado será liberado no portal do aluno."
-        : isLote
-          ? `${pagamento.quantidade_itens} mensalidades serão liquidadas nesta decisão.`
-          : "O recebimento será liquidado e o estado do aluno será atualizado.";
-
   return (
-    <ModalShell open title="Validar recebimento" size="wide" description="Confirme o contexto antes de concluir a validação." onClose={onClose} footer={
+    <ModalShell open title="Validar recebimento" size="wide" onClose={onClose} footer={
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onClose} disabled={processing} className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground disabled:opacity-50">Cancelar</button>
         <button type="button" onClick={onConfirm} disabled={processing} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{processing ? "A processar..." : label}</button>
@@ -444,21 +449,23 @@ function RecebimentoApprovalModal({
           <p className="mt-1 font-bold text-foreground">{pagamento.aluno_nome}</p>
           <p className="mt-1 text-xs text-foreground/80">Turma: {pagamento.turma_codigo || "Não indicada"}</p>
         </div>
+        {pagamento.comprovante_url && <ManualProofPreview payment={pagamento} />}
         <div className="grid gap-3 sm:grid-cols-2">
-          <ContextDetail label="Tipo" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? pagamento.servico_nome || "Serviço escolar" : "Mensalidade"} />
-          <ContextDetail label="Código do pedido KLASSE" value={pagamento.reference || "Não informado"} />
+          <ContextDetail label="Propina ou serviço" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? pagamento.servico_nome || "Serviço escolar" : "Mensalidade"} />
           <ContextDetail label="Valor esperado" value={formatKwanza(pagamento.valor_esperado)} />
-          <ContextDetail label="Valor enviado" value={formatKwanza(pagamento.valor_enviado)} />
-          <ContextDetail label="Método" value={pagamento.metodo || "Não informado"} />
-          {isServico ? <ContextDetail label="Código" value={pagamento.servico_codigo || "Não informado"} /> : null}
-          {isLote ? <ContextDetail label="Itens" value={`${pagamento.quantidade_itens} mensalidades`} /> : null}
+          <ContextDetail label="Valor declarado" value={formatKwanza(pagamento.valor_enviado)} />
         </div>
+        <details className="rounded-xl border border-border px-3 text-sm">
+          <summary className="flex min-h-11 cursor-pointer items-center font-medium">Detalhes do pedido</summary>
+          <div className="grid gap-2 pb-3 sm:grid-cols-3">
+          <ContextDetail label="Código do pedido KLASSE" value={pagamento.reference || "—"} />
+          <ContextDetail label="Método" value={pagamento.metodo || "—"} />
+          {isServico ? <ContextDetail label="Código" value={pagamento.servico_codigo || "—"} /> : null}
+          </div>
+        </details>
         {pagamento.mensagem_aluno ? <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"><p className="font-bold">Mensagem do aluno</p><p className="mt-1">{pagamento.mensagem_aluno}</p></div> : null}
         {pagamento.competencias?.length ? <div className="rounded-xl border border-border p-3"><p className="text-xs font-semibold text-muted-foreground">Propinas incluídas</p><p className="mt-1 text-sm font-medium">{[...pagamento.competencias].sort().map(competenceLabel).join(" · ")}</p></div> : null}
-        {pagamento.comprovante_url && <ManualProofPreview payment={pagamento} />}
-        <p className="text-xs text-muted-foreground">Confira no comprovativo a referência da operação bancária. Ela não é extraída automaticamente deste documento.</p>
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p className="font-bold">Depois da aprovação</p><p className="mt-1">{consequence}</p></div>
-        {!pagamento.comprovante_url && !isGratuito ? <p className="text-sm text-rose-700">Não há comprovativo anexado. Revise antes de aprovar.</p> : null}
+        {!pagamento.comprovante_url && !isGratuito ? <p className="text-sm text-rose-700">Sem comprovativo anexado.</p> : null}
       </div>
     </ModalShell>
   );

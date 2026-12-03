@@ -214,14 +214,15 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
 
   const today = angolaDate();
   const sortedMensalidades = useMemo(() => sortPayments(rows, today), [rows, today]);
-  const overdue = sortedMensalidades.filter(item => paymentPriority(item, today) === 0);
-  const nextPayment = sortedMensalidades.find(isPayable);
+  const overdue = sortedMensalidades.filter(item => paymentPriority(item, today) === 0 && !item.comprovativo_rejeitado);
+  const nextPayment = sortedMensalidades.find(item => isPayable(item) && !item.comprovativo_rejeitado);
   const groupLabels = ["Em atraso", "A pagar", "Em verificação", "Próximas propinas", "Histórico de propinas"];
   const selectedMensalidades = useMemo(() => sortedMensalidades.filter((item) => selectedIds.includes(item.id)
     && item.valor > 0 && ["pendente", "atrasado", "pago_parcial"].includes(item.status)), [sortedMensalidades, selectedIds]);
+  const selectedForRetry = selectedMensalidades.some(item => Boolean(item.comprovativo_rejeitado));
   const selectedTotal = useMemo(() => selectedMensalidades.reduce((sum, item) => sum + item.valor, 0), [selectedMensalidades]);
   const openPayment = (items: Item[]) => {
-    if (!ready || fetchError || paymentLock.current || !items.length || items.length > 24 || !items.every(canPay)) return;
+    if (!ready || fetchError || paymentLock.current || !items.length || items.length > 24 || !items.every(canPay) || items.some(item => Boolean(item.comprovativo_rejeitado) !== Boolean(items[0]?.comprovativo_rejeitado))) return;
     setDetailOpen(false);
     paymentLock.current = true;
     activeRequest.current?.abort(); activeRequest.current = null; setRefreshing(false);
@@ -332,7 +333,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
           {selectedMensalidades.length ? (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
               <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">{selectedMensalidades.length} seleccionada(s) · {money.format(selectedTotal)}</p>
-              <Button tone="gold" className="min-h-11" size="sm" disabled={Boolean(fetchError) || selectedMensalidades.length > 24} onClick={() => openPayment(selectedMensalidades)}>Pagar seleccionadas</Button>
+              <Button tone="gold" className="min-h-11" size="sm" disabled={Boolean(fetchError) || selectedMensalidades.length > 24} onClick={() => openPayment(selectedMensalidades)}>{selectedForRetry ? "Reenviar comprovativo" : "Pagar seleccionadas"}</Button>
             </div>
           ) : null}
           {loading ? (
@@ -382,17 +383,17 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
                     </div>
                   ) : item.status === "em_verificacao" ? (
                     <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-700">
-                      Em Verificação
+                      A aguardar validação
                     </span>
                   ) : item.valor > 0 ? (
                     <div className="flex flex-wrap items-center gap-2">
-                    {item.comprovativo_rejeitado && <p className="w-full text-xs text-destructive">Comprovativo não validado: {item.comprovativo_rejeitado}. Reenvia o comprovativo correcto, sem repetir a transferência.</p>}
+                    {item.comprovativo_rejeitado && <p className="w-full text-xs text-destructive">{item.comprovativo_rejeitado}</p>}
                     {item.status === "pago_parcial" && (
                       <span className="text-xs text-muted-foreground">Pago parcialmente · saldo pendente</span>
                     )}
                     <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-amber-200 px-3 text-xs font-semibold text-amber-800">
-                      <input type="checkbox" aria-label={`Seleccionar ${competenceLabel(item.competencia)}`} disabled={Boolean(fetchError) || (!selectedIds.includes(item.id) && selectedIds.length >= 24)} checked={selectedIds.includes(item.id)} onChange={(event) => setSelectedIds((prev) => event.target.checked ? [...prev, item.id] : prev.filter((id) => id !== item.id))} />
-                      <Wallet className="h-4 w-4" /> Seleccionar
+                      <input type="checkbox" aria-label={`Seleccionar ${competenceLabel(item.competencia)}`} disabled={Boolean(fetchError) || (!selectedIds.includes(item.id) && (selectedIds.length >= 24 || (selectedMensalidades.length > 0 && selectedForRetry !== Boolean(item.comprovativo_rejeitado))))} checked={selectedIds.includes(item.id)} onChange={(event) => setSelectedIds((prev) => event.target.checked ? [...prev.filter(id => rows.some(row => row.id === id && Boolean(row.comprovativo_rejeitado) === Boolean(item.comprovativo_rejeitado))), item.id] : prev.filter((id) => id !== item.id))} />
+                      <Wallet className="h-4 w-4" /> {item.comprovativo_rejeitado ? "Seleccionar para reenvio" : "Seleccionar"}
                     </label>
                     </div>
                   ) : (
@@ -481,9 +482,10 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       <PortalSheet open={detailOpen && Boolean(selectedMonthly || selectedService)} inline={Boolean(navigation)} onClose={() => setDetailOpen(false)} title={selectedMonthly ? `Propina · ${competenceLabel(selectedMonthly.competencia)}` : selectedService?.nome ?? "Detalhes financeiros"} description={`Período ${fromAno}–${toAno}`} size="medium">
         {selectedMonthly && <>
           <dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{detailStatus[selectedMonthly.status]}</dd></div><div><dt className="text-muted-foreground">Saldo por liquidar</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedMonthly.valor)}</dd></div><div><dt className="text-muted-foreground">Vencimento</dt><dd>{selectedMonthly.vencimento ? selectedMonthly.vencimento.slice(0,10).split("-").reverse().join("/") : "Indisponível"}</dd></div></dl>
+          {selectedMonthly.comprovativo_rejeitado && canPay(selectedMonthly) && <p className="text-sm text-destructive">{selectedMonthly.comprovativo_rejeitado}</p>}
           {selectedMonthly.bolsa_isencao_integral && <p className="text-sm text-muted-foreground">Saldo abrangido por bolsa integral.</p>}
           {selectedMonthly.status === "pago" && selectedMonthly.recibo_id && <Button tone="gray" className="min-h-11 w-full" onClick={() => handleReprintRecibo(selectedMonthly.recibo_id)}>Ver recibo</Button>}
-          {!fetchError && canPay(selectedMonthly) && <div className="space-y-2"><Button tone="gold" className="min-h-11 w-full" onClick={() => openPayment([selectedMonthly])}>Enviar comprovativo</Button>{PORTAL_GATEWAY_ENABLED && <StudentAppyPayButton targetId={selectedMonthly.id} kind="monthly" studentId={studentId} descricao={competenceLabel(selectedMonthly.competencia)} onPaid={refreshAfterPayment} />}</div>}
+          {!fetchError && canPay(selectedMonthly) && <div className="space-y-2"><Button tone="gold" className="min-h-11 w-full" onClick={() => openPayment([selectedMonthly])}>{selectedMonthly.comprovativo_rejeitado ? "Reenviar comprovativo" : "Pagar propina"}</Button>{PORTAL_GATEWAY_ENABLED && !selectedMonthly.comprovativo_rejeitado && <StudentAppyPayButton targetId={selectedMonthly.id} kind="monthly" studentId={studentId} descricao={competenceLabel(selectedMonthly.competencia)} onPaid={refreshAfterPayment} />}</div>}
           {selectedMonthly.status === "em_verificacao" && <p role="status" className="text-sm text-muted-foreground">A secretaria está a validar o comprovativo. Não pagues novamente.</p>}
         </>}
         {selectedService && <><dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{selectedService.estado_label}</dd></div><div><dt className="text-muted-foreground">Valor</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedService.valor)}</dd></div><div><dt className="text-muted-foreground">Protocolo</dt><dd className="break-words">{selectedService.protocolo}</dd></div><div><dt className="text-muted-foreground">Data</dt><dd>{new Date(selectedService.data).toLocaleDateString("pt-AO")}</dd></div></dl><p className="text-sm">{selectedService.mensagem_estado}</p><p className="text-sm font-medium">Próximo passo: {selectedService.proximo_passo}</p>

@@ -45,7 +45,7 @@ export function ServicePaymentDrawer({
   academicYearId,
 }: {
   open: boolean;
-  documento: { codigo: string, nome: string, valor: number, intentId?: string | null } | null;
+  documento: { codigo: string, nome: string, valor: number, intentId?: string | null, rejectReason?: string | null, retry?: boolean } | null;
   dadosPagamento: {
     iban?: string;
     banco?: string;
@@ -99,7 +99,7 @@ export function ServicePaymentDrawer({
       return;
     }
     if (original.size > MAX_BYTES) {
-      setError("Arquivo muito grande. Limite de 5MB.");
+      setError("O ficheiro ultrapassa 5 MB.");
       return;
     }
     setSelectedFile(original);
@@ -134,41 +134,32 @@ export function ServicePaymentDrawer({
   };
 
   return (
-    <PortalSheet open={open && Boolean(documento)} inline={Boolean(navigation)} busy={sending} onClose={requestClose} size="expanded" title="Pagamento do serviço"
-      description="Faz a transferência e envia o comprovativo para a escola.">
+    <PortalSheet open={open && Boolean(documento)} inline={Boolean(navigation)} busy={sending} onClose={requestClose} size="expanded" title={documento?.retry ? "Reenviar comprovativo" : "Pagar serviço"} description={documento?.retry ? "Não voltes a transferir." : documento?.nome ?? ""}
+      footer={<button type="button" onClick={() => void handleUpload()} disabled={!selectedFile || !documento?.intentId || sending}
+        className="klasse-portal-press inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+        <Upload aria-hidden="true" className="h-4 w-4" /> {sending ? "A enviar…" : documento?.retry ? "Reenviar comprovativo" : "Enviar comprovativo"}
+      </button>}>
         {documento && (
           <div className="space-y-4">
             <div className="rounded-xl border border-border bg-muted/50 p-4">
-              <p className="text-xs font-medium text-muted-foreground">Serviço solicitado</p>
-              <p className="mt-1 font-semibold">{documento.nome}</p>
               <p className="mt-2 text-lg font-semibold">{money.format(documento.valor)}</p>
             </div>
-            <ManualBankDetails data={dadosPagamento}/>
-            {PORTAL_GATEWAY_ENABLED && documento.intentId && <StudentAppyPayButton targetId={documento.intentId} kind="service" studentId={studentId} descricao={documento.nome} onPaid={() => { (onPaid ?? onSuccess)(); onClose(); }} />}
-            <h3 className="text-sm font-semibold text-primary">2. Anexa o comprovativo</h3>
+            {documento.retry ? <p className="text-sm text-destructive">{documento.rejectReason || "Comprovativo rejeitado."}</p> : <ManualBankDetails data={dadosPagamento}/>}
+            {PORTAL_GATEWAY_ENABLED && !documento.retry && documento.intentId && <StudentAppyPayButton targetId={documento.intentId} kind="service" studentId={studentId} descricao={documento.nome} onPaid={() => { (onPaid ?? onSuccess)(); onClose(); }} />}
             <div className="space-y-2">
-              <label htmlFor={fileInputId + "-message"} className="text-sm font-medium">Mensagem à secretaria (opcional)</label>
-              <textarea id={fileInputId + "-message"} value={mensagem} onChange={(event) => setMensagem(event.target.value)}
-                disabled={sending} maxLength={500} rows={2} placeholder="Ex.: Referência da transferência"
-                className="w-full rounded-xl border border-input bg-background p-3 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor={fileInputId} className="text-sm font-medium">Comprovativo (PDF ou imagem, até 5 MB)</label>
+              <label htmlFor={fileInputId} className="text-sm font-semibold text-primary">{documento.retry ? "Anexa outro ficheiro" : "2. Anexa o comprovativo"}</label>
               <input ref={fileInputRef} id={fileInputId} type="file" accept=".pdf,image/jpeg,image/png,image/webp"
                 onChange={selectFile} disabled={sending}
-                className="block w-full rounded-xl border border-input bg-background p-3 text-sm text-foreground file:mr-3 file:rounded-xl file:border-0 file:bg-muted file:px-3 file:py-2 file:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-              {selectedFile && <p className="break-all text-sm text-muted-foreground">Selecionado: {selectedFile.name} ({(selectedFile.size / 1024).toFixed(0)} KB). Ainda não foi enviado.</p>}
+                className="block min-h-11 w-full rounded-xl border border-input bg-background p-2 text-sm file:mr-3 file:rounded-xl file:border-0 file:bg-muted file:px-3 file:py-2 focus-visible:ring-2 focus-visible:ring-ring" />
             </div>
+            <details className="text-sm">
+              <summary className="flex min-h-11 cursor-pointer items-center text-muted-foreground">Adicionar nota (opcional)</summary>
+              <textarea aria-label="Nota para a secretaria" value={mensagem} onChange={(event) => setMensagem(event.target.value)}
+                disabled={sending} maxLength={500} rows={2} placeholder="Ex.: Referência da transferência"
+                className="w-full rounded-xl border border-input bg-background p-3 text-base focus-visible:ring-2 focus-visible:ring-ring" />
+            </details>
             {sending && <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 motion-safe:animate-spin" /> A enviar comprovativo: {progress}%</p>}
             {error && <p role="alert" className="rounded-xl border border-destructive/40 p-3 text-sm text-destructive">{error}</p>}
-            <p className="text-sm text-muted-foreground">O envio não confirma o pagamento. Aguarda a validação da secretaria; não precisas de realizar outra transferência.</p>
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-              <button type="button" onClick={requestClose} disabled={sending} className="klasse-portal-press min-h-11 rounded-xl border border-border px-4 text-sm font-semibold disabled:opacity-50">Cancelar</button>
-              <button type="button" onClick={() => void handleUpload()} disabled={!selectedFile || !documento.intentId || sending}
-                className="klasse-portal-press inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
-                <Upload className="h-4 w-4" /> {sending ? "A enviar…" : "Enviar comprovativo"}
-              </button>
-            </div>
           </div>
         )}
     </PortalSheet>

@@ -6,7 +6,7 @@ import { ManualBankDetails } from "./ManualBankDetails";
 import { competenceLabel } from "@/lib/financeiro/payment-priority";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
-type Mensalidade = { id: string; competencia: string; valor: number };
+type Mensalidade = { id: string; competencia: string; valor: number; comprovativo_rejeitado?: string | null };
 type DadosPagamento = {
   iban?: string;
   banco?: string;
@@ -94,6 +94,8 @@ export function PaymentDrawer({
     setProgress(0);
   }, [open, studentId]);
 
+  const retry = mensalidades.length > 0 && mensalidades.every(item => Boolean(item.comprovativo_rejeitado));
+  const rejectionReasons = [...new Set(mensalidades.flatMap(item => item.comprovativo_rejeitado ? [item.comprovativo_rejeitado] : []))];
   const total = mensalidades.reduce((sum, item) => sum + item.valor, 0);
 
   const submitFile = async (original: File) => {
@@ -110,7 +112,7 @@ export function PaymentDrawer({
     try {
     const file = original.size > MAX_BYTES && original.type.startsWith("image/") ? await compressImage(original) : original;
     if (file.size > MAX_BYTES) {
-      setFriendlyError("Arquivo muito grande. Limite de 5MB após compressão.");
+      setFriendlyError("O ficheiro ultrapassa 5 MB.");
       return;
     }
 
@@ -136,33 +138,22 @@ export function PaymentDrawer({
   };
 
   return (
-    <PortalSheet open={open && mensalidades.length > 0} inline={Boolean(navigation)} onClose={requestClose} busy={sending} size="expanded" title={mensalidades.length === 1 ? "Pagar propina" : "Pagar propinas"} description={`Total a transferir: ${money.format(total)}`}
-      footer={<button type="button" disabled={!selectedFile || sending || !mensalidades.length} onClick={() => { if (selectedFile) void submitFile(selectedFile); }} className="klasse-portal-press min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{sending ? "A enviar…" : "Enviar comprovativo"}</button>}>
+    <PortalSheet open={open && mensalidades.length > 0} inline={Boolean(navigation)} onClose={requestClose} busy={sending} size="expanded" title={retry ? "Reenviar comprovativo" : mensalidades.length === 1 ? "Pagar propina" : "Pagar propinas"} description={retry ? "Não voltes a transferir." : `Total a transferir: ${money.format(total)}`}
+      footer={<button type="button" disabled={!selectedFile || sending || !mensalidades.length} onClick={() => { if (selectedFile) void submitFile(selectedFile); }} className="klasse-portal-press min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{sending ? "A enviar…" : retry ? "Reenviar comprovativo" : "Enviar comprovativo"}</button>}>
         <div className="mt-3 flex flex-wrap gap-2">
           {mensalidades.map((item) => <span key={item.id} className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground">{competenceLabel(item.competencia)} · {money.format(item.valor)}</span>)}
         </div>
-        <div className="mt-4"><ManualBankDetails data={dadosPagamento}/></div>
-        <h3 className="mt-4 text-sm font-semibold text-primary">2. Anexa o comprovativo</h3>
+        {retry ? <p className="mt-4 text-sm text-destructive">{rejectionReasons.join(" · ")}</p> : <div className="mt-4"><ManualBankDetails data={dadosPagamento}/></div>}
         <label className="mt-4 block">
-          <span className="mb-2 block text-xs text-muted-foreground">Mensagem para a secretaria (opcional)</span>
-          <textarea
-            className="block w-full rounded-xl border border-border px-3 py-2 text-sm"
-            rows={3}
-            maxLength={500}
-            placeholder="Ex.: Referência da transferência ou nome do titular da conta."
-            value={mensagem}
-            onChange={(event) => setMensagem(event.target.value)}
-            disabled={sending}
-          />
+          <span className="mb-2 block text-sm font-semibold text-primary">{retry ? "Anexa outro ficheiro" : "2. Anexa o comprovativo"}</span>
+          <input type="file" className="block min-h-11 w-full rounded-xl border border-border bg-card p-2 text-sm file:mr-3 file:rounded-xl file:border-0 file:bg-muted file:px-3 file:py-2 focus-visible:ring-2 focus-visible:ring-ring" accept=".pdf,image/jpeg,image/png,image/webp" onChange={(event) => { setFriendlyError(null); setSelectedFile(event.target.files?.[0] ?? null); }} disabled={sending} />
         </label>
-        <label className="mt-4 block">
-          <span className="mb-2 block text-xs text-muted-foreground">Comprovativo (PDF/Imagem)</span>
-          <input type="file" className="block min-h-11 w-full rounded-xl border border-border bg-card p-2 text-sm file:mr-3 file:rounded-xl file:border-0 file:bg-muted file:px-3 file:py-2 file:text-foreground focus-visible:ring-2 focus-visible:ring-ring" accept=".pdf,image/jpeg,image/png,image/webp" onChange={(e) => { setFriendlyError(null); setSelectedFile(e.target.files?.[0] ?? null); }} disabled={sending} />
-        </label>
+        <details className="mt-3 text-sm">
+          <summary className="flex min-h-11 cursor-pointer items-center text-muted-foreground">Adicionar nota (opcional)</summary>
+          <textarea aria-label="Nota para a secretaria" className="block w-full rounded-xl border border-border px-3 py-2 text-base" rows={2} maxLength={500} placeholder="Ex.: Referência da transferência" value={mensagem} onChange={(event) => setMensagem(event.target.value)} disabled={sending} />
+        </details>
         {sending && <p role="status" aria-live="polite" className="mt-2 text-sm text-muted-foreground">A enviar comprovativo: {progress}%</p>}
         {friendlyError && <p role="alert" className="mt-2 text-sm text-destructive">{friendlyError}</p>}
-        {selectedFile && <p className="break-all text-sm text-muted-foreground">Ficheiro seleccionado: {selectedFile.name}</p>}
-        <p className="text-xs text-muted-foreground">Depois de enviar, aguarda a validação da escola. Não precisas de pagar novamente.</p>
     </PortalSheet>
   );
 }

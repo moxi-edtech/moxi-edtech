@@ -37,3 +37,31 @@ test("gateway stays explicitly opt-in in both payment surfaces; SMS is absent fr
   assert.match(sql,/security_invoker = true/);
   assert.match(sql,/PARTITION BY escola_id,aluno_id,tipo_entidade,operation_key/);
 });
+
+test("manual proof retry stays separate from another transfer, including tuition batches", () => {
+  const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const tuition = read("components/aluno/financeiro-portal/PaymentDrawer.tsx");
+  const finance = read("components/aluno/tabs/TabFinanceiro.tsx");
+  const service = read("components/aluno/layout/ServicePaymentDrawer.tsx");
+  for (const code of [tuition, service]) {
+    assert.match(code, /Reenviar comprovativo/);
+    assert.match(code, /Não voltes a transferir/);
+    assert.match(code, /retry \?[^\n]+: [^\n]*<ManualBankDetails/);
+  }
+  assert.match(tuition, /mensalidades\.every\(item => Boolean\(item\.comprovativo_rejeitado\)\)/);
+  assert.match(finance, /selectedForRetry \? "Reenviar comprovativo"/);
+});
+
+test("financial admin has a mobile queue and both school roles can open the proof without an embedded PDF", () => {
+  const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const queue = read("components/financeiro/FilaValidacaoPagamentos.tsx");
+  const secretary = read("components/secretaria/PagamentosPendentesWindow.tsx");
+  const preview = read("components/financeiro/ManualProofPreview.tsx");
+  assert.match(queue, /<ul className="[^"]*lg:hidden" aria-label="Recebimentos por validar"/);
+  for (const code of [queue, secretary]) {
+    assert.match(code, /<ManualProofPreview payment=/);
+    assert.doesNotMatch(code, /Depois da aprovação|não é extraída automaticamente/);
+  }
+  assert.match(preview, /href=\{href\} target="_blank"/);
+  assert.match(preview, /<iframe[^\n]+sandbox=""[^\n]+hidden[^\n]+md:block/);
+});

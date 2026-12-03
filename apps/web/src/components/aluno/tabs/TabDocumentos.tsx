@@ -5,7 +5,7 @@ import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh"
 import { usePortalDrawerGuard, PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { useContext, useState, useEffect, useCallback, useRef } from "react";
 import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
-import { FileText, Download, Loader2, Clock, AlertCircle, Upload, ChevronRight } from "lucide-react";
+import { FileText, Download, Loader2, Clock, Upload, ChevronRight } from "lucide-react";
 import { PortalSurface } from "@/components/portal/ui/PortalSurface";
 import { PortalEmptyState } from "@/components/portal/ui/PortalEmptyState";
 import { PortalLoadingState } from "@/components/portal/ui/PortalLoadingState";
@@ -20,13 +20,13 @@ import { formatKwanza } from "@/lib/formatters";
 import { ServicePaymentDrawer } from "../layout/ServicePaymentDrawer";
 
 type DocumentoStatus = 'available' | 'pending_payment' | 'pending' | 'blocked' | 'granted' | 'canceled' | 'rejected';
-function documentNotice(doc: { status: DocumentoStatus; reject_reason?: string | null; valor: number; codigo: string }) {
+function documentNotice(doc: { status: DocumentoStatus; reject_reason?: string | null; pagamento_intent_id?: string | null; valor: number; codigo: string }) {
   switch (doc.status) {
     case "available": return { title: "Disponível para solicitar", message: doc.valor > 0 ? "Solicita o documento e envia o comprovativo para continuar." : "Podes solicitar este documento gratuitamente." };
     case "pending_payment": return { title: "Solicitação realizada", message: "O pedido foi criado. Envia o comprovativo para a secretaria validar o pagamento." };
-    case "pending": return { title: "Comprovativo recebido", message: "Aguardando validação pela secretaria. Não precisas de pagar novamente." };
+    case "pending": return { title: "Comprovativo recebido", message: "A aguardar validação da escola." };
     case "blocked": return { title: "Solicitação recebida", message: "Aguardando análise pela secretaria. Consulta aqui as atualizações do pedido." };
-    case "rejected": return { title: "É necessário corrigir o pedido", message: doc.reject_reason?.trim() ? `A secretaria solicitou uma correção: ${doc.reject_reason.trim()}.` : "Consulta o motivo e corrige o pedido para continuar." };
+    case "rejected": return { title: "Pedido rejeitado", message: doc.reject_reason?.trim() || (doc.pagamento_intent_id ? "Reenvia o comprovativo." : "Volta a solicitar o documento.") };
     case "granted": return { title: "Pedido aprovado", message: DIGITAL_DOCUMENT_CODES.has(doc.codigo) ? "O documento está disponível para consulta ou download." : "O pedido foi aprovado. Consulta as orientações da secretaria para receber o documento." };
     case "canceled": return { title: "Solicitação cancelada", message: "Este pedido foi cancelado. Contacta a secretaria se precisares de ajuda." };
     default: return { title: "Estado por confirmar", message: "Consulta novamente o estado do pedido." };
@@ -359,23 +359,16 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
                    <PortalAction onClick={() => void handleAction(doc)}
                       variant={["pending", "blocked"].includes(doc.status) ? "outline" : "primary"}
                       className="w-full sm:w-auto"
-                      ariaLabel={`${doc.status === "granted" ? "Ver documento" : doc.status === "pending" ? "Acompanhar" : "Solicitar"}: ${doc.nome}`}>
+                      ariaLabel={`${doc.status === "granted" ? "Ver documento" : doc.status === "pending" ? "Acompanhar" : doc.status === "rejected" && doc.pagamento_intent_id ? "Reenviar comprovativo" : doc.status === "pending_payment" ? "Pagar" : "Solicitar"}: ${doc.nome}`}>
                       <ActionButton status={doc.status} codigo={doc.codigo} gratuito={doc.valor <= 0} />
                     </PortalAction>
                  )}
                </div>
 
-              {(doc.status === "pending_payment" || doc.status === "pending" || doc.status === "blocked") && (
+              {(doc.status === "pending_payment" || doc.status === "pending" || doc.status === "blocked" || doc.status === "rejected") && (
                 <p className="text-xs leading-5 text-muted-foreground" role="status">
                   {documentNotice(doc).message}
                 </p>
-              )}
-               {/* Motivo de Rejeição (se houver) */}
-              {doc.status === 'rejected' && doc.reject_reason && (
-                <div className="mt-1 flex items-start gap-2 rounded-lg bg-rose-50 p-2.5 text-xs text-rose-800">
-                  <AlertCircle size={15} className="shrink-0 mt-0.5" />
-                  <span className="leading-relaxed"><b>Motivo:</b> {doc.reject_reason}</span>
-                </div>
               )}
             </PortalSurface>
             </div>
@@ -389,7 +382,7 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
         onClose={() => setShowDrawer(false)}
         onSuccess={() => {
           navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas");
-          success("Comprovativo recebido", "Aguardando validação pela secretaria. Não precisas de pagar novamente.");
+          success("Comprovativo enviado", "A aguardar validação da escola.");
           void fetchCatalogo(true);
         }}
         studentId={studentId}
@@ -399,7 +392,9 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
           codigo: selectedDoc.codigo,
           nome: selectedDoc.nome,
           valor: selectedDoc.valor,
-          intentId: selectedDoc.pagamento_intent_id
+          intentId: selectedDoc.pagamento_intent_id,
+          retry: selectedDoc.status === "rejected",
+          rejectReason: selectedDoc.reject_reason
         } : null}
       />
     </PortalPullToRefresh>
