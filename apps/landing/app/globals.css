@@ -2109,3 +2109,73 @@ html{scroll-behavior:smooth}body{background:var(--bg);color:var(--t1);font-size:
   .pricing-capacity{grid-template-columns:1fr}
   .pricing-capacity > div{display:flex;align-items:baseline;justify-content:space-between;padding:5px 8px}
 }
+
+/* Product-first media: intrinsic proportions, no viewport-height crop of devices. */
+.product-film--interface .product-film-frame {
+  aspect-ratio: auto;
+  background: var(--s1);
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  box-shadow: none;
+}
+.product-film--interface .product-film-frame > img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.dashboard .dashboard-visual::before { display: none; }
+.portais .portais-swap { align-items: center; }
+.portais .portais-swap-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  height: auto;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+}
+.portais .portais-swap-media-inner { height: auto; background: transparent; }
+.portais .portais-swap-media .device-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
+.portais .device-stage::before, .portais .device-stage::after { display: none; }
+.portais .device-stage--aluno .portal-real-mobile {
+  width: min(100%, 480px);
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  margin: 0 auto;
+  border-radius: 12px;
+  filter: none;
+}
+.portais .device-stage--aluno .portal-real-mobile img {
+  object-fit: cover;
+  object-position: 50% 58%;
+  transform: scale(1.6);
+  transform-origin: center;
+}
+.portal-example-caption { margin: 0; color: var(--t2); font-size: 12px; text-align: center; }
+@media (max-width: 900px) {
+  .portais .device-stage--aluno .portal-real-mobile { width: min(100%, 420px); }
+  .product-intro .sec-sub,
+  .dashboard-copy .sec-sub,
+  .portais-device-intro .sec-p,
+  .portais-swap-content p {
+    display: block;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+  }
+  .portais .portais-swap-content li:nth-child(n+2) { display: list-item; }
+}
