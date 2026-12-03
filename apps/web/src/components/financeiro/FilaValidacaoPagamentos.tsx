@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type MutableRefObject } from "react";
 import { getPagamentosPendentes, validarPagamentoAction } from "@/features/financeiro/actions";
+import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import type { PagamentoPendenteRow } from "@/hooks/usePagamentosPendentes";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -20,6 +21,10 @@ interface FilaValidacaoPagamentosProps {
 }
 
 export function FilaValidacaoPagamentos({ escolaId, closeGuardRef }: FilaValidacaoPagamentosProps) {
+  return <FilaValidacaoScope key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} />;
+}
+
+function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentosProps) {
   const [pagamentos, setPagamentos] = useState<PagamentoPendenteRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
@@ -42,14 +47,16 @@ export function FilaValidacaoPagamentos({ escolaId, closeGuardRef }: FilaValidac
 
   useEffect(() => { activeSchool.current = escolaId; }, [escolaId]);
 
-  const loadPagamentos = useCallback(async () => {
+  const loadPagamentos = useCallback(async (quiet = false) => {
     // An old async payment decision must not reload another school's queue.
     if (activeSchool.current !== escolaId) return;
     const requestId = ++requestSequence.current;
-    setLoading(true);
-    setFetchError(null);
-    // A change of school must never display records from a previous tenant.
-    setPagamentos([]);
+    if (!quiet) {
+      setLoading(true);
+      setFetchError(null);
+      // A change of school must never display records from a previous tenant.
+      setPagamentos([]);
+    }
     try {
       const data = await getPagamentosPendentes(escolaId);
       const normalized = (Array.isArray(data) ? data : []).map((row) => {
@@ -78,11 +85,11 @@ export function FilaValidacaoPagamentos({ escolaId, closeGuardRef }: FilaValidac
           prioridade: source.prioridade ?? "normal",
         } satisfies PagamentoPendenteRow;
       });
-      if (requestId === requestSequence.current && activeSchool.current === escolaId) setPagamentos(normalized);
+      if (requestId === requestSequence.current && activeSchool.current === escolaId) { setPagamentos(normalized); setFetchError(null); }
     } catch {
       if (requestId === requestSequence.current && activeSchool.current === escolaId) {
         setFetchError("Não foi possível consultar os recebimentos. Os pagamentos não foram alterados.");
-        setPagamentos([]);
+        if (!quiet) setPagamentos([]);
       }
     } finally {
       if (requestId === requestSequence.current && activeSchool.current === escolaId) setLoading(false);
@@ -97,6 +104,8 @@ export function FilaValidacaoPagamentos({ escolaId, closeGuardRef }: FilaValidac
     void loadPagamentos();
     return () => { requestSequence.current += 1; };
   }, [loadPagamentos]);
+
+  useVisibleQueueRefresh(() => loadPagamentos(true), loading || Boolean(processingId || approvalTarget));
 
   const filterable = useMemo(() => pagamentos.filter((item) =>
     entityFilter === "todos" || item.tipo_entidade === entityFilter
@@ -192,11 +201,15 @@ export function FilaValidacaoPagamentos({ escolaId, closeGuardRef }: FilaValidac
 
   return (
     <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-lg font-semibold text-primary">Central de Recebimentos</h2><p className="text-sm text-muted-foreground">Propinas e serviços por confirmar.</p></div>
+        <button type="button" onClick={() => void loadPagamentos(true)} disabled={Boolean(processingId || approvalTarget)} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold">Actualizar fila</button>
+      </header>
       {/* Cards de Resumo de Receita Unificada */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
           <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Total em Validação (Caixa)</p>
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Valor por confirmar</p>
             <p className="mt-1.5 text-2xl font-black text-foreground leading-none">
               {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(stats.total)}
             </p>
@@ -447,6 +460,7 @@ function RecebimentoApprovalModal({
           {isLote ? <ContextDetail label="Itens" value={`${pagamento.quantidade_itens} mensalidades`} /> : null}
         </div>
         {pagamento.mensagem_aluno ? <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"><p className="font-bold">Mensagem do aluno</p><p className="mt-1">{pagamento.mensagem_aluno}</p></div> : null}
+        {pagamento.comprovante_url && <a href={pagamento.comprovante_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold text-primary"><ExternalLink className="h-4 w-4" /> Ver comprovativo</a>}
         <p className="text-xs text-muted-foreground">Confira no comprovativo a referência da operação bancária. Ela não é extraída automaticamente deste documento.</p>
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p className="font-bold">Depois da aprovação</p><p className="mt-1">{consequence}</p></div>
         {!pagamento.comprovante_url && !isGratuito ? <p className="text-sm text-rose-700">Não há comprovativo anexado. Revise antes de aprovar.</p> : null}

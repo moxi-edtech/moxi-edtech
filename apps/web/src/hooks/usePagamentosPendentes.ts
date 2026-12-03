@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "~types/supabase";
@@ -69,7 +69,7 @@ type ExtendedDatabase = Omit<Database, "public"> & {
   };
 };
 
-export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendentesFilters = {}) {
+export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendentesFilters = {}, escolaId?: string) {
   const supabase = useMemo(
     () => createClient() as unknown as SupabaseClient<ExtendedDatabase>,
     [],
@@ -81,10 +81,11 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
   const [error, setError] = useState<string | null>(null);
   const [actioningById, setActioningById] = useState<Record<string, boolean>>({});
 
+  const readSequence = useRef(0);
   const load = useCallback(
-    async (targetPage: number) => {
-      setLoading(true);
-      setError(null);
+    async (targetPage: number, quiet = false) => {
+      const sequence = ++readSequence.current;
+      if (!quiet) { setLoading(true); setError(null); }
 
       const from = targetPage * pageSize;
       const to = from + pageSize - 1;
@@ -94,6 +95,7 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
         .select("*", { count: "exact" })
         .order("created_at", { ascending: false });
 
+      if (escolaId) query = query.eq("escola_id", escolaId);
       if (filters.origem && filters.origem !== "todos") {
         query = query.eq("tipo_entidade", filters.origem);
       }
@@ -106,11 +108,12 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
 
       const { data, count, error: queryError } = await query.range(from, to);
 
+      if (sequence !== readSequence.current) return;
       if (queryError) {
-        setRows([]);
-        setTotal(0);
+        if (!quiet) { setRows([]); setTotal(0); }
         setError(queryError.message || "Falha ao carregar pagamentos pendentes.");
       } else {
+        setError(null);
         const grouped = new Map<string, PagamentoPendenteRow>();
         for (const row of (data as PagamentoPendenteRow[]) ?? []) {
           const key = row.tipo_entidade === "mensalidade" && row.comprovante_url ? `proof:${row.comprovante_url}` : `payment:${row.pagamento_id}`;
@@ -130,15 +133,19 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
 
       setLoading(false);
     },
-    [filters.estado, filters.origem, filters.prioridade, pageSize, supabase],
+    [filters.estado, filters.origem, filters.prioridade, pageSize, supabase, escolaId],
   );
 
+  const previousLoad = useRef(load);
   useEffect(() => {
-    if (page !== 0) {
-      setPage(0);
-      return;
+    if (previousLoad.current !== load) {
+      previousLoad.current = load;
+      setRows([]);
+      setTotal(0);
+      if (page !== 0) { setPage(0); return; }
     }
     void load(page);
+    return () => { readSequence.current += 1; };
   }, [load, page]);
 
   const validar = useCallback(
@@ -153,6 +160,8 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
         return { ok: false, error: "Pagamento não encontrado na listagem." };
       }
 
+      readSequence.current += 1;
+      setLoading(false);
       setActioningById((prev) => ({ ...prev, [pagamentoId]: true }));
       setRows((prev) => prev.filter((row) => row.pagamento_id !== pagamentoId));
 
@@ -199,7 +208,7 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
     canPrev,
     canNext,
     setPage,
-    reload: () => load(page),
+    reload: (quiet = false) => load(page, quiet),
     validar,
   };
 }

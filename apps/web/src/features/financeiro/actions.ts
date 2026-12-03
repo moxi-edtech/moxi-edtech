@@ -164,13 +164,13 @@ export async function getPagamentosPendentes(escolaId: string) {
 
     if (error) {
       console.error("Erro ao buscar pagamentos pendentes:", error);
-      return [];
+      throw new Error("Não foi possível consultar os recebimentos.");
     }
 
     return data;
   } catch (error) {
     console.error("Sem permissão para listar pagamentos pendentes:", error);
-    return [];
+    throw new Error("Não foi possível consultar os recebimentos.");
   }
 }
 

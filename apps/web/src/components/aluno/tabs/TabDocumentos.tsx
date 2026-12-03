@@ -93,9 +93,11 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
   const { begin, cancel, isCurrent, finish } = usePortalLatestRead();
   const [catalogReading, setCatalogReading] = useState(false);
   usePortalDrawerGuard(false, loading !== null);
+  const documentGroup = (status: DocumentoStatus) =>
+    ["pending_payment", "pending", "blocked", "rejected"].includes(status) ? 0 : status === "granted" ? 2 : 1;
   const visibleDocs = docs.filter((doc) =>
     (!serviceCode || doc.codigo === serviceCode)
-  );
+  ).sort((a, b) => documentGroup(a.status) - documentGroup(b.status));
 
   const catalogPending = useRef(0);
   const fetchCatalogo = useCallback(async (quiet = false, fresh = true) => {
@@ -308,7 +310,9 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
          />
       ) : (
         <div className="space-y-3">
-          {visibleDocs.map((doc) => (
+          {visibleDocs.map((doc, index) => (
+             <div key={doc.id} className="space-y-2">
+             {(index === 0 || documentGroup(visibleDocs[index - 1].status) !== documentGroup(doc.status)) && <h2 className="pt-2 text-sm font-semibold text-primary">{["Pedidos em andamento", "Serviços disponíveis", "Os meus documentos"][documentGroup(doc.status)]}</h2>}
              <PortalSurface key={doc.id} as="article" className="min-w-0 space-y-2 rounded-xl">
                <div className="flex min-w-0 items-start gap-3">
                  <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
@@ -374,6 +378,7 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
                 </div>
               )}
             </PortalSurface>
+            </div>
           ))}
         </div>
       ))}

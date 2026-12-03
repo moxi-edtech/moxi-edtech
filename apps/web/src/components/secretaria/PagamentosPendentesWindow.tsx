@@ -4,6 +4,7 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { Loader2, FileText, Image as ImageIcon, CheckCircle2, XCircle } from "lucide-react";
 import { isBoletimServiceCode } from "@/lib/aluno/boletimAccess";
 import { usePagamentosPendentes, type PagamentoPendenteRow, type PagamentosPendentesFilters } from "@/hooks/usePagamentosPendentes";
+import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import { useRematriculaBalcao } from "@/hooks/useRematriculaBalcao";
 import type { RematriculaPaymentItem } from "@/hooks/useRematriculaBalcao";
 import { RematriculaBalcaoModal } from "@/components/secretaria/RematriculaBalcaoModal";
@@ -32,6 +33,10 @@ type RematriculaTarget = {
 };
 
 export default function PagamentosPendentesWindow({ escolaId }: { escolaId: string }) {
+  return <PagamentosPendentesScope key={escolaId} escolaId={escolaId} />;
+}
+
+function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
   const { success, error: toastError } = useToast();
   const confirm = useConfirm();
   const [decisionNotice, setDecisionNotice] = useState<{ tone: "success" | "info"; title: string; detail: string; alunoId?: string } | null>(null);
@@ -61,7 +66,8 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
     setPage,
     reload,
     validar,
-  } = usePagamentosPendentes(15, queryFilters);
+  } = usePagamentosPendentes(15, queryFilters, escolaId);
+  useVisibleQueueRefresh(() => reload(true), loading || Boolean(approvalRow) || Object.values(actioningById).some(Boolean));
 
   useEffect(() => {
     if (!openRematriculaAfterApproval || rematriculaAutoOpenHandled.current || !rematriculaTarget || rematricula.loading || !rematricula.service) return;
@@ -145,12 +151,13 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
     <section className={`${PORTAL_PAGE_INSET} space-y-4 rounded-2xl border border-border bg-card shadow-sm`}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-foreground">Janela de recebimento</h1>
-          <p className="text-sm text-muted-foreground">Validação de comprovantes pendentes via fluxo auditável.</p>
+          <h1 className="text-xl font-semibold text-foreground">Central de Recebimentos</h1>
+          <p className="text-sm text-muted-foreground">Propinas e serviços por confirmar.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => setFilters((current) => ({ ...current, origem: "servico" }))} className="min-h-9 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800">Ver pagamentos de serviços</button>
-          <span className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-foreground">{total} pendente(s)</span>
+          <span aria-live="polite" className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-foreground">{total} registo(s) pendente(s)</span>
+          <button type="button" onClick={() => void reload(true)} disabled={loading || Boolean(approvalRow) || Object.values(actioningById).some(Boolean)} className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm font-semibold">Actualizar fila</button>
         </div>
       </header>
 
@@ -536,6 +543,7 @@ function RecebimentoApprovalModal({
             <p className="mt-1">{row.mensagem_aluno}</p>
           </div>
         ) : null}
+        {row.comprovante_url && <a href={row.comprovante_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold text-primary"><FileText className="h-4 w-4" /> Ver comprovativo</a>}
         <p className="text-xs text-muted-foreground">Confira no comprovativo a referência da operação bancária. Ela não é extraída automaticamente deste documento.</p>
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="font-bold">Depois da aprovação</p>

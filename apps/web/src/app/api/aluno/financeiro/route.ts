@@ -1,5 +1,6 @@
 // @kf2 allow-scan
 import { NextResponse } from "next/server";
+import { angolaDate } from "@/lib/financeiro/payment-priority";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
@@ -52,8 +53,8 @@ export async function GET(request: Request) {
       .eq("escola_id", ctx.escolaId)
       .gte("ano_referencia", fromAno)
       .lte("ano_referencia", toAno)
-      .order("ano_referencia", { ascending: false })
-      .order("mes_referencia", { ascending: false }).order("id", { ascending: false });
+      .order("ano_referencia", { ascending: true })
+      .order("mes_referencia", { ascending: true }).order("id", { ascending: true });
 
     if (mensError) throw mensError;
 
@@ -131,12 +132,12 @@ export async function GET(request: Request) {
     }
 
     // 4. Mapear status pendente real baseado no Ledger (opcional, ou manter o flag da tabela legada)
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = angolaDate();
     const rows = (mensalidades || []).map((m) => {
       const competencia = `${m.ano_referencia}-${String(m.mes_referencia).padStart(2, "0")}`;
       const vencimento = m.data_vencimento ?? "";
       let status = m.status;
-      if (status === "pendente" && vencimento < hoje) status = "atrasado";
+      if (status === "pendente" && vencimento && vencimento < hoje) status = "atrasado";
       return { 
         id: m.id, 
         competencia, 

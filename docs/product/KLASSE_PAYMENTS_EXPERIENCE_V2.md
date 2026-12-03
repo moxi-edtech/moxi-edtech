@@ -1,0 +1,24 @@
+# KLASSE Payments Experience 2.0
+
+Base: main 7711b64. Escopo: Portal do Aluno (mobile/desktop), Secretaria e Admin Financeiro.
+
+## Decisões
+- Priorizar propinas vencidas, mais antigas primeiro; depois a vencer, em verificação, futuras e histórico. Não bloquear outras competências sem regra formal. Usar data de Angola e não inferir atraso sem vencimento.
+- Apresentar próxima obrigação e permitir comprovativo conjunto de até 24 propinas; preservar meios disponíveis e estados financeiros existentes.
+- Secretaria Digital: pedidos em curso primeiro, catálogo e documentos disponíveis. Separar confirmação financeira de emissão efectiva.
+- Central de Recebimentos transversal: novos comprovativos por validar; pagamentos electrónicos verificados não exigem nova aprovação. Leitura do alerta não resolve a tarefa.
+- Manter Drawer-First para aluno, Modal-First para escola; verde de marca, ouro para acções; sem novos textos de compliance.
+- Nenhuma alteração de ledger, recibos, RLS, gateway ou migrações históricas nesta primeira entrega.
+
+## Entrega incremental 1
+- Prioridade e rótulos de competências, CTA para a próxima propina, selecção das atrasadas, ordenação de documentos.
+- Actualização visível das filas (fallback 20 s + foco), sem subscrições adicionais, escola explicitamente filtrada na Secretaria.
+- Acesso ao comprovativo dentro do modal (abre em separador); não confundir ficheiro com confirmação bancária.
+
+## Entregas seguintes / gates
+- Fila canónica por lote antes da paginação; contadores de operações (não linhas), limites, autorização por escola/papel e concorrência; paridade da validação de lotes nos dois portais.
+- Eventos duráveis transaccionais de comprovativo submetido e pagamento confirmado; reutilizar feed existente, alerta persistente sidebar/dashboard e recuperação de eventos; meta p95 <3 s com sessão activa.
+- Identidade permanente do comprovativo e URL curta assinada por acesso autorizado; migração incremental compatível, não reescrever histórico.
+- Preview seguro de PDF/imagem no modal, sem confiar em OCR como confirmação.
+- Checkout comum propina/serviço, estado do pedido separado da cobrança, emissão automática somente se elegível; não activar AppyPay sem homologação.
+- Validar saldos, bolsas, pagamentos parciais, transferências, recibos, acesso cruzado, reenvio, confirmação concorrente, datas/ano lectivo, visual mobile e desktop. Homologar incrementalmente, sem replay do esquema histórico.
