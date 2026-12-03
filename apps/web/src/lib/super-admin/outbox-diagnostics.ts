@@ -1,5 +1,6 @@
 // Shared diagnostic contract: only known event types are exposed to the UI.
 export const OUTBOX_OPERATIONS = [
+  { value: "financeiro_propina_validada_email", label: "Confirmação de propina por e-mail", module: "Financeiro" },
   { value: "financeiro_recibo_pagamento", label: "Emissão de recibo", module: "Financeiro" },
   { value: "auth_provision_student", label: "Activação de acesso do aluno", module: "Acessos" },
   { value: "secretaria_expediente_email", label: "Envio do resumo do expediente", module: "Secretaria" },

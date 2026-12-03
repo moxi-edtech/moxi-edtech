@@ -4,6 +4,9 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { Loader2, FileText, Image as ImageIcon, CheckCircle2, XCircle } from "lucide-react";
 import { isBoletimServiceCode } from "@/lib/aluno/boletimAccess";
 import { usePagamentosPendentes, type PagamentoPendenteRow, type PagamentosPendentesFilters } from "@/hooks/usePagamentosPendentes";
+import { competenceLabel } from "@/lib/financeiro/payment-priority";
+import { ManualProofPreview } from "@/components/financeiro/ManualProofPreview";
+import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import { useRematriculaBalcao } from "@/hooks/useRematriculaBalcao";
 import type { RematriculaPaymentItem } from "@/hooks/useRematriculaBalcao";
 import { RematriculaBalcaoModal } from "@/components/secretaria/RematriculaBalcaoModal";
@@ -32,12 +35,27 @@ type RematriculaTarget = {
 };
 
 export default function PagamentosPendentesWindow({ escolaId }: { escolaId: string }) {
+  return <PagamentosPendentesScope key={escolaId} escolaId={escolaId} />;
+}
+
+function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
   const { success, error: toastError } = useToast();
   const confirm = useConfirm();
   const [decisionNotice, setDecisionNotice] = useState<{ tone: "success" | "info"; title: string; detail: string; alunoId?: string } | null>(null);
   const [filters, setFilters] = useState<PagamentosPendentesFilters>({ origem: "todos", estado: "todos", prioridade: "todos" });
   const [actionError, setActionError] = useState<{ pagamentoId: string; aprovado: boolean; message: string } | null>(null);
   const [approvalRow, setApprovalRow] = useState<PagamentoPendenteRow | null>(null);
+  const reviewOpener = useRef<HTMLButtonElement | null>(null);
+  const queueTitle = useRef<HTMLHeadingElement | null>(null);
+  const restoreReviewFocus = () => {
+    const opener = reviewOpener.current;
+    if (opener?.isConnected && !opener.disabled) opener.focus({ preventScroll: true });
+    else queueTitle.current?.focus({ preventScroll: true });
+  };
+  const openReceipt = (row: PagamentoPendenteRow, opener: HTMLButtonElement) => {
+    reviewOpener.current = opener;
+    setApprovalRow(row);
+  };
   const [rematriculaTarget, setRematriculaTarget] = useState<RematriculaTarget | null>(null);
   const [openRematriculaAfterApproval, setOpenRematriculaAfterApproval] = useState(false);
   const rematriculaAutoOpenHandled = useRef(false);
@@ -61,7 +79,8 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
     setPage,
     reload,
     validar,
-  } = usePagamentosPendentes(15, queryFilters);
+  } = usePagamentosPendentes(15, queryFilters, escolaId);
+  useVisibleQueueRefresh(() => reload(true), loading || Boolean(approvalRow) || Object.values(actioningById).some(Boolean), escolaId);
 
   useEffect(() => {
     if (!openRematriculaAfterApproval || rematriculaAutoOpenHandled.current || !rematriculaTarget || rematricula.loading || !rematricula.service) return;
@@ -145,12 +164,11 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
     <section className={`${PORTAL_PAGE_INSET} space-y-4 rounded-2xl border border-border bg-card shadow-sm`}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-foreground">Janela de recebimento</h1>
-          <p className="text-sm text-muted-foreground">Validação de comprovantes pendentes via fluxo auditável.</p>
+          <h1 ref={queueTitle} tabIndex={-1} className="text-xl font-semibold text-foreground">Recebimentos</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setFilters((current) => ({ ...current, origem: "servico" }))} className="min-h-9 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800">Ver pagamentos de serviços</button>
-          <span className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-foreground">{total} pendente(s)</span>
+          <span aria-live="polite" className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-foreground">{total} por validar</span>
+          <button type="button" onClick={() => void reload(true)} disabled={loading || Boolean(approvalRow) || Object.values(actioningById).some(Boolean)} className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm font-semibold">Actualizar fila</button>
         </div>
       </header>
 
@@ -185,12 +203,10 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
       {rows.some((row) => row.estado_operacional === "comprovativo_enviado" && row.idade_horas >= 24) ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <div>
-            <p className="font-bold">Há comprovativos enviados sem processamento há mais de 24 horas.</p>
-            <p className="text-xs">Priorize estes casos ou abra o feed operacional para acompanhar a reconciliação.</p>
+            <p className="font-bold">Comprovativos por validar há mais de 24 h</p>
           </div>
           <div className="flex gap-2">
             <button type="button" onClick={() => setFilters((prev) => ({ ...prev, estado: "comprovativo_enviado", prioridade: "importante" }))} className="rounded-lg border border-amber-300 bg-card px-3 py-1.5 text-xs font-bold hover:bg-amber-100">Ver atrasados</button>
-            <a href="/financeiro" className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-800">Abrir actividade</a>
           </div>
         </div>
       ) : null}
@@ -235,7 +251,7 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
       ) : null}
 
       {!loading && error ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+        <div className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium text-card-foreground">
           <div className="flex flex-wrap items-center justify-between gap-3"><span>{error}</span><button type="button" onClick={() => void reload()} className="rounded-lg border border-rose-300 bg-card px-3 py-1.5 text-xs font-bold hover:bg-rose-100">Tentar carregar novamente</button></div>
         </div>
       ) : null}
@@ -263,14 +279,13 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
                   <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-black text-amber-700">A aguardar validação</span>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-muted p-3 text-xs">
-                  <span className="text-muted-foreground">Tipo<p className="mt-0.5 font-bold text-foreground">{isBoletim ? "Boletim de notas" : isRematricula ? "Rematrícula" : row.servico_nome || row.tipo_entidade}</p></span>
+                  <span className="text-muted-foreground">Tipo<p className="mt-0.5 font-bold text-foreground">{isBoletim ? "Boletim de notas" : isRematricula ? "Rematrícula" : row.competencias?.length ? [...row.competencias].sort().map(competenceLabel).join(" · ") : row.servico_nome || "Propina"}</p></span>
                   <span className="text-muted-foreground">Valor enviado<p className="mt-0.5 font-bold text-foreground">{kwanza.format(Number(row.valor_enviado || 0))}</p></span>
                 </div>
-                {row.comprovante_url ? <a href={row.comprovante_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-xs font-bold text-foreground">{isPdf(row.comprovante_url) ? <FileText className="h-4 w-4" /> : <ImageIcon className="h-4 w-4" />} Ver comprovativo</a> : <p className="mt-3 text-xs text-muted-foreground">Sem comprovativo anexado.</p>}
                 {row.mensagem_aluno ? <p className="mt-2 rounded-xl bg-blue-50 p-3 text-xs text-blue-900"><strong>Mensagem:</strong> {row.mensagem_aluno}</p> : null}
                 <div className="mt-4 grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => setApprovalRow(row)} disabled={actioning} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-emerald-700 px-3 text-xs font-black text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4" /> Validar</button>
-                  <button type="button" onClick={() => void handleAction(row.pagamento_id, false)} disabled={actioning} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-rose-300 bg-rose-50 px-3 text-xs font-black text-rose-700 disabled:opacity-50"><XCircle className="h-4 w-4" /> Rejeitar</button>
+                  <button type="button" onClick={event => openReceipt(row, event.currentTarget)} disabled={actioning} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground disabled:opacity-50"><CheckCircle2 aria-hidden className="h-4 w-4" /> {row.comprovante_url ? "Ver comprovativo" : "Rever pedido"}</button>
+                  <button type="button" onClick={() => void handleAction(row.pagamento_id, false)} disabled={actioning} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl border border-border bg-card px-3 text-xs font-black text-card-foreground disabled:opacity-50"><XCircle className="h-4 w-4" /> Rejeitar</button>
                 </div>
               </article>
             );
@@ -316,15 +331,7 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
                     <td className="px-4 py-3">
                       {row.comprovante_url ? (
                         <div className="space-y-1">
-                          <a
-                            href={row.comprovante_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-2 rounded-lg border border-border px-2 py-1 font-medium text-foreground hover:bg-muted"
-                          >
-                            {isPdf(row.comprovante_url) ? <FileText className="h-4 w-4" /> : <ImageIcon className="h-4 w-4" />}
-                            Visualizar
-                          </a>
+                          <span className="inline-flex items-center gap-2 text-foreground">{isPdf(row.comprovante_url) ? <FileText aria-hidden className="h-4 w-4" /> : <ImageIcon aria-hidden className="h-4 w-4" />} Anexado</span>
                           {row.mensagem_aluno ? (
                             <p className="max-w-xs text-xs text-muted-foreground">{row.mensagem_aluno}</p>
                           ) : null}
@@ -346,18 +353,18 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
                       <div className="flex items-center justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => setApprovalRow(row)}
+                          onClick={event => openReceipt(row, event.currentTarget)}
                           disabled={actioning}
-                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 font-medium text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-primary px-3 py-1.5 font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {actioning ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                          {row.tipo_entidade === "servico" ? "Aprovar e liberar" : row.quantidade_itens && row.quantidade_itens > 1 ? "Aprovar lote" : "Aprovar"}
+                          {row.comprovante_url ? "Ver comprovativo" : "Rever pedido"}
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleAction(row.pagamento_id, false)}
                           disabled={actioning}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 font-medium text-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-3 py-1.5 font-medium text-card-foreground disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {actioning ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
                           Rejeitar e informar
@@ -443,6 +450,7 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
       <RecebimentoApprovalModal
         row={approvalRow}
         onClose={() => setApprovalRow(null)}
+        onRestoreFocus={restoreReviewFocus}
         onConfirm={() => void confirmApproval()}
         confirming={Boolean(approvalRow && actioningById[approvalRow.pagamento_id])}
       />
@@ -453,11 +461,13 @@ export default function PagamentosPendentesWindow({ escolaId }: { escolaId: stri
 function RecebimentoApprovalModal({
   row,
   onClose,
+  onRestoreFocus,
   onConfirm,
   confirming,
 }: {
   row: PagamentoPendenteRow | null;
   onClose: () => void;
+  onRestoreFocus: () => void;
   onConfirm: () => void;
   confirming: boolean;
 }) {
@@ -477,39 +487,28 @@ function RecebimentoApprovalModal({
         : isServico
           ? "Revisar serviço"
           : "Revisar mensalidade";
-  const actionLabel = isBoletim ? "Confirmar e liberar notas" : isRematricula
+  const actionLabel = isBoletim ? "Confirmar e disponibilizar notas" : isRematricula
     ? "Validar e escolher turma"
     : isGratuito
       ? "Aprovar pedido gratuito"
       : isServico
-        ? "Aprovar e liberar serviço"
+        ? "Aprovar serviço"
         : isLote
           ? "Confirmar mensalidades"
           : "Confirmar pagamento";
-  const consequence = isBoletim
-    ? "Após confirmar este pagamento, o aluno poderá ver as notas já lançadas e descarregar o boletim actualizado. Confirme o valor e o comprovativo antes de liberar o acesso."
-    : isRematricula
-    ? "O comprovativo será confirmado e o modal de rematrícula será aberto para rever a turma destino."
-    : isGratuito
-      ? "A aprovação libera o pedido sem cobrança e mantém o registo da decisão da secretaria."
-      : isServico
-        ? "A aprovação confirma o comprovativo e libera o serviço solicitado ao aluno."
-        : isLote
-          ? `A aprovação liquidará ${row.quantidade_itens} mensalidades associadas ao comprovativo.`
-          : "A aprovação confirma o comprovativo e atualiza o recebimento do aluno.";
-
   return (
     <ModalShell
       open
       title={title}
-      description="Confirme o contexto antes de concluir esta decisão."
+      size="wide"
       onClose={onClose}
+      onRestoreFocus={onRestoreFocus}
       footer={
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={onClose} disabled={confirming} className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground disabled:opacity-50">
             Cancelar
           </button>
-          <button type="button" onClick={onConfirm} disabled={confirming} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+          <button type="button" onClick={onConfirm} disabled={confirming} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">
             {confirming ? "A processar..." : actionLabel}
           </button>
         </div>
@@ -522,26 +521,27 @@ function RecebimentoApprovalModal({
           <p className="mt-1 text-xs text-muted-foreground">Turma: {row.turma_codigo || "Não indicada"}</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Detail label="Tipo" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? row.servico_nome || "Serviço escolar" : "Mensalidade"} />
-          <Detail label="Código do pedido KLASSE" value={row.reference || "Não informado"} />
+          <Detail label="Propina ou serviço" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? row.servico_nome || "Serviço escolar" : "Mensalidade"} />
           <Detail label="Valor esperado" value={kwanza.format(Number(row.valor_esperado || 0))} />
-          <Detail label="Valor enviado" value={kwanza.format(Number(row.valor_enviado || 0))} />
-          {isServico && <Detail label="Código do serviço" value={row.servico_codigo || "Não informado"} />}
-          {isLote && <Detail label="Itens incluídos" value={`${row.quantidade_itens} mensalidades`} />}
-          <Detail label="Método" value={row.metodo || "Não informado"} />
+          <Detail label="Valor declarado" value={kwanza.format(Number(row.valor_enviado || 0))} />
         </div>
+        {row.comprovante_url && <ManualProofPreview payment={row} />}
+        <details className="rounded-xl border border-border px-3 text-sm">
+          <summary className="flex min-h-11 cursor-pointer items-center font-medium">Detalhes do pedido</summary>
+          <div className="grid gap-2 pb-3 sm:grid-cols-3">
+          <Detail label="Código do pedido KLASSE" value={row.reference || "—"} />
+          {isServico && <Detail label="Código do serviço" value={row.servico_codigo || "—"} />}
+          <Detail label="Método" value={row.metodo || "—"} />
+          </div>
+        </details>
         {row.mensagem_aluno ? (
           <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
             <p className="font-bold">Mensagem do aluno</p>
             <p className="mt-1">{row.mensagem_aluno}</p>
           </div>
         ) : null}
-        <p className="text-xs text-muted-foreground">Confira no comprovativo a referência da operação bancária. Ela não é extraída automaticamente deste documento.</p>
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          <p className="font-bold">Depois da aprovação</p>
-          <p className="mt-1">{consequence}</p>
-        </div>
-        {!row.comprovante_url && !isGratuito ? <p className="text-sm text-rose-700">Não há comprovativo anexado. Revise antes de aprovar.</p> : null}
+        {row.competencias?.length ? <div className="rounded-xl border border-border p-3"><p className="text-xs font-semibold text-muted-foreground">Propinas incluídas</p><p className="mt-1 text-sm font-medium">{[...row.competencias].sort().map(competenceLabel).join(" · ")}</p></div> : null}
+        {!row.comprovante_url && !isGratuito ? <p className="text-sm text-foreground">Sem comprovativo anexado.</p> : null}
       </div>
     </ModalShell>
   );

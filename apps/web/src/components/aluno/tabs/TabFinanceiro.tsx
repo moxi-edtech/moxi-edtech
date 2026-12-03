@@ -2,7 +2,7 @@
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
-import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import Link from "next/link";
@@ -12,6 +12,7 @@ import { StudentAppyPayButton } from "@/components/financeiro/AppyPayReferenceBu
 import { PaymentDrawer } from "@/components/aluno/financeiro-portal/PaymentDrawer";
 import { PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
+import { angolaDate, competenceLabel, isPayable, paymentPriority, sortPayments } from "@/lib/financeiro/payment-priority";
 import type { AlunoServicoFinanceiro } from "@/lib/financeiro/servicosPagamento";
 
 type Item = {
@@ -22,6 +23,7 @@ type Item = {
   bolsa_isencao_integral?: boolean;
   recibo_id?: string | null;
   vencimento?: string | null;
+  comprovativo_rejeitado?: string | null;
 };
 type Movimento = {
   id: string;
@@ -58,6 +60,7 @@ type ApiResponse = {
   comprovativo_status?: ComprovativoStatus;
   dados_pagamento?: DadosPagamento | null;
 };
+const PORTAL_GATEWAY_ENABLED = process.env.NEXT_PUBLIC_KLASSE_PORTAL_GATEWAY_ENABLED === "true";
 const money = new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 });
 
 function normalizeStatus(value: string): Item["status"] {
@@ -190,7 +193,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
   const selectedMonthly = ready && detail?.scope === query && detail.kind === "monthly" ? rows.find(item => item.id === detail.id) : undefined;
   const selectedService = ready && detail?.scope === query && detail.kind === "service" ? servicos.find(item => item.id === detail.id) : undefined;
   const detailStatus: Record<Item["status"],string> = { pago:"Pago", pendente:"Pendente", atrasado:"Em atraso", em_verificacao:"Em verificação", isento:"Isento", cancelado:"Cancelado", pago_parcial:"Pago parcialmente" };
-  const canPay = (item: Item) => item.valor > 0 && ["pendente","atrasado","pago_parcial"].includes(item.status);
+  const canPay = isPayable;
   const applyFilter = () => {
     if (draftFrom > draftTo || !years.includes(draftFrom) || !years.includes(draftTo) || paymentOpen) return;
     if (draftFrom !== fromAno || draftTo !== toAno) {
@@ -209,17 +212,24 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
     setFilterOpen(false);
   };
 
-  const sortedMensalidades = useMemo(() => [...rows].sort((a, b) => b.competencia.localeCompare(a.competencia)), [rows]);
-  const selectedMensalidades = useMemo(() => rows.filter((item) => selectedIds.includes(item.id)
-    && item.valor > 0 && ["pendente", "atrasado", "pago_parcial"].includes(item.status)), [rows, selectedIds]);
+  const today = angolaDate();
+  const sortedMensalidades = useMemo(() => sortPayments(rows, today), [rows, today]);
+  const overdue = sortedMensalidades.filter(item => paymentPriority(item, today) === 0 && !item.comprovativo_rejeitado);
+  const nextPayment = sortedMensalidades.find(item => isPayable(item) && !item.comprovativo_rejeitado);
+  const groupLabels = ["Em atraso", "A pagar", "Em verificação", "Próximas propinas", "Histórico de propinas"];
+  const selectedMensalidades = useMemo(() => sortedMensalidades.filter((item) => selectedIds.includes(item.id)
+    && item.valor > 0 && ["pendente", "atrasado", "pago_parcial"].includes(item.status)), [sortedMensalidades, selectedIds]);
+  const selectedForRetry = selectedMensalidades.some(item => Boolean(item.comprovativo_rejeitado));
   const selectedTotal = useMemo(() => selectedMensalidades.reduce((sum, item) => sum + item.valor, 0), [selectedMensalidades]);
   const openPayment = (items: Item[]) => {
-    if (!ready || fetchError || paymentLock.current || !items.length || !items.every(canPay)) return;
+    if (!ready || fetchError || paymentLock.current || !items.length || items.length > 24 || !items.every(canPay) || items.some(item => Boolean(item.comprovativo_rejeitado) !== Boolean(items[0]?.comprovativo_rejeitado))) return;
+    setDetailOpen(false);
     paymentLock.current = true;
     activeRequest.current?.abort(); activeRequest.current = null; setRefreshing(false);
     setPaymentRows(items.map(item => ({...item}))); setPaymentOpen(true);
   };
-  const closePayment = () => { paymentLock.current = false; setPaymentOpen(false); };
+  const paymentChanged = useRef(false);
+  const closePayment = () => { paymentLock.current = false; setPaymentOpen(false); if (paymentChanged.current) { paymentChanged.current = false; refreshAfterPayment(); } };
   const refreshAfterPayment = () => { navigation?.notifyChanged("/api/aluno/financeiro", "/api/aluno/documentos/catalogo", "/api/aluno/minhas-notas"); activeRequest.current?.abort(); activeRequest.current = null; void refresh(); };
 
   const handleReprintRecibo = (reciboId: string | null | undefined) => {
@@ -308,24 +318,38 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
         {/* Lado Esquerdo: Mensalidades e Pagamento */}
         <section className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-foreground">Mensalidades</h2>
+            <h2 className="text-base font-semibold text-primary">Propinas</h2>
           </div>
+          {nextPayment && (
+            <div className="mb-4 space-y-3 rounded-xl bg-klasse-green p-4 text-white">
+              <p className="text-xs font-medium text-white/80">{overdue.length ? "Pagar primeiro · propina mais antiga em atraso" : "Próxima propina a pagar"}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold">{competenceLabel(nextPayment.competencia)}</p>
+                <p className="text-xl font-semibold tabular-nums">{money.format(nextPayment.valor)}</p>
+              </div>
+              <Button tone="gold" className="min-h-11 w-full" disabled={Boolean(fetchError)} onClick={() => openPayment([nextPayment])}>Pagar propina</Button>
+              {overdue.length > 1 && <Button tone="gray" className="min-h-11 w-full" disabled={Boolean(fetchError)} onClick={() => setSelectedIds(overdue.slice(0, 24).map(item => item.id))}>Seleccionar {Math.min(overdue.length, 24)} propinas em atraso</Button>}
+            </div>
+          )}
           {selectedMensalidades.length ? (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
               <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">{selectedMensalidades.length} seleccionada(s) · {money.format(selectedTotal)}</p>
-              <Button tone="gold" className="min-h-11" size="sm" disabled={Boolean(fetchError)} onClick={() => openPayment(selectedMensalidades)}>Enviar um comprovativo</Button>
+              <Button tone="gold" className="min-h-11" size="sm" disabled={Boolean(fetchError) || selectedMensalidades.length > 24} onClick={() => openPayment(selectedMensalidades)}>{selectedForRetry ? "Reenviar comprovativo" : "Pagar seleccionadas"}</Button>
             </div>
           ) : null}
           {loading ? (
             <div className="h-28 animate-pulse rounded-xl bg-muted" />
           ) : (
             <ul className="space-y-2">
-              {sortedMensalidades.map((item) => (
+              {sortedMensalidades.map((item, index) => (
+                <Fragment key={item.id}>
+                {(index === 0 || paymentPriority(sortedMensalidades[index - 1], today) !== paymentPriority(item, today)) && <li className="pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{groupLabels[paymentPriority(item, today)]}</li>}
                 <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3">
                   <div>
-                    <button type="button" aria-haspopup="dialog" aria-expanded={detailOpen && detail?.kind === "monthly" && detail.id === item.id} onClick={() => { setDetail({kind:"monthly",id:item.id,scope:query}); setDetailOpen(true); }} className="min-h-11 break-words text-left text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring">{item.competencia} <span className="text-xs text-muted-foreground">· Ver detalhes</span></button>
+                    <button type="button" aria-haspopup="dialog" aria-expanded={detailOpen && detail?.kind === "monthly" && detail.id === item.id} onClick={() => { setDetail({kind:"monthly",id:item.id,scope:query}); setDetailOpen(true); }} className="min-h-11 break-words text-left text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring">{competenceLabel(item.competencia)} <span className="text-xs text-muted-foreground">· Ver detalhes</span></button>
                     <p className="text-xs text-muted-foreground">
-                      {item.status === "isento" ? "Propina dispensada" : money.format(item.valor)}
+                      {item.status === "isento" ? "Propina dispensada" : item.status === "pago" ? "Liquidada" : money.format(item.valor)}
+                      {isPayable(item) && item.vencimento ? ` · Vence ${item.vencimento.slice(0, 10).split("-").reverse().join("/")}` : ""}
                     </p>
                   </div>
                   {item.status === "isento" ? (
@@ -359,23 +383,25 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
                       )}
                     </div>
                   ) : item.status === "em_verificacao" ? (
-                    <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-700">
-                      Em Verificação
+                    <span className="rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground">
+                      Comprovativo enviado
                     </span>
                   ) : item.valor > 0 ? (
                     <div className="flex flex-wrap items-center gap-2">
+                    {item.comprovativo_rejeitado && <p className="w-full text-xs text-destructive">{item.comprovativo_rejeitado}</p>}
                     {item.status === "pago_parcial" && (
                       <span className="text-xs text-muted-foreground">Pago parcialmente · saldo pendente</span>
                     )}
                     <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-amber-200 px-3 text-xs font-semibold text-amber-800">
-                      <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={(event) => setSelectedIds((prev) => event.target.checked ? [...prev, item.id] : prev.filter((id) => id !== item.id))} />
-                      <Wallet className="h-4 w-4" /> Seleccionar
+                      <input type="checkbox" aria-label={`Seleccionar ${competenceLabel(item.competencia)}`} disabled={Boolean(fetchError) || (!selectedIds.includes(item.id) && (selectedIds.length >= 24 || (selectedMensalidades.length > 0 && selectedForRetry !== Boolean(item.comprovativo_rejeitado))))} checked={selectedIds.includes(item.id)} onChange={(event) => setSelectedIds((prev) => event.target.checked ? [...prev.filter(id => rows.some(row => row.id === id && Boolean(row.comprovativo_rejeitado) === Boolean(item.comprovativo_rejeitado))), item.id] : prev.filter((id) => id !== item.id))} />
+                      <Wallet className="h-4 w-4" /> {item.comprovativo_rejeitado ? "Seleccionar para reenvio" : "Seleccionar"}
                     </label>
                     </div>
                   ) : (
                     <span className="text-xs text-muted-foreground">Sem valor a pagar</span>
                   )}
                 </li>
+                </Fragment>
               ))}
               {!sortedMensalidades.length ? (
                 <li className="rounded-xl border border-border p-4 text-sm text-muted-foreground">
@@ -454,16 +480,17 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       </section>
 
       </>}
-      <PortalSheet open={detailOpen && Boolean(selectedMonthly || selectedService)} inline={Boolean(navigation)} onClose={() => setDetailOpen(false)} title={selectedMonthly ? `Propina · ${selectedMonthly.competencia}` : selectedService?.nome ?? "Detalhes financeiros"} description={`Período ${fromAno}–${toAno}`} size="medium">
+      <PortalSheet open={detailOpen && Boolean(selectedMonthly || selectedService)} inline={Boolean(navigation)} onClose={() => setDetailOpen(false)} title={selectedMonthly ? `Propina · ${competenceLabel(selectedMonthly.competencia)}` : selectedService?.nome ?? "Detalhes financeiros"} description={`Período ${fromAno}–${toAno}`} size="medium">
         {selectedMonthly && <>
           <dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{detailStatus[selectedMonthly.status]}</dd></div><div><dt className="text-muted-foreground">Saldo por liquidar</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedMonthly.valor)}</dd></div><div><dt className="text-muted-foreground">Vencimento</dt><dd>{selectedMonthly.vencimento ? selectedMonthly.vencimento.slice(0,10).split("-").reverse().join("/") : "Indisponível"}</dd></div></dl>
+          {selectedMonthly.comprovativo_rejeitado && canPay(selectedMonthly) && <p className="text-sm text-destructive">{selectedMonthly.comprovativo_rejeitado}</p>}
           {selectedMonthly.bolsa_isencao_integral && <p className="text-sm text-muted-foreground">Saldo abrangido por bolsa integral.</p>}
           {selectedMonthly.status === "pago" && selectedMonthly.recibo_id && <Button tone="gray" className="min-h-11 w-full" onClick={() => handleReprintRecibo(selectedMonthly.recibo_id)}>Ver recibo</Button>}
-          {!fetchError && canPay(selectedMonthly) && <div className="space-y-2"><StudentAppyPayButton targetId={selectedMonthly.id} kind="monthly" studentId={studentId} descricao={`Propina ${selectedMonthly.competencia}`} onPaid={() => { setSelectedIds(prev => prev.filter(id => id !== selectedMonthly.id)); refreshAfterPayment(); }} /><Button tone="gold" className="min-h-11 w-full" onClick={() => openPayment([selectedMonthly])}>Enviar comprovativo</Button></div>}
+          {!fetchError && canPay(selectedMonthly) && <div className="space-y-2"><Button tone="gold" className="min-h-11 w-full" onClick={() => openPayment([selectedMonthly])}>{selectedMonthly.comprovativo_rejeitado ? "Reenviar comprovativo" : "Pagar propina"}</Button>{PORTAL_GATEWAY_ENABLED && !selectedMonthly.comprovativo_rejeitado && <StudentAppyPayButton targetId={selectedMonthly.id} kind="monthly" studentId={studentId} descricao={competenceLabel(selectedMonthly.competencia)} onPaid={refreshAfterPayment} />}</div>}
           {selectedMonthly.status === "em_verificacao" && <p role="status" className="text-sm text-muted-foreground">A secretaria está a validar o comprovativo. Não pagues novamente.</p>}
         </>}
         {selectedService && <><dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{selectedService.estado_label}</dd></div><div><dt className="text-muted-foreground">Valor</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedService.valor)}</dd></div><div><dt className="text-muted-foreground">Protocolo</dt><dd className="break-words">{selectedService.protocolo}</dd></div><div><dt className="text-muted-foreground">Data</dt><dd>{new Date(selectedService.data).toLocaleDateString("pt-AO")}</dd></div></dl><p className="text-sm">{selectedService.mensagem_estado}</p><p className="text-sm font-medium">Próximo passo: {selectedService.proximo_passo}</p>
-          {!fetchError && selectedService.status === "pendente" && selectedService.appypay_intent_id && <StudentAppyPayButton targetId={selectedService.appypay_intent_id} kind="service" studentId={studentId} descricao={selectedService.nome} onPaid={refreshAfterPayment} />}
+          {PORTAL_GATEWAY_ENABLED && !fetchError && selectedService.status === "pendente" && selectedService.appypay_intent_id && <StudentAppyPayButton targetId={selectedService.appypay_intent_id} kind="service" studentId={studentId} descricao={selectedService.nome} onPaid={refreshAfterPayment} />}
           {selectedService.acao && (onOpenDocuments ? <button type="button" onClick={() => onOpenDocuments(new URLSearchParams(selectedService.acao!.href.split("?")[1] ?? "").get("servico"))} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</button> : <Link href={studentId ? `${selectedService.acao.href}&studentId=${encodeURIComponent(studentId)}` : selectedService.acao.href} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</Link>)}
         </>}
       </PortalSheet>
@@ -473,7 +500,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
         mensalidades={paymentRows}
         dadosPagamento={dadosPagamento}
         onClose={closePayment}
-        onUploaded={(ids) => { paymentLock.current = false; refreshAfterPayment(); setRows((prev) => prev.map((r) => (ids.includes(r.id) ? { ...r, status: "em_verificacao" } : r))); setSelectedIds(prev => prev.filter(id => !ids.includes(id))); }}
+        onUploaded={(ids) => { paymentChanged.current = true; setRows((prev) => prev.map((r) => (ids.includes(r.id) ? { ...r, status: "em_verificacao" } : r))); setSelectedIds(prev => prev.filter(id => !ids.includes(id))); }}
         studentId={studentId}
       />
     </PortalPullToRefresh>

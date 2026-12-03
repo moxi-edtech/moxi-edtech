@@ -187,7 +187,7 @@ test("student dashboard reuses guarded academic and financial workspaces", () =>
   assert.match(documents, /if \(onOpenNotices\) \{ onOpenNotices\(\); return; \}/);
   for (const payment of [consolidated, service]) {
     assert.match(payment, /inline=\{Boolean\(navigation\)\}/);
-    assert.match(payment, /usePortalDrawerGuard\(open && Boolean\(selectedFile \|\| mensagem.trim\(\)\), open && sending\)/);
+    assert.match(payment, /usePortalDrawerGuard\(open && (?:dirty|Boolean\(selectedFile \|\| mensagem.trim\(\)\)), open && sending\)/);
   }
 });
 

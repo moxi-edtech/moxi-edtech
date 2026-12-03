@@ -1,0 +1,14 @@
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+CREATE SCHEMA internal;
+CREATE TABLE public.mensalidades(id uuid PRIMARY KEY, escola_id uuid, aluno_id uuid, ano_referencia int, mes_referencia int);
+CREATE TABLE public.pagamentos(id uuid PRIMARY KEY, escola_id uuid, aluno_id uuid, mensalidade_id uuid, meta jsonb DEFAULT '{}', evidence_url text, status text DEFAULT 'pending', updated_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now(), valor numeric);
+CREATE TABLE public.pagamento_intents(id uuid PRIMARY KEY, escola_id uuid, aluno_id uuid, meta jsonb DEFAULT '{}', evidence_url text, status text DEFAULT 'pending', updated_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now(), valor numeric);
+CREATE TABLE public.admin_activity_events(escola_id uuid,event_type text,event_family text,entity_type text,payload jsonb,dedupe_key text,action_label text,action_url text);
+CREATE UNIQUE INDEX activity_dedupe ON public.admin_activity_events(escola_id,dedupe_key) WHERE dedupe_key IS NOT NULL;
+CREATE TABLE public.outbox_events(escola_id uuid,event_type text,dedupe_key text,idempotency_key text,payload jsonb,tenant_scope text, UNIQUE(escola_id,dedupe_key));
+CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('fixture.school',true),'')::uuid $$;
+CREATE FUNCTION public.safe_auth_uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '00000000-0000-0000-0000-000000000001'::uuid $$;
+CREATE FUNCTION public.user_has_role_in_school(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT $1=public.current_tenant_escola_id() AND current_setting('fixture.role',true)=ANY($2) $$;
+CREATE FUNCTION public.validar_pagamento(uuid,boolean,text) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN UPDATE public.pagamentos SET status=CASE WHEN $2 THEN 'settled' ELSE 'rejected' END,meta=meta||jsonb_build_object('validacao',jsonb_build_object('aprovado',$2)) WHERE id=$1 AND status='pending'; IF NOT FOUND THEN UPDATE public.pagamento_intents SET status=CASE WHEN $2 THEN 'settled' ELSE 'rejected' END WHERE id=$1 AND status='pending'; END IF; RETURN jsonb_build_object('ok',true); END $$;
+CREATE VIEW public.vw_pagamentos_pendentes AS SELECT p.id pagamento_id,p.escola_id,p.mensalidade_id,p.aluno_id,'Aluno'::text aluno_nome,'T'::text turma_codigo,p.valor valor_esperado,p.valor valor_enviado,p.evidence_url comprovante_url,'ref'::text reference,'transferencia'::text metodo,p.created_at,''::text mensagem_aluno,'mensalidade'::text tipo_entidade,NULL::text servico_codigo,NULL::text servico_nome,'pendente'::text estado_operacional FROM pagamentos p WHERE p.status='pending' UNION ALL SELECT p.id,p.escola_id,NULL::uuid,p.aluno_id,'Aluno','T',p.valor,p.valor,p.evidence_url,'ref','transferencia',p.created_at,'','servico','DOC','Documento','pendente' FROM pagamento_intents p WHERE p.status='pending';
+

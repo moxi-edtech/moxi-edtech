@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
+import { proofSizeLimit, proofImageDimensions, PROOF_IMAGE_MAX_SIDE } from "@/lib/financeiro/proof-policy";
+import { proofExtension } from "@/lib/financeiro/manual-proof";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
@@ -27,8 +30,9 @@ export async function POST(request: Request) {
 
     const mensagem = mensagemRaw ? mensagemRaw.trim().slice(0, 500) : null;
 
-    if (file.size > 5 * 1024 * 1024) {
-      return NextResponse.json({ ok: false, error: "O arquivo excede o limite de 5MB" }, { status: 413 });
+    if (file.size === 0) return NextResponse.json({ ok: false, error: "Comprovativo vazio." }, { status: 400 });
+    if (file.size > proofSizeLimit(file.type)) {
+      return NextResponse.json({ ok: false, error: "O ficheiro excede o limite (1 MB por imagem ou 4 MB por PDF)." }, { status: 413 });
     }
 
     const alunoId = resolveSelectedStudentId({ selectedId: studentIdParam, authorizedIds, fallbackId: ctx.alunoId });
@@ -47,8 +51,35 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "A selecção contém uma mensalidade já paga" }, { status: 400 });
     }
 
-    const objectPath = `${ctx.escolaId}/${alunoId}/consolidado/${Date.now()}-${file.name.replace(/\s+/g, "_")}`;
     const bytes = Buffer.from(await file.arrayBuffer());
+    const extension = proofExtension(file.type, bytes);
+    if (!extension) return NextResponse.json({ ok: false, error: "Formato inválido. Envie PDF, JPG, PNG ou WEBP." }, { status: 415 });
+    if (extension !== "pdf") {
+      try {
+        const { width, height } = proofImageDimensions(file.type, bytes);
+        if (width < 1 || height < 1 || Math.max(width,height) > PROOF_IMAGE_MAX_SIDE) throw new Error("dimensões");
+      } catch {
+        return NextResponse.json({ ok: false, error: "A imagem precisa de ser optimizada. Selecciona novamente o ficheiro." }, { status: 415 });
+      }
+    }
+    const proofSha256 = createHash("sha256").update(bytes).digest("hex");
+    // Retry only the exact proof and group. A distinct transfer must not be
+    // reported as accepted merely because another request reserved the months.
+    const { data: pending, error: pendingError } = await routeClient.from("pagamentos")
+      .select("mensalidade_id, meta").eq("escola_id",ctx.escolaId).eq("aluno_id",alunoId)
+      .in("mensalidade_id",mensalidadeIds).eq("status","pending").not("evidence_url","is",null);
+    if (pendingError) return NextResponse.json({ok:false,error:"Não foi possível consultar o estado do pagamento."},{status:503});
+    if (pending?.length) {
+      const target = [...mensalidadeIds].sort().join(",");
+      const matches = pending.every(payment => {
+        const meta = payment.meta as {proof_sha256?: string; lote_mensalidade_ids?: string[]} | null;
+        return meta?.proof_sha256 === proofSha256 && Array.isArray(meta.lote_mensalidade_ids) && [...meta.lote_mensalidade_ids].sort().join(",") === target;
+      });
+      if (matches && new Set(pending.map(p => p.mensalidade_id)).size === mensalidadeIds.length)
+        return NextResponse.json({ok:true,status:"pending",mensalidade_ids:mensalidadeIds,idempotent:true});
+      return NextResponse.json({ok:false,error:"Já existe um comprovativo em validação. Actualiza a lista."},{status:409});
+    }
+    const objectPath = `${ctx.escolaId}/${alunoId}/consolidado/${crypto.randomUUID()}.${extension}`;
 
     const { error: uploadError } = await routeClient.storage
       .from(COMPROVATIVOS_BUCKET)
@@ -86,6 +117,7 @@ export async function POST(request: Request) {
         p_meta: {
           storage_bucket: COMPROVATIVOS_BUCKET,
           storage_path: objectPath,
+          proof_sha256: proofSha256,
           uploaded_via: "api/aluno/financeiro/comprovativo",
           aluno_id: alunoId,
         },
@@ -93,10 +125,10 @@ export async function POST(request: Request) {
     );
 
     if (rpcError || rpcData?.ok !== true) {
-      await routeClient.storage.from(COMPROVATIVOS_BUCKET).remove([objectPath]);
+      if (!rpcError || rpcError.message?.startsWith("STATE:") || rpcError.message?.startsWith("DATA:") || rpcError.message?.startsWith("AUTH:")) await routeClient.storage.from(COMPROVATIVOS_BUCKET).remove([objectPath]);
       return NextResponse.json(
         { ok: false, error: rpcError?.message || rpcData?.error || "Falha ao registrar pagamento pendente" },
-        { status: 500 },
+        { status: rpcError?.message?.startsWith("STATE:") ? 409 : 500 },
       );
     }
 

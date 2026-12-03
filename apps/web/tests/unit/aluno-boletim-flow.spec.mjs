@@ -69,6 +69,8 @@ test('não desbloqueia por comprovativo pendente, cancelado, gratuito ou liquida
     { valor_cobrado: 0 },
     { pagamento_intents: [{ status: 'pending' }] },
     { pagamento_intents: [{ status: 'draft' }] },
+    { pagamento_intents: [{ status: 'failed' }] },
+    { pagamento_intents: [{ status: 'rejected' }] },
     { pagamento_intents: [] },
   ]) {
     const order = { ...GRANT, ...variant };
@@ -86,9 +88,17 @@ test('validação pela secretaria muda a autorização sem login adicional', asy
   const db = bancoFalso({ servico_pedidos: [pedido] });
   const scope = { escolaId: ESCOLA_A, alunoId: A, matriculaId: MAT_A };
   assert.equal((await checkBoletimAccess(db, scope)).granted, false);
+  // A rejected proof, or just conceding the service without settlement,
+  // must never unlock the student's grades.
+  pedido.pagamento_intents[0].status = 'failed';
+  assert.equal((await checkBoletimAccess(db, scope)).granted, false);
   pedido.status = 'granted';
+  assert.equal((await checkBoletimAccess(db, scope)).granted, false);
   pedido.pagamento_intents[0].status = 'settled';
   assert.equal((await checkBoletimAccess(db, scope)).granted, true);
+  assert.equal((await checkBoletimAccess(db, { ...scope, matriculaId: MAT_B })).granted, false);
+  assert.equal((await checkBoletimAccess(db, { ...scope, escolaId: ESCOLA_B })).granted, false);
+  assert.equal((await checkBoletimAccess(db, { ...scope, alunoId: B })).granted, false);
 });
 
 test('falha da consulta financeira bloqueia acesso, não inventa estado de pagamento', async () => {

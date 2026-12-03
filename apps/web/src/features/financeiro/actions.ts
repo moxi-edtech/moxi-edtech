@@ -150,28 +150,32 @@ export async function registrarPagamentoAction(payload: RegistrarPagamentoPayloa
 /**
  * Obtém a lista de pagamentos pendentes de validação (comprovativos enviados por alunos).
  */
-export async function getPagamentosPendentes(escolaId: string) {
+export async function getPagamentosPendentes(escolaId: string, options: {page?:number; pageSize?:number; search?:string; entity?:string} = {}) {
   const supabase = await createClient();
+  const resolvedEscolaId = await requireFinanceiroAccess(supabase, escolaId);
+  const pageSize = Math.max(1, Math.min(50, Number.isInteger(options.pageSize) ? options.pageSize! : 10));
+  const page = Math.max(1, Number.isSafeInteger(options.page) ? options.page! : 1);
+  const offset = (page-1)*pageSize;
+  let query = (supabase as any).from("vw_recebimentos_manuais").select("*", {count:"exact"}).eq("escola_id",resolvedEscolaId);
+  if(options.entity==="mensalidade"||options.entity==="servico") query=query.eq("tipo_entidade",options.entity);
+  const search=typeof options.search==="string"?options.search.trim().slice(0,100).replace(/[\\%_*]/g," "):"";
+  if(search.trim()) query=query.ilike("search_text", `%${search}%`);
+  const [list,summary]=await Promise.all([
+    query.order("estado_operacional",{ascending:true}).order("created_at",{ascending:true}).order("pagamento_id",{ascending:true}).range(offset,offset+pageSize-1),
+    (supabase as any).from("vw_recebimentos_manuais_resumo").select("tipo_entidade,quantidade,total").eq("escola_id",resolvedEscolaId),
+  ]);
+  if(list.error||summary.error)throw new Error("Não foi possível consultar os recebimentos.");
+  return {rows:list.data??[],total:list.count??0,summary:(summary.data??[]) as {tipo_entidade:string;quantidade:number;total:number}[]};
+}
 
-  try {
-    const resolvedEscolaId = await requireFinanceiroAccess(supabase, escolaId);
-
-    const { data, error } = await supabase
-      .from("vw_pagamentos_pendentes")
-      .select("*")
-      .eq("escola_id", resolvedEscolaId)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("Erro ao buscar pagamentos pendentes:", error);
-      return [];
-    }
-
-    return data;
-  } catch (error) {
-    console.error("Sem permissão para listar pagamentos pendentes:", error);
-    return [];
-  }
+export async function getManualReceivingCount(escolaId: string) {
+  const supabase = await createClient();
+  const schoolId = await requireFinanceiroAccess(supabase, escolaId);
+  const { count, error } = await (supabase as any).from("vw_recebimentos_manuais")
+    .select("pagamento_id", { count: "exact", head: true }).eq("escola_id", schoolId)
+    .eq("estado_operacional", "comprovativo_enviado");
+  if (error) throw new Error("Não foi possível consultar os recebimentos.");
+  return { schoolId, count: count ?? 0 };
 }
 
 /**
@@ -267,7 +271,7 @@ export async function validarPagamentoAction(
     const pagamentoEscolaId = await resolvePagamentoEscolaId(supabase, pagamentoId);
     await requireFinanceiroAccess(supabase, pagamentoEscolaId);
 
-    const { data, error } = await supabase.rpc("validar_pagamento", {
+    const { data, error } = await (supabase as any).rpc("validar_lote_pagamentos", {
       p_pagamento_id: pagamentoId,
       p_aprovado: aprovado,
       p_mensagem_secretaria: mensagemSecretaria || undefined,

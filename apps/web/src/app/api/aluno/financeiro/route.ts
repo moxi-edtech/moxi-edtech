@@ -1,5 +1,6 @@
 // @kf2 allow-scan
 import { NextResponse } from "next/server";
+import { angolaDate } from "@/lib/financeiro/payment-priority";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
@@ -52,8 +53,8 @@ export async function GET(request: Request) {
       .eq("escola_id", ctx.escolaId)
       .gte("ano_referencia", fromAno)
       .lte("ano_referencia", toAno)
-      .order("ano_referencia", { ascending: false })
-      .order("mes_referencia", { ascending: false }).order("id", { ascending: false });
+      .order("ano_referencia", { ascending: true })
+      .order("mes_referencia", { ascending: true }).order("id", { ascending: true });
 
     if (mensError) throw mensError;
 
@@ -131,18 +132,36 @@ export async function GET(request: Request) {
     }
 
     // 4. Mapear status pendente real baseado no Ledger (opcional, ou manter o flag da tabela legada)
-    const hoje = new Date().toISOString().slice(0, 10);
+    const proofByMonthly = new Map<string, {status:string; reason:string|null; at:string|null}>();
+    if(mensalidadeIds.length){
+      const {data:proofs,error:proofError}=await supabase.from("pagamentos")
+        .select("mensalidade_id,status,meta,updated_at").eq("escola_id",ctx.escolaId).eq("aluno_id",alunoId)
+        .in("mensalidade_id",mensalidadeIds).in("status",["pending","rejected","settled"]).not("evidence_url","is",null)
+        .order("updated_at",{ascending:false});
+      if(proofError)throw proofError;
+      for(const p of proofs??[]){
+        if(!p.mensalidade_id)continue;
+        const previous=proofByMonthly.get(p.mensalidade_id);
+        if(previous&&(previous.status==="pending"||p.status!=="pending"))continue;
+        const meta=p.meta as {validacao?:{mensagem_secretaria?:string}}|null;
+        proofByMonthly.set(p.mensalidade_id,{status:p.status,reason:meta?.validacao?.mensagem_secretaria??null,at:p.updated_at});
+      }
+    }
+    const hoje = angolaDate();
     const rows = (mensalidades || []).map((m) => {
       const competencia = `${m.ano_referencia}-${String(m.mes_referencia).padStart(2, "0")}`;
       const vencimento = m.data_vencimento ?? "";
       let status = m.status;
-      if (status === "pendente" && vencimento < hoje) status = "atrasado";
+      const proof=proofByMonthly.get(m.id);
+      if(proof?.status==="pending" && !["pago","isento","cancelado"].includes(status??"")) status="em_verificacao";
+      if (status === "pendente" && vencimento && vencimento < hoje) status = "atrasado";
       return { 
         id: m.id, 
         competencia, 
         valor: Math.max(Number(m.valor_previsto ?? m.valor ?? 0) - Number(m.valor_pago_total ?? 0), 0),
         vencimento, 
         status, 
+        comprovativo_rejeitado: proof?.status==="rejected"&&!["pago","isento","cancelado"].includes(status??"")?proof.reason:null,
         pago_em: m.data_pagamento_efetiva,
         recibo_id: reciboByMensalidadeId.get(m.id) ?? null,
         bolsa_isencao_integral: Boolean(m.bolsa_isencao_integral),
@@ -177,6 +196,7 @@ export async function GET(request: Request) {
         total_pendente: saldoConsolidado > 0 ? saldoConsolidado : 0,
         em_dia: saldoConsolidado <= 0
       },
+      comprovativo_status: {pendentes: rows.filter(r=>r.status==="em_verificacao").length,ultimo_envio_em: [...proofByMonthly.values()].filter(p=>p.status==="pending"&&p.at).map(p=>p.at!).sort().reverse()[0]??null},
       dados_pagamento,
       fonte: "financeiro_ledger (SSOT)"
     }, { headers: { "Cache-Control": "no-store" } });

@@ -10,6 +10,8 @@ on:
       - 'apps/web/scripts/visual/portais-screenshot.mjs'
       - 'apps/web/scripts/visual/portal-motion-performance.mjs'
       - 'apps/web/scripts/visual/portal-context-sheets.mjs'
+      - 'apps/web/scripts/visual/portal-multi-proof.mjs'
+      - 'apps/web/src/lib/financeiro/proof-*.ts'
       - 'apps/web/src/components/portal/ui/PortalSheet.tsx'
       - 'apps/web/src/components/aluno/financeiro-portal/PaymentDrawer.tsx'
       - 'apps/web/src/components/aluno/layout/ServicePaymentDrawer.tsx'
@@ -91,6 +93,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/portal-context-sheets.mjs
+      - name: Multi-proof upload, compression and partial retry
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/portal-multi-proof.mjs
       - name: Grade autosave and manual retry in both numeric scales
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
