@@ -5,6 +5,9 @@ import { Loader2, FileText, Image as ImageIcon, CheckCircle2, XCircle } from "lu
 import { isBoletimServiceCode } from "@/lib/aluno/boletimAccess";
 import { usePagamentosPendentes, type PagamentoPendenteRow, type PagamentosPendentesFilters } from "@/hooks/usePagamentosPendentes";
 import { competenceLabel } from "@/lib/financeiro/payment-priority";
+import { ReceivingWorkspaceTabs, ReceivingDate } from "@/components/financeiro/ReceivingWorkspaceTabs";
+import { ReceivingPeriodControl } from "@/components/financeiro/ReceivingPeriodControl";
+import { nextReceiving } from "@/lib/financeiro/receiving-history";
 import { ManualProofPreview } from "@/components/financeiro/ManualProofPreview";
 import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import { useRematriculaBalcao } from "@/hooks/useRematriculaBalcao";
@@ -12,7 +15,7 @@ import type { RematriculaPaymentItem } from "@/hooks/useRematriculaBalcao";
 import { RematriculaBalcaoModal } from "@/components/secretaria/RematriculaBalcaoModal";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 
 const kwanza = new Intl.NumberFormat("pt-AO", {
   style: "currency",
@@ -35,16 +38,19 @@ type RematriculaTarget = {
 };
 
 export default function PagamentosPendentesWindow({ escolaId }: { escolaId: string }) {
-  return <PagamentosPendentesScope key={escolaId} escolaId={escolaId} />;
+  const guard=useRef<(() => boolean)|null>(null);
+  return <ReceivingWorkspaceTabs key={escolaId} escolaId={escolaId} guard={guard} pending={<PagamentosPendentesScope key={escolaId} escolaId={escolaId} guard={guard}/>}/>;
 }
 
-function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
+function PagamentosPendentesScope({ escolaId,guard }: { escolaId: string;guard:MutableRefObject<(()=>boolean)|null> }) {
   const { success, error: toastError } = useToast();
   const confirm = useConfirm();
   const [decisionNotice, setDecisionNotice] = useState<{ tone: "success" | "info"; title: string; detail: string; alunoId?: string } | null>(null);
   const [filters, setFilters] = useState<PagamentosPendentesFilters>({ origem: "todos", estado: "todos", prioridade: "todos" });
   const [actionError, setActionError] = useState<{ pagamentoId: string; aprovado: boolean; message: string } | null>(null);
   const [approvalRow, setApprovalRow] = useState<PagamentoPendenteRow | null>(null);
+  const reviewLock=useRef(false);
+  const [reviewBusy,setReviewBusy]=useState(false);
   const reviewOpener = useRef<HTMLButtonElement | null>(null);
   const queueTitle = useRef<HTMLHeadingElement | null>(null);
   const restoreReviewFocus = () => {
@@ -80,7 +86,8 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
     reload,
     validar,
   } = usePagamentosPendentes(15, queryFilters, escolaId);
-  useVisibleQueueRefresh(() => reload(true), loading || Boolean(approvalRow) || Object.values(actioningById).some(Boolean), escolaId);
+  useVisibleQueueRefresh(async()=>{await reload(true)}, loading || Boolean(approvalRow) || reviewBusy || Object.values(actioningById).some(Boolean), escolaId);
+  useLayoutEffect(()=>{guard.current=()=>reviewLock.current||Boolean(approvalRow)||Object.values(actioningById).some(Boolean)||Boolean(rematricula.modalOpen);return()=>{guard.current=null};},[guard,approvalRow,actioningById,rematricula.modalOpen]);
 
   useEffect(() => {
     if (!openRematriculaAfterApproval || rematriculaAutoOpenHandled.current || !rematriculaTarget || rematricula.loading || !rematricula.service) return;
@@ -151,13 +158,19 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
       }
     }
     success(aprovado ? "Decisão concluída e registada." : "Rejeição registada com motivo.");
+    return result.freshRows;
   }
 
-  async function confirmApproval() {
-    if (!approvalRow) return;
+  async function confirmApproval(advance=false) {
+    if (!approvalRow || reviewLock.current) return;
     const pagamentoId = approvalRow.pagamento_id;
-    setApprovalRow(null);
-    await handleAction(pagamentoId, true);
+    const rematriculaReview=approvalRow.servico_codigo==="SERV_REMATRICULA";
+    reviewLock.current=true;setReviewBusy(true);
+    if(rematriculaReview)setApprovalRow(null);
+    try {
+      const fresh=await handleAction(pagamentoId, true);
+      setApprovalRow(advance&&!rematriculaReview&&fresh?nextReceiving(fresh,escolaId,pagamentoId):null);
+    } finally {reviewLock.current=false;setReviewBusy(false);}
   }
 
   return (
@@ -200,6 +213,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
         </label>
       </div>
 
+      <ReceivingPeriodControl value={filters.period??{period:"all"}} onChange={period=>setFilters(prev=>({...prev,period}))}/>
       {rows.some((row) => row.estado_operacional === "comprovativo_enviado" && row.idade_horas >= 24) ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <div>
@@ -282,6 +296,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
                   <span className="text-muted-foreground">Tipo<p className="mt-0.5 font-bold text-foreground">{isBoletim ? "Boletim de notas" : isRematricula ? "Rematrícula" : row.competencias?.length ? [...row.competencias].sort().map(competenceLabel).join(" · ") : row.servico_nome || "Propina"}</p></span>
                   <span className="text-muted-foreground">Valor enviado<p className="mt-0.5 font-bold text-foreground">{kwanza.format(Number(row.valor_enviado || 0))}</p></span>
                 </div>
+                <div className="mt-2 text-xs text-muted-foreground">Enviado em: <ReceivingDate value={row.comprovativo_enviado_em}/></div>
                 {row.mensagem_aluno ? <p className="mt-2 rounded-xl bg-blue-50 p-3 text-xs text-blue-900"><strong>Mensagem:</strong> {row.mensagem_aluno}</p> : null}
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <button type="button" onClick={event => openReceipt(row, event.currentTarget)} disabled={actioning} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground disabled:opacity-50"><CheckCircle2 aria-hidden className="h-4 w-4" /> {row.comprovante_url ? "Ver comprovativo" : "Rever pedido"}</button>
@@ -300,7 +315,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
                 <th className="px-4 py-3">Esperado</th>
                 <th className="px-4 py-3">Enviado</th>
                 <th className="px-4 py-3">Comprovante</th>
-                <th className="px-4 py-3">Criado em</th>
+                <th className="px-4 py-3">Enviado em</th>
                 <th className="px-4 py-3 text-right">Ações</th>
               </tr>
             </thead>
@@ -341,13 +356,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
                       )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {new Date(row.created_at).toLocaleString("pt-PT", {
-                        day: "2-digit",
-                        month: "2-digit",
-                        year: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      <ReceivingDate value={row.comprovativo_enviado_em}/>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
@@ -449,10 +458,11 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
       )}
       <RecebimentoApprovalModal
         row={approvalRow}
-        onClose={() => setApprovalRow(null)}
+        onClose={() => {if(!reviewLock.current)setApprovalRow(null)}}
         onRestoreFocus={restoreReviewFocus}
         onConfirm={() => void confirmApproval()}
-        confirming={Boolean(approvalRow && actioningById[approvalRow.pagamento_id])}
+        onConfirmNext={() => void confirmApproval(true)}
+        confirming={reviewBusy || Boolean(approvalRow && actioningById[approvalRow.pagamento_id])}
       />
     </section>
   );
@@ -463,12 +473,14 @@ function RecebimentoApprovalModal({
   onClose,
   onRestoreFocus,
   onConfirm,
+  onConfirmNext,
   confirming,
 }: {
   row: PagamentoPendenteRow | null;
   onClose: () => void;
   onRestoreFocus: () => void;
   onConfirm: () => void;
+  onConfirmNext: () => void;
   confirming: boolean;
 }) {
   if (!row) return null;
@@ -508,6 +520,7 @@ function RecebimentoApprovalModal({
           <button type="button" onClick={onClose} disabled={confirming} className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground disabled:opacity-50">
             Cancelar
           </button>
+          {!isRematricula && row.comprovante_url && <button type="button" onClick={onConfirmNext} disabled={confirming} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground disabled:opacity-50">Confirmar e rever próximo</button>}
           <button type="button" onClick={onConfirm} disabled={confirming} className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">
             {confirming ? "A processar..." : actionLabel}
           </button>
@@ -524,6 +537,7 @@ function RecebimentoApprovalModal({
           <Detail label="Propina ou serviço" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? row.servico_nome || "Serviço escolar" : "Mensalidade"} />
           <Detail label="Valor esperado" value={kwanza.format(Number(row.valor_esperado || 0))} />
           <Detail label="Valor declarado" value={kwanza.format(Number(row.valor_enviado || 0))} />
+          <div className="rounded-xl border border-border p-3"><p className="text-xs text-muted-foreground">Enviado em (Angola)</p><ReceivingDate value={row.comprovativo_enviado_em}/></div>
         </div>
         {row.comprovante_url && <ManualProofPreview payment={row} />}
         <details className="rounded-xl border border-border px-3 text-sm">
