@@ -2111,18 +2111,6 @@ html{scroll-behavior:smooth}body{background:var(--bg);color:var(--t1);font-size:
 }
 
 /* Product-first media: intrinsic proportions, no viewport-height crop of devices. */
-.product-film--interface .product-film-frame {
-  aspect-ratio: auto;
-  background: var(--s1);
-  border: 1px solid var(--bd);
-  border-radius: 12px;
-  box-shadow: none;
-}
-.product-film--interface .product-film-frame > img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
 .dashboard .dashboard-visual::before { display: none; }
 .portais .portais-swap { align-items: center; }
 .portais .portais-swap-media {
