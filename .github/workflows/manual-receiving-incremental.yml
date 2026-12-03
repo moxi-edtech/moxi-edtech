@@ -1,0 +1,49 @@
+name: Manual receipts — installed PostgreSQL 17 contract (no replay)
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*manual_payment_receiving_v2.sql'
+      - 'supabase/ops/tests/manual_receiving_installed_*.sql'
+      - 'apps/web/src/features/financeiro/actions.ts'
+      - '.github/workflows/manual-receiving-incremental.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installed-receipts-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: manual_receipts_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGPASSWORD: fixture
+      PGUSER: postgres
+      PGDATABASE: manual_receipts_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Guard scope of historical replay exception
+        if: github.event.pull_request.number == 533
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- supabase/migrations/)
+          test "$changed" = "supabase/migrations/20280109000000_manual_payment_receiving_v2.sql"
+      - name: Installed schema projection from current catalogue and synthetic actors
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_installed_bootstrap.sql
+      - name: Apply only the original incremental migration
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280109000000_manual_payment_receiving_v2.sql
+      - name: Verify RLS, actual allocator and validator, batches, deduplication and service decisions
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_installed_assert.sql

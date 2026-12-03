@@ -201,6 +201,8 @@ try {
     const pending=new Promise(resolve=>{release=resolve});
     await page.route("**/api/aluno/financeiro/comprovativo",async route=>{
       requests++;
+      const multipart=route.request().postData();
+      assert.ok(multipart?.includes("00000000-0000-4000-8000-000000000401")&&multipart?.includes("00000000-0000-4000-8000-000000000403"),"upload must contain both selected propinas");
       await pending;
       await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({ok:true})});
     });
@@ -208,7 +210,7 @@ try {
       await page.goto(base+"/?story=portal-payment-sheet");
       const opener=page.getByRole("button",{name:"Pagar propinas"});
       await opener.click();
-      const sheet=page.getByRole("dialog",{name:"Pagamento consolidado"});
+      const sheet=page.getByRole("dialog",{name:"Pagar propinas"});
       await sheet.waitFor();
       await sheet.evaluate(async el=>{await Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})))});
       assert.ok(await sheet.evaluate(el=>{const r=el.getBoundingClientRect();return r.bottom<=innerHeight+1&&r.top>=0&&r.width<=innerWidth+1&&el.contains(document.activeElement)}),"sheet geometry or initial focus");
@@ -218,9 +220,9 @@ try {
       await opener.click();
       await sheet.waitFor();
       await sheet.locator('input[type="file"]').setInputFiles({name:"fixture.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4 fixture")});
-      await sheet.getByText("Ficheiro seleccionado:",{exact:false}).waitFor();
+      assert.equal(await sheet.locator('input[type="file"]').evaluate(input=>input.files?.[0]?.name),"fixture.pdf");
       assert.equal(requests,0,"selection triggered upload");
-      const submit=sheet.getByRole("button",{name:"Confirmar e enviar comprovativo"});
+      const submit=sheet.getByRole("button",{name:"Enviar comprovativo"});
       await submit.click();
       await page.waitForFunction(()=>document.querySelector('[role="dialog"] button[disabled]')!==null);
       await page.keyboard.press("Escape");
@@ -334,7 +336,7 @@ try {
       });
       await page.goto(base+"/?story=portal-finance-context");
       const filter=page.getByRole("button",{name:/Filtrar período/});
-      await page.getByRole("heading",{name:"Mensalidades"}).waitFor();
+      await page.getByRole("heading",{name:"Propinas",exact:true}).waitFor();
       await filter.click();
       const filterSheet=page.getByRole("dialog",{name:"Filtrar período"});
       const oldFrom=Number(await filterSheet.getByRole("combobox",{name:"De",exact:true}).inputValue());
@@ -347,17 +349,16 @@ try {
       assert.equal(financeRequests,count,"draft filters requested data");
       await filterSheet.getByRole("button",{name:"Aplicar filtro"}).click();
       await filterSheet.waitFor({state:"hidden"});
-      await page.getByRole("button",{name:new RegExp(String(oldTo-1)+"-11")}).click();
-      const monthly=page.getByRole("dialog",{name:/Propina/});
+      await page.getByRole("button",{name:new RegExp("Novembro de "+String(oldTo-1))}).click();
+      const monthly=page.getByRole("dialog",{name:/^Propina · Novembro de /});
       await monthly.getByText("Saldo por liquidar").waitFor();
-      await monthly.getByRole("button",{name:"Enviar comprovativo"}).click();
-      const single=page.getByRole("dialog",{name:"Pagamento consolidado"});
+      await monthly.getByRole("button",{name:"Pagar propina",exact:true}).click();
+      const single=page.getByRole("dialog",{name:"Pagar propina"});
       await single.waitFor();
       await page.keyboard.press("Escape");
       await single.waitFor({state:"hidden"});
-      await monthly.waitFor();
-      await page.keyboard.press("Escape");
       await monthly.waitFor({state:"hidden"});
+      assert.equal(await page.getByRole("dialog").count(),0,"payment must not leave a second dialog open");
       await page.getByRole("button",{name:/Declaração sintética/}).click();
       const service=page.getByRole("dialog",{name:"Declaração sintética"});
       await service.getByText("FIX-01").waitFor();
@@ -469,11 +470,11 @@ async function validateDashboardNavigation() {
     await assertNoRepeat(["/api/aluno/financeiro"], async () => {
       await click(dialog,/^Filtrar período/);
       await dialog.getByRole("region",{name:"Filtrar período"}).getByRole("button",{name:"Voltar"}).click();
-      await click(dialog,/2026-11/);
-      await click(dialog,"Enviar comprovativo");
-      await dialog.getByRole("region",{name:"Pagamento consolidado"}).waitFor();
+      await click(dialog,/Novembro de 2026/);
+      await dialog.getByRole("region",{name:"Propina · Novembro de 2026",exact:true}).getByRole("button",{name:"Pagar propina",exact:true}).click();
+      await dialog.getByRole("region",{name:"Pagar propina",exact:true}).waitFor();
       assert.equal(await page.getByRole("dialog").count(),1);
-      await dialog.getByRole("region",{name:"Pagamento consolidado"}).getByRole("button",{name:"Voltar",exact:true}).first().click();
+      await dialog.getByRole("region",{name:"Pagar propina"}).getByRole("button",{name:"Voltar",exact:true}).first().click();
     }, "Financeiro: filtro sem aplicar, propina e pagamento sem confirmar");
     await click(dialog,/Serviço sintético/);
     await child(/Secretaria Digital/,"Documentos e serviços");

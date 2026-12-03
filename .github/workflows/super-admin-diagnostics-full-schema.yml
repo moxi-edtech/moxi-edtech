@@ -13,13 +13,15 @@ permissions:
   contents: read
 jobs:
   full-schema:
-    # Explicit scope exception: PR #517 historical replay deferred by owner.
-    # Manual dispatch and all other PRs retain the original replay gate.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number != 517
+    # Scope exceptions authorised by owner: #517 and #533 (manual receipts).
+    # #533 has a separate PostgreSQL 17 installed-contract gate; no historical replay.
+    # Manual dispatch and every other PR retain the original replay gate.
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.number != 517 && github.event.pull_request.number != 533)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      PGURL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+      PGURL: postgresql://postgres@127.0.0.1:54322/postgres
+      PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
         with:

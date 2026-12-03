@@ -31,3 +31,9 @@ Transferências bancárias (incluindo aplicações bancárias) e upload de compr
 - Dados bancários copiáveis e fluxo de upload comum; assinatura dos ficheiros verificada no servidor e nomes de objecto aleatórios.
 - Fila agrupada por lote real, validação por RPC partilhada, eventos genéricos persistentes, pré-visualização por acesso autorizado com URL curta e e-mail em outbox.
 - Migração nova 20280109000000; nenhuma migração histórica alterada. Homologar incrementalmente e não aplicar em produção antes dos gates.
+
+## Homologação incremental — 03/12/2026
+
+- PostgreSQL 17: migration original testada com a projecção do catálogo instalado (view de pendências, funções reais de autorização/validação/alocação e políticas SELECT/UPDATE/ALL recuperadas por consulta read-only em produção). Dados e actores sintéticos; não é um dump integral. Helpers de Auth/centro são simulados para esta fixture, não há replay de migrações antigas nem alterações à produção.
+- O gate dedicado valida a autorização, a separação entre escolas, agrupamento e montante, imutabilidade, idempotência e alocação financeira, confirmação de serviço, rejeição, deduplicação de eventos/e-mail e grants anon.
+- PR #533: excepção circunscrita aos dois jobs de replay histórico; mantém os restantes contratos e o replay manual e de outras PRs. O gate novo verifica que só a migration desta frente muda. O dump integral está bloqueado por permissões da ligação, pelo que a homologação é de contratos instalados relevantes, não de todos os triggers de produção.

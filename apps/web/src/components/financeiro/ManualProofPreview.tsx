@@ -12,6 +12,6 @@ export function ManualProofPreview({ payment }: { payment: Payment }) {
       <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-primary"><FileText className="h-4 w-4"/>Comprovativo</h3>
       <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-xs font-semibold"><ExternalLink aria-hidden className="h-4 w-4"/>Abrir comprovativo</a>
     </div>
-    <iframe src={href} title="Pré-visualização do comprovativo" sandbox="" loading="lazy" referrerPolicy="no-referrer" className="hidden h-[360px] w-full rounded-xl border border-border bg-white md:block"/>
+    <iframe src={href} title="Pré-visualização do comprovativo" sandbox="" loading="lazy" referrerPolicy="no-referrer" className="hidden h-[360px] w-full rounded-xl border border-border bg-card md:block"/>
   </section>;
 }
