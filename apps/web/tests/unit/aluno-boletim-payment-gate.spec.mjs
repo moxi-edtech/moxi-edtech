@@ -44,7 +44,7 @@ test('a secretaria confirma o pagamento no mesmo fluxo de recebimentos e alerta 
   assert.match(source, /isBoletim \? "Confirmar e disponibilizar notas"/);
   assert.match(source, /onConfirm=\{\(\) => void confirmApproval\(\)\}/);
   assert.match(source, /onClick=\{onConfirm\}/);
-  assert.match(source, /async function confirmApproval\(\)[\s\S]*?await handleAction\(pagamentoId, true\)/);
+  assert.match(source, /async function confirmApproval\(advance=false\)[\s\S]*?await handleAction\(pagamentoId, true\)/);
   assert.match(source, /const result = await validar\(pagamentoId, aprovado, mensagemSecretaria\);\s*if \(!result.ok\) \{[\s\S]*?return;\s*\}/);
   assert.match(source, /title: aprovado[\s\S]*?isBoletim \? "Boletim de notas liberado"/);
   const hook = read('hooks/usePagamentosPendentes.ts');
