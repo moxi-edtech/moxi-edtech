@@ -11,6 +11,8 @@ on:
       - 'apps/web/scripts/visual/portal-motion-performance.mjs'
       - 'apps/web/scripts/visual/portal-context-sheets.mjs'
       - 'apps/web/scripts/visual/portal-multi-proof.mjs'
+      - 'apps/web/scripts/visual/portal-finance-summary.mjs'
+      - 'apps/web/src/components/aluno/tabs/TabFinanceiro.tsx'
       - 'apps/web/src/lib/financeiro/proof-*.ts'
       - 'apps/web/src/components/portal/ui/PortalSheet.tsx'
       - 'apps/web/src/components/aluno/financeiro-portal/PaymentDrawer.tsx'
@@ -93,6 +95,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/portal-context-sheets.mjs
+      - name: Compact student finance summary and proof notice
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/portal-finance-summary.mjs
       - name: Multi-proof upload, compression and partial retry
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs

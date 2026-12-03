@@ -4,9 +4,8 @@ import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh"
 
 import { Fragment, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import Link from "next/link";
-import { Check, Filter, Wallet, ArrowUpCircle, ArrowDownCircle, Printer, Loader2 } from "lucide-react";
+import { Check, Clock, Filter, Wallet, ArrowUpCircle, ArrowDownCircle, Printer, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { StudentAppyPayButton } from "@/components/financeiro/AppyPayReferenceButton";
 import { PaymentDrawer } from "@/components/aluno/financeiro-portal/PaymentDrawer";
@@ -261,16 +260,27 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       </PortalSheet>
       {fetchError && <p role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-foreground">{fetchError} <button type="button" onClick={() => void refresh()} className="font-semibold underline">Tentar novamente</button></p>}
       {!ready ? <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">{loading ? "A carregar o período seleccionado…" : "Dados do período indisponíveis."}</p> : <>
-      <div className="grid gap-3 md:grid-cols-3" aria-label="Resumo financeiro">
-        <AcaoRapidaCard dashboardCompact mobileCompact emphasizeSublabel label="Por pagar" icon={<Wallet />}
-          unavailable={!resumo} needsAttention={Boolean(resumo && resumo.total_pendente > 0)}
-          sublabel={resumo ? money.format(resumo.total_pendente) : "Dados indisponíveis"} />
-        <AcaoRapidaCard dashboardCompact mobileCompact emphasizeSublabel label="Total pago" icon={<Check />}
-          unavailable={!resumo} sublabel={resumo ? money.format(resumo.total_pago) : "Dados indisponíveis"} />
-        <AcaoRapidaCard dashboardCompact mobileCompact emphasizeSublabel label="Saldo atual" icon={<ArrowUpCircle />}
-          unavailable={!resumo} needsAttention={Boolean(resumo && resumo.saldo_consolidado > 0)}
-          sublabel={resumo ? money.format(resumo.saldo_consolidado) : "Dados indisponíveis"} />
-      </div>
+      <section aria-label="Resumo financeiro" className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4">
+        <h2 className="text-sm font-semibold text-primary">Resumo financeiro</h2>
+        {resumo ? (
+          <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3">
+            <div className="min-w-0">
+              <dt className="text-xs text-muted-foreground">Por pagar</dt>
+              <dd className="mt-1 break-words text-xl font-semibold tabular-nums text-foreground sm:text-2xl">{money.format(resumo.total_pendente)}</dd>
+            </div>
+            <div className="min-w-0 border-l border-border pl-3">
+              <dt className="text-xs text-muted-foreground">Total pago</dt>
+              <dd className="mt-1 break-words text-xl font-semibold tabular-nums text-foreground sm:text-2xl">{money.format(resumo.total_pago)}</dd>
+            </div>
+            {resumo.saldo_consolidado !== resumo.total_pendente && (
+              <div className="col-span-2 flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-2">
+                <dt className="text-xs text-muted-foreground">{resumo.saldo_consolidado < 0 ? "Saldo a favor" : "Saldo actual"}</dt>
+                <dd className="break-words text-sm font-semibold tabular-nums text-foreground">{money.format(resumo.saldo_consolidado < 0 ? -resumo.saldo_consolidado : resumo.saldo_consolidado)}</dd>
+              </div>
+            )}
+          </dl>
+        ) : <p className="mt-2 text-sm text-muted-foreground">Dados indisponíveis</p>}
+      </section>
 
       {bolsaVigente && (
         <section aria-label="Bolsa de estudo do ano letivo atual" className="flex items-start gap-3 rounded-xl border border-klasse-green/20 bg-klasse-green/5 p-4">
@@ -295,22 +305,17 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
 
 
       {comprovativoStatus && comprovativoStatus.pendentes > 0 ? (
-        <section className="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/40">
-          <p className="text-xs font-medium text-amber-700 dark:text-amber-300">Comprovativo</p>
-          <p className="mt-1 text-sm font-semibold text-amber-900 dark:text-amber-200">
-            Comprovativo enviado, aguardando validação da secretaria.
-          </p>
-          <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">
-            Último envio: {comprovativoStatus.ultimo_envio_em
-              ? new Date(comprovativoStatus.ultimo_envio_em).toLocaleString("pt-PT", {
-                  day: "2-digit",
-                  month: "2-digit",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })
-              : "—"}
-          </p>
+        <section aria-label="Comprovativos em verificação" role="status" className="flex min-w-0 items-start gap-2.5 rounded-xl border border-klasse-gold/50 bg-amber-50 px-3 py-2.5 dark:bg-card">
+          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-900 dark:text-foreground" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold leading-5 text-amber-900 dark:text-foreground">Comprovativos em verificação</p>
+            <p className="text-xs leading-5 text-amber-900 dark:text-muted-foreground">
+              Aguarda validação da secretaria.
+              {comprovativoStatus.ultimo_envio_em && <> · Último envio: {new Date(comprovativoStatus.ultimo_envio_em).toLocaleString("pt-PT", {
+                day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+              })}</>}
+            </p>
+          </div>
         </section>
       ) : null}
 

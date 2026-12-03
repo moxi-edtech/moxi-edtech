@@ -138,9 +138,10 @@ test("restante portal do aluno usa cards compartilhados sem alterar operações"
     read("app/(portal-aluno)/aluno/atividades/page.tsx"),
     read("app/(portal-aluno)/aluno/atividades/[id]/page.tsx"),
   ]);
-  for (const page of [finance, schedule, attendance, subjects]) assert.match(page, /dashboardCompact mobileCompact/);
+  for (const page of [schedule, attendance, subjects]) assert.match(page, /dashboardCompact mobileCompact/);
   assert.match(card, /emphasizeSublabel = false/);
-  assert.match(finance, /label="Por pagar"[\s\S]*?resumo\.total_pendente/);
+  assert.match(finance, /aria-label="Resumo financeiro"[\s\S]*?Por pagar[\s\S]*?resumo\.total_pendente/);
+  assert.match(finance, /resumo\.saldo_consolidado !== resumo\.total_pendente/);
   assert.match(finance, /<PaymentDrawer/);
   assert.match(finance, /<StudentAppyPayButton/);
   assert.doesNotMatch(finance, /Timeline SSOT|Livro Razão/);
