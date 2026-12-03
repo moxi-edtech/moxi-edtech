@@ -58,7 +58,7 @@
   background: #f7faf8;
 }
 
-.screen img {
+.screen > img {
   display: block;
   width: 100%;
   height: 100%;
