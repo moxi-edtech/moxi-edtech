@@ -94,7 +94,7 @@ function PricingPlanCard({ plan, appUrl, billing }: {
           <input aria-label="Ajustar alunos Premium" type="range" min={PREMIUM_INCLUDED_STUDENTS}
             max={Math.max(10000, quoteStudents)} step={1} value={Math.max(PREMIUM_INCLUDED_STUDENTS, quoteStudents)}
             onChange={e => setStudentInput(e.currentTarget.value)} />
-          <p id="premium-rate">Até {format(PREMIUM_INCLUDED_STUDENTS)} incluídos · +{PREMIUM_EXTRA_STUDENT_KZ} Kz por aluno adicional/mês.</p>
+          <p id="premium-rate">Base do Profissional até {format(PREMIUM_INCLUDED_STUDENTS)} alunos · +{PREMIUM_EXTRA_STUDENT_KZ} Kz/mês por aluno adicional.</p>
           {students === null && <p role="alert">Introduza um número inteiro entre 1 e {format(MAX_QUOTE_STUDENTS)}.</p>}
         </div>
       )}
