@@ -417,7 +417,7 @@ function PortalPaymentSheetFixture() {
     <button type="button" onClick={()=>setOpen(true)} className="min-h-11 rounded-xl border border-border px-4">Pagar propinas</button>
     <output data-testid="receipt-status">{received?"Recebido":"Por enviar"}</output>
     <PaymentDrawer open={open} onClose={()=>setOpen(false)} onUploaded={()=>setReceived(true)}
-      mensalidades={[{id:"00000000-0000-4000-8000-000000000401",competencia:"2026-11",valor:5000},{id:"00000000-0000-4000-8000-000000000403",competencia:"2026-12",valor:5000}]}
+      mensalidades={[{id:"00000000-0000-4000-8000-000000000401",competencia:"2026-11",valor:5000},{id:"00000000-0000-4000-8000-000000000403",competencia:"2026-12",valor:5000},{id:"00000000-0000-4000-8000-000000000404",competencia:"2027-01",valor:5000}]}
       dadosPagamento={null} studentId="00000000-0000-4000-8000-000000000402" />
   </main>;
 }

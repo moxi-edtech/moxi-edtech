@@ -5,35 +5,12 @@ import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/po
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 import { StudentAppyPayButton } from "@/components/financeiro/AppyPayReferenceButton";
 import { ManualBankDetails } from "../financeiro-portal/ManualBankDetails";
+import { prepareProofFile, uploadProof } from "@/lib/financeiro/proof-client";
+import { proofFileError } from "@/lib/financeiro/proof-policy";
 import { Upload, Loader2 } from "lucide-react";
 
 const PORTAL_GATEWAY_ENABLED = process.env.NEXT_PUBLIC_KLASSE_PORTAL_GATEWAY_ENABLED === "true";
 const money = new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 });
-const MAX_BYTES = 5 * 1024 * 1024;
-const ALLOWED = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
-
-function uploadWithProgress(url: string, formData: FormData, onProgress: (pct: number) => void) {
-  return new Promise<{ ok?: boolean; error?: string }>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", url);
-    xhr.upload.onprogress = (event) => {
-      if (!event.lengthComputable) return;
-      onProgress(Math.round((event.loaded / event.total) * 100));
-    };
-    xhr.onload = () => {
-      try {
-        const json = JSON.parse(xhr.responseText || "{}");
-        if (xhr.status >= 200 && xhr.status < 300) resolve(json);
-        else reject(new Error(json?.error ?? "Falha no upload"));
-      } catch {
-        reject(new Error("Resposta inválida do servidor"));
-      }
-    };
-    xhr.onerror = () => reject(new Error("Falha de rede ao enviar comprovativo"));
-    xhr.send(formData);
-  });
-}
-
 export function ServicePaymentDrawer({
   open,
   documento,
@@ -89,19 +66,8 @@ export function ServicePaymentDrawer({
     if (!original) return;
 
     setError(null);
-    if (!ALLOWED.includes(original.type)) {
-      setError("Tipo inválido. Envie PDF, JPG, PNG ou WEBP.");
-      return;
-    }
-
-    if (original.size === 0) {
-      setError("O comprovativo está vazio.");
-      return;
-    }
-    if (original.size > MAX_BYTES) {
-      setError("O ficheiro ultrapassa 5 MB.");
-      return;
-    }
+    const validationError = proofFileError(original);
+    if (validationError) { setError(validationError); return; }
     setSelectedFile(original);
   };
 
@@ -111,7 +77,7 @@ export function ServicePaymentDrawer({
     const original = selectedFile;
     const fd = new FormData();
     fd.append("intentId", documento.intentId || "");
-    fd.append("file", original);
+
     if (studentId) fd.append("studentId", studentId);
     if (academicYearId) fd.append("ano_letivo_id", academicYearId);
     if (mensagem.trim()) fd.append("mensagem", mensagem.trim());
@@ -120,7 +86,8 @@ export function ServicePaymentDrawer({
     setProgress(0);
 
     try {
-      const json = await uploadWithProgress("/api/aluno/documentos/comprovativo", fd, setProgress);
+      fd.append("file", await prepareProofFile(original));
+      const json = await uploadProof("/api/aluno/documentos/comprovativo", fd, setProgress);
       if (!json?.ok) throw new Error(json?.error ?? "Falha ao enviar");
       setSelectedFile(null);
       onSuccess();

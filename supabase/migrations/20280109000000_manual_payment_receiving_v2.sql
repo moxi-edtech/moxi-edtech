@@ -120,6 +120,38 @@ FOR EACH ROW EXECUTE FUNCTION internal.guard_manual_receiving_proof();
 CREATE TRIGGER trg_manual_proof_intent_immutable BEFORE UPDATE OF evidence_url ON public.pagamento_intents
 FOR EACH ROW EXECUTE FUNCTION internal.guard_manual_receiving_proof();
 
+-- Exact-byte duplicate prevention for API-submitted tuition proofs. A batch
+-- shares one hash across its monthly rows; another batch may not reuse that
+-- hash while pending/settled. Rejected evidence may be resubmitted. Legacy rows
+-- without hashes remain compatible. This is not bank-transfer authentication.
+CREATE INDEX idx_manual_receiving_proof_sha256
+ON public.pagamentos(escola_id, aluno_id, (meta->>'proof_sha256'))
+WHERE evidence_url IS NOT NULL AND status IN ('pending','settled','concluido','pago') AND meta ? 'proof_sha256';
+
+CREATE FUNCTION internal.guard_manual_receiving_hash() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE
+  v_hash text := NEW.meta->>'proof_sha256';
+  v_lote text := NULLIF(NEW.meta->>'lote_id','');
+BEGIN
+  IF NEW.status <> 'pending' OR NEW.evidence_url IS NULL OR NEW.mensalidade_id IS NULL OR v_hash IS NULL THEN RETURN NEW; END IF;
+  IF v_hash !~ '^[0-9a-f]{64}$' OR v_lote IS NULL THEN RAISE EXCEPTION 'DATA: comprovativo inválido'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('manual-proof:'||NEW.escola_id::text||':'||NEW.aluno_id::text||':'||v_hash,0));
+  IF EXISTS (
+    SELECT 1 FROM public.pagamentos p
+    WHERE p.escola_id=NEW.escola_id AND p.aluno_id=NEW.aluno_id
+      AND p.evidence_url IS NOT NULL AND p.status IN ('pending','settled','concluido','pago')
+      AND p.meta ? 'proof_sha256' AND p.meta->>'proof_sha256'=v_hash
+      AND p.id IS DISTINCT FROM NEW.id
+      AND NULLIF(p.meta->>'lote_id','') IS DISTINCT FROM v_lote
+  ) THEN RAISE EXCEPTION 'STATE: Este comprovativo já foi usado noutra operação.'; END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION internal.guard_manual_receiving_hash() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER trg_manual_receiving_hash BEFORE INSERT OR UPDATE OF meta,evidence_url ON public.pagamentos
+FOR EACH ROW EXECUTE FUNCTION internal.guard_manual_receiving_hash();
+
 -- Persist only generic activity signals (no names, amounts or proof URLs).
 -- One submitted/processed signal per batch and evidence revision.
 CREATE FUNCTION internal.capture_manual_receiving_activity() RETURNS trigger

@@ -228,7 +228,8 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
     activeRequest.current?.abort(); activeRequest.current = null; setRefreshing(false);
     setPaymentRows(items.map(item => ({...item}))); setPaymentOpen(true);
   };
-  const closePayment = () => { paymentLock.current = false; setPaymentOpen(false); };
+  const paymentChanged = useRef(false);
+  const closePayment = () => { paymentLock.current = false; setPaymentOpen(false); if (paymentChanged.current) { paymentChanged.current = false; refreshAfterPayment(); } };
   const refreshAfterPayment = () => { navigation?.notifyChanged("/api/aluno/financeiro", "/api/aluno/documentos/catalogo", "/api/aluno/minhas-notas"); activeRequest.current?.abort(); activeRequest.current = null; void refresh(); };
 
   const handleReprintRecibo = (reciboId: string | null | undefined) => {
@@ -499,7 +500,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
         mensalidades={paymentRows}
         dadosPagamento={dadosPagamento}
         onClose={closePayment}
-        onUploaded={(ids) => { paymentLock.current = false; refreshAfterPayment(); setRows((prev) => prev.map((r) => (ids.includes(r.id) ? { ...r, status: "em_verificacao" } : r))); setSelectedIds(prev => prev.filter(id => !ids.includes(id))); }}
+        onUploaded={(ids) => { paymentChanged.current = true; setRows((prev) => prev.map((r) => (ids.includes(r.id) ? { ...r, status: "em_verificacao" } : r))); setSelectedIds(prev => prev.filter(id => !ids.includes(id))); }}
         studentId={studentId}
       />
     </PortalPullToRefresh>

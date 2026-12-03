@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/migrations/*manual_payment_receiving_v2.sql'
       - 'supabase/ops/tests/manual_receiving_installed_*.sql'
+      - 'supabase/ops/tests/manual_receiving_hash_concurrency.sh'
       - 'apps/web/src/features/financeiro/actions.ts'
       - '.github/workflows/manual-receiving-incremental.yml'
   workflow_dispatch:
@@ -47,3 +48,5 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280109000000_manual_payment_receiving_v2.sql
       - name: Verify RLS, actual allocator and validator, batches, deduplication and service decisions
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_installed_assert.sql
+      - name: Concurrent identical proofs cannot enter different batches
+        run: bash supabase/ops/tests/manual_receiving_hash_concurrency.sh

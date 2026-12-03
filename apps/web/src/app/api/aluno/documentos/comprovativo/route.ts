@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { proofSizeLimit, proofImageDimensions, PROOF_IMAGE_MAX_SIDE } from "@/lib/financeiro/proof-policy";
 import { proofExtension } from "@/lib/financeiro/manual-proof";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { getAlunoContext } from "@/lib/alunoContext";
@@ -35,8 +36,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Formato inválido. Envie PDF, JPG, PNG ou WEBP." }, { status: 415 });
     }
     if (file.size === 0) return NextResponse.json({ ok: false, error: "Comprovativo vazio." }, { status: 400 });
-    if (file.size > 5 * 1024 * 1024) {
-      return NextResponse.json({ ok: false, error: "O arquivo excede o limite de 5MB" }, { status: 413 });
+    if (file.size > proofSizeLimit(file.type)) {
+      return NextResponse.json({ ok: false, error: "O ficheiro excede o limite (1 MB por imagem ou 4 MB por PDF)." }, { status: 413 });
     }
 
     const routeClient = await createRouteClient();
@@ -94,6 +95,14 @@ export async function POST(request: Request) {
     const bytes = Buffer.from(await file.arrayBuffer());
     const extension = proofExtension(file.type, bytes);
     if (!extension) return NextResponse.json({ ok: false, error: "Formato inválido. Envie PDF, JPG, PNG ou WEBP." }, { status: 415 });
+    if (extension !== "pdf") {
+      try {
+        const { width, height } = proofImageDimensions(file.type, bytes);
+        if (width < 1 || height < 1 || Math.max(width,height) > PROOF_IMAGE_MAX_SIDE) throw new Error("dimensões");
+      } catch {
+        return NextResponse.json({ ok: false, error: "A imagem precisa de ser optimizada. Selecciona novamente o ficheiro." }, { status: 415 });
+      }
+    }
     const objectPath = `${ctx.escolaId}/${alunoId}/servicos/${intentId}/${crypto.randomUUID()}.${extension}`;
 
     const { error: uploadError } = await routeClient.storage

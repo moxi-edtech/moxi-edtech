@@ -1,9 +1,9 @@
 \set ON_ERROR_STOP on
 -- Begin with a genuine batch across two different obligations. The new triggers
 -- run on the live validator + live allocator in this synthetic PostgreSQL 17 DB.
-UPDATE pagamentos SET evidence_url='proof-a',meta=jsonb_build_object('lote_id','batch-a'),metodo='transfer'
+UPDATE pagamentos SET evidence_url='proof-a',meta=jsonb_build_object('lote_id','batch-a','proof_sha256',repeat('a',64)),metodo='transfer'
 WHERE id IN ('00000000-0000-4000-8000-000000000a18','00000000-0000-4000-8000-000000000a19');
-UPDATE pagamentos SET evidence_url='proof-b',meta=jsonb_build_object('lote_id','batch-a')
+UPDATE pagamentos SET evidence_url='proof-b',meta=jsonb_build_object('lote_id','batch-a','proof_sha256',repeat('a',64))
 WHERE id='00000000-0000-4000-8000-000000000b18';
 UPDATE pagamento_intents SET evidence_url='proof-service' WHERE id='00000000-0000-4000-8000-000000000a31';
 SET ROLE authenticated;
@@ -56,4 +56,21 @@ DO $$ BEGIN
  IF has_table_privilege('anon','public.vw_recebimentos_manuais','select') OR has_function_privilege('anon','public.validar_lote_pagamentos(uuid,boolean,text)','execute') THEN RAISE EXCEPTION 'ANON_ACCESS'; END IF;
  IF NOT ((SELECT reloptions FROM pg_class WHERE oid='public.vw_recebimentos_manuais'::regclass) @> ARRAY['security_invoker=true']) THEN RAISE EXCEPTION 'VIEW_NOT_INVOKER'; END IF;
 END $$;
+-- Both months of a single batch share a hash; a settled hash cannot be
+-- reused by another batch in that student's account.
+DO $$ BEGIN
+ BEGIN
+  UPDATE pagamentos SET evidence_url='duplicate',meta=jsonb_build_object('lote_id','other-batch','proof_sha256',repeat('a',64)) WHERE id='00000000-0000-4000-8000-000000000a37';
+  RAISE EXCEPTION 'DUPLICATE_PROOF_ALLOWED';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE 'STATE:%já foi usado%' THEN RAISE; END IF; END;
+END $$;
+UPDATE pagamentos SET evidence_url='new-proof',meta=jsonb_build_object('lote_id','new-batch','proof_sha256',repeat('b',64)) WHERE id='00000000-0000-4000-8000-000000000a37';
+DO $$ BEGIN
+ BEGIN
+  UPDATE pagamentos SET evidence_url='dup-pending',meta=jsonb_build_object('lote_id','other-batch','proof_sha256',repeat('b',64)) WHERE id='00000000-0000-4000-8000-000000000a38';
+  RAISE EXCEPTION 'PENDING_DUPLICATE_ALLOWED';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE 'STATE:%já foi usado%' THEN RAISE; END IF; END;
+END $$;
+UPDATE pagamentos SET status='rejected' WHERE id='00000000-0000-4000-8000-000000000a37';
+UPDATE pagamentos SET evidence_url='new-proof',meta=jsonb_build_object('lote_id','retry-batch','proof_sha256',repeat('b',64)) WHERE id='00000000-0000-4000-8000-000000000a38';
 SELECT 'MANUAL_RECEIVING_INSTALLED_CONTRACT_PASS' AS result;
