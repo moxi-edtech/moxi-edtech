@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Image from 'next/image'
 
 import {
   Users,
@@ -75,19 +74,28 @@ export function ProductSection() {
           <p className="sec-sub">Organize matrículas, documentos escolares, avaliações e propinas no mesmo sistema.</p>
         </FadeIn>
 
-        <FadeIn className="product-film product-film--interface" direction="up">
+        <FadeIn className="product-film" direction="up">
           <div className="product-film-copy">
             <h3>O KLASSE no dia a dia da escola</h3>
             <p>Consulte matrículas, propinas e indicadores académicos e financeiros no sistema.</p>
           </div>
           <div className="product-film-frame">
-            <Image
-              src="/assets/dashboard-notebook.png"
-              alt="Interface do painel de gestão escolar KLASSE"
-              width={2868}
-              height={1646}
-              sizes="(max-width: 900px) 94vw, 58vw"
-            />
+            <video
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="auto"
+              aria-label="Demonstração visual do KLASSE em uso"
+              onLoadedData={(event) => {
+                void event.currentTarget.play().catch(() => undefined)
+              }}
+              onClick={(event) => {
+                void event.currentTarget.play().catch(() => undefined)
+              }}
+            >
+              <source src="/assets/klasse-login-hero.mp4" type="video/mp4" />
+            </video>
           </div>
         </FadeIn>
 
