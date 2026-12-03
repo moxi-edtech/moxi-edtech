@@ -133,10 +133,10 @@ test("Secretary teachers debounce queries, ignore aborted results and preserve e
   assert.doesNotMatch(body, /useEffect\(\(\) => \{ load\(1\)/);
 });
 
-test("financial validation filters only displayed rows while preserving ledger actions and complete totals", () => {
+test("financial validation paginates grouped receipts at the server and preserves complete totals", () => {
   const body = source("components/financeiro/FilaValidacaoPagamentos.tsx");
-  assert.match(body, /const stats = pagamentos\.reduce/);
-  assert.match(body, /filterAndPaginateOperationalRows/);
+  assert.match(body, /const stats = summary\.reduce/);
+  assert.match(body, /getPagamentosPendentes\(escolaId,\{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter\}\)/);
   assert.match(body, /pageItems\.map\(\(p\)/);
   assert.match(body, /<OperationalTablePagination/);
   assert.match(body, /<OperationalTableEmptyState/);

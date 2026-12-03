@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { proofExtension } from "@/lib/financeiro/manual-proof";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
 
     const mensagem = mensagemRaw ? mensagemRaw.trim().slice(0, 500) : null;
 
+    if (file.size === 0) return NextResponse.json({ ok: false, error: "Comprovativo vazio." }, { status: 400 });
     if (file.size > 5 * 1024 * 1024) {
       return NextResponse.json({ ok: false, error: "O arquivo excede o limite de 5MB" }, { status: 413 });
     }
@@ -47,8 +49,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "A selecção contém uma mensalidade já paga" }, { status: 400 });
     }
 
-    const objectPath = `${ctx.escolaId}/${alunoId}/consolidado/${Date.now()}-${file.name.replace(/\s+/g, "_")}`;
+    const { data: pending, error: pendingError } = await routeClient.from("pagamentos")
+      .select("mensalidade_id").eq("escola_id",ctx.escolaId).eq("aluno_id",alunoId)
+      .in("mensalidade_id",mensalidadeIds).eq("status","pending").not("evidence_url","is",null);
+    if(pendingError)return NextResponse.json({ok:false,error:"Não foi possível consultar o estado do pagamento."},{status:503});
+    if(pending?.length){
+      if(new Set(pending.map(p=>p.mensalidade_id)).size===mensalidadeIds.length)
+        return NextResponse.json({ok:true,status:"pending",mensalidade_ids:mensalidadeIds,idempotent:true});
+      return NextResponse.json({ok:false,error:"Já existe um comprovativo em validação para parte da selecção. Actualiza a lista."},{status:409});
+    }
     const bytes = Buffer.from(await file.arrayBuffer());
+    const extension = proofExtension(file.type, bytes);
+    if (!extension) return NextResponse.json({ ok: false, error: "Formato inválido. Envie PDF, JPG, PNG ou WEBP." }, { status: 415 });
+    const objectPath = `${ctx.escolaId}/${alunoId}/consolidado/${crypto.randomUUID()}.${extension}`;
 
     const { error: uploadError } = await routeClient.storage
       .from(COMPROVATIVOS_BUCKET)
@@ -93,7 +106,7 @@ export async function POST(request: Request) {
     );
 
     if (rpcError || rpcData?.ok !== true) {
-      await routeClient.storage.from(COMPROVATIVOS_BUCKET).remove([objectPath]);
+      if (!rpcError || rpcError.message?.startsWith("STATE:") || rpcError.message?.startsWith("DATA:") || rpcError.message?.startsWith("AUTH:")) await routeClient.storage.from(COMPROVATIVOS_BUCKET).remove([objectPath]);
       return NextResponse.json(
         { ok: false, error: rpcError?.message || rpcData?.error || "Falha ao registrar pagamento pendente" },
         { status: 500 },

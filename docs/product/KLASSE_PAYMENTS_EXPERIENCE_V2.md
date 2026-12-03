@@ -2,6 +2,10 @@
 
 Base: main 7711b64. Escopo: Portal do Aluno (mobile/desktop), Secretaria e Admin Financeiro.
 
+## Escopo revisto: recebimentos manuais
+
+Transferências bancárias (incluindo aplicações bancárias) e upload de comprovativo. Gateway/AppyPay permanece no código, inactivo nesta experiência e fora dos critérios de entrega. Sem SMS: não criar nem alterar automações Connect. E-mail transaccional após validação humana de propina, se existir endereço registado plausível; sem e-mail não há bloqueio nem fallback SMS.
+
 ## Decisões
 - Priorizar propinas vencidas, mais antigas primeiro; depois a vencer, em verificação, futuras e histórico. Não bloquear outras competências sem regra formal. Usar data de Angola e não inferir atraso sem vencimento.
 - Apresentar próxima obrigação e permitir comprovativo conjunto de até 24 propinas; preservar meios disponíveis e estados financeiros existentes.
@@ -22,3 +26,8 @@ Base: main 7711b64. Escopo: Portal do Aluno (mobile/desktop), Secretaria e Admin
 - Preview seguro de PDF/imagem no modal, sem confiar em OCR como confirmação.
 - Checkout comum propina/serviço, estado do pedido separado da cobrança, emissão automática somente se elegível; não activar AppyPay sem homologação.
 - Validar saldos, bolsas, pagamentos parciais, transferências, recibos, acesso cruzado, reenvio, confirmação concorrente, datas/ano lectivo, visual mobile e desktop. Homologar incrementalmente, sem replay do esquema histórico.
+
+## Segunda entrega
+- Dados bancários copiáveis e fluxo de upload comum; assinatura dos ficheiros verificada no servidor e nomes de objecto aleatórios.
+- Fila agrupada por lote real, validação por RPC partilhada, eventos genéricos persistentes, pré-visualização por acesso autorizado com URL curta e e-mail em outbox.
+- Migração nova 20280109000000; nenhuma migração histórica alterada. Homologar incrementalmente e não aplicar em produção antes dos gates.

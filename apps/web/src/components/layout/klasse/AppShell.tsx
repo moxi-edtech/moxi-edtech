@@ -1,6 +1,9 @@
 "use client"
 
 import Sidebar from "./Sidebar";
+import Link from "next/link";
+import { BellRing } from "lucide-react";
+import { useManualReceivingBadge } from "@/hooks/useManualReceivingBadge";
 import { isWidePortalPage } from "@/lib/layout/portal-page";
 import Topbar from "./Topbar";
 import MaintenanceBanner from "./MaintenanceBanner";
@@ -144,6 +147,10 @@ export default function AppShell({
   );
 
   const navEscolaId = inferredRole === "professor" ? escolaIdFromPath : escolaIdFromPath || escolaSlug || escolaIdFromSession;
+  const showReceivingBadge = navRole === "secretaria" || navRole === "financeiro" || navRole === "operacoes";
+  const receivingCount = useManualReceivingBadge(navEscolaId ?? null,userScope,showReceivingBadge);
+  const receivingPath = navRole === "financeiro" ? "/financeiro/pagamentos" : navRole === "operacoes" ? "/operacoes/financeiro/recebimentos" : "/secretaria/recebimentos";
+  const receivingHref = navEscolaId ? `/escola/${navEscolaId}${receivingPath}${navRole==="financeiro"?"#recebimentos":""}` : null;
   const displayedEscolaNome = navEscolaId ? escolaNome : null;
   const displayedPlanoNome = navEscolaId ? planoNome : null;
 
@@ -205,10 +212,19 @@ export default function AppShell({
       });
     }
     
+    if(showReceivingBadge && receivingCount!==null && receivingCount>0){
+      const badge=receivingCount>99?"99+":String(receivingCount);
+      const matches=(href:string)=>href.replace(/^\/escola\/[^/]+/,"")===receivingPath;
+      items=items.map(item=>{
+        const childMatch=item.children?.some(child=>matches(child.href));
+        return {...item,badge:matches(item.href)||childMatch?badge:item.badge,
+          children:item.children?.map(child=>matches(child.href)?{...child,badge}:child)};
+      });
+    }
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, showReceivingBadge, receivingCount, receivingPath]);
 
   useEffect(() => {
     if (!navEscolaId) return;
@@ -398,6 +414,11 @@ export default function AppShell({
             <AcademicContextBanner />
           </Suspense>
           <MaintenanceBanner />
+          {showReceivingBadge && receivingHref && receivingCount!==null && receivingCount>0 && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-klasse-gold/40 bg-card px-4 py-3 md:mx-6" role="status" aria-live="polite">
+            <BellRing className="h-5 w-5 shrink-0 text-klasse-green" aria-hidden />
+            <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-primary">{receivingCount} {receivingCount===1?"comprovativo por validar":"comprovativos por validar"}</p><p className="text-xs text-muted-foreground">Recebimentos de propinas e serviços.</p></div>
+            <Link href={receivingHref} className="inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-slate-950">Ver recebimentos</Link>
+          </div>}
           <main className={mobileNav ? "p-4 md:p-6 pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-6" : "p-4 md:p-6"}>
             <div className={`mx-auto w-full min-w-0 ${isWidePage ? "max-w-7xl" : "max-w-6xl"}`} key={inferredRole === "professor" ? JSON.stringify([escolaIdFromPath ?? escolaIdFromSession, userScope]) : undefined}>{inferredRole !== "professor" || userScope ? children : null}</div>
           </main>

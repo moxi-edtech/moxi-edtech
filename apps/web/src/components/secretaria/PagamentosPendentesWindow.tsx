@@ -4,6 +4,8 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { Loader2, FileText, Image as ImageIcon, CheckCircle2, XCircle } from "lucide-react";
 import { isBoletimServiceCode } from "@/lib/aluno/boletimAccess";
 import { usePagamentosPendentes, type PagamentoPendenteRow, type PagamentosPendentesFilters } from "@/hooks/usePagamentosPendentes";
+import { competenceLabel } from "@/lib/financeiro/payment-priority";
+import { ManualProofPreview, manualProofHref } from "@/components/financeiro/ManualProofPreview";
 import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import { useRematriculaBalcao } from "@/hooks/useRematriculaBalcao";
 import type { RematriculaPaymentItem } from "@/hooks/useRematriculaBalcao";
@@ -67,7 +69,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
     reload,
     validar,
   } = usePagamentosPendentes(15, queryFilters, escolaId);
-  useVisibleQueueRefresh(() => reload(true), loading || Boolean(approvalRow) || Object.values(actioningById).some(Boolean));
+  useVisibleQueueRefresh(() => reload(true), loading || Boolean(approvalRow) || Object.values(actioningById).some(Boolean), escolaId);
 
   useEffect(() => {
     if (!openRematriculaAfterApproval || rematriculaAutoOpenHandled.current || !rematriculaTarget || rematricula.loading || !rematricula.service) return;
@@ -156,7 +158,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => setFilters((current) => ({ ...current, origem: "servico" }))} className="min-h-9 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800">Ver pagamentos de serviços</button>
-          <span aria-live="polite" className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-foreground">{total} registo(s) pendente(s)</span>
+          <span aria-live="polite" className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-foreground">{total} recebimento(s) pendente(s)</span>
           <button type="button" onClick={() => void reload(true)} disabled={loading || Boolean(approvalRow) || Object.values(actioningById).some(Boolean)} className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm font-semibold">Actualizar fila</button>
         </div>
       </header>
@@ -273,7 +275,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
                   <span className="text-muted-foreground">Tipo<p className="mt-0.5 font-bold text-foreground">{isBoletim ? "Boletim de notas" : isRematricula ? "Rematrícula" : row.servico_nome || row.tipo_entidade}</p></span>
                   <span className="text-muted-foreground">Valor enviado<p className="mt-0.5 font-bold text-foreground">{kwanza.format(Number(row.valor_enviado || 0))}</p></span>
                 </div>
-                {row.comprovante_url ? <a href={row.comprovante_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-xs font-bold text-foreground">{isPdf(row.comprovante_url) ? <FileText className="h-4 w-4" /> : <ImageIcon className="h-4 w-4" />} Ver comprovativo</a> : <p className="mt-3 text-xs text-muted-foreground">Sem comprovativo anexado.</p>}
+                {row.comprovante_url ? <a href={manualProofHref(row)} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-xs font-bold text-foreground">{isPdf(row.comprovante_url) ? <FileText className="h-4 w-4" /> : <ImageIcon className="h-4 w-4" />} Ver comprovativo</a> : <p className="mt-3 text-xs text-muted-foreground">Sem comprovativo anexado.</p>}
                 {row.mensagem_aluno ? <p className="mt-2 rounded-xl bg-blue-50 p-3 text-xs text-blue-900"><strong>Mensagem:</strong> {row.mensagem_aluno}</p> : null}
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <button type="button" onClick={() => setApprovalRow(row)} disabled={actioning} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-emerald-700 px-3 text-xs font-black text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4" /> Validar</button>
@@ -324,7 +326,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
                       {row.comprovante_url ? (
                         <div className="space-y-1">
                           <a
-                            href={row.comprovante_url}
+                            href={manualProofHref(row)}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-2 rounded-lg border border-border px-2 py-1 font-medium text-foreground hover:bg-muted"
@@ -509,6 +511,7 @@ function RecebimentoApprovalModal({
     <ModalShell
       open
       title={title}
+      size="wide"
       description="Confirme o contexto antes de concluir esta decisão."
       onClose={onClose}
       footer={
@@ -543,7 +546,8 @@ function RecebimentoApprovalModal({
             <p className="mt-1">{row.mensagem_aluno}</p>
           </div>
         ) : null}
-        {row.comprovante_url && <a href={row.comprovante_url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold text-primary"><FileText className="h-4 w-4" /> Ver comprovativo</a>}
+        {row.competencias?.length ? <div className="rounded-xl border border-border p-3"><p className="text-xs font-semibold text-muted-foreground">Propinas incluídas</p><p className="mt-1 text-sm font-medium">{[...row.competencias].sort().map(competenceLabel).join(" · ")}</p></div> : null}
+        {row.comprovante_url && <ManualProofPreview payment={row} />}
         <p className="text-xs text-muted-foreground">Confira no comprovativo a referência da operação bancária. Ela não é extraída automaticamente deste documento.</p>
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="font-bold">Depois da aprovação</p>

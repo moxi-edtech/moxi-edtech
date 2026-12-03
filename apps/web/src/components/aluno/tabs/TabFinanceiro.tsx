@@ -23,6 +23,7 @@ type Item = {
   bolsa_isencao_integral?: boolean;
   recibo_id?: string | null;
   vencimento?: string | null;
+  comprovativo_rejeitado?: string | null;
 };
 type Movimento = {
   id: string;
@@ -59,6 +60,7 @@ type ApiResponse = {
   comprovativo_status?: ComprovativoStatus;
   dados_pagamento?: DadosPagamento | null;
 };
+const PORTAL_GATEWAY_ENABLED = process.env.NEXT_PUBLIC_KLASSE_PORTAL_GATEWAY_ENABLED === "true";
 const money = new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 });
 
 function normalizeStatus(value: string): Item["status"] {
@@ -220,6 +222,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
   const selectedTotal = useMemo(() => selectedMensalidades.reduce((sum, item) => sum + item.valor, 0), [selectedMensalidades]);
   const openPayment = (items: Item[]) => {
     if (!ready || fetchError || paymentLock.current || !items.length || items.length > 24 || !items.every(canPay)) return;
+    setDetailOpen(false);
     paymentLock.current = true;
     activeRequest.current?.abort(); activeRequest.current = null; setRefreshing(false);
     setPaymentRows(items.map(item => ({...item}))); setPaymentOpen(true);
@@ -322,14 +325,14 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
                 <p className="font-semibold">{competenceLabel(nextPayment.competencia)}</p>
                 <p className="text-xl font-semibold tabular-nums">{money.format(nextPayment.valor)}</p>
               </div>
-              <Button tone="gold" className="min-h-11 w-full" disabled={Boolean(fetchError)} onClick={() => { setDetail({kind:"monthly",id:nextPayment.id,scope:query}); setDetailOpen(true); }}>Pagar propina</Button>
+              <Button tone="gold" className="min-h-11 w-full" disabled={Boolean(fetchError)} onClick={() => openPayment([nextPayment])}>Pagar propina</Button>
               {overdue.length > 1 && <Button tone="gray" className="min-h-11 w-full" disabled={Boolean(fetchError)} onClick={() => setSelectedIds(overdue.slice(0, 24).map(item => item.id))}>Seleccionar {Math.min(overdue.length, 24)} propinas em atraso</Button>}
             </div>
           )}
           {selectedMensalidades.length ? (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
               <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">{selectedMensalidades.length} seleccionada(s) · {money.format(selectedTotal)}</p>
-              <Button tone="gold" className="min-h-11" size="sm" disabled={Boolean(fetchError) || selectedMensalidades.length > 24} onClick={() => openPayment(selectedMensalidades)}>Enviar comprovativo conjunto</Button>
+              <Button tone="gold" className="min-h-11" size="sm" disabled={Boolean(fetchError) || selectedMensalidades.length > 24} onClick={() => openPayment(selectedMensalidades)}>Pagar seleccionadas</Button>
             </div>
           ) : null}
           {loading ? (
@@ -383,6 +386,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
                     </span>
                   ) : item.valor > 0 ? (
                     <div className="flex flex-wrap items-center gap-2">
+                    {item.comprovativo_rejeitado && <p className="w-full text-xs text-destructive">Comprovativo não validado: {item.comprovativo_rejeitado}. Reenvia o comprovativo correcto, sem repetir a transferência.</p>}
                     {item.status === "pago_parcial" && (
                       <span className="text-xs text-muted-foreground">Pago parcialmente · saldo pendente</span>
                     )}
@@ -479,11 +483,11 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
           <dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{detailStatus[selectedMonthly.status]}</dd></div><div><dt className="text-muted-foreground">Saldo por liquidar</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedMonthly.valor)}</dd></div><div><dt className="text-muted-foreground">Vencimento</dt><dd>{selectedMonthly.vencimento ? selectedMonthly.vencimento.slice(0,10).split("-").reverse().join("/") : "Indisponível"}</dd></div></dl>
           {selectedMonthly.bolsa_isencao_integral && <p className="text-sm text-muted-foreground">Saldo abrangido por bolsa integral.</p>}
           {selectedMonthly.status === "pago" && selectedMonthly.recibo_id && <Button tone="gray" className="min-h-11 w-full" onClick={() => handleReprintRecibo(selectedMonthly.recibo_id)}>Ver recibo</Button>}
-          {!fetchError && canPay(selectedMonthly) && <div className="space-y-2"><StudentAppyPayButton targetId={selectedMonthly.id} kind="monthly" studentId={studentId} descricao={`Propina ${selectedMonthly.competencia}`} onPaid={() => { setSelectedIds(prev => prev.filter(id => id !== selectedMonthly.id)); refreshAfterPayment(); }} /><Button tone="gold" className="min-h-11 w-full" onClick={() => openPayment([selectedMonthly])}>Enviar comprovativo</Button></div>}
+          {!fetchError && canPay(selectedMonthly) && <div className="space-y-2"><Button tone="gold" className="min-h-11 w-full" onClick={() => openPayment([selectedMonthly])}>Enviar comprovativo</Button>{PORTAL_GATEWAY_ENABLED && <StudentAppyPayButton targetId={selectedMonthly.id} kind="monthly" studentId={studentId} descricao={competenceLabel(selectedMonthly.competencia)} onPaid={refreshAfterPayment} />}</div>}
           {selectedMonthly.status === "em_verificacao" && <p role="status" className="text-sm text-muted-foreground">A secretaria está a validar o comprovativo. Não pagues novamente.</p>}
         </>}
         {selectedService && <><dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{selectedService.estado_label}</dd></div><div><dt className="text-muted-foreground">Valor</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedService.valor)}</dd></div><div><dt className="text-muted-foreground">Protocolo</dt><dd className="break-words">{selectedService.protocolo}</dd></div><div><dt className="text-muted-foreground">Data</dt><dd>{new Date(selectedService.data).toLocaleDateString("pt-AO")}</dd></div></dl><p className="text-sm">{selectedService.mensagem_estado}</p><p className="text-sm font-medium">Próximo passo: {selectedService.proximo_passo}</p>
-          {!fetchError && selectedService.status === "pendente" && selectedService.appypay_intent_id && <StudentAppyPayButton targetId={selectedService.appypay_intent_id} kind="service" studentId={studentId} descricao={selectedService.nome} onPaid={refreshAfterPayment} />}
+          {PORTAL_GATEWAY_ENABLED && !fetchError && selectedService.status === "pendente" && selectedService.appypay_intent_id && <StudentAppyPayButton targetId={selectedService.appypay_intent_id} kind="service" studentId={studentId} descricao={selectedService.nome} onPaid={refreshAfterPayment} />}
           {selectedService.acao && (onOpenDocuments ? <button type="button" onClick={() => onOpenDocuments(new URLSearchParams(selectedService.acao!.href.split("?")[1] ?? "").get("servico"))} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</button> : <Link href={studentId ? `${selectedService.acao.href}&studentId=${encodeURIComponent(studentId)}` : selectedService.acao.href} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</Link>)}
         </>}
       </PortalSheet>

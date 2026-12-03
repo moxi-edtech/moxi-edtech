@@ -14,6 +14,7 @@ import {
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import { requireFinanceChargeMessages } from "@/lib/school-profile/guards";
 import { sendMail } from "@/lib/mailer";
+import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
 import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
 
@@ -832,6 +833,29 @@ async function provisionRegisteredStudent(admin: NonNullable<ReturnType<typeof g
   if(metadataError)throw new Error("AUTH_METADATA_SYNC_FAILED");
 }
 
+async function sendManualTuitionConfirmation(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent) {
+  const id=event.payload?.pagamento_id, student=event.payload?.aluno_id;
+  if(typeof id!=="string"||typeof student!=="string")throw new Error("MANUAL_PAYMENT_CONTEXT_INVALID");
+  const {data:payment,error}=await admin.from("pagamentos").select("id,aluno_id,mensalidade_id,status,meta,evidence_url")
+    .eq("escola_id",event.escola_id).eq("id",id).eq("aluno_id",student).maybeSingle();
+  if(error)throw new Error("MANUAL_PAYMENT_QUERY_FAILED");
+  if(!payment||!payment.mensalidade_id||!payment.evidence_url||payment.status!=="settled"||payment.meta?.validacao?.aprovado!==true)return;
+  const lot=typeof payment.meta?.lote_id==="string"?payment.meta.lote_id:null;
+  if(lot){
+    const {data:items,error:lotError}=await admin.from("pagamentos").select("status")
+      .eq("escola_id",event.escola_id).eq("aluno_id",student).eq("meta->>lote_id",lot);
+    if(lotError)throw new Error("MANUAL_PAYMENT_BATCH_QUERY_FAILED");
+    if(!items?.length||items.some(item=>item.status!=="settled"))return;
+  }
+  const {data:aluno,error:studentError}=await admin.from("alunos").select("email,encarregado_email").eq("id",student).eq("escola_id",event.escola_id).maybeSingle();
+  if(studentError)throw new Error("MANUAL_PAYMENT_STUDENT_QUERY_FAILED");
+  const to=registeredPaymentEmail(aluno?.email,aluno?.encarregado_email);
+  if(!to)return;
+  const text="A escola confirmou o pagamento da propina no KLASSE. Consulte o estado e o recibo no Portal do Aluno: https://app.klasse.ao";
+  const result=await sendMail({to,subject:"KLASSE · Pagamento de propina confirmado",text,html:'<p>A escola confirmou o pagamento da propina no KLASSE.</p><p>Consulte o estado e o recibo no <a href="https://app.klasse.ao">Portal do Aluno</a>.</p>',idempotencyKey:event.idempotency_key??event.id});
+  if(!result.ok)throw new Error("MANUAL_PAYMENT_EMAIL_FAILED");
+}
+
 async function runOutboxWorker(req: Request) {
   if (!isAuthorizedJobRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
@@ -887,7 +911,8 @@ async function runOutboxWorker(req: Request) {
   const communicationWhatsappResults = await processCommunicationOutbox(admin);
 
   const expedienteEmailResults = await processTopic("secretaria_expediente_email", event => sendExpedienteSummary(admin,event));
-  const results = [...authResults,...registrationAuthResults,...expedienteEmailResults];
+  const tuitionEmailResults = await processTopic("financeiro_propina_validada_email", event=>sendManualTuitionConfirmation(admin,event));
+  const results = [...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults];
   return NextResponse.json({
     ok: true,
     processed: results.length + whatsappResults.length + communicationWhatsappResults.length,

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { ManualBankDetails } from "./ManualBankDetails";
+import { competenceLabel } from "@/lib/financeiro/payment-priority";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
 type Mensalidade = { id: string; competencia: string; valor: number };
@@ -106,7 +108,7 @@ export function PaymentDrawer({
     setSending(true);
     setProgress(0);
     try {
-    const file = await compressImage(original);
+    const file = original.size > MAX_BYTES && original.type.startsWith("image/") ? await compressImage(original) : original;
     if (file.size > MAX_BYTES) {
       setFriendlyError("Arquivo muito grande. Limite de 5MB após compressão.");
       return;
@@ -134,28 +136,20 @@ export function PaymentDrawer({
   };
 
   return (
-    <PortalSheet open={open && mensalidades.length > 0} inline={Boolean(navigation)} onClose={requestClose} busy={sending} size="expanded" title="Pagamento consolidado" description={`${mensalidades.length} mensalidade(s) · Total exacto: ${money.format(total)}`}
-      footer={<button type="button" disabled={!selectedFile || sending || !mensalidades.length} onClick={() => { if (selectedFile) void submitFile(selectedFile); }} className="klasse-portal-press min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{sending ? "A enviar…" : "Confirmar e enviar comprovativo"}</button>}>
+    <PortalSheet open={open && mensalidades.length > 0} inline={Boolean(navigation)} onClose={requestClose} busy={sending} size="expanded" title={mensalidades.length === 1 ? "Pagar propina" : "Pagar propinas"} description={`Total a transferir: ${money.format(total)}`}
+      footer={<button type="button" disabled={!selectedFile || sending || !mensalidades.length} onClick={() => { if (selectedFile) void submitFile(selectedFile); }} className="klasse-portal-press min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{sending ? "A enviar…" : "Enviar comprovativo"}</button>}>
         <div className="mt-3 flex flex-wrap gap-2">
-          {mensalidades.map((item) => <span key={item.id} className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground">{item.competencia} · {money.format(item.valor)}</span>)}
+          {mensalidades.map((item) => <span key={item.id} className="rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground">{competenceLabel(item.competencia)} · {money.format(item.valor)}</span>)}
         </div>
-        <div className="mt-4 rounded-xl bg-muted p-3 text-sm text-foreground">
-          <p className="font-medium text-foreground">Coordenadas bancárias</p>
-          <p>Banco: {dadosPagamento?.banco || "Consultar secretaria"}</p>
-          <p className="break-all">IBAN: {dadosPagamento?.iban || "Indisponível no momento"}</p>
-          {(dadosPagamento?.titular_conta || dadosPagamento?.titular) && (
-            <p>Titular: {dadosPagamento?.titular_conta || dadosPagamento?.titular}</p>
-          )}
-          {dadosPagamento?.kwik_chave && <p>KWIK: {dadosPagamento.kwik_chave}</p>}
-          {mensalidades[0] && <p>Referência: LOTE-{mensalidades[0].id.slice(0, 8).toUpperCase()}</p>}
-        </div>
+        <div className="mt-4"><ManualBankDetails data={dadosPagamento}/></div>
+        <h3 className="mt-4 text-sm font-semibold text-primary">2. Anexa o comprovativo</h3>
         <label className="mt-4 block">
           <span className="mb-2 block text-xs text-muted-foreground">Mensagem para a secretaria (opcional)</span>
           <textarea
             className="block w-full rounded-xl border border-border px-3 py-2 text-sm"
             rows={3}
             maxLength={500}
-            placeholder="Ex.: Pagamento parcial enviado da conta do encarregado."
+            placeholder="Ex.: Referência da transferência ou nome do titular da conta."
             value={mensagem}
             onChange={(event) => setMensagem(event.target.value)}
             disabled={sending}
@@ -168,7 +162,7 @@ export function PaymentDrawer({
         {sending && <p role="status" aria-live="polite" className="mt-2 text-sm text-muted-foreground">A enviar comprovativo: {progress}%</p>}
         {friendlyError && <p role="alert" className="mt-2 text-sm text-destructive">{friendlyError}</p>}
         {selectedFile && <p className="break-all text-sm text-muted-foreground">Ficheiro seleccionado: {selectedFile.name}</p>}
-        <p className="text-xs text-muted-foreground">Confirma o envio. O comprovativo será validado pela secretaria.</p>
+        <p className="text-xs text-muted-foreground">Depois de enviar, aguarda a validação da escola. Não precisas de pagar novamente.</p>
     </PortalSheet>
   );
 }

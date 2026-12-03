@@ -4,8 +4,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 import { StudentAppyPayButton } from "@/components/financeiro/AppyPayReferenceButton";
+import { ManualBankDetails } from "../financeiro-portal/ManualBankDetails";
 import { Upload, Loader2 } from "lucide-react";
 
+const PORTAL_GATEWAY_ENABLED = process.env.NEXT_PUBLIC_KLASSE_PORTAL_GATEWAY_ENABLED === "true";
 const money = new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 });
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
@@ -133,7 +135,7 @@ export function ServicePaymentDrawer({
 
   return (
     <PortalSheet open={open && Boolean(documento)} inline={Boolean(navigation)} busy={sending} onClose={requestClose} size="expanded" title="Pagamento do serviço"
-      description="Confere o valor e escolhe o método de pagamento. A confirmação por AppyPay é automática; transferências exigem comprovativo e validação da secretaria.">
+      description="Faz a transferência e envia o comprovativo para a escola.">
         {documento && (
           <div className="space-y-4">
             <div className="rounded-xl border border-border bg-muted/50 p-4">
@@ -141,20 +143,9 @@ export function ServicePaymentDrawer({
               <p className="mt-1 font-semibold">{documento.nome}</p>
               <p className="mt-2 text-lg font-semibold">{money.format(documento.valor)}</p>
             </div>
-            {documento.intentId ? <StudentAppyPayButton targetId={documento.intentId} kind="service" studentId={studentId} descricao={documento.nome} onPaid={() => { (onPaid ?? onSuccess)(); onClose(); }} /> : null}
-            {!dadosPagamento?.iban && !dadosPagamento?.kwik_chave ? (
-              <p role="status" className="rounded-xl border border-amber-500/40 p-3 text-sm">
-                A escola ainda não disponibilizou IBAN ou chave KWIK. Confirma os dados com a secretaria antes de pagar.
-              </p>
-            ) : (
-              <div className="space-y-1 rounded-xl border border-border p-4 text-sm">
-                <p className="font-semibold">Dados para pagamento</p>
-                {dadosPagamento?.banco && <p>Banco: {dadosPagamento.banco}</p>}
-                {dadosPagamento?.iban && <p className="break-all">IBAN: {dadosPagamento.iban}</p>}
-                {dadosPagamento?.titular_conta && <p>Titular: {dadosPagamento.titular_conta}</p>}
-                {dadosPagamento?.kwik_chave && <p>KWIK: {dadosPagamento.kwik_chave}</p>}
-              </div>
-            )}
+            <ManualBankDetails data={dadosPagamento}/>
+            {PORTAL_GATEWAY_ENABLED && documento.intentId && <StudentAppyPayButton targetId={documento.intentId} kind="service" studentId={studentId} descricao={documento.nome} onPaid={() => { (onPaid ?? onSuccess)(); onClose(); }} />}
+            <h3 className="text-sm font-semibold text-primary">2. Anexa o comprovativo</h3>
             <div className="space-y-2">
               <label htmlFor={fileInputId + "-message"} className="text-sm font-medium">Mensagem à secretaria (opcional)</label>
               <textarea id={fileInputId + "-message"} value={mensagem} onChange={(event) => setMensagem(event.target.value)}
@@ -175,7 +166,7 @@ export function ServicePaymentDrawer({
               <button type="button" onClick={requestClose} disabled={sending} className="klasse-portal-press min-h-11 rounded-xl border border-border px-4 text-sm font-semibold disabled:opacity-50">Cancelar</button>
               <button type="button" onClick={() => void handleUpload()} disabled={!selectedFile || !documento.intentId || sending}
                 className="klasse-portal-press inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
-                <Upload className="h-4 w-4" /> {sending ? "A enviar…" : "Confirmar e enviar comprovativo"}
+                <Upload className="h-4 w-4" /> {sending ? "A enviar…" : "Enviar comprovativo"}
               </button>
             </div>
           </div>
