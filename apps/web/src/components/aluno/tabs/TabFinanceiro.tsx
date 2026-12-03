@@ -9,6 +9,7 @@ import Link from "next/link";
 import { Check, Filter, Wallet, ArrowUpCircle, ArrowDownCircle, Printer, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { StudentAppyPayButton } from "@/components/financeiro/AppyPayReferenceButton";
+import { StudentProofHistory } from "@/components/aluno/financeiro-portal/StudentProofHistory";
 import { PaymentDrawer } from "@/components/aluno/financeiro-portal/PaymentDrawer";
 import { PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
@@ -483,6 +484,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       <PortalSheet open={detailOpen && Boolean(selectedMonthly || selectedService)} inline={Boolean(navigation)} onClose={() => setDetailOpen(false)} title={selectedMonthly ? `Propina · ${competenceLabel(selectedMonthly.competencia)}` : selectedService?.nome ?? "Detalhes financeiros"} description={`Período ${fromAno}–${toAno}`} size="medium">
         {selectedMonthly && <>
           <dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{detailStatus[selectedMonthly.status]}</dd></div><div><dt className="text-muted-foreground">Saldo por liquidar</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedMonthly.valor)}</dd></div><div><dt className="text-muted-foreground">Vencimento</dt><dd>{selectedMonthly.vencimento ? selectedMonthly.vencimento.slice(0,10).split("-").reverse().join("/") : "Indisponível"}</dd></div></dl>
+          {detailOpen && <StudentProofHistory studentId={studentId} kind="monthly" obligationId={selectedMonthly.id}/>}
           {selectedMonthly.comprovativo_rejeitado && canPay(selectedMonthly) && <p className="text-sm text-destructive">{selectedMonthly.comprovativo_rejeitado}</p>}
           {selectedMonthly.bolsa_isencao_integral && <p className="text-sm text-muted-foreground">Saldo abrangido por bolsa integral.</p>}
           {selectedMonthly.status === "pago" && selectedMonthly.recibo_id && <Button tone="gray" className="min-h-11 w-full" onClick={() => handleReprintRecibo(selectedMonthly.recibo_id)}>Ver recibo</Button>}
@@ -490,6 +492,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
           {selectedMonthly.status === "em_verificacao" && <p role="status" className="text-sm text-muted-foreground">A secretaria está a validar o comprovativo. Não pagues novamente.</p>}
         </>}
         {selectedService && <><dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{selectedService.estado_label}</dd></div><div><dt className="text-muted-foreground">Valor</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedService.valor)}</dd></div><div><dt className="text-muted-foreground">Protocolo</dt><dd className="break-words">{selectedService.protocolo}</dd></div><div><dt className="text-muted-foreground">Data</dt><dd>{new Date(selectedService.data).toLocaleDateString("pt-AO")}</dd></div></dl><p className="text-sm">{selectedService.mensagem_estado}</p><p className="text-sm font-medium">Próximo passo: {selectedService.proximo_passo}</p>
+          {detailOpen && selectedService.pedido_id && <StudentProofHistory studentId={studentId} kind="service" obligationId={selectedService.pedido_id}/>}
           {PORTAL_GATEWAY_ENABLED && !fetchError && selectedService.status === "pendente" && selectedService.appypay_intent_id && <StudentAppyPayButton targetId={selectedService.appypay_intent_id} kind="service" studentId={studentId} descricao={selectedService.nome} onPaid={refreshAfterPayment} />}
           {selectedService.acao && (onOpenDocuments ? <button type="button" onClick={() => onOpenDocuments(new URLSearchParams(selectedService.acao!.href.split("?")[1] ?? "").get("servico"))} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</button> : <Link href={studentId ? `${selectedService.acao.href}&studentId=${encodeURIComponent(studentId)}` : selectedService.acao.href} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</Link>)}
         </>}
