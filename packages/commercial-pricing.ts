@@ -1,7 +1,9 @@
 // Public K12 quote, not a recurring billing or entitlement rule.
-export const PREMIUM_BASE_KZ = 250_000
-export const PREMIUM_INCLUDED_STUDENTS = 2_000
-export const PREMIUM_EXTRA_STUDENT_KZ = 120
+export const PROFESSIONAL_BASE_KZ = 140_000
+export const PROFESSIONAL_INCLUDED_STUDENTS = 1_500
+export const PREMIUM_BASE_KZ = PROFESSIONAL_BASE_KZ
+export const PREMIUM_INCLUDED_STUDENTS = PROFESSIONAL_INCLUDED_STUDENTS
+export const PREMIUM_EXTRA_STUDENT_KZ = 90
 export const PREMIUM_ANNUAL_PAID_MONTHS = 10
 export const MAX_QUOTE_STUDENTS = 999_999
 
