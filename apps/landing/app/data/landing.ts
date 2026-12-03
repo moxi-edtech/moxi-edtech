@@ -1,4 +1,4 @@
-import { PREMIUM_BASE_KZ, PREMIUM_ANNUAL_PAID_MONTHS } from '../../../../packages/commercial-pricing'
+import { PROFESSIONAL_BASE_KZ, PROFESSIONAL_INCLUDED_STUDENTS, PREMIUM_BASE_KZ, PREMIUM_ANNUAL_PAID_MONTHS } from '../../../../packages/commercial-pricing'
 
 export const navLinks = [
   { href: '#produto', label: 'Produto' },
@@ -228,11 +228,11 @@ export const pricingPlans: PricingPlan[] = [
     name: 'Profissional',
     slug: 'pro',
     description: 'Para escolas que querem crescer com tudo organizado.',
-    price: 140000,
+    price: PROFESSIONAL_BASE_KZ,
     priceNote: 'por mês',
     annualPaidMonths: 10,
     capacity: {
-      alunos: 1500,
+      alunos: PROFESSIONAL_INCLUDED_STUDENTS,
       utilizadores: 'até 30',
       storage: '20 GB',
     },
@@ -250,7 +250,7 @@ export const pricingPlans: PricingPlan[] = [
   {
     name: 'Premium',
     slug: 'enterprise',
-    description: 'Para redes escolares ou escolas com múltiplos campi.',
+    description: 'A capacidade do Profissional, com crescimento à medida da sua escola.',
     price: PREMIUM_BASE_KZ,
     priceNote: 'por mês',
     annualPaidMonths: PREMIUM_ANNUAL_PAID_MONTHS,
