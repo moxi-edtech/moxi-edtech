@@ -1,3 +1,5 @@
+import { PREMIUM_BASE_KZ, PREMIUM_ANNUAL_PAID_MONTHS } from '../../../../packages/commercial-pricing'
+
 export const navLinks = [
   { href: '#produto', label: 'Produto' },
   { href: '#portais', label: 'Portais' },
@@ -184,11 +186,11 @@ export interface PricingPlan {
   name: string
   slug: 'basic' | 'pro' | 'enterprise'
   description: string
-  price: string | null
+  price: number
   priceNote: string
-  saving: string | null
+  annualPaidMonths: number
   capacity: {
-    alunos: string
+    alunos: number | null
     utilizadores: string
     storage: string
   }
@@ -203,11 +205,11 @@ export const pricingPlans: PricingPlan[] = [
     name: 'Essencial',
     slug: 'basic',
     description: 'O essencial para pôr a secretaria a trabalhar sem stress.',
-    price: '80.000',
+    price: 80000,
     priceNote: 'por mês',
-    saving: '2 meses grátis no anual',
+    annualPaidMonths: 10,
     capacity: {
-      alunos: 'até 600',
+      alunos: 600,
       utilizadores: 'até 10',
       storage: '5 GB',
     },
@@ -226,11 +228,11 @@ export const pricingPlans: PricingPlan[] = [
     name: 'Profissional',
     slug: 'pro',
     description: 'Para escolas que querem crescer com tudo organizado.',
-    price: '140.000',
+    price: 140000,
     priceNote: 'por mês',
-    saving: '2 meses grátis no anual',
+    annualPaidMonths: 10,
     capacity: {
-      alunos: 'até 1500',
+      alunos: 1500,
       utilizadores: 'até 30',
       storage: '20 GB',
     },
@@ -249,13 +251,13 @@ export const pricingPlans: PricingPlan[] = [
     name: 'Premium',
     slug: 'enterprise',
     description: 'Para redes escolares ou escolas com múltiplos campi.',
-    price: null,
-    priceNote: 'Negociado',
-    saving: null,
+    price: PREMIUM_BASE_KZ,
+    priceNote: 'por mês',
+    annualPaidMonths: PREMIUM_ANNUAL_PAID_MONTHS,
     capacity: {
-      alunos: 'Ilimitado',
+      alunos: null,
       utilizadores: 'Ilimitado',
-      storage: '100 GB+',
+      storage: '100 GB',
     },
     features: [
       'Todos os portais + API',
@@ -264,7 +266,7 @@ export const pricingPlans: PricingPlan[] = [
       'Suporte dedicado',
       'SLA 99.9% uptime',
     ],
-    cta: 'Fale conosco',
+    cta: 'Escolher Premium',
     ctaHref: '/onboarding',
     featured: false,
   },

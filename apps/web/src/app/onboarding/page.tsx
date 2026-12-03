@@ -4,6 +4,7 @@
 
 import { useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
+import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../packages/commercial-pricing";
 import { 
   Users, 
   XCircle, 
@@ -290,10 +291,21 @@ function OnboardingContent() {
   const parceiroRef = (searchParams?.get("ref") || "").trim().toUpperCase();
 
   const [passo, setPasso]       = useState(1);
-  const [form, setForm]         = useState<FormData>(FORM_INICIAL);
+  const [form, setForm]         = useState<FormData>(() => {
+    const plano = PLANOS_INTERESSE.find(item => item.value === searchParams?.get("plano"))?.value;
+    return {
+      ...FORM_INICIAL,
+      plano_interesse: plano ?? FORM_INICIAL.plano_interesse,
+      total_alunos: plano === "premium" ? String(parseQuoteStudents(searchParams?.get("alunos")) ?? "") : FORM_INICIAL.total_alunos,
+    };
+  });
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone]         = useState(false);
   const [erro, setErro]         = useState<string | null>(null);
+
+  const premiumStudents = parseQuoteStudents(form.total_alunos);
+  const isPremium = form.plano_interesse === "premium";
+  const monthlyEstimate = isPremium ? (premiumStudents === null ? "" : String(premiumMonthlyQuote(premiumStudents))) : form.commercial.mensalidade_kz;
 
   // ── Helpers ──────────────────────────────────────────────────────────────
   const update = (field: keyof FormData, value: unknown) =>
@@ -347,6 +359,7 @@ function OnboardingContent() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         ...form,
+        commercial: { ...form.commercial, mensalidade_kz: monthlyEstimate },
         parceiro_ref: parceiroRef || null,
       }),
     });
@@ -741,11 +754,12 @@ function OnboardingContent() {
                     type="number"
                     min={0}
                     step={1000}
-                    value={form.commercial.mensalidade_kz}
+                    value={monthlyEstimate}
+                    readOnly={isPremium}
                     onChange={e => updateCommercial("mensalidade_kz", Math.max(0, Number(e.target.value || 0)))}
                     placeholder="Ex: 75000"
                   />
-                  <Hint>Valor SaaS previsto.</Hint>
+                  <Hint>{isPremium ? "Calculado pelo número de alunos." : "Valor SaaS previsto."}</Hint>
                 </div>
               </div>
 
@@ -929,7 +943,7 @@ function OnboardingContent() {
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Plano de Interesse</p><p className="font-bold text-[#1F6B3B]">{PLANOS_INTERESSE.find(p => p.value === form.plano_interesse)?.label}</p></div>
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Trial</p><p className="font-bold text-slate-700">{form.commercial.trial_days || 0} dias</p></div>
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Taxa de Ativação</p><p className="font-bold text-slate-700">Kz {Number(form.commercial.taxa_ativacao || 0).toLocaleString("pt-PT")}</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Mensalidade SaaS</p><p className="font-bold text-slate-700">{form.commercial.mensalidade_kz ? `Kz ${Number(form.commercial.mensalidade_kz).toLocaleString("pt-PT")}` : "A validar"}</p></div>
+                  <div><p className="text-[10px] font-bold text-muted-foreground uppercase mb-0.5">Mensalidade SaaS</p><p className="font-bold text-foreground">{monthlyEstimate ? `Kz ${Number(monthlyEstimate).toLocaleString("pt-PT")}` : "A validar"}</p></div>
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Preset Curricular</p><p className="font-bold text-slate-700">{CURRICULUM_PRESETS.find(p => p.value === form.commercial.curriculum_preset)?.label || "Manual"}</p></div>
                   <div className="col-span-2">
                     <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Classes Activas</p>
@@ -996,7 +1010,7 @@ function OnboardingContent() {
             <button
               type="button"
               onClick={submeter}
-              disabled={submitting || !form.faixa_propina || !form.total_alunos || !form.plano_interesse || Number(form.commercial.taxa_ativacao || 0) <= 0}
+              disabled={submitting || !form.faixa_propina || !form.total_alunos || (isPremium && premiumStudents === null) || !form.plano_interesse || Number(form.commercial.taxa_ativacao || 0) <= 0}
               className="flex items-center gap-2 px-8 py-2.5 bg-emerald text-white
                 rounded-xl text-xs font-bold hover:brightness-110 transition-all
                 disabled:opacity-60 disabled:cursor-not-allowed shadow-lg shadow-emerald/10 uppercase tracking-widest"
