@@ -417,7 +417,7 @@ export default function AppShell({
           {showReceivingBadge && receivingHref && receivingCount!==null && receivingCount>0 && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-klasse-gold/40 bg-card px-4 py-3 md:mx-6" role="status" aria-live="polite">
             <BellRing className="h-5 w-5 shrink-0 text-klasse-green" aria-hidden />
             <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-primary">{receivingCount} {receivingCount===1?"comprovativo por validar":"comprovativos por validar"}</p><p className="text-xs text-muted-foreground">Recebimentos de propinas e serviços.</p></div>
-            <Link href={receivingHref} className="inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-slate-950">Ver recebimentos</Link>
+            <Link href={receivingHref} className="inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900">Ver recebimentos</Link>
           </div>}
           <main className={mobileNav ? "p-4 md:p-6 pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-6" : "p-4 md:p-6"}>
             <div className={`mx-auto w-full min-w-0 ${isWidePage ? "max-w-7xl" : "max-w-6xl"}`} key={inferredRole === "professor" ? JSON.stringify([escolaIdFromPath ?? escolaIdFromSession, userScope]) : undefined}>{inferredRole !== "professor" || userScope ? children : null}</div>

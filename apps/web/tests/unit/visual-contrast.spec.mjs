@@ -26,3 +26,24 @@ test("theme controls switch semantic foreground and background without intermedi
     assert.doesNotMatch(source, /\btransition-(?:colors|all)\b/);
   }
 });
+
+test("receivings CTA pairs official gold surface and gold foreground for both themes", () => {
+  const source = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
+  const link = source.match(/<Link href=\{receivingHref\}[^>]*>Ver recebimentos<\/Link>/)?.[0];
+  assert.ok(link, "receivings CTA missing");
+  assert.match(link, /\bbg-klasse-gold\b/);
+  assert.match(link, /\btext-klasse-gold-900\b/);
+  assert.doesNotMatch(link, /\bdark:(?:bg|text)-/);
+  // The brand pair is invariant under theme changes. Read the actual shared
+  // Tailwind palette rather than duplicating a hardcoded color in this test.
+  const tokens = readFileSync(new URL("../../../../packages/design-tokens/tailwind.cjs", import.meta.url), "utf8");
+  const gold = tokens.match(/gold: \{([\s\S]*?)\n  \}/)?.[1];
+  assert.ok(gold);
+  const bg = gold.match(/DEFAULT: "(#[0-9A-Fa-f]{6})"/)?.[1];
+  const fg = gold.match(/900: "(#[0-9A-Fa-f]{6})"/)?.[1];
+  assert.ok(bg && fg);
+  const rgb = hex => "rgb(" + [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)).join(",") + ")";
+  const ratio = contrastRatio(rgb(fg),rgb(bg));
+  assert.ok(ratio >= 4.5, "Gold CTA must meet AA: " + ratio.toFixed(2));
+  console.log("Receivings CTA contrast (Claro/Escuro): " + ratio.toFixed(2) + ":1");
+});
