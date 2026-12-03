@@ -47,6 +47,6 @@ export function proofTimestamp(meta:unknown):string|null {
 export function proofState(status:string):string {
  return ({pending:"Em verificação",settled:"Pagamento confirmado",rejected:"Comprovativo rejeitado",failed:"Pagamento não concluído",canceled:"Cancelado",cancelled:"Cancelado",reversed:"Revertido"} as Record<string,string>)[status]??"Estado por confirmar";
 }
-export function nextReceiving<T extends {escola_id:string;pagamento_id:string;tipo_entidade:string;servico_codigo?:string|null}>(rows:T[],school:string,completed:string):T|null {
- return rows.find(row=>row.escola_id===school&&row.pagamento_id!==completed&&row.servico_codigo!=="SERV_REMATRICULA")??null;
+export function nextReceiving<T extends {escola_id:string;pagamento_id:string;tipo_entidade:string;servico_codigo?:string|null;comprovante_url?:string|null;estado_operacional?:string}>(rows:T[],school:string,completed:string):T|null {
+ return rows.find(row=>row.escola_id===school&&row.pagamento_id!==completed&&row.servico_codigo!=="SERV_REMATRICULA"&&Boolean(row.comprovante_url)&&row.estado_operacional==="comprovativo_enviado")??null;
 }
