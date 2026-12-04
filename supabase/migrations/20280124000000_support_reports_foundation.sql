@@ -7,6 +7,13 @@ create table public.support_reports (
   correlation_id uuid,
   http_status integer check (http_status between 400 and 599),
   note text check (char_length(note) <= 1000),
+  category text check (category in ('alunos','matriculas','financeiro','academico','documentos','acesso','tecnico','outro')),
+  subject text check (char_length(btrim(subject)) between 3 and 120),
+  constraint support_report_origin_fields check (
+    (operation='manual' and category is not null and subject is not null and note is not null
+     and char_length(btrim(note))>=3 and correlation_id is null and http_status is null)
+    or (operation<>'manual' and category is null and subject is null)
+  ),
   created_at timestamptz not null default now(),
   status text not null default 'new' check (status in ('new','in_progress','resolved')),
   revision integer not null default 0 check (revision >= 0),
@@ -19,7 +26,7 @@ create index support_reports_reporter_created_idx on public.support_reports (esc
 alter table public.support_reports enable row level security;
 revoke all on public.support_reports from public, anon, authenticated;
 grant select on public.support_reports to authenticated;
-grant insert (id, escola_id, reporter_id, operation, correlation_id, http_status, note) on public.support_reports to authenticated;
+grant insert (id, escola_id, reporter_id, operation, correlation_id, http_status, note, category, subject) on public.support_reports to authenticated;
 grant select on public.support_reports to service_role;
 grant update (status,revision,updated_at,updated_by) on public.support_reports to service_role;
 create policy support_reports_select_own on public.support_reports for select to authenticated using (

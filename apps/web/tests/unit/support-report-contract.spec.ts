@@ -7,7 +7,7 @@ test("captures only the allowlisted context", () => {
   assert.deepEqual(responseContext("page.load", { status: 500, headers: new Headers({ "X-Correlation-ID": "secret" }) }), { operation: "page.load", status: 500 });
 });
 test("rejects injected fields, malformed references and unbounded notes", () => {
-  const base = { reportId: id, operation: "manual" };
+  const base = { reportId: id, operation: "page.load" };
   assert.equal(reportSchema.safeParse(base).success, true);
   for (const extra of [{ reporter_id: id }, { schoolParam: "../other" }, { correlationId: "token" }, { operation: "raw/path" }, { note: "a".repeat(1001) }, { status: 200 }]) assert.equal(reportSchema.safeParse({ ...base, ...extra }).success, false);
 });
@@ -26,4 +26,17 @@ test("only approved operation routes and methods are classified", async () => {
   assert.equal(supportOperationForPath("/api/secretaria/documentos/emitidos","GET"),"secretaria.documents.list");
   assert.equal(supportOperationForPath("/api/secretaria/balcao/pagamentos","GET"),null);
   assert.equal(supportOperationForPath("/api/support/reports","POST"),null);
+});
+
+test("manual and contextual reports have distinct required fields in one contract", () => {
+  const manual = { reportId:id, operation:"manual",category:"alunos",subject:"Aluno duplicado",note:"Dois registos do aluno" };
+  assert.equal(reportSchema.safeParse(manual).success,true);
+  assert.equal(reportSchema.safeParse({...manual,subject:" "}).success,false);
+  assert.equal(reportSchema.safeParse({...manual,note:" "}).success,false);
+  assert.equal(reportSchema.safeParse({...manual,category:"invalid"}).success,false);
+  assert.equal(reportSchema.safeParse({...manual,correlationId:id}).success,false);
+  assert.equal(reportSchema.safeParse({...manual,status:500}).success,false);
+  assert.equal(reportSchema.safeParse({reportId:id,operation:"page.load"}).success,true);
+  assert.equal(reportSchema.safeParse({reportId:id,operation:"grades.save",correlationId:id,status:503}).success,true);
+  assert.equal(reportSchema.safeParse({reportId:id,operation:"grades.save",subject:"Outro problema"}).success,false);
 });
