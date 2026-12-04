@@ -1,31 +1,22 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { supabaseServer } from "@/lib/supabaseServer";
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { authorizeSupportSchool } from "@/lib/support/authorize-school";
 import { reportSchema, schoolParamSchema } from "@/lib/support/report-contract";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 const reply = (body: object, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
-const roles = ["admin", "admin_escola", "staff_admin", "diretor", "secretaria", "secretaria_financeiro", "admin_financeiro", "financeiro", "admin_secretaria", "admin_secretario", "professor"];
-async function authorize(requested?: string) {
-  const db = await supabaseServer();
-  const { data: { user }, error } = await db.auth.getUser();
-  if (error || !user) return { ok: false as const, response: reply({ok:false},401) };
-  const school = await resolveEscolaIdForUser(db, user.id, requested);
-  if (!school) return { ok: false as const, response: reply({ok:false},403) };
-  const membership = await db.from("escola_users").select("papel").eq("escola_id",school).eq("user_id",user.id).in("papel",roles).limit(1);
-  if(membership.error || !membership.data?.length) return {ok:false as const,response:reply({ok:false},403)};
-  return {ok:true as const, db:db as unknown as SupabaseClient, school, user};
-}
 const listSchema=z.object({school:schoolParamSchema.optional(),page:z.coerce.number().int().min(0).max(1000)});
 export async function GET(request:Request) {
   try {
     const params=new URL(request.url).searchParams;
     const parsed=listSchema.safeParse({school:params.get("school")??undefined,page:params.get("page")??"0"});
     if(!parsed.success)return reply({ok:false},400);
-    const auth=await authorize(parsed.data.school);if(!auth.ok)return auth.response;
+    const auth=await authorizeSupportSchool(parsed.data.school);if(!auth.ok)return auth.response;
+    if(params.get("unread")==="1"){
+      const result=await auth.db.from("support_reports").select("id",{count:"exact",head:true}).eq("escola_id",auth.school).eq("reporter_id",auth.user.id).eq("school_unread",true);
+      return result.error?reply({ok:false},503):reply({ok:true,unread:result.count??0});
+    }
     const pageSize=20;
-    const result=await auth.db.from("support_reports").select("id,operation,category,subject,note,correlation_id,http_status,created_at,status").eq("escola_id",auth.school).eq("reporter_id",auth.user.id).order("created_at",{ascending:false}).order("id",{ascending:false}).range(parsed.data.page*pageSize,parsed.data.page*pageSize+pageSize);
+    const result=await auth.db.from("support_reports").select("id,operation,category,subject,note,correlation_id,http_status,created_at,status,revision,school_unread").eq("escola_id",auth.school).eq("reporter_id",auth.user.id).order("created_at",{ascending:false}).order("id",{ascending:false}).range(parsed.data.page*pageSize,parsed.data.page*pageSize+pageSize);
     if(result.error)return reply({ok:false},503);
     const rows=result.data??[];
     return reply({ok:true,items:rows.slice(0,pageSize),more:rows.length>pageSize});
@@ -42,7 +33,7 @@ export async function POST(request: Request) {
     const parsed = reportSchema.safeParse(body);
     if (!parsed.success) return reply({ ok: false }, 400);
     const input = parsed.data;
-    const auth=await authorize(input.schoolParam);if(!auth.ok)return auth.response;
+    const auth=await authorizeSupportSchool(input.schoolParam);if(!auth.ok)return auth.response;
     const result = await auth.db.from("support_reports").upsert({
       id: input.reportId, escola_id: auth.school, reporter_id: auth.user.id,
       operation: input.operation, correlation_id: input.correlationId ?? null,

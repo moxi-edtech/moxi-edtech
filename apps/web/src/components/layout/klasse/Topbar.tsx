@@ -7,6 +7,7 @@ import { ChevronDown, Search, Settings } from "lucide-react";
 import SignOutButton from "@/components/auth/SignOutButton";
 import { CommandPalette } from "@/components/CommandPalette";
 import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
+import { ReportProblemButton } from "@/components/feedback/ReportProblemButton";
 import { NotificacoesDropdown } from "@/components/ui/NotificacoesDropdown";
 import ThemeToggle from "@/components/ThemeToggle";
 import ThemePreferences from "@/components/ThemePreferences";
@@ -137,6 +138,7 @@ function ScopedTopbar({
 
           <div className={cn("ml-auto flex shrink-0 items-center", academicPortal ? "gap-1 sm:gap-2" : "gap-2")}>
             {showThemeControls && <ThemeToggle className="hidden sm:inline-flex" />}
+            {escolaId && portal && ["admin","operacoes","secretaria","financeiro","professor","gestor"].includes(portal) && <ReportProblemButton key={escolaId+":"+userScope} context={{operation:"manual"}} schoolParam={escolaId} notifications/>}
             <NotificacoesDropdown onOpenReceivings={onOpenReceivings} />
             <LockScreenButton
               iconOnly

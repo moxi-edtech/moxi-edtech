@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   try {
     const db = createServiceRoleClient() as unknown as SupabaseClient;
     const { status,page } = filters.data;
-    let query = db.from("support_reports").select("id,escola_id,reporter_id,operation,category,subject,correlation_id,http_status,note,created_at,status,revision").order("created_at", { ascending: false }).order("escola_id").order("reporter_id").order("id").range(page*pageSize,page*pageSize+pageSize);
+    let query = db.from("support_reports").select("id,escola_id,reporter_id,operation,category,subject,correlation_id,http_status,note,created_at,status,revision,operator_unread").order("created_at", { ascending: false }).order("escola_id").order("reporter_id").order("id").range(page*pageSize,page*pageSize+pageSize);
     if(status !== "all") query=query.eq("status",status);
     const result=await query;
     if(result.error) return reply({ok:false},503);
@@ -44,11 +44,10 @@ export async function PATCH(request:Request) {
   const parsed=changeSchema.safeParse(await request.json().catch(()=>null));
   if(!parsed.success||parsed.data.status==="new")return reply({ok:false},400);
   const {id,school,reporter,revision,status}=parsed.data;
-  const allowed=status==="resolved"?["in_progress"]:["new","resolved"];
   try {
     const db=createServiceRoleClient() as unknown as SupabaseClient;
-    const result=await db.from("support_reports").update({status,revision:revision+1,updated_at:new Date().toISOString(),updated_by:auth.user.id}).eq("id",id).eq("escola_id",school).eq("reporter_id",reporter).eq("revision",revision).in("status",allowed).select("id").maybeSingle();
-    if(result.error)return reply({ok:false},503);
-    return result.data?reply({ok:true}):reply({ok:false},409);
+    const result=await db.rpc("support_thread_action",{p_school:school,p_reporter:reporter,p_report:id,p_id:crypto.randomUUID(),p_actor:auth.user.id,p_side:"operator",p_action:status==="resolved"?"resolve":"start",p_body:"",p_revision:revision});
+    if(result.error)return reply({ok:false},result.error.message==="SUPPORT_CONFLICT"?409:503);
+    return reply({ok:true});
   } catch {return reply({ok:false},503);}
 }

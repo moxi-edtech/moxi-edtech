@@ -1,5 +1,6 @@
 "use client";
 
+import SupportThread from "./SupportThread";
 import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Loader2, Plus, RefreshCw, ArrowLeft, Eye } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -12,7 +13,8 @@ const field = "w-full rounded-xl border border-input bg-background p-3 text-sm f
 type View = "list" | "new" | "detail";
 type Draft = ReportContext & { reportId: string; schoolParam?: string };
 
-export function ReportProblemButton({ context, schoolParam }: { context: ReportContext; schoolParam?: string }) {
+export function ReportProblemButton({ context, schoolParam, notifications = false }: { context: ReportContext; schoolParam?: string; notifications?: boolean }) {
+  const [unread, setUnread] = useState(0);
   const [opened, setOpened] = useState(false);
   const [scope, setScope] = useState<string>();
   const [view, setView] = useState<View>("list");
@@ -57,6 +59,14 @@ export function ReportProblemButton({ context, schoolParam }: { context: ReportC
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [opened, view, page, scope, reload]);
+  useEffect(() => {
+    if(!notifications || !schoolParam)return;
+    const controller=new AbortController();
+    const refresh=()=>{if(document.hidden)return;fetch(endpoint+"?"+new URLSearchParams({school:schoolParam,unread:"1"}),{cache:"no-store",signal:controller.signal}).then(r=>r.ok?r.json():null).then(data=>{if(!controller.signal.aborted&&data?.ok)setUnread(data.unread??0);}).catch(()=>{});};
+    refresh();const timer=window.setInterval(refresh,60000);
+    window.addEventListener("focus",refresh);window.addEventListener("klasse:support-updated",refresh);
+    return()=>{controller.abort();window.clearInterval(timer);window.removeEventListener("focus",refresh);window.removeEventListener("klasse:support-updated",refresh);};
+  },[notifications,schoolParam]);
   // A mounted entry must never retain another school's draft/history.
   useEffect(() => {
     if (!opened || !schoolParam || schoolParam === scope) return;
@@ -81,7 +91,7 @@ export function ReportProblemButton({ context, schoolParam }: { context: ReportC
     finally { locked.current = false; setBusy(false); }
   }
   return <>
-    <button type="button" onClick={open} className={action}><MessageSquare size={16} aria-hidden />{context.operation === "manual" ? "Suporte" : "Reportar problema"}</button>
+    <button type="button" onClick={open} className={action}><MessageSquare size={16} aria-hidden />{context.operation === "manual" ? "Suporte" : "Reportar problema"}{notifications&&unread>0&&<span aria-label={unread+" pedidos com novidades"} className="rounded-full bg-klasse-gold px-2 text-xs text-klasse-gold-900">{unread}</span>}</button>
     <Dialog open={opened} onOpenChange={value => { if (!value && !locked.current) { setOpened(false); setDraft(null); setItems([]); setSelected(null); } }}>
       <DialogContent className="z-[110] max-h-[85dvh] max-w-lg overflow-y-auto rounded-xl bg-card text-foreground" overlayClassName="z-[110]">
         <DialogHeader>
@@ -91,7 +101,7 @@ export function ReportProblemButton({ context, schoolParam }: { context: ReportC
         {view === "list" && <>
           {notice && <p role="status" className="text-sm text-klasse-green">{notice}</p>}
           <div className="flex flex-wrap gap-2"><button type="button" className={primary} onClick={() => openDraft({ operation: "manual" }, scope)}><Plus size={16}/>Novo pedido</button><button type="button" className={action} onClick={() => setReload(v => v + 1)} disabled={loading}><RefreshCw size={16}/>Actualizar</button></div>
-          {loading ? <p role="status" className="text-sm">A carregar…</p> : listFailed ? <p role="alert" className="text-sm text-destructive">Não foi possível consultar os pedidos.</p> : !items.length ? <p className="rounded-xl border border-border p-6 text-center text-sm text-muted-foreground">Ainda não tem pedidos.</p> : <div className="divide-y divide-border rounded-xl border border-border">{items.map(item => <button type="button" key={item.id} className="flex w-full items-center gap-2 p-3 text-left hover:bg-muted" onClick={() => { setSelected(item); setView("detail"); }}><div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{item.subject ?? supportLabels[item.operation]}</p><p className="text-xs text-muted-foreground">{item.operation === "manual" ? "Manual" : "Contextual"} · {new Date(item.created_at).toLocaleString("pt-AO", { timeZone: "Africa/Luanda" })}</p></div><span className="rounded-full bg-muted px-2 py-1 text-xs">{supportStatusLabels[item.status]}</span><Eye size={16} aria-hidden/></button>)}</div>}
+          {loading ? <p role="status" className="text-sm">A carregar…</p> : listFailed ? <p role="alert" className="text-sm text-destructive">Não foi possível consultar os pedidos.</p> : !items.length ? <p className="rounded-xl border border-border p-6 text-center text-sm text-muted-foreground">Ainda não tem pedidos.</p> : <div className="divide-y divide-border rounded-xl border border-border">{items.map(item => <button type="button" key={item.id} className="flex w-full items-center gap-2 p-3 text-left hover:bg-muted" onClick={() => { setSelected(item); setView("detail"); }}><div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{item.subject ?? supportLabels[item.operation]}</p><p className="text-xs text-muted-foreground">{item.operation === "manual" ? "Manual" : "Contextual"} · {new Date(item.created_at).toLocaleString("pt-AO", { timeZone: "Africa/Luanda" })}</p></div><span className="rounded-full bg-muted px-2 py-1 text-xs">{supportStatusLabels[item.status]}</span>{item.school_unread&&<span className="rounded-full bg-klasse-gold/15 px-2 py-1 text-xs font-medium">Novo</span>}<Eye size={16} aria-hidden/></button>)}</div>}
           <div className="flex gap-2"><button type="button" className={action} disabled={page===0||loading} onClick={()=>setPage(p=>p-1)}>Anterior</button><button type="button" className={action} disabled={!more||loading} onClick={()=>setPage(p=>p+1)}>Seguinte</button></div>
         </>}
         {view === "new" && draft && <>
@@ -107,6 +117,7 @@ export function ReportProblemButton({ context, schoolParam }: { context: ReportC
         {view === "detail" && selected && <>
           <button type="button" className={action} onClick={back}><ArrowLeft size={16}/>Meus pedidos</button>
           <div className="space-y-3 rounded-xl border border-border p-4 text-sm"><p className="break-words font-semibold">{selected.subject ?? supportLabels[selected.operation]}</p><p>{supportStatusLabels[selected.status]} · {selected.operation === "manual" ? "Manual" : "Contextual"}</p>{selected.category && <p>{supportCategoryLabels[selected.category]}</p>}<p className="break-all font-mono text-xs">Pedido: {selected.id}</p>{selected.note && <p className="whitespace-pre-wrap break-words">{selected.note}</p>}{selected.correlation_id && <p className="break-all font-mono text-xs text-muted-foreground">Referência: {selected.correlation_id}</p>}<p className="text-xs text-muted-foreground">{new Date(selected.created_at).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"})}</p></div>
+          <SupportThread key={selected.id} side="school" school={scope} report={selected.id} onTicket={ticket=>setSelected(previous=>previous?{...previous,...ticket}:null)}/>
         </>}
       </DialogContent>
     </Dialog>

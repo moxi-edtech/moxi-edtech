@@ -1,6 +1,5 @@
 "use client"
 
-import { ReportProblemButton } from "@/components/feedback/ReportProblemButton";
 import SupportFailureBanner from "@/components/feedback/SupportFailureBanner";
 import Sidebar from "./Sidebar";
 import dynamic from "next/dynamic";
@@ -439,7 +438,6 @@ export default function AppShell({
             <AcademicContextBanner />
           </Suspense>
           <MaintenanceBanner />
-          {!aiWidgetSchoolId && navEscolaId && navRole && ["admin","operacoes","secretaria","financeiro","professor","gestor"].includes(navRole) && <div className="mx-4 mt-3 flex justify-end md:mx-6"><ReportProblemButton key={navEscolaId+":"+userScope} context={{operation:"manual"}} schoolParam={navEscolaId}/></div>}
           {navRole && ["admin","operacoes","secretaria","financeiro","professor","gestor"].includes(navRole) && <SupportFailureBanner key={safePathname+":"+userScope+":"+navEscolaId} path={safePathname} schoolParam={navEscolaId ?? undefined} />}
           {showReceivingBadge && receivingBadge && receivingScope && receivingCount!==null && receivingCount>0 && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-klasse-gold/40 bg-card px-4 py-3 md:mx-6" role="status" aria-live="polite">
             <BellRing className="h-5 w-5 shrink-0 text-klasse-green" aria-hidden />

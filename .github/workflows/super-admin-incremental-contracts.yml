@@ -5,6 +5,7 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/ops/tests/super_admin_diagnostics*'
       - 'supabase/ops/tests/support_foundation*'
+      - 'supabase/ops/tests/support_thread*'
       - 'supabase/ops/tests/internal_crm_team.sql'
       - 'supabase/ops/tests/crm_commercial_workflow*'
       - 'supabase/ops/tests/crm_admin_lifecycle_contract.sql'
@@ -150,5 +151,6 @@ jobs:
           persist-credentials: false
       - name: Verify support RLS, concurrency and rate limit without historical replay
         run: |
-          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/support_foundation_fixture.sql -f supabase/migrations/20280124000000_support_reports_foundation.sql -f supabase/ops/tests/support_foundation_contract.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/support_foundation_fixture.sql -f supabase/migrations/20280125000000_support_reports_foundation.sql -f supabase/ops/tests/support_foundation_contract.sql
           bash supabase/ops/tests/support_foundation_concurrency.sh
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/support_thread_contract.sql
