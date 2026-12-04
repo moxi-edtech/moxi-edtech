@@ -19,13 +19,13 @@ const amount=z.number().int().min(0).max(100_000_000);
 export const crmCommercialSchema=z.object({
  nome_escola:z.string().trim().min(1).max(255),nome_contacto:z.string().trim().max(255),telefone:z.string().trim().max(50),email:z.union([z.literal(""),z.string().trim().email().max(255)]),
  segmento:z.enum(["publica","privada","comparticipada"]),alunos_estimados:z.number().int().min(0).max(1000000),plano_estimado:z.enum(["essencial","profissional","premium"]),
- trial_days:z.number().int().min(0).max(30),taxa_ativacao:amount,taxa_ativacao_original:amount.min(1).nullable().optional(),mensalidade_kz:amount,commercial_status:z.enum(["rascunho","proposta_enviada","aceite_comercial","aguardando_contrato_klasse"]),
+ trial_days:z.number().int().min(0).max(30),taxa_ativacao:amount,taxa_ativacao_original:amount.min(1).nullable().optional(),mensalidade_kz:amount.nullable(),commercial_status:z.enum(["rascunho","proposta_enviada","aceite_comercial","aguardando_contrato_klasse"]),
  etapa:z.enum(["prospeccao","contacto","apresentacao","negociacao","ganho","perdido"]),motivo_perda:z.string().trim().max(2000),
  curriculum_preset:z.string().refine(v=>v===""||CRM_PRESET_OPTIONS.some(p=>p.value===v)),niveis_ensino:z.array(z.enum(["pre_escolar","primario","ciclo1","puniv","tecnico"])).max(5),
  contacto_secretaria:contact,contacto_financeiro:contact,contacto_pedagogico:contact
 }).strict().superRefine((v,ctx)=>{
  if(v.taxa_ativacao_original!=null&&v.taxa_ativacao!==0)ctx.addIssue({code:"custom",path:["taxa_ativacao"],message:"Uma taxa isenta deve ter valor a pagar igual a zero."});
- if(v.commercial_status!=="rascunho"&&(v.alunos_estimados<=0||v.mensalidade_kz<=0))ctx.addIssue({code:"custom",path:["mensalidade_kz"],message:"Indique alunos e mensalidade."});
+ if(v.commercial_status!=="rascunho"&&(v.alunos_estimados<=0||(v.mensalidade_kz??0)<=0))ctx.addIssue({code:"custom",path:["mensalidade_kz"],message:"Indique alunos e mensalidade."});
  if(v.etapa==="ganho"&&!["aceite_comercial","aguardando_contrato_klasse"].includes(v.commercial_status))ctx.addIssue({code:"custom",path:["etapa"],message:"Registe o aceite comercial."});
  if(v.etapa==="perdido"&&!v.motivo_perda)ctx.addIssue({code:"custom",path:["motivo_perda"],message:"Indique o motivo."});
 });
