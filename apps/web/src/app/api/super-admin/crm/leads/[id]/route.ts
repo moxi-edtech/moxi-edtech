@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
 import { schoolTrackingUrl } from "@/lib/crm/school-links";
+import { createSchoolIntakeAccess } from "@/lib/crm/school-intake-access";
 import { crmCommercialSchema } from "@/lib/crm/commercial-fiche";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +52,9 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
       else {
         const {tracking_token,crm_lead_id,financeiro,...row}=link.data;
         const finance=financeiro&&typeof financeiro==="object"?financeiro:{};
-        implementation={...row,financeiro:{plano_interesse:finance.plano_interesse,taxa_ativacao:finance.taxa_ativacao,taxa_ativacao_original:finance.taxa_ativacao_original,mensalidade_kz:finance.mensalidade_kz,trial_days:finance.trial_days},public_url:schoolTrackingUrl(tracking_token,row.status),steps:steps.data??[],documents:(documents.data??[]).map((d:any)=>({id:d.id,name:d.original_name,status:d.status,category:d.intake_category}))};
+        const publicUrl=schoolTrackingUrl(tracking_token,row.status);
+        const access=publicUrl&&!lead.data.archived_at?createSchoolIntakeAccess(tracking_token):null;
+        implementation={...row,financeiro:{plano_interesse:finance.plano_interesse,taxa_ativacao:finance.taxa_ativacao,taxa_ativacao_original:finance.taxa_ativacao_original,mensalidade_kz:finance.mensalidade_kz,trial_days:finance.trial_days},public_url:publicUrl&&access?publicUrl+"#acesso="+encodeURIComponent(access):null,steps:steps.data??[],documents:(documents.data??[]).map((d:any)=>({id:d.id,name:d.original_name,status:d.status,category:d.intake_category}))};
       }
     }
   }
