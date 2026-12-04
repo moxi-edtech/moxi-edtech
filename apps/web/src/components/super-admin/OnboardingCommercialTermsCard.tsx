@@ -87,7 +87,7 @@ export function OnboardingCommercialTermsCard({ id, updatedAt, financeiro, publi
       </fieldset>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={disabled || busy} className="min-h-11 rounded-xl bg-[#1F6B3B] px-4 text-sm font-semibold text-white disabled:opacity-50">
+        <button type="submit" disabled={disabled || busy} className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
           {busy ? "A guardar…" : "Guardar e mostrar à escola"}
         </button>
         {shown && <button type="button" disabled={disabled || busy} onClick={() => void save(null)}
