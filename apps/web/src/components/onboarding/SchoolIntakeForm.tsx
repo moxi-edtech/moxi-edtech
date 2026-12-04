@@ -14,7 +14,7 @@ export default function SchoolIntakeForm({token,schoolName,onSaved}:{token:strin
  const [section,setSection]=useState<IntakeSection|null>(null),[busy,setBusy]=useState(false),[courseBusy,setCourseBusy]=useState(false);
  const [contacts,setContacts]=useState<SchoolContact[]>([]),[courses,setCourses]=useState<CourseDraft[]>([]),[year,setYear]=useState("");
  const lock=useRef(false),generation=useRef(0);
- const accessHeaders=()=>{const access=new URLSearchParams(window.location.hash.slice(1)).get("acesso");return access?{"x-school-intake-access":access}:{};};
+ const accessHeaders=():Record<string,string>=>{const access=new URLSearchParams(window.location.hash.slice(1)).get("acesso");return access?{"x-school-intake-access":access}:{};};
  const endpoint="/api/onboarding/acompanhar/"+encodeURIComponent(token)+"/informacoes";
  async function load(){const g=++generation.current;setLoading(true);setLoaded(false);setError("");try{const r=await fetch(endpoint,{cache:"no-store",headers:accessHeaders()});const p=await r.json();if(!r.ok)throw Error(p.error);if(g===generation.current){setEntries(p.entries??[]);setDefaults(p.defaults??{});setLoaded(true);}}catch(e){if(g===generation.current){setEntries([]);setDefaults({});setError(e instanceof Error?e.message:"Não foi possível carregar.");}}finally{if(g===generation.current)setLoading(false);}}
  useEffect(()=>{setSection(null);void load();return()=>{generation.current++;};},[endpoint]);
