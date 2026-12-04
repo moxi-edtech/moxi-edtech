@@ -41,14 +41,14 @@ test("resumo não inventa média nem transforma mensalidades futuras em atraso",
 
 test("documentos reutilizam ações/status/estados e preservam tenant, aluno e ano em navegação", async () => {
   const doc = await source("components/aluno/tabs/TabDocumentos.tsx");
-  for (const name of ["PortalSurface", "PortalEmptyState", "PortalLoadingState", "PortalStatus", "PortalAction"]) {
+  for (const name of ["PortalSheet", "PortalEmptyState", "PortalLoadingState", "PortalStatus", "PortalAction"]) {
     assert.match(doc, new RegExp(name));
   }
   assert.match(doc, /router\.push\(buildPortalHref\(escolaSlug/);
   assert.match(doc, /nav\.set\("aluno", studentId\)/);
   assert.match(doc, /nav\.set\("ano_letivo_id", academicYearId\)/);
   assert.doesNotMatch(doc, /window\.location\.assign\(/);
-  assert.match(doc, /onClick=\{\(\) => void handleAction\(doc\)\}/);
+  assert.match(doc, /setProgressId\(null\);void handleAction\(doc\)/);
   assert.match(doc, /doc.pagamento_configurado === false/);
   assert.match(doc, /<ServicePaymentDrawer/);
   assert.doesNotMatch(doc, /p-10 text-center bg-white/);

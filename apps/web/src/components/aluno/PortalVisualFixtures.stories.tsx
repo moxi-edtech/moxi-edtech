@@ -35,6 +35,7 @@ if (typeof window !== "undefined" && new URLSearchParams(window.location.search)
       id: "fixture-service", codigo: "DOC_BOLETIM_TRIMESTRAL",
       nome: "Boletim de notas trimestral", descricao: "Notas efetivamente lançadas.",
       valor: 1500, status: ["paid", "grade-paid", "grade-empty"].includes(mode) ? "granted" : ["rejected", "grade-rejected"].includes(mode) ? "rejected" : mode === "grade-unpaid" ? "available" : "pending",
+      pagamento_estado: ["paid","grade-paid","grade-empty"].includes(mode) ? "confirmed" : mode==="grade-unpaid" ? "none" : ["rejected","grade-rejected"].includes(mode)?"rejected":"proof_review",
       pedido_id: "fixture-order", pagamento_intent_id: INTENT,
       exige_pagamento_antes_de_liberar: true, pagamento_configurado: true,
       reject_reason: ["rejected", "grade-rejected"].includes(mode) ? "O ficheiro enviado não estava legível." : null,
@@ -74,6 +75,11 @@ if (typeof window !== "undefined" && new URLSearchParams(window.location.search)
           classificacoes: [{ trimestre: 1, nota: 17, status: "disponivel" }],
           avaliacoes: [{ nome: "Trabalho prático", tipo: "trabalho", trimestre: 1, nota: 17 }] },
       ] : [] },
+      "/api/aluno/faltas": {ok:true,can_submit:true,resumo:{faltas:3,presencas:96,atrasos:2},items:[
+        {id:"f1",data:"2026-12-03",disciplina_nome:"Matemática",periodo_letivo_id:null,justificacao:null},
+        {id:"f2",data:"2026-11-28",disciplina_nome:"Física",periodo_letivo_id:null,justificacao:{id:"p2",motivo:"Consulta médica",status:"pending",decision_reason:null,created_at:"2026-11-28"}},
+        {id:"f3",data:"2026-11-25",disciplina_nome:"História",periodo_letivo_id:null,justificacao:{id:"p3",motivo:"Consulta médica",status:"approved",decision_reason:null,created_at:"2026-11-25"}}
+      ],has_more:false,taxa:null,context:{anoLetivoLabel:"2026",mode:"CURRENT"}},
       "/api/aluno/raa/melhoria": { ok: true, sessoes: [] },
       "/api/aluno/raa/dependencias": { ok: true, summary: { total: 0, abertas: 0, resolvidas: 0 }, items: [] },
       "/api/aluno/disciplinas": { ok: true, disciplinas: [{ id: "disc-1", nome: "Matemática", periodos_ativos: [1,2,3] }, { id: "disc-2", nome: "Língua Portuguesa", periodos_ativos: [1,2,3] }, { id: "disc-3", nome: "Biologia", periodos_ativos: [1] }, { id: "disc-4", nome: "História", periodos_ativos: [2,3] }], context: { anoLetivoLabel: "2026" } },
@@ -84,7 +90,7 @@ if (typeof window !== "undefined" && new URLSearchParams(window.location.search)
       }] },
       "/api/professor/turmas/turma-manha/alunos": { ok: true, turmaId: "turma-manha", items: [{ matricula_id: "mat-manha", id: "aluno-manha", nome: "Aluno da manhã" }] },
       "/api/professor/turmas/turma-fixture/alunos": { ok: true, turmaId: "turma-fixture", items: [{ matricula_id: "fixture-enrollment", id: "fixture-student", nome: "Aluno sintético" }] },
-      "/api/aluno/horario": { ok: true, version: "fixture-version", slots: [{ id: "fixture-slot", dia_semana: 1, ordem: 1, inicio: "08:00", fim: "08:45", is_intervalo: false }], assignments: [{ slot_id: "fixture-slot", disciplina: "Matemática sintética", professor: "Professor sintético", sala: "Sala sintética" }] },
+      "/api/aluno/horario": { ok: true, version: "fixture-version", slots: [{ id: "fixture-slot", dia_semana: 1, ordem: 1, inicio: "08:00", fim: "08:45", is_intervalo: false }], assignments: [{ slot_id: "fixture-slot", disciplina_id: "disc-1", disciplina: "Matemática sintética", professor: "Professor sintético", sala: "Sala sintética" }] },
       "/api/professor/aulas": { ok: true, items: [] },
       "/api/professor/dashboard/pendencias": { ok: true, avaliacoes_pendentes: 2, faltas_a_lancar: 0 },
       "/api/professor/dashboard/overview": { ok: true, escola_nome: "Escola Fictícia de Testes", primeiro_nome: "Professor" },

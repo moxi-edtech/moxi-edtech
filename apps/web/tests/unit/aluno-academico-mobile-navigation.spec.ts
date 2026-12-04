@@ -61,15 +61,17 @@ test("pagamento do boletim só é oferecido quando existe taxa válida; nunca de
   assert.match(notes, /json\.is_liberado \? json\.disciplinas \?\? \[\] : \[\]/);
 });
 
-test("documentos usam descrição na largura total e ação no rodapé, sem comprimir cartões em ecrãs estreitos", async () => {
+test("documentos separam pedidos e serviços e mantêm a ação no detalhe", async () => {
   const catalog = await source("components/aluno/tabs/TabDocumentos.tsx");
-  assert.match(catalog, /min-w-0 space-y-2 rounded-xl/);
-  assert.match(catalog, /line-clamp-2 break-words text-sm leading-5/);
-  assert.match(catalog, /border-t border-border pt-2 sm:justify-end/);
-  assert.match(catalog, /<PortalAction onClick=\{\(\) => void handleAction\(doc\)\}/);
+  assert.match(catalog, /Meus pedidos<\/button>/);
+  assert.match(catalog, /Serviços<\/button>/);
+  assert.match(catalog, /divide-y divide-border overflow-hidden rounded-xl/);
+  assert.match(catalog, /<PortalSheet open=\{Boolean\(progressDoc\)&&!showDrawer\}/);
+  assert.match(catalog, /progressDoc\.descricao&&<p className="text-sm text-muted-foreground"/);
+  assert.match(catalog, /setProgressId\(null\);void handleAction\(doc\)/);
   assert.match(catalog, /onOpenNotas/);
   assert.match(catalog, /pagamento_configurado === false/);
-  assert.doesNotMatch(catalog, /flex items-start justify-between gap-4 sm:gap-6/);
+  assert.match(catalog, /open=\{showDrawer && loadedScope===query\}/);
 });
 
 test("academic and teacher tabs share retained activity; actor and canonical year changes reset drawer scope", async () => {

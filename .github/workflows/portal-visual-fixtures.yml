@@ -12,6 +12,10 @@ on:
       - 'apps/web/scripts/visual/portal-context-sheets.mjs'
       - 'apps/web/scripts/visual/portal-multi-proof.mjs'
       - 'apps/web/scripts/visual/portal-finance-summary.mjs'
+      - 'apps/web/scripts/visual/student-academic-redesign.mjs'
+      - 'apps/web/src/components/aluno/academico/**'
+      - 'apps/web/src/components/aluno/disciplinas/**'
+      - 'apps/web/src/components/aluno/tabs/TabFaltas.tsx'
       - 'apps/web/src/components/aluno/tabs/TabFinanceiro.tsx'
       - 'apps/web/src/lib/financeiro/proof-*.ts'
       - 'apps/web/src/components/portal/ui/PortalSheet.tsx'
@@ -99,6 +103,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/portal-finance-summary.mjs
+      - name: Student academic redesign, mobile and dark mode
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/student-academic-redesign.mjs
       - name: Multi-proof upload, compression and partial retry
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs

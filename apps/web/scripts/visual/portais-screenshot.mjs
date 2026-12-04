@@ -333,11 +333,13 @@ try {
       await page.keyboard.press("Escape");
       await assessment.waitFor({state:"hidden"});
       if (await grid.getByText("Biologia", { exact: true }).count()) errors.push("grade-paid: first-term-only subject appears in second trimester");
-      await grid.getByRole("button", { name: "Por disciplina" }).click();
-      const selector = grid.getByRole("combobox", { name: "Disciplina" });
-      await selector.selectOption("disc-3");
-      if (!(await grid.getByText("Disciplina não lecionada neste período").count())) errors.push("grade-paid: annual subject missing non-taught term");
-      await grid.getByRole("button", { name: "Por trimestre" }).click();
+      await grid.getByRole("button",{name:"1.º trimestre",exact:true}).click();
+      await grid.getByRole("button",{name:"Ver detalhes de Biologia"}).click();
+      const biology=page.getByRole("dialog",{name:"Biologia",exact:true});
+      await biology.getByRole("button",{name:"2.º trimestre",exact:true}).click();
+      await biology.getByText("Disciplina não lecionada neste período").waitFor();
+      await page.keyboard.press("Escape");
+      await biology.waitFor({state:"hidden"});
     }
     if (name === "grade-unpaid") {
       await page.goto(`${baseUrl}/?story=grade-unpaid`, { waitUntil: "domcontentloaded" });

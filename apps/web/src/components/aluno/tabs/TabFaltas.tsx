@@ -6,8 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 import { useSearchParams } from "next/navigation";
-import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
-import { CalendarClock, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
+import { CheckCircle2, ChevronRight, RefreshCw } from "lucide-react";
 
 type Petition = {
   id: string; motivo: string; status: "pending" | "approved" | "rejected";
@@ -26,11 +25,21 @@ type ResponseData = {
   context?: { anoLetivoLabel?: string | null; mode?: string };
   taxa: null;
 };
-const displayDate = (date: string) => new Date(date + "T12:00:00").toLocaleDateString("pt-AO", { day: "2-digit", month: "short", year: "numeric" });
+const displayDate = (date:string) => {
+  const parsed=new Date(date+"T12:00:00Z");
+  return Number.isFinite(parsed.getTime())?parsed.toLocaleDateString("pt-AO",{day:"2-digit",month:"short",year:"numeric",timeZone:"Africa/Luanda"}):"Data por confirmar";
+};
+const shortMonth=(date:string)=>{
+  const parsed=new Date(date+"T12:00:00Z");
+  return Number.isFinite(parsed.getTime())?new Intl.DateTimeFormat("pt-AO",{month:"short",timeZone:"Africa/Luanda"}).format(parsed):"—";
+};
 const statusLabel = (status?: Petition["status"]) => status === "approved"
   ? "Justificada" : status === "pending" ? "Em análise" : status === "rejected" ? "Justificação não aceite" : "Por justificar";
 
+type AbsenceFilter="all"|"action"|"pending"|"approved";
+
 export function TabFaltas() {
+  const [filter,setFilter]=useState<AbsenceFilter>("all");
   const searchParams = useSearchParams();
   const studentId = searchParams?.get("aluno") ?? null;
   const yearId = searchParams?.get("ano_letivo_id") ?? null;
@@ -82,9 +91,10 @@ export function TabFaltas() {
   }, [load, query, retry]);
 
   // A manual refresh never discards an unfinished justification draft.
-  useEffect(() => { setFeedback(null); setEditingId(null); setDetailOpen(false); setReason(""); }, [query]);
+  useEffect(() => { setFilter("all"); setFeedback(null); setEditingId(null); setDetailOpen(false); setReason(""); }, [query]);
 
   const safeData = scope === query ? data : null;
+  const filteredItems=(safeData?.items??[]).filter(item=>filter==="all"||(filter==="action"&&(!item.justificacao||item.justificacao.status==="rejected"))||(filter==="pending"&&item.justificacao?.status==="pending")||(filter==="approved"&&item.justificacao?.status==="approved"));
   const selected = detailScope === query ? safeData?.items.find(item => item.id === editingId) ?? null : null;
   const canJustify = Boolean(safeData?.can_submit && selected && !loading && !error && selected.justificacao?.status !== "pending" && selected.justificacao?.status !== "approved");
   const submit = async (item: Absence) => {
@@ -103,7 +113,7 @@ export function TabFaltas() {
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível enviar o pedido.");
       if (currentScope.current !== query) return;
       navigation?.notifyChanged("/api/aluno/faltas");
-      setFeedback(json.message || "Solicitação realizada. Aguardando análise da secretaria.");
+      setFeedback(json.message || "Justificação enviada. A aguardar análise.");
       setLoading(true); setDetailOpen(false); setReason("");
       setRetry((current) => current + 1);
     } catch (err) {
@@ -112,7 +122,8 @@ export function TabFaltas() {
   };
 
   return (
-    <PortalPullToRefresh as="section" onRefresh={() => { setLoading(true); setRetry(value => value + 1); }} busy={loading} disabled={detailOpen || sending || Boolean(reason.trim())} className="space-y-6" aria-labelledby="aluno-faltas-heading" data-testid="aluno-faltas">
+    <PortalPullToRefresh as="section" onRefresh={() => { setLoading(true); setRetry(value => value + 1); }} busy={loading} disabled={detailOpen || sending || Boolean(reason.trim())} className="min-w-0 space-y-4" aria-labelledby="aluno-faltas-heading" data-testid="aluno-faltas">
+      <div hidden={Boolean(navigation&&detailOpen&&selected)} className="space-y-4">
       <header className="space-y-1">
         <h2 id="aluno-faltas-heading" className="text-xl font-semibold text-foreground">As minhas faltas</h2>
         {safeData?.context?.anoLetivoLabel && <p className="text-xs text-muted-foreground">Ano letivo {safeData.context.anoLetivoLabel}</p>}
@@ -122,21 +133,12 @@ export function TabFaltas() {
         <p className="text-sm text-foreground">{error}</p>
         <button type="button" className="min-h-11 rounded-lg border border-border px-4 text-sm" onClick={() => setRetry((n) => n + 1)}>Tentar novamente</button>
       </div>}
-      <PortalSheet open={detailOpen && Boolean(selected)} busy={sending} inline={Boolean(navigation)} onClose={closeDetail} title={selected?.disciplina_nome || "Detalhes da falta"} description={selected ? displayDate(selected.data) : "Assiduidade"} size="expanded">
-        {selected && <div className="space-y-3">
-          <p className="font-semibold">{statusLabel(selected.justificacao?.status)}</p>
-          {selected.justificacao && <><p className="text-xs text-muted-foreground">Motivo apresentado</p><p className="whitespace-pre-wrap break-words text-sm">{selected.justificacao.motivo}</p>{selected.justificacao.decision_reason && <p className="break-words text-sm">Decisão: {selected.justificacao.decision_reason}</p>}</>}
-          {canJustify && <><label htmlFor={`falta-motivo-${selected.id}`} className="block text-sm font-medium">Motivo da ausência</label><textarea id={`falta-motivo-${selected.id}`} rows={4} maxLength={2000} minLength={15} value={reason} disabled={sending} onChange={event => setReason(event.target.value)} className="w-full rounded-xl border border-input bg-background p-3 text-base focus-visible:ring-2 focus-visible:ring-ring" /><p className="text-xs text-muted-foreground">A escola analisará o pedido. A falta continua registada.</p><button type="button" disabled={sending || reason.trim().length < 15} onClick={() => void submit(selected)} className="min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{sending ? "A enviar…" : "Enviar justificação"}</button></>}
-          {feedback && <p role="status" className="text-sm text-foreground">{feedback}</p>}
-        </div>}
-      </PortalSheet>
+
       {safeData && (
         <>
-          <div className="grid gap-3 md:grid-cols-3" aria-label="Resumo de assiduidade">
-            <AcaoRapidaCard dashboardCompact mobileCompact emphasizeSublabel label="Faltas" icon={<CalendarClock />} sublabel={String(safeData.resumo.faltas)} needsAttention={safeData.resumo.faltas > 0} />
-            <AcaoRapidaCard dashboardCompact mobileCompact emphasizeSublabel label="Presenças" icon={<CheckCircle2 />} sublabel={String(safeData.resumo.presencas)} />
-            <AcaoRapidaCard dashboardCompact mobileCompact emphasizeSublabel label="Atrasos" icon={<AlertTriangle />} sublabel={String(safeData.resumo.atrasos)} needsAttention={safeData.resumo.atrasos > 0} />
-          </div>
+          <dl className="grid grid-cols-3 divide-x divide-border rounded-xl border border-border bg-card p-3" aria-label="Resumo de assiduidade">
+            {([{label:"Presenças",value:safeData.resumo.presencas,tone:"text-primary"},{label:"Faltas",value:safeData.resumo.faltas,tone:safeData.resumo.faltas>0?"text-destructive":"text-foreground"},{label:"Atrasos",value:safeData.resumo.atrasos,tone:"text-foreground"}]).map(item=><div key={item.label} className="min-w-0 px-2"><dt className="text-xs text-muted-foreground">{item.label}</dt><dd className={`mt-1 text-2xl font-semibold tabular-nums ${item.tone}`}>{item.value}</dd></div>)}
+          </dl>
           {!safeData.can_submit && safeData.resumo.faltas > 0 && <p role="status" className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
             {safeData.context?.mode === "HISTORICAL_READ"
               ? "Este ano letivo está disponível apenas para consulta. Contacta a secretaria para pedidos históricos."
@@ -155,42 +157,35 @@ export function TabFaltas() {
                 <RefreshCw className="h-4 w-4" aria-hidden="true" /> Atualizar
               </button>
             </div>
-            {safeData.items.map((item) => {
-              const status = item.justificacao?.status;
-              const active = detailOpen && detailScope === query && editingId === item.id;
-              return <article key={item.id} className="space-y-2 rounded-xl border border-border bg-card p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="flex items-start gap-2">
-                    <CalendarClock className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <div>
-                      {item.disciplina_nome && <p className="text-sm font-semibold text-foreground">{item.disciplina_nome}</p>}
-                      <p className="font-semibold text-foreground">{displayDate(item.data)}</p>
-                      <p className="text-xs text-muted-foreground">Falta registada pela escola</p>
-                    </div>
-                  </div>
-                  <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-medium text-foreground">{statusLabel(status)}</span>
-                </div>
-                {status === "pending" && <p role="status" className="text-sm text-muted-foreground">
-                  Solicitação realizada. Aguardando análise da secretaria.
-                </p>}
-                {status === "approved" && <p className="text-sm text-muted-foreground">A justificação foi aceite. A falta continua registada no histórico.</p>}
-                {status === "rejected" && <div className="flex items-start gap-2 text-sm text-foreground">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <p>A justificação não foi aceite.{item.justificacao?.decision_reason ? ` Motivo: ${item.justificacao.decision_reason}` : " Podes apresentar um novo pedido."}</p>
-                </div>}
-                <button type="button" aria-haspopup="dialog" aria-expanded={active} disabled={sending} className="min-h-11 rounded-xl border border-border px-4 text-sm font-semibold text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => { if (detailOpen && reason.trim() && !window.confirm("Descartar a justificação não enviada?")) return; setEditingId(item.id); setDetailScope(query); setReason(""); setFeedback(null); setDetailOpen(true); }}>
-                  {safeData.can_submit && status !== "pending" && status !== "approved" ? (status === "rejected" ? "Enviar nova justificação" : "Solicitar justificação") : "Ver detalhes"}
-                </button>
-              </article>;
-            })}
-            {safeData.has_more && <p className="text-xs text-muted-foreground">A mostrar as 100 faltas mais recentes. Para consultar o histórico completo, contacta a secretaria.</p>}
+            <div role="group" aria-label="Filtrar faltas" className="flex flex-wrap gap-1">
+              {([{id:"all",label:"Todas"},{id:"action",label:"Por justificar"},{id:"pending",label:"Em análise"},{id:"approved",label:"Justificadas"}] as const).map(option=><button type="button" key={option.id} aria-pressed={filter===option.id} onClick={()=>setFilter(option.id)} className={`min-h-11 rounded-full border px-3 text-xs font-semibold ${filter===option.id?"border-primary/25 bg-accent text-accent-foreground":"border-border bg-card text-muted-foreground"}`}>{option.label}</button>)}
+            </div>
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+              {filteredItems.map(item=>{
+                const status=item.justificacao?.status;
+                const active=detailOpen&&detailScope===query&&editingId===item.id;
+                return <li key={item.id}><button type="button" aria-haspopup="dialog" aria-expanded={active} disabled={sending} className="flex min-h-16 w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>{if(detailOpen&&reason.trim()&&!window.confirm("Descartar a justificação não enviada?"))return;setEditingId(item.id);setDetailScope(query);setReason("");setFeedback(null);setDetailOpen(true);}}>
+                  <span className="flex w-12 shrink-0 flex-col items-center rounded-xl bg-muted px-1 py-2"><span className="text-lg font-semibold tabular-nums">{item.data.slice(8,10)}</span><span className="text-[10px] text-muted-foreground">{shortMonth(item.data)}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold">{item.disciplina_nome||"Falta registada"}</span><span className={`block text-xs ${status==="approved"?"text-primary":status==="rejected"?"text-destructive":"text-muted-foreground"}`}>{statusLabel(status)}</span><span className="sr-only">{displayDate(item.data)}</span></span>
+                  <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground"/>
+                </button></li>;
+              })}
+              {filteredItems.length===0&&<li className="p-4 text-sm text-muted-foreground">Nenhuma falta neste filtro.</li>}
+            </ul>
+            {safeData.has_more && <p className="text-xs text-muted-foreground">A mostrar as 100 faltas mais recentes. Os filtros aplicam-se a estes registos.</p>}
           </div>}
-          <p className="text-xs leading-5 text-muted-foreground">
-            As faltas e justificações fazem parte do registo académico. Não há pagamento automático de faltas nem alteração do registo de assiduidade pela submissão ou aprovação de um pedido.
-          </p>
+
         </>
       )}
+      </div>
+      <PortalSheet open={detailOpen && Boolean(selected)} busy={sending} inline={Boolean(navigation)} onClose={closeDetail} title={selected?.disciplina_nome || "Detalhes da falta"} description={selected ? displayDate(selected.data) : "Assiduidade"} size="expanded">
+        {selected && <div className="space-y-3">
+          <p className="font-semibold">{statusLabel(selected.justificacao?.status)}</p>
+          {selected.justificacao && <><p className="text-xs text-muted-foreground">Motivo apresentado</p><p className="whitespace-pre-wrap break-words text-sm">{selected.justificacao.motivo}</p>{selected.justificacao.decision_reason && <p className="break-words text-sm">Decisão: {selected.justificacao.decision_reason}</p>}</>}
+          {canJustify && <><label htmlFor={`falta-motivo-${selected.id}`} className="block text-sm font-medium">Motivo da ausência</label><textarea id={`falta-motivo-${selected.id}`} rows={4} maxLength={2000} minLength={15} value={reason} disabled={sending} onChange={event => setReason(event.target.value)} className="w-full rounded-xl border border-input bg-background p-3 text-base focus-visible:ring-2 focus-visible:ring-ring" /><p className="text-xs text-muted-foreground">A escola analisará a tua justificação.</p><button type="button" disabled={sending || reason.trim().length < 15} onClick={() => void submit(selected)} className="klasse-portal-cta min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{sending ? "A enviar…" : "Enviar justificação"}</button></>}
+          {feedback && <p role="status" className="text-sm text-foreground">{feedback}</p>}
+        </div>}
+      </PortalSheet>
     </PortalPullToRefresh>
   );
 }
