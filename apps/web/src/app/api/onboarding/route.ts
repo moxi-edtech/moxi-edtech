@@ -1,3 +1,4 @@
+import { onboardingCoursesSchema } from "@/lib/crm/onboarding-courses";
 import { missingCourseSchema } from "@/lib/crm/missing-course";
 import { schoolContactsSchema } from "@/lib/crm/school-contacts";
 import { NextResponse } from "next/server";
@@ -28,6 +29,7 @@ type PublicOnboardingPayload = {
   director_tel?: string;
   ano_letivo?: string;
   curso_personalizado?: unknown;
+  cursos_curriculares?: unknown;
   classes?: unknown;
   turnos?: unknown;
   faixa_propina?: string;
@@ -118,6 +120,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Payload inválido." }, { status: 400 });
     }
 
+    const courses = onboardingCoursesSchema.safeParse(body.cursos_curriculares ?? []);
+    if (!courses.success || new TextEncoder().encode(JSON.stringify(courses.data)).length > 150000) {
+      return NextResponse.json({ ok: false, error: "Confere os cursos e as disciplinas por classe." }, { status: 400 });
+    }
     const course = missingCourseSchema.nullish().safeParse(body.curso_personalizado);
     if (!course.success || (course.data && new TextEncoder().encode(JSON.stringify(course.data)).length > 32000)) {
       return NextResponse.json({ ok: false, error: "Confere o curso e a lista de disciplinas por classe." }, { status: 400 });
@@ -180,9 +186,23 @@ export async function POST(request: Request) {
     // Send the token only after the public insert succeeds. Public callers do not need SELECT.
     const trackingToken = createTrackingToken();
     const supabase = await supabaseRouteClient();
+    const presetIds = [...new Set(courses.data.flatMap(item => item.preset_id ? [item.preset_id] : []))];
+    if (presetIds.length) {
+      const { data: catalog, error: catalogError } = await supabase
+        .from("curriculum_presets").select("id, name").in("id", presetIds);
+      if (catalogError) return NextResponse.json({ ok: false, error: "Não foi possível confirmar o catálogo. Tenta novamente." }, { status: 503 });
+      const names = new Map((catalog ?? []).map(item => [item.id, item.name]));
+      for (const item of courses.data) {
+        if (!item.preset_id) continue;
+        const name = names.get(item.preset_id);
+        if (!name) return NextResponse.json({ ok: false, error: "Um dos cursos não está no catálogo. Confere a lista." }, { status: 400 });
+        item.nome = name;
+      }
+    }
     const { error } = await supabase.from("onboarding_requests").insert({
       tracking_token: trackingToken,
       ...(course.data ? { curso_personalizado: course.data } : {}),
+      ...(courses.data.length ? { cursos_curriculares: courses.data } : {}),
       escola_nome: escolaNome,
       escola_nif: escolaNif,
       escola_abrev: text(body.escola_abrev, 32),

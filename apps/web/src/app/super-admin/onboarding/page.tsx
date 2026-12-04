@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
+import { onboardingCoursesSchema } from "@/lib/crm/onboarding-courses";
 import { readMissingCourse } from "@/lib/crm/missing-course";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -60,6 +61,7 @@ interface OnboardingRequest {
   director_nome: string;
   ano_letivo: string;
   curso_personalizado?: unknown;
+  cursos_curriculares?: unknown;
   faixa_propina: string | null;
   classes: any;
   turnos: any;
@@ -535,6 +537,10 @@ export default function SuperAdminOnboardingPage() {
 
   const selectedRequest = requests.find(r => r.id === selectedId);
   const missingCourse = readMissingCourse(selectedRequest?.curso_personalizado);
+  const parsedCourses = onboardingCoursesSchema.safeParse(selectedRequest?.cursos_curriculares ?? []);
+  const requestedCourses = parsedCourses.success && parsedCourses.data.length
+    ? parsedCourses.data
+    : missingCourse ? [{ ...missingCourse, preset_id: null }] : [];
   const selectedLead = mLeads.find(l => l.id === selectedId);
   const selectedUpload = uploads.find(u => u.id === selectedId);
   const selectedExistingSchool = existingSchools.find((school) => school.id === selectedExistingEscolaId) || null;
@@ -1093,19 +1099,17 @@ export default function SuperAdminOnboardingPage() {
                       )}
                     </div>
 
-                    {missingCourse && (
+                    {requestedCourses.length > 0 && (
                       <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-                        <h4 className="text-sm font-bold text-foreground">Curso fora do catálogo</h4>
-                        <p className="text-sm font-semibold text-foreground">{missingCourse.nome}</p>
-                        <ul className="space-y-2 text-sm text-muted-foreground">
-                          {missingCourse.classes.map((row, index) => (
-                            <li key={`${row.classe}-${index}`}>
-                              <span className="font-semibold text-foreground">{row.classe}: </span>
-                              {row.disciplinas.join(", ")}
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="text-xs text-muted-foreground">Lista enviada pela escola para revisão. Ainda não foi aplicada.</p>
+                        <h4 className="text-sm font-bold text-foreground">Currículo enviado pela escola</h4>
+                        {requestedCourses.map((course, index) => (
+                          <details className="rounded-lg border border-border p-3" key={course.preset_id ?? `${course.nome}-${index}`}>
+                            <summary className="cursor-pointer text-sm font-semibold text-foreground">{course.nome}</summary>
+                            <ul className="mt-2 space-y-2 text-sm text-muted-foreground">
+                              {course.classes.map(row => <li key={row.classe}><strong>{row.classe}:</strong> {row.disciplinas.join(", ")}</li>)}
+                            </ul>
+                          </details>
+                        ))}
                       </section>
                     )}
 
