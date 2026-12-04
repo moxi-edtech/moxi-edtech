@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Printer, ArrowLeft, ShieldCheck, HelpCircle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -8,7 +8,26 @@ import { format } from "date-fns";
 import { pt } from "date-fns/locale";
 
 function ProposalPreviewContent() {
-  const searchParams = useSearchParams();
+  const query = useSearchParams();
+  const id = query?.get("id");
+  const [searchParams,setSearchParams]=useState<URLSearchParams|null>(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    const controller=new AbortController();
+    setSearchParams(null);setError("");
+    if(!id||! /^[a-f0-9-]{36}$/i.test(id)){setError("Abra a proposta através da ficha comercial.");return;}
+    void (async()=>{try{
+      const res=await fetch(`/api/super-admin/crm/leads/${encodeURIComponent(id)}`,{cache:"no-store",signal:controller.signal});
+      const payload=await res.json();const l=payload.lead;
+      if(!res.ok||!l)throw new Error(payload.error||"Proposta indisponível.");
+      if(!l.plano_estimado||!l.alunos_estimados||!l.mensalidade_kz||l.taxa_ativacao===null||l.trial_days===null)throw new Error("Condições comerciais incompletas.");
+      const params=new URLSearchParams({escola:l.nome_escola,contacto:l.nome_contacto||"",plano:l.plano_estimado,alunos:String(l.alunos_estimados),trial:String(l.trial_days),taxa:String(l.taxa_ativacao),mensalidade:String(l.mensalidade_kz),preset:l.curriculum_preset||"",niveis:(l.niveis_ensino||[]).join(",")});
+      for(const [prefix,contact] of [["sec",l.contacto_secretaria],["fin",l.contacto_financeiro],["ped",l.contacto_pedagogico]]){for(const key of ["nome","email","telefone"])params.set(prefix+"_"+(key==="telefone"?"tel":key),contact?.[key]||"");}
+      if(!controller.signal.aborted)setSearchParams(params);
+    }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Proposta indisponível.");}})();
+    return()=>controller.abort();
+  },[id]);
+  if(!searchParams)return <main className="p-8 text-sm" role={error?"alert":"status"}>{error||"A carregar proposta…"}</main>;
 
   const escola = searchParams?.get("escola") || "Escola Exemplo";
   const contacto = searchParams?.get("contacto") || "Não informado";
@@ -47,6 +66,7 @@ function ProposalPreviewContent() {
   };
 
   const niveisMap: Record<string, string> = {
+    pre_escolar: "Educação Pré-Escolar",
     primario: "Ensino Primário",
     ciclo1: "Iº Ciclo Secundário",
     puniv: "PUNIV / Geral",
