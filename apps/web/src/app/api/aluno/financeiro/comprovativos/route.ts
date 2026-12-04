@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { storedProofPath } from "@/lib/financeiro/manual-proof";
+import { storedProofPath, proofExtension } from "@/lib/financeiro/manual-proof";
 import { proofTimestamp,proofState } from "@/lib/financeiro/receiving-history";
 export const dynamic="force-dynamic";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,9 +33,10 @@ export async function GET(request:Request) {
    if(error||!data?.evidence_url)return fail(404);
    const path=storedProofPath(data.evidence_url,process.env.NEXT_PUBLIC_SUPABASE_URL??"",ctx.escolaId,student);
    if(!path)return fail(404);
-   const {data:proof,error:signError}=await db.storage.from("billing-proofs").createSignedUrl(path,120);
-   if(signError||!proof?.signedUrl)return fail(404);
-   return NextResponse.redirect(proof.signedUrl,{status:302,headers});
+   const {data:proof,error:downloadError}=await db.storage.from("billing-proofs").download(path);
+   if(downloadError||!proof)return fail(404);
+   const safeMime=Boolean(proofExtension(proof.type,new Uint8Array(await proof.slice(0,12).arrayBuffer())));
+   return new NextResponse(proof.stream(),{headers:{...headers,"Content-Type":safeMime?proof.type:"application/octet-stream","Content-Disposition":safeMime?"inline":"attachment","X-Content-Type-Options":"nosniff","Content-Security-Policy":safeMime?"default-src 'none'; frame-ancestors 'self'":"sandbox; default-src 'none'"}});
   }
   const {data,count,error}=await q.order("created_at",{ascending:false}).order("id",{ascending:false}).range((page-1)*10,page*10-1);
   if(error)return fail(500);

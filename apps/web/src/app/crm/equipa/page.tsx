@@ -1,3 +1,4 @@
+import { readPasswordRotationStatus, passwordRotationRecoveryPath } from "@moxi/auth-middleware";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabaseServer";
 import InternalCrm from "@/components/super-admin/InternalCrm";
@@ -8,7 +9,9 @@ export default async function TeamPage() {
   const supabase = await supabaseServer();
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) redirect("/login?redirect=%2Fcrm%2Fequipa");
-  if (user.user_metadata?.must_change_password) redirect("/mudar-senha?destino=equipa");
+  const rotation = await readPasswordRotationStatus(supabase).catch(() => null);
+  if (!rotation || rotation.session_stale) redirect("/login");
+  if (rotation.required) redirect(passwordRotationRecoveryPath(rotation));
   const { data: access, error: accessError } = await (supabase as any).rpc("crm_internal_access");
   if (!accessError && access === "admin") redirect("/super-admin/crm");
   return <main className="min-h-screen bg-background">

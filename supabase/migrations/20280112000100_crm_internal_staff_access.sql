@@ -7,7 +7,7 @@ AS $$
   SELECT m.area FROM public.crm_internal_members m
   JOIN public.profiles p ON p.user_id=m.user_id
   JOIN auth.users u ON u.id=m.user_id
-  WHERE m.user_id=(SELECT auth.uid()) AND m.ativo AND p.deleted_at IS NULL
+  WHERE klasse_private.crm_password_allows_access() AND m.user_id=(SELECT auth.uid()) AND m.ativo AND p.deleted_at IS NULL
     AND u.email_confirmed_at IS NOT NULL AND (u.banned_until IS NULL OR u.banned_until <= now());
 $$;
 REVOKE ALL ON FUNCTION klasse_private.crm_staff_area() FROM PUBLIC, anon, authenticated;
@@ -84,7 +84,7 @@ RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE v_uid uuid := auth.uid(); v_id uuid; v_stage text; v_action text; v_area text;
 BEGIN
-  IF v_uid IS NULL THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
+  IF v_uid IS NULL OR NOT klasse_private.crm_password_allows_access() THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
   SELECT m.area INTO v_area FROM public.crm_internal_members m JOIN public.profiles p ON p.user_id=m.user_id
     JOIN auth.users u ON u.id=m.user_id
     WHERE m.user_id=v_uid AND m.ativo AND p.deleted_at IS NULL

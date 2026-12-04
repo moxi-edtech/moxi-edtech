@@ -115,8 +115,9 @@ export default function AulasOperacionaisPanel({ escolaId }: { escolaId: string 
   }, [escolaId, handleRealtime, supabase]);
 
   useEffect(() => {
-    if (realtimeState !== "polling") return;
-    const timer = window.setInterval(() => void fetchAulas(true), POLLING_MS);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void fetchAulas(true);
+    }, realtimeState === "live" ? 180_000 : POLLING_MS);
     return () => window.clearInterval(timer);
   }, [fetchAulas, realtimeState]);
 

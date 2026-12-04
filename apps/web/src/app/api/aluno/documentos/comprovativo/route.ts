@@ -1,3 +1,4 @@
+import { billingProofLocator } from "@/lib/financeiro/manual-proof";
 import { NextResponse } from "next/server";
 import { proofSizeLimit, proofImageDimensions, PROOF_IMAGE_MAX_SIDE } from "@/lib/financeiro/proof-policy";
 import { proofExtension } from "@/lib/financeiro/manual-proof";
@@ -111,15 +112,7 @@ export async function POST(request: Request) {
 
     if (uploadError) return NextResponse.json({ ok: false, error: uploadError.message }, { status: 500 });
 
-    const { data: signedData } = await routeClient.storage
-      .from(COMPROVATIVOS_BUCKET)
-      .createSignedUrl(objectPath, 60 * 60 * 24 * 30);
-
-    const evidenceUrl = signedData?.signedUrl;
-    if (!evidenceUrl) {
-      await routeClient.storage.from(COMPROVATIVOS_BUCKET).remove([objectPath]);
-      return NextResponse.json({ ok: false, error: "Falha ao gerar URL do comprovativo" }, { status: 500 });
-    }
+    const evidenceUrl = billingProofLocator(process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "", objectPath);
 
     // Chamar RPC para atualizar intenção
     const { data: rpcData, error: rpcError } = await (routeClient as any).rpc(

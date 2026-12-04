@@ -1,3 +1,4 @@
+import { createTemporaryFormacaoUser } from "@/lib/auth-admin-job";
 import { NextResponse } from "next/server";
 import { requireFormacaoRoles } from "@/lib/route-auth";
 import type { FormacaoSupabaseClient } from "@/lib/db-types";
@@ -357,17 +358,11 @@ export async function POST(request: Request) {
 
   if (!formandoUserId) {
     generatedPassword = passwordProvisoriaInput.length >= 8 ? passwordProvisoriaInput : generateTemporaryPassword();
-    const { data: signUpData, error: signUpError } = await s.auth.signUp({
+    const { data: signUpData, error: signUpError } = await createTemporaryFormacaoUser(request, {
       email,
       password: generatedPassword,
-      options: {
-        data: {
-          nome,
-          role: "formando",
-          escola_id: auth.escolaId,
-          tenant_type: "formacao",
-        },
-      },
+      user_metadata: { nome, role: "formando", escola_id: auth.escolaId, tenant_type: "formacao" },
+      app_metadata: { role: "formando", escola_id: auth.escolaId, tenant_type: "formacao" },
     });
 
     if (signUpError) {

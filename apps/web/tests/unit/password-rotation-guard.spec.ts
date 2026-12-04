@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
+
+const clear = { required: false, generation: null, session_stale: false, can_recover: false, aal2: false };
+const mock = (data: unknown, error: unknown = null) => ({ rpc: async () => ({ data, error }) }) as any;
+test("rotation authority fails closed on errors and incomplete responses", async () => {
+  assert.deepEqual(await readPasswordRotationStatus(mock(clear)), clear);
+  await assert.rejects(readPasswordRotationStatus(mock(null, { code: "PGRST" })));
+  await assert.rejects(readPasswordRotationStatus(mock({ required: false })));
+  await assert.rejects(readPasswordRotationStatus(mock({ ...clear, required: true })));
+});
+test("pending and stale sessions are blocked independently; only exact recovery paths are exempt", () => {
+  assert.equal(passwordRotationBlocked(clear), false);
+  assert.equal(passwordRotationBlocked({ ...clear, required: true }), true);
+  assert.equal(passwordRotationBlocked({ ...clear, session_stale: true }), true);
+  assert.equal(passwordRotationRecoveryPath(clear), "/mudar-senha");
+  assert.equal(passwordRotationRecoveryPath({ ...clear, can_recover: true }), "/reset-password");
+  assert.equal(isPasswordRotationExemptPath("/api/auth/password-rotation"), true);
+  assert.equal(isPasswordRotationExemptPath("/api/auth/password-rotation/admin"), false);
+  assert.equal(isPasswordRotationExemptPath("/api/aluno/perfil/senha"), false);
+});

@@ -1,3 +1,4 @@
+import { readPasswordRotationStatus, passwordRotationBlocked } from "@moxi/auth-middleware";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
@@ -135,15 +136,6 @@ function normalizeRedirectTarget(raw: string | null, expectedBase: string) {
   }
 }
 
-function shouldForcePasswordChange(userMetadata: unknown) {
-  return Boolean((userMetadata as Record<string, unknown> | null | undefined)?.must_change_password);
-}
-
-function resolvePasswordChangeDestination(productBase: string, product: string) {
-  if (product !== "k12") return null;
-  return `${productBase.replace(/\/$/, "")}/mudar-senha`;
-}
-
 export async function POST(req: Request) {
   const supabase = await supabaseServer();
   const { data: authData } = await supabase.auth.getUser();
@@ -179,6 +171,8 @@ async function handleSelection(
   tenantId: FormDataEntryValue | string | null,
   redirectTo: FormDataEntryValue | string | null
 ) {
+  const rotation = await readPasswordRotationStatus(supabase);
+  if (passwordRotationBlocked(rotation)) return NextResponse.redirect(new URL("/redirect", req.url), 303);
   const tenant = await validateUserTenant(user.id, tenantId);
   if (!tenant) {
     logAuthEvent({
@@ -201,14 +195,11 @@ async function handleSelection(
 
   const destinationConfig = resolveTenantRoute(tenant);
   const productBase = destinationConfig.product === "formacao" ? bases.formacao : bases.k12;
-  const passwordChangeDestination = shouldForcePasswordChange(user.user_metadata)
-    ? resolvePasswordChangeDestination(productBase, destinationConfig.product)
-    : null;
   const preferred = normalizeRedirectTarget(
     typeof redirectTo === "string" ? redirectTo : null,
     productBase
   );
-  const destination = passwordChangeDestination ?? preferred ?? `${productBase.replace(/\/$/, "")}${destinationConfig.path}`;
+  const destination = preferred ?? `${productBase.replace(/\/$/, "")}${destinationConfig.path}`;
 
   await setTenantContextCookie({
     uid: user.id,

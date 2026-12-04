@@ -124,10 +124,18 @@ export default function ResetPasswordPage() {
 
     try {
       setLoading(true);
-      const { error: updErr } = await supabase.auth.updateUser({
-        password: nextPwd,
-        data: { must_change_password: false },
+      const rotationResponse = await fetch("/api/auth/password-rotation", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "recovery", next: nextPwd }), cache: "no-store",
       });
+      const rotation = await rotationResponse.json();
+      if (!rotationResponse.ok) { setError(rotation.error || "Não foi possível alterar a senha."); return; }
+      if (!rotation.notRequired || rotation.sessionStale) {
+        await fetch("/api/auth/logout", { method: "POST" });
+        window.location.replace("/login");
+        return;
+      }
+      const { error: updErr } = await supabase.auth.updateUser({ password: nextPwd });
       if (updErr) {
         setError(updErr.message);
         return;

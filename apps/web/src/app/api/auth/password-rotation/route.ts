@@ -1,0 +1,78 @@
+import { randomUUID } from "node:crypto";
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { supabaseRouteClient } from "@/lib/supabaseServer";
+import { readPasswordRotationStatus } from "@moxi/auth-middleware";
+
+export const dynamic = "force-dynamic";
+const password = z.string().min(8).max(72).regex(/[A-Z]/).regex(/[a-z]/).regex(/\d/).regex(/[^A-Za-z0-9]/)
+  .refine(value => Buffer.byteLength(value, "utf8") <= 72);
+const schema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("temporary"), current: z.string().min(1).max(1024), next: password }),
+  z.object({ mode: z.literal("recovery"), next: password }),
+]);
+const reply = (status: number, data: Record<string, unknown>) => NextResponse.json(data, {
+  status, headers: { "Cache-Control": "private, no-store" },
+});
+
+export async function POST(request: Request) {
+  // Same-origin cookie-authenticated operation; reject browser cross-site requests.
+  if (request.headers.get("origin") !== new URL(request.url).origin) return reply(403, { error: "Pedido não autorizado." });
+  const parsed = schema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return reply(400, { error: "Verifique os requisitos da nova senha." });
+  const input = parsed.data;
+  try {
+    const supabase = await supabaseRouteClient();
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    const user = auth.user;
+    if (authError || !user?.email) return reply(401, { error: "Sessão inválida. Entre novamente." });
+    const state = await readPasswordRotationStatus(supabase);
+    if (!state.required) return reply(200, { ok: true, notRequired: true, sessionStale: state.session_stale });
+    if (!state.generation) return reply(503, { error: "Não foi possível validar o acesso." });
+
+    const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const anon = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!url || !anon || !serviceKey) return reply(503, { error: "Serviço temporariamente indisponível." });
+    const options = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
+    const admin = createClient(url, serviceKey, options);
+    const factors = await admin.auth.admin.mfa.listFactors({ userId: user.id });
+    if (factors.error) return reply(503, { error: "Não foi possível validar o acesso." });
+    if (factors.data.factors.some(factor => factor.status === "verified") && !state.aal2) {
+      return reply(403, { error: "Confirme o segundo factor de autenticação antes de alterar a senha." });
+    }
+    const verifier = createClient(url, anon, options);
+    if (input.mode === "temporary") {
+      if (input.current === input.next) return reply(400, { error: "Escolha uma senha diferente da actual." });
+      const proof = await verifier.auth.signInWithPassword({ email: user.email, password: input.current });
+      if (proof.error || proof.data.user?.id !== user.id) return reply(403, { error: "Senha actual incorrecta ou acesso indisponível." });
+      // Do not carry this proof session forward into the portal.
+      await verifier.auth.signOut({ scope: "local" });
+    } else {
+      // Only an actual, recent OTP/recovery/invite session for this generation.
+      if (!state.can_recover) return reply(403, { error: "Solicite um novo link de recuperação." });
+      const probe = await verifier.auth.signInWithPassword({ email: user.email, password: input.next });
+      if (!probe.error) {
+        await verifier.auth.signOut({ scope: "local" });
+        return reply(400, { error: "Escolha uma senha diferente da actual." });
+      }
+      if (probe.error.code !== "invalid_credentials") return reply(503, { error: "Não foi possível validar a nova senha." });
+    }
+
+    const updated = await admin.auth.admin.updateUserById(user.id, {
+      password: input.next,
+      app_metadata: {
+        password_rotation_completed_id: state.generation,
+        password_rotation_completion_nonce: randomUUID(),
+      },
+      user_metadata: { must_change_password: false },
+    });
+    if (updated.error) return reply(409, { error: "Não foi possível alterar a senha. Entre novamente ou solicite a recuperação." });
+    // Old JWTs are denied by the DB authority even if Auth logout fails.
+    await supabase.auth.signOut({ scope: "global" }).catch(() => null);
+    return reply(200, { ok: true, reauthenticate: true });
+  } catch {
+    return reply(503, { error: "Serviço temporariamente indisponível. Tente novamente." });
+  }
+}

@@ -4,10 +4,24 @@ BEGIN;
 CREATE SCHEMA IF NOT EXISTS klasse_private;
 REVOKE ALL ON SCHEMA klasse_private FROM PUBLIC;
 GRANT USAGE ON SCHEMA klasse_private TO authenticated;
+-- Apply the authoritative password rotation requirement even to direct CRM RPCs.
+CREATE FUNCTION klasse_private.crm_password_allows_access()
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
+AS $$
+DECLARE v_state jsonb;
+BEGIN
+ IF auth.uid() IS NULL THEN RETURN false; END IF;
+ v_state:=public.klasse_password_rotation_status();
+ RETURN NOT coalesce((v_state->>'required')::boolean,true)
+    AND NOT coalesce((v_state->>'session_stale')::boolean,true);
+END;
+$$;
+REVOKE ALL ON FUNCTION klasse_private.crm_password_allows_access() FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION klasse_private.crm_admin()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
-  SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id = (SELECT auth.uid())
+  SELECT klasse_private.crm_password_allows_access() AND EXISTS (SELECT 1 FROM public.profiles p JOIN auth.users u ON u.id=p.user_id WHERE p.user_id = (SELECT auth.uid())
+    AND u.email_confirmed_at IS NOT NULL AND (u.banned_until IS NULL OR u.banned_until<=now())
     AND p.deleted_at IS NULL AND p.role::text IN ('super_admin','global_admin','superadmin'));
 $$;
 REVOKE ALL ON FUNCTION klasse_private.crm_admin() FROM PUBLIC;

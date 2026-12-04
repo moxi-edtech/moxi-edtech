@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import type { Database, TablesInsert } from "~types/supabase";
+import { markTemporaryPassword } from "@/lib/auth/temporary-password";
 import { generateFriendlyPassword } from "@/lib/auth/passwords";
 
 export const dynamic = "force-dynamic";
@@ -209,7 +210,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, data: { email: email ? String(email).toLowerCase() : null } });
       }
       case "createUser": {
-        const { data, error } = await admin.auth.admin.createUser(payload as any);
+        const { data, error } = await admin.auth.admin.createUser(markTemporaryPassword(payload as any));
         if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
         return NextResponse.json({ ok: true, data });
       }
@@ -221,7 +222,7 @@ export async function POST(req: Request) {
       }
       case "updateUserById": {
         const { userId, attributes } = payload as any;
-        const { data, error } = await admin.auth.admin.updateUserById(userId, attributes);
+        const { data, error } = await admin.auth.admin.updateUserById(userId, markTemporaryPassword(attributes));
         if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
         return NextResponse.json({ ok: true, data });
       }
@@ -486,7 +487,7 @@ export async function POST(req: Request) {
 
         let userId = (aluno as any).usuario_auth_id as string | null;
         if (!userId) {
-          const createRes = await admin.auth.admin.createUser({
+          const createRes = await admin.auth.admin.createUser(markTemporaryPassword({
             email: loginCandidate,
             password: senha,
             email_confirm: true,
@@ -500,7 +501,7 @@ export async function POST(req: Request) {
               must_change_password: true,
             },
             app_metadata: { role: "aluno", escola_id: escolaId },
-          });
+          }));
 
           if (createRes.error) {
             if (createRes.error.message?.toLowerCase().includes("registered")) {
@@ -522,10 +523,10 @@ export async function POST(req: Request) {
         if (userId && !created && shouldResetExistingPassword) {
           const { data: userData } = await admin.auth.admin.getUserById(userId);
           const metadata = userData?.user?.user_metadata || {};
-          const { error: updatePasswordError } = await admin.auth.admin.updateUserById(userId, {
+          const { error: updatePasswordError } = await admin.auth.admin.updateUserById(userId, markTemporaryPassword({
             password: senha,
             user_metadata: { ...metadata, must_change_password: true, primeiro_acesso: false },
-          });
+          }));
 
           if (updatePasswordError) {
             return NextResponse.json({ ok: false, error: updatePasswordError.message }, { status: 400 });
@@ -585,10 +586,10 @@ export async function POST(req: Request) {
 
         const senha = generateFriendlyPassword();
         const metadata = userData.user.user_metadata || {};
-        const { error: updateError } = await admin.auth.admin.updateUserById(targetUserId, {
+        const { error: updateError } = await admin.auth.admin.updateUserById(targetUserId, markTemporaryPassword({
           password: senha,
           user_metadata: { ...metadata, must_change_password: true, primeiro_acesso: false },
-        });
+        }));
 
         if (updateError) {
           return NextResponse.json({ ok: false, error: updateError.message }, { status: 400 });

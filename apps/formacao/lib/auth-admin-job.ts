@@ -125,3 +125,22 @@ export async function callAuthAdminJob(req: Request, action: AdminAction, payloa
 
   return data.data;
 }
+
+/** Staff-provisioned account, never a public self-signup. */
+export async function createTemporaryFormacaoUser(req: Request, attributes: {
+  email: string;
+  password: string;
+  user_metadata: Record<string, unknown>;
+  app_metadata: Record<string, unknown>;
+}) {
+  try {
+    const data = await callAuthAdminJob(req, "createUser", {
+      ...attributes,
+      email_confirm: true,
+    }) as { user?: { id?: string } | null };
+    if (!data?.user?.id) throw new Error("Auth retornou utilizador inválido");
+    return { data, error: null };
+  } catch (error) {
+    return { data: { user: null }, error: { message: error instanceof Error ? error.message : "Falha ao criar utilizador" } };
+  }
+}

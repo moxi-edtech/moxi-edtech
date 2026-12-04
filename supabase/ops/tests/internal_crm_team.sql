@@ -2,6 +2,7 @@
 \set ON_ERROR_STOP on
 CREATE ROLE anon;
 CREATE ROLE authenticated;
+CREATE ROLE service_role;
 CREATE SCHEMA auth;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
 GRANT USAGE ON SCHEMA auth TO authenticated,anon;
@@ -25,8 +26,12 @@ INSERT INTO public.crm_leads(afiliado_codigo,nome_escola) VALUES('LEGACY','Hist√
 CREATE TABLE public.influencer_portal_sessions(id uuid);
 INSERT INTO public.influencer_portal_sessions VALUES(gen_random_uuid());
 CREATE TABLE public.audit_logs(user_id uuid,acao text,entity text,entity_id text,details jsonb);
+-- Disposable authority fixture; independent of user-editable metadata.
+CREATE FUNCTION public.klasse_password_rotation_status() RETURNS jsonb LANGUAGE sql STABLE AS $$
+ SELECT jsonb_build_object('required',coalesce(current_setting('fixture.rotation_required',true),'')='true','session_stale',coalesce(current_setting('fixture.session_stale',true),'')='true')
+$$;
 \ir ../../migrations/20280111000100_internal_crm_team.sql
-\ir ../../migrations/20280112000000_crm_internal_staff_access.sql
+\ir ../../migrations/20280112000100_crm_internal_staff_access.sql
 
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
@@ -37,6 +42,15 @@ END$$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
 DO $$BEGIN IF EXISTS(SELECT 1 FROM public.crm_leads) THEN RAISE EXCEPTION 'revoked administrator accessed leads'; END IF; END$$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+SELECT set_config('fixture.rotation_required','true',false);
+DO $$BEGIN
+ IF public.crm_internal_access() IS NOT NULL OR EXISTS(SELECT 1 FROM public.crm_leads) THEN RAISE EXCEPTION 'pending password rotation bypass'; END IF;
+ BEGIN PERFORM public.crm_internal_add_member('member@test.invalid','comercial'); RAISE EXCEPTION 'pending user granted role'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END$$;
+SELECT set_config('fixture.rotation_required','false',false);
+SELECT set_config('fixture.session_stale','true',false);
+DO $$BEGIN IF public.crm_internal_access() IS NOT NULL THEN RAISE EXCEPTION 'stale password session accepted'; END IF; END$$;
+SELECT set_config('fixture.session_stale','false',false);
 SELECT public.crm_internal_add_member('member@test.invalid','comercial');
 INSERT INTO public.crm_leads(nome_escola,internal_owner_id) VALUES('Nova escola','00000000-0000-0000-0000-000000000002');
 DO $$BEGIN
@@ -115,7 +129,6 @@ END$$;
 SELECT 'internal CRM regression checks passed' AS result;
 
 -- Disposable fixture for incremental document permissions; stub the old registration RPC.
-CREATE ROLE service_role;
 CREATE SCHEMA storage;
 GRANT USAGE ON SCHEMA storage TO anon,authenticated,service_role;
 CREATE TABLE storage.buckets(id text PRIMARY KEY, public boolean, allowed_mime_types text[]);
@@ -136,7 +149,7 @@ DECLARE v_upload public.onboarding_uploads%ROWTYPE;
 BEGIN INSERT INTO public.onboarding_uploads(onboarding_id,step_code,file_path,created_by) SELECT id,$2,$3,$4 FROM public.onboarding_requests WHERE tracking_token=$1 RETURNING * INTO v_upload;
 RETURN jsonb_build_object('ok',true,'upload',to_jsonb(v_upload)); END$$;
 GRANT EXECUTE ON FUNCTION public.create_onboarding_upload_by_token(text,text,text,text,uuid) TO anon,authenticated;
-\ir ../../migrations/20280113000000_crm_onboarding_private_documents.sql
+\ir ../../migrations/20280113000100_crm_onboarding_private_documents.sql
 SET ROLE anon;
 DO $$BEGIN
  IF EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='onboarding') THEN RAISE EXCEPTION 'anon storage leak'; END IF;
