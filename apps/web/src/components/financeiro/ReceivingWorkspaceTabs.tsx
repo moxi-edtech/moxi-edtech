@@ -4,13 +4,12 @@ import { ExternalLink,Clock,CheckCircle2,XCircle,History } from "lucide-react";
 import { getReceivingHistory } from "@/features/financeiro/receiving-history";
 import { ReceivingPeriodControl } from "./ReceivingPeriodControl";
 import { competenceLabel } from "@/lib/financeiro/payment-priority";
-import type { ReceivingHistoryRow,ReceivingPeriodFilter,ReceivingHistoryState } from "@/lib/financeiro/receiving-history";
+import { receivingDateTime,type ReceivingHistoryRow,type ReceivingPeriodFilter,type ReceivingHistoryState } from "@/lib/financeiro/receiving-history";
 const money=new Intl.NumberFormat("pt-AO",{style:"currency",currency:"AOA",maximumFractionDigits:0});
-const date=new Intl.DateTimeFormat("pt-AO",{timeZone:"Africa/Luanda",day:"2-digit",month:"2-digit",year:"numeric"});
-const time=new Intl.DateTimeFormat("pt-AO",{timeZone:"Africa/Luanda",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 export function ReceivingDate({value}:{value:string|null|undefined}) {
- if(!value||!Number.isFinite(Date.parse(value)))return <span className="text-xs text-muted-foreground">Não registado</span>;
- return <time dateTime={value} className="inline-flex flex-col tabular-nums"><span className="whitespace-nowrap font-medium text-foreground">{date.format(new Date(value))}</span><span className="text-xs text-muted-foreground">{time.format(new Date(value))}</span></time>;
+ const parts=receivingDateTime(value);
+ if(!parts||!value)return <span className="text-xs text-muted-foreground">Não registado</span>;
+ return <time dateTime={value} className="inline-flex flex-col tabular-nums"><span className="whitespace-nowrap font-medium text-foreground">{parts.date}</span><span className="text-xs text-muted-foreground">{parts.time}</span></time>;
 }
 const tabs=[{id:"pending",label:"Por validar",Icon:Clock},{id:"approved",label:"Aprovados",Icon:CheckCircle2},{id:"rejected",label:"Rejeitados",Icon:XCircle},{id:"all",label:"Histórico",Icon:History}] as const;
 type Tab=typeof tabs[number]["id"];

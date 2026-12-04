@@ -1,5 +1,6 @@
 "use client";
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ModalShell } from "@/components/ui/ModalShell";
 import { REJECTION_REASONS, rejectionMessage, type RejectionReasonId } from "@/lib/financeiro/receiving-experience";
 
 type Props = {reason:RejectionReasonId|"";details:string;onReasonChange:(value:RejectionReasonId|"")=>void;onDetailsChange:(value:string)=>void;disabled?:boolean};
@@ -20,4 +21,31 @@ export function ReceivingRejectionFields({reason,details,onReasonChange,onDetail
     <p className="text-xs text-muted-foreground">O motivo será apresentado ao aluno.</p>
     {reason && details.trim() && !rejectionMessage(reason,details) && <p role="alert" className="text-xs text-destructive">Reduz a observação para continuar.</p>}
   </fieldset>;
+}
+
+/** One dialog per workspace; closing/unmounting never submits a rejection. */
+export function useReceivingRejection() {
+  const pending=useRef<((message:string|null)=>void)|null>(null);
+  const [open,setOpen]=useState(false);
+  const [reason,setReason]=useState<RejectionReasonId|"">("");
+  const [details,setDetails]=useState("");
+  const close=(message:string|null)=>{
+    const resolve=pending.current;
+    pending.current=null;
+    setOpen(false);
+    resolve?.(message);
+  };
+  useEffect(()=>()=>{const resolve=pending.current;pending.current=null;resolve?.(null)},[]);
+  const ask=():Promise<string|null>=>{
+    if(pending.current)return Promise.resolve(null);
+    setReason("");setDetails("");setOpen(true);
+    return new Promise(resolve=>{pending.current=resolve});
+  };
+  const message=rejectionMessage(reason,details);
+  return {ask,dialog:<ModalShell open={open} title="Rejeitar comprovativo" onClose={()=>close(null)} footer={
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" onClick={()=>close(null)} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold">Cancelar</button>
+      <button type="button" onClick={()=>{if(message)close(message)}} disabled={!message} className="min-h-11 rounded-xl bg-destructive px-3 text-sm font-semibold text-destructive-foreground disabled:opacity-50">Confirmar rejeição</button>
+    </div>
+  }><ReceivingRejectionFields reason={reason} details={details} onReasonChange={setReason} onDetailsChange={setDetails}/></ModalShell>};
 }

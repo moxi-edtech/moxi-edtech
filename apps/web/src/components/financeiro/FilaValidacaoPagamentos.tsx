@@ -9,7 +9,8 @@ import { nextReceiving, type ReceivingPeriodFilter } from "@/lib/financeiro/rece
 import { ManualProofPreview } from "@/components/financeiro/ManualProofPreview";
 import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import type { PagamentoPendenteRow } from "@/hooks/usePagamentosPendentes";
-import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
+import { useReceivingRejection } from "@/components/financeiro/ReceivingRejectionFields";
+import { useToast } from "@/components/feedback/FeedbackSystem";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { OperationalTableSkeleton, OperationalTablePagination, OperationalTableFilterBar, OperationalTableEmptyState, OperationalTableErrorState } from "@/components/ui/OperationalTableStates";
@@ -63,7 +64,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
   }, [closeGuardRef, approvalTarget]);
 
   const { success, error, warning } = useToast();
-  const confirm = useConfirm();
+  const rejection=useReceivingRejection();
 
   useEffect(() => { activeSchool.current = escolaId; }, [escolaId]);
 
@@ -170,14 +171,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
     decisionLock.current = true;
     setProcessingId(pagamento.pagamento_id);
     try {
-      const motivo = await confirm({
-        title: "Rejeitar Comprovativo",
-        message: "Por favor, indique o motivo da rejeição. Esta informação será partilhada com o aluno.",
-        confirmLabel: "Rejeitar Pagamento",
-        variant: "danger",
-        inputType: "text",
-        placeholder: "Ex: Comprovativo ilegível ou valor incorrecto",
-      });
+      const motivo = await rejection.ask();
       if (motivo === null) return;
       if (!motivo.trim()) {
         warning("Aviso", "O motivo de rejeição é obrigatório.");
@@ -415,6 +409,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
         </div>
       )}
 
+      {rejection.dialog}
       <RecebimentoApprovalModal
         pagamento={approvalTarget}
         onClose={() => {if(!decisionLock.current)setApprovalTarget(null)}}

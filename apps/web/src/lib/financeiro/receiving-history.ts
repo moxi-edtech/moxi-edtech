@@ -50,3 +50,11 @@ export function proofState(status:string):string {
 export function nextReceiving<T extends {escola_id:string;pagamento_id:string;tipo_entidade:string;servico_codigo?:string|null;comprovante_url?:string|null;estado_operacional?:string}>(rows:T[],school:string,completed:string):T|null {
  return rows.find(row=>row.escola_id===school&&row.pagamento_id!==completed&&row.servico_codigo!=="SERV_REMATRICULA"&&Boolean(row.comprovante_url)&&row.estado_operacional==="comprovativo_enviado")??null;
 }
+
+const receivingDateFormatter=new Intl.DateTimeFormat("pt-AO",{timeZone:"Africa/Luanda",day:"2-digit",month:"2-digit",year:"numeric"});
+const receivingTimeFormatter=new Intl.DateTimeFormat("pt-AO",{timeZone:"Africa/Luanda",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+export function receivingDateTime(value:string|null|undefined) {
+ if(!value||!Number.isFinite(Date.parse(value)))return null;
+ const date=new Date(value);
+ return {date:receivingDateFormatter.format(date),time:receivingTimeFormatter.format(date)};
+}

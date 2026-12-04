@@ -14,7 +14,8 @@ import { useRematriculaBalcao } from "@/hooks/useRematriculaBalcao";
 import type { RematriculaPaymentItem } from "@/hooks/useRematriculaBalcao";
 import { RematriculaBalcaoModal } from "@/components/secretaria/RematriculaBalcaoModal";
 import { ModalShell } from "@/components/ui/ModalShell";
-import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
+import { useReceivingRejection } from "@/components/financeiro/ReceivingRejectionFields";
+import { useToast } from "@/components/feedback/FeedbackSystem";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 
 const kwanza = new Intl.NumberFormat("pt-AO", {
@@ -37,14 +38,17 @@ type RematriculaTarget = {
   itens_pagamento?: RematriculaPaymentItem[];
 };
 
-export default function PagamentosPendentesWindow({ escolaId }: { escolaId: string }) {
-  const guard=useRef<(() => boolean)|null>(null);
+export default function PagamentosPendentesWindow({ escolaId, closeGuardRef }: { escolaId: string; closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
+  const localGuard=useRef<(() => boolean)|null>(null);
+  const guard=closeGuardRef??localGuard;
   return <ReceivingWorkspaceTabs key={escolaId} escolaId={escolaId} guard={guard} pending={<PagamentosPendentesScope key={escolaId} escolaId={escolaId} guard={guard}/>}/>;
 }
 
 function PagamentosPendentesScope({ escolaId,guard }: { escolaId: string;guard:MutableRefObject<(()=>boolean)|null> }) {
   const { success, error: toastError } = useToast();
-  const confirm = useConfirm();
+  const rejection=useReceivingRejection();
+  const rejectionLock=useRef(false);
+  const [rejectionBusy,setRejectionBusy]=useState(false);
   const [decisionNotice, setDecisionNotice] = useState<{ tone: "success" | "info"; title: string; detail: string; alunoId?: string } | null>(null);
   const [filters, setFilters] = useState<PagamentosPendentesFilters>({ origem: "todos", estado: "todos", prioridade: "todos" });
   const [actionError, setActionError] = useState<{ pagamentoId: string; aprovado: boolean; message: string } | null>(null);
@@ -86,8 +90,8 @@ function PagamentosPendentesScope({ escolaId,guard }: { escolaId: string;guard:M
     reload,
     validar,
   } = usePagamentosPendentes(15, queryFilters, escolaId);
-  useVisibleQueueRefresh(async()=>{await reload(true)}, loading || Boolean(approvalRow) || reviewBusy || Object.values(actioningById).some(Boolean), escolaId);
-  useLayoutEffect(()=>{guard.current=()=>reviewLock.current||Boolean(approvalRow)||Object.values(actioningById).some(Boolean)||Boolean(rematricula.modalOpen);return()=>{guard.current=null};},[guard,approvalRow,actioningById,rematricula.modalOpen]);
+  useVisibleQueueRefresh(async()=>{await reload(true)}, loading || Boolean(approvalRow) || reviewBusy || rejectionBusy || Object.values(actioningById).some(Boolean), escolaId);
+  useLayoutEffect(()=>{guard.current=()=>reviewLock.current||rejectionLock.current||Boolean(approvalRow)||Object.values(actioningById).some(Boolean)||Boolean(rematricula.modalOpen);return()=>{guard.current=null};},[guard,approvalRow,actioningById,rematricula.modalOpen]);
 
   useEffect(() => {
     if (!openRematriculaAfterApproval || rematriculaAutoOpenHandled.current || !rematriculaTarget || rematricula.loading || !rematricula.service) return;
@@ -103,16 +107,12 @@ function PagamentosPendentesScope({ escolaId,guard }: { escolaId: string;guard:M
   }, [openRematriculaAfterApproval, rematriculaTarget, rematricula, toastError]);
 
   async function handleAction(pagamentoId: string, aprovado: boolean) {
+    if(!aprovado&&(rejectionLock.current||reviewLock.current))return;
+    if(!aprovado){rejectionLock.current=true;setRejectionBusy(true);}
+    try {
     let mensagemSecretaria: string | null = null;
     if (!aprovado) {
-      const motivo = await confirm({
-        title: "Rejeitar comprovativo",
-        message: "Por favor, indique o motivo da rejeição. Esta informação será partilhada com o aluno para que ele possa corrigir o envio.",
-        inputType: "text",
-        placeholder: "Ex: Comprovativo ilegível ou valor incorrecto",
-        confirmLabel: "Confirmar rejeição",
-        variant: "danger"
-      });
+      const motivo = await rejection.ask();
 
       if (!motivo || !motivo.trim()) {
         if (motivo !== null) {
@@ -159,10 +159,11 @@ function PagamentosPendentesScope({ escolaId,guard }: { escolaId: string;guard:M
     }
     success(aprovado ? "Decisão concluída e registada." : "Rejeição registada com motivo.");
     return result.freshRows;
+    } finally {if(!aprovado){rejectionLock.current=false;setRejectionBusy(false);}}
   }
 
   async function confirmApproval(advance=false) {
-    if (!approvalRow || reviewLock.current) return;
+    if (!approvalRow || reviewLock.current || rejectionLock.current) return;
     const pagamentoId = approvalRow.pagamento_id;
     const rematriculaReview=approvalRow.servico_codigo==="SERV_REMATRICULA";
     reviewLock.current=true;setReviewBusy(true);
@@ -456,6 +457,7 @@ function PagamentosPendentesScope({ escolaId,guard }: { escolaId: string;guard:M
           onPostAction={() => undefined}
         />
       )}
+      {rejection.dialog}
       <RecebimentoApprovalModal
         row={approvalRow}
         onClose={() => {if(!reviewLock.current)setApprovalRow(null)}}

@@ -1,4 +1,5 @@
--- Candidate for incremental migration; not installed. Formalize with migration CLI after review.
+-- Incremental after 20280109000000: grouped history and scoped proof reads.
+-- No payment mutations or changes to canonical financial validators.
 BEGIN;
 CREATE VIEW public.vw_recebimentos_manuais_historico WITH (security_invoker=true) AS
 WITH raw AS (
@@ -61,10 +62,10 @@ GRANT SELECT ON public.vw_recebimentos_manuais_datas TO authenticated,service_ro
 -- Existing cross-school policies remain in force. Verify legitimate non-K12 flows before deployment.
 CREATE POLICY manual_payment_evidence_read_scope ON public.pagamentos AS RESTRICTIVE FOR SELECT TO authenticated
 USING (evidence_url IS NULL OR public.check_super_admin_role() OR
- public.user_has_role_in_school(escola_id,ARRAY['secretaria','financeiro','secretaria_financeiro','admin_financeiro','admin_escola','admin','staff_admin']) OR public.portal_user_can_access_aluno(aluno_id));
+ public.user_has_role_in_school(escola_id,ARRAY['secretaria','financeiro','secretaria_financeiro','admin_financeiro','admin_escola','admin','staff_admin']) OR (escola_id=public.current_tenant_escola_id() AND public.portal_user_can_access_aluno(aluno_id)));
 CREATE POLICY manual_intent_evidence_read_scope ON public.pagamento_intents AS RESTRICTIVE FOR SELECT TO authenticated
 USING (evidence_url IS NULL OR public.check_super_admin_role() OR
- public.user_has_role_in_school(escola_id,ARRAY['secretaria','financeiro','secretaria_financeiro','admin_financeiro','admin_escola','admin','staff_admin']) OR public.portal_user_can_access_aluno(aluno_id));
+ public.user_has_role_in_school(escola_id,ARRAY['secretaria','financeiro','secretaria_financeiro','admin_financeiro','admin_escola','admin','staff_admin']) OR (escola_id=public.current_tenant_escola_id() AND public.portal_user_can_access_aluno(aluno_id)));
 CREATE POLICY billing_proof_student_read_scope ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated
 USING (bucket_id<>'billing-proofs' OR public.check_super_admin_role() OR (
  (storage.foldername(name))[1]=public.current_tenant_escola_id()::text AND (

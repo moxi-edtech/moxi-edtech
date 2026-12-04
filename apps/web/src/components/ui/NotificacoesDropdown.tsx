@@ -8,7 +8,7 @@ import { useNotificacoes, type Notificacao } from "@/hooks/useNotificacoes";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 
-export function NotificacoesDropdown() {
+export function NotificacoesDropdown({ onOpenReceivings }: {onOpenReceivings?:()=>boolean} = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const academicPortal = /^(?:\/escola\/[^/]+)?\/(?:aluno|professor)(?:\/|$)/.test(pathname ?? "");
@@ -24,20 +24,25 @@ export function NotificacoesDropdown() {
     }
     return actionUrl;
   };
+  const navigateAction = (actionUrl: string) => {
+    // Only intercept known receiving destinations, not arbitrary notification URLs.
+    if (/^\/(?:escola\/[^/?#]+\/)?(?:secretaria\/recebimentos|operacoes\/(?:financeiro\/)?recebimentos|financeiro\/recebimentos)\/?(?:[?#]|$)/.test(actionUrl) && onOpenReceivings?.()) return;
+    router.push(resolveActionUrl(actionUrl));
+  };
   const handleAction = (notificacao: Notificacao) => {
     if (notificacao.tipo === "A" || notificacao.modal_id) {
       setModalNotificacao(notificacao);
       return;
     }
     void marcarLida(notificacao.id);
-    if (notificacao.action_url) router.push(resolveActionUrl(notificacao.action_url));
+    if (notificacao.action_url) navigateAction(notificacao.action_url);
   };
   const handleModalAction = () => {
     if (!modalNotificacao) return;
     void marcarLida(modalNotificacao.id);
     const actionUrl = modalNotificacao.action_url;
     setModalNotificacao(null);
-    if (actionUrl) router.push(resolveActionUrl(actionUrl));
+    if (actionUrl) navigateAction(actionUrl);
   };
 
   return <>

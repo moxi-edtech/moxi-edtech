@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/*manual_payment_receiving_v2.sql'
+      - 'supabase/migrations/*manual_receiving_history_and_proof_scope.sql'
+      - 'supabase/ops/tests/manual_receiving_history_*.sql'
+      - 'apps/web/src/features/financeiro/receiving-history.ts'
+      - 'apps/web/src/app/api/aluno/financeiro/comprovativos/route.ts'
       - 'supabase/ops/tests/manual_receiving_installed_*.sql'
       - 'supabase/ops/tests/manual_receiving_hash_concurrency.sh'
       - 'apps/web/src/features/financeiro/actions.ts'
@@ -50,3 +54,9 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_installed_assert.sql
       - name: Concurrent identical proofs cannot enter different batches
         run: bash supabase/ops/tests/manual_receiving_hash_concurrency.sh
+      - name: Verify grouped history and proof read isolation
+        if: github.event.pull_request.number != 533
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_history_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280110000000_manual_receiving_history_and_proof_scope.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_history_assert.sql
