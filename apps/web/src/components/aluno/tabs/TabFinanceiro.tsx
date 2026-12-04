@@ -240,8 +240,8 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
   };
 
   return (
-    <PortalPullToRefresh onRefresh={() => refresh()} busy={loading || refreshing} disabled={filterOpen || detailOpen || paymentOpen || paymentLock.current} className="space-y-6">
-      <div hidden={Boolean(navigation && paymentOpen)} className="space-y-6">
+    <PortalPullToRefresh onRefresh={() => refresh()} busy={loading || refreshing} disabled={filterOpen || detailOpen || paymentOpen || paymentLock.current} className="space-y-4">
+      <div hidden={Boolean(navigation && paymentOpen)} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {!navigation && <h1 className="text-2xl font-semibold tracking-tight text-primary">Financeiro</h1>}
         <button
@@ -263,6 +263,17 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       </PortalSheet>
       {fetchError && <p role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-foreground">{fetchError} <button type="button" onClick={() => void refresh()} className="font-semibold underline">Tentar novamente</button></p>}
       {!ready ? <p role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">{loading ? "A carregar o período seleccionado…" : "Dados do período indisponíveis."}</p> : <>
+      {nextPayment && (
+        <section aria-label="Próxima propina" className="min-w-0 space-y-3 rounded-xl bg-klasse-green p-4 text-white">
+          <p className="text-xs font-medium text-white/80">{overdue.length ? "Pagar primeiro · propina mais antiga em atraso" : "Próxima propina a pagar"}</p>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="min-w-0 break-words text-base font-semibold">{competenceLabel(nextPayment.competencia)}</p>
+            <p className="min-w-0 break-words text-xl font-semibold tabular-nums">{money.format(nextPayment.valor)}</p>
+          </div>
+          <Button tone="gold" className="min-h-11 w-full" disabled={Boolean(fetchError)} onClick={() => openPayment([nextPayment])}>Pagar propina</Button>
+          {overdue.length > 1 && <Button tone="gray" className="min-h-11 w-full" disabled={Boolean(fetchError)} onClick={() => setSelectedIds(overdue.slice(0, 24).map(item => item.id))}>Seleccionar {Math.min(overdue.length, 24)} propinas em atraso</Button>}
+        </section>
+      )}
       <section aria-label="Resumo financeiro" className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4">
         <h2 className="text-sm font-semibold text-primary">Resumo financeiro</h2>
         {resumo ? (
@@ -324,21 +335,10 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
 
       <div className="grid min-w-0 items-start gap-3 lg:grid-cols-2">
         {/* Lado Esquerdo: Mensalidades e Pagamento */}
-        <section className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4">
-          <div className="flex items-center justify-between mb-4">
+        <section className="min-w-0 space-y-2">
+          <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-primary">Propinas</h2>
           </div>
-          {nextPayment && (
-            <div className="mb-4 space-y-3 rounded-xl bg-klasse-green p-4 text-white">
-              <p className="text-xs font-medium text-white/80">{overdue.length ? "Pagar primeiro · propina mais antiga em atraso" : "Próxima propina a pagar"}</p>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold">{competenceLabel(nextPayment.competencia)}</p>
-                <p className="text-xl font-semibold tabular-nums">{money.format(nextPayment.valor)}</p>
-              </div>
-              <Button tone="gold" className="min-h-11 w-full" disabled={Boolean(fetchError)} onClick={() => openPayment([nextPayment])}>Pagar propina</Button>
-              {overdue.length > 1 && <Button tone="gray" className="min-h-11 w-full" disabled={Boolean(fetchError)} onClick={() => setSelectedIds(overdue.slice(0, 24).map(item => item.id))}>Seleccionar {Math.min(overdue.length, 24)} propinas em atraso</Button>}
-            </div>
-          )}
           {selectedMensalidades.length ? (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
               <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">{selectedMensalidades.length} seleccionada(s) · {money.format(selectedTotal)}</p>
@@ -352,7 +352,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
               {sortedMensalidades.map((item, index) => (
                 <Fragment key={item.id}>
                 {(index === 0 || paymentPriority(sortedMensalidades[index - 1], today) !== paymentPriority(item, today)) && <li className="pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{groupLabels[paymentPriority(item, today)]}</li>}
-                <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3">
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
                   <div>
                     <button type="button" aria-haspopup="dialog" aria-expanded={detailOpen && detail?.kind === "monthly" && detail.id === item.id} onClick={() => { setDetail({kind:"monthly",id:item.id,scope:query}); setDetailOpen(true); }} className="min-h-11 break-words text-left text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring">{competenceLabel(item.competencia)} <span className="text-xs text-muted-foreground">· Ver detalhes</span></button>
                     <p className="text-xs text-muted-foreground">
