@@ -14,7 +14,7 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("member_status"), user_id: uuid, ativo: z.boolean() }),
   z.object({ action: z.literal("member_area"), user_id: uuid, area }),
 ]);
-const fields = "id,nome_escola,nome_contacto,telefone,etapa,motivo_perda,proxima_acao,proxima_acao_data,internal_owner_id,onboarding_request_id,updated_at,archived_at";
+const fields = "id,nome_escola,nome_contacto,telefone,etapa,motivo_perda,proxima_acao,proxima_acao_data,internal_owner_id,onboarding_request_id,converted_at,updated_at,archived_at";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function GET(request: Request) {
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     case "edit": {
       if (body.etapa === "perdido" && !body.motivo_perda) return json({ error: "Indique por que a escola não avançou." }, 400);
       let query = db.from("crm_leads").update({ internal_owner_id: body.internal_owner_id, etapa: body.etapa, motivo_perda: body.etapa === "perdido" ? body.motivo_perda : null, proxima_acao: body.proxima_acao || null, proxima_acao_data: body.proxima_acao_data })
-        .eq("id", body.id).is("archived_at",null).is("onboarding_request_id", null).neq("etapa", "ganho");
+        .eq("id", body.id).is("archived_at",null).is("converted_at", null).neq("etapa", "ganho");
       query = body.updated_at ? query.eq("updated_at", body.updated_at) : query.is("updated_at", null);
       result = await query.select("id").maybeSingle();
       if (!result.error && !result.data) return json({ error: "Esta escola já foi alterada ou avançou para a activação. Actualize a lista." }, 409);

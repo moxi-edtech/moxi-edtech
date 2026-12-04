@@ -72,6 +72,7 @@ interface OnboardingRequest {
   estrutura_revisao_obrigatoria?: boolean;
   estrutura_conferida_em?: string | null;
   condicoes_publicadas?: unknown;
+  crm_intake_only?: boolean;
   faixa_propina: string | null;
   classes: any;
   turnos: any;
@@ -265,6 +266,7 @@ export default function SuperAdminOnboardingPage() {
         let query = supabase
           .from('onboarding_requests')
           .select('*')
+          .eq('crm_intake_only',false)
           .order('created_at', { ascending: false });
 
         if (filter !== 'todos') {
@@ -275,7 +277,7 @@ export default function SuperAdminOnboardingPage() {
         if (error) throw error;
         const rows = (data || []) as OnboardingRequest[];
         if (requestedId && filter === "todos" && !rows.some(row => row.id === requestedId)) {
-          const { data: requested, error: requestedError } = await supabase.from("onboarding_requests").select("*").eq("id", requestedId).maybeSingle();
+          const { data: requested, error: requestedError } = await supabase.from("onboarding_requests").select("*").eq("id", requestedId).eq("crm_intake_only",false).maybeSingle();
           if (requestedError) throw requestedError;
           if (requested) rows.unshift(requested as OnboardingRequest);
         }
@@ -299,7 +301,7 @@ export default function SuperAdminOnboardingPage() {
       } else if (activeTab === 'relatorios') {
         const { data: allReqs, error: reqsErr } = await supabase
           .from('onboarding_requests')
-          .select('*');
+          .select('*').eq('crm_intake_only',false);
         if (reqsErr) throw reqsErr;
         setRequests(allReqs as OnboardingRequest[] || []);
 
@@ -1057,7 +1059,7 @@ export default function SuperAdminOnboardingPage() {
                     <SchoolMessages key={selectedRequest.id} id={selectedRequest.id}/>
                     <SchoolIntakeReview key={selectedRequest.id} id={selectedRequest.id} onReviewed={()=>void loadData()}/>
 
-                    <OnboardingCommercialTermsCard
+                    {!selectedRequest.crm_intake_only && <OnboardingCommercialTermsCard
                       key={`${selectedRequest.id}:${selectedRequest.updated_at ?? ""}`}
                       id={selectedRequest.id}
                       updatedAt={selectedRequest.updated_at}
@@ -1065,7 +1067,7 @@ export default function SuperAdminOnboardingPage() {
                       publication={selectedRequest.condicoes_publicadas}
                       disabled={selectedRequest.status === "cancelado"}
                       onSaved={saved => setRequests(rows => rows.map(row => row.id === selectedRequest.id ? { ...row, ...saved } : row))}
-                    />
+                    />}
 
                     {/* Info Escola */}
                     <div className="space-y-3">

@@ -54,12 +54,12 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
       <section className={block}>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="font-semibold text-foreground">Implementação da escola</h3>
+            <h3 className="font-semibold text-foreground">{value.crm_intake_only ? "Recolha de informações" : "Implementação da escola"}</h3>
             <p className="mt-1 text-sm text-muted-foreground">{statusLabel[value.status] ?? value.status}
               {value.steps.length > 0 ? ` · ${completed}/${value.steps.length} etapas` : ""}
             </p>
           </div>
-          <WorkspaceLink className={action} href={onboardingAdminPath(value.id)}>Gerir implementação</WorkspaceLink>
+          {!value.crm_intake_only && <WorkspaceLink className={action} href={onboardingAdminPath(value.id)}>Gerir implementação</WorkspaceLink>}
         </div>
         {next?.title && value.status !== "cancelado" && <p className="text-sm text-foreground"><strong>Próxima etapa:</strong> {next.title}</p>}
         {value.public_url ? <SchoolPortalLinks url={value.public_url}/> : <p className="text-sm text-muted-foreground">Link indisponível.</p>}
@@ -93,9 +93,9 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
         ))}</ul> : <p className="text-sm text-muted-foreground">Ainda não há ficheiros enviados.</p>}
       </details>
       <SchoolIntakeReview key={value.id} id={value.id} disabled={archived} onReviewed={onReload}/>
-      <OnboardingCommercialTermsCard key={`${leadId}:${value.id}:${value.updated_at ?? ""}`}
+      {!value.crm_intake_only && <OnboardingCommercialTermsCard key={`${leadId}:${value.id}:${value.updated_at ?? ""}`}
         id={value.id} updatedAt={value.updated_at} financeiro={value.financeiro}
-        publication={value.condicoes_publicadas} disabled={archived || value.status === "cancelado"} onSaved={onChanged} />
+        publication={value.condicoes_publicadas} disabled={archived || value.status === "cancelado"} onSaved={onChanged} />}
     </div>
   );
 }

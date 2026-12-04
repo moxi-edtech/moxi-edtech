@@ -44,10 +44,15 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
   const bytes=new Uint8Array(await file.arrayBuffer());
   if(!validMagic(bytes,file.type)) return json({error:"Formato do ficheiro inválido."},400);
   const db=auth.supabase as any;
-  const lead=await db.from("crm_leads").select("id,updated_at,onboarding_request_id,archived_at").eq("id",id).maybeSingle();
+  const lead=await db.from("crm_leads").select("id,updated_at,onboarding_request_id,converted_at,archived_at").eq("id",id).maybeSingle();
   if(lead.error) return json({error:"Não foi possível confirmar a ficha."},500);
   if(!lead.data) return json({error:"Escola não encontrada."},404);
-  if(lead.data.archived_at||lead.data.onboarding_request_id||lead.data.updated_at!==expected.data) return json({error:"A ficha mudou. Actualize antes de continuar."},409);
+  if(lead.data.archived_at||lead.data.converted_at||lead.data.updated_at!==expected.data) return json({error:"A ficha mudou. Actualize antes de continuar."},409);
+  if(lead.data.onboarding_request_id){
+    const link=await db.from("onboarding_requests").select("id").eq("id",lead.data.onboarding_request_id).eq("crm_lead_id",id).eq("crm_intake_only",true).in("status",["pendente","em_configuracao"]).maybeSingle();
+    if(link.error)return json({error:"Não foi possível confirmar o pedido."},500);
+    if(!link.data)return json({error:"A ficha mudou. Actualize antes de continuar."},409);
+  }
   const path=`crm-leads/internal/${id}/${crypto.randomUUID()}.${types[file.type]}`;
   const upload=await auth.supabase.storage.from("onboarding").upload(path,bytes,{contentType:file.type,upsert:false});
   if(upload.error) return json({error:"Não foi possível anexar a proposta."},500);

@@ -17,7 +17,8 @@ export function OnboardingCourses({ courses, onChange, onBusyChange }: {
   onChange: (update: (previous: CourseDraft[]) => CourseDraft[]) => void;
 }) {
   const [catalog, setCatalog] = useState<CatalogCourse[]>([]);
-  const [choice, setChoice] = useState("");
+  const [choices, setChoices] = useState<string[]>([]);
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
@@ -37,27 +38,35 @@ export function OnboardingCourses({ courses, onChange, onBusyChange }: {
     return () => ctl.abort();
   }, [attempt]);
 
-  async function addCourse() {
-    if (!choice || adding || courses.length >= MAX_INTAKE_COURSES) return;
+  async function addCourses(manual = false) {
+    const selected = manual ? ["manual"] : choices.filter(id => catalog.some(item => item.id === id) && !courses.some(row => row.preset_id === id));
+    if (!selected.length || adding || courses.length + selected.length > MAX_INTAKE_COURSES) return;
     setError("");
     setAdding(true);
     onBusyChange(true);
     try {
-      const selected = choice;
-      const key = crypto.randomUUID();
-      const custom = selected === "manual";
-      let course: OnboardingCourse = { nome: "", preset_id: null, classes: [] };
-      if (!custom) {
-        const res = await fetch(`/api/onboarding/cursos?curso=${encodeURIComponent(selected)}`);
-        if (!res.ok) throw Error();
-        course = ((await res.json()) as { curso: OnboardingCourse }).curso;
+      const drafts: CourseDraft[] = [];
+      // Bound concurrent catalog requests; don't apply a partial batch on failure.
+      for (let index = 0; index < selected.length; index += 4) {
+        const batch = await Promise.all(selected.slice(index, index + 4).map(async id => {
+          let course: OnboardingCourse = { nome: "", preset_id: null, classes: [] };
+          if (id !== "manual") {
+            const res = await fetch(`/api/onboarding/cursos?curso=${encodeURIComponent(id)}`);
+            if (!res.ok) throw Error();
+            course = ((await res.json()) as { curso: OnboardingCourse }).curso;
+            if (course.preset_id !== id || !course.classes.length) throw Error();
+          }
+          return { ...course, key: crypto.randomUUID(), classes: course.classes.length ? course.classes : [{ classe: "", disciplinas: [] }] };
+        }));
+        drafts.push(...batch);
       }
-      onChange(rows => rows.length >= MAX_INTAKE_COURSES || rows.some(row => !custom && row.preset_id === selected)
-        ? rows
-        : [...rows, { ...course, key, classes: course.classes.length ? course.classes : [{ classe: "", disciplinas: [] }] }]);
-      setChoice("");
+      onChange(rows => {
+        const unique = drafts.filter(draft => !draft.preset_id || !rows.some(row => row.preset_id === draft.preset_id));
+        return rows.length + unique.length <= MAX_INTAKE_COURSES ? [...rows, ...unique] : rows;
+      });
+      if (!manual) setChoices([]);
     } catch {
-      setError("Não foi possível carregar as disciplinas. Tenta novamente.");
+      setError("Não foi possível carregar todas as disciplinas. Tenta novamente.");
     } finally {
       setAdding(false);
       onBusyChange(false);
@@ -80,20 +89,28 @@ export function OnboardingCourses({ courses, onChange, onBusyChange }: {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-0 flex-1 space-y-1 text-sm font-semibold text-foreground">
-          <span>Curso</span>
-          <select className={base} value={choice} disabled={adding} onChange={e => setChoice(e.target.value)}>
-            <option value="">{loading ? "A carregar cursos…" : "Escolhe um curso"}</option>
-            {catalog.filter(item => !courses.some(row => row.preset_id === item.id)).map(item =>
-              <option key={item.id} value={item.id}>{item.name}</option>)}
-            <option value="manual">O meu curso não aparece</option>
-          </select>
-        </label>
-        <button type="button" className={action} disabled={!choice || adding || courses.length >= MAX_INTAKE_COURSES} onClick={addCourse}>
-          {adding ? "A carregar…" : "Adicionar curso"}
-        </button>
-      </div>
+      <fieldset disabled={adding} className="space-y-3 rounded-xl border border-border p-3">
+        <legend className="px-1 text-sm font-semibold text-foreground">Estruturas curriculares disponíveis</legend>
+        <label className="block space-y-1 text-sm"><span>Pesquisar cursos</span><input className={base} value={search} onChange={e => setSearch(e.target.value)} placeholder="Ex.: Ensino Primário" /></label>
+        {loading ? <p role="status" className="text-sm text-muted-foreground">A carregar cursos…</p> :
+          <div className="grid max-h-72 gap-2 overflow-y-auto sm:grid-cols-2">
+            {catalog.filter(item => !courses.some(row => row.preset_id === item.id) && item.name.toLocaleLowerCase("pt").includes(search.trim().toLocaleLowerCase("pt"))).map(item => (
+              <label key={item.id} className="flex min-h-11 items-center gap-3 rounded-xl border border-border p-3 text-sm">
+                <input type="checkbox" className="h-4 w-4 accent-klasse-green" checked={choices.includes(item.id)}
+                  disabled={!choices.includes(item.id) && courses.length + choices.length >= MAX_INTAKE_COURSES}
+                  onChange={e => setChoices(previous => e.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))}/>
+                <span>{item.name}</span>
+              </label>
+            ))}
+          </div>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm text-muted-foreground">{choices.length} seleccionados</span>
+          <button type="button" className={action} disabled={loading || adding || !choices.length || courses.length + choices.length > MAX_INTAKE_COURSES} onClick={() => void addCourses()}>
+            {adding ? "A carregar…" : choices.length > 1 ? "Adicionar cursos" : "Adicionar curso"}
+          </button>
+        </div>
+        <button type="button" className={action} disabled={adding || courses.length >= MAX_INTAKE_COURSES} onClick={() => void addCourses(true)}>O meu curso não aparece</button>
+      </fieldset>
       {error && <p role="alert" className="text-sm text-rose-800 dark:text-rose-300">{error} <button type="button" className="underline" onClick={() => { setError(""); setAttempt(x => x + 1); }}>Tentar novamente</button></p>}
       {courses.map(course => (
         <section key={course.key} className="space-y-3 rounded-xl border border-border bg-card p-4">

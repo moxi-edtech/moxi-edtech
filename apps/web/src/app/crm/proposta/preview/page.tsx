@@ -21,7 +21,7 @@ function ProposalPreviewContent() {
       const payload=await res.json();const l=payload.lead;
       if(!res.ok||!l)throw new Error(payload.error||"Proposta indisponível.");
       if(!l.plano_estimado||!l.alunos_estimados||!l.mensalidade_kz||l.taxa_ativacao===null||l.trial_days===null)throw new Error("Condições comerciais incompletas.");
-      const params=new URLSearchParams({escola:l.nome_escola,contacto:l.nome_contacto||"",plano:l.plano_estimado,alunos:String(l.alunos_estimados),trial:String(l.trial_days),taxa:String(l.taxa_ativacao),mensalidade:String(l.mensalidade_kz),preset:l.curriculum_preset||"",niveis:(l.niveis_ensino||[]).join(",")});
+      const params=new URLSearchParams({escola:l.nome_escola,contacto:l.nome_contacto||"",plano:l.plano_estimado,alunos:String(l.alunos_estimados),trial:String(l.trial_days),taxa:String(l.taxa_ativacao),taxa_original:String(l.taxa_ativacao_original??0),mensalidade:String(l.mensalidade_kz),preset:l.curriculum_preset||"",niveis:(l.niveis_ensino||[]).join(",")});
       for(const [prefix,contact] of [["sec",l.contacto_secretaria],["fin",l.contacto_financeiro],["ped",l.contacto_pedagogico]]){for(const key of ["nome","email","telefone"])params.set(prefix+"_"+(key==="telefone"?"tel":key),contact?.[key]||"");}
       if(!controller.signal.aborted)setSearchParams(params);
     }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Proposta indisponível.");}})();
@@ -35,6 +35,7 @@ function ProposalPreviewContent() {
   const alunos = Number(searchParams?.get("alunos") || "0");
   const trial = Number(searchParams?.get("trial") || "15");
   const taxa = Number(searchParams?.get("taxa") || "0");
+  const taxaOriginal = Number(searchParams?.get("taxa_original") || "0");
   const mensalidade = Number(searchParams?.get("mensalidade") || "0");
   const preset = searchParams?.get("preset") || "";
 
@@ -188,7 +189,7 @@ function ProposalPreviewContent() {
               <p className="text-lg font-bold text-[#1F6B3B] mt-1 font-mono">
                 {taxa > 0 ? `Kz ${taxa.toLocaleString("pt-PT")}` : "Isento"}
               </p>
-              <span className="text-[10px] font-medium text-zinc-500 block mt-1">Pago na assinatura do contrato</span>
+              <span className="text-[10px] font-medium text-muted-foreground block mt-1">{taxa > 0 ? "Pago na assinatura do contrato" : taxaOriginal > 0 ? `Isenção de Kz ${taxaOriginal.toLocaleString("pt-PT")}` : "Sem taxa de activação"}</span>
             </div>
             <div className="p-5 rounded-2xl bg-[#1F6B3B]/5 border border-[#1F6B3B]/10">
               <span className="text-[9px] font-black uppercase tracking-wider text-[#1F6B3B]">Subscrição Mensal</span>
@@ -212,15 +213,15 @@ function ProposalPreviewContent() {
                 </div>
               ))}
             </div>
-            <div className="p-4 rounded-2xl bg-amber-500/5 border border-amber-500/10 flex gap-3 text-xs leading-relaxed text-amber-900 font-medium">
+            {trial > 0 && <div className="p-4 rounded-2xl bg-amber-500/5 border border-amber-500/10 flex gap-3 text-xs leading-relaxed text-amber-900 font-medium">
               <HelpCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold">Período de Demonstração (Trial)</p>
                 <p className="mt-1 text-amber-800/90 font-semibold">
-                  A escola usufruirá de **{trial} dias** de licença gratuita sem compromisso, com suporte básico de onboarding e acesso total a todas as funcionalidades do plano contratado para teste operacional.
+                  A escola usufruirá de <strong>{trial} dias</strong> de licença gratuita sem compromisso, com suporte básico de onboarding e acesso total a todas as funcionalidades do plano contratado para teste operacional.
                 </p>
               </div>
-            </div>
+            </div>}
           </div>
         </div>
 

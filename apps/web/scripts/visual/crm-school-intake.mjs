@@ -49,8 +49,7 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await select("Contactos dos responsáveis","Rever").waitFor();
  await select("Estrutura académica","Preencher").click();
  await page.getByLabel("Ano lectivo").fill("2026");
- await page.locator("select").filter({has:page.locator('option[value="manual"]')}).selectOption("manual");
- await page.getByRole("button",{name:"Adicionar curso"}).click();
+ await page.getByRole("button",{name:"O meu curso não aparece"}).click();
  await page.getByLabel("Nome do curso").fill("Ensino Primário");
  await page.getByLabel("Classe",{exact:true}).fill("1.ª Classe");
  await page.getByLabel("Disciplinas, uma por linha").fill("Matemática");
