@@ -46,6 +46,16 @@ jobs:
           set -euo pipefail
           changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- supabase/migrations/)
           test "$changed" = "supabase/migrations/20280109000000_manual_payment_receiving_v2.sql"
+      - name: Guard scope of receipt history incremental validation
+        if: github.event.pull_request.number == 535
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-status "$BASE_SHA...$HEAD_SHA" -- supabase/migrations/)
+          test "$changed" = "$(printf 'A\t%s' 'supabase/migrations/20280110000000_manual_receiving_history_and_proof_scope.sql')"
+          git cat-file -e "$BASE_SHA:supabase/migrations/20280109000000_manual_payment_receiving_v2.sql"
       - name: Installed schema projection from current catalogue and synthetic actors
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_installed_bootstrap.sql
       - name: Apply only the original incremental migration
