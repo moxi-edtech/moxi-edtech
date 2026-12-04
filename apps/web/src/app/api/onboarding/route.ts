@@ -5,6 +5,14 @@ import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../../packa
 
 export const dynamic = "force-dynamic";
 
+const TRACKING_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+function createTrackingToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  const code = Array.from(bytes, (byte) => TRACKING_ALPHABET.charAt(byte & 31)).join("");
+  return `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`;
+}
+
 type PublicOnboardingPayload = {
   escola_nome?: string;
   escola_nif?: string;
@@ -163,8 +171,11 @@ export async function POST(request: Request) {
       curriculum_preset: curriculumPreset,
     };
 
+    // Send the token only after the public insert succeeds. Public callers do not need SELECT.
+    const trackingToken = createTrackingToken();
     const supabase = await supabaseRouteClient();
     const { error } = await supabase.from("onboarding_requests").insert({
+      tracking_token: trackingToken,
       escola_nome: escolaNome,
       escola_nif: escolaNif,
       escola_abrev: text(body.escola_abrev, 32),
@@ -204,7 +215,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Falha ao registar o pedido de onboarding." }, { status: 500 });
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, tracking_token: trackingToken }, {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro interno.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

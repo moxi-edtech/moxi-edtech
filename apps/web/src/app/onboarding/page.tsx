@@ -304,7 +304,7 @@ function OnboardingContent() {
     };
   });
   const [submitting, setSubmitting] = useState(false);
-  const [done, setDone]         = useState(false);
+  const [confirmation, setConfirmation] = useState<{ trackingToken: string | null } | null>(null);
   const [erro, setErro]         = useState<string | null>(null);
   const emEnvio = useRef(false);
   const avisoRef = useRef<HTMLDivElement>(null);
@@ -422,7 +422,7 @@ function OnboardingContent() {
           parceiro_ref: parceiroRef || null,
         }),
       });
-      const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
+      const result = await response.json().catch(() => null) as { ok?: boolean; error?: string; tracking_token?: string } | null;
       if (!response.ok || !result?.ok) {
         setErro(
           response.status >= 400 && response.status < 500 && result?.error
@@ -431,7 +431,10 @@ function OnboardingContent() {
         );
         return;
       }
-      setDone(true);
+      const token = result.tracking_token;
+      setConfirmation({
+        trackingToken: typeof token === "string" && /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(token) ? token : null,
+      });
     } catch {
       setErro("A ligação falhou e não foi possível confirmar o envio. Os teus dados continuam no formulário.");
     } finally {
@@ -441,7 +444,7 @@ function OnboardingContent() {
   }
 
   // ── Página de confirmação ─────────────────────────────────────────────────
-  if (done) {
+  if (confirmation) {
     return (
       <div className="min-h-screen bg-[#F8FAF9] flex items-center justify-center p-6">
         <div className="max-w-md w-full text-center animate-klasse-fade-up">
@@ -453,19 +456,24 @@ function OnboardingContent() {
           </h1>
           <p className="text-slate-500 leading-relaxed mb-8">
             Recebemos os dados de <strong className="text-slate-700">{form.escola_nome}</strong>.
-            A equipa KLASSE vai entrar em contacto em breve para confirmar a configuração.
           </p>
-          <div className="bg-white border border-slate-100 rounded-3xl p-6 text-left text-sm text-slate-600 leading-relaxed shadow-sm">
-            <p className="font-bold text-slate-700 mb-3 flex items-center gap-2">
-              <Clock size={16} className="text-amber" /> Próximos passos
+          <div className="bg-white border border-slate-100 rounded-3xl p-6 text-left text-sm text-slate-700 leading-relaxed shadow-sm">
+            <p className="font-bold mb-2 flex items-center gap-2">
+              <Clock size={16} className="text-amber" aria-hidden="true" /> Em análise pela equipa KLASSE
             </p>
-            <ol className="list-decimal list-inside space-y-2">
-              <li>A equipa KLASSE revê os dados submetidos</li>
-              <li>Contactamos o director(a) para confirmar</li>
-              <li>Configuramos a escola no sistema</li>
-              <li>Agendamos a sessão de formação</li>
-            </ol>
+            <p>Não precisas de preencher mais nada agora. Vamos rever os dados e indicar o próximo passo.</p>
           </div>
+          {confirmation.trackingToken && (
+            <div className="mt-5">
+              <a
+                href={`/onboarding/acompanhar/${confirmation.trackingToken}`}
+                className="flex min-h-11 w-full items-center justify-center rounded-xl bg-[#1F6B3B] px-4 py-3 text-sm font-bold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F6B3B]"
+              >
+                Acompanhar pedido
+              </a>
+              <p className="mt-3 text-sm text-slate-600">Guarda o link para consultares o pedido mais tarde.</p>
+            </div>
+          )}
         </div>
       </div>
     );
