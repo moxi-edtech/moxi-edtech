@@ -9,10 +9,17 @@ export function proofExtension(mime: string, bytes: Uint8Array): string | null {
 export function storedProofPath(raw: string, base: string, school: string, student: string): string | null {
   try {
     const url = new URL(raw), origin = new URL(base).origin;
-    const prefix = "/storage/v1/object/sign/billing-proofs/";
-    if (url.origin !== origin || !url.pathname.startsWith(prefix)) return null;
+    const prefix = ["/storage/v1/object/sign/billing-proofs/", "/storage/v1/object/authenticated/billing-proofs/"].find(value => url.pathname.startsWith(value));
+    if (url.origin !== origin || !prefix) return null;
     const path = decodeURIComponent(url.pathname.slice(prefix.length));
-    if (!path.startsWith(school+"/"+student+"/") || path.split("/").some(p=>p===".."||p==="."||!p)||path.includes("\\")) return null;
+    if (!path.startsWith(school+"/"+student+"/") || path.split("/").some(p=>p===".."||p==="."||!p)||path.includes("%")||path.includes("\\")) return null;
     return path;
   } catch { return null; }
+}
+
+
+/** A durable reference, not a bearer URL; use only an authenticated read route. */
+export function billingProofLocator(base: string, path: string): string {
+  const url = new URL("/storage/v1/object/authenticated/billing-proofs/" + path.split("/").map(encodeURIComponent).join("/"), base);
+  return url.toString();
 }

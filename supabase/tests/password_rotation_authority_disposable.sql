@@ -24,13 +24,16 @@ begin
     raise exception 'metadata tampering or stale generation changed authority: %', s;
   end if;
   begin
-    perform public.klasse_password_rotation_complete('00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002');
-    raise exception 'authenticated unexpectedly completed rotation';
-  exception when insufficient_privilege then null;
-  end;
-  begin
     perform public.klasse_password_rotation_pre_request();
     raise exception 'pending user passed prepared guard';
+  exception when insufficient_privilege then null;
+  end;
+  if exists (select 1 from public.rotation_fixture) or exists (select 1 from storage.objects) or exists (select 1 from realtime.messages) then
+    raise exception 'restrictive policy leaked data';
+  end if;
+  begin
+    insert into public.rotation_fixture values (2);
+    raise exception 'restrictive policy allowed write';
   exception when insufficient_privilege then null;
   end;
   begin
@@ -61,19 +64,34 @@ do $$ begin
 end $$;
 reset role;
 
--- A stale completion cannot release a newer reset, even as service role.
+-- A forged metadata-only release or an old generation cannot release a newer reset.
 insert into auth.sessions values
  ('20000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001', clock_timestamp() - interval '1 day');
-set local role service_role;
 do $$ begin
-  if public.klasse_password_rotation_complete('00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001') then
+  begin
+    update auth.users set raw_app_meta_data = raw_app_meta_data ||
+      '{"password_rotation_completed_id":"10000000-0000-4000-8000-000000000002","password_rotation_completion_nonce":"metadata-only"}'
+      where id='00000000-0000-4000-8000-000000000001';
+    set constraints all immediate;
+    raise exception 'metadata-only completion released the account';
+  exception when serialization_failure then null;
+  end;
+  begin
+    update auth.users set encrypted_password='hash-rejected' where id='00000000-0000-4000-8000-000000000001';
+    update auth.users set raw_app_meta_data=raw_app_meta_data ||
+      '{"password_rotation_completed_id":"10000000-0000-4000-8000-000000000001","password_rotation_completion_nonce":"stale-generation"}'
+      where id='00000000-0000-4000-8000-000000000001';
+    set constraints all immediate;
     raise exception 'stale generation released a newer reset';
-  end if;
-  if not public.klasse_password_rotation_complete('00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002') then
-    raise exception 'trusted completion failed';
-  end if;
+  exception when serialization_failure then null;
+  end;
 end $$;
-reset role;
+set constraints all deferred;
+update auth.users set encrypted_password='hash-new' where id='00000000-0000-4000-8000-000000000001';
+update auth.users set raw_app_meta_data=raw_app_meta_data ||
+  '{"password_rotation_completed_id":"10000000-0000-4000-8000-000000000002","password_rotation_completion_nonce":"verified"}'
+  where id='00000000-0000-4000-8000-000000000001';
+set constraints all immediate;
 insert into auth.sessions values
  ('20000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001', clock_timestamp() + interval '1 second');
 set local role authenticated;
@@ -95,6 +113,7 @@ do $$ begin
     raise exception 'new session blocked';
   end if;
   perform public.klasse_password_rotation_pre_request();
+  if not exists (select 1 from public.rotation_fixture) or not exists (select 1 from storage.objects) or not exists (select 1 from realtime.messages) then raise exception 'legitimate access denied'; end if;
 end $$;
 reset role;
 set local role anon;
@@ -108,4 +127,9 @@ begin
 end $$;
 reset role;
 
+do $$ begin
+  if exists (select 1 from storage.buckets where id='formacao-comprovativos' and public) then raise exception 'proof bucket still public'; end if;
+  if not exists (select 1 from storage.buckets where id='school-branding' and public) then raise exception 'unrelated public branding blocked'; end if;
+  if exists (select 1 from pg_publication where pubname='supabase_realtime' and pubdelete) then raise exception 'DELETE publication still enabled'; end if;
+end $$;
 rollback;

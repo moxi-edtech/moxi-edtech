@@ -44,7 +44,6 @@ export async function POST(req: Request) {
 
     const { error: updateError } = await supabase.auth.updateUser({
       password: parsed.data.novaSenha,
-      data: { must_change_password: false },
     });
     if (updateError) throw updateError;
 

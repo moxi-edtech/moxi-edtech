@@ -674,3 +674,72 @@ export function appendExpireResponseCookie(
     ...(domain ? { domain } : {}),
   });
 }
+
+export type PasswordRotationStatus = {
+  required: boolean;
+  generation: string | null;
+  session_stale: boolean;
+  can_recover: boolean;
+  aal2: boolean;
+};
+
+export async function readPasswordRotationStatus(supabase: SupabaseClient<any>): Promise<PasswordRotationStatus> {
+  const { data, error } = await supabase.rpc("klasse_password_rotation_status");
+  if (error || !data || typeof data.required !== "boolean" ||
+      typeof data.session_stale !== "boolean" || typeof data.can_recover !== "boolean" || typeof data.aal2 !== "boolean" ||
+      (data.required && typeof data.generation !== "string")) {
+    throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+  }
+  return data as PasswordRotationStatus;
+}
+
+/** A PostgREST RPC validates the supplied JWT; no client claim is authoritative. */
+export async function readBearerPasswordRotationStatus(url: string, key: string, token: string) {
+  const { createClient } = await import("@supabase/supabase-js");
+  return readPasswordRotationStatus(createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  }));
+}
+
+export function passwordRotationBlocked(status: PasswordRotationStatus) {
+  return status.required || status.session_stale;
+}
+
+/** Check each supplied identity: a clean cookie must not mask a blocked bearer. */
+export async function checkPasswordRotationRequest(params: {
+  cookieClient: SupabaseClient<any> | null;
+  hasAuthCookie: boolean;
+  authorization: string | null;
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
+}): Promise<PasswordRotationStatus | null> {
+  let result: PasswordRotationStatus | null = null;
+  if (params.hasAuthCookie) {
+    if (!params.cookieClient) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+    const { data, error } = await params.cookieClient.auth.getSession();
+    if (error || !data.session) throw new Error("PASSWORD_ROTATION_SESSION_UNAVAILABLE");
+    result = await readPasswordRotationStatus(params.cookieClient);
+  }
+  // Opaque internal credentials are not Supabase JWTs; those endpoints must
+  // still validate their own credential. Never trust unverified token claims.
+  const token = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(params.authorization ?? "")?.[1];
+  if (token) {
+    if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+    const bearer = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token);
+    if (!result || passwordRotationBlocked(bearer)) result = bearer;
+  }
+  return result;
+}
+
+export function passwordRotationRecoveryPath(state: PasswordRotationStatus) {
+  return state.can_recover ? "/reset-password" : "/mudar-senha";
+}
+
+export function isPasswordRotationExemptPath(pathname: string) {
+  return [
+    "/mudar-senha", "/reset-password", "/forgot-password", "/auth-recover",
+    "/api/auth/password-rotation", "/api/auth/logout", "/api/auth/handoff",
+    "/logout",
+  ].includes(pathname);
+}
