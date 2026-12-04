@@ -4,7 +4,7 @@
 
 import { SchoolContactsFields } from "@/components/super-admin/SchoolContactsFields";
 import { schoolContactsSchema, schoolYearOptions, type SchoolContact } from "@/lib/crm/school-contacts";
-import { useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../packages/commercial-pricing";
 import { 
@@ -306,6 +306,12 @@ function OnboardingContent() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone]         = useState(false);
   const [erro, setErro]         = useState<string | null>(null);
+  const emEnvio = useRef(false);
+  const avisoRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (erro) avisoRef.current?.focus();
+  }, [erro, passo]);
 
   const premiumStudents = parseQuoteStudents(form.total_alunos);
   const isPremium = form.plano_interesse === "premium";
@@ -350,35 +356,88 @@ function OnboardingContent() {
   }
 
   // ── Navegação ────────────────────────────────────────────────────────────
-  function avancar() { if (passo < TOTAL_PASSOS) setPasso(p => p + 1); }
-  function recuar()  { if (passo > 1) setPasso(p => p - 1); }
+  function erroDoPasso(etapa: number): string | null {
+    if (etapa === 1 && (!form.escola_nome.trim() || !form.escola_nif.trim())) {
+      return "Preenche o nome e o NIF da escola.";
+    }
+    if (etapa === 3) {
+      if (!form.faixa_propina) return "Selecciona a faixa de propina da escola.";
+      if (!form.total_alunos.trim() || (isPremium && premiumStudents === null)) {
+        return "Indica o número de alunos da escola.";
+      }
+      if (!form.plano_interesse) return "Selecciona o plano de interesse.";
+      const taxa = Number(form.commercial.taxa_ativacao);
+      if (!Number.isFinite(taxa) || taxa <= 0) return "Indica uma taxa de activação maior que zero.";
+    }
+    if (etapa === 4 && !schoolContactsSchema.safeParse(form.utilizadores.contactos_primeiro_acesso).success) {
+      return "Confere o nome, o e-mail individual e o telefone de cada responsável.";
+    }
+    return null;
+  }
+
+  function irParaPasso(etapa: number) {
+    if (emEnvio.current) return;
+    setErro(null);
+    setPasso(etapa);
+  }
+
+  function avancar() {
+    if (passo >= TOTAL_PASSOS || emEnvio.current) return;
+    const mensagem = erroDoPasso(passo);
+    if (mensagem) {
+      setErro(mensagem);
+      return;
+    }
+    irParaPasso(passo + 1);
+  }
+
+  function recuar() {
+    if (passo > 1) irParaPasso(passo - 1);
+  }
+
   const progresso = Math.round((passo / TOTAL_PASSOS) * 100);
 
   // ── Submit ───────────────────────────────────────────────────────────────
   async function submeter() {
-    const contacts = schoolContactsSchema.safeParse(form.utilizadores.contactos_primeiro_acesso);
-    if (!contacts.success) { setPasso(4); setErro("Confira nome, e-mail individual e telefone de cada responsável."); return; }
-    setSubmitting(true);
-    setErro(null);
-    const response = await fetch("/api/onboarding", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        commercial: { ...form.commercial, mensalidade_kz: monthlyEstimate },
-        parceiro_ref: parceiroRef || null,
-      }),
-    });
-    const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
-
-    setSubmitting(false);
-
-    if (!response.ok || !result?.ok) {
-      setErro(result?.error || "Ocorreu um erro ao enviar. Tente novamente ou contacte o suporte.");
-      return;
+    if (emEnvio.current) return;
+    for (const etapa of [1, 3, 4]) {
+      const mensagem = erroDoPasso(etapa);
+      if (mensagem) {
+        setPasso(etapa);
+        setErro(mensagem);
+        return;
+      }
     }
 
-    setDone(true);
+    emEnvio.current = true;
+    setSubmitting(true);
+    setErro(null);
+    try {
+      const response = await fetch("/api/onboarding", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          commercial: { ...form.commercial, mensalidade_kz: monthlyEstimate },
+          parceiro_ref: parceiroRef || null,
+        }),
+      });
+      const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
+      if (!response.ok || !result?.ok) {
+        setErro(
+          response.status >= 400 && response.status < 500 && result?.error
+            ? result.error
+            : "Não foi possível confirmar o envio. Os teus dados continuam no formulário."
+        );
+        return;
+      }
+      setDone(true);
+    } catch {
+      setErro("A ligação falhou e não foi possível confirmar o envio. Os teus dados continuam no formulário.");
+    } finally {
+      emEnvio.current = false;
+      setSubmitting(false);
+    }
   }
 
   // ── Página de confirmação ─────────────────────────────────────────────────
@@ -449,7 +508,10 @@ function OnboardingContent() {
               return (
                 <button
                   key={n}
-                  onClick={() => n < passo && setPasso(n)}
+                  onClick={() => irParaPasso(n)}
+                  type="button"
+                  aria-current={estado === "active" ? "step" : undefined}
+                  disabled={n >= passo || submitting}
                   className={`flex-1 text-center py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all
                     ${estado === "active" ? "bg-[#E8F5EE] text-[#1F6B3B]" : ""}
                     ${estado === "done"   ? "text-[#1F6B3B] cursor-pointer hover:bg-[#E8F5EE]" : ""}
@@ -466,6 +528,12 @@ function OnboardingContent() {
 
       {/* Conteúdo */}
       <main className="flex-1 max-w-2xl mx-auto w-full px-6 py-10">
+        {erro && (
+          <div ref={avisoRef} tabIndex={-1} role="alert" className="mb-6 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-900">
+            <XCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <p>{erro}</p>
+          </div>
+        )}
         {parceiroRef && (
           <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold leading-relaxed text-amber-800">
             Pedido iniciado pela campanha Escola Moderna. Código do parceiro: <span className="font-black">{parceiroRef}</span>
@@ -828,7 +896,6 @@ function OnboardingContent() {
 
               <div className="rounded-xl border border-slate-200 p-4 space-y-3">
                 <h2 className="font-semibold text-klasse-green">Primeiros acessos</h2>
-                {erro && <p role="alert" className="text-sm text-red-600">{erro}</p>}
                 <SchoolContactsFields value={form.utilizadores.contactos_primeiro_acesso} onChange={contactos_primeiro_acesso=>setForm(f=>({...f,utilizadores:{...f.utilizadores,contactos_primeiro_acesso}}))}/>
               </div>
               <div>
@@ -986,11 +1053,6 @@ function OnboardingContent() {
               </div>
             </div>
 
-            {erro && (
-              <div className="bg-rose-50 border border-rose-100 text-rose-700 rounded-2xl p-4 text-xs font-bold mt-6 flex items-center gap-3">
-                <XCircle size={16} /> {erro}
-              </div>
-            )}
           </div>
         )}
       </main>
@@ -1001,7 +1063,7 @@ function OnboardingContent() {
           <button
             type="button"
             onClick={recuar}
-            disabled={passo === 1}
+            disabled={passo === 1 || submitting}
             className="flex items-center gap-2 px-5 py-2.5 border border-slate-200 rounded-xl
               text-xs font-bold text-slate-500 hover:border-slate-300 hover:text-slate-700
               disabled:opacity-30 disabled:cursor-not-allowed transition-all uppercase tracking-widest"
@@ -1013,7 +1075,6 @@ function OnboardingContent() {
             <button
               type="button"
               onClick={avancar}
-              disabled={passo === 1 && (!form.escola_nome || !form.escola_nif)}
               className="flex items-center gap-2 px-8 py-2.5 bg-emerald text-white
                 rounded-xl text-xs font-bold hover:brightness-110 transition-all
                 disabled:opacity-40 disabled:cursor-not-allowed shadow-lg shadow-emerald/10 uppercase tracking-widest"
@@ -1024,7 +1085,7 @@ function OnboardingContent() {
             <button
               type="button"
               onClick={submeter}
-              disabled={submitting || !form.faixa_propina || !form.total_alunos || (isPremium && premiumStudents === null) || !form.plano_interesse || Number(form.commercial.taxa_ativacao || 0) <= 0}
+              disabled={submitting}
               className="flex items-center gap-2 px-8 py-2.5 bg-emerald text-white
                 rounded-xl text-xs font-bold hover:brightness-110 transition-all
                 disabled:opacity-60 disabled:cursor-not-allowed shadow-lg shadow-emerald/10 uppercase tracking-widest"
