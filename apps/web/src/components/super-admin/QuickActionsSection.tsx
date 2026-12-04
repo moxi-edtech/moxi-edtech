@@ -2,7 +2,7 @@
 
 import { useWorkspaceNavigate } from "@/components/super-admin/workspace-navigation";
 import { useMemo, useState, type ComponentType } from "react";
-import { ArrowRightLeft, Check, Coins, Eye, Filter, Plus, Settings, Shield, Users, Wallet } from "lucide-react";
+import { ArrowRightLeft, Check, Eye, Filter, Plus, Settings, Shield, Users, Wallet } from "lucide-react";
 import WorkspaceStep from "@/components/super-admin/WorkspaceStep";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 
@@ -67,16 +67,15 @@ export default function QuickActionsSection() {
         badge: "Crítico",
       },
       {
-        id: "op-comissoes-parceiros",
-        label: "Faturamento Parceiros",
-        icon: Coins,
-        href: "/super-admin/comissoes",
-        description: "Aprovar, bloquear e liquidar faturamento do funil comercial.",
+        id: "op-crm-interno",
+        label: "Comercial e equipa",
+        icon: Users,
+        href: "/super-admin/crm",
+        description: "Oportunidades e responsáveis comerciais.",
         group: "Operação",
-        risk_level: "medium",
+        risk_level: "low",
         requires_confirm: false,
-        audit_tag: "super_admin.ops.partner_commissions",
-        badge: "CRM",
+        audit_tag: "super_admin.ops.internal_crm",
       },
       {
         id: "op-planos-precos",
@@ -92,7 +91,7 @@ export default function QuickActionsSection() {
       },
       {
         id: "op-onboarding-pendente",
-        label: "Onboarding Pendente",
+        label: "Escolas por activar",
         icon: Filter,
         href: "/super-admin/escolas?onboarding=in_progress",
         description: "Desbloqueio de escolas sem onboarding concluído.",

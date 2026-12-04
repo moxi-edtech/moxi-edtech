@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readCommercialTerms } from "@/lib/crm/onboarding-commercial-terms";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export async function GET(
     }
 
     const supabase = await supabaseRouteClient();
-    const { data, error } = await (supabase.rpc as any)("get_onboarding_tracking_payload", {
+    const { data, error } = await (supabase.rpc as any)("get_onboarding_tracking_with_terms", {
       p_token: token,
     });
 
@@ -58,7 +59,8 @@ export async function GET(
       uploads: data.uploads || [],
       operational_readiness: operationalReadiness,
       setup_handoff: setupHandoff,
-    });
+      condicoes: readCommercialTerms(data.condicoes),
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err.message || "Erro interno" }, { status: 500 });
   }

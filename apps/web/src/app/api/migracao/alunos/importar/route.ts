@@ -58,7 +58,6 @@ interface ImportBody {
   importId: string;
   escolaId: string;
   skipMatricula?: boolean;
-  startMonth?: number;
   modo?: 'migracao' | 'onboarding';
   dataInicioFinanceiro?: string;
 }
@@ -83,9 +82,6 @@ export async function POST(request: Request) {
   }
 
   const skipMatricula = Boolean(body.skipMatricula);
-  const todayMonth = new Date().getMonth() + 1;
-  let startMonth = Number(body.startMonth ?? todayMonth);
-  if (!Number.isFinite(startMonth) || startMonth < 1 || startMonth > 12) startMonth = todayMonth;
 
   const supabase = routeClient as SupabaseClient<Database>;
 
@@ -96,13 +92,26 @@ export async function POST(request: Request) {
   if (!sameEscola) return NextResponse.json({ error: "Importação não pertence à escola" }, { status: 403 });
 
   // Identity is validated for the complete batch inside importar_alunos_v4, under the database write fence.
-  const { count: stagedCount } = await supabase
+  const { count: stagedCount, error: stagedCountError } = await supabase
     .from("staging_alunos")
     .select("id", { count: "exact", head: true })
     .eq("import_id", importId)
     .eq("escola_id", escolaId);
 
-  const incoming = stagedCount ?? 0;
+  if (stagedCountError || !stagedCount) return NextResponse.json({error:"Não foi possível confirmar os registos da importação."},{status:400});
+  const incoming = stagedCount;
+  // Reject mixed/missing years before any identity or enrollment mutation.
+  let anoLetivoFromStaging: number | undefined;
+  for (let offset = 0; offset < incoming; offset += 500) {
+    const { data: years, error: yearError } = await supabase.from("staging_alunos").select("ano_letivo").eq("import_id", importId).eq("escola_id", escolaId).order("id").range(offset, Math.min(offset + 499, incoming - 1));
+    if (yearError || !years || years.length !== Math.min(500, incoming - offset)) return NextResponse.json({error:"Não foi possível confirmar o ano lectivo."},{status:409});
+    for (const row of years) {
+      const year = Number(row.ano_letivo);
+      if (!Number.isInteger(year) || year < 2000 || year > 2100 || (anoLetivoFromStaging !== undefined && anoLetivoFromStaging !== year)) return NextResponse.json({error:"A importação deve conter um único ano lectivo válido."},{status:400});
+      anoLetivoFromStaging = year;
+    }
+  }
+  if (anoLetivoFromStaging === undefined) return NextResponse.json({error:"Ano lectivo em falta."},{status:400});
   const limitCheck = await checkAlunoPlanLimit(supabase, escolaId, incoming);
   if (!limitCheck.ok) {
     await supabase.from("notifications").insert({
@@ -129,11 +138,10 @@ export async function POST(request: Request) {
   }
 
   type ImportModo = "migracao" | "onboarding";
-  const modoFinal: ImportModo = body.modo === "onboarding" ? "onboarding" : "migracao";
+  const modoFinal: ImportModo = skipMatricula || body.modo === "onboarding" ? "onboarding" : "migracao";
 
-  const dataInicioFinal: string | null = body.dataInicioFinanceiro
-    ? new Date(body.dataInicioFinanceiro).toISOString().slice(0, 10)
-    : null;
+  const dataInicioFinal = body.dataInicioFinanceiro || null;
+  if (dataInicioFinal !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(dataInicioFinal) || !Number.isFinite(Date.parse(dataInicioFinal)) || new Date(dataInicioFinal).toISOString().slice(0,10) !== dataInicioFinal)) return NextResponse.json({error:"Data de início inválida."},{status:400});
 
   const params = {
     p_import_id: importId,
@@ -175,7 +183,7 @@ export async function POST(request: Request) {
   const { error: updateErr } = await supabase
     .from("import_migrations")
     .update({
-      status: "imported", // CORRIGIDO: usa "imported"
+      status: result.ok && result.errors === 0 ? "imported" : "error",
       imported_rows: result.imported ?? 0,
       error_rows: result.errors ?? 0,
       processed_at: new Date().toISOString(),
@@ -209,39 +217,13 @@ export async function POST(request: Request) {
   let financeResult: FinanceContextResult = { activeMatriculas: 0, pendencias: [] };
   let financeErrorMessage: string | null = null;
   try {
-    // 1) Pegar ano_letivo do staging, garantindo que é único para o import
-    const { data: years, error: stagingYearErr } = await supabase
-      .from("staging_alunos")
-      .select("ano_letivo")
-      .eq("import_id", importId)
-      .eq("escola_id", escolaId)
-      .not("ano_letivo", "is", null);
-
-    if (stagingYearErr) {
-      throw new Error(stagingYearErr.message);
-    }
-
-    const uniq = Array.from(new Set((years ?? []).map(r => Number(r.ano_letivo)).filter(Boolean)));
-    if (uniq.length !== 1) {
-      return NextResponse.json(
-        { ok: false, error: `Importação inconsistente: ano_letivo múltiplo no staging (${uniq.join(", ")})` },
-        { status: 400 }
-      );
-    }
-    const anoLetivoFromStaging = uniq[0];
-    if (!anoLetivoFromStaging || Number.isNaN(anoLetivoFromStaging)) {
-      throw new Error("ano_letivo não encontrado na staging_alunos para este importId");
-    }
-
     // Never apply batch financial exemptions after a partial or rejected import.
     if (!okImportacao) throw new Error("Importação com bloqueios; contexto financeiro não aplicado.");
-    financeResult = await aplicarContextoFinanceiro({
+    if (modoFinal === "migracao") financeResult = await aplicarContextoFinanceiro({
       supabase,
       escolaId,
       importId,
       anoLetivo: anoLetivoFromStaging,
-      skipMatricula,
-      startMonth,
     });
   } catch (financeError) {
     console.error("[migracao/importar] Falha ao aplicar contexto financeiro:", financeError);
@@ -351,12 +333,8 @@ async function aplicarContextoFinanceiro(params: {
   escolaId: string;
   importId: string;
   anoLetivo: number;
-  skipMatricula: boolean;
-  startMonth: number;
 }): Promise<FinanceContextResult> {
-  const { supabase, escolaId, importId, anoLetivo, skipMatricula, startMonth } = params;
-
-  const clampedMonth = Math.min(Math.max(startMonth || 1, 1), 12);
+  const { supabase, escolaId, importId, anoLetivo } = params;
 
   const { data: alunos } = await supabase
     .from("alunos")
@@ -372,6 +350,7 @@ async function aplicarContextoFinanceiro(params: {
     .select(
       "id, aluno_id, turma_id, ano_letivo, status, ativo, turmas(id, curso_id, classe_id, status_validacao, turma_codigo, nome), alunos(nome, nome_completo)"
     )
+    .eq("escola_id", escolaId)
     .in("aluno_id", alunoIds)
     .eq("ano_letivo", anoLetivo);
 
@@ -453,74 +432,9 @@ async function aplicarContextoFinanceiro(params: {
     });
   }
 
-  const matriculasMensalidade = new Set<string>();
-  const matriculasParaAbono = new Set<string>();
-
-  for (const m of matriculasValidas) {
-    if (m.pricing.valorMensalidade > 0) matriculasMensalidade.add(m.id);
-    if (skipMatricula && m.pricing.valorMatricula > 0) matriculasParaAbono.add(m.id);
-  }
-
+  // Importing identities is not proof of payment or entitlement to an exemption.
+  // The canonical financial reconciliation and scholarship RPCs own these writes.
   const activeMatriculasCount = matriculasValidas.length;
-
-  const chunk = <T,>(arr: T[], size: number) => {
-    const res: T[][] = [];
-    for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size));
-    return res;
-  };
-
-  // Limpa ou quita mensalidades anteriores ao marco definido
-  if (clampedMonth > 1 && matriculasMensalidade.size > 0) {
-    const matriculasChunked = chunk(Array.from(matriculasMensalidade), 200);
-    for (const group of matriculasChunked) {
-      await supabase
-        .from("mensalidades")
-        .update({
-          status: "isento" as any,
-          valor_previsto: 0,
-          valor: 0,
-          valor_pago_total: 0,
-        })
-        .eq("escola_id", escolaId)
-        .eq("ano_referencia", anoLetivo)
-        .lt("mes_referencia", clampedMonth)
-        .in("matricula_id", group);
-
-      await supabase
-        .from("financeiro_lancamentos")
-        .update({
-          status: "pago" as any,
-          valor_original: 0,
-          valor_multa: 0,
-          valor_desconto: 0,
-          data_pagamento: new Date().toISOString(),
-        })
-        .eq("escola_id", escolaId)
-        .eq("origem", "mensalidade")
-        .eq("ano_referencia", anoLetivo)
-        .lt("mes_referencia", clampedMonth)
-        .in("matricula_id", group);
-    }
-  }
-
-  // Abona/zera matrícula quando solicitado
-  if (matriculasParaAbono.size > 0) {
-    const matriculasChunked = chunk(Array.from(matriculasParaAbono), 200);
-    for (const group of matriculasChunked) {
-      await supabase
-        .from("financeiro_lancamentos")
-        .update({
-          status: "pago" as any,
-          valor_original: 0,
-          valor_multa: 0,
-          valor_desconto: 0,
-          data_pagamento: new Date().toISOString(),
-        })
-        .eq("escola_id", escolaId)
-        .eq("origem", "matricula")
-        .in("matricula_id", group);
-    }
-  }
 
   return { activeMatriculas: activeMatriculasCount, pendencias };
 }

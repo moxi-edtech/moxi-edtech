@@ -166,7 +166,6 @@ function AlunoMigrationWizardContent() {
     details?: { current: number; max: number | null };
   }>(null);
   const [skipMatricula, setSkipMatricula] = useState(false);
-  const [startMonth, setStartMonth] = useState<number>(new Date().getMonth() + 1);
   const [modo, setModo] = useState<'migracao' | 'onboarding'>('migracao');
   const [dataInicioFinanceiro, setDataInicioFinanceiro] = useState<string | null>(null);
   
@@ -279,7 +278,6 @@ function AlunoMigrationWizardContent() {
     setProgressDone(0);
     setLoading(false);
     setSkipMatricula(false);
-    setStartMonth(new Date().getMonth() + 1);
     setDataInicioFinanceiro(null);
     setAnoLetivo(new Date().getFullYear());
     deepApplied.current = false;
@@ -334,7 +332,7 @@ function AlunoMigrationWizardContent() {
       const res = await fetch("/api/migracao/alunos/importar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ importId, escolaId, skipMatricula, startMonth, modo, dataInicioFinanceiro }),
+        body: JSON.stringify({ importId, escolaId, skipMatricula, modo, dataInicioFinanceiro }),
       });
       const data = await res.json();
       const result = data.result || data;
@@ -518,7 +516,7 @@ function AlunoMigrationWizardContent() {
 
       case 5: // Importação (Config final)
          return (
-            <WizardShell title="Configuração Final" subtitle="Defina os parâmetros financeiros e de matrícula antes de processar." icon={Settings}>
+            <WizardShell title="Configuração Final" subtitle="Confirme o cadastro e a matrícula. Pagamentos e bolsas são tratados separadamente." icon={Settings}>
                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
                   <div className="col-span-1 md:col-span-2 bg-emerald-50 border border-emerald-100 rounded-xl p-5 flex items-start gap-4">
                      <CheckCircle className="w-6 h-6 text-emerald-600 mt-1" />
@@ -555,15 +553,11 @@ function AlunoMigrationWizardContent() {
                   <div className="space-y-4">
                      <div className="p-4 border border-slate-200 rounded-xl">
                         <span className="block text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                           <LayoutDashboard className="w-4 h-4 text-slate-400" /> Financeiro Inicial
+                           <LayoutDashboard className="w-4 h-4 text-muted-foreground" /> Data de início financeiro
                         </span>
                         <div className="grid grid-cols-2 gap-4">
                            <label className="block">
-                              <span className="text-xs text-slate-500">Mês de Início</span>
-                              <input type="number" min="1" max="12" value={startMonth} onChange={(e) => setStartMonth(Number(e.target.value))} className="w-full mt-1 border-slate-300 rounded-lg text-sm" />
-                           </label>
-                           <label className="block">
-                              <span className="text-xs text-slate-500">Data Base</span>
+                              <span className="text-xs text-muted-foreground">Data de referência</span>
                               <input type="date" value={dataInicioFinanceiro || ''} onChange={(e) => setDataInicioFinanceiro(e.target.value)} className="w-full mt-1 border-slate-300 rounded-lg text-sm" />
                            </label>
                         </div>

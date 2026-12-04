@@ -1,0 +1,86 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
+
+export const dynamic = "force-dynamic";
+const area = z.enum(["comercial", "implementacao", "suporte", "financeiro", "tecnologia"]);
+const uuid = z.string().uuid();
+const command = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("create"), nome_escola: z.string().trim().min(1).max(255), nome_contacto: z.string().trim().max(255), telefone: z.string().trim().max(50), internal_owner_id: uuid.nullable() }),
+  z.object({ action: z.literal("edit"), id: uuid, updated_at: z.string().datetime({ offset: true }).nullable(), internal_owner_id: uuid.nullable(), etapa: z.enum(["prospeccao", "contacto", "apresentacao", "negociacao", "perdido"]), motivo_perda: z.string().trim().max(2000), proxima_acao: z.string().trim().max(255), proxima_acao_data: z.string().datetime({ offset: true }).nullable() }),
+  z.object({ action: z.literal("member"), email: z.string().trim().email(), area }),
+  z.object({ action: z.literal("member_status"), user_id: uuid, ativo: z.boolean() }),
+  z.object({ action: z.literal("member_area"), user_id: uuid, area }),
+]);
+const fields = "id,nome_escola,nome_contacto,telefone,etapa,motivo_perda,proxima_acao,proxima_acao_data,internal_owner_id,onboarding_request_id,updated_at";
+const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+export async function GET(request: Request) {
+  const auth = await requireCrmRoute();
+  if (!auth.ok) return auth.response;
+  const db = auth.supabase as any;
+  const page = Number(new URL(request.url).searchParams.get("page") ?? 0);
+  if (!Number.isSafeInteger(page) || page < 0 || page > 100000) return json({ error: "Página inválida." }, 400);
+  if (auth.area !== "admin") {
+    const {data, error} = await db.rpc("crm_internal_staff_list", {p_page:page});
+    if (error) return json({error:"Não foi possível carregar as suas escolas."},error.code === "42501" ? 403 : 500);
+    return json(data);
+  }
+  const [leads, members] = await Promise.all([
+    db.from("crm_leads").select(fields, { count: "exact" }).order("updated_at", { ascending: false, nullsFirst: false }).order("id").range(page * 50, page * 50 + 49),
+    db.from("crm_internal_members").select("user_id,nome,area,ativo").order("nome").order("user_id"),
+  ]);
+  if (leads.error || members.error) return json({ error: "Não foi possível carregar as escolas e a equipa. Tente novamente." }, 500);
+  return json({ leads: leads.data, total: leads.count, members: members.data, access: {area:"admin",manageTeam:true,editLeads:true,userId:auth.user.id} });
+}
+
+export async function POST(request: Request) {
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
+    return json({error:"Pedido inválido."},415);
+  const auth = await requireCrmRoute();
+  if (!auth.ok) return auth.response;
+  const parsed = command.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return json({ error: "Confira os campos e tente novamente." }, 400);
+  const db = auth.supabase as any;
+  const body = parsed.data;
+  if (auth.area !== "admin") {
+    if (auth.area !== "comercial" || (body.action !== "create" && body.action !== "edit") || body.internal_owner_id !== auth.user.id)
+      return json({error:"Não tem permissão para esta acção."},403);
+    const {error} = await db.rpc("crm_internal_staff_save", {p_command:body});
+    if (error) return json({error:error.code === "42501" ? "Não tem permissão para esta acção." : error.code === "40001" ? "Esta escola já foi alterada. Actualize a lista." : "Não foi possível guardar. Confira os campos."},error.code === "42501" ? 403 : error.code === "40001" ? 409 : 400);
+    return json({ok:true});
+  }
+  let result;
+  switch (body.action) {
+    case "create":
+      result = await db.from("crm_leads").insert({ nome_escola: body.nome_escola, nome_contacto: body.nome_contacto || null, telefone: body.telefone || null, internal_owner_id: body.internal_owner_id }).select("id").single();
+      break;
+    case "edit": {
+      if (body.etapa === "perdido" && !body.motivo_perda) return json({ error: "Indique por que a escola não avançou." }, 400);
+      let query = db.from("crm_leads").update({ internal_owner_id: body.internal_owner_id, etapa: body.etapa, motivo_perda: body.etapa === "perdido" ? body.motivo_perda : null, proxima_acao: body.proxima_acao || null, proxima_acao_data: body.proxima_acao_data })
+        .eq("id", body.id).is("onboarding_request_id", null).neq("etapa", "ganho");
+      query = body.updated_at ? query.eq("updated_at", body.updated_at) : query.is("updated_at", null);
+      result = await query.select("id").maybeSingle();
+      if (!result.error && !result.data) return json({ error: "Esta escola já foi alterada ou avançou para a activação. Actualize a lista." }, 409);
+      break;
+    }
+    case "member":
+      result = await db.rpc("crm_internal_add_member", { p_email: body.email, p_area: body.area });
+      break;
+    case "member_area":
+      result = await db.from("crm_internal_members").update({ area: body.area }).eq("user_id", body.user_id).select("user_id").single();
+      break;
+    case "member_status":
+      result = await db.from("crm_internal_members").update({ ativo: body.ativo }).eq("user_id", body.user_id).select("user_id").single();
+      break;
+  }
+  if (result.error) {
+    if (result.error.code === "42501") return json({ error: "Não tem permissão para esta acção." }, 403);
+    if (result.error.code === "23505" && body.action === "member") return json({ error: "Este colaborador já faz parte da equipa." }, 409);
+    if (result.error.code === "22023" && body.action === "member") return json({ error: "Não foi encontrada uma conta activa com este e-mail. Confira o endereço." }, 409);
+    if (result.error.code === "23514") return json({ error: "Escolha um responsável activo na equipa." }, 409);
+    if (["23505", "PGRST116"].includes(result.error.code)) return json({ error: "Não foi possível guardar esta alteração. Actualize a lista e tente novamente." }, 409);
+    return json({ error: "Não foi possível concluir a operação." }, 500);
+  }
+  return json({ ok: true });
+}

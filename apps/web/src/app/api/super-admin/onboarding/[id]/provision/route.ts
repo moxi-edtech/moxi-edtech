@@ -72,51 +72,15 @@ export async function POST(
     if (payload?.ok && payload.ano_letivo_id) {
       curriculumProvisioning = { ok: false, status: 'pending', message: 'Instalação curricular por confirmar.' };
       try {
-        const { data: reqData, error: requestError } = await (auth.supabase
+        const { error: requestError } = await (auth.supabase
           .from("onboarding_requests")
-          .select("curriculum_preset, financeiro, contacto_secretaria, contacto_financeiro, contacto_pedagogico")
+          .select("curriculum_preset, financeiro")
           .eq("id", id) as any)
           .maybeSingle();
 
         if (requestError) throw requestError;
 
-        // Provision organizational contacts if present
-        if (reqData) {
-          const sec = (reqData as any).contacto_secretaria;
-          if (sec && sec.email && sec.nome) {
-            staffProvisioning.push(await provisionStaffContact(req, auth.supabase, {
-              email: sec.email,
-              nome: sec.nome,
-              telefone: sec.telefone || null,
-              escolaId: escola_id,
-              papel: "secretaria",
-              escolaNome: null,
-            }));
-          }
-          const fin = (reqData as any).contacto_financeiro;
-          if (fin && fin.email && fin.nome) {
-            staffProvisioning.push(await provisionStaffContact(req, auth.supabase, {
-              email: fin.email,
-              nome: fin.nome,
-              telefone: fin.telefone || null,
-              escolaId: escola_id,
-              papel: "financeiro",
-              escolaNome: null,
-            }));
-          }
-          const ped = (reqData as any).contacto_pedagogico;
-          if (ped && ped.email && ped.nome) {
-            staffProvisioning.push(await provisionStaffContact(req, auth.supabase, {
-              email: ped.email,
-              nome: ped.nome,
-              telefone: ped.telefone || null,
-              escolaId: escola_id,
-              papel: "admin_escola",
-              escolaNome: null,
-            }));
-          }
-        }
-
+        // Additional contacts require explicit review and provisioning in school user management.
         const { data: scoped, error: scopeError } = await (auth.supabase as any).rpc("super_admin_install_onboarding_curriculum", {
           p_request_id: id,
           p_escola_id: escola_id,

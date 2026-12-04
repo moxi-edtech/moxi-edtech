@@ -30,8 +30,8 @@ test("six operational super-admin components have theme-aware neutral surfaces",
 
 test("CRM pipeline tables remain keyboard reachable and visually contextual", () => {
   const content = read("CrmSection.tsx");
-  assert.match(content, /role="region" tabIndex=\{0\} aria-label="Pipeline recente de escolas"/);
-  assert.match(content, /role="region" tabIndex=\{0\} aria-label="Carteiras e faturamento de parceiros"/);
+  assert.match(content, /role="region" tabIndex=\{0\} aria-label="Acompanhamento recente de escolas"/);
+  assert.match(content, /role="region" tabIndex=\{0\} aria-label="Histórico comercial de parceiros"/);
   for (const status of ["rose", "amber", "emerald"]) {
     assert.match(content, new RegExp("dark:bg-" + status + "-950/30"));
     assert.match(content, new RegExp("dark:text-" + status + "-300"));

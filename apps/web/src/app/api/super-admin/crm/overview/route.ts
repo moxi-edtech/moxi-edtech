@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { commercialStatusLabel } from "@/lib/crm/commercial-labels";
 
 import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 
@@ -172,39 +173,34 @@ function latestDate(...values: Array<string | null | undefined>) {
 function stageLabel(stage: string) {
   switch (stage) {
     case "marketing":
-      return "Lead de marketing";
+      return "Pedido de informação";
     case "crm_prospeccao":
-      return "CRM · Prospecção";
     case "crm_contacto":
-      return "CRM · Contacto";
     case "crm_apresentacao":
-      return "CRM · Apresentação";
     case "crm_negociacao":
-      return "CRM · Negociação";
     case "crm_ganho":
-      return "CRM · Fechado ganho";
     case "crm_perdido":
-      return "CRM · Perdido";
+      return commercialStatusLabel(stage.slice(4));
     case "onboarding_pendente":
-      return "Onboarding · Pendente";
+      return "Por activar";
     case "onboarding_em_configuracao":
-      return "Onboarding · Em configuração";
+      return "Em preparação";
     case "onboarding_activo":
-      return "Onboarding · Activo";
+      return "Escola activa";
     case "assinatura_pendente":
-      return "Assinatura · Pendente";
+      return "Subscrição · Pendente";
     case "assinatura_activa":
-      return "Assinatura · Activa";
+      return "Subscrição · Activa";
     case "assinatura_suspensa":
-      return "Assinatura · Suspensa";
+      return "Subscrição · Suspensa";
     case "comissao_ativacao":
-      return "Faturamento de activação";
+      return "Comissão de activação";
     case "comissao_recorrente":
-      return "Faturamento recorrente";
+      return "Comissão recorrente";
     case "comissao_paga":
-      return "Faturamento pago";
+      return "Comissão paga";
     default:
-      return stage;
+      return "Por definir";
   }
 }
 
@@ -271,11 +267,12 @@ export async function GET() {
       paymentRes.error;
 
     if (firstError) {
+      console.error("[crm/overview] query failed", firstError);
       return NextResponse.json(
         {
           ok: false,
-          error: firstError.message,
-          next_step: "Revise a consulta das fontes do funil em /api/super-admin/crm/overview.",
+          error: "Não foi possível carregar os resultados.",
+          next_step: "Actualize a página e tente novamente.",
         },
         { status: 500 },
       );
@@ -386,31 +383,31 @@ export async function GET() {
     const funnelStages: FunnelStage[] = [
       {
         id: "marketing",
-        label: "Marketing",
+        label: "Divulgação",
         count: marketingLeads.length,
         hint: `${marketingLast7d} novos nos últimos 7 dias`,
       },
       {
         id: "crm",
-        label: "CRM comercial",
+        label: "Escolas interessadas",
         count: crmLeads.length,
-        hint: `${crmOpen.length} abertos · ${crmWon.length} ganhos`,
+        hint: `${crmOpen.length} em acompanhamento · ${crmWon.length} confirmados`,
       },
       {
         id: "onboarding",
-        label: "Onboarding",
+        label: "Activação de escolas",
         count: onboardings.length,
         hint: `${onboardingActive.length} activos · ${onboardingRiskHigh.length} risco alto`,
       },
       {
         id: "subscriptions",
-        label: "Assinaturas",
+        label: "Subscrições",
         count: subscriptions.length,
         hint: `${activeSubscriptions.length} activas · ${suspendedSubscriptions.length} suspensas`,
       },
       {
         id: "commissions",
-        label: "Faturamentos",
+        label: "Comissões de parceiros",
         count: commissions.length,
         hint: `${pendingCommissions.length} pendentes · ${paidCommissions.length} pagas`,
       },
@@ -419,45 +416,45 @@ export async function GET() {
     const bottlenecks: Bottleneck[] = [
       {
         id: "marketing_orphans",
-        label: "Leads de marketing ainda sem entrada no CRM",
+        label: "Pedidos de informação por acompanhar",
         count: marketingOrphans.length,
         severity: (marketingOrphans.length > 10 ? "high" : marketingOrphans.length > 4 ? "medium" : "low") as Bottleneck["severity"],
-        action: "Fechar a passagem landing → CRM com dono comercial explícito.",
+        action: "Atribua um responsável a cada pedido.",
       },
       {
         id: "crm_negociacao",
-        label: "Leads parados em negociação",
+        label: "Escolas em negociação",
         count: crmLeads.filter((item) => item.etapa === "negociacao" && !item.onboarding_request_id).length,
         severity: (crmLeads.filter((item) => item.etapa === "negociacao" && !item.onboarding_request_id).length > 8 ? "high" : "medium") as Bottleneck["severity"],
-        action: "Revisar propostas, aceite e próximos passos comerciais.",
+        action: "Reveja as propostas e combine o próximo contacto.",
       },
       {
         id: "onboarding_pending",
-        label: "Onboardings não activados",
+        label: "Escolas por activar",
         count: onboardings.filter((item) => item.status !== "activo").length,
         severity: (onboardings.filter((item) => item.status !== "activo").length > 12 ? "high" : "medium") as Bottleneck["severity"],
-        action: "Priorizar pendente/em_configuração com risco alto e sem aceite validado.",
+        action: "Dê prioridade às escolas que mais precisam de apoio.",
       },
       {
         id: "subscription_suspended",
-        label: "Assinaturas suspensas",
+        label: "Subscrições suspensas",
         count: suspendedSubscriptions.length,
         severity: (suspendedSubscriptions.length > 0 ? "high" : "low") as Bottleneck["severity"],
-        action: "Cruzar suspensão com cobrança e carteira do parceiro.",
+        action: "Verifique os pagamentos e contacte as escolas.",
       },
       {
         id: "activation_pending",
-        label: "Faturamento de activação pendente de liquidação",
+        label: "Comissões de activação por pagar",
         count: activationPending.length,
         severity: (activationPending.length > 5 ? "medium" : "low") as Bottleneck["severity"],
-        action: "Validar aceite, aprovação e payout das activações concluídas.",
+        action: "Confirme os valores e pagamentos pendentes.",
       },
       {
         id: "recurring_pending",
-        label: "Faturamento recorrente em aberto",
+        label: "Comissões recorrentes em aberto",
         count: recurringPending.length,
         severity: (recurringPending.length > 10 ? "medium" : "low") as Bottleneck["severity"],
-        action: "Confirmar pagamentos SaaS e fila financeira de aprovação.",
+        action: "Confirme os pagamentos e reveja as comissões.",
       },
     ].sort((a, b) => b.count - a.count);
 
@@ -522,7 +519,7 @@ export async function GET() {
         recurring_commission_status: null,
         risk_level: null,
         latest_activity_at: latestDate(crmLead.updated_at, crmLead.created_at),
-        action_href: "/super-admin/parceiros",
+        action_href: "/super-admin/crm",
       });
     }
 
@@ -685,11 +682,12 @@ export async function GET() {
       },
     );
   } catch (error) {
+    console.error("[crm/overview] failed", error);
     return NextResponse.json(
       {
         ok: false,
-        error: error instanceof Error ? error.message : "Erro interno.",
-        next_step: "Verifique logs da API /api/super-admin/crm/overview e as fontes do funil.",
+        error: "Não foi possível carregar os resultados.",
+        next_step: "Actualize a página e tente novamente.",
       },
       { status: 500 },
     );

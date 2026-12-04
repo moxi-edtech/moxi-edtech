@@ -2,9 +2,13 @@
 // Build trigger: synchronizing with remote environment
 "use client";
 
-import { useState, Suspense } from "react";
+import { SchoolContactsFields } from "@/components/super-admin/SchoolContactsFields";
+import { onboardingCoursesSchema } from "@/lib/crm/onboarding-courses";
+import { OnboardingCourses, type CourseDraft } from "@/components/onboarding/OnboardingCourses";
+import { schoolContactsSchema, type SchoolContact } from "@/lib/crm/school-contacts";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../packages/commercial-pricing";
+import { parseQuoteStudents } from "../../../../../packages/commercial-pricing";
 import { 
   Users, 
   XCircle, 
@@ -47,25 +51,11 @@ interface FormData {
   // Passo 3 — Estrutura & Dimensão
   turnos: string[];
   total_alunos: string;
-  faixa_propina: string;
   plano_interesse: PlanoInteresse | "";
-  commercial: {
-    trial_days: string;
-    taxa_ativacao: string;
-    mensalidade_kz: string;
-    curriculum_preset: string;
-  };
   // Passo 4 — Utilizadores
   utilizadores: {
     principal: { nome: string; tel: string; nivel_exp: string };
-  };
-  // Passo 5 — Financeiro
-  financeiro: {
-    data_inicio: string;
-    dia_vencimento: string;
-    mes_inicio: string;
-    mes_fim: string;
-    dados_bancarios: string;
+    contactos_primeiro_acesso: SchoolContact[];
   };
 }
 
@@ -106,13 +96,6 @@ const MUNICIPIOS_POR_PROVINCIA: Record<string, string[]> = {
 
 const PROVINCIAS = Object.keys(MUNICIPIOS_POR_PROVINCIA);
 
-const FAIXAS_PROPINA = [
-  { value: "ate_5k", label: "Até 5.000 Kz / mês" },
-  { value: "5k_15k", label: "5.000 a 15.000 Kz / mês" },
-  { value: "15k_40k", label: "15.000 a 40.000 Kz / mês" },
-  { value: "acima_40k", label: "Acima de 40.000 Kz / mês" },
-];
-
 const PLANOS_INTERESSE: Array<{
   value: PlanoInteresse;
   label: string;
@@ -135,60 +118,26 @@ const PLANOS_INTERESSE: Array<{
   },
 ];
 
-const CURRICULUM_PRESETS = [
-  { value: "", label: "Definir manualmente no onboarding" },
-  { value: "pre_escolar", label: "Educação Pré-Escolar" },
-  { value: "primario_generico", label: "Ensino Primário (1ª à 6ª Classe)" },
-  { value: "esg_ciclo1", label: "Iº Ciclo do Ensino Secundário (7ª à 9ª Classe)" },
-  { value: "esg_puniv_cfb", label: "PUNIV - Ciências Físicas e Biológicas" },
-  { value: "esg_puniv_cej", label: "PUNIV - Ciências Económicas e Jurídicas" },
-  { value: "esg_puniv_cch", label: "PUNIV - Ciências Sociais e Humanas" },
-  { value: "tec_informatica", label: "Técnico de Informática" },
-  { value: "tec_contabilidade", label: "Técnico de Contabilidade" },
-  { value: "tec_informatica_gestao", label: "Técnico de Informática de Gestão" },
-  { value: "tec_saude_enfermagem", label: "Técnico de Enfermagem" },
-  { value: "tec_saude_analises", label: "Técnico de Análises Clínicas" },
-];
-
-const MESES = [
-  { value: "1", label: "Janeiro" },
-  { value: "2", label: "Fevereiro" },
-  { value: "3", label: "Março" },
-  { value: "4", label: "Abril" },
-  { value: "5", label: "Maio" },
-  { value: "6", label: "Junho" },
-  { value: "7", label: "Julho" },
-  { value: "8", label: "Agosto" },
-  { value: "9", label: "Setembro" },
-  { value: "10", label: "Outubro" },
-  { value: "11", label: "Novembro" },
-  { value: "12", label: "Dezembro" },
-];
+function currentOnboardingSchoolYear(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", year: "numeric", month: "numeric" }).formatToParts(now);
+  const year = Number(parts.find(part => part.type === "year")?.value);
+  const month = Number(parts.find(part => part.type === "month")?.value);
+  return String(month < 9 ? year - 1 : year);
+}
 
 const FORM_INICIAL: FormData = {
   escola_nome: "", escola_nif: "", escola_abrev: "", escola_codigo: "",
   escola_morada: "", escola_municipio: "", escola_provincia: "Luanda",
   escola_tel: "", escola_email: "",
   director_nome: "", director_tel: "",
-  ano_letivo: "2026",
+  ano_letivo: currentOnboardingSchoolYear(),
   classes: CLASSES_INICIAL,
   turnos: ["M"],
   total_alunos: "",
-  faixa_propina: "",
   plano_interesse: "",
-  commercial: {
-    trial_days: "15",
-    taxa_ativacao: "50000",
-    mensalidade_kz: "",
-    curriculum_preset: "",
-  },
   utilizadores: {
     principal: { nome: "", tel: "", nivel_exp: "" },
-  },
-  financeiro: {
-    data_inicio: "", dia_vencimento: "", mes_inicio: "2",
-    mes_fim: "12",
-    dados_bancarios: "",
+    contactos_primeiro_acesso: [],
   },
 };
 
@@ -229,18 +178,6 @@ function Select({ className = "", children, ...props }: React.SelectHTMLAttribut
     >
       {children}
     </select>
-  );
-}
-
-function Textarea({ className = "", ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return (
-    <textarea
-      className={`w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm text-slate-800 
-        bg-white outline-none transition-all resize-y min-h-[80px] leading-relaxed
-        focus:border-[#1F6B3B] focus:ring-4 focus:ring-[#1F6B3B]/10
-        placeholder:text-slate-300 ${className}`}
-      {...props}
-    />
   );
 }
 
@@ -291,6 +228,8 @@ function OnboardingContent() {
   const parceiroRef = (searchParams?.get("ref") || "").trim().toUpperCase();
 
   const [passo, setPasso]       = useState(1);
+  const [courses, setCourses] = useState<CourseDraft[]>([]);
+  const [courseLoading, setCourseLoading] = useState(false);
   const [form, setForm]         = useState<FormData>(() => {
     const plano = PLANOS_INTERESSE.find(item => item.value === searchParams?.get("plano"))?.value;
     return {
@@ -300,22 +239,26 @@ function OnboardingContent() {
     };
   });
   const [submitting, setSubmitting] = useState(false);
-  const [done, setDone]         = useState(false);
+  const [confirmation, setConfirmation] = useState<{ trackingToken: string | null } | null>(null);
   const [erro, setErro]         = useState<string | null>(null);
+  const emEnvio = useRef(false);
+  const avisoRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (erro) avisoRef.current?.focus();
+  }, [erro, passo]);
 
   const premiumStudents = parseQuoteStudents(form.total_alunos);
   const isPremium = form.plano_interesse === "premium";
-  const monthlyEstimate = isPremium ? (premiumStudents === null ? "" : String(premiumMonthlyQuote(premiumStudents))) : form.commercial.mensalidade_kz;
+  const courseRequest = onboardingCoursesSchema.safeParse(courses.map(({ nome, classes, preset_id }) => ({
+    nome,
+    preset_id,
+    classes: classes.map(({classe, disciplinas, turmas}) => ({ classe, disciplinas: disciplinas.map(name => name.trim()).filter(Boolean), ...(turmas?.length ? { turmas } : {}) })),
+  })));
 
   // ── Helpers ──────────────────────────────────────────────────────────────
   const update = (field: keyof FormData, value: unknown) =>
     setForm(f => ({ ...f, [field]: value }));
-
-  const updateFin = (field: keyof FormData["financeiro"], value: unknown) =>
-    setForm(f => ({ ...f, financeiro: { ...f.financeiro, [field]: value } }));
-
-  const updateCommercial = (field: keyof FormData["commercial"], value: unknown) =>
-    setForm(f => ({ ...f, commercial: { ...f.commercial, [field]: String(value ?? "") } }));
 
   const updateUtil = (field: keyof FormData["utilizadores"]["principal"], value: string) =>
     setForm(f => ({
@@ -346,37 +289,99 @@ function OnboardingContent() {
   }
 
   // ── Navegação ────────────────────────────────────────────────────────────
-  function avancar() { if (passo < TOTAL_PASSOS) setPasso(p => p + 1); }
-  function recuar()  { if (passo > 1) setPasso(p => p - 1); }
+  function erroDoPasso(etapa: number): string | null {
+    if (etapa === 1 && (!form.escola_nome.trim() || !form.escola_nif.trim())) {
+      return "Preenche o nome e o NIF da escola.";
+    }
+    if (etapa === 3) {
+      if (!form.total_alunos.trim() || (isPremium && premiumStudents === null)) {
+        return "Indica o número de alunos da escola.";
+      }
+      if (!form.plano_interesse) return "Selecciona o plano de interesse.";
+    }
+    if (etapa === 4 && !schoolContactsSchema.safeParse(form.utilizadores.contactos_primeiro_acesso).success) {
+      return "Confere o nome, o e-mail individual e o telefone de cada responsável.";
+    }
+    if (etapa === 5 && !courseRequest.success) {
+      const issue = courseRequest.error.issues[0];
+      if (issue?.path.includes("turmas")) {
+        return issue.code === "custom" ? issue.message : "Confere a turma, o turno e a sala. Podes retirar uma linha vazia.";
+      }
+      return "Confere os nomes dos cursos, as classes e as disciplinas.";
+    }
+    return null;
+  }
+
+  function irParaPasso(etapa: number) {
+    if (emEnvio.current || courseLoading) return;
+    setErro(null);
+    setPasso(etapa);
+  }
+
+  function avancar() {
+    if (passo >= TOTAL_PASSOS || emEnvio.current || courseLoading) return;
+    const mensagem = erroDoPasso(passo);
+    if (mensagem) {
+      setErro(mensagem);
+      return;
+    }
+    irParaPasso(passo + 1);
+  }
+
+  function recuar() {
+    if (passo > 1) irParaPasso(passo - 1);
+  }
+
   const progresso = Math.round((passo / TOTAL_PASSOS) * 100);
 
   // ── Submit ───────────────────────────────────────────────────────────────
   async function submeter() {
-    setSubmitting(true);
-    setErro(null);
-    const response = await fetch("/api/onboarding", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        commercial: { ...form.commercial, mensalidade_kz: monthlyEstimate },
-        parceiro_ref: parceiroRef || null,
-      }),
-    });
-    const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
-
-    setSubmitting(false);
-
-    if (!response.ok || !result?.ok) {
-      setErro(result?.error || "Ocorreu um erro ao enviar. Tente novamente ou contacte o suporte.");
-      return;
+    if (emEnvio.current) return;
+    for (const etapa of [1, 3, 4, 5]) {
+      const mensagem = erroDoPasso(etapa);
+      if (mensagem) {
+        setPasso(etapa);
+        setErro(mensagem);
+        return;
+      }
     }
 
-    setDone(true);
+    emEnvio.current = true;
+    setSubmitting(true);
+    setErro(null);
+    try {
+      const response = await fetch("/api/onboarding", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          parceiro_ref: parceiroRef || null,
+          ...(courseRequest.success && courseRequest.data.length ? { cursos_curriculares: courseRequest.data } : {}),
+        }),
+      });
+      const result = await response.json().catch(() => null) as { ok?: boolean; error?: string; tracking_token?: string } | null;
+      if (!response.ok || !result?.ok) {
+        setErro(
+          response.status >= 400 && response.status < 500 && result?.error
+            ? result.error
+            : "Não foi possível confirmar o envio. Os teus dados continuam no formulário."
+        );
+        return;
+      }
+      const token = result.tracking_token;
+      setConfirmation({
+        trackingToken: typeof token === "string" && /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(token) ? token : null,
+      });
+    } catch {
+      setErro("A ligação falhou e não foi possível confirmar o envio. Os teus dados continuam no formulário.");
+    } finally {
+      emEnvio.current = false;
+      setSubmitting(false);
+    }
   }
 
   // ── Página de confirmação ─────────────────────────────────────────────────
-  if (done) {
+  if (confirmation) {
     return (
       <div className="min-h-screen bg-[#F8FAF9] flex items-center justify-center p-6">
         <div className="max-w-md w-full text-center animate-klasse-fade-up">
@@ -388,19 +393,24 @@ function OnboardingContent() {
           </h1>
           <p className="text-slate-500 leading-relaxed mb-8">
             Recebemos os dados de <strong className="text-slate-700">{form.escola_nome}</strong>.
-            A equipa KLASSE vai entrar em contacto em breve para confirmar a configuração.
           </p>
-          <div className="bg-white border border-slate-100 rounded-3xl p-6 text-left text-sm text-slate-600 leading-relaxed shadow-sm">
-            <p className="font-bold text-slate-700 mb-3 flex items-center gap-2">
-              <Clock size={16} className="text-amber" /> Próximos passos
+          <div className="bg-card border border-border rounded-3xl p-6 text-left text-sm text-foreground leading-relaxed shadow-sm">
+            <p className="font-bold mb-2 flex items-center gap-2">
+              <Clock size={16} className="text-amber" aria-hidden="true" /> Em análise pela equipa KLASSE
             </p>
-            <ol className="list-decimal list-inside space-y-2">
-              <li>A equipa KLASSE revê os dados submetidos</li>
-              <li>Contactamos o director(a) para confirmar</li>
-              <li>Configuramos a escola no sistema</li>
-              <li>Agendamos a sessão de formação</li>
-            </ol>
+            <p>Nada a enviar por agora.</p>
           </div>
+          {confirmation.trackingToken && (
+            <div className="mt-5">
+              <a
+                href={`/onboarding/acompanhar/${confirmation.trackingToken}`}
+                className="flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Acompanhar pedido
+              </a>
+              <p className="mt-3 text-sm text-muted-foreground">Guarda o link para consultares o pedido mais tarde.</p>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -415,7 +425,7 @@ function OnboardingContent() {
         <div className="max-w-2xl mx-auto px-6 py-4 flex items-center justify-between">
           <div>
             <span className="font-black text-[#1F6B3B] text-xl tracking-tighter">KLASSE.</span>
-            <span className="text-slate-400 text-[10px] font-bold uppercase tracking-widest ml-3 border-l pl-3 border-slate-100">Candidatura</span>
+            <span className="text-muted-foreground text-[10px] font-bold uppercase tracking-widest ml-3 border-l pl-3 border-border">Preparar a escola</span>
           </div>
           <div className="flex items-center gap-3">
             <div className="w-24 h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -436,14 +446,17 @@ function OnboardingContent() {
         <div className="max-w-2xl mx-auto px-6 py-3 min-w-[500px]">
           <div className="flex gap-1">
             {[
-              "Escola", "Classes", "Estrutura", "Contacto", "Financeiro", "Resumo"
+              "Escola", "Classes", "Estrutura", "Contacto", "Disciplinas", "Resumo"
             ].map((label, i) => {
               const n = i + 1;
               const estado = n < passo ? "done" : n === passo ? "active" : "idle";
               return (
                 <button
                   key={n}
-                  onClick={() => n < passo && setPasso(n)}
+                  onClick={() => irParaPasso(n)}
+                  type="button"
+                  aria-current={estado === "active" ? "step" : undefined}
+                  disabled={n >= passo || submitting || courseLoading}
                   className={`flex-1 text-center py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all
                     ${estado === "active" ? "bg-[#E8F5EE] text-[#1F6B3B]" : ""}
                     ${estado === "done"   ? "text-[#1F6B3B] cursor-pointer hover:bg-[#E8F5EE]" : ""}
@@ -460,6 +473,12 @@ function OnboardingContent() {
 
       {/* Conteúdo */}
       <main className="flex-1 max-w-2xl mx-auto w-full px-6 py-10">
+        {erro && (
+          <div ref={avisoRef} tabIndex={-1} role="alert" className="mb-6 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-900">
+            <XCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <p>{erro}</p>
+          </div>
+        )}
         {parceiroRef && (
           <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold leading-relaxed text-amber-800">
             Pedido iniciado pela campanha Escola Moderna. Código do parceiro: <span className="font-black">{parceiroRef}</span>
@@ -562,6 +581,10 @@ function OnboardingContent() {
               </div>
 
               <div className="grid grid-cols-2 gap-4">
+                <div><Label optional>E-mail institucional</Label><Input type="email" value={form.escola_email} onChange={e=>update("escola_email",e.target.value)}/></div>
+                <div><Label optional>Telefone institucional</Label><Input type="tel" value={form.escola_tel} onChange={e=>update("escola_tel",e.target.value)}/></div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label required>Nome do Director(a)</Label>
                   <Input
@@ -662,21 +685,9 @@ function OnboardingContent() {
               })}
             </div>
 
-            <SectionSep>Dados comerciais e de faturação</SectionSep>
+            <SectionSep>Dimensão e plano KLASSE</SectionSep>
 
             <div className="space-y-6">
-              <div>
-                <Label required>Faixa média de propina por aluno</Label>
-                <Select
-                  value={form.faixa_propina}
-                  onChange={e => update("faixa_propina", e.target.value)}
-                >
-                  <option value="">Seleccionar faixa...</option>
-                  {FAIXAS_PROPINA.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
-                </Select>
-                <Hint>O valor médio mensal pago pelos alunos nesta instituição.</Hint>
-              </div>
-
               <div>
                 <Label required>Total estimado de alunos</Label>
                 <Input
@@ -723,60 +734,8 @@ function OnboardingContent() {
                 <Hint>Esta referência fica no pedido para a equipa comercial validar a proposta certa.</Hint>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <Label required>Trial negociado</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={form.commercial.trial_days}
-                    onChange={e => updateCommercial("trial_days", Math.min(30, Math.max(0, Number(e.target.value || 0))))}
-                    placeholder="15"
-                  />
-                  <Hint>Máximo 30 dias.</Hint>
-                </div>
-                <div>
-                  <Label required>Taxa de ativação</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step={1000}
-                    value={form.commercial.taxa_ativacao}
-                    onChange={e => updateCommercial("taxa_ativacao", Math.max(0, Number(e.target.value || 0)))}
-                    placeholder="50000"
-                  />
-                  <Hint>Valor em Kz.</Hint>
-                </div>
-                <div>
-                  <Label optional>Mensalidade estimada</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step={1000}
-                    value={monthlyEstimate}
-                    readOnly={isPremium}
-                    onChange={e => updateCommercial("mensalidade_kz", Math.max(0, Number(e.target.value || 0)))}
-                    placeholder="Ex: 75000"
-                  />
-                  <Hint>{isPremium ? "Calculado pelo número de alunos." : "Valor SaaS previsto."}</Hint>
-                </div>
-              </div>
 
-              <div>
-                <Label optional>Modelo curricular inicial</Label>
-                <Select
-                  value={form.commercial.curriculum_preset}
-                  onChange={e => updateCommercial("curriculum_preset", e.target.value)}
-                >
-                  {CURRICULUM_PRESETS.map((preset) => (
-                    <option key={preset.value || "manual"} value={preset.value}>
-                      {preset.label}
-                    </option>
-                  ))}
-                </Select>
-                <Hint>Quando selecionado, este preset fica disponível para acelerar o setup da escola depois do provisionamento.</Hint>
-              </div>
+
             </div>
           </div>
         )}
@@ -816,8 +775,12 @@ function OnboardingContent() {
                 />
               </div>
 
+              <div className="rounded-xl border border-border p-4 space-y-3">
+                <h2 className="font-semibold text-klasse-green">Primeiros acessos</h2>
+                <SchoolContactsFields value={form.utilizadores.contactos_primeiro_acesso} onChange={contactos_primeiro_acesso=>setForm(f=>({...f,utilizadores:{...f.utilizadores,contactos_primeiro_acesso}}))}/>
+              </div>
               <div>
-                <Label required>Experiência com Informática</Label>
+                <Label optional>Experiência com Informática</Label>
                 <Select
                   value={form.utilizadores.principal.nivel_exp}
                   onChange={e => updateUtil("nivel_exp", e.target.value)}
@@ -832,75 +795,22 @@ function OnboardingContent() {
           </div>
         )}
 
-        {/* ═══ PASSO 5 — FINANCEIRO ════════════════════════════════════════ */}
+        {/* Passo 5: ano e currículo da escola */}
         {passo === 5 && (
-          <div className="animate-klasse-fade-up">
-            <div className="mb-8">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-[#1F6B3B] mb-2">Passo 5</p>
-              <h1 className="text-3xl font-black text-slate-800 tracking-tight mb-2 font-sora">Configuração Financeira</h1>
-              <p className="text-slate-500 text-sm leading-relaxed">
-                Dados necessários para a configuração do calendário de cobranças.
-              </p>
+          <div className="animate-klasse-fade-up space-y-6">
+            <div>
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-klasse-green">Passo 5</p>
+              <h1 className="mb-2 font-sora text-3xl font-black tracking-tight text-foreground">Disciplinas da escola</h1>
             </div>
-
-            <div className="space-y-5">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label required>Ano Lectivo</Label>
-                  <Select value={form.ano_letivo} onChange={e => update("ano_letivo", e.target.value)}>
-                    <option value="2026">2026 (Próximo)</option>
-                    <option value="2025">2025 (Corrente)</option>
-                  </Select>
-                </div>
-                <div>
-                  <Label required>Dia de Vencimento</Label>
-                  <Select
-                    value={form.financeiro.dia_vencimento}
-                    onChange={e => updateFin("dia_vencimento", e.target.value)}
-                  >
-                    <option value="">Seleccionar...</option>
-                    {[5, 10, 15, 20, 25].map(d => (
-                      <option key={d} value={d}>Dia {d}</option>
-                    ))}
-                    <option value="ultimo">Último dia do mês</option>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label>Início das Aulas</Label>
-                  <Select
-                    value={form.financeiro.mes_inicio}
-                    onChange={e => updateFin("mes_inicio", e.target.value)}
-                  >
-                    {MESES.map((mes) => (
-                      <option key={mes.value} value={mes.value}>{mes.label}</option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <Label>Fim das Aulas</Label>
-                  <Select
-                    value={form.financeiro.mes_fim}
-                    onChange={e => updateFin("mes_fim", e.target.value)}
-                  >
-                    {MESES.map((mes) => (
-                      <option key={mes.value} value={mes.value}>{mes.label}</option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-
-              <div>
-                <Label optional>IBAN para Transferências</Label>
-                <Textarea
-                  value={form.financeiro.dados_bancarios}
-                  onChange={e => updateFin("dados_bancarios", e.target.value)}
-                  placeholder={`IBAN: AO06 0000 ...\nTitular: ...`}
-                />
-                <Hint>Estes dados aparecerão nas notas de cobrança para os pais.</Hint>
-              </div>
+            <p className="text-sm font-semibold text-foreground">
+              Ano lectivo {form.ano_letivo}/{Number(form.ano_letivo) + 1}
+            </p>
+            <OnboardingCourses courses={courses} onChange={setCourses} onBusyChange={setCourseLoading} />
+            <div className="space-y-2 rounded-2xl border border-border bg-card p-5">
+              <p className="font-bold text-foreground">Usa a lista que já tens</p>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Podes anexar a grelha em «Acompanhar pedido».
+              </p>
             </div>
           </div>
         )}
@@ -912,10 +822,17 @@ function OnboardingContent() {
               <p className="text-[10px] font-bold uppercase tracking-widest text-[#1F6B3B] mb-2">Passo 6</p>
               <h1 className="text-3xl font-black text-slate-800 tracking-tight mb-2 font-sora">Resumo Final</h1>
               <p className="text-slate-500 text-sm leading-relaxed">
-                Revise os seus dados antes de submeter a candidatura.
+                Confere os dados antes de enviar.
               </p>
             </div>
 
+            {courseRequest.success && courseRequest.data.length > 0 && (
+              <section className="mb-4 rounded-2xl border border-border bg-card p-4">
+                <h2 className="text-sm font-semibold text-foreground">Cursos e disciplinas</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{courseRequest.data.map(course => course.nome).join(", ")}</p>
+                <button type="button" onClick={() => irParaPasso(5)} className="mt-1 min-h-10 text-sm font-bold text-klasse-green">Editar cursos</button>
+              </section>
+            )}
             <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm space-y-px">
               {/* Escola */}
               <div className="p-6 bg-white border-b border-slate-50">
@@ -939,12 +856,9 @@ function OnboardingContent() {
                 </div>
                 <div className="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Estimativa Alunos</p><p className="font-bold text-slate-700">{form.total_alunos} Alunos</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Faixa de Propina</p><p className="font-bold text-[#1F6B3B]">{FAIXAS_PROPINA.find(f => f.value === form.faixa_propina)?.label}</p></div>
+
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Plano de Interesse</p><p className="font-bold text-[#1F6B3B]">{PLANOS_INTERESSE.find(p => p.value === form.plano_interesse)?.label}</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Trial</p><p className="font-bold text-slate-700">{form.commercial.trial_days || 0} dias</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Taxa de Ativação</p><p className="font-bold text-slate-700">Kz {Number(form.commercial.taxa_ativacao || 0).toLocaleString("pt-PT")}</p></div>
-                  <div><p className="text-[10px] font-bold text-muted-foreground uppercase mb-0.5">Mensalidade SaaS</p><p className="font-bold text-foreground">{monthlyEstimate ? `Kz ${Number(monthlyEstimate).toLocaleString("pt-PT")}` : "A validar"}</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Preset Curricular</p><p className="font-bold text-slate-700">{CURRICULUM_PRESETS.find(p => p.value === form.commercial.curriculum_preset)?.label || "Manual"}</p></div>
+                  <div><p className="text-[10px] font-bold text-muted-foreground uppercase mb-0.5">Ano lectivo</p><p className="font-bold text-foreground">{form.ano_letivo}/{Number(form.ano_letivo) + 1}</p></div>
                   <div className="col-span-2">
                     <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Classes Activas</p>
                     <div className="flex flex-wrap gap-1.5">
@@ -972,11 +886,6 @@ function OnboardingContent() {
               </div>
             </div>
 
-            {erro && (
-              <div className="bg-rose-50 border border-rose-100 text-rose-700 rounded-2xl p-4 text-xs font-bold mt-6 flex items-center gap-3">
-                <XCircle size={16} /> {erro}
-              </div>
-            )}
           </div>
         )}
       </main>
@@ -987,7 +896,7 @@ function OnboardingContent() {
           <button
             type="button"
             onClick={recuar}
-            disabled={passo === 1}
+            disabled={passo === 1 || submitting || courseLoading}
             className="flex items-center gap-2 px-5 py-2.5 border border-slate-200 rounded-xl
               text-xs font-bold text-slate-500 hover:border-slate-300 hover:text-slate-700
               disabled:opacity-30 disabled:cursor-not-allowed transition-all uppercase tracking-widest"
@@ -999,7 +908,7 @@ function OnboardingContent() {
             <button
               type="button"
               onClick={avancar}
-              disabled={passo === 1 && (!form.escola_nome || !form.escola_nif)}
+              disabled={courseLoading}
               className="flex items-center gap-2 px-8 py-2.5 bg-emerald text-white
                 rounded-xl text-xs font-bold hover:brightness-110 transition-all
                 disabled:opacity-40 disabled:cursor-not-allowed shadow-lg shadow-emerald/10 uppercase tracking-widest"
@@ -1010,7 +919,7 @@ function OnboardingContent() {
             <button
               type="button"
               onClick={submeter}
-              disabled={submitting || !form.faixa_propina || !form.total_alunos || (isPremium && premiumStudents === null) || !form.plano_interesse || Number(form.commercial.taxa_ativacao || 0) <= 0}
+              disabled={submitting}
               className="flex items-center gap-2 px-8 py-2.5 bg-emerald text-white
                 rounded-xl text-xs font-bold hover:brightness-110 transition-all
                 disabled:opacity-60 disabled:cursor-not-allowed shadow-lg shadow-emerald/10 uppercase tracking-widest"

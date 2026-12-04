@@ -1,8 +1,19 @@
+import { onboardingCoursesSchema } from "@/lib/crm/onboarding-courses";
+import { missingCourseSchema } from "@/lib/crm/missing-course";
+import { schoolContactsSchema } from "@/lib/crm/school-contacts";
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../../packages/commercial-pricing";
 
 export const dynamic = "force-dynamic";
+
+const TRACKING_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+function createTrackingToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  const code = Array.from(bytes, (byte) => TRACKING_ALPHABET.charAt(byte & 31)).join("");
+  return `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`;
+}
 
 type PublicOnboardingPayload = {
   escola_nome?: string;
@@ -17,19 +28,15 @@ type PublicOnboardingPayload = {
   director_nome?: string;
   director_tel?: string;
   ano_letivo?: string;
+  curso_personalizado?: unknown;
+  cursos_curriculares?: unknown;
   classes?: unknown;
   turnos?: unknown;
   faixa_propina?: string;
   total_alunos?: string | number;
   plano_interesse?: string;
-  commercial?: {
-    trial_days?: string | number;
-    taxa_ativacao?: string | number;
-    mensalidade_kz?: string | number;
-    curriculum_preset?: string | null;
-  };
-  financeiro?: Record<string, unknown>;
   utilizadores?: {
+    contactos_primeiro_acesso?: unknown;
     principal?: {
       nome?: string;
       tel?: string;
@@ -40,19 +47,6 @@ type PublicOnboardingPayload = {
 };
 
 const VALID_PLANS = new Set(["essencial", "profissional", "premium"]);
-const VALID_PRESETS = new Set([
-  "pre_escolar",
-  "primario_generico",
-  "esg_ciclo1",
-  "esg_puniv_cfb",
-  "esg_puniv_cej",
-  "esg_puniv_cch",
-  "tec_informatica",
-  "tec_contabilidade",
-  "tec_informatica_gestao",
-  "tec_saude_enfermagem",
-  "tec_saude_analises",
-]);
 
 function text(value: unknown, max = 240) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -106,23 +100,33 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Payload inválido." }, { status: 400 });
     }
 
+    const courses = onboardingCoursesSchema.safeParse(body.cursos_curriculares ?? []);
+    if (!courses.success || new TextEncoder().encode(JSON.stringify(courses.data)).length > 150000) {
+      return NextResponse.json({ ok: false, error: "Confere os cursos e as disciplinas por classe." }, { status: 400 });
+    }
+    const course = missingCourseSchema.nullish().safeParse(body.curso_personalizado);
+    if (!course.success || (course.data && new TextEncoder().encode(JSON.stringify(course.data)).length > 32000)) {
+      return NextResponse.json({ ok: false, error: "Confere o curso e a lista de disciplinas por classe." }, { status: 400 });
+    }
+    const contacts = schoolContactsSchema.safeParse(body.utilizadores?.contactos_primeiro_acesso ?? []);
+    if (!contacts.success) return NextResponse.json({ok:false,error:"Confira os contactos para os primeiros acessos."},{status:400});
+    const year = text(body.ano_letivo, 16) || String(new Date().getFullYear());
+    if (!/^\d{4}$/.test(year) || Number(year)<2000 || Number(year)>2100) return NextResponse.json({ok:false,error:"Ano lectivo inválido."},{status:400});
     const escolaNome = text(body.escola_nome);
     const escolaNif = text(body.escola_nif, 32);
     const planoInteresse = VALID_PLANS.has(text(body.plano_interesse, 32))
       ? text(body.plano_interesse, 32)
       : "";
     const totalAlunos = integer(body.total_alunos, 0, { min: 0 });
-    const trialDays = integer(body.commercial?.trial_days, 15, { min: 0, max: 30 });
-    const taxaAtivacao = integer(body.commercial?.taxa_ativacao, 50000, { min: 0 });
+    const trialDays = 15;
+    const taxaAtivacao = 50000;
     const premiumStudents = parseQuoteStudents(body.total_alunos);
     if (planoInteresse === "premium" && premiumStudents === null) {
       return NextResponse.json({ ok: false, error: "Número de alunos inválido para o plano Premium." }, { status: 400 });
     }
     const mensalidadeKz = planoInteresse === "premium" && premiumStudents !== null
       ? premiumMonthlyQuote(premiumStudents)
-      : integer(body.commercial?.mensalidade_kz, 0, { min: 0 });
-    const curriculumPresetRaw = text(body.commercial?.curriculum_preset, 80);
-    const curriculumPreset = VALID_PRESETS.has(curriculumPresetRaw) ? curriculumPresetRaw : null;
+      : 0;
 
     if (!escolaNome) {
       return NextResponse.json({ ok: false, error: "Nome da escola é obrigatório." }, { status: 400 });
@@ -133,22 +137,13 @@ export async function POST(request: Request) {
     if (!planoInteresse) {
       return NextResponse.json({ ok: false, error: "Plano de interesse é obrigatório." }, { status: 400 });
     }
-    if (taxaAtivacao <= 0) {
-      return NextResponse.json({ ok: false, error: "A taxa de ativação precisa ser maior que zero." }, { status: 400 });
-    }
 
     const classes = normalizeClasses(body.classes);
     const turnos = normalizeTurnos(body.turnos);
     const parceiroRef = text(body.parceiro_ref, 32).toUpperCase();
     const principal = body.utilizadores?.principal ?? {};
-    const contactoPrincipal = {
-      nome: text(principal.nome),
-      telefone: text(principal.tel, 64),
-      email: text(body.escola_email, 160),
-    };
 
     const financeiro = {
-      ...(body.financeiro && typeof body.financeiro === "object" ? body.financeiro : {}),
       total_alunos: String(totalAlunos || ""),
       plano_interesse: planoInteresse,
       plano_interesse_label: planLabel(planoInteresse),
@@ -159,11 +154,29 @@ export async function POST(request: Request) {
       taxa_ativacao: taxaAtivacao,
       mensalidade_kz: mensalidadeKz,
       commercial_status: "rascunho",
-      curriculum_preset: curriculumPreset,
+      curriculum_preset: null,
     };
 
+    // Send the token only after the public insert succeeds. Public callers do not need SELECT.
+    const trackingToken = createTrackingToken();
     const supabase = await supabaseRouteClient();
+    const presetIds = [...new Set(courses.data.flatMap(item => item.preset_id ? [item.preset_id] : []))];
+    if (presetIds.length) {
+      const { data: catalog, error: catalogError } = await supabase
+        .from("curriculum_presets").select("id, name").in("id", presetIds);
+      if (catalogError) return NextResponse.json({ ok: false, error: "Não foi possível confirmar o catálogo. Tenta novamente." }, { status: 503 });
+      const names = new Map((catalog ?? []).map(item => [item.id, item.name]));
+      for (const item of courses.data) {
+        if (!item.preset_id) continue;
+        const name = names.get(item.preset_id);
+        if (!name) return NextResponse.json({ ok: false, error: "Um dos cursos não está no catálogo. Confere a lista." }, { status: 400 });
+        item.nome = name;
+      }
+    }
     const { error } = await supabase.from("onboarding_requests").insert({
+      tracking_token: trackingToken,
+      ...(course.data ? { curso_personalizado: course.data } : {}),
+      ...(courses.data.length ? { cursos_curriculares: courses.data } : {}),
       escola_nome: escolaNome,
       escola_nif: escolaNif,
       escola_abrev: text(body.escola_abrev, 32),
@@ -175,13 +188,13 @@ export async function POST(request: Request) {
       escola_email: text(body.escola_email, 160),
       director_nome: text(body.director_nome, 160),
       director_tel: text(body.director_tel, 64),
-      ano_letivo: text(body.ano_letivo, 16) || "2026",
+      ano_letivo: year,
       classes: classes as any,
       turnos: turnos as any,
       faixa_propina: text(body.faixa_propina, 64),
       financeiro: financeiro as any,
       utilizadores: {
-        ...(body.utilizadores && typeof body.utilizadores === "object" ? body.utilizadores : {}),
+        contactos_primeiro_acesso: contacts.data,
         principal: {
           nome: text(principal.nome),
           tel: text(principal.tel, 64),
@@ -190,15 +203,12 @@ export async function POST(request: Request) {
       } as any,
       status: "pendente",
       notas_admin: `Pedido criado pelo formulário público de onboarding${parceiroRef ? ` com referência ${parceiroRef}` : ""}.`,
-      curriculum_preset: curriculumPreset,
+      curriculum_preset: null,
       niveis_ensino: inferNiveisEnsino(classes) as any,
-      contacto_secretaria: contactoPrincipal as any,
-      contacto_financeiro: contactoPrincipal as any,
-      contacto_pedagogico: {
-        nome: text(body.director_nome, 160) || contactoPrincipal.nome,
-        telefone: text(body.director_tel, 64) || contactoPrincipal.telefone,
-        email: contactoPrincipal.email,
-      } as any,
+      // Contacts are requests for access, not authorization to create accounts.
+      contacto_secretaria: null,
+      contacto_financeiro: null,
+      contacto_pedagogico: null,
     } as any);
 
     if (error) {
@@ -206,7 +216,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Falha ao registar o pedido de onboarding." }, { status: 500 });
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, tracking_token: trackingToken }, {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro interno.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
