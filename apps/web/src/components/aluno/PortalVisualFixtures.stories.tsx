@@ -31,6 +31,15 @@ if (typeof window !== "undefined" && new URLSearchParams(window.location.search)
     const target = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const path = target.startsWith("/") ? target.split("?")[0] : new URL(target).pathname;
     const mode = window.__klasseVisualFixture ?? "pending";
+    // The attendance list fixture is read-only and belongs to academic-tabs.
+    // Stateful absence scenarios own their GET/POST responses through page.route().
+    if (path === "/api/aluno/faltas") {
+      if (mode !== "academic-tabs") return liveFetch(input, init);
+      const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+      if (method !== "GET") return Promise.resolve(new Response(JSON.stringify({
+        ok: false, error: "Read-only attendance fixture; use portal-absence-context for mutations.",
+      }), { status: 405, headers: { "Content-Type": "application/json" } }));
+    }
     const doc = {
       id: "fixture-service", codigo: "DOC_BOLETIM_TRIMESTRAL",
       nome: "Boletim de notas trimestral", descricao: "Notas efetivamente lançadas.",
