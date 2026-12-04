@@ -215,7 +215,7 @@ const fmtKz = (v: number) => {
 export default function SuperAdminOnboardingPage() {
   const workspace = useSuperAdminWorkspace();
   const searchParams = useSearchParams();
-  const rawRequest = workspace?.route ? new URLSearchParams(workspace.route.href.split("?")[1] ?? "").get("request") : searchParams.get("request");
+  const rawRequest = workspace?.route ? new URLSearchParams(workspace.route.href.split("?")[1] ?? "").get("request") : searchParams?.get("request");
   const requestedId = rawRequest && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(rawRequest) ? rawRequest : null;
   const [requests, setRequests] = useState<OnboardingRequest[]>([]);
   const [mLeads, setMLeads] = useState<MarketingLead[]>([]);

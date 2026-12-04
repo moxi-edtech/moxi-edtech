@@ -25,7 +25,7 @@ export const workspaceTitles = {
   "/super-admin/health": "Saúde e alertas",
   "/super-admin/diagnostics": "Diagnósticos",
   "/super-admin/planos": "Planos e preços",
-  "/super-admin/crm": "Comercial e equipa",
+  "/super-admin/crm": "CRM",
   "/super-admin/parceiros": "Histórico de parceiros",
   "/super-admin/marketing": "Marketing",
   "/super-admin/comissoes": "Comissões",
