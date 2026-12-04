@@ -1,3 +1,4 @@
+import { markTemporaryPassword } from "@/lib/auth/temporary-password";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createActivationToken } from "@/lib/activationLink";
@@ -678,7 +679,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   let userId = aluno.usuario_auth_id || aluno.profile_id || null;
   if (!userId) {
     const senha = Math.random().toString(36).slice(-12) + "A1!";
-    const createRes = await admin.auth.admin.createUser({
+    const createRes = await admin.auth.admin.createUser(markTemporaryPassword({
       email: login,
       password: senha,
       email_confirm: true,
@@ -691,7 +692,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
         must_change_password: true,
       },
       app_metadata: { role: "aluno", escola_id: escolaId },
-    });
+    }));
 
     if (createRes.error) {
       if (createRes.error.message?.toLowerCase().includes("registered")) {
