@@ -191,13 +191,14 @@ BEGIN
  IF coalesce((lim->>'allowed')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION 'rate_limit_exceeded' USING ERRCODE='P0001'; END IF;
  SELECT * INTO r FROM public.onboarding_requests WHERE tracking_token=t AND status IN ('pendente','em_configuracao') FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
+ -- A linked request must resolve to the same active CRM lead on reads and writes.
+ IF r.crm_lead_id IS NOT NULL THEN
+   SELECT * INTO l FROM public.crm_leads WHERE id=r.crm_lead_id AND onboarding_request_id=r.id AND archived_at IS NULL;
+   IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
+ END IF;
  IF p_section IS NULL THEN
-   -- Reuse the reciprocal CRM link and request. Defaults are never a submitted revision.
-   -- No internal notes, payment references, credentials or unpublished terms leave the CRM.
-   IF r.crm_lead_id IS NOT NULL THEN
-     SELECT * INTO l FROM public.crm_leads WHERE id=r.crm_lead_id AND onboarding_request_id=r.id AND archived_at IS NULL;
-     IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
-   END IF;
+   -- Defaults are never a submitted revision. No internal notes, payment references,
+   -- credentials or unpublished terms leave the CRM.
    SELECT coalesce(jsonb_agg(jsonb_build_object('nome',coalesce(c.value->>'nome',''),'email',coalesce(lower(c.value->>'email'),''),'telefone',coalesce(c.value->>'telefone',''),'funcao',c.role) ORDER BY c.role),'[]'::jsonb)
      INTO initial_contacts
      FROM (VALUES ('secretaria',coalesce(CASE WHEN r.crm_intake_only THEN l.contacto_secretaria END,r.contacto_secretaria)),
@@ -210,7 +211,7 @@ BEGIN
      'escola_email',coalesce(CASE WHEN r.crm_intake_only THEN l.email END,r.escola_email),
      'escola_tel',coalesce(CASE WHEN r.crm_intake_only THEN l.telefone END,r.escola_tel),
      'director_nome',r.director_nome,'director_tel',r.director_tel),
-     'contactos',CASE WHEN jsonb_typeof(r.utilizadores->'contactos_primeiro_acesso')='array' AND jsonb_array_length(r.utilizadores->'contactos_primeiro_acesso')>0 THEN r.utilizadores->'contactos_primeiro_acesso' ELSE initial_contacts END,
+     'contactos',CASE WHEN jsonb_typeof(r.utilizadores::jsonb->'contactos_primeiro_acesso')='array' AND jsonb_array_length(r.utilizadores::jsonb->'contactos_primeiro_acesso')>0 THEN r.utilizadores::jsonb->'contactos_primeiro_acesso' ELSE initial_contacts END,
      'estrutura',jsonb_build_object('ano_letivo',r.ano_letivo,'cursos_curriculares',coalesce(r.cursos_curriculares,'[]'::jsonb)));
    RETURN jsonb_build_object('school_name',r.escola_nome,'defaults',defaults,'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('section',i.section,'revision',i.revision,'status',i.status,'data',i.data,'reason',i.reason,'updated_at',i.updated_at) ORDER BY i.section) FROM public.crm_school_intake i WHERE i.onboarding_id=r.id),'[]'::jsonb));
  END IF;
