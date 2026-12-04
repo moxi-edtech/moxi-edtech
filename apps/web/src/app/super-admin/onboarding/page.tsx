@@ -8,6 +8,7 @@ import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode } from "react";
+import SchoolIntakeReview from "@/components/super-admin/SchoolIntakeReview";
 import SchoolPortalLinks from "@/components/super-admin/SchoolPortalLinks";
 import SchoolMessages from "@/components/super-admin/SchoolMessages";
 import {schoolTrackingUrl} from "@/lib/crm/school-links";
@@ -1054,6 +1055,7 @@ export default function SuperAdminOnboardingPage() {
                       <SchoolPortalLinks url={schoolTrackingUrl(selectedRequest.tracking_token,selectedRequest.status)!}/>
                     </section>}
                     <SchoolMessages key={selectedRequest.id} id={selectedRequest.id}/>
+                    <SchoolIntakeReview key={selectedRequest.id} id={selectedRequest.id} onReviewed={()=>void loadData()}/>
 
                     <OnboardingCommercialTermsCard
                       key={`${selectedRequest.id}:${selectedRequest.updated_at ?? ""}`}

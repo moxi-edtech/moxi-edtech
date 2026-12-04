@@ -96,6 +96,20 @@ BEGIN
     'access',jsonb_build_object('area',v_area,'manageTeam',false,'editLeads',v_area='comercial','userId',v_uid));
 END;
 $$;
+-- Manual commercial receipt confirmations, distinct from school tuition and fiscal accounting.
+CREATE TABLE public.crm_payment_confirmations(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), crm_lead_id uuid NOT NULL REFERENCES public.crm_leads(id) ON DELETE RESTRICT,
+ kind text NOT NULL CHECK(kind IN ('mensalidade','activacao','outro')), amount_kz bigint NOT NULL CHECK(amount_kz BETWEEN 1 AND 100000000),
+ paid_on date NOT NULL, reference text NOT NULL CHECK(length(btrim(reference)) BETWEEN 2 AND 160),
+ confirmed_by uuid NOT NULL, confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ voided_at timestamptz, voided_by uuid, void_reason text
+);
+CREATE UNIQUE INDEX crm_payment_confirmations_reference ON public.crm_payment_confirmations(crm_lead_id,lower(btrim(reference)));
+CREATE INDEX crm_payment_confirmations_lead ON public.crm_payment_confirmations(crm_lead_id,confirmed_at DESC,id);
+ALTER TABLE public.crm_payment_confirmations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.crm_payment_confirmations FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.crm_payment_confirmations TO authenticated;
+CREATE POLICY crm_payment_confirmation_admin_read ON public.crm_payment_confirmations FOR SELECT TO authenticated USING ((SELECT klasse_private.crm_admin()));
 CREATE OR REPLACE FUNCTION klasse_private.crm_commercial_command(p_id uuid, p_expected timestamptz, p_action text, p_data jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE l public.crm_leads%ROWTYPE; rid uuid; v_status text; v_note text;
@@ -117,6 +131,29 @@ BEGIN
     RETURN jsonb_build_object('ok',true);
   END IF;
   -- Operational follow-up remains editable after conversion; commercial terms do not.
+  IF p_action='record_payment' THEN
+    IF jsonb_typeof(p_data) IS DISTINCT FROM 'object'
+       OR coalesce(p_data->>'kind','') NOT IN ('mensalidade','activacao','outro')
+       OR coalesce(p_data->>'amount_kz','') !~ '^[0-9]{1,9}$'
+       OR (p_data->>'amount_kz')::bigint NOT BETWEEN 1 AND 100000000
+       OR coalesce(p_data->>'paid_on','') !~ '^20[0-9]{2}-[0-9]{2}-[0-9]{2}$'
+       OR (p_data->>'paid_on')::date>(clock_timestamp() AT TIME ZONE 'Africa/Luanda')::date
+       OR coalesce(length(btrim(p_data->>'reference')),0) NOT BETWEEN 2 AND 160
+    THEN RAISE EXCEPTION 'invalid receipt' USING ERRCODE='22023'; END IF;
+    INSERT INTO public.crm_payment_confirmations(crm_lead_id,kind,amount_kz,paid_on,reference,confirmed_by)
+    VALUES(p_id,p_data->>'kind',(p_data->>'amount_kz')::bigint,(p_data->>'paid_on')::date,btrim(p_data->>'reference'),auth.uid()) RETURNING id INTO rid;
+    INSERT INTO public.audit_logs(user_id,acao,entity,entity_id,details)
+    VALUES(auth.uid(),'CRM_COMMERCIAL_PAYMENT_CONFIRMED','crm_leads',p_id::text,jsonb_build_object('notes','Pagamento comercial confirmado: '||(p_data->>'amount_kz')||' Kz, '||(p_data->>'paid_on'),'receipt_id',rid));
+    RETURN jsonb_build_object('id',rid);
+  ELSIF p_action='void_payment' THEN
+    IF coalesce(length(btrim(p_data->>'reason')),0) NOT BETWEEN 2 AND 500 THEN RAISE EXCEPTION 'invalid reason' USING ERRCODE='22023'; END IF;
+    UPDATE public.crm_payment_confirmations SET voided_at=clock_timestamp(),voided_by=auth.uid(),void_reason=btrim(p_data->>'reason')
+      WHERE id=(p_data->>'id')::uuid AND crm_lead_id=p_id AND voided_at IS NULL RETURNING id INTO rid;
+    IF NOT FOUND THEN RAISE EXCEPTION 'receipt unavailable' USING ERRCODE='40001'; END IF;
+    INSERT INTO public.audit_logs(user_id,acao,entity,entity_id,details)
+    VALUES(auth.uid(),'CRM_COMMERCIAL_PAYMENT_VOIDED','crm_leads',p_id::text,jsonb_build_object('notes',btrim(p_data->>'reason'),'receipt_id',rid));
+    RETURN jsonb_build_object('id',rid);
+  END IF;
   IF p_action='follow_up' THEN
     IF jsonb_typeof(p_data) IS DISTINCT FROM 'object'
        OR jsonb_typeof(p_data->'proxima_acao') IS DISTINCT FROM 'string'

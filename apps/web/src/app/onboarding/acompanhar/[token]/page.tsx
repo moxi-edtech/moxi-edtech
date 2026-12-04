@@ -2,6 +2,7 @@
 
 import { useEffect, useState, use, useRef } from "react";
 import Image from "next/image";
+import SchoolIntakeForm from "@/components/onboarding/SchoolIntakeForm";
 import Link from "next/link";
 import { AlertCircle, ArrowRight, Check, CheckCircle2, ChevronDown, Clock, FileText, Headset, History, Mail, MessageSquare, RefreshCw, Send, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
@@ -119,7 +120,7 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
  const {token}=use(params);
  const [loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[loadError,setLoadError]=useState("");
  const [request,setRequest]=useState<RequestData|null>(null),[steps,setSteps]=useState<SchoolStep[]>([]),[uploads,setUploads]=useState<SchoolUpload[]>([]);
- const [commercialTerms,setCommercialTerms]=useState<CommercialTerms|null>(null),[contactsReceived,setContactsReceived]=useState(false);
+ const [commercialTerms,setCommercialTerms]=useState<CommercialTerms|null>(null);
  const [operationalReadiness,setOperationalReadiness]=useState<any>(null),[setupHandoff,setSetupHandoff]=useState<any>(null);
  const [helpMessages,setHelpMessages]=useState<HelpMessage[]>([]),[newDoubtText,setNewDoubtText]=useState(""),[senderName,setSenderName]=useState(""),[submittingDoubt,setSubmittingDoubt]=useState(false);
  const [selectedStep,setSelectedStep]=useState(""),[categoria,setCategoria]=useState<DocumentCategory>("alunos"),[checkModel,setCheckModel]=useState(false);
@@ -137,7 +138,7 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
    if(!response.ok||!data.ok||!data.request)throw new Error(response.status===404?"O link de acompanhamento não está disponível.":"Não foi possível actualizar. Tente novamente.");
    if(generation!==loadGeneration.current)return;
    setRequest(data.request);setSteps(Array.isArray(data.steps)?data.steps:[]);setUploads(Array.isArray(data.uploads)?data.uploads:[]);
-   setCommercialTerms(readCommercialTerms(data.condicoes));setContactsReceived(data.contacts_received===true);setHelpMessages(Array.isArray(data.messages)?data.messages:[]);
+   setCommercialTerms(readCommercialTerms(data.condicoes));setHelpMessages(Array.isArray(data.messages)?data.messages:[]);
    setOperationalReadiness(data.operational_readiness??null);setSetupHandoff(data.setup_handoff??null);
    const choices=uploadableSteps(data.request.status,Array.isArray(data.steps)?data.steps:[]);
    setSelectedStep(current=>choices.some(x=>x.step_code===current)?current:choices.find(x=>x.step_code==="planilhas")?.step_code??choices[0]?.step_code??"");
@@ -505,7 +506,7 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
  const canUpload=allowedSteps.some(s=>s.step_code==="planilhas");
  const legalStep=allowedSteps.find(s=>s.step_code==="docs_legais");
  const schoolUploads=uploads.filter(u=>u.created_by!=="parceiro");
- const needsCorrection=schoolUploads.filter(u=>documentState(u)==="correction" && (uploadCategory(u)?latestByCategory(schoolUploads,uploadCategory(u)!)?.id===u.id:true));
+ const needsCorrection=schoolUploads.filter(u=>uploadCategory(u)!=="pagamentos" && documentState(u)==="correction" && (uploadCategory(u)?latestByCategory(schoolUploads,uploadCategory(u)!)?.id===u.id:true));
  const nextStep=steps.find(s=>s.status!=="concluido");
  const setupHubHref=request.escola_id?`/escola/${request.escola_id}/admin/configuracoes?source=public-onboarding&setup=wizard&step=${mapSetupActionKeyToWizardStep(setupHandoff?.next_action?.key)}`:"";
  const stagedValidCount=Math.max(0,stagedRows.length-invalidRows.length);
@@ -526,11 +527,10 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
    </section>
    {!cancelled&&<div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-4">
+     {["pendente","em_configuracao"].includes(request.status)&&<SchoolIntakeForm key={token} token={token} schoolName={request.escola_nome} onSaved={()=>void loadData()}/>}
      <section className={`${panel} space-y-4`} aria-labelledby="documentos-heading">
       <div><h2 id="documentos-heading" className="text-lg font-semibold">O que precisamos de si</h2><p className="mt-1 text-sm text-muted-foreground">{canUpload?"Utilize os ficheiros que a sua escola já possui.":"Não há novos envios disponíveis neste momento."}</p></div>
       <div className="divide-y divide-border">
-       <div className="flex min-h-14 items-center gap-3 py-3"><CheckCircle2 size={20} className="shrink-0 text-klasse-green dark:text-klasse-green-300"/><span className="flex-1 text-sm font-medium">Informações da escola</span><Status state="received"/></div>
-       <div className="flex min-h-14 items-center gap-3 py-3">{contactsReceived?<CheckCircle2 size={20} className="shrink-0 text-klasse-green dark:text-klasse-green-300"/>:<Clock size={20} className="shrink-0 text-muted-foreground"/>}<span className="flex-1 text-sm font-medium">Contactos dos responsáveis</span>{contactsReceived?<Status state="received"/>:<span className="text-xs text-muted-foreground">A confirmar</span>}</div>
        {(canUpload||schoolUploads.some(u=>u.step_code==="planilhas"))&&documentCategories.map(cat=>{
         const upload=latestByCategory(schoolUploads,cat.id),state=documentState(upload);
         return <div key={cat.id} className="flex flex-wrap items-center gap-2 py-3 sm:flex-nowrap">
@@ -735,7 +735,7 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
       <button className={`${primary} w-full`} disabled={uploading||!selectedFile||!selectedStep} type="submit">{uploading?<RefreshCw size={16} className="animate-spin"/>:<UploadCloud size={16}/>} {uploading?"A enviar…":"Enviar ficheiro"}</button></form>}
      </section>}
      <Section title="Documentos enviados" icon={History} initialOpen={schoolUploads.length>0}>
-      {schoolUploads.length===0?<p className="text-sm text-muted-foreground">Ainda não foram enviados documentos.</p>:<div className="divide-y divide-border">{schoolUploads.map(upload=>{const cat=documentCategories.find(c=>c.id===uploadCategory(upload));return <div key={upload.id} className="space-y-2 py-3"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="break-words text-sm font-medium">{upload.original_name||cat?.label||stepLabel(upload.step_code)}</p><p className="text-xs text-muted-foreground">{dateLabel(upload.created_at)}</p></div><Status state={documentState(upload)}/></div>{upload.rejection_reason&&documentState(upload)==="correction"&&<p className="text-sm text-rose-700 dark:text-rose-300">{upload.rejection_reason}</p>}</div>;})}</div>}
+      {schoolUploads.length===0?<p className="text-sm text-muted-foreground">Ainda não foram enviados documentos.</p>:<div className="divide-y divide-border">{schoolUploads.map(upload=>{const cat=documentCategories.find(c=>c.id===uploadCategory(upload));return <div key={upload.id} className="space-y-2 py-3"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="break-words text-sm font-medium">{upload.original_name||cat?.label||(uploadCategory(upload)==="pagamentos"?"Histórico de pagamentos":stepLabel(upload.step_code))}</p><p className="text-xs text-muted-foreground">{dateLabel(upload.created_at)}</p></div><Status state={documentState(upload)}/></div>{upload.rejection_reason&&documentState(upload)==="correction"&&<p className="text-sm text-rose-700 dark:text-rose-300">{upload.rejection_reason}</p>}</div>;})}</div>}
      </Section>
     </div>
     <aside className="min-w-0 space-y-4">

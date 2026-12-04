@@ -247,4 +247,89 @@ GRANT EXECUTE ON FUNCTION public.crm_reply_school(uuid,text) TO authenticated;
 -- Existing public reads continue via the token-bound RPC. Only the live CRM admin reads documents directly.
 CREATE POLICY crm_onboarding_docs_live_scope ON public.onboarding_uploads AS RESTRICTIVE FOR ALL TO authenticated USING ((SELECT klasse_private.crm_admin())) WITH CHECK ((SELECT klasse_private.crm_admin()));
 CREATE POLICY crm_onboarding_docs_anon_scope ON public.onboarding_uploads AS RESTRICTIVE FOR ALL TO anon USING (false) WITH CHECK (false);
+-- School submissions are staged, never account authorization or direct provisioning.
+CREATE TABLE public.crm_school_intake(
+ onboarding_id uuid NOT NULL REFERENCES public.onboarding_requests(id) ON DELETE RESTRICT,
+ section text NOT NULL CHECK(section IN ('instituicao','contactos','estrutura')),
+ revision integer NOT NULL CHECK(revision>0),
+ status text NOT NULL CHECK(status IN ('pendente','aprovado','corrigir')),
+ data jsonb NOT NULL CHECK(octet_length(data::text)<=262144),
+ reason text, updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ reviewed_by uuid, PRIMARY KEY(onboarding_id,section)
+);
+ALTER TABLE public.crm_school_intake ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.crm_school_intake FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.crm_school_intake TO authenticated;
+CREATE POLICY crm_school_intake_admin ON public.crm_school_intake FOR SELECT TO authenticated USING ((SELECT klasse_private.crm_admin()));
+
+-- The server validates the structured schema before calling this service-only token boundary.
+CREATE FUNCTION public.crm_school_intake_token(p_token text,p_section text DEFAULT NULL,p_revision integer DEFAULT NULL,p_data jsonb DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r public.onboarding_requests%ROWTYPE; v public.crm_school_intake%ROWTYPE; t text:=upper(btrim(coalesce(p_token,''))); lim jsonb;
+BEGIN
+ IF t !~ '^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$' THEN RAISE EXCEPTION 'invalid request' USING ERRCODE='P0002'; END IF;
+ lim:=public.check_public_rate_limit('crm_school_intake',md5(t),60,300,600);
+ IF coalesce((lim->>'allowed')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION 'rate_limit_exceeded' USING ERRCODE='P0001'; END IF;
+ SELECT * INTO r FROM public.onboarding_requests WHERE tracking_token=t AND status IN ('pendente','em_configuracao') FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
+ IF p_section IS NULL THEN
+   RETURN jsonb_build_object('school_name',r.escola_nome,'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('section',i.section,'revision',i.revision,'status',i.status,'data',i.data,'reason',i.reason,'updated_at',i.updated_at) ORDER BY i.section) FROM public.crm_school_intake i WHERE i.onboarding_id=r.id),'[]'::jsonb));
+ END IF;
+ IF p_section NOT IN ('instituicao','contactos','estrutura') OR p_revision IS NULL OR p_revision<0 OR p_data IS NULL OR octet_length(p_data::text)>262144
+ OR (p_section='contactos' AND jsonb_typeof(p_data)<>'array') OR (p_section<>'contactos' AND jsonb_typeof(p_data)<>'object')
+ THEN RAISE EXCEPTION 'invalid submission' USING ERRCODE='22023'; END IF;
+ SELECT * INTO v FROM public.crm_school_intake WHERE onboarding_id=r.id AND section=p_section;
+ IF coalesce(v.revision,0)<>p_revision THEN RAISE EXCEPTION 'submission changed' USING ERRCODE='40001'; END IF;
+ IF v.revision IS NOT NULL AND v.data=p_data AND v.status<>'corrigir' THEN RETURN jsonb_build_object('revision',v.revision,'status',v.status); END IF;
+ INSERT INTO public.crm_school_intake(onboarding_id,section,revision,status,data)
+ VALUES(r.id,p_section,p_revision+1,'pendente',p_data)
+ ON CONFLICT(onboarding_id,section) DO UPDATE SET revision=excluded.revision,status='pendente',data=excluded.data,reason=NULL,reviewed_by=NULL,updated_at=clock_timestamp();
+ RETURN jsonb_build_object('revision',p_revision+1,'status','pendente');
+END; $$;
+REVOKE ALL ON FUNCTION public.crm_school_intake_token(text,text,integer,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_school_intake_token(text,text,integer,jsonb) TO service_role;
+
+CREATE FUNCTION klasse_private.crm_review_school_intake(p_id uuid,p_section text,p_revision integer,p_decision text,p_reason text,p_expected timestamptz)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r public.onboarding_requests%ROWTYPE; v public.crm_school_intake%ROWTYPE; d jsonb;
+BEGIN
+ IF NOT klasse_private.crm_admin() THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
+ SELECT * INTO r FROM public.onboarding_requests WHERE id=p_id AND status IN ('pendente','em_configuracao') FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
+ IF r.updated_at IS DISTINCT FROM p_expected THEN RAISE EXCEPTION 'request changed' USING ERRCODE='40001'; END IF;
+ SELECT * INTO v FROM public.crm_school_intake WHERE onboarding_id=p_id AND section=p_section FOR UPDATE;
+ IF NOT FOUND OR v.revision IS DISTINCT FROM p_revision OR v.status<>'pendente' THEN RAISE EXCEPTION 'submission changed' USING ERRCODE='40001'; END IF;
+ IF p_decision NOT IN ('aprovado','corrigir') OR p_decision IS NULL OR length(coalesce(p_reason,''))>500 OR (p_decision='corrigir' AND length(btrim(coalesce(p_reason,'')))<2) THEN RAISE EXCEPTION 'invalid decision' USING ERRCODE='22023'; END IF;
+ d:=v.data;
+ IF p_decision='aprovado' THEN
+   IF p_section='instituicao' THEN
+     UPDATE public.onboarding_requests SET escola_nome=d->>'escola_nome',escola_nif=d->>'escola_nif',
+       escola_provincia=d->>'escola_provincia',escola_municipio=d->>'escola_municipio',escola_morada=d->>'escola_morada',
+       escola_email=d->>'escola_email',escola_tel=d->>'escola_tel',director_nome=d->>'director_nome',director_tel=d->>'director_tel',updated_at=clock_timestamp() WHERE id=p_id;
+   ELSIF p_section='contactos' THEN
+     UPDATE public.onboarding_requests SET utilizadores=coalesce(utilizadores,'{}'::jsonb)||jsonb_build_object('contactos_primeiro_acesso',d),updated_at=clock_timestamp() WHERE id=p_id;
+   ELSIF p_section='estrutura' THEN
+     UPDATE public.onboarding_requests SET ano_letivo=d->>'ano_letivo',cursos_curriculares=d->'cursos_curriculares',curso_personalizado=NULL,updated_at=clock_timestamp() WHERE id=p_id;
+   END IF;
+ END IF;
+ UPDATE public.crm_school_intake SET status=p_decision,reason=CASE WHEN p_decision='corrigir' THEN btrim(p_reason) END,reviewed_by=auth.uid(),updated_at=clock_timestamp() WHERE onboarding_id=p_id AND section=p_section;
+ INSERT INTO public.audit_logs(user_id,acao,entity,entity_id,details) VALUES(auth.uid(),'CRM_SCHOOL_INTAKE_REVIEW','onboarding_requests',p_id::text,jsonb_build_object('section',p_section,'revision',p_revision,'decision',p_decision));
+ RETURN jsonb_build_object('ok',true);
+END; $$;
+REVOKE ALL ON FUNCTION klasse_private.crm_review_school_intake(uuid,text,integer,text,text,timestamptz) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION klasse_private.crm_review_school_intake(uuid,text,integer,text,text,timestamptz) TO authenticated;
+CREATE FUNCTION public.crm_review_school_intake(p_id uuid,p_section text,p_revision integer,p_decision text,p_reason text,p_expected timestamptz)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$SELECT klasse_private.crm_review_school_intake(p_id,p_section,p_revision,p_decision,p_reason,p_expected)$$;
+REVOKE ALL ON FUNCTION public.crm_review_school_intake(uuid,text,integer,text,text,timestamptz) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.crm_review_school_intake(uuid,text,integer,text,text,timestamptz) TO authenticated;
+
+CREATE FUNCTION klasse_private.crm_guard_intake_activation() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF NEW.status='activo' AND OLD.status IS DISTINCT FROM 'activo' AND EXISTS(SELECT 1 FROM public.crm_school_intake WHERE onboarding_id=OLD.id AND status<>'aprovado') THEN
+   RAISE EXCEPTION 'Revise as informações enviadas pela escola antes de provisionar.' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END; $$;
+REVOKE ALL ON FUNCTION klasse_private.crm_guard_intake_activation() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER crm_guard_intake_activation BEFORE UPDATE ON public.onboarding_requests FOR EACH ROW EXECUTE FUNCTION klasse_private.crm_guard_intake_activation();
 COMMIT;

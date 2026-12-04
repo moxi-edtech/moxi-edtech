@@ -390,8 +390,8 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       if (createHash("sha256").update(content, "utf8").digest("hex") !== "809a6a786522c1445666fb3a2d9eb258beb68d66e02afc7f6c77ba09c23426b9") violations.push("Teacher workload migration differs from reviewed SQL: " + path);
     }
     const reviewedCrm = {
-      "20280122000000_school_tracking_public_portal.sql": "ea79ec5937d86b7bf5d88e7b18b91594df76f44bce735e4520ff45c33075e443",
-      "20280123000000_crm_admin_lifecycle_and_proposal_history.sql": "73730227a70548718b205e1d7abec3a9dd8963467103696ea1ecbb90b5c4aff9",
+      "20280122000000_school_tracking_public_portal.sql": "24a80b0b3073061db519de2cada877b3ca74263c24dfd99de7a7de9e246ab52f",
+      "20280123000000_crm_admin_lifecycle_and_proposal_history.sql": "3684bf43af9732af82f9e474f35b5eb7663c23400094faa2b05d05df223026ef",
     };
     if (Object.hasOwn(reviewedCrm,name)) {
       if (createHash("sha256").update(content,"utf8").digest("hex") !== reviewedCrm[name]) violations.push("CRM migration differs from reviewed SQL: " + path);

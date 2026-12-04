@@ -15,6 +15,11 @@ BEGIN
  IF (SELECT count(*) FROM public.crm_proposal_versions WHERE crm_lead_id=lid)<>2 THEN RAISE EXCEPTION 'unexpected proposal revision'; END IF;
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.crm_commercial_history(lid)) h WHERE h->>'acao'='CRM_LEAD_FOLLOW_UP_UPDATED' AND h->>'notes'='Recolher dados') THEN RAISE EXCEPTION 'follow-up audit missing'; END IF;
  BEGIN PERFORM public.crm_commercial_command(lid,(SELECT updated_at FROM public.crm_leads WHERE id=lid),'follow_up','{"proxima_acao":"","proxima_acao_data":"2026-12-09T19:27:00+01:00","internal_owner_id":null}'); RAISE EXCEPTION 'invalid deadline accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ PERFORM public.crm_commercial_command(lid,(SELECT updated_at FROM public.crm_leads WHERE id=lid),'record_payment','{"kind":"mensalidade","amount_kz":40000,"paid_on":"2026-01-01","reference":"QA-RECEIPT-1"}');
+ IF NOT EXISTS(SELECT 1 FROM public.crm_payment_confirmations WHERE crm_lead_id=lid AND amount_kz=40000 AND voided_at IS NULL) THEN RAISE EXCEPTION 'commercial confirmation'; END IF;
+ BEGIN PERFORM public.crm_commercial_command(lid,(SELECT updated_at FROM public.crm_leads WHERE id=lid),'record_payment','{"kind":"mensalidade","amount_kz":40000,"paid_on":"2026-01-01","reference":"QA-RECEIPT-1"}'); RAISE EXCEPTION 'duplicate receipt'; EXCEPTION WHEN unique_violation THEN NULL; END;
+ PERFORM public.crm_commercial_command(lid,(SELECT updated_at FROM public.crm_leads WHERE id=lid),'void_payment',jsonb_build_object('id',(SELECT id FROM public.crm_payment_confirmations WHERE crm_lead_id=lid),'reason','Duplicate test entry'));
+ IF NOT EXISTS(SELECT 1 FROM public.crm_payment_confirmations WHERE crm_lead_id=lid AND voided_at IS NOT NULL) THEN RAISE EXCEPTION 'void missing'; END IF;
  SELECT updated_at INTO expected FROM public.crm_leads WHERE id=lid;
  PERFORM public.crm_archive_lead(lid,expected,true);
  IF NOT EXISTS(SELECT 1 FROM public.crm_leads WHERE id=lid AND archived_at IS NOT NULL AND onboarding_request_id=rid) THEN RAISE EXCEPTION 'archive state or link'; END IF;
@@ -39,6 +44,7 @@ END$$;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
 DO $$BEGIN
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(public.crm_internal_staff_list(0)->'leads') l WHERE l->>'id'='10000000-0000-0000-0000-000000000002') THEN RAISE EXCEPTION 'archived lead in staff list'; END IF;
+ IF EXISTS(SELECT 1 FROM public.crm_payment_confirmations) THEN RAISE EXCEPTION 'staff payment data visible'; END IF;
  IF EXISTS(SELECT 1 FROM public.crm_proposal_versions) THEN RAISE EXCEPTION 'staff proposals visible'; END IF;
  BEGIN PERFORM public.crm_archive_lead('10000000-0000-0000-0000-000000000002',NULL,false); RAISE EXCEPTION 'staff archive permitted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END$$;

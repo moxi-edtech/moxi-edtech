@@ -5,11 +5,15 @@ CREATE ROLE authenticated;
 CREATE ROLE service_role;
 CREATE SCHEMA extensions;
 CREATE SCHEMA klasse_private;
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT '00000000-0000-0000-0000-000000000099'::uuid$$;
+CREATE TABLE public.audit_logs(user_id uuid,acao text,entity text,entity_id text,details jsonb);
 GRANT USAGE ON SCHEMA klasse_private TO authenticated;
 CREATE FUNCTION klasse_private.crm_admin() RETURNS boolean LANGUAGE sql STABLE AS $$SELECT coalesce(current_setting('fixture.admin',true),'')='true'$$;
 GRANT EXECUTE ON FUNCTION klasse_private.crm_admin() TO authenticated;
 CREATE EXTENSION pgcrypto WITH SCHEMA extensions;
 CREATE TABLE public.onboarding_requests(id uuid PRIMARY KEY, escola_nome text, escola_id uuid, tracking_token text UNIQUE, status text, utilizadores jsonb, condicoes_publicadas jsonb);
+ALTER TABLE public.onboarding_requests ADD COLUMN updated_at timestamptz DEFAULT now(), ADD COLUMN escola_nif text, ADD COLUMN escola_provincia text, ADD COLUMN escola_municipio text, ADD COLUMN escola_morada text, ADD COLUMN escola_email text, ADD COLUMN escola_tel text, ADD COLUMN director_nome text, ADD COLUMN director_tel text, ADD COLUMN ano_letivo text, ADD COLUMN cursos_curriculares jsonb, ADD COLUMN curso_personalizado jsonb;
 CREATE TABLE public.onboarding_steps(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),onboarding_id uuid,step_code text,title text,status text,owner_type text,sla_days int,deadline_at timestamptz,completed_at timestamptz,created_at timestamptz DEFAULT now());
 CREATE TABLE public.onboarding_uploads(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),onboarding_id uuid,step_code text,file_path text,status text,rejection_reason text,partner_review_note text,document_type text,created_by text,created_at timestamptz DEFAULT now(),intake_category text,original_name text);
 CREATE TABLE public.onboarding_doubts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),onboarding_id uuid,sender_type text,sender_name text,message text,step_code text,created_at timestamptz DEFAULT now());
@@ -22,7 +26,7 @@ CREATE FUNCTION public.onboarding_step_sort_order(text) RETURNS int LANGUAGE sql
 CREATE FUNCTION public.check_public_rate_limit(text,text,int,int,int) RETURNS jsonb LANGUAGE sql AS $$SELECT jsonb_build_object('allowed',coalesce(current_setting('fixture.limited',true),'') <> 'true')$$;
 \ir ../../migrations/20270718190000_harden_onboarding_tracking_payload.sql
 \ir ../../migrations/20280122000000_school_tracking_public_portal.sql
-INSERT INTO public.onboarding_requests VALUES
+INSERT INTO public.onboarding_requests(id,escola_nome,escola_id,tracking_token,status,utilizadores,condicoes_publicadas) VALUES
 ('00000000-0000-0000-0000-000000000001','School A',NULL,'AAAA-BBBB-CCCC','pendente','{"contactos_primeiro_acesso":[{"email":"private@test.invalid"}]}','{"plano":"profissional","mensalidade_kz":50000,"taxa_ativacao_kz":0,"dias_teste":15,"internal":"secret"}'),
 ('00000000-0000-0000-0000-000000000002','School B',NULL,'DDDD-EEEE-FFFF','pendente','{}',NULL),
 ('00000000-0000-0000-0000-000000000003','Cancelled',NULL,'GGGG-HHHH-IIII','cancelado','{}',NULL);
@@ -76,3 +80,58 @@ DO $$DECLARE p jsonb; BEGIN
 END$$;
 RESET ROLE;
 SELECT 'School tracking privacy, help and lifecycle contract passed' AS result;
+
+-- Exercise the same token-bound service operation as the public route.
+SET ROLE service_role;
+DO $$DECLARE a jsonb; b jsonb; BEGIN
+ a:=public.crm_school_intake_token('AAAA-BBBB-CCCC','instituicao',0,'{"escola_nome":"School A revised","escola_nif":"123456789","escola_provincia":"Benguela","escola_municipio":"Benguela","escola_morada":"Rua QA","escola_email":"school@test.invalid","escola_tel":"123","director_nome":"Director","director_tel":"456"}');
+ IF a->>'revision'<>'1' THEN RAISE EXCEPTION 'institution save'; END IF;
+ a:=public.crm_school_intake_token('AAAA-BBBB-CCCC','contactos',0,'[{"nome":"Secretary","email":"secretary@test.invalid","telefone":"123","funcao":"secretaria"}]');
+ a:=public.crm_school_intake_token('AAAA-BBBB-CCCC','estrutura',0,'{"ano_letivo":"2026","cursos_curriculares":[{"nome":"Primary","preset_id":null,"classes":[{"classe":"1","disciplinas":["Matematica"],"turmas":[{"turma":"A","turno":"M","sala":"1"}]}]}]}');
+ b:=public.crm_school_intake_token('DDDD-EEEE-FFFF');
+ IF jsonb_array_length(b->'entries')<>0 THEN RAISE EXCEPTION 'isolation'; END IF;
+ a:=public.crm_school_intake_token('AAAA-BBBB-CCCC');
+ IF jsonb_array_length(a->'entries')<>3 THEN RAISE EXCEPTION 'resume missing'; END IF;
+ BEGIN PERFORM public.crm_school_intake_token('AAAA-BBBB-CCCC','instituicao',0,'{}'); RAISE EXCEPTION 'stale write'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM public.crm_school_intake_token('GGGG-HHHH-IIII'); RAISE EXCEPTION 'cancelled read'; EXCEPTION WHEN no_data_found THEN NULL; END;
+END$$;
+RESET ROLE;
+DO $$BEGIN
+ IF (SELECT escola_nif FROM public.onboarding_requests WHERE tracking_token='AAAA-BBBB-CCCC') IS NOT NULL THEN RAISE EXCEPTION 'unreviewed data applied'; END IF;
+ BEGIN UPDATE public.onboarding_requests SET status='activo' WHERE tracking_token='AAAA-BBBB-CCCC'; RAISE EXCEPTION 'premature activation'; EXCEPTION WHEN check_violation THEN NULL; END;
+END$$;
+SET ROLE authenticated;
+SELECT set_config('fixture.admin','false',false);
+DO $$BEGIN
+ IF EXISTS(SELECT 1 FROM public.crm_school_intake) THEN RAISE EXCEPTION 'unauthorized read'; END IF;
+ BEGIN PERFORM public.crm_review_school_intake('00000000-0000-0000-0000-000000000001','instituicao',1,'aprovado','',NULL); RAISE EXCEPTION 'unauthorized review'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF has_function_privilege(current_user,'public.crm_school_intake_token(text,text,integer,jsonb)','EXECUTE') THEN RAISE EXCEPTION 'service boundary'; END IF;
+END$$;
+RESET ROLE;
+GRANT SELECT ON public.onboarding_requests TO authenticated;
+SET ROLE authenticated;
+SELECT set_config('fixture.admin','true',false);
+DO $$DECLARE aid uuid:='00000000-0000-0000-0000-000000000001'; stamp timestamptz; BEGIN
+ SELECT updated_at INTO stamp FROM public.onboarding_requests WHERE id=aid;
+ PERFORM public.crm_review_school_intake(aid,'instituicao',1,'aprovado','',stamp);
+ SELECT updated_at INTO stamp FROM public.onboarding_requests WHERE id=aid;
+ PERFORM public.crm_review_school_intake(aid,'contactos',1,'corrigir','Confira o contacto',stamp);
+END$$;
+RESET ROLE;
+SET ROLE service_role;
+SELECT public.crm_school_intake_token('AAAA-BBBB-CCCC','contactos',1,'[{"nome":"Secretary QA","email":"secretary@test.invalid","telefone":"456","funcao":"secretaria"}]');
+RESET ROLE;
+SET ROLE authenticated;
+DO $$DECLARE aid uuid:='00000000-0000-0000-0000-000000000001'; stamp timestamptz; BEGIN
+ SELECT updated_at INTO stamp FROM public.onboarding_requests WHERE id=aid;
+ PERFORM public.crm_review_school_intake(aid,'contactos',2,'aprovado','',stamp);
+ SELECT updated_at INTO stamp FROM public.onboarding_requests WHERE id=aid;
+ PERFORM public.crm_review_school_intake(aid,'estrutura',1,'aprovado','',stamp);
+END$$;
+RESET ROLE;
+DO $$BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.onboarding_requests WHERE tracking_token='AAAA-BBBB-CCCC' AND escola_nif='123456789' AND utilizadores->'contactos_primeiro_acesso'->0->>'telefone'='456' AND cursos_curriculares->0->>'nome'='Primary' AND status='pendente') THEN RAISE EXCEPTION 'review application'; END IF;
+ IF EXISTS(SELECT 1 FROM public.crm_school_intake WHERE status<>'aprovado') THEN RAISE EXCEPTION 'review incomplete'; END IF;
+ IF EXISTS(SELECT 1 FROM public.onboarding_requests WHERE tracking_token='DDDD-EEEE-FFFF' AND escola_nif IS NOT NULL) THEN RAISE EXCEPTION 'cross-school mutation'; END IF;
+END$$;
+SELECT 'School intake submission, review and isolation contract passed' AS result;

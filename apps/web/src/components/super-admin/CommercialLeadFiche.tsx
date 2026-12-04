@@ -2,6 +2,7 @@
 
 import { useCallback,useEffect,useRef,useState,type FormEvent } from "react";
 import { FileText,Download,ArrowRight,Save,Plus } from "lucide-react";
+import CommercialPayments,{type CommercialPayment} from "./CommercialPayments";
 import { CommercialImplementation } from "./CommercialImplementation";
 import { angolaDateTimeInput,parseAngolaDateTimeInput,type SchoolImplementation } from "@/lib/crm/school-implementation";
 import SchoolMessages from "./SchoolMessages";
@@ -21,7 +22,7 @@ type Lead={
 type Proposal={id:string;source:string;created_at:string;has_attachment:boolean;snapshot:{status?:string;plano_estimado?:string;mensalidade_kz?:number|null;taxa_ativacao?:number|null;proposal_file_name?:string|null}};
 type Owner={user_id:string;nome:string;ativo:boolean};
 type Event={id:number;created_at:string|null;acao:string;actor:string;notes:string|null;file_name:string|null;stage:string|null;commercial_status:string|null};
-const labels:Record<string,string>={CRM_LEAD_FOLLOW_UP_UPDATED:"Acompanhamento actualizado",CRM_LEAD_ARCHIVED:"Lead arquivado",CRM_LEAD_RESTORED:"Lead restaurado",CRM_INTERNAL_INTERACTION:"Interacção registada",CRM_LEAD_COMMERCIAL_UPDATED:"Condições comerciais actualizadas",CRM_LEAD_PROPOSAL_UPLOADED:"Proposta anexada",CRM_LEAD_CONVERTED_TO_ONBOARDING:"Activação iniciada",CRM_LEAD_STAGE_MOVE:"Etapa alterada",CRM_LEAD_CREATED:"Oportunidade criada",CRM_INTERNAL_INSERT:"Oportunidade registada",CRM_INTERNAL_UPDATE:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_EDIT:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_CREATE:"Oportunidade registada"};
+const labels:Record<string,string>={CRM_COMMERCIAL_PAYMENT_CONFIRMED:"Pagamento comercial confirmado",CRM_COMMERCIAL_PAYMENT_VOIDED:"Registo de pagamento anulado",CRM_LEAD_FOLLOW_UP_UPDATED:"Acompanhamento actualizado",CRM_LEAD_ARCHIVED:"Lead arquivado",CRM_LEAD_RESTORED:"Lead restaurado",CRM_INTERNAL_INTERACTION:"Interacção registada",CRM_LEAD_COMMERCIAL_UPDATED:"Condições comerciais actualizadas",CRM_LEAD_PROPOSAL_UPLOADED:"Proposta anexada",CRM_LEAD_CONVERTED_TO_ONBOARDING:"Activação iniciada",CRM_LEAD_STAGE_MOVE:"Etapa alterada",CRM_LEAD_CREATED:"Oportunidade criada",CRM_INTERNAL_INSERT:"Oportunidade registada",CRM_INTERNAL_UPDATE:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_EDIT:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_CREATE:"Oportunidade registada"};
 const field="block w-full rounded-xl border border-border bg-background px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-50";
 const primary="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
@@ -29,6 +30,7 @@ const contactRoles=[["contacto_secretaria","Secretaria"],["contacto_financeiro",
 export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:string;onClose:()=>void;onChanged:()=>void;owners:Owner[]}){
  const [lead,setLead]=useState<Lead|null>(null);
  const [history,setHistory]=useState<Event[]>([]);
+ const [payments,setPayments]=useState<CommercialPayment[]>([]);
  const [proposals,setProposals]=useState<Proposal[]>([]);
  const [implementation,setImplementation]=useState<SchoolImplementation|null>(null);
  const [implementationUnavailable,setImplementationUnavailable]=useState(false);
@@ -39,7 +41,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:st
  const [error,setError]=useState("");
  const [note,setNote]=useState("");
  const [file,setFile]=useState<File|null>(null);
- const [tab,setTab]=useState<"ficha"|"propostas"|"historico"|"mensagens"|"implementacao">("ficha");
+ const [tab,setTab]=useState<"ficha"|"propostas"|"historico"|"mensagens"|"implementacao"|"pagamentos">("ficha");
  const lock=useRef(false);
  useWorkspaceGuard("commercial-fiche",busy,dirty||followUp||!!file||!!note.trim());
  const endpoint=`/api/super-admin/crm/leads/${encodeURIComponent(id)}`;
@@ -49,7 +51,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:st
     const r=await fetch(endpoint,{cache:"no-store",signal});const p=await r.json();
     if(signal?.aborted)return;
     if(!r.ok){setLead(null);setError(p.error||"Não foi possível carregar.");return;}
-    setLead(p.lead);setHistory(p.history);setProposals(p.proposals??[]);setImplementation(p.implementation??null);setImplementationUnavailable(p.implementationUnavailable===true);setDirty(false);
+    setLead(p.lead);setHistory(p.history);setPayments(p.payments??[]);setProposals(p.proposals??[]);setImplementation(p.implementation??null);setImplementationUnavailable(p.implementationUnavailable===true);setDirty(false);
    }catch{if(!signal?.aborted){setLead(null);setError("Não foi possível carregar a ficha.");}}
    finally{if(!signal?.aborted)setLoading(false);}
  },[endpoint]);
@@ -113,7 +115,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:st
        </div>
      </form>}
    </section>
-   <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["implementacao","Implementação"],["historico","Histórico"],["mensagens","Mensagens"]] as const).filter(([k])=>k!=="mensagens"||!!implementation).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty||followUp} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
+   <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["pagamentos","Pagamentos"],["implementacao","Implementação"],["historico","Histórico"],["mensagens","Mensagens"]] as const).filter(([k])=>k!=="mensagens"||!!implementation).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty||followUp} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
    {lead.archived_at&&<p className="mb-3 text-sm text-muted-foreground">Lead arquivado — restaure na lista para editar.</p>}
    {!followUp&&tab==="ficha"&&<form key={lead.updated_at??lead.id} onChange={()=>setDirty(true)} onSubmit={save} className="space-y-5 text-sm">
     <fieldset disabled={busy||readonly} className="grid gap-3 sm:grid-cols-2">
@@ -155,6 +157,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:st
      {!history.length&&<p className="text-muted-foreground">Sem interacções registadas.</p>}
      {history.map(h=><article key={h.id} className="rounded-xl border border-border bg-card p-3"><div className="flex flex-wrap justify-between gap-2"><strong>{labels[h.acao]||"Actividade comercial"}</strong><span className="text-xs text-muted-foreground">{h.created_at?new Date(h.created_at).toLocaleString("pt-AO"):""}</span></div><p className="text-xs text-muted-foreground">{h.actor}</p>{h.notes&&<p className="mt-2 whitespace-pre-wrap break-words">{h.notes}</p>}{h.file_name&&<p className="mt-2 break-all">{h.file_name}</p>}{h.stage&&<p>{commercialStatusLabel(h.stage)}</p>}{h.commercial_status&&<p>{proposalStatuses[h.commercial_status as keyof typeof proposalStatuses]||"Condições actualizadas"}</p>}</article>)}
    </section>}
+   {!followUp&&tab==="pagamentos"&&<CommercialPayments payments={payments} busy={busy} archived={!!lead.archived_at} post={post}/>}
    {!followUp&&tab==="implementacao"&&<CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} archived={!!lead.archived_at} onChanged={saved=>{setImplementation(current=>current?{...current,...saved}:current);onChanged();}} onReload={()=>void load()} onViewCommercial={()=>setTab("ficha")}/>}
    {!followUp&&tab==="mensagens"&&implementation&&<SchoolMessages key={implementation.id} id={implementation.id}/>}
   </>}

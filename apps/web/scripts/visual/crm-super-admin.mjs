@@ -11,7 +11,7 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  const context=await browser.newContext({viewport,timezoneId:"America/Sao_Paulo",permissions:["clipboard-read","clipboard-write"]});
  const page=await context.newPage();
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
- let lead=null;let history=[];let replies=[];let commands=[];
+ let lead=null;let history=[];let replies=[];let commands=[];let payments=[];
  const json=(route,data,status=200)=>route.fulfill({status,json:data});
  await page.route("**/api/super-admin/crm/operations?**",async route=>{
    const archived=new URL(route.request().url()).searchParams.get("archived")==="true";
@@ -29,14 +29,19 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
     const b=route.request().postDataJSON();commands.push(b.action);
     if(b.action==="save"||b.action==="follow_up")lead={...lead,...b.data};
     if(b.action==="convert")lead.onboarding_request_id=requestId;
+    if(b.action==="record_payment")payments.push({id:"pay-qa",...b.data,confirmed_at:stamp,voided_at:null,void_reason:null});
+    if(b.action==="void_payment"){const p=payments.find(v=>v.id===b.data.id);p.voided_at=stamp;p.void_reason=b.data.reason;}
     if(b.action==="note")history.push({id:1,created_at:stamp,acao:"CRM_INTERNAL_INTERACTION",actor:"Admin",notes:b.data.notes});
     return json(route,{ok:true,id:requestId});
    }
-   return json(route,{lead,history,proposals:[{id:versionId,source:"legacy",created_at:stamp,has_attachment:false,snapshot:{status:"proposta_enviada",plano_estimado:"profissional",mensalidade_kz:40000}}],implementation:lead.onboarding_request_id?{id:requestId,status:"pendente",updated_at:stamp,public_url:"https://app.klasse.ao/onboarding/acompanhar/AAAA-BBBB-CCCC",steps:[{id:"step2",step_code:"planilhas",title:"Documentos",status:"pendente"},{id:"step1",step_code:"diagnostico",title:"Diagnóstico",status:"concluido"}],documents:[],financeiro:{},condicoes_publicadas:null,cursos_curriculares:[]}:null});
+   return json(route,{lead,history,payments,proposals:[{id:versionId,source:"legacy",created_at:stamp,has_attachment:false,snapshot:{status:"proposta_enviada",plano_estimado:"profissional",mensalidade_kz:40000}}],implementation:lead.onboarding_request_id?{id:requestId,status:"pendente",updated_at:stamp,public_url:"https://app.klasse.ao/onboarding/acompanhar/AAAA-BBBB-CCCC",steps:[{id:"step2",step_code:"planilhas",title:"Documentos",status:"pendente"},{id:"step1",step_code:"diagnostico",title:"Diagnóstico",status:"concluido"}],documents:[],financeiro:{},condicoes_publicadas:null,cursos_curriculares:[]}:null});
  });
  await page.route("**/api/super-admin/onboarding/"+requestId+"/messages",async route=>{
    if(route.request().method()==="POST"){const b=route.request().postDataJSON();replies.push({id:"reply",sender_type:"klasse",sender_name:"Equipa KLASSE",message:b.message,created_at:stamp});return json(route,{message:replies[0]});}
    return json(route,{status:"pendente",messages:replies});
+ });
+ await page.route("**/api/super-admin/onboarding/"+requestId+"/informacoes",async route=>{
+   return json(route,{request:{id:requestId,status:"pendente",updated_at:stamp},entries:[]});
  });
  await page.goto(origin+"/crm.html");
  await page.getByRole("button",{name:"Nova escola interessada"}).click();
@@ -47,6 +52,14 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  await dialog.locator('select[name="commercial_status"]').selectOption("aceite_comercial");
  await dialog.locator('select[name="etapa"]').selectOption("ganho");
  await dialog.getByRole("button",{name:"Guardar ficha"}).click();
+ await dialog.getByRole("button",{name:"Pagamentos",exact:true}).click();
+ await dialog.getByRole("button",{name:"Registar pagamento recebido"}).click();
+ await dialog.getByLabel("Valor recebido (Kz)").fill("45000");
+ await dialog.getByLabel("Data do pagamento (Angola)").fill("2026-01-01");
+ await dialog.getByLabel("Referência do comprovativo").fill("QA-001");
+ await dialog.getByRole("button",{name:"Confirmar recebimento"}).click();
+ await dialog.getByText("01/01/2026 · QA-001",{exact:true}).waitFor();
+ await dialog.getByRole("button",{name:"Dados e condições"}).click();
  await dialog.getByRole("button",{name:"Iniciar activação"}).click();
  await dialog.getByRole("link",{name:"Abrir portal da escola"}).waitFor();
  assert.equal(await dialog.getByRole("link",{name:"Abrir portal da escola"}).getAttribute("href"),"https://app.klasse.ao/onboarding/acompanhar/AAAA-BBBB-CCCC");
@@ -78,7 +91,7 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  await page.getByRole("dialog").getByRole("button",{name:"Restaurar",exact:true}).click();
  await page.getByRole("button",{name:"Ver activos",exact:true}).click();
  await page.getByRole("button",{name:"Abrir ficha",exact:true}).waitFor();
- assert.deepEqual(commands,["create","save","convert","follow_up","note","archive","archive"]);
+ assert.deepEqual(commands,["create","save","record_payment","convert","follow_up","note","archive","archive"]);
  assert.equal(errors.length,0,errors.join("\n"));
  console.log("CRM synthetic browser workflow passed",viewport.width);
  await context.close();

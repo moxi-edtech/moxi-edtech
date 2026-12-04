@@ -2,6 +2,7 @@
 
 import { Paperclip } from "lucide-react";
 import { OnboardingCommercialTermsCard } from "./OnboardingCommercialTermsCard";
+import SchoolIntakeReview from "./SchoolIntakeReview";
 import SchoolPortalLinks from "./SchoolPortalLinks";
 import { onboardingAdminPath } from "@/lib/crm/school-links";
 import { WorkspaceLink } from "./workspace-navigation";
@@ -91,6 +92,7 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
           </li>
         ))}</ul> : <p className="text-sm text-muted-foreground">Ainda não há ficheiros enviados.</p>}
       </details>
+      <SchoolIntakeReview key={value.id} id={value.id} disabled={archived} onReviewed={onReload}/>
       <OnboardingCommercialTermsCard key={`${leadId}:${value.id}:${value.updated_at ?? ""}`}
         id={value.id} updatedAt={value.updated_at} financeiro={value.financeiro}
         publication={value.condicoes_publicadas} disabled={archived || value.status === "cancelado"} onSaved={onChanged} />
