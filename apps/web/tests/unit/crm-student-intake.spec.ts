@@ -36,3 +36,13 @@ test("cadastro review permits a known pupil without enrollment, but scholarship 
  assert.deepEqual(reconcileIntakeRows(reviewIntakeRows([{line:2,cells}],mapping,"alunos"),students,[],"alunos")[0].issues,[]);
  assert.ok(reconcileIntakeRows(reviewIntakeRows([{line:2,cells}],mapping,"bolseiros"),students,[],"bolseiros")[0].issues.length>0);
 });
+import { intakeBatchRows, scholarshipStart } from "../../src/lib/crm/student-intake";
+test("scholarship batch never guesses an effective date or treats absent benefits as grants",()=>{
+ assert.equal(scholarshipStart("2026-09"),"2026-09-01");
+ assert.equal(scholarshipStart("01/09/2026"),"2026-09-01");
+ assert.throws(()=>scholarshipStart("15/09/2026"));
+ const mapping={nome:0,processo:1,bolsa:2,percentagem:3};
+ const rows=reviewIntakeRows([{line:2,cells:["Ana","0001","Sim","50"]}],mapping,"bolseiros");
+ assert.throws(()=>intakeBatchRows(rows,"bolseiros","bolsa"));
+ assert.deepEqual(intakeBatchRows(rows,"bolseiros","bolsa","2026-09"),[{line:2,nome:"Ana",processo:"0001",bi:null,nascimento:null,percentagem:50,vigencia:"2026-09-01"}]);
+});

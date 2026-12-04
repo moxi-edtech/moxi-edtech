@@ -93,3 +93,25 @@ export function registrationRows(rows:ReturnType<typeof reviewIntakeRows>) {
   return {nome:v.nome,data_nascimento:birth,sexo,numero_processo:v.processo||null,bi_numero:v.bi||null,nif:v.nif||null,telefone:v.telefone||null,email:v.email||null,encarregado_nome:v.encarregado||null,encarregado_telefone:v.telefone_encarregado||null,encarregado_email:v.email_encarregado||null,turma_codigo:code,curso_codigo:v.curso||null,classe_numero:classe?Number(classe[1]):null,turno_codigo:turno,turma_letra:/^[A-Z0-9]{1,3}$/.test(code)?code:null,row_number:r.line,raw_data:{...v,bolsa_indicada:r.bolsa.kind,bolsa_percentagem:r.bolsa.percent??null}};
  });
 }
+
+/** Dates are explicit month starts. Never infer an effective date from the list date. */
+export function scholarshipStart(value:string): string | null {
+ const raw=value.trim(); if(!raw)return null;
+ const month=raw.match(/^(20\d{2})-(0[1-9]|1[0-2])$/);
+ const local=raw.match(/^\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}$/);
+ let iso=month?`${raw}-01`:raw;
+ if(local){const [day,m,y]=raw.split(/[\/.-]/);iso=`${y}-${m.padStart(2,"0")}-${day.padStart(2,"0")}`;}
+ if(!/^20\d{2}-(0[1-9]|1[0-2])-01$/.test(iso))throw new Error("Indique o primeiro dia do mês de início da bolsa.");
+ return iso;
+}
+export function intakeBatchRows(rows:ReturnType<typeof reviewIntakeRows>,category:IntakeCategory,operation:"matricula"|"bolsa",defaultStart?:string){
+ if(operation==="matricula")return registrationRows(rows).map(r=>({line:r.row_number,nome:r.nome,processo:r.numero_processo,bi:r.bi_numero,nascimento:r.data_nascimento,turma:r.turma_codigo,curso:r.curso_codigo,classe:r.classe_numero,turno:r.turno_codigo,letra:r.turma_letra}));
+ if(rows.some(r=>r.issues.length))throw new Error("Confira os dados e as percentagens antes de aplicar as bolsas.");
+ const grants=rows.filter(r=>r.bolsa.kind==="grant");
+ if(!grants.length)throw new Error("Nenhuma bolsa com percentagem confirmada nesta lista.");
+ if(category==="alunos"){
+  const staged=registrationRows(rows);const byLine=new Map(staged.map(r=>[r.row_number,r]));
+  return grants.map(r=>{const a=byLine.get(r.line)!;const vigencia=scholarshipStart(r.values.vigencia||defaultStart||"");if(!vigencia)throw new Error(`Linha ${r.line}: indique o início da bolsa.`);return {line:r.line,nome:a.nome,processo:a.numero_processo,bi:a.bi_numero,nascimento:a.data_nascimento,percentagem:r.bolsa.percent,vigencia};});
+ }
+ return grants.map(r=>{const vigencia=scholarshipStart(r.values.vigencia||defaultStart||"");if(!vigencia)throw new Error(`Linha ${r.line}: indique o início da bolsa.`);return {line:r.line,nome:r.values.nome,processo:r.values.processo||null,bi:r.values.bi||null,nascimento:null,percentagem:r.bolsa.percent,vigencia};});
+}

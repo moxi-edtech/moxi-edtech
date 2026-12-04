@@ -5,6 +5,8 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/ops/tests/super_admin_diagnostics*'
       - 'supabase/ops/tests/internal_crm_team.sql'
+      - 'supabase/ops/tests/crm_enrollment_scholarship_contract.sql'
+      - 'supabase/ops/tests/crm_batch_canonical_fixture.py'
       - '.github/workflows/super-admin-incremental-contracts.yml'
 permissions:
   contents: read
@@ -66,4 +68,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify internal CRM authorization and revocation without historical replay
-        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/internal_crm_team.sql
+        run: |
+          python3 supabase/ops/tests/crm_batch_canonical_fixture.py > /tmp/crm-canonical-fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -v crm_canonical_fixture=/tmp/crm-canonical-fixture.sql -f supabase/ops/tests/crm_enrollment_scholarship_contract.sql
