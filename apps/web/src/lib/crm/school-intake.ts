@@ -6,7 +6,7 @@ export const institutionSchema=z.object({
  escola_nome:text(255),escola_nif:z.string().trim().regex(/^[0-9]{9,14}$/),
  escola_provincia:text(120),escola_municipio:text(120),escola_morada:text(320),
  escola_email:z.string().trim().toLowerCase().email().max(160),escola_tel:text(64),
- director_nome:text(160),director_tel:text(64),
+ director_nome:text(160),director_tel:text(50),
 }).strict();
 export const structureSchema=z.object({ano_letivo:z.string().regex(/^20[0-9]{2}$/),cursos_curriculares:onboardingCoursesSchema.refine(v=>v.length>0,"Adicione pelo menos um curso.")}).strict();
 export const intakeSection=z.enum(["instituicao","contactos","estrutura"]);

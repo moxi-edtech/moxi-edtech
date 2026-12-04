@@ -2,6 +2,7 @@ export { schoolTrackingUrl, SCHOOL_APPLICATION_URL as schoolIntakeUrl } from "./
 
 export type SchoolImplementation = {
   id: string;
+  crm_intake_only?: boolean;
   status: "pendente" | "em_configuracao" | "activo" | "cancelado";
   updated_at: string | null;
   ano_letivo: string | null;
