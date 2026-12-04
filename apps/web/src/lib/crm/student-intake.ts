@@ -51,7 +51,7 @@ export function reviewIntakeRows(rows:{line:number;cells:string[]}[], mapping:In
  if(!values.nome)issues.push("Nome em falta");
  if(!values.processo&&!values.bi)issues.push("Identificador em falta");
  if(category==="alunos"&&(!values.turma||(!values.classe&&!/^[A-Z0-9]{2,8}-\d{1,2}-[MTN]-[A-Z0-9]{1,3}$/i.test(values.turma))))issues.push("Confirmar classe e turma");
- if(bolsa.kind==="invalid"||(category==="bolseiros"&&bolsa.kind!=="grant")||(values.bolsa&&bolsa.kind==="unknown"))issues.push("Confirmar tipo e percentagem da bolsa");
+ if(bolsa.kind==="invalid"||(category==="bolseiros"&&bolsa.kind!=="grant"))issues.push("Confirmar tipo e percentagem da bolsa");
  return {line,values,bolsa,issues};});
  const counts=new Map<string,number>(); for(const e of entries)for(const key of [e.values.processo&&`p:${e.values.processo}`,e.values.bi&&`b:${e.values.bi.toUpperCase().replace(/\s/g,"")}`].filter(Boolean))counts.set(key,(counts.get(key)??0)+1);
  for(const e of entries)if([e.values.processo&&`p:${e.values.processo}`,e.values.bi&&`b:${e.values.bi.toUpperCase().replace(/\s/g,"")}`].some(k=>k&&(counts.get(k)??0)>1))e.issues.push("Identificador repetido no ficheiro");
@@ -105,7 +105,14 @@ export function scholarshipStart(value:string): string | null {
  return iso;
 }
 export function intakeBatchRows(rows:ReturnType<typeof reviewIntakeRows>,category:IntakeCategory,operation:"matricula"|"bolsa",defaultStart?:string){
- if(operation==="matricula")return registrationRows(rows).map(r=>({line:r.row_number,nome:r.nome,processo:r.numero_processo,bi:r.bi_numero,nascimento:r.data_nascimento,turma:r.turma_codigo,curso:r.curso_codigo,classe:r.classe_numero,turno:r.turno_codigo,letra:r.turma_letra}));
+ if(operation==="matricula"){
+  const staged=registrationRows(rows);
+  return staged.map((r,i)=>{
+   const row=rows[i];
+   const vigencia=row.bolsa.kind==="grant"?scholarshipStart(row.values.vigencia||defaultStart||""):null;
+   return {line:r.row_number,nome:r.nome,processo:r.numero_processo,bi:r.bi_numero,nascimento:r.data_nascimento,turma:r.turma_codigo,curso:r.curso_codigo,classe:r.classe_numero,turno:r.turno_codigo,letra:r.turma_letra,percentagem:row.bolsa.kind==="none"?0:row.bolsa.percent??null,vigencia};
+  });
+ }
  if(rows.some(r=>r.issues.length))throw new Error("Confira os dados e as percentagens antes de aplicar as bolsas.");
  const grants=rows.filter(r=>r.bolsa.kind==="grant");
  if(!grants.length)throw new Error("Nenhuma bolsa com percentagem confirmada nesta lista.");

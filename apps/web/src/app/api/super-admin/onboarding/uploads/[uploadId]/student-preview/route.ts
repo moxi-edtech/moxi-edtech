@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
 import { intakeBatchRows, intakeFields, parseIntakeWorkbook, reviewIntakeRows, registrationRows, reconcileIntakeRows, suggestIntakeMapping, type IntakeMapping } from "@/lib/crm/student-intake";
 export const dynamic="force-dynamic";
-const schema=z.object({operation:z.enum(["matricula","bolsa"]).optional(),defaultStart:z.string().max(10).optional(),justification:z.string().trim().max(500).optional(),apply:z.boolean().default(false),sheet:z.number().int().min(0).max(100).default(0),header:z.number().int().min(0).max(100).optional(),mapping:z.record(z.string(),z.number().int().min(0).max(119)).optional()});
+const schema=z.object({operation:z.enum(["matricula","bolsa","preparar"]).optional(),confirmUnlisted:z.boolean().default(false),defaultStart:z.string().max(10).optional(),justification:z.string().trim().max(500).optional(),apply:z.boolean().default(false),sheet:z.number().int().min(0).max(100).default(0),header:z.number().int().min(0).max(100).optional(),mapping:z.record(z.string(),z.number().int().min(0).max(119)).optional()});
 const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{"Cache-Control":"no-store"}});
 export async function POST(req:Request,{params}:{params:Promise<{uploadId:string}>}){
  if(req.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")return json({error:"Pedido inválido."},415);
@@ -30,13 +30,15 @@ export async function POST(req:Request,{params}:{params:Promise<{uploadId:string
   const sourceMapping={sheet:parsed.data.sheet,header:workbook.headerIndex,mapping,ano_letivo:String(school.ano_letivo)};
   if(parsed.data.operation){
    if(!school.escola_id||upload.status!=="aprovado"||!parsed.data.mapping)return json({error:"Associe a escola, aprove o documento e confira as colunas."},409);
-   const batchRows=intakeBatchRows(reviewed,upload.intake_category,parsed.data.operation,parsed.data.defaultStart);
+   const preparing=parsed.data.operation==="preparar";
+   if(preparing&&upload.intake_category!=="bolseiros")return json({error:"Seleccione uma lista de bolseiros."},400);
+   const batchRows=intakeBatchRows(reviewed,upload.intake_category,parsed.data.operation==="matricula"?"matricula":"bolsa",parsed.data.defaultStart);
    if(batchRows.length>1000)return json({error:"Use listas de até 1.000 alunos."},409);
-   const {data,error}=await db.rpc("crm_intake_apply_batch",{p_upload_id:uploadId,p_operation:parsed.data.operation,p_hash:sourceHash,p_mapping:sourceMapping,p_rows:batchRows,p_apply:parsed.data.apply,p_justification:parsed.data.justification||null});
+   const {data,error}=await db.rpc(preparing?"crm_intake_prepare_scholarships":"crm_intake_apply_batch",{p_upload_id:uploadId,...(preparing?{}:{p_operation:parsed.data.operation}),p_hash:sourceHash,p_mapping:parsed.data.operation==="matricula"?{...sourceMapping,confirm_unlisted:parsed.data.confirmUnlisted}:sourceMapping,p_rows:batchRows,p_apply:parsed.data.apply,p_justification:parsed.data.justification||null});
    if(error||!data?.ok){
     const message=String(error?.message||"");
     const line=message.match(/\(line (\d+)\)/)?.[1];
-    return json({error:line?`Linha ${line}: existem pagamentos, documentos ou valores que exigem revisão individual. Este bloco não foi aplicado. Os blocos anteriores permanecem concluídos.`:error?.code==="42501"?"Não tem autorização para esta operação.":error?.code==="40001"?"Os dados mudaram durante o processamento. Confira novamente o lote original.":"Não foi possível concluir este lote. Confira o cadastro importado, o ano lectivo, as turmas e a vigência das bolsas."},409);
+    return json({error:message.includes("scholarship documents not reconciled")?"Confira e prepare todas as listas de bolseiros recebidas antes de confirmar matrículas.":line?`Linha ${line}: existem pagamentos, documentos ou valores que exigem revisão individual. Este bloco não foi aplicado. Os blocos anteriores permanecem concluídos.`:error?.code==="42501"?"Não tem autorização para esta operação.":error?.code==="40001"?"Os dados mudaram durante o processamento. Confira novamente o lote original.":"Não foi possível concluir este lote. Confira o cadastro importado, o ano lectivo, as turmas e a vigência das bolsas."},409);
    }
    return json(data);
   }

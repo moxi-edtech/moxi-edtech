@@ -46,3 +46,9 @@ test("scholarship batch never guesses an effective date or treats absent benefit
  assert.throws(()=>intakeBatchRows(rows,"bolseiros","bolsa"));
  assert.deepEqual(intakeBatchRows(rows,"bolseiros","bolsa","2026-09"),[{line:2,nome:"Ana",processo:"0001",bi:null,nascimento:null,percentagem:50,vigencia:"2026-09-01"}]);
 });
+test("enrollment batch keeps unresolved scholarship distinct from confirmed no benefit",()=>{
+ const mapping={nome:0,processo:1,nascimento:2,genero:3,classe:4,turma:5,bolsa:6,percentagem:7};
+ const rows=reviewIntakeRows([{line:2,cells:["Ana","0001","2012-05-01","F","7","ESG-7-M-A","Sim",""]},{line:3,cells:["Beto","0002","2012-05-01","M","7","ESG-7-M-A","Não",""]}],mapping,"alunos");
+ const batch=intakeBatchRows(rows,"alunos","matricula");
+ assert.equal(batch[0].percentagem,null);assert.equal(batch[1].percentagem,0);
+});

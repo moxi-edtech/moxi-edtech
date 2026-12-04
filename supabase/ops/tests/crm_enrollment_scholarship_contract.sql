@@ -108,3 +108,110 @@ DO $$BEGIN
  IF (SELECT count(*) FROM public.matriculas WHERE bolsa_integral)<>101 OR (SELECT count(*) FROM public.mensalidades WHERE status='isento' AND valor=0)<>1 OR EXISTS(SELECT 1 FROM klasse_private.crm_batch_capability) THEN RAISE EXCEPTION 'integral scholarship not reconciled'; END IF;
 END$$;
 SELECT 'CRM integral scholarship and checkpoint contract passed' AS result;
+
+-- Incremental sequencing contract: existing canonical RPCs and generator,
+-- no historical replay, and no billing before the scholarship decision.
+ALTER TABLE public.mensalidades ADD COLUMN mes_referencia int,ADD COLUMN ano_referencia int;
+ALTER TABLE public.onboarding_uploads ADD COLUMN updated_at timestamptz DEFAULT now();
+UPDATE public.onboarding_uploads SET status='rejeitado' WHERE intake_category='bolseiros';
+CREATE UNIQUE INDEX fixture_mensalidades_competencia ON public.mensalidades(escola_id,matricula_id,ano_referencia,mes_referencia);
+CREATE TABLE public.financeiro_tabelas(id uuid DEFAULT gen_random_uuid(),escola_id uuid,ano_letivo int,curso_id uuid,classe_id uuid,valor_mensalidade numeric,dia_vencimento int);
+CREATE TABLE public.financeiro_politicas_desconto_familiar(escola_id uuid,ano_letivo_id uuid,ativo boolean);
+CREATE TRIGGER tr_gerar_mensalidades_matricula AFTER INSERT ON public.matriculas FOR EACH ROW WHEN (NEW.status='ativo') EXECUTE FUNCTION public.gerar_mensalidades_nova_matricula();
+CREATE TRIGGER trg_05_bolsa_integral_mensalidades BEFORE INSERT OR UPDATE OF valor,valor_previsto,status,matricula_id ON public.mensalidades FOR EACH ROW EXECUTE FUNCTION public.klasse_guard_bolsa_mensalidade();
+CREATE TRIGGER trg_06_bolsa_parcial_mensalidade BEFORE INSERT ON public.mensalidades FOR EACH ROW EXECUTE FUNCTION public.klasse_guard_bolsa_parcial_mensalidade();
+CREATE TABLE public.fixture_billing_observed(aluno_id uuid,percent numeric,valor numeric);
+CREATE FUNCTION public.fixture_observe_bill() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ INSERT INTO public.fixture_billing_observed SELECT NEW.aluno_id,CASE WHEN m.bolsa_integral THEN 100 ELSE m.bolsa_parcial_percentagem END,NEW.valor FROM public.matriculas m WHERE m.id=NEW.matricula_id;
+ RETURN NEW;
+END$$;
+CREATE TRIGGER fixture_observe_bill AFTER INSERT ON public.mensalidades FOR EACH ROW EXECUTE FUNCTION public.fixture_observe_bill();
+UPDATE public.turmas SET capacidade_maxima=200;
+INSERT INTO public.onboarding_uploads(id,onboarding_id,step_code,file_path,created_by,intake_category,status)
+SELECT ('00000000-0000-0000-0000-0000000000'||g)::uuid,'00000000-0000-0000-0000-000000000010','planilhas','seq-'||g||'.csv','escola','alunos','aprovado' FROM generate_series(40,44) g;
+INSERT INTO public.alunos(escola_id,nome,numero_processo,data_nascimento) SELECT '00000000-0000-0000-0000-000000000020','Sequencia '||g,'SEQ'||g,'2012-05-01' FROM generate_series(40,44) g;
+INSERT INTO public.import_migrations(escola_id,created_by,file_name,file_hash,status,total_rows,column_map,crm_source_upload_id)
+SELECT '00000000-0000-0000-0000-000000000020','00000000-0000-0000-0000-000000000001','seq.csv',repeat('e',64),'imported',1,'{"ano_letivo":"2026"}',('00000000-0000-0000-0000-0000000000'||g)::uuid FROM generate_series(40,44) g;
+INSERT INTO public.staging_alunos(import_id,escola_id,nome,data_nascimento,sexo,numero_processo,turma_codigo,ano_letivo,row_number,raw_data)
+SELECT i.id,i.escola_id,'Sequencia '||g,'2012-05-01','F','SEQ'||g,'ESG-7-M-A',2026,2,jsonb_build_object('bolsa_indicada',CASE WHEN g=40 THEN 'unknown' WHEN g=43 THEN 'none' ELSE 'grant' END,'bolsa_percentagem',CASE WHEN g IN (40,43) THEN NULL WHEN g=42 THEN 100 ELSE 50 END)
+FROM generate_series(40,44) g JOIN public.import_migrations i ON i.crm_source_upload_id=('00000000-0000-0000-0000-0000000000'||g)::uuid;
+\ir ../../migrations/20280120000000_crm_safe_enrollment_scholarship_sequence.sql
+SET SESSION AUTHORIZATION authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+DO $$DECLARE r jsonb; v jsonb; BEGIN
+ r:='[{"line":2,"nome":"Sequencia 40","processo":"SEQ40","nascimento":"2012-05-01","turma":"ESG-7-M-A","percentagem":0}]';
+ BEGIN PERFORM public.crm_intake_apply_batch('00000000-0000-0000-0000-000000000040','matricula',repeat('e',64),'{"ano_letivo":"2026"}',r,true); RAISE EXCEPTION 'unknown benefit accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ r:='[{"line":2,"nome":"Sequencia 41","processo":"SEQ41","nascimento":"2012-05-01","turma":"ESG-7-M-A","percentagem":50,"vigencia":"2026-09-01"}]';
+ v:=public.crm_intake_apply_batch('00000000-0000-0000-0000-000000000041','matricula',repeat('e',64),'{"ano_letivo":"2026"}',r,true,'Confirmado pela escola');
+ IF (v->>'issues')::int<>1 OR (v->>'processed')::int<>0 THEN RAISE EXCEPTION 'missing price accepted: %',v; END IF;
+END$$;
+RESET SESSION AUTHORIZATION;
+INSERT INTO public.financeiro_tabelas(escola_id,ano_letivo,curso_id,classe_id,valor_mensalidade,dia_vencimento) SELECT escola_id,2026,curso_id,classe_id,3000,10 FROM public.turmas;
+SET SESSION AUTHORIZATION authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+DO $$DECLARE r jsonb; v jsonb; g int; BEGIN
+ FOR g IN 41..43 LOOP
+  r:=jsonb_build_array(jsonb_build_object('line',2,'nome','Sequencia '||g,'processo','SEQ'||g,'nascimento','2012-05-01','turma','ESG-7-M-A','percentagem',CASE g WHEN 41 THEN 50 WHEN 42 THEN 100 ELSE 0 END,'vigencia',CASE WHEN g<43 THEN '2026-09-01' END));
+  v:=public.crm_intake_apply_batch(('00000000-0000-0000-0000-0000000000'||g)::uuid,'matricula',repeat('e',64),'{"ano_letivo":"2026"}',r,true,'Confirmado pela escola');
+  IF (v->>'changed')::int<>1 OR (v->>'remaining')::int<>0 THEN RAISE EXCEPTION 'sequencing failed: %',v; END IF;
+  v:=public.crm_intake_apply_batch(('00000000-0000-0000-0000-0000000000'||g)::uuid,'matricula',repeat('e',64),'{"ano_letivo":"2026"}',r,true,'Confirmado pela escola');
+  IF (v->>'changed')::int<>1 THEN RAISE EXCEPTION 'retry not idempotent: %',v; END IF;
+ END LOOP;
+END$$;
+RESET SESSION AUTHORIZATION;
+DO $$BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.fixture_billing_observed b JOIN public.alunos a ON a.id=b.aluno_id WHERE a.numero_processo='SEQ41' AND b.percent=50 AND b.valor=1500)
+ OR EXISTS(SELECT 1 FROM public.fixture_billing_observed b JOIN public.alunos a ON a.id=b.aluno_id WHERE a.numero_processo='SEQ41' AND (b.percent<>50 OR b.valor<>1500))
+ OR EXISTS(SELECT 1 FROM public.mensalidades mn JOIN public.alunos a ON a.id=mn.aluno_id WHERE a.numero_processo='SEQ42' AND coalesce(mn.valor_previsto,mn.valor,0)>0)
+ OR NOT EXISTS(SELECT 1 FROM public.fixture_billing_observed b JOIN public.alunos a ON a.id=b.aluno_id WHERE a.numero_processo='SEQ43' AND b.percent=0 AND b.valor=3000)
+ OR EXISTS(SELECT 1 FROM klasse_private.crm_batch_capability) THEN RAISE EXCEPTION 'billing was generated before benefit or at incorrect price'; END IF;
+END$$;
+-- Failure after enrollment creation must roll back the entire chunk.
+CREATE FUNCTION public.fixture_fail_bill() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF EXISTS(SELECT 1 FROM public.alunos a WHERE a.id=NEW.aluno_id AND a.numero_processo='SEQ44') THEN RAISE EXCEPTION 'simulated generator failure' USING ERRCODE='23514'; END IF; RETURN NEW; END$$;
+CREATE TRIGGER fixture_fail_bill BEFORE INSERT ON public.mensalidades FOR EACH ROW EXECUTE FUNCTION public.fixture_fail_bill();
+SET SESSION AUTHORIZATION authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+DO $$BEGIN
+ BEGIN PERFORM public.crm_intake_apply_batch('00000000-0000-0000-0000-000000000044','matricula',repeat('e',64),'{"ano_letivo":"2026"}','[{"line":2,"nome":"Sequencia 44","processo":"SEQ44","nascimento":"2012-05-01","turma":"ESG-7-M-A","percentagem":50,"vigencia":"2026-09-01"}]',true,'Confirmado pela escola'); RAISE EXCEPTION 'generator failure not propagated'; EXCEPTION WHEN check_violation THEN NULL; END;
+END$$;
+RESET SESSION AUTHORIZATION;
+DO $$BEGIN IF EXISTS(SELECT 1 FROM public.matriculas m JOIN public.alunos a ON a.id=m.aluno_id WHERE a.numero_processo='SEQ44') OR EXISTS(SELECT 1 FROM klasse_private.crm_intake_batch_runs WHERE upload_id='00000000-0000-0000-0000-000000000044') OR EXISTS(SELECT 1 FROM klasse_private.crm_batch_capability) THEN RAISE EXCEPTION 'partial enrollment committed'; END IF; END$$;
+SELECT 'CRM safe enrollment sequence contract passed' AS result;
+-- Separate scholarship files are reconciled before any new tuition generation.
+INSERT INTO public.onboarding_uploads(id,onboarding_id,step_code,file_path,created_by,intake_category,status)
+SELECT ('00000000-0000-0000-0000-0000000000'||g)::uuid,'00000000-0000-0000-0000-000000000010','planilhas','seq-'||g||'.csv','escola',CASE WHEN g=49 THEN 'bolseiros' ELSE 'alunos' END,'aprovado' FROM generate_series(45,49) g;
+INSERT INTO public.alunos(escola_id,nome,numero_processo,data_nascimento) SELECT '00000000-0000-0000-0000-000000000020','Separado '||g,'SEQ'||g,'2012-05-01' FROM generate_series(45,48) g;
+INSERT INTO public.import_migrations(escola_id,created_by,file_name,file_hash,status,total_rows,column_map,crm_source_upload_id)
+SELECT '00000000-0000-0000-0000-000000000020','00000000-0000-0000-0000-000000000001','seq.csv',repeat('f',64),'imported',1,'{"ano_letivo":"2026"}',('00000000-0000-0000-0000-0000000000'||g)::uuid FROM generate_series(45,48) g;
+INSERT INTO public.staging_alunos(import_id,escola_id,nome,data_nascimento,sexo,numero_processo,turma_codigo,ano_letivo,row_number,raw_data)
+SELECT i.id,i.escola_id,'Separado '||g,'2012-05-01','F','SEQ'||g,'ESG-7-M-A',2026,2,jsonb_build_object('bolsa_indicada',CASE WHEN g=48 THEN 'none' ELSE 'unknown' END,'bolsa',CASE WHEN g=47 THEN 'Sim' WHEN g=48 THEN 'Não' ELSE '' END)
+FROM generate_series(45,48) g JOIN public.import_migrations i ON i.crm_source_upload_id=('00000000-0000-0000-0000-0000000000'||g)::uuid;
+SET SESSION AUTHORIZATION authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+DO $$DECLARE r jsonb; v jsonb; BEGIN
+ r:='[{"line":2,"nome":"Separado 45","processo":"SEQ45","nascimento":"2012-05-01","turma":"ESG-7-M-A","percentagem":null}]';
+ BEGIN PERFORM public.crm_intake_apply_batch('00000000-0000-0000-0000-000000000045','matricula',repeat('f',64),'{"ano_letivo":"2026","confirm_unlisted":true}',r,true); RAISE EXCEPTION 'unprepared scholarship source accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ v:=public.crm_intake_prepare_scholarships('00000000-0000-0000-0000-000000000049',repeat('f',64),'{"ano_letivo":"2026"}','[{"line":2,"nome":"Separado 45","processo":"SEQ45","percentagem":50,"vigencia":"2026-09-01"},{"line":3,"nome":"Separado 48","processo":"SEQ48","percentagem":100,"vigencia":"2026-09-01"}]',true,'Confirmado pela escola');
+ IF (v->>'processed')::int<>2 THEN RAISE EXCEPTION 'preparation failed: %',v; END IF;
+ v:=public.crm_intake_apply_batch('00000000-0000-0000-0000-000000000045','matricula',repeat('f',64),'{"ano_letivo":"2026"}',r,true);
+ IF (v->>'changed')::int<>1 THEN RAISE EXCEPTION 'separate list not applied: %',v; END IF;
+ r:='[{"line":2,"nome":"Separado 46","processo":"SEQ46","nascimento":"2012-05-01","turma":"ESG-7-M-A","percentagem":null}]';
+ v:=public.crm_intake_apply_batch('00000000-0000-0000-0000-000000000046','matricula',repeat('f',64),'{"ano_letivo":"2026"}',r,true);
+ IF (v->>'issues')::int<>1 THEN RAISE EXCEPTION 'blank benefit silently inferred: %',v; END IF;
+ v:=public.crm_intake_apply_batch('00000000-0000-0000-0000-000000000046','matricula',repeat('f',64),'{"ano_letivo":"2026","confirm_unlisted":true}',r,true);
+ IF (v->>'changed')::int<>1 THEN RAISE EXCEPTION 'confirmed unlisted student blocked: %',v; END IF;
+ r:='[{"line":2,"nome":"Separado 47","processo":"SEQ47","nascimento":"2012-05-01","turma":"ESG-7-M-A","percentagem":null}]';
+ v:=public.crm_intake_apply_batch('00000000-0000-0000-0000-000000000047','matricula',repeat('f',64),'{"ano_letivo":"2026","confirm_unlisted":true}',r,true);
+ IF (v->>'issues')::int<>1 THEN RAISE EXCEPTION 'positive unresolved benefit silently cleared: %',v; END IF;
+ r:='[{"line":2,"nome":"Separado 48","processo":"SEQ48","nascimento":"2012-05-01","turma":"ESG-7-M-A","percentagem":0}]';
+ v:=public.crm_intake_apply_batch('00000000-0000-0000-0000-000000000048','matricula',repeat('f',64),'{"ano_letivo":"2026","confirm_unlisted":true}',r,true);
+ IF (v->>'issues')::int<>1 THEN RAISE EXCEPTION 'contradictory benefit accepted: %',v; END IF;
+END$$;
+RESET SESSION AUTHORIZATION;
+DO $$BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.fixture_billing_observed b JOIN public.alunos a ON a.id=b.aluno_id WHERE a.numero_processo='SEQ45' AND b.percent=50 AND b.valor=1500)
+ OR NOT EXISTS(SELECT 1 FROM public.fixture_billing_observed b JOIN public.alunos a ON a.id=b.aluno_id WHERE a.numero_processo='SEQ46' AND b.percent=0 AND b.valor=3000)
+ OR EXISTS(SELECT 1 FROM public.matriculas m JOIN public.alunos a ON a.id=m.aluno_id WHERE a.numero_processo IN ('SEQ47','SEQ48')) THEN RAISE EXCEPTION 'separate list reconciliation failed'; END IF;
+END$$;
+SELECT 'CRM separate scholarship source contract passed' AS result;
