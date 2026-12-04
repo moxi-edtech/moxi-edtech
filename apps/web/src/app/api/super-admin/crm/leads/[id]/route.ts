@@ -13,6 +13,7 @@ const command = z.discriminatedUnion("action",[
   z.object({action:z.literal("void_payment"),updated_at:expected,data:z.object({id:uuid,reason:z.string().trim().min(2).max(500)}).strict()}),
   z.object({action:z.literal("save"),updated_at:expected,data:crmCommercialSchema}),
   z.object({action:z.literal("note"),updated_at:expected,data:z.object({notes:z.string().trim().min(1).max(4000)})}),
+  z.object({action:z.literal("prepare_intake"),updated_at:expected,data:z.object({}).strict()}),
   z.object({action:z.literal("convert"),updated_at:expected,data:z.object({}).strict()}),
   z.object({action:z.literal("follow_up"),updated_at:expected,data:z.object({proxima_acao:z.string().trim().max(255),proxima_acao_data:z.string().datetime({offset:true}).nullable(),internal_owner_id:uuid.nullable()}).strict().refine(v=>!!v.proxima_acao||v.proxima_acao_data===null)}),
 ]);
@@ -24,7 +25,7 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
   if(!uuid.safeParse(id).success) return json({error:"Escola inválida."},400);
   const db=auth.supabase as any;
   const [lead,history,payments,proposals]=await Promise.all([
-    db.from("crm_leads").select("id,nome_escola,nome_contacto,telefone,email,segmento,alunos_estimados,plano_estimado,trial_days,taxa_ativacao,mensalidade_kz,commercial_status,etapa,motivo_perda,proxima_acao,proxima_acao_data,internal_owner_id,curriculum_preset,niveis_ensino,contacto_secretaria,contacto_financeiro,contacto_pedagogico,proposal_file_name,onboarding_request_id,updated_at,archived_at").eq("id",id).maybeSingle(),
+    db.from("crm_leads").select("id,nome_escola,nome_contacto,telefone,email,segmento,alunos_estimados,plano_estimado,trial_days,taxa_ativacao,taxa_ativacao_original,mensalidade_kz,commercial_status,etapa,motivo_perda,proxima_acao,proxima_acao_data,internal_owner_id,curriculum_preset,niveis_ensino,contacto_secretaria,contacto_financeiro,contacto_pedagogico,proposal_file_name,onboarding_request_id,updated_at,archived_at").eq("id",id).maybeSingle(),
     db.rpc("crm_commercial_history",{p_id:id}),
     db.from("crm_payment_confirmations").select("id,kind,amount_kz,paid_on,reference,confirmed_at,voided_at,void_reason").eq("crm_lead_id",id).order("confirmed_at",{ascending:false}).order("id").limit(100),
     db.from("crm_proposal_versions").select("id,source,snapshot,created_at").eq("crm_lead_id",id).order("created_at",{ascending:false}).order("id").limit(100),
@@ -39,7 +40,7 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
   if(lead.data.onboarding_request_id){
     const requestId=lead.data.onboarding_request_id;
     // Validate the reciprocal binding before reading any request-scoped data.
-    const link=await db.from("onboarding_requests").select("id,status,updated_at,ano_letivo,estrutura_conferida_em,tracking_token,financeiro,condicoes_publicadas,cursos_curriculares,curso_personalizado,crm_lead_id").eq("id",requestId).eq("crm_lead_id",id).maybeSingle();
+    const link=await db.from("onboarding_requests").select("id,status,crm_intake_only,updated_at,ano_letivo,estrutura_conferida_em,tracking_token,financeiro,condicoes_publicadas,cursos_curriculares,curso_personalizado,crm_lead_id").eq("id",requestId).eq("crm_lead_id",id).maybeSingle();
     if(link.error||!link.data) implementationUnavailable=true;
     else {
       const [steps,documents]=await Promise.all([
@@ -50,7 +51,7 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
       else {
         const {tracking_token,crm_lead_id,financeiro,...row}=link.data;
         const finance=financeiro&&typeof financeiro==="object"?financeiro:{};
-        implementation={...row,financeiro:{plano_interesse:finance.plano_interesse,taxa_ativacao:finance.taxa_ativacao,mensalidade_kz:finance.mensalidade_kz,trial_days:finance.trial_days},public_url:schoolTrackingUrl(tracking_token,row.status),steps:steps.data??[],documents:(documents.data??[]).map((d:any)=>({id:d.id,name:d.original_name,status:d.status,category:d.intake_category}))};
+        implementation={...row,financeiro:{plano_interesse:finance.plano_interesse,taxa_ativacao:finance.taxa_ativacao,taxa_ativacao_original:finance.taxa_ativacao_original,mensalidade_kz:finance.mensalidade_kz,trial_days:finance.trial_days},public_url:schoolTrackingUrl(tracking_token,row.status),steps:steps.data??[],documents:(documents.data??[]).map((d:any)=>({id:d.id,name:d.original_name,status:d.status,category:d.intake_category}))};
       }
     }
   }
