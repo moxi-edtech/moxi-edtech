@@ -103,8 +103,15 @@ BEGIN
   END IF;
   IF p_action='save' THEN
     v_status:=p_data->>'commercial_status';
-    IF p_data ? 'taxa_ativacao_original' AND jsonb_typeof(p_data->'taxa_ativacao_original') IS DISTINCT FROM 'null' AND
-       (jsonb_typeof(p_data->'taxa_ativacao_original') IS DISTINCT FROM 'number' OR coalesce(p_data->>'taxa_ativacao_original','') !~ '^[0-9]{1,9}
+    IF p_data ? 'taxa_ativacao_original' AND jsonb_typeof(p_data->'taxa_ativacao_original') IS DISTINCT FROM 'null' THEN
+      IF jsonb_typeof(p_data->'taxa_ativacao_original') IS DISTINCT FROM 'number'
+         OR coalesce(p_data->>'taxa_ativacao_original','') !~ '^[0-9]{1,9}$'
+      THEN RAISE EXCEPTION 'invalid activation waiver' USING ERRCODE='22023'; END IF;
+      IF (p_data->>'taxa_ativacao_original')::integer NOT BETWEEN 1 AND 100000000
+        OR (p_data->>'taxa_ativacao')::integer IS DISTINCT FROM 0
+        OR (l.taxa_ativacao_original IS NULL AND EXISTS(SELECT 1 FROM public.crm_payment_confirmations WHERE crm_lead_id=p_id AND kind='activacao' AND voided_at IS NULL))
+      THEN RAISE EXCEPTION 'invalid activation waiver or activation already received' USING ERRCODE='22023'; END IF;
+    END IF;
     IF coalesce(p_data->>'plano_estimado','') NOT IN ('essencial','profissional','premium')
       OR coalesce(v_status,'') NOT IN ('rascunho','proposta_enviada','aceite_comercial','aguardando_contrato_klasse')
       OR coalesce(p_data->>'segmento','') NOT IN ('publica','privada','comparticipada')
@@ -174,72 +181,49 @@ BEGIN
   ELSE RAISE EXCEPTION 'invalid action' USING ERRCODE='22023'; END IF;
   RETURN jsonb_build_object('ok',true);
 END; $$;
- OR (p_data->>'taxa_ativacao_original')::integer NOT BETWEEN 1 AND 100000000 OR (p_data->>'taxa_ativacao')::integer IS DISTINCT FROM 0 OR (l.taxa_ativacao_original IS NULL AND EXISTS(SELECT 1 FROM public.crm_payment_confirmations WHERE crm_lead_id=p_id AND kind='activacao' AND voided_at IS NULL))) THEN
-      RAISE EXCEPTION 'invalid activation waiver or activation already received' USING ERRCODE='22023'; END IF;
-    IF coalesce(p_data->>'plano_estimado','') NOT IN ('essencial','profissional','premium')
-      OR coalesce(v_status,'') NOT IN ('rascunho','proposta_enviada','aceite_comercial','aguardando_contrato_klasse')
-      OR coalesce(p_data->>'segmento','') NOT IN ('publica','privada','comparticipada')
-      OR coalesce(length(btrim(p_data->>'nome_escola')),0) NOT BETWEEN 1 AND 255
-      OR coalesce((p_data->>'alunos_estimados')::integer,-1) NOT BETWEEN 0 AND 1000000
-      OR coalesce((p_data->>'trial_days')::integer,-1) NOT BETWEEN 0 AND 30
-      OR coalesce((p_data->>'taxa_ativacao')::integer,-1) NOT BETWEEN 0 AND 100000000
-      OR coalesce((p_data->>'mensalidade_kz')::integer,-1) NOT BETWEEN 0 AND 100000000
-      OR (v_status<>'rascunho' AND ((p_data->>'mensalidade_kz')::integer<=0 OR (p_data->>'alunos_estimados')::integer<=0))
-      OR coalesce(p_data->>'etapa','') NOT IN ('prospeccao','contacto','apresentacao','negociacao','ganho','perdido')
-      OR (p_data->>'etapa'='ganho' AND v_status NOT IN ('aceite_comercial','aguardando_contrato_klasse'))
-      OR (p_data->>'etapa'='perdido' AND length(btrim(coalesce(p_data->>'motivo_perda','')))=0)
-      OR jsonb_typeof(p_data->'niveis_ensino') IS DISTINCT FROM 'array'
-    THEN RAISE EXCEPTION 'invalid commercial data' USING ERRCODE='22023'; END IF;
-    UPDATE public.crm_leads SET
-      nome_escola=btrim(p_data->>'nome_escola'), nome_contacto=nullif(btrim(p_data->>'nome_contacto'),''),
-      telefone=nullif(btrim(p_data->>'telefone'),''), email=nullif(btrim(p_data->>'email'),''),
-      segmento=p_data->>'segmento', alunos_estimados=(p_data->>'alunos_estimados')::integer,
-      plano_estimado=p_data->>'plano_estimado', trial_days=(p_data->>'trial_days')::integer,
-      taxa_ativacao=(p_data->>'taxa_ativacao')::integer, mensalidade_kz=(p_data->>'mensalidade_kz')::integer,
-      commercial_status=v_status, commercial_status_updated_at=CASE WHEN l.commercial_status<>v_status THEN now() ELSE l.commercial_status_updated_at END,
-      aceite_comercial_at=CASE WHEN v_status IN ('aceite_comercial','aguardando_contrato_klasse') THEN coalesce(l.aceite_comercial_at,now()) ELSE NULL END,
-      etapa=p_data->>'etapa', motivo_perda=CASE WHEN p_data->>'etapa'='perdido' THEN btrim(p_data->>'motivo_perda') ELSE NULL END,
-      curriculum_preset=nullif(p_data->>'curriculum_preset',''), niveis_ensino=ARRAY(SELECT jsonb_array_elements_text(p_data->'niveis_ensino')),
-      contacto_secretaria=nullif(p_data->'contacto_secretaria','null'::jsonb),
-      contacto_financeiro=nullif(p_data->'contacto_financeiro','null'::jsonb),
-      contacto_pedagogico=nullif(p_data->'contacto_pedagogico','null'::jsonb)
-    WHERE id=p_id;
-    INSERT INTO public.audit_logs(user_id,acao,entity,entity_id,details) VALUES(auth.uid(),'CRM_LEAD_COMMERCIAL_UPDATED','crm_leads',p_id::text,
-      jsonb_build_object('before',jsonb_build_object('plano_estimado',l.plano_estimado,'mensalidade_kz',l.mensalidade_kz,'taxa_ativacao',l.taxa_ativacao,'trial_days',l.trial_days,'commercial_status',l.commercial_status),
-      'after',jsonb_build_object('plano_estimado',p_data->>'plano_estimado','mensalidade_kz',p_data->'mensalidade_kz','taxa_ativacao',p_data->'taxa_ativacao','trial_days',p_data->'trial_days','commercial_status',v_status)));
-  ELSIF p_action='attach' THEN
-    IF coalesce(p_data->>'path','') NOT LIKE 'crm-leads/internal/'||p_id::text||'/%' OR coalesce(length(p_data->>'name'),0) NOT BETWEEN 1 AND 240
-      OR NOT EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='onboarding' AND name=p_data->>'path')
-    THEN RAISE EXCEPTION 'invalid proposal' USING ERRCODE='22023'; END IF;
-    UPDATE public.crm_leads SET proposal_file_path=p_data->>'path',proposal_file_name=p_data->>'name' WHERE id=p_id;
-    INSERT INTO public.audit_logs(user_id,acao,entity,entity_id,details) VALUES(auth.uid(),'CRM_LEAD_PROPOSAL_UPLOADED','crm_leads',p_id::text,jsonb_build_object('file_name',p_data->>'name'));
-  ELSIF p_action='convert' THEN
-    IF l.etapa<>'ganho' OR l.commercial_status NOT IN ('aceite_comercial','aguardando_contrato_klasse')
-      OR coalesce(l.plano_estimado,'') NOT IN ('essencial','profissional','premium')
-      OR coalesce(l.alunos_estimados,0)<=0 OR coalesce(l.mensalidade_kz,0)<=0
-      OR l.trial_days IS NULL OR l.trial_days NOT BETWEEN 0 AND 30 OR l.taxa_ativacao IS NULL OR l.taxa_ativacao<0
-    THEN RAISE EXCEPTION 'commercial conditions incomplete' USING ERRCODE='22023'; END IF;
-    -- An orphaned inverse link requires manual reconciliation.
-    SELECT id INTO rid FROM public.onboarding_requests WHERE crm_lead_id=p_id FOR UPDATE;
-    IF rid IS NOT NULL THEN RAISE EXCEPTION 'inconsistent onboarding link' USING ERRCODE='40001'; END IF;
-    IF rid IS NULL THEN
-      INSERT INTO public.onboarding_requests(status,source,ano_letivo,escola_provincia,escola_nome,escola_tel,escola_email,director_nome,director_tel,financeiro,utilizadores,crm_lead_id,curriculum_preset,niveis_ensino,contacto_secretaria,contacto_financeiro,contacto_pedagogico)
-      VALUES('pendente','super_admin_manual',NULL,NULL,l.nome_escola,l.telefone,l.email,l.nome_contacto,l.telefone,
-        jsonb_build_object('total_alunos',l.alunos_estimados::text,'plano_interesse',l.plano_estimado,'origem_campanha','crm_interno','crm_lead_id',p_id,'trial_days',l.trial_days,'taxa_ativacao',l.taxa_ativacao,'mensalidade_kz',l.mensalidade_kz,'commercial_status',l.commercial_status,'proposal_file_name',l.proposal_file_name,'influencer_codigo',l.afiliado_codigo),
-        jsonb_build_object('principal',jsonb_build_object('nome',l.nome_contacto,'tel',l.telefone),'secretaria',l.contacto_secretaria,'financeiro',l.contacto_financeiro,'pedagogico',l.contacto_pedagogico,
-          'contactos_primeiro_acesso',coalesce((SELECT jsonb_agg(jsonb_build_object('nome',c.contact->>'nome','email',lower(c.contact->>'email'),'telefone',c.contact->>'telefone','funcao',c.role))
-            FROM (SELECT DISTINCT ON (lower(contact->>'email')) role,contact FROM (VALUES ('secretaria',l.contacto_secretaria),('financeiro',l.contacto_financeiro),('pedagogico',l.contacto_pedagogico)) v(role,contact)
-            WHERE length(btrim(coalesce(contact->>'nome',''))) BETWEEN 1 AND 160 AND length(btrim(coalesce(contact->>'email',''))) BETWEEN 1 AND 160
-            AND length(btrim(coalesce(contact->>'telefone',''))) BETWEEN 1 AND 40
-            ORDER BY lower(contact->>'email'),role) c),'[]'::jsonb)),
-        p_id,l.curriculum_preset,l.niveis_ensino,l.contacto_secretaria,l.contacto_financeiro,l.contacto_pedagogico)
-      RETURNING id INTO rid;
-    END IF;
-    UPDATE public.crm_leads SET onboarding_request_id=rid,converted_at=now() WHERE id=p_id;
-    INSERT INTO public.audit_logs(user_id,acao,entity,entity_id,details) VALUES(auth.uid(),'CRM_LEAD_CONVERTED_TO_ONBOARDING','crm_leads',p_id::text,jsonb_build_object('onboarding_request_id',rid));
-    RETURN jsonb_build_object('id',rid);
-  ELSE RAISE EXCEPTION 'invalid action' USING ERRCODE='22023'; END IF;
-  RETURN jsonb_build_object('ok',true);
+
+CREATE OR REPLACE FUNCTION public.crm_school_intake_token(p_token text,p_section text DEFAULT NULL,p_revision integer DEFAULT NULL,p_data jsonb DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r public.onboarding_requests%ROWTYPE; v public.crm_school_intake%ROWTYPE; t text:=upper(btrim(coalesce(p_token,''))); lim jsonb; l public.crm_leads%ROWTYPE; defaults jsonb; initial_contacts jsonb;
+BEGIN
+ IF t !~ '^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$' THEN RAISE EXCEPTION 'invalid request' USING ERRCODE='P0002'; END IF;
+ lim:=public.check_public_rate_limit('crm_school_intake',md5(t),60,300,600);
+ IF coalesce((lim->>'allowed')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION 'rate_limit_exceeded' USING ERRCODE='P0001'; END IF;
+ SELECT * INTO r FROM public.onboarding_requests WHERE tracking_token=t AND status IN ('pendente','em_configuracao') FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
+ IF p_section IS NULL THEN
+   -- Reuse the reciprocal CRM link and request. Defaults are never a submitted revision.
+   -- No internal notes, payment references, credentials or unpublished terms leave the CRM.
+   IF r.crm_lead_id IS NOT NULL THEN
+     SELECT * INTO l FROM public.crm_leads WHERE id=r.crm_lead_id AND onboarding_request_id=r.id AND archived_at IS NULL;
+     IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
+   END IF;
+   SELECT coalesce(jsonb_agg(jsonb_build_object('nome',coalesce(c.value->>'nome',''),'email',coalesce(lower(c.value->>'email'),''),'telefone',coalesce(c.value->>'telefone',''),'funcao',c.role) ORDER BY c.role),'[]'::jsonb)
+     INTO initial_contacts
+     FROM (VALUES ('secretaria',coalesce(CASE WHEN r.crm_intake_only THEN l.contacto_secretaria END,r.contacto_secretaria)),
+                  ('financeiro',coalesce(CASE WHEN r.crm_intake_only THEN l.contacto_financeiro END,r.contacto_financeiro)),
+                  ('pedagogico',coalesce(CASE WHEN r.crm_intake_only THEN l.contacto_pedagogico END,r.contacto_pedagogico))) c(role,value)
+     WHERE jsonb_typeof(c.value)='object' AND (coalesce(c.value->>'nome','')<>'' OR coalesce(c.value->>'email','')<>'' OR coalesce(c.value->>'telefone','')<>'');
+   defaults:=jsonb_build_object('instituicao',jsonb_build_object(
+     'escola_nome',coalesce(CASE WHEN r.crm_intake_only THEN l.nome_escola END,r.escola_nome),
+     'escola_nif',r.escola_nif,'escola_provincia',r.escola_provincia,'escola_municipio',r.escola_municipio,'escola_morada',r.escola_morada,
+     'escola_email',coalesce(CASE WHEN r.crm_intake_only THEN l.email END,r.escola_email),
+     'escola_tel',coalesce(CASE WHEN r.crm_intake_only THEN l.telefone END,r.escola_tel),
+     'director_nome',r.director_nome,'director_tel',r.director_tel),
+     'contactos',CASE WHEN jsonb_typeof(r.utilizadores->'contactos_primeiro_acesso')='array' AND jsonb_array_length(r.utilizadores->'contactos_primeiro_acesso')>0 THEN r.utilizadores->'contactos_primeiro_acesso' ELSE initial_contacts END,
+     'estrutura',jsonb_build_object('ano_letivo',r.ano_letivo,'cursos_curriculares',coalesce(r.cursos_curriculares,'[]'::jsonb)));
+   RETURN jsonb_build_object('school_name',r.escola_nome,'defaults',defaults,'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('section',i.section,'revision',i.revision,'status',i.status,'data',i.data,'reason',i.reason,'updated_at',i.updated_at) ORDER BY i.section) FROM public.crm_school_intake i WHERE i.onboarding_id=r.id),'[]'::jsonb));
+ END IF;
+ IF p_section NOT IN ('instituicao','contactos','estrutura') OR p_revision IS NULL OR p_revision<0 OR p_data IS NULL OR octet_length(p_data::text)>262144
+ OR (p_section='contactos' AND jsonb_typeof(p_data)<>'array') OR (p_section<>'contactos' AND jsonb_typeof(p_data)<>'object')
+ THEN RAISE EXCEPTION 'invalid submission' USING ERRCODE='22023'; END IF;
+ SELECT * INTO v FROM public.crm_school_intake WHERE onboarding_id=r.id AND section=p_section;
+ IF coalesce(v.revision,0)<>p_revision THEN RAISE EXCEPTION 'submission changed' USING ERRCODE='40001'; END IF;
+ IF v.revision IS NOT NULL AND v.data=p_data AND v.status<>'corrigir' THEN RETURN jsonb_build_object('revision',v.revision,'status',v.status); END IF;
+ INSERT INTO public.crm_school_intake(onboarding_id,section,revision,status,data)
+ VALUES(r.id,p_section,p_revision+1,'pendente',p_data)
+ ON CONFLICT(onboarding_id,section) DO UPDATE SET revision=excluded.revision,status='pendente',data=excluded.data,reason=NULL,reviewed_by=NULL,updated_at=clock_timestamp();
+ RETURN jsonb_build_object('revision',p_revision+1,'status','pendente');
 END; $$;
 
 COMMIT;
