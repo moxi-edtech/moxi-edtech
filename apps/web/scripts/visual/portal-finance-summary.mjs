@@ -42,8 +42,17 @@ try {
     assert.match(await notice.textContent(), /Último envio:/);
     assert.ok((await summary.boundingBox()).height < 155, "summary too tall");
     assert.ok((await notice.boundingBox()).height < 130, "notice too tall");
-    assert.ok(await page.getByText("Próxima propina a pagar", { exact: true }).isVisible());
-    assert.ok(await page.getByRole("button", { name: "Pagar propina", exact: true }).isVisible());
+    const hero = page.getByRole("region", { name: "Próxima propina", exact: true });
+    const action = hero.getByRole("button", { name: "Pagar propina", exact: true });
+    assert.equal(await hero.count(), 1);
+    assert.ok(await hero.getByText("Próxima propina a pagar", { exact: true }).isVisible());
+    assert.ok(await action.isEnabled());
+    assert.ok(await hero.getByText(money.format(2000), { exact: true }).isVisible());
+    const heroBox = await hero.boundingBox();
+    assert.ok(heroBox.y + heroBox.height <= (await summary.boundingBox()).y, "next tuition must precede summary");
+    assert.ok(heroBox.y + heroBox.height <= (await notice.boundingBox()).y, "proof notice must not precede primary action");
+    const buttonBox = await action.boundingBox();
+    assert.ok(buttonBox.width >= heroBox.width - 34, "payment action must fill the card");
     for (const dark of [false, true]) {
       await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), dark);
       for (const loc of [summary.locator("dt").first(), summary.locator("dd").first(), notice.locator("p").first(), notice.locator("p").last()]) await assertContrast(loc);
@@ -60,6 +69,11 @@ try {
     assert.equal(await summary.locator("dd").count(), 0);
     await notice.waitFor();
     assert.doesNotMatch(await notice.textContent(), /Último envio:/);
+    payload = { ...payload, resumo: { saldo_consolidado: 0, total_pago: 2000, total_pendente: 0, em_dia: true }, mensalidades: fixture.mensalidades.filter(item => item.status === "em_verificacao") };
+    await page.getByRole("button", { name: "Atualizar", exact: true }).click();
+    await hero.waitFor({ state: "hidden" });
+    assert.equal(await page.getByRole("button", { name: "Pagar propina", exact: true }).count(), 0, "pending evidence cannot generate a payment action");
+    await notice.waitFor();
     await page.close();
   }
   console.log("FINANCE_SUMMARY_PASS — 320/390/1280 px, light/dark, positive/credit/missing summary, proof status");
