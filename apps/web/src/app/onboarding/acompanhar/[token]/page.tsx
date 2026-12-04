@@ -277,7 +277,7 @@ function getWorkflowActionMeta(
       badge: "O que move esta etapa",
       title: `A escola precisa enviar ${stepMeta.short.toLowerCase()} para o fluxo avançar.`,
       description:
-        "O primeiro upload da escola coloca a etapa em progresso. Ela só fecha quando a KLASSE aprovar pelo menos um envio desta etapa.",
+        "Anexa o ficheiro abaixo.",
       actor: "Escola agora, depois Parceiro e KLASSE",
       tone: "border-blue-100 bg-blue-50 text-blue-800",
     };
@@ -290,7 +290,7 @@ function getWorkflowActionMeta(
       description:
         latestUpload.partner_review_note?.trim()
           ? latestUpload.partner_review_note
-          : "O parceiro sinalizou pendência do cliente. Corrija o item pedido e reenvie o documento para destravar o fluxo.",
+          : "Corrige o ficheiro e envia-o novamente.",
       actor: "Escola",
       tone: "border-amber-100 bg-amber-50 text-amber-800",
     };
@@ -301,7 +301,7 @@ function getWorkflowActionMeta(
       badge: "Aguardando KLASSE",
       title: `A etapa ${stepMeta.short} já saiu da triagem do parceiro.`,
       description:
-        "O próximo movimento agora é a revisão final da KLASSE. A escola não precisa enviar novo ficheiro até receber retorno.",
+        "Não precisas de reenviar o ficheiro.",
       actor: "KLASSE",
       tone: "border-sky-100 bg-sky-50 text-sky-800",
     };
@@ -312,7 +312,7 @@ function getWorkflowActionMeta(
       badge: "Aguardando parceiro",
       title: `O parceiro está a triar a etapa ${stepMeta.short}.`,
       description:
-        "Depois da triagem, o documento segue para correção da escola ou encaminhamento à KLASSE. O follow-up comercial não conclui esta etapa sozinho.",
+        "O ficheiro está em revisão.",
       actor: "Parceiro Comercial",
       tone: "border-violet-100 bg-violet-50 text-violet-800",
     };
@@ -323,8 +323,8 @@ function getWorkflowActionMeta(
     title: `A etapa ${stepMeta.short} está com ${stepMeta.ownerLabel}.`,
     description:
       nextPendingStep.step_code === "diagnostico"
-        ? "Esta fase não anda com follow-up isolado. O fluxo só ganha tração quando a escola passa a ter uma pendência documental real ou quando o pedido progride internamente."
-        : "Neste momento não há upload pendente da escola para esta etapa. Acompanhe acima quem precisa agir para o fluxo continuar.",
+        ? "A equipa está a rever os dados da escola."
+        : "Nada a enviar por agora.",
     actor: stepMeta.ownerLabel,
     tone: "border-zinc-200 bg-zinc-50 text-zinc-800",
   };
@@ -1267,10 +1267,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
             <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[8px] font-semibold uppercase tracking-wider bg-white/10 text-amber-400">
               Progresso do Onboarding
             </div>
-            <h2 className="text-xl md:text-2xl font-bold tracking-tight">Acompanhe o onboarding da escola até ela ficar pronta para operar.</h2>
-            <p className="text-xs text-zinc-400 leading-relaxed">
-              O onboarding segue 6 fases operacionais. Aqui a escola acompanha a jornada completa, entende o próximo passo e envia apenas os itens sob sua responsabilidade.
-            </p>
+            <h2 className="text-xl md:text-2xl font-bold tracking-tight">Preparação da escola</h2>
           </div>
           
           <div className="flex flex-col items-center gap-2 flex-shrink-0">
@@ -1408,7 +1405,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
               renderReadinessDashboard()
             ) : (
               <>
-                <h3 className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Etapas e Controlo de SLA</h3>
+                <h3 className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Etapas</h3>
                 <div className="space-y-3">
                   {steps.map((step, index) => {
                     const isCompleted = step.status === "concluido";
@@ -1436,7 +1433,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                               </span>
                               <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[8px] font-semibold border
                                 ${isCompleted ? 'bg-emerald-500/10 text-emerald-600 border-none' : isOverdue ? 'bg-rose-500/10 text-rose-600 border-none' : 'bg-amber-500/10 text-amber-600 border-none'}`}>
-                                {isCompleted ? 'Concluído' : isOverdue ? 'Atrasado SLA' : 'No Prazo'}
+                                {isCompleted ? 'Concluído' : isOverdue ? 'Em atraso' : 'No Prazo'}
                               </span>
                             </div>
                           </div>
@@ -1839,41 +1836,28 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
             ) : (
               /* Upload Widget Normal */
               <div className="bg-white border border-zinc-200/50 rounded-xl p-5 shadow-sm space-y-4">
-                <div className="space-y-1">
-                  <h3 className="font-bold text-zinc-900 text-sm">Enviar Pendências</h3>
-                  <p className="text-xs text-zinc-500 leading-relaxed">Envie apenas documentos das fases da escola: documentos legais e planilhas operacionais.</p>
-                </div>
-                {nextSchoolStep ? (
-                  <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-[11px] leading-relaxed text-blue-800">
-                    <span className="font-semibold">O que falta agora:</span> {nextSchoolStep.title}. Esta etapa está com a escola e entra em progresso assim que o primeiro envio válido for registado.
-                  </div>
+                <h3 className="font-bold text-zinc-900 text-sm">Enviar ficheiros</h3>
+                {schoolUploadableSteps.length === 0 ? (
+                  <p className="text-sm text-zinc-600">Nada a enviar por agora.</p>
                 ) : (
-                  <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-[11px] leading-relaxed text-zinc-600">
-                    Neste momento não há uma ação documental pendente para a escola. O avanço depende da triagem do parceiro ou da revisão final da KLASSE, conforme indicado acima.
-                  </div>
-                )}
-                
                 <form onSubmit={handleUpload} className="space-y-4">
+                  {nextSchoolStep && <p className="text-sm text-zinc-700"><strong>Em falta:</strong> {nextSchoolStep.title}</p>}
                   <div className="space-y-2">
-                    <label className="block text-[9px] font-semibold uppercase tracking-wider text-zinc-400">Etapa de Destino</label>
-                    <select 
+                    <label htmlFor="etapa-envio" className="block text-xs font-semibold text-zinc-700">Etapa</label>
+                    <select
+                      id="etapa-envio"
                       value={selectedStep} 
                       onChange={e => setSelectedStep(e.target.value)}
                       className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-semibold outline-none cursor-pointer focus:ring-4 focus:ring-emerald-500/5 focus:border-emerald-500/30"
                     >
                       <option value="" disabled>
-                        {schoolUploadableSteps.length > 0 ? "Selecione a fase da escola" : "Nenhuma fase da escola pendente"}
+                        Escolhe a etapa
                       </option>
                       {schoolUploadableSteps.map(s => (
                         <option key={s.id} value={s.step_code}>{getStepMeta(s.step_code, s.owner_type).short} · {s.title}</option>
                       ))}
                     </select>
                   </div>
-                  {schoolUploadableSteps.length === 0 && (
-                    <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-[11px] font-medium text-zinc-600 leading-relaxed">
-                      No momento não há pendências documentais da escola. Follow-up comercial isolado não muda etapa; o próximo movimento real está com o parceiro comercial ou com a equipa KLASSE.
-                    </div>
-                  )}
                   
                   {selectedStep === "planilhas" && <div className="space-y-2">
                     <label className="block text-xs font-semibold">Tipo de informação<select value={categoria} onChange={e=>{setCategoria(e.target.value);setCheckModel(false);}} className="mt-1 w-full rounded-xl border border-zinc-200 bg-white p-2 text-sm">
@@ -1881,7 +1865,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                     </select></label>
                     {categoria === "estrutura" && (
                       <p className="text-xs leading-relaxed text-zinc-600">
-                        Anexa a lista em uso na escola. Inclui o curso, se houver, a classe e o nome exacto de cada disciplina, incluindo as opcionais.
+                        Inclui classe, disciplina e curso, se houver.
                       </p>
                     )}
                     {categoria === "alunos" && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={checkModel} onChange={e=>setCheckModel(e.target.checked)}/> Estou a usar o modelo KLASSE e quero conferir os campos antes de enviar</label>}
@@ -1890,17 +1874,15 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                     <input 
                       type="file" 
                       id="fileInput"
+                      aria-label="Escolher ficheiro"
                       onChange={handleFileChange}
                       className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     />
                     <UploadCloud className="w-8 h-8 text-zinc-400 mx-auto mb-2" />
-                    <p className="text-xs font-semibold text-zinc-600">{selectedFile ? selectedFile.name : "Clique ou arraste um arquivo"}</p>
+                    <p className="text-xs font-semibold text-zinc-600">{selectedFile ? selectedFile.name : "Escolher ficheiro"}</p>
                     <p className="text-[9px] text-zinc-400 mt-1">Excel, CSV, Word, PDF ou imagem até 4 MB</p>
                   </div>
 
-                  <div className="rounded-lg border border-amber-100 bg-amber-50 p-3 text-[10px] leading-relaxed text-amber-800">
-                    Envie o ficheiro que a escola já possui. Não precisa alterar os cabeçalhos nem utilizar um modelo. A equipa KLASSE fará a revisão.
-                  </div>
                   
                   <button
                     type="submit"
@@ -1910,12 +1892,12 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                     {uploading ? (
                       <>
                         <RefreshCw size={13} className="animate-spin mr-1.5" />
-                        ENVIANDO...
+                        A enviar…
                       </>
                     ) : (
                       <>
                         <UploadCloud size={13} />
-                        ENVIAR DOCUMENTO
+                        Enviar ficheiro
                       </>
                     )}
                   </button>
@@ -1935,6 +1917,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                     </div>
                   )}
                 </form>
+                )}
               </div>
             )}
             

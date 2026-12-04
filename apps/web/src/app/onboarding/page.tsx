@@ -321,7 +321,7 @@ function OnboardingContent() {
       return "Confere o nome, o e-mail individual e o telefone de cada responsável.";
     }
     if (etapa === 5 && courseRequest && !courseRequest.success) {
-      return "Indica o nome do curso e as disciplinas de cada classe. Se preferires anexar a grelha, fecha esta opção e envia-a no acompanhamento.";
+      return "Completa o nome do curso e as disciplinas por classe, ou fecha esta opção para anexar a grelha depois.";
     }
     return null;
   }
@@ -413,7 +413,7 @@ function OnboardingContent() {
             <p className="font-bold mb-2 flex items-center gap-2">
               <Clock size={16} className="text-amber" aria-hidden="true" /> Em análise pela equipa KLASSE
             </p>
-            <p>Não precisas de preencher mais nada agora. Vamos rever os dados e indicar o próximo passo.</p>
+            <p>Nada a enviar por agora.</p>
           </div>
           {confirmation.trackingToken && (
             <div className="mt-5">
@@ -854,9 +854,6 @@ function OnboardingContent() {
             <div>
               <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-[#1F6B3B]">Passo 5</p>
               <h1 className="mb-2 font-sora text-3xl font-black tracking-tight text-slate-800">Disciplinas da escola</h1>
-              <p className="text-sm leading-relaxed text-slate-600">
-                Precisamos da lista que a escola usa em cada classe, incluindo as disciplinas que não fazem parte do currículo base.
-              </p>
             </div>
             <p className="text-sm font-semibold text-slate-700">
               Ano lectivo {form.ano_letivo}/{Number(form.ano_letivo) + 1}
@@ -874,7 +871,7 @@ function OnboardingContent() {
               {showMissingCourse && (
                 <fieldset id="curso-personalizado" className="min-w-0 space-y-4">
                   <legend className="sr-only">Curso fora do catálogo</legend>
-                  <p className="text-sm text-slate-600">Escreve a lista por classe ou deixa em branco para anexar a grelha no acompanhamento.</p>
+                  <p className="text-sm text-slate-600">Uma disciplina por linha.</p>
                   <label className="block space-y-1 text-sm font-semibold text-slate-700">
                     <span>Nome do curso</span>
                     <Input value={missingCourseName} maxLength={120} onChange={(e) => setMissingCourseName(e.target.value)} />
@@ -910,7 +907,7 @@ function OnboardingContent() {
             <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5">
               <p className="font-bold text-slate-800">Usa a lista que já tens</p>
               <p className="text-sm leading-relaxed text-slate-600">
-                Depois de submeteres o pedido, anexa a lista em «Disciplinas por classe» no acompanhamento. Inclui o curso, se houver, a classe e o nome de cada disciplina.
+                Podes anexar a grelha em «Acompanhar pedido».
               </p>
             </div>
           </div>
