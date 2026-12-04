@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
+import { schoolTrackingUrl } from "@/lib/crm/school-implementation";
 import { crmCommercialSchema } from "@/lib/crm/commercial-fiche";
 
 export const dynamic = "force-dynamic";
@@ -20,13 +21,36 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
   if(!uuid.safeParse(id).success) return json({error:"Escola inválida."},400);
   const db=auth.supabase as any;
   const [lead,history]=await Promise.all([
-    db.from("crm_leads").select("id,nome_escola,nome_contacto,telefone,email,segmento,alunos_estimados,plano_estimado,trial_days,taxa_ativacao,mensalidade_kz,commercial_status,etapa,motivo_perda,curriculum_preset,niveis_ensino,contacto_secretaria,contacto_financeiro,contacto_pedagogico,proposal_file_name,onboarding_request_id,updated_at").eq("id",id).maybeSingle(),
+    db.from("crm_leads").select("id,nome_escola,nome_contacto,telefone,email,segmento,alunos_estimados,plano_estimado,trial_days,taxa_ativacao,mensalidade_kz,commercial_status,etapa,motivo_perda,proxima_acao,proxima_acao_data,curriculum_preset,niveis_ensino,contacto_secretaria,contacto_financeiro,contacto_pedagogico,proposal_file_name,onboarding_request_id,updated_at").eq("id",id).maybeSingle(),
     db.rpc("crm_commercial_history",{p_id:id}),
   ]);
   if(lead.error) return json({error:"Não foi possível carregar a ficha."},500);
   if(!lead.data) return json({error:"Escola não encontrada."},404);
   if(history.error) return json({error:"Não foi possível carregar o histórico."},500);
-  return json({lead:lead.data,history:history.data});
+  let implementation = null;
+  let implementationUnavailable = false;
+  const requestId: unknown = lead.data.onboarding_request_id;
+  if (requestId && uuid.safeParse(requestId).success) {
+    const [request, steps, documents] = await Promise.all([
+      db.from("onboarding_requests").select("id,status,updated_at,ano_letivo,estrutura_conferida_em,tracking_token,financeiro,condicoes_publicadas,cursos_curriculares,curso_personalizado").eq("id", requestId).maybeSingle(),
+      db.from("onboarding_steps").select("id,title,status").eq("onboarding_id",requestId).order("created_at").order("deadline_at").limit(30),
+      db.from("onboarding_uploads").select("id,original_name,status,intake_category").eq("onboarding_id",requestId).order("created_at",{ascending:false}).limit(30),
+    ]);
+    if (request.error || !request.data || steps.error || documents.error) implementationUnavailable = true;
+    else {
+      const { tracking_token, ...row } = request.data;
+      const finance = row.financeiro && typeof row.financeiro === "object" ? row.financeiro : {};
+      implementation = {
+        ...row,
+        financeiro: { plano_interesse: finance.plano_interesse, taxa_ativacao: finance.taxa_ativacao },
+        public_url: row.status !== "cancelado" ? schoolTrackingUrl(tracking_token) : null,
+        steps: steps.data ?? [],
+        documents: (documents.data ?? []).map((d: { id: string; original_name: string | null; status: string; intake_category: string | null }) =>
+          ({ id: d.id, name: d.original_name, status: d.status, category: d.intake_category })),
+      };
+    }
+  }
+  return json({lead:lead.data,history:history.data,implementation,implementationUnavailable});
 }
 export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
   const auth=await requireCrmRoute();

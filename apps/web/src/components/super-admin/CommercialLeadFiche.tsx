@@ -3,7 +3,9 @@
 import { useCallback,useEffect,useRef,useState,type FormEvent } from "react";
 import { FileText,Download,ArrowRight,Save,Plus } from "lucide-react";
 import { ModalShell } from "@/components/ui/ModalShell";
-import { useSuperAdminWorkspace,useWorkspaceGuard,WorkspaceLink } from "./workspace-navigation";
+import { CommercialImplementation } from "@/components/super-admin/CommercialImplementation";
+import type { SchoolImplementation } from "@/lib/crm/school-implementation";
+import { useWorkspaceGuard } from "./workspace-navigation";
 import { CRM_PRESET_OPTIONS,crmLevels,proposalStatuses,crmCommercialSchema } from "@/lib/crm/commercial-fiche";
 import { commercialStages,commercialStatusLabel } from "@/lib/crm/commercial-labels";
 
@@ -14,6 +16,7 @@ type Lead={
  commercial_status:string;etapa:string;motivo_perda:string|null;curriculum_preset:string|null;niveis_ensino:string[]|null;
  contacto_secretaria:Contact|null;contacto_financeiro:Contact|null;contacto_pedagogico:Contact|null;
  proposal_file_name:string|null;onboarding_request_id:string|null;updated_at:string|null;
+ proxima_acao:string|null;proxima_acao_data:string|null;
 };
 type Event={id:number;created_at:string|null;acao:string;actor:string;notes:string|null;file_name:string|null;stage:string|null;commercial_status:string|null};
 const labels:Record<string,string>={CRM_INTERNAL_INTERACTION:"Interacção registada",CRM_LEAD_COMMERCIAL_UPDATED:"Condições comerciais actualizadas",CRM_LEAD_PROPOSAL_UPLOADED:"Proposta anexada",CRM_LEAD_CONVERTED_TO_ONBOARDING:"Activação iniciada",CRM_LEAD_STAGE_MOVE:"Etapa alterada",CRM_LEAD_CREATED:"Oportunidade criada",CRM_INTERNAL_INSERT:"Oportunidade registada",CRM_INTERNAL_UPDATE:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_EDIT:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_CREATE:"Oportunidade registada"};
@@ -30,9 +33,10 @@ export default function CommercialLeadFiche({id,onClose,onChanged}:{id:string;on
  const [error,setError]=useState("");
  const [note,setNote]=useState("");
  const [file,setFile]=useState<File|null>(null);
- const [tab,setTab]=useState<"ficha"|"propostas"|"historico">("ficha");
+ const [tab,setTab]=useState<"ficha"|"propostas"|"historico"|"implementacao">("ficha");
+ const [implementation, setImplementation] = useState<SchoolImplementation | null>(null);
+ const [implementationUnavailable, setImplementationUnavailable] = useState(false);
  const lock=useRef(false);
- const workspace=useSuperAdminWorkspace();
  useWorkspaceGuard("commercial-fiche",busy,dirty||!!file||!!note.trim());
  const endpoint=`/api/super-admin/crm/leads/${encodeURIComponent(id)}`;
  const load=useCallback(async(signal?:AbortSignal)=>{
@@ -41,7 +45,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged}:{id:string;on
     const r=await fetch(endpoint,{cache:"no-store",signal});const p=await r.json();
     if(signal?.aborted)return;
     if(!r.ok){setLead(null);setError(p.error||"Não foi possível carregar.");return;}
-    setLead(p.lead);setHistory(p.history);setDirty(false);
+    setLead(p.lead);setHistory(p.history);setImplementation(p.implementation ?? null);setImplementationUnavailable(p.implementationUnavailable === true);setDirty(false);
    }catch{if(!signal?.aborted){setLead(null);setError("Não foi possível carregar a ficha.");}}
    finally{if(!signal?.aborted)setLoading(false);}
  },[endpoint]);
@@ -74,8 +78,11 @@ export default function CommercialLeadFiche({id,onClose,onChanged}:{id:string;on
  return <ModalShell open title={lead?.nome_escola||"Ficha comercial"} onClose={close} size="wide" mobileFullscreen>
   {error&&<p role="alert" className="mb-3 rounded-xl border border-red-300 p-3 text-sm text-red-600">{error}</p>}
   {loading?<p role="status">A carregar ficha…</p>:!lead?<button className={secondary} onClick={()=>void load()}>Actualizar</button>:<>
-   <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["historico","Histórico"]] as const).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
-   {converted&&<WorkspaceLink href={`/super-admin/onboarding?request=${lead.onboarding_request_id}`} className={secondary}>Ver activação<ArrowRight className="h-4 w-4"/></WorkspaceLink>}
+   <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-3 text-sm">
+     <div><p className="text-xs font-medium text-muted-foreground">Próximo passo</p><p className="font-semibold text-foreground">{lead.proxima_acao || "Por definir"}</p></div>
+     {lead.proxima_acao_data && <p className="text-muted-foreground">{new Date(lead.proxima_acao_data).toLocaleString("pt-AO", { timeZone: "Africa/Luanda" })}</p>}
+   </div>
+   <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["implementacao","Implementação"],["historico","Histórico"]] as const).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
    {tab==="ficha"&&<form key={lead.updated_at??lead.id} onChange={()=>setDirty(true)} onSubmit={save} className="space-y-5 text-sm">
     <fieldset disabled={busy||converted} className="grid gap-3 sm:grid-cols-2">
      <legend className="mb-2 font-semibold text-klasse-green">Dados da escola</legend>
@@ -101,8 +108,11 @@ export default function CommercialLeadFiche({id,onClose,onChanged}:{id:string;on
     </fieldset>
     {contactRoles.map(([key,label])=><fieldset key={key} disabled={busy||converted} className="grid gap-3 sm:grid-cols-3"><legend className="mb-2 font-semibold text-klasse-green">{label}</legend>{input(key+"_nome","Nome",lead[key]?.nome??"")}{input(key+"_email","E-mail",lead[key]?.email??"","email")}{input(key+"_telefone","Telefone",lead[key]?.telefone??"","tel")}</fieldset>)}
     {!converted&&<div className="flex flex-wrap justify-end gap-2"><button type="button" className={secondary} disabled={busy||!dirty} onClick={()=>void load()}>Descartar</button><button className={primary} disabled={busy||!dirty}><Save className="h-4 w-4"/>Guardar ficha</button></div>}
-    {!converted&&<section className="rounded-xl border border-border bg-card p-4"><h3 className="font-semibold">Activação da escola</h3><p className="mt-1 text-muted-foreground">Cria o pedido de activação. O provisionamento continua manual.</p><button type="button" className={primary+" mt-3"} disabled={busy||dirty||!ready||lead.etapa!=="ganho"||!["aceite_comercial","aguardando_contrato_klasse"].includes(lead.commercial_status)} onClick={()=>void post("convert",{},p=>{if(p.id){onClose();if(!workspace?.open(`/super-admin/onboarding?request=${p.id}`))window.location.assign(`/super-admin/onboarding?request=${p.id}`);}})}>Iniciar activação<ArrowRight className="h-4 w-4"/></button></section>}
+    {!converted&&<section className="rounded-xl border border-border bg-card p-4"><h3 className="font-semibold">Activação da escola</h3><p className="mt-1 text-muted-foreground">Cria o pedido de activação. O provisionamento continua manual.</p><button type="button" className={primary+" mt-3"} disabled={busy||dirty||!ready||lead.etapa!=="ganho"||!["aceite_comercial","aguardando_contrato_klasse"].includes(lead.commercial_status)} onClick={()=>void post("convert",{},p=>{if(p.id)setTab("implementacao");})}>Iniciar activação<ArrowRight className="h-4 w-4"/></button></section>}
    </form>}
+   {tab==="implementacao" && <CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} onChanged={(saved) => {
+     setImplementation(current => current ? { ...current, ...saved } : current);
+   }} onReload={() => void load()} onViewCommercial={() => setTab("ficha")} />}
    {tab==="propostas"&&<section className="space-y-4 text-sm">
     {ready&&<a className={secondary} href={`/crm/proposta/preview?id=${lead.id}`} target="_blank" rel="noopener noreferrer"><FileText className="h-4 w-4"/>Pré-visualizar proposta / PDF</a>}
     {!ready&&<p className="text-muted-foreground">Preencha e guarde as condições comerciais para gerar a proposta.</p>}

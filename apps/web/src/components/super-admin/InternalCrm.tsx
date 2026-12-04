@@ -8,6 +8,7 @@ import { ModalShell } from "@/components/ui/ModalShell";
 import { useWorkspaceGuard, useSuperAdminWorkspace, WorkspaceLink } from "./workspace-navigation";
 
 import { commercialStages as stages, commercialStatusLabel } from "@/lib/crm/commercial-labels";
+import { schoolIntakeUrl } from "@/lib/crm/school-implementation";
 const areas = { comercial: "Comercial", implementacao: "Implementação", suporte: "Suporte", financeiro: "Financeiro", tecnologia: "Tecnologia" } as const;
 type Member = { user_id: string; nome: string; area: keyof typeof areas; ativo: boolean };
 type Lead = { id: string; nome_escola: string; nome_contacto: string | null; telefone: string | null; etapa: keyof typeof stages; motivo_perda: string | null; proxima_acao: string | null; proxima_acao_data: string | null; internal_owner_id: string | null; onboarding_request_id: string | null; updated_at: string | null };
@@ -20,6 +21,7 @@ const endpoint = "/api/super-admin/crm/operations";
 
 export default function InternalCrm() {
   const [tab, setTab] = useState<"leads" | "team">("leads");
+  const [intakeLinkStatus, setIntakeLinkStatus] = useState("");
   const [view, setView] = useState<"kanban" | "lista">("kanban");
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Payload | null>(null);
@@ -86,9 +88,11 @@ export default function InternalCrm() {
   const canEdit = data?.access.editLeads === true;
   const canViewSchools = !data || manageTeam || ["comercial","implementacao"].includes(data.access.area);
   const ownerName = (id: string | null) => owners.find(m => m.user_id === id)?.nome ?? "Sem responsável";
-  const leadAction = (l: Lead) => <div className="flex flex-wrap gap-2">{manageTeam&&<button className={secondary} onClick={()=>setFicheId(l.id)}><Eye className="h-4 w-4"/>Ficha comercial</button>}{l.onboarding_request_id || l.etapa === "ganho"
-    ? (manageTeam ? <WorkspaceLink className={secondary} href={l.onboarding_request_id ? `/super-admin/onboarding?request=${encodeURIComponent(l.onboarding_request_id)}` : "/super-admin/onboarding"}>Ver activação</WorkspaceLink> : <span>Em activação</span>)
-    : canEdit ? <button className={secondary} onClick={() => open({kind:"edit",lead:l})}><Pencil className="h-4 w-4" />Editar</button> : <span>Consulta</span>}</div>;
+  const leadAction = (l: Lead) => manageTeam
+    ? <button type="button" className={secondary} onClick={() => setFicheId(l.id)}><Eye className="h-4 w-4"/>Abrir ficha</button>
+    : l.onboarding_request_id || l.etapa === "ganho"
+      ? <span>Em activação</span>
+      : canEdit ? <button className={secondary} onClick={() => open({kind:"edit",lead:l})}><Pencil className="h-4 w-4"/>Editar</button> : <span>Consulta</span>;
   return <section className="min-w-0 space-y-4 text-sm">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-xl font-semibold text-klasse-green">CRM</h1><p className="text-muted-foreground">{manageTeam ? "Acompanhe as escolas interessadas e organize a sua equipa." : "Acompanhe as escolas sob a sua responsabilidade."}</p></div>
@@ -97,6 +101,12 @@ export default function InternalCrm() {
     <nav className="flex flex-wrap gap-2" aria-label="Gestão comercial">
       <button className={secondary} aria-pressed={tab === "leads"} onClick={() => setTab("leads")}>{manageTeam ? "Escolas interessadas" : "Minhas escolas"}</button>
       {manageTeam && <><button className={secondary} aria-pressed={tab === "team"} onClick={() => setTab("team")}><UsersRound className="h-4 w-4" />Minha equipa</button>
+      <a className={secondary} href={schoolIntakeUrl} target="_blank" rel="noopener noreferrer">Abrir formulário da escola</a>
+      <button type="button" className={secondary} onClick={async () => {
+        try { await navigator.clipboard.writeText(schoolIntakeUrl); setIntakeLinkStatus("Link copiado."); }
+        catch { setIntakeLinkStatus("Abre o formulário para copiar o endereço."); }
+      }}>Copiar link do formulário</button>
+      <span className="self-center text-xs text-muted-foreground empty:hidden" aria-live="polite">{intakeLinkStatus}</span>
       <WorkspaceLink className={secondary} href="/super-admin/onboarding">Activação de escolas</WorkspaceLink>
       <WorkspaceLink className={secondary} href="/super-admin/analise/comercial">Resultados</WorkspaceLink>
       <WorkspaceLink className={secondary} href="/super-admin/parceiros">Parceiros</WorkspaceLink>
