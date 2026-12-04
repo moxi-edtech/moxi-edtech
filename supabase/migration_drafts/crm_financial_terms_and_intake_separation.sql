@@ -182,7 +182,8 @@ BEGIN
   RETURN jsonb_build_object('ok',true);
 END; $$;
 
-CREATE OR REPLACE FUNCTION public.crm_school_intake_token(p_token text,p_section text DEFAULT NULL,p_revision integer DEFAULT NULL,p_data jsonb DEFAULT NULL)
+DROP FUNCTION public.crm_school_intake_token(text,text,integer,jsonb);
+CREATE FUNCTION public.crm_school_intake_token(p_token text,p_section text DEFAULT NULL,p_revision integer DEFAULT NULL,p_data jsonb DEFAULT NULL,p_verified boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE r public.onboarding_requests%ROWTYPE; v public.crm_school_intake%ROWTYPE; t text:=upper(btrim(coalesce(p_token,''))); lim jsonb; l public.crm_leads%ROWTYPE; defaults jsonb; initial_contacts jsonb;
 BEGIN
@@ -193,6 +194,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
  -- A linked request must resolve to the same active CRM lead on reads and writes.
  IF r.crm_lead_id IS NOT NULL THEN
+   IF p_verified IS DISTINCT FROM true THEN RAISE EXCEPTION 'secure intake link required' USING ERRCODE='42501'; END IF;
    SELECT * INTO l FROM public.crm_leads WHERE id=r.crm_lead_id AND onboarding_request_id=r.id AND archived_at IS NULL;
    IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
  END IF;
@@ -213,7 +215,7 @@ BEGIN
      'director_nome',r.director_nome,'director_tel',r.director_tel),
      'contactos',CASE WHEN jsonb_typeof(r.utilizadores::jsonb->'contactos_primeiro_acesso')='array' AND jsonb_array_length(r.utilizadores::jsonb->'contactos_primeiro_acesso')>0 THEN r.utilizadores::jsonb->'contactos_primeiro_acesso' ELSE initial_contacts END,
      'estrutura',jsonb_build_object('ano_letivo',r.ano_letivo,'cursos_curriculares',coalesce(r.cursos_curriculares,'[]'::jsonb)));
-   RETURN jsonb_build_object('school_name',r.escola_nome,'defaults',defaults,'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('section',i.section,'revision',i.revision,'status',i.status,'data',i.data,'reason',i.reason,'updated_at',i.updated_at) ORDER BY i.section) FROM public.crm_school_intake i WHERE i.onboarding_id=r.id),'[]'::jsonb));
+   RETURN jsonb_build_object('school_name',r.escola_nome,'defaults',CASE WHEN p_verified THEN defaults ELSE '{}'::jsonb END,'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('section',i.section,'revision',i.revision,'status',i.status,'data',i.data,'reason',i.reason,'updated_at',i.updated_at) ORDER BY i.section) FROM public.crm_school_intake i WHERE i.onboarding_id=r.id),'[]'::jsonb));
  END IF;
  IF p_section NOT IN ('instituicao','contactos','estrutura') OR p_revision IS NULL OR p_revision<0 OR p_data IS NULL OR octet_length(p_data::text)>262144
  OR (p_section='contactos' AND jsonb_typeof(p_data)<>'array') OR (p_section<>'contactos' AND jsonb_typeof(p_data)<>'object')
@@ -225,6 +227,64 @@ BEGIN
  VALUES(r.id,p_section,p_revision+1,'pendente',p_data)
  ON CONFLICT(onboarding_id,section) DO UPDATE SET revision=excluded.revision,status='pendente',data=excluded.data,reason=NULL,reviewed_by=NULL,updated_at=clock_timestamp();
  RETURN jsonb_build_object('revision',p_revision+1,'status','pendente');
+END; $$;
+
+REVOKE ALL ON FUNCTION public.crm_school_intake_token(text,text,integer,jsonb,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_school_intake_token(text,text,integer,jsonb,boolean) TO service_role;
+
+CREATE OR REPLACE FUNCTION klasse_private.crm_review_school_intake(p_id uuid,p_section text,p_revision integer,p_decision text,p_reason text,p_expected timestamptz)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r public.onboarding_requests%ROWTYPE; v public.crm_school_intake%ROWTYPE; d jsonb; linked_id uuid; l public.crm_leads%ROWTYPE; role_contact jsonb; role_name text;
+BEGIN
+ IF NOT klasse_private.crm_admin() THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
+ -- Lock the lead first, as the commercial command does, then the request.
+ SELECT crm_lead_id INTO linked_id FROM public.onboarding_requests WHERE id=p_id;
+ IF linked_id IS NOT NULL THEN
+   SELECT * INTO l FROM public.crm_leads WHERE id=linked_id AND onboarding_request_id=p_id AND archived_at IS NULL FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'CRM link unavailable' USING ERRCODE='40001'; END IF;
+ END IF;
+ SELECT * INTO r FROM public.onboarding_requests WHERE id=p_id AND status IN ('pendente','em_configuracao') FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
+ IF r.crm_lead_id IS DISTINCT FROM linked_id THEN RAISE EXCEPTION 'CRM link changed' USING ERRCODE='40001'; END IF;
+ IF r.updated_at IS DISTINCT FROM p_expected THEN RAISE EXCEPTION 'request changed' USING ERRCODE='40001'; END IF;
+ SELECT * INTO v FROM public.crm_school_intake WHERE onboarding_id=p_id AND section=p_section FOR UPDATE;
+ IF NOT FOUND OR v.revision IS DISTINCT FROM p_revision OR v.status<>'pendente' THEN RAISE EXCEPTION 'submission changed' USING ERRCODE='40001'; END IF;
+ IF p_decision NOT IN ('aprovado','corrigir') OR p_decision IS NULL OR length(coalesce(p_reason,''))>500 OR (p_decision='corrigir' AND length(btrim(coalesce(p_reason,'')))<2) THEN RAISE EXCEPTION 'invalid decision' USING ERRCODE='22023'; END IF;
+ d:=v.data;
+ IF p_decision='aprovado' THEN
+   IF p_section='instituicao' THEN
+     UPDATE public.onboarding_requests SET escola_nome=d->>'escola_nome',escola_nif=d->>'escola_nif',
+       escola_provincia=d->>'escola_provincia',escola_municipio=d->>'escola_municipio',escola_morada=d->>'escola_morada',
+       escola_email=d->>'escola_email',escola_tel=d->>'escola_tel',director_nome=d->>'director_nome',director_tel=d->>'director_tel',updated_at=clock_timestamp() WHERE id=p_id;
+     IF linked_id IS NOT NULL THEN
+       -- The CRM's generic contact name and telephone refer to the director.
+       -- Do not silently truncate or replace the director's number with an institutional number.
+       IF length(d->>'director_tel')>50 THEN RAISE EXCEPTION 'director telephone exceeds CRM field' USING ERRCODE='22023'; END IF;
+       UPDATE public.crm_leads SET nome_escola=d->>'escola_nome',nome_contacto=d->>'director_nome',telefone=d->>'director_tel',email=d->>'escola_email' WHERE id=linked_id;
+     END IF;
+   ELSIF p_section='contactos' THEN
+     UPDATE public.onboarding_requests SET utilizadores=coalesce(utilizadores,'{}'::jsonb)||jsonb_build_object('contactos_primeiro_acesso',d),updated_at=clock_timestamp() WHERE id=p_id;
+     IF linked_id IS NOT NULL THEN
+       -- The full contact list stays canonical in onboarding. CRM's legacy slots are
+       -- updated only when a role has exactly one contact; never choose arbitrarily.
+       FOREACH role_name IN ARRAY ARRAY['secretaria','financeiro','pedagogico'] LOOP
+         SELECT CASE WHEN count(*)=1 THEN (jsonb_agg(jsonb_build_object('nome',x->>'nome','email',x->>'email','telefone',x->>'telefone')))->0 END
+           INTO role_contact FROM jsonb_array_elements(d) x WHERE x->>'funcao'=role_name;
+         IF role_contact IS NOT NULL THEN
+           IF role_name='secretaria' THEN UPDATE public.crm_leads SET contacto_secretaria=role_contact WHERE id=linked_id; UPDATE public.onboarding_requests SET contacto_secretaria=role_contact WHERE id=p_id;
+           ELSIF role_name='financeiro' THEN UPDATE public.crm_leads SET contacto_financeiro=role_contact WHERE id=linked_id; UPDATE public.onboarding_requests SET contacto_financeiro=role_contact WHERE id=p_id;
+           ELSE UPDATE public.crm_leads SET contacto_pedagogico=role_contact WHERE id=linked_id; UPDATE public.onboarding_requests SET contacto_pedagogico=role_contact WHERE id=p_id;
+           END IF;
+         END IF;
+       END LOOP;
+     END IF;
+   ELSIF p_section='estrutura' THEN
+     UPDATE public.onboarding_requests SET ano_letivo=d->>'ano_letivo',cursos_curriculares=d->'cursos_curriculares',curso_personalizado=NULL,updated_at=clock_timestamp() WHERE id=p_id;
+   END IF;
+ END IF;
+ UPDATE public.crm_school_intake SET status=p_decision,reason=CASE WHEN p_decision='corrigir' THEN btrim(p_reason) END,reviewed_by=auth.uid(),updated_at=clock_timestamp() WHERE onboarding_id=p_id AND section=p_section;
+ INSERT INTO public.audit_logs(user_id,acao,entity,entity_id,details) VALUES(auth.uid(),'CRM_SCHOOL_INTAKE_REVIEW','onboarding_requests',p_id::text,jsonb_build_object('section',p_section,'revision',p_revision,'decision',p_decision));
+ RETURN jsonb_build_object('ok',true);
 END; $$;
 
 COMMIT;
