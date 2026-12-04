@@ -3,7 +3,7 @@
 "use client";
 
 import { SchoolContactsFields } from "@/components/super-admin/SchoolContactsFields";
-import { schoolContactsSchema, schoolYearOptions, type SchoolContact } from "@/lib/crm/school-contacts";
+import { schoolContactsSchema, type SchoolContact } from "@/lib/crm/school-contacts";
 import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../packages/commercial-pricing";
@@ -49,26 +49,16 @@ interface FormData {
   // Passo 3 — Estrutura & Dimensão
   turnos: string[];
   total_alunos: string;
-  faixa_propina: string;
   plano_interesse: PlanoInteresse | "";
   commercial: {
     trial_days: string;
     taxa_ativacao: string;
     mensalidade_kz: string;
-    curriculum_preset: string;
   };
   // Passo 4 — Utilizadores
   utilizadores: {
     principal: { nome: string; tel: string; nivel_exp: string };
     contactos_primeiro_acesso: SchoolContact[];
-  };
-  // Passo 5 — Financeiro
-  financeiro: {
-    data_inicio: string;
-    dia_vencimento: string;
-    mes_inicio: string;
-    mes_fim: string;
-    dados_bancarios: string;
   };
 }
 
@@ -109,13 +99,6 @@ const MUNICIPIOS_POR_PROVINCIA: Record<string, string[]> = {
 
 const PROVINCIAS = Object.keys(MUNICIPIOS_POR_PROVINCIA);
 
-const FAIXAS_PROPINA = [
-  { value: "ate_5k", label: "Até 5.000 Kz / mês" },
-  { value: "5k_15k", label: "5.000 a 15.000 Kz / mês" },
-  { value: "15k_40k", label: "15.000 a 40.000 Kz / mês" },
-  { value: "acima_40k", label: "Acima de 40.000 Kz / mês" },
-];
-
 const PLANOS_INTERESSE: Array<{
   value: PlanoInteresse;
   label: string;
@@ -138,61 +121,31 @@ const PLANOS_INTERESSE: Array<{
   },
 ];
 
-const CURRICULUM_PRESETS = [
-  { value: "", label: "Definir manualmente no onboarding" },
-  { value: "pre_escolar", label: "Educação Pré-Escolar" },
-  { value: "primario_generico", label: "Ensino Primário (1ª à 6ª Classe)" },
-  { value: "esg_ciclo1", label: "Iº Ciclo do Ensino Secundário (7ª à 9ª Classe)" },
-  { value: "esg_puniv_cfb", label: "PUNIV - Ciências Físicas e Biológicas" },
-  { value: "esg_puniv_cej", label: "PUNIV - Ciências Económicas e Jurídicas" },
-  { value: "esg_puniv_cch", label: "PUNIV - Ciências Sociais e Humanas" },
-  { value: "tec_informatica", label: "Técnico de Informática" },
-  { value: "tec_contabilidade", label: "Técnico de Contabilidade" },
-  { value: "tec_informatica_gestao", label: "Técnico de Informática de Gestão" },
-  { value: "tec_saude_enfermagem", label: "Técnico de Enfermagem" },
-  { value: "tec_saude_analises", label: "Técnico de Análises Clínicas" },
-];
-
-const MESES = [
-  { value: "1", label: "Janeiro" },
-  { value: "2", label: "Fevereiro" },
-  { value: "3", label: "Março" },
-  { value: "4", label: "Abril" },
-  { value: "5", label: "Maio" },
-  { value: "6", label: "Junho" },
-  { value: "7", label: "Julho" },
-  { value: "8", label: "Agosto" },
-  { value: "9", label: "Setembro" },
-  { value: "10", label: "Outubro" },
-  { value: "11", label: "Novembro" },
-  { value: "12", label: "Dezembro" },
-];
+function currentOnboardingSchoolYear(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", year: "numeric", month: "numeric" }).formatToParts(now);
+  const year = Number(parts.find(part => part.type === "year")?.value);
+  const month = Number(parts.find(part => part.type === "month")?.value);
+  return String(month < 9 ? year - 1 : year);
+}
 
 const FORM_INICIAL: FormData = {
   escola_nome: "", escola_nif: "", escola_abrev: "", escola_codigo: "",
   escola_morada: "", escola_municipio: "", escola_provincia: "Luanda",
   escola_tel: "", escola_email: "",
   director_nome: "", director_tel: "",
-  ano_letivo: String(new Date().getFullYear()),
+  ano_letivo: currentOnboardingSchoolYear(),
   classes: CLASSES_INICIAL,
   turnos: ["M"],
   total_alunos: "",
-  faixa_propina: "",
   plano_interesse: "",
   commercial: {
     trial_days: "15",
     taxa_ativacao: "50000",
     mensalidade_kz: "",
-    curriculum_preset: "",
   },
   utilizadores: {
     principal: { nome: "", tel: "", nivel_exp: "" },
     contactos_primeiro_acesso: [],
-  },
-  financeiro: {
-    data_inicio: "", dia_vencimento: "", mes_inicio: "2",
-    mes_fim: "12",
-    dados_bancarios: "",
   },
 };
 
@@ -233,18 +186,6 @@ function Select({ className = "", children, ...props }: React.SelectHTMLAttribut
     >
       {children}
     </select>
-  );
-}
-
-function Textarea({ className = "", ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return (
-    <textarea
-      className={`w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm text-slate-800 
-        bg-white outline-none transition-all resize-y min-h-[80px] leading-relaxed
-        focus:border-[#1F6B3B] focus:ring-4 focus:ring-[#1F6B3B]/10
-        placeholder:text-slate-300 ${className}`}
-      {...props}
-    />
   );
 }
 
@@ -321,9 +262,6 @@ function OnboardingContent() {
   const update = (field: keyof FormData, value: unknown) =>
     setForm(f => ({ ...f, [field]: value }));
 
-  const updateFin = (field: keyof FormData["financeiro"], value: unknown) =>
-    setForm(f => ({ ...f, financeiro: { ...f.financeiro, [field]: value } }));
-
   const updateCommercial = (field: keyof FormData["commercial"], value: unknown) =>
     setForm(f => ({ ...f, commercial: { ...f.commercial, [field]: String(value ?? "") } }));
 
@@ -361,7 +299,6 @@ function OnboardingContent() {
       return "Preenche o nome e o NIF da escola.";
     }
     if (etapa === 3) {
-      if (!form.faixa_propina) return "Selecciona a faixa de propina da escola.";
       if (!form.total_alunos.trim() || (isPremium && premiumStudents === null)) {
         return "Indica o número de alunos da escola.";
       }
@@ -509,7 +446,7 @@ function OnboardingContent() {
         <div className="max-w-2xl mx-auto px-6 py-3 min-w-[500px]">
           <div className="flex gap-1">
             {[
-              "Escola", "Classes", "Estrutura", "Contacto", "Financeiro", "Resumo"
+              "Escola", "Classes", "Estrutura", "Contacto", "Disciplinas", "Resumo"
             ].map((label, i) => {
               const n = i + 1;
               const estado = n < passo ? "done" : n === passo ? "active" : "idle";
@@ -748,21 +685,9 @@ function OnboardingContent() {
               })}
             </div>
 
-            <SectionSep>Dados comerciais e de faturação</SectionSep>
+            <SectionSep>Dimensão e plano KLASSE</SectionSep>
 
             <div className="space-y-6">
-              <div>
-                <Label required>Faixa média de propina por aluno</Label>
-                <Select
-                  value={form.faixa_propina}
-                  onChange={e => update("faixa_propina", e.target.value)}
-                >
-                  <option value="">Seleccionar faixa...</option>
-                  {FAIXAS_PROPINA.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
-                </Select>
-                <Hint>O valor médio mensal pago pelos alunos nesta instituição.</Hint>
-              </div>
-
               <div>
                 <Label required>Total estimado de alunos</Label>
                 <Input
@@ -849,20 +774,6 @@ function OnboardingContent() {
                 </div>
               </div>
 
-              <div>
-                <Label optional>Modelo curricular inicial</Label>
-                <Select
-                  value={form.commercial.curriculum_preset}
-                  onChange={e => updateCommercial("curriculum_preset", e.target.value)}
-                >
-                  {CURRICULUM_PRESETS.map((preset) => (
-                    <option key={preset.value || "manual"} value={preset.value}>
-                      {preset.label}
-                    </option>
-                  ))}
-                </Select>
-                <Hint>Quando selecionado, este preset fica disponível para acelerar o setup da escola depois do provisionamento.</Hint>
-              </div>
             </div>
           </div>
         )}
@@ -922,74 +833,24 @@ function OnboardingContent() {
           </div>
         )}
 
-        {/* ═══ PASSO 5 — FINANCEIRO ════════════════════════════════════════ */}
+        {/* Passo 5: ano e currículo da escola */}
         {passo === 5 && (
-          <div className="animate-klasse-fade-up">
-            <div className="mb-8">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-[#1F6B3B] mb-2">Passo 5</p>
-              <h1 className="text-3xl font-black text-slate-800 tracking-tight mb-2 font-sora">Configuração Financeira</h1>
-              <p className="text-slate-500 text-sm leading-relaxed">
-                Dados necessários para a configuração do calendário de cobranças.
+          <div className="animate-klasse-fade-up space-y-6">
+            <div>
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-[#1F6B3B]">Passo 5</p>
+              <h1 className="mb-2 font-sora text-3xl font-black tracking-tight text-slate-800">Disciplinas da escola</h1>
+              <p className="text-sm leading-relaxed text-slate-600">
+                Precisamos da lista que a escola usa em cada classe, incluindo as disciplinas que não fazem parte do currículo base.
               </p>
             </div>
-
-            <div className="space-y-5">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label required>Ano Lectivo</Label>
-                  <Select value={form.ano_letivo} onChange={e => update("ano_letivo", e.target.value)}>
-                    {schoolYearOptions().map(year=><option key={year} value={String(year)}>{year}</option>)}
-                  </Select>
-                </div>
-                <div>
-                  <Label required>Dia de Vencimento</Label>
-                  <Select
-                    value={form.financeiro.dia_vencimento}
-                    onChange={e => updateFin("dia_vencimento", e.target.value)}
-                  >
-                    <option value="">Seleccionar...</option>
-                    {[5, 10, 15, 20, 25].map(d => (
-                      <option key={d} value={d}>Dia {d}</option>
-                    ))}
-                    <option value="ultimo">Último dia do mês</option>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label>Início das Aulas</Label>
-                  <Select
-                    value={form.financeiro.mes_inicio}
-                    onChange={e => updateFin("mes_inicio", e.target.value)}
-                  >
-                    {MESES.map((mes) => (
-                      <option key={mes.value} value={mes.value}>{mes.label}</option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <Label>Fim das Aulas</Label>
-                  <Select
-                    value={form.financeiro.mes_fim}
-                    onChange={e => updateFin("mes_fim", e.target.value)}
-                  >
-                    {MESES.map((mes) => (
-                      <option key={mes.value} value={mes.value}>{mes.label}</option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-
-              <div>
-                <Label optional>IBAN para Transferências</Label>
-                <Textarea
-                  value={form.financeiro.dados_bancarios}
-                  onChange={e => updateFin("dados_bancarios", e.target.value)}
-                  placeholder={`IBAN: AO06 0000 ...\nTitular: ...`}
-                />
-                <Hint>Estes dados aparecerão nas notas de cobrança para os pais.</Hint>
-              </div>
+            <p className="text-sm font-semibold text-slate-700">
+              Ano lectivo {form.ano_letivo}/{Number(form.ano_letivo) + 1}
+            </p>
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5">
+              <p className="font-bold text-slate-800">Usa a lista que já tens</p>
+              <p className="text-sm leading-relaxed text-slate-600">
+                Depois de submeteres o pedido, anexa a lista em «Disciplinas por classe» no acompanhamento. Inclui o curso, se houver, a classe e o nome de cada disciplina.
+              </p>
             </div>
           </div>
         )}
@@ -1028,12 +889,12 @@ function OnboardingContent() {
                 </div>
                 <div className="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Estimativa Alunos</p><p className="font-bold text-slate-700">{form.total_alunos} Alunos</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Faixa de Propina</p><p className="font-bold text-[#1F6B3B]">{FAIXAS_PROPINA.find(f => f.value === form.faixa_propina)?.label}</p></div>
+
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Plano de Interesse</p><p className="font-bold text-[#1F6B3B]">{PLANOS_INTERESSE.find(p => p.value === form.plano_interesse)?.label}</p></div>
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Trial</p><p className="font-bold text-slate-700">{form.commercial.trial_days || 0} dias</p></div>
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Taxa de Ativação</p><p className="font-bold text-slate-700">Kz {Number(form.commercial.taxa_ativacao || 0).toLocaleString("pt-PT")}</p></div>
                   <div><p className="text-[10px] font-bold text-muted-foreground uppercase mb-0.5">Mensalidade SaaS</p><p className="font-bold text-foreground">{monthlyEstimate ? `Kz ${Number(monthlyEstimate).toLocaleString("pt-PT")}` : "A validar"}</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Preset Curricular</p><p className="font-bold text-slate-700">{CURRICULUM_PRESETS.find(p => p.value === form.commercial.curriculum_preset)?.label || "Manual"}</p></div>
+                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Ano lectivo</p><p className="font-bold text-slate-700">{form.ano_letivo}/{Number(form.ano_letivo) + 1}</p></div>
                   <div className="col-span-2">
                     <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Classes Activas</p>
                     <div className="flex flex-wrap gap-1.5">

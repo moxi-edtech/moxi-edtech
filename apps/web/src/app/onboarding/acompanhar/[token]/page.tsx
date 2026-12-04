@@ -1877,8 +1877,13 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                   
                   {selectedStep === "planilhas" && <div className="space-y-2">
                     <label className="block text-xs font-semibold">Tipo de informação<select value={categoria} onChange={e=>{setCategoria(e.target.value);setCheckModel(false);}} className="mt-1 w-full rounded-xl border border-zinc-200 bg-white p-2 text-sm">
-                      <option value="alunos">Lista de alunos e turmas</option><option value="bolseiros">Lista de bolseiros</option><option value="pagamentos">Pagamentos e dívidas</option><option value="horarios">Horários</option><option value="estrutura">Cursos, classes e disciplinas</option><option value="outros">Outras informações</option>
+                      <option value="alunos">Lista de alunos e turmas</option><option value="bolseiros">Lista de bolseiros</option><option value="pagamentos">Pagamentos e dívidas</option><option value="horarios">Horários</option><option value="estrutura">Disciplinas por classe</option><option value="outros">Outras informações</option>
                     </select></label>
+                    {categoria === "estrutura" && (
+                      <p className="text-xs leading-relaxed text-zinc-600">
+                        Anexa a lista em uso na escola. Inclui o curso, se houver, a classe e o nome exacto de cada disciplina, incluindo as opcionais.
+                      </p>
+                    )}
                     {categoria === "alunos" && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={checkModel} onChange={e=>setCheckModel(e.target.checked)}/> Estou a usar o modelo KLASSE e quero conferir os campos antes de enviar</label>}
                   </div>}
                   <div className="border border-dashed border-zinc-200 rounded-lg p-5 text-center bg-zinc-50/50 hover:bg-zinc-50/80 transition-colors relative cursor-pointer">
