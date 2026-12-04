@@ -67,6 +67,7 @@ import { format } from "date-fns";
 import { pt } from "date-fns/locale";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import CommercialPipeline from "@/components/crm/CommercialPipeline";
 import PartnerAppShell from "@/components/layout/influencer/PartnerAppShell";
 import { OnboardingSchoolDetailsSheet } from "./_components/OnboardingSchoolDetailsSheet";
 import { CrmLeadDetailsSheet } from "./_components/CrmLeadDetailsSheet";
@@ -1498,27 +1499,7 @@ export default function AfiliadoDashboardPage({ params }: { params: Promise<{ co
                       </Button>
                     </div>
                   ) : viewMode === 'kanban' ? (
-                    <div className="flex gap-4 overflow-x-auto pb-6 w-full scrollbar-thin">
-                      {Object.entries(CRM_STAGES).map(([stageCode, stageMeta]) => {
-                        const leadsInStage = crmLeads.filter(l => l.etapa === stageCode);
-                        return (
-                          <div key={stageCode} className="w-72 shrink-0 flex flex-col gap-2">
-                            <div className="flex items-center justify-between px-2 py-1">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider">{stageMeta.label}</span>
-                                <span className="bg-zinc-100 text-zinc-500 font-semibold text-[9px] px-1.5 py-0.5 rounded-md border border-zinc-200/50">
-                                  {leadsInStage.length}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex-1 flex flex-col gap-2.5 p-2 rounded-xl bg-zinc-50/50 border border-zinc-200/40 min-h-[450px]">
-                              {leadsInStage.length === 0 ? (
-                                <div className="flex-1 flex items-center justify-center p-6 text-center text-zinc-300">
-                                  <p className="text-[9px] font-semibold uppercase tracking-wider">Sem Leads</p>
-                                </div>
-                              ) : (
-                                leadsInStage.map((lead) => {
+                    <CommercialPipeline leads={crmLeads} stages={Object.entries(CRM_STAGES).map(([id, meta]) => ({ id, label: meta.label }))} renderLead={(lead) => {
                                   const isLeadOverdue = lead.proxima_acao_data && new Date(lead.proxima_acao_data).getTime() < Date.now();
                                   let delayDays = 0;
                                   if (isLeadOverdue && lead.proxima_acao_data) {
@@ -1592,13 +1573,7 @@ export default function AfiliadoDashboardPage({ params }: { params: Promise<{ co
                                       </div>
                                     </div>
                                   );
-                                })
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    }} />
                   ) : (
                     <div className="space-y-2.5">
                       {crmLeads.map((lead) => {

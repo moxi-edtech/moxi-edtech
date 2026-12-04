@@ -54,7 +54,7 @@ test("Super Admin route inventory has an explicit page-by-page review boundary",
     "diagnostics/page.tsx", "klasse-connect/page.tsx", "debug/page.tsx", "debug/email-preview/page.tsx",
     "escolas/page.tsx", "escolas/nova/page.tsx", "escolas/[id]/page.tsx", "escolas/[id]/edit/page.tsx",
     "usuarios/page.tsx", "usuarios/novo/page.tsx", "centros-formacao/page.tsx", "centros-formacao/novo/page.tsx",
-    "crm/page.tsx", "onboarding/page.tsx", "marketing/page.tsx", "parceiros/page.tsx", "planos/page.tsx",
+    "crm/page.tsx", "analise/comercial/page.tsx", "onboarding/page.tsx", "marketing/page.tsx", "parceiros/page.tsx", "planos/page.tsx",
     "cobrancas/page.tsx", "subscricoes/page.tsx", "comissoes/page.tsx", "comunicacao/page.tsx",
     "operacoes-alunos/page.tsx", "fluxos/criacao-admin/page.tsx",
   ].sort();

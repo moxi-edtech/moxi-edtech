@@ -6,6 +6,7 @@ import { SchoolContactsCard } from "@/components/super-admin/SchoolContactsCard"
 import { readSchoolContacts } from "@/lib/crm/school-contacts";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
+import { useSearchParams } from "next/navigation";
 import { type ReactNode } from "react";
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -213,6 +214,9 @@ const fmtKz = (v: number) => {
 
 export default function SuperAdminOnboardingPage() {
   const workspace = useSuperAdminWorkspace();
+  const searchParams = useSearchParams();
+  const rawRequest = workspace?.route ? new URLSearchParams(workspace.route.href.split("?")[1] ?? "").get("request") : searchParams.get("request");
+  const requestedId = rawRequest && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(rawRequest) ? rawRequest : null;
   const [requests, setRequests] = useState<OnboardingRequest[]>([]);
   const [mLeads, setMLeads] = useState<MarketingLead[]>([]);
   const [uploads, setUploads] = useState<OnboardingUpload[]>([]);
@@ -264,7 +268,13 @@ export default function SuperAdminOnboardingPage() {
 
         const { data, error } = await query;
         if (error) throw error;
-        setRequests(data as OnboardingRequest[] || []);
+        const rows = (data || []) as OnboardingRequest[];
+        if (requestedId && filter === "todos" && !rows.some(row => row.id === requestedId)) {
+          const { data: requested, error: requestedError } = await supabase.from("onboarding_requests").select("*").eq("id", requestedId).maybeSingle();
+          if (requestedError) throw requestedError;
+          if (requested) rows.unshift(requested as OnboardingRequest);
+        }
+        setRequests(rows);
       } else if (activeTab === 'leads') {
         let query = (supabase as any)
           .from('marketing_leads')
@@ -299,20 +309,22 @@ export default function SuperAdminOnboardingPage() {
     } finally {
       setLoading(false);
     }
-  }, [filter, activeTab, supabase]);
+  }, [filter, activeTab, supabase, requestedId]);
 
   useEffect(() => {
     loadData();
-    setSelectedId(null);
-  }, [loadData]);
+    setSelectedId(activeTab === "candidaturas" && filter === "todos" ? requestedId : null);
+  }, [loadData, activeTab, filter, requestedId]);
 
   useEffect(() => {
+    let cancelled = false;
     async function loadSelectedRequestSteps() {
       if (activeTab !== 'candidaturas' || !selectedId) {
         setSelectedRequestSteps([]);
         return;
       }
 
+      setSelectedRequestSteps([]);
       setLoadingSelectedSteps(true);
       try {
         const { data, error } = await (supabase
@@ -322,16 +334,16 @@ export default function SuperAdminOnboardingPage() {
           .order('created_at', { ascending: true }) as any);
 
         if (error) throw error;
-        setSelectedRequestSteps((data || []) as OnboardingStep[]);
+        if (!cancelled) setSelectedRequestSteps((data || []) as OnboardingStep[]);
       } catch (err: any) {
-        toast.error("Não foi possível carregar as etapas de activação.");
-        setSelectedRequestSteps([]);
+        if (!cancelled) { toast.error("Não foi possível carregar as etapas de activação."); setSelectedRequestSteps([]); }
       } finally {
-        setLoadingSelectedSteps(false);
+        if (!cancelled) setLoadingSelectedSteps(false);
       }
     }
 
     loadSelectedRequestSteps();
+    return () => { cancelled = true; };
   }, [activeTab, selectedId, supabase]);
 
   const updateStatus = async (id: string, newStatus: string) => {
