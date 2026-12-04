@@ -1,3 +1,4 @@
+import { missingCourseSchema } from "@/lib/crm/missing-course";
 import { schoolContactsSchema } from "@/lib/crm/school-contacts";
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
@@ -26,6 +27,7 @@ type PublicOnboardingPayload = {
   director_nome?: string;
   director_tel?: string;
   ano_letivo?: string;
+  curso_personalizado?: unknown;
   classes?: unknown;
   turnos?: unknown;
   faixa_propina?: string;
@@ -116,6 +118,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Payload inválido." }, { status: 400 });
     }
 
+    const course = missingCourseSchema.nullish().safeParse(body.curso_personalizado);
+    if (!course.success || (course.data && new TextEncoder().encode(JSON.stringify(course.data)).length > 32000)) {
+      return NextResponse.json({ ok: false, error: "Confere o curso e a lista de disciplinas por classe." }, { status: 400 });
+    }
     const contacts = schoolContactsSchema.safeParse(body.utilizadores?.contactos_primeiro_acesso ?? []);
     if (!contacts.success) return NextResponse.json({ok:false,error:"Confira os contactos para os primeiros acessos."},{status:400});
     const year = text(body.ano_letivo, 16) || String(new Date().getFullYear());
@@ -176,6 +182,7 @@ export async function POST(request: Request) {
     const supabase = await supabaseRouteClient();
     const { error } = await supabase.from("onboarding_requests").insert({
       tracking_token: trackingToken,
+      ...(course.data ? { curso_personalizado: course.data } : {}),
       escola_nome: escolaNome,
       escola_nif: escolaNif,
       escola_abrev: text(body.escola_abrev, 32),

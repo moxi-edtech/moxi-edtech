@@ -3,6 +3,7 @@
 "use client";
 
 import { SchoolContactsFields } from "@/components/super-admin/SchoolContactsFields";
+import { missingCourseSchema } from "@/lib/crm/missing-course";
 import { schoolContactsSchema, type SchoolContact } from "@/lib/crm/school-contacts";
 import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
@@ -236,6 +237,9 @@ function OnboardingContent() {
   const parceiroRef = (searchParams?.get("ref") || "").trim().toUpperCase();
 
   const [passo, setPasso]       = useState(1);
+  const [showMissingCourse, setShowMissingCourse] = useState(false);
+  const [missingCourseName, setMissingCourseName] = useState("");
+  const [missingCourseClasses, setMissingCourseClasses] = useState([{ id: "1", classe: "", disciplinas: "" }]);
   const [form, setForm]         = useState<FormData>(() => {
     const plano = PLANOS_INTERESSE.find(item => item.value === searchParams?.get("plano"))?.value;
     return {
@@ -256,6 +260,13 @@ function OnboardingContent() {
 
   const premiumStudents = parseQuoteStudents(form.total_alunos);
   const isPremium = form.plano_interesse === "premium";
+  const courseClasses = missingCourseClasses
+    .filter((row) => row.classe.trim() || row.disciplinas.trim())
+    .map((row) => ({ classe: row.classe, disciplinas: row.disciplinas.split(/\r?\n/).map((name) => name.trim()).filter(Boolean) }));
+  const courseDraft = showMissingCourse && (missingCourseName.trim() || courseClasses.length)
+    ? { nome: missingCourseName, classes: courseClasses }
+    : null;
+  const courseRequest = courseDraft ? missingCourseSchema.safeParse(courseDraft) : null;
   const monthlyEstimate = isPremium ? (premiumStudents === null ? "" : String(premiumMonthlyQuote(premiumStudents))) : form.commercial.mensalidade_kz;
 
   // ── Helpers ──────────────────────────────────────────────────────────────
@@ -309,6 +320,9 @@ function OnboardingContent() {
     if (etapa === 4 && !schoolContactsSchema.safeParse(form.utilizadores.contactos_primeiro_acesso).success) {
       return "Confere o nome, o e-mail individual e o telefone de cada responsável.";
     }
+    if (etapa === 5 && courseRequest && !courseRequest.success) {
+      return "Indica o nome do curso e as disciplinas de cada classe. Se preferires anexar a grelha, fecha esta opção e envia-a no acompanhamento.";
+    }
     return null;
   }
 
@@ -337,7 +351,7 @@ function OnboardingContent() {
   // ── Submit ───────────────────────────────────────────────────────────────
   async function submeter() {
     if (emEnvio.current) return;
-    for (const etapa of [1, 3, 4]) {
+    for (const etapa of [1, 3, 4, 5]) {
       const mensagem = erroDoPasso(etapa);
       if (mensagem) {
         setPasso(etapa);
@@ -357,6 +371,7 @@ function OnboardingContent() {
           ...form,
           commercial: { ...form.commercial, mensalidade_kz: monthlyEstimate },
           parceiro_ref: parceiroRef || null,
+          ...(courseRequest?.success ? { curso_personalizado: courseRequest.data } : {}),
         }),
       });
       const result = await response.json().catch(() => null) as { ok?: boolean; error?: string; tracking_token?: string } | null;
@@ -425,7 +440,7 @@ function OnboardingContent() {
         <div className="max-w-2xl mx-auto px-6 py-4 flex items-center justify-between">
           <div>
             <span className="font-black text-[#1F6B3B] text-xl tracking-tighter">KLASSE.</span>
-            <span className="text-slate-400 text-[10px] font-bold uppercase tracking-widest ml-3 border-l pl-3 border-slate-100">Candidatura</span>
+            <span className="text-slate-400 text-[10px] font-bold uppercase tracking-widest ml-3 border-l pl-3 border-slate-100">Preparar a escola</span>
           </div>
           <div className="flex items-center gap-3">
             <div className="w-24 h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -846,6 +861,52 @@ function OnboardingContent() {
             <p className="text-sm font-semibold text-slate-700">
               Ano lectivo {form.ano_letivo}/{Number(form.ano_letivo) + 1}
             </p>
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+              <button
+                type="button"
+                aria-expanded={showMissingCourse}
+                aria-controls="curso-personalizado"
+                className="min-h-11 w-full rounded-xl border border-[#1F6B3B] px-4 py-2 text-left font-bold text-[#1F6B3B]"
+                onClick={() => setShowMissingCourse((open) => !open)}
+              >
+                O meu curso não aparece
+              </button>
+              {showMissingCourse && (
+                <fieldset id="curso-personalizado" className="min-w-0 space-y-4">
+                  <legend className="sr-only">Curso fora do catálogo</legend>
+                  <p className="text-sm text-slate-600">Escreve a lista por classe ou deixa em branco para anexar a grelha no acompanhamento.</p>
+                  <label className="block space-y-1 text-sm font-semibold text-slate-700">
+                    <span>Nome do curso</span>
+                    <Input value={missingCourseName} maxLength={120} onChange={(e) => setMissingCourseName(e.target.value)} />
+                  </label>
+                  {missingCourseClasses.map((row, index) => (
+                    <div key={row.id} className="space-y-2 rounded-xl border border-slate-200 p-3">
+                      <label className="block space-y-1 text-sm font-semibold text-slate-700">
+                        <span>Classe {index + 1}</span>
+                        <Input placeholder="Ex.: 10.ª Classe" value={row.classe} maxLength={80}
+                          onChange={(e) => setMissingCourseClasses((rows) => rows.map((item) => item.id === row.id ? { ...item, classe: e.target.value } : item))} />
+                      </label>
+                      <label className="block space-y-1 text-sm font-semibold text-slate-700">
+                        <span>Disciplinas, uma por linha</span>
+                        <textarea rows={3} maxLength={6050} value={row.disciplinas}
+                          onChange={(e) => setMissingCourseClasses((rows) => rows.map((item) => item.id === row.id ? { ...item, disciplinas: e.target.value } : item))}
+                          className="w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-800 focus:border-emerald-700" />
+                      </label>
+                      {missingCourseClasses.length > 1 && (
+                        <button type="button" className="min-h-10 text-sm font-semibold text-slate-700"
+                          aria-label={`Retirar classe ${index + 1}`}
+                          onClick={() => setMissingCourseClasses((rows) => rows.filter((item) => item.id !== row.id))}>Retirar classe</button>
+                      )}
+                    </div>
+                  ))}
+                  <button type="button" disabled={missingCourseClasses.length >= 15} className="min-h-11 text-sm font-bold text-[#1F6B3B] disabled:opacity-50"
+                    onClick={() => {
+                      const id = crypto.randomUUID();
+                      setMissingCourseClasses((rows) => rows.length < 15 ? [...rows, { id, classe: "", disciplinas: "" }] : rows);
+                    }}>Adicionar classe</button>
+                </fieldset>
+              )}
+            </div>
             <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5">
               <p className="font-bold text-slate-800">Usa a lista que já tens</p>
               <p className="text-sm leading-relaxed text-slate-600">
@@ -862,10 +923,17 @@ function OnboardingContent() {
               <p className="text-[10px] font-bold uppercase tracking-widest text-[#1F6B3B] mb-2">Passo 6</p>
               <h1 className="text-3xl font-black text-slate-800 tracking-tight mb-2 font-sora">Resumo Final</h1>
               <p className="text-slate-500 text-sm leading-relaxed">
-                Revise os seus dados antes de submeter a candidatura.
+                Confere os dados antes de enviar.
               </p>
             </div>
 
+            {courseRequest?.success && (
+              <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4">
+                <p className="text-sm font-semibold text-slate-800">{courseRequest.data.nome}</p>
+                <p className="mt-1 text-sm text-slate-600">Curso fora do catálogo · {courseRequest.data.classes.length} {courseRequest.data.classes.length === 1 ? "classe" : "classes"} para revisão</p>
+                <button type="button" onClick={() => irParaPasso(5)} className="mt-1 min-h-10 text-sm font-bold text-[#1F6B3B]">Editar curso</button>
+              </section>
+            )}
             <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm space-y-px">
               {/* Escola */}
               <div className="p-6 bg-white border-b border-slate-50">

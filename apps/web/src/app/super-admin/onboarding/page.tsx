@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
+import { readMissingCourse } from "@/lib/crm/missing-course";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 interface OnboardingRequest {
@@ -58,6 +59,7 @@ interface OnboardingRequest {
   escola_email: string;
   director_nome: string;
   ano_letivo: string;
+  curso_personalizado?: unknown;
   faixa_propina: string | null;
   classes: any;
   turnos: any;
@@ -532,6 +534,7 @@ export default function SuperAdminOnboardingPage() {
   });
 
   const selectedRequest = requests.find(r => r.id === selectedId);
+  const missingCourse = readMissingCourse(selectedRequest?.curso_personalizado);
   const selectedLead = mLeads.find(l => l.id === selectedId);
   const selectedUpload = uploads.find(u => u.id === selectedId);
   const selectedExistingSchool = existingSchools.find((school) => school.id === selectedExistingEscolaId) || null;
@@ -1089,6 +1092,22 @@ export default function SuperAdminOnboardingPage() {
                         </p>
                       )}
                     </div>
+
+                    {missingCourse && (
+                      <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                        <h4 className="text-sm font-bold text-foreground">Curso fora do catálogo</h4>
+                        <p className="text-sm font-semibold text-foreground">{missingCourse.nome}</p>
+                        <ul className="space-y-2 text-sm text-muted-foreground">
+                          {missingCourse.classes.map((row, index) => (
+                            <li key={`${row.classe}-${index}`}>
+                              <span className="font-semibold text-foreground">{row.classe}: </span>
+                              {row.disciplinas.join(", ")}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="text-xs text-muted-foreground">Lista enviada pela escola para revisão. Ainda não foi aplicada.</p>
+                      </section>
+                    )}
 
                     {/* Acções de Status */}
                     <div className="pt-4 border-t border-border space-y-3">
