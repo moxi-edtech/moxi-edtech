@@ -12,6 +12,11 @@ const command = z.discriminatedUnion("action",[
   z.object({action:z.literal("save"),updated_at:expected,data:crmCommercialSchema}),
   z.object({action:z.literal("note"),updated_at:expected,data:z.object({notes:z.string().trim().min(1).max(4000)})}),
   z.object({action:z.literal("convert"),updated_at:expected,data:z.object({}).strict()}),
+  z.object({
+    action: z.literal("follow_up"), updated_at: expected,
+    data: z.object({ proxima_acao: z.string().trim().max(255), proxima_acao_data: z.string().datetime({ offset: true }).nullable() }).strict()
+      .refine(fields => !!fields.proxima_acao || fields.proxima_acao_data === null),
+  }),
 ]);
 export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) {
   const auth=await requireCrmRoute();
@@ -61,6 +66,16 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
   const input=command.safeParse(await req.json().catch(()=>null));
   if(!uuid.safeParse(id).success||!input.success) return json({error:"Confira os dados e os valores comerciais."},400);
   const {action,updated_at,data}=input.data;
+  if (action === "follow_up") {
+    let query = (auth.supabase as any).from("crm_leads")
+      .update({ proxima_acao: data.proxima_acao || null, proxima_acao_data: data.proxima_acao_data })
+      .eq("id", id);
+    query = updated_at ? query.eq("updated_at", updated_at) : query.is("updated_at", null);
+    const { data: saved, error } = await query.select("id").maybeSingle();
+    if (error) return json({ error: "Não foi possível guardar o próximo passo." }, error.code === "42501" ? 403 : 500);
+    if (!saved) return json({ error: "A ficha mudou. Actualiza antes de guardar." }, 409);
+    return json({ id: saved.id });
+  }
   const result=await (auth.supabase as any).rpc("crm_commercial_command",{p_id:id,p_expected:updated_at,p_action:action,p_data:data});
   if(result.error) {
     const code=result.error.code;

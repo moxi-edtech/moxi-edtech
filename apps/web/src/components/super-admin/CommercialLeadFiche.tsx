@@ -4,7 +4,7 @@ import { useCallback,useEffect,useRef,useState,type FormEvent } from "react";
 import { FileText,Download,ArrowRight,Save,Plus } from "lucide-react";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { CommercialImplementation } from "@/components/super-admin/CommercialImplementation";
-import type { SchoolImplementation } from "@/lib/crm/school-implementation";
+import { angolaDateTimeInput, parseAngolaDateTimeInput, type SchoolImplementation } from "@/lib/crm/school-implementation";
 import { useWorkspaceGuard } from "./workspace-navigation";
 import { CRM_PRESET_OPTIONS,crmLevels,proposalStatuses,crmCommercialSchema } from "@/lib/crm/commercial-fiche";
 import { commercialStages,commercialStatusLabel } from "@/lib/crm/commercial-labels";
@@ -32,12 +32,13 @@ export default function CommercialLeadFiche({id,onClose,onChanged}:{id:string;on
  const [dirty,setDirty]=useState(false);
  const [error,setError]=useState("");
  const [note,setNote]=useState("");
+ const [followUp,setFollowUp]=useState(false);
  const [file,setFile]=useState<File|null>(null);
  const [tab,setTab]=useState<"ficha"|"propostas"|"historico"|"implementacao">("ficha");
  const [implementation, setImplementation] = useState<SchoolImplementation | null>(null);
  const [implementationUnavailable, setImplementationUnavailable] = useState(false);
  const lock=useRef(false);
- useWorkspaceGuard("commercial-fiche",busy,dirty||!!file||!!note.trim());
+ useWorkspaceGuard("commercial-fiche",busy,dirty||followUp||!!file||!!note.trim());
  const endpoint=`/api/super-admin/crm/leads/${encodeURIComponent(id)}`;
  const load=useCallback(async(signal?:AbortSignal)=>{
    setLoading(true);
@@ -61,6 +62,19 @@ export default function CommercialLeadFiche({id,onClose,onChanged}:{id:string;on
   finally{lock.current=false;setBusy(false);}
  };
  const post=(action:string,data:unknown,after?:(p:{id?:string})=>void)=>lead&&run(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,updated_at:lead.updated_at,data})},after);
+ function saveFollowUp(e: FormEvent<HTMLFormElement>) {
+  e.preventDefault();
+  const fields = new FormData(e.currentTarget);
+  const action = String(fields.get("proxima_acao") ?? "").trim();
+  const localDate = String(fields.get("proxima_acao_data") ?? "");
+  const currentDate = lead?.proxima_acao_data ?? null;
+  const date = localDate === angolaDateTimeInput(currentDate) ? currentDate : parseAngolaDateTimeInput(localDate);
+  if (date === undefined || (!action && date)) {
+    setError("Confere o próximo passo e a data.");
+    return;
+  }
+  void post("follow_up", { proxima_acao: action, proxima_acao_data: date }, () => setFollowUp(false));
+ }
  function save(e:FormEvent<HTMLFormElement>){
   e.preventDefault();const f=new FormData(e.currentTarget);
   const val=(key:string)=>String(f.get(key)??"");
@@ -72,18 +86,29 @@ export default function CommercialLeadFiche({id,onClose,onChanged}:{id:string;on
  }
  const ready=!!lead&&!!lead.plano_estimado&&(lead.alunos_estimados??0)>0&&(lead.mensalidade_kz??0)>0&&lead.taxa_ativacao!==null&&lead.trial_days!==null;
  const converted=!!lead?.onboarding_request_id;
- const close=()=>{if(busy)return;if((dirty||file||note.trim())&&!window.confirm("Descartar as alterações não guardadas?"))return;onClose();};
+ const close=()=>{if(busy)return;if((dirty||followUp||file||note.trim())&&!window.confirm("Descartar as alterações não guardadas?"))return;onClose();};
  const input=(name:string,label:string,value:string|number|null,type="text",required=false)=><label className="space-y-1">{label}<input className={field} name={name} type={type} defaultValue={value??""} required={required} {...(type==="number"?{min:0,step:1,max:name==="trial_days"?30:100000000}:{maxLength:255})}/></label>;
  const select=(name:string,label:string,value:string|null,options:Record<string,string>)=><label className="space-y-1">{label}<select className={field} name={name} defaultValue={value??""} required><option value="" disabled>Seleccionar</option>{Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>;
  return <ModalShell open title={lead?.nome_escola||"Ficha comercial"} onClose={close} size="wide" mobileFullscreen>
   {error&&<p role="alert" className="mb-3 rounded-xl border border-red-300 p-3 text-sm text-red-600">{error}</p>}
   {loading?<p role="status">A carregar ficha…</p>:!lead?<button className={secondary} onClick={()=>void load()}>Actualizar</button>:<>
-   <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-3 text-sm">
-     <div><p className="text-xs font-medium text-muted-foreground">Próximo passo</p><p className="font-semibold text-foreground">{lead.proxima_acao || "Por definir"}</p></div>
-     {lead.proxima_acao_data && <p className="text-muted-foreground">{new Date(lead.proxima_acao_data).toLocaleString("pt-AO", { timeZone: "Africa/Luanda" })}</p>}
-   </div>
-   <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["implementacao","Implementação"],["historico","Histórico"]] as const).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
-   {tab==="ficha"&&<form key={lead.updated_at??lead.id} onChange={()=>setDirty(true)} onSubmit={save} className="space-y-5 text-sm">
+   <section className="mb-4 space-y-3 rounded-xl border border-border bg-muted/30 p-3 text-sm">
+     <div className="flex flex-wrap items-center justify-between gap-3">
+       <div className="min-w-0"><p className="text-xs font-medium text-muted-foreground">Próximo passo</p><p className="break-words font-semibold text-foreground">{lead.proxima_acao || "Por definir"}</p>
+       {lead.proxima_acao_data && <p className="text-muted-foreground">{new Date(lead.proxima_acao_data).toLocaleString("pt-AO", { timeZone: "Africa/Luanda" })}</p>}</div>
+       {!followUp && <button type="button" disabled={dirty||busy||!!file||!!note.trim()} className={secondary} onClick={() => { setError(""); setFollowUp(true); }}>Editar próximo passo</button>}
+     </div>
+     {followUp && <form key={lead.updated_at ?? lead.id} onSubmit={saveFollowUp} className="space-y-2">
+       <label className="block space-y-1">Próximo passo<textarea name="proxima_acao" maxLength={255} rows={2} className={field} defaultValue={lead.proxima_acao ?? ""} disabled={busy} /></label>
+       <label className="block space-y-1">Data (horário de Angola)<input name="proxima_acao_data" type="datetime-local" className={field} defaultValue={angolaDateTimeInput(lead.proxima_acao_data)} disabled={busy} /></label>
+       <div className="flex flex-wrap gap-2">
+         <button type="submit" className={primary} disabled={busy}>Guardar próximo passo</button>
+         <button type="button" className={secondary} disabled={busy} onClick={() => { setError(""); setFollowUp(false); }}>Cancelar</button>
+       </div>
+     </form>}
+   </section>
+   <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["implementacao","Implementação"],["historico","Histórico"]] as const).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty||followUp} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
+   {!followUp && tab==="ficha"&&<form key={lead.updated_at??lead.id} onChange={()=>setDirty(true)} onSubmit={save} className="space-y-5 text-sm">
     <fieldset disabled={busy||converted} className="grid gap-3 sm:grid-cols-2">
      <legend className="mb-2 font-semibold text-klasse-green">Dados da escola</legend>
      {input("nome_escola","Escola",lead.nome_escola,"text",true)}{input("nome_contacto","Responsável",lead.nome_contacto)}
@@ -110,16 +135,16 @@ export default function CommercialLeadFiche({id,onClose,onChanged}:{id:string;on
     {!converted&&<div className="flex flex-wrap justify-end gap-2"><button type="button" className={secondary} disabled={busy||!dirty} onClick={()=>void load()}>Descartar</button><button className={primary} disabled={busy||!dirty}><Save className="h-4 w-4"/>Guardar ficha</button></div>}
     {!converted&&<section className="rounded-xl border border-border bg-card p-4"><h3 className="font-semibold">Activação da escola</h3><p className="mt-1 text-muted-foreground">Cria o pedido de activação. O provisionamento continua manual.</p><button type="button" className={primary+" mt-3"} disabled={busy||dirty||!ready||lead.etapa!=="ganho"||!["aceite_comercial","aguardando_contrato_klasse"].includes(lead.commercial_status)} onClick={()=>void post("convert",{},p=>{if(p.id)setTab("implementacao");})}>Iniciar activação<ArrowRight className="h-4 w-4"/></button></section>}
    </form>}
-   {tab==="implementacao" && <CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} onChanged={(saved) => {
+   {!followUp && tab==="implementacao" && <CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} onChanged={(saved) => {
      setImplementation(current => current ? { ...current, ...saved } : current);
    }} onReload={() => void load()} onViewCommercial={() => setTab("ficha")} />}
-   {tab==="propostas"&&<section className="space-y-4 text-sm">
+   {!followUp && tab==="propostas"&&<section className="space-y-4 text-sm">
     {ready&&<a className={secondary} href={`/crm/proposta/preview?id=${lead.id}`} target="_blank" rel="noopener noreferrer"><FileText className="h-4 w-4"/>Pré-visualizar proposta / PDF</a>}
     {!ready&&<p className="text-muted-foreground">Preencha e guarde as condições comerciais para gerar a proposta.</p>}
     {lead.proposal_file_name&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3"><span className="break-all">{lead.proposal_file_name}</span><button className={secondary} disabled={busy} onClick={async()=>{try{const r=await fetch(endpoint+"/proposal",{cache:"no-store"});const p=await r.json();if(!r.ok)throw new Error(p.error);window.location.assign(p.url);}catch(e){setError(e instanceof Error?e.message:"Não foi possível abrir a proposta.");}}}><Download className="h-4 w-4"/>Descarregar</button></div>}
     {!converted&&<form onSubmit={e=>{e.preventDefault();if(!file)return;const form=new FormData();form.append("file",file);if(lead.updated_at)form.append("updated_at",lead.updated_at);void run(endpoint+"/proposal",{method:"POST",body:form},()=>setFile(null));}} className="space-y-3"><label className="block">Anexar proposta assinada ou documento comercial (até 4 MB)<input className={field} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={e=>setFile(e.target.files?.[0]??null)} required disabled={busy}/></label><button className={primary} disabled={busy||!file}><Plus className="h-4 w-4"/>Anexar proposta</button></form>}
    </section>}
-   {tab==="historico"&&<section className="space-y-4 text-sm">
+   {!followUp && tab==="historico"&&<section className="space-y-4 text-sm">
      <form onSubmit={e=>{e.preventDefault();void post("note",{notes:note},()=>setNote(""));}} className="space-y-2"><label>Registar contacto ou interacção<textarea className={field} value={note} onChange={e=>setNote(e.target.value)} maxLength={4000} required disabled={busy}/></label><button className={primary} disabled={busy||!note.trim()}><Plus className="h-4 w-4"/>Registar</button></form>
      <h3 className="font-semibold text-klasse-green">Últimas interacções</h3>
      {!history.length&&<p className="text-muted-foreground">Sem interacções registadas.</p>}
