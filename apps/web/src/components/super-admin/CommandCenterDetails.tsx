@@ -7,7 +7,7 @@ const actions = [
   { href: "/super-admin/analise/infra", label: "Recursos da base de dados", icon: Database },
   { href: "/super-admin/analise/utilizacao", label: "Utilização do produto", icon: BarChart3 },
   { href: "/super-admin/analise/pagamentos", label: "Subscrições e receita SaaS", icon: ChartNoAxesColumn },
-  { href: "/super-admin/analise/comercial", label: "Gestão comercial", icon: Handshake },
+  { href: "/super-admin/crm", label: "Gestão comercial", icon: Handshake },
   { href: "/super-admin/analise/marketing", label: "Marketing e parceiros", icon: Megaphone },
   { href: "/super-admin/analise/actividade", label: "Actividade recente", icon: History },
   { href: "/super-admin/ferramentas", label: "Ferramentas", icon: Settings },

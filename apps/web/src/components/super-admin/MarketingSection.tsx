@@ -72,8 +72,8 @@ export default function MarketingSection() {
           <p className="text-sm text-muted-foreground font-medium">Pipeline de prospecção e suporte a parceiros.</p>
         </div>
         <div className="flex gap-2">
-           <Link href="/super-admin/parceiros" className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
-              GERIR PARCEIROS
+           <Link href="/super-admin/crm" className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
+              GERIR CRM
            </Link>
            <Link href="/super-admin/marketing" className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
               MATERIAIS
