@@ -83,7 +83,8 @@ export default function Page() {
       setOk('Senha alterada com sucesso.')
       // Auditoria (client): senha alterada
       recordAuditClient({ portal: 'outro', acao: 'SENHA_ALTERADA', entity: 'usuario' }).catch(() => null)
-      setTimeout(() => router.replace('/redirect'), 800)
+      const destination = new URLSearchParams(window.location.search).get('destino') === 'equipa' ? '/crm/equipa' : '/redirect'
+      setTimeout(() => router.replace(destination), 800)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       setError(msg)

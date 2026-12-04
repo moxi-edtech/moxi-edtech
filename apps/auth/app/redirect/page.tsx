@@ -320,6 +320,21 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
   };
 
   const tenants = await getUserTenants(user.id);
+  const requestedTeam = normalizeRedirectTarget(params.redirect, bases.k12);
+  const explicitTeam = requestedTeam && new URL(requestedTeam).pathname === "/crm/equipa";
+  if (tenants.length === 0 || explicitTeam) {
+    const {data: crmAccess, error: crmError} = await (supabase as any).rpc("crm_internal_access");
+    if (!crmError && ["comercial","implementacao","suporte","financeiro","tecnologia"].includes(crmAccess)) {
+      const destination = `${bases.k12.replace(/\/$/, "")}${forcePasswordChange ? "/mudar-senha?destino=equipa" : "/crm/equipa"}`;
+      if (session?.access_token && session?.refresh_token && shouldUseSessionHandoff(destination,bases.k12)) {
+        redirect(buildSessionHandoffUrl(destination, createSessionHandoffPayload({
+          accessToken:session.access_token,refreshToken:session.refresh_token,destination
+        })));
+      }
+      redirect(destination);
+    }
+  }
+
   const cachedContext = await getTenantContextCookieForUser(user.id);
   const cachedTenant =
     cachedContext

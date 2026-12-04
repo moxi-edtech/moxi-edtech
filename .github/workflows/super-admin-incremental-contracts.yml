@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/ops/tests/super_admin_diagnostics*'
+      - 'supabase/ops/tests/internal_crm_team.sql'
       - '.github/workflows/super-admin-incremental-contracts.yml'
 permissions:
   contents: read
@@ -41,3 +42,28 @@ jobs:
           persist-credentials: false
       - name: Verify actual PostgREST JWT role enforcement on disposable fixture
         run: bash supabase/ops/tests/super_admin_diagnostics_rest_contract.sh
+
+
+  internal-crm-access-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: crm_contract_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture
+      PGDATABASE: crm_contract_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify internal CRM authorization and revocation without historical replay
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/internal_crm_team.sql
