@@ -1,5 +1,7 @@
 "use client";
 
+import { SchoolContactsCard } from "@/components/super-admin/SchoolContactsCard";
+import { readSchoolContacts } from "@/lib/crm/school-contacts";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { type ReactNode } from "react";
@@ -46,6 +48,7 @@ import { Select } from "@/components/ui/Select";
 interface OnboardingRequest {
   id: string;
   created_at: string;
+  updated_at: string | null;
   status: 'pendente' | 'em_configuracao' | 'activo' | 'cancelado';
   escola_nome: string;
   escola_nif: string | null;
@@ -82,6 +85,8 @@ interface OnboardingUpload {
   onboarding_id: string;
   step_code: string;
   file_path: string;
+  original_name?: string | null;
+  intake_category?: string | null;
   status: "pendente" | "processando" | "aprovado" | "rejeitado";
   rejection_reason: string | null;
   created_by: "escola" | "parceiro";
@@ -409,9 +414,10 @@ export default function SuperAdminOnboardingPage() {
       : 'essencial';
     setNewSchoolPlano(validPlan);
     
-    setNewSchoolAdminEmail(selectedRequest.escola_email || '');
-    setNewSchoolAdminTelefone(selectedRequest.escola_tel || '');
-    setNewSchoolAdminNome(selectedRequest.director_nome || '');
+    const director = readSchoolContacts(selectedRequest.utilizadores).find(c=>c.funcao === "direcao");
+    setNewSchoolAdminEmail(director?.email || '');
+    setNewSchoolAdminTelefone(director?.telefone || selectedRequest.escola_tel || '');
+    setNewSchoolAdminNome(director?.nome || selectedRequest.director_nome || '');
     
     // Fetch schools list for the linking tab
     fetchSchools();
@@ -1018,6 +1024,7 @@ export default function SuperAdminOnboardingPage() {
                       </div>
                     </div>
 
+                    <SchoolContactsCard key={selectedRequest.id} id={selectedRequest.id} utilizadores={selectedRequest.utilizadores} updatedAt={selectedRequest.updated_at} disabled={selectedRequest.status === "cancelado"} onSaved={saved=>setRequests(old=>old.map(r=>r.id===selectedRequest.id?{...r,...saved}:r))}/>
                     {/* Resumo Académico */}
                     <div className="bg-muted rounded-xl p-4 space-y-3 border border-border">
                       <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Perfil Académico & Potencial</h4>
@@ -1025,6 +1032,7 @@ export default function SuperAdminOnboardingPage() {
                         <div>
                           <p className="text-[9px] font-bold text-muted-foreground uppercase">Estimativa Alunos</p>
                           <p className="text-sm font-bold text-foreground">{selectedRequest.financeiro?.total_alunos || 0}</p>
+                          <p className="text-xs text-muted-foreground">Ano lectivo: {selectedRequest.ano_letivo || "Por indicar"}</p>
                         </div>
                         <div>
                           <p className="text-[9px] font-bold text-muted-foreground uppercase">Faturação Est.</p>
@@ -1261,7 +1269,9 @@ export default function SuperAdminOnboardingPage() {
                     <div className="space-y-3">
                       <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Arquivo</h4>
                       <div className="rounded-xl border border-border bg-card p-4">
-                        <p className="text-sm font-mono break-all text-foreground">{selectedUpload.file_path}</p>
+                        {selectedUpload.intake_category && <p className="text-xs text-muted-foreground">{({alunos:"Alunos e turmas",bolseiros:"Bolseiros",pagamentos:"Pagamentos e dívidas",horarios:"Horários",estrutura:"Estrutura académica",outros:"Outros"} as Record<string,string>)[selectedUpload.intake_category]}</p>}
+                        <p className="text-sm break-all text-foreground">{selectedUpload.original_name || selectedUpload.file_path.split("/").pop()}</p>
+                        <a className="mt-2 inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium" href={`/api/super-admin/onboarding/uploads/${selectedUpload.id}/download`}><FileText size={16}/> Descarregar ficheiro</a>
                       </div>
                     </div>
 

@@ -113,3 +113,48 @@ DO $$BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE user_id='00000000-0000-0000-0000-000000000001' AND entity='crm_leads') THEN RAISE EXCEPTION 'missing audit actor'; END IF;
 END$$;
 SELECT 'internal CRM regression checks passed' AS result;
+
+-- Disposable fixture for incremental document permissions; stub the old registration RPC.
+CREATE ROLE service_role;
+CREATE SCHEMA storage;
+GRANT USAGE ON SCHEMA storage TO anon,authenticated,service_role;
+CREATE TABLE storage.buckets(id text PRIMARY KEY, public boolean, allowed_mime_types text[]);
+INSERT INTO storage.buckets VALUES ('onboarding',true,ARRAY['text/csv']);
+CREATE TABLE storage.objects(bucket_id text,name text);
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+GRANT SELECT,INSERT ON storage.objects TO anon,authenticated;
+CREATE POLICY fixture_other_permissive ON storage.objects FOR ALL USING(true) WITH CHECK(true);
+INSERT INTO storage.objects VALUES('onboarding','private.csv'),('other','other.csv');
+CREATE TABLE public.onboarding_requests(id uuid PRIMARY KEY,tracking_token text UNIQUE,status text);
+CREATE TABLE public.onboarding_steps(onboarding_id uuid,step_code text,owner_type text);
+CREATE TABLE public.onboarding_uploads(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),onboarding_id uuid,step_code text,file_path text,created_by text);
+GRANT ALL ON public.onboarding_requests,public.onboarding_steps,public.onboarding_uploads TO service_role;
+INSERT INTO public.onboarding_requests VALUES('00000000-0000-0000-0000-000000000010','AAAA-BBBB-CCCC','pendente'),('00000000-0000-0000-0000-000000000011','DDDD-EEEE-FFFF','cancelado');
+INSERT INTO public.onboarding_steps VALUES('00000000-0000-0000-0000-000000000010','planilhas','escola');
+CREATE FUNCTION public.create_onboarding_upload_by_token(text,text,text,text,uuid) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_upload public.onboarding_uploads%ROWTYPE;
+BEGIN INSERT INTO public.onboarding_uploads(onboarding_id,step_code,file_path,created_by) SELECT id,$2,$3,$4 FROM public.onboarding_requests WHERE tracking_token=$1 RETURNING * INTO v_upload;
+RETURN jsonb_build_object('ok',true,'upload',to_jsonb(v_upload)); END$$;
+GRANT EXECUTE ON FUNCTION public.create_onboarding_upload_by_token(text,text,text,text,uuid) TO anon,authenticated;
+\ir ../../migrations/20280113000000_crm_onboarding_private_documents.sql
+SET ROLE anon;
+DO $$BEGIN
+ IF EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='onboarding') THEN RAISE EXCEPTION 'anon storage leak'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='other') THEN RAISE EXCEPTION 'other bucket regression'; END IF;
+ IF has_function_privilege(current_user,'public.crm_register_school_upload(text,text,text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'unexpected registration permission'; END IF;
+END$$;
+RESET ROLE;
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+DO $$BEGIN IF EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='onboarding') THEN RAISE EXCEPTION 'ordinary user saw files'; END IF; END$$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+DO $$BEGIN IF NOT EXISTS(SELECT 1 FROM storage.objects WHERE bucket_id='onboarding') THEN RAISE EXCEPTION 'admin download blocked'; END IF; END$$;
+RESET ROLE;
+SET ROLE service_role;
+DO $$DECLARE v_result jsonb; BEGIN
+ v_result:=public.crm_register_school_upload('AAAA-BBBB-CCCC','planilhas','00000000-0000-0000-0000-000000000010/planilhas/bolseiros.csv','bolseiros','Lista bolsa.csv');
+ IF NOT (v_result->>'ok')::boolean THEN RAISE EXCEPTION 'valid registration failed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.onboarding_uploads WHERE intake_category='bolseiros' AND original_name='Lista bolsa.csv') THEN RAISE EXCEPTION 'category missing'; END IF;
+END$$;
+RESET ROLE;
+SELECT 'CRM document intake regression checks passed' AS result;

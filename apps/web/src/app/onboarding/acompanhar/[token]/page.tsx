@@ -561,6 +561,8 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
   const [uploads, setUploads] = useState<OnboardingUpload[]>([]);
   const [selectedStep, setSelectedStep] = useState<string>("");
   const [uploading, setUploading] = useState(false);
+  const [categoria, setCategoria] = useState("alunos");
+  const [checkModel, setCheckModel] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [stagedRows, setStagedRows] = useState<any[]>([]);
@@ -639,7 +641,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
       setSetupHandoff(data.setup_handoff || null);
       
       const pendingSchoolStep = data.steps.find(
-        (s: OnboardingStep) => s.status !== "concluido" && getStepMeta(s.step_code, s.owner_type).uploadableBySchool
+        (s: OnboardingStep) => ["planilhas","docs_legais"].includes(s.step_code) && getStepMeta(s.step_code, s.owner_type).uploadableBySchool
       );
       if (pendingSchoolStep) {
         setSelectedStep(pendingSchoolStep.step_code);
@@ -661,6 +663,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setSelectedFile(e.target.files[0]);
+      setIsEditingErrors(false);
       setValidationErrors([]);
     }
   };
@@ -901,6 +904,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
     formData.append("file", cleanedFile);
     formData.append("step_code", selectedStep);
     formData.append("created_by", "escola");
+    formData.append("categoria", selectedStep === "planilhas" ? categoria : "outros");
     
     try {
       const response = await fetch(`/api/onboarding/${token}/upload`, {
@@ -913,7 +917,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
         throw new Error(data.error || "Erro ao realizar upload");
       }
 
-      toast.success("Documento enviado e validado com sucesso!");
+      toast.success("Documento enviado. A equipa KLASSE fará a revisão.");
       setSelectedFile(null);
       setStagedRows([]);
       setInvalidRows([]);
@@ -941,7 +945,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
     setUploading(true);
     setValidationErrors([]);
 
-    if (selectedStep === "planilhas") {
+    if (selectedStep === "planilhas" && checkModel) {
       const nameLower = selectedFile.name.toLowerCase();
       if (nameLower.endsWith(".csv") || nameLower.endsWith(".xlsx") || nameLower.endsWith(".xls")) {
         const result = await validateSpreadsheet(selectedFile);
@@ -965,6 +969,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
     formData.append("file", selectedFile);
     formData.append("step_code", selectedStep);
     formData.append("created_by", "escola");
+    formData.append("categoria", selectedStep === "planilhas" ? categoria : "outros");
 
     try {
       const response = await fetch(`/api/onboarding/${token}/upload`, {
@@ -1025,10 +1030,10 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
   const completedSteps = steps.filter(s => s.status === "concluido").length;
   const progressPercent = steps.length > 0 ? Math.round((completedSteps / steps.length) * 100) : 0;
   const schoolUploadableSteps = steps.filter(
-    (step) => step.status !== "concluido" && getStepMeta(step.step_code, step.owner_type).uploadableBySchool
+    (step) => ["pendente","em_configuracao"].includes(request.status) && ["planilhas","docs_legais"].includes(step.step_code) && getStepMeta(step.step_code, step.owner_type).uploadableBySchool
   );
   const lifecycleMeta = getLifecycleMeta(request.status, steps, operationalReadiness);
-  const nextSchoolStep = schoolUploadableSteps[0] ?? null;
+  const nextSchoolStep = schoolUploadableSteps.find(step=>step.status !== "concluido") ?? null;
   const stageStallMeta = request.status !== "activo" ? getStageStallMeta(steps) : null;
   const workflowActionMeta = getWorkflowActionMeta(request, steps, uploads, nextSchoolStep);
   const setupIncompleteAfterProvisioning =
@@ -1870,6 +1875,12 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                     </div>
                   )}
                   
+                  {selectedStep === "planilhas" && <div className="space-y-2">
+                    <label className="block text-xs font-semibold">Tipo de informação<select value={categoria} onChange={e=>{setCategoria(e.target.value);setCheckModel(false);}} className="mt-1 w-full rounded-xl border border-zinc-200 bg-white p-2 text-sm">
+                      <option value="alunos">Lista de alunos e turmas</option><option value="bolseiros">Lista de bolseiros</option><option value="pagamentos">Pagamentos e dívidas</option><option value="horarios">Horários</option><option value="estrutura">Cursos, classes e disciplinas</option><option value="outros">Outras informações</option>
+                    </select></label>
+                    {categoria === "alunos" && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={checkModel} onChange={e=>setCheckModel(e.target.checked)}/> Estou a usar o modelo KLASSE e quero conferir os campos antes de enviar</label>}
+                  </div>}
                   <div className="border border-dashed border-zinc-200 rounded-lg p-5 text-center bg-zinc-50/50 hover:bg-zinc-50/80 transition-colors relative cursor-pointer">
                     <input 
                       type="file" 
@@ -1879,11 +1890,11 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                     />
                     <UploadCloud className="w-8 h-8 text-zinc-400 mx-auto mb-2" />
                     <p className="text-xs font-semibold text-zinc-600">{selectedFile ? selectedFile.name : "Clique ou arraste um arquivo"}</p>
-                    <p className="text-[9px] text-zinc-400 mt-1">PDF, imagem, Excel (.xlsx/.xls) ou CSV até 10MB</p>
+                    <p className="text-[9px] text-zinc-400 mt-1">Excel, CSV, Word, PDF ou imagem até 4 MB</p>
                   </div>
 
                   <div className="rounded-lg border border-amber-100 bg-amber-50 p-3 text-[10px] leading-relaxed text-amber-800">
-                    Para planilhas, damos preferência a Excel (.xlsx) ou aos modelos oficiais CSV. Antes do envio, o portal valida colunas e erros básicos para evitar retrabalho.
+                    Envie o ficheiro que a escola já possui. Não precisa alterar os cabeçalhos nem utilizar um modelo. A equipa KLASSE fará a revisão.
                   </div>
                   
                   <button
@@ -1927,7 +1938,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
               <div className="space-y-1">
                 <h3 className="font-bold text-zinc-900 text-sm">Modelos de Planilhas</h3>
                 <p className="text-xs text-zinc-500 leading-relaxed">
-                  Baixe os modelos oficiais abaixo para preencher os dados solicitados na etapa de planilhas.
+                  Modelos opcionais, apenas para referência. Envie os ficheiros da escola como estão.
                 </p>
               </div>
               <div className="space-y-2">

@@ -1,3 +1,4 @@
+import { schoolContactsSchema } from "@/lib/crm/school-contacts";
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../../packages/commercial-pricing";
@@ -30,6 +31,7 @@ type PublicOnboardingPayload = {
   };
   financeiro?: Record<string, unknown>;
   utilizadores?: {
+    contactos_primeiro_acesso?: unknown;
     principal?: {
       nome?: string;
       tel?: string;
@@ -106,6 +108,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Payload inválido." }, { status: 400 });
     }
 
+    const contacts = schoolContactsSchema.safeParse(body.utilizadores?.contactos_primeiro_acesso ?? []);
+    if (!contacts.success) return NextResponse.json({ok:false,error:"Confira os contactos para os primeiros acessos."},{status:400});
+    const year = text(body.ano_letivo, 16) || String(new Date().getFullYear());
+    if (!/^\d{4}$/.test(year) || Number(year)<2000 || Number(year)>2100) return NextResponse.json({ok:false,error:"Ano lectivo inválido."},{status:400});
     const escolaNome = text(body.escola_nome);
     const escolaNif = text(body.escola_nif, 32);
     const planoInteresse = VALID_PLANS.has(text(body.plano_interesse, 32))
@@ -141,11 +147,6 @@ export async function POST(request: Request) {
     const turnos = normalizeTurnos(body.turnos);
     const parceiroRef = text(body.parceiro_ref, 32).toUpperCase();
     const principal = body.utilizadores?.principal ?? {};
-    const contactoPrincipal = {
-      nome: text(principal.nome),
-      telefone: text(principal.tel, 64),
-      email: text(body.escola_email, 160),
-    };
 
     const financeiro = {
       ...(body.financeiro && typeof body.financeiro === "object" ? body.financeiro : {}),
@@ -175,13 +176,13 @@ export async function POST(request: Request) {
       escola_email: text(body.escola_email, 160),
       director_nome: text(body.director_nome, 160),
       director_tel: text(body.director_tel, 64),
-      ano_letivo: text(body.ano_letivo, 16) || "2026",
+      ano_letivo: year,
       classes: classes as any,
       turnos: turnos as any,
       faixa_propina: text(body.faixa_propina, 64),
       financeiro: financeiro as any,
       utilizadores: {
-        ...(body.utilizadores && typeof body.utilizadores === "object" ? body.utilizadores : {}),
+        contactos_primeiro_acesso: contacts.data,
         principal: {
           nome: text(principal.nome),
           tel: text(principal.tel, 64),
@@ -192,13 +193,10 @@ export async function POST(request: Request) {
       notas_admin: `Pedido criado pelo formulário público de onboarding${parceiroRef ? ` com referência ${parceiroRef}` : ""}.`,
       curriculum_preset: curriculumPreset,
       niveis_ensino: inferNiveisEnsino(classes) as any,
-      contacto_secretaria: contactoPrincipal as any,
-      contacto_financeiro: contactoPrincipal as any,
-      contacto_pedagogico: {
-        nome: text(body.director_nome, 160) || contactoPrincipal.nome,
-        telefone: text(body.director_tel, 64) || contactoPrincipal.telefone,
-        email: contactoPrincipal.email,
-      } as any,
+      // Contacts are requests for access, not authorization to create accounts.
+      contacto_secretaria: null,
+      contacto_financeiro: null,
+      contacto_pedagogico: null,
     } as any);
 
     if (error) {

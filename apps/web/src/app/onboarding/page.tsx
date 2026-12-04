@@ -2,6 +2,8 @@
 // Build trigger: synchronizing with remote environment
 "use client";
 
+import { SchoolContactsFields } from "@/components/super-admin/SchoolContactsFields";
+import { schoolContactsSchema, schoolYearOptions, type SchoolContact } from "@/lib/crm/school-contacts";
 import { useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../packages/commercial-pricing";
@@ -58,6 +60,7 @@ interface FormData {
   // Passo 4 — Utilizadores
   utilizadores: {
     principal: { nome: string; tel: string; nivel_exp: string };
+    contactos_primeiro_acesso: SchoolContact[];
   };
   // Passo 5 — Financeiro
   financeiro: {
@@ -170,7 +173,7 @@ const FORM_INICIAL: FormData = {
   escola_morada: "", escola_municipio: "", escola_provincia: "Luanda",
   escola_tel: "", escola_email: "",
   director_nome: "", director_tel: "",
-  ano_letivo: "2026",
+  ano_letivo: String(new Date().getFullYear()),
   classes: CLASSES_INICIAL,
   turnos: ["M"],
   total_alunos: "",
@@ -184,6 +187,7 @@ const FORM_INICIAL: FormData = {
   },
   utilizadores: {
     principal: { nome: "", tel: "", nivel_exp: "" },
+    contactos_primeiro_acesso: [],
   },
   financeiro: {
     data_inicio: "", dia_vencimento: "", mes_inicio: "2",
@@ -352,6 +356,8 @@ function OnboardingContent() {
 
   // ── Submit ───────────────────────────────────────────────────────────────
   async function submeter() {
+    const contacts = schoolContactsSchema.safeParse(form.utilizadores.contactos_primeiro_acesso);
+    if (!contacts.success) { setPasso(4); setErro("Confira nome, e-mail individual e telefone de cada responsável."); return; }
     setSubmitting(true);
     setErro(null);
     const response = await fetch("/api/onboarding", {
@@ -561,6 +567,10 @@ function OnboardingContent() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-4">
+                <div><Label optional>E-mail institucional</Label><Input type="email" value={form.escola_email} onChange={e=>update("escola_email",e.target.value)}/></div>
+                <div><Label optional>Telefone institucional</Label><Input type="tel" value={form.escola_tel} onChange={e=>update("escola_tel",e.target.value)}/></div>
+              </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label required>Nome do Director(a)</Label>
@@ -816,8 +826,13 @@ function OnboardingContent() {
                 />
               </div>
 
+              <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                <h2 className="font-semibold text-klasse-green">Primeiros acessos</h2>
+                {erro && <p role="alert" className="text-sm text-red-600">{erro}</p>}
+                <SchoolContactsFields value={form.utilizadores.contactos_primeiro_acesso} onChange={contactos_primeiro_acesso=>setForm(f=>({...f,utilizadores:{...f.utilizadores,contactos_primeiro_acesso}}))}/>
+              </div>
               <div>
-                <Label required>Experiência com Informática</Label>
+                <Label optional>Experiência com Informática</Label>
                 <Select
                   value={form.utilizadores.principal.nivel_exp}
                   onChange={e => updateUtil("nivel_exp", e.target.value)}
@@ -848,8 +863,7 @@ function OnboardingContent() {
                 <div>
                   <Label required>Ano Lectivo</Label>
                   <Select value={form.ano_letivo} onChange={e => update("ano_letivo", e.target.value)}>
-                    <option value="2026">2026 (Próximo)</option>
-                    <option value="2025">2025 (Corrente)</option>
+                    {schoolYearOptions().map(year=><option key={year} value={String(year)}>{year}</option>)}
                   </Select>
                 </div>
                 <div>

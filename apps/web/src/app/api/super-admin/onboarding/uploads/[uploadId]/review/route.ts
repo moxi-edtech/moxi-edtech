@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { supabaseRouteClient } from "@/lib/supabaseServer";
-import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
+import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
 
 export const dynamic = "force-dynamic";
 
@@ -11,23 +10,10 @@ const ReviewSchema = z.object({
 });
 
 async function requireSuperAdmin() {
-  const supabase = await supabaseRouteClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  const user = session?.user ?? null;
-  if (!user) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 }) };
-  }
-
-  const role = user.app_metadata?.role ?? user.user_metadata?.role ?? null;
-
-  if (!isSuperAdminRole(typeof role === "string" ? role : null)) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 }) };
-  }
-
-  return { ok: true as const, supabase };
+  const auth = await requireCrmRoute();
+  if (!auth.ok) return auth;
+  if (auth.area !== "admin") return {ok:false as const,response:NextResponse.json({ok:false,error:"Sem permissão."},{status:403})};
+  return auth;
 }
 
 export async function POST(
@@ -121,15 +107,15 @@ export async function POST(
     let stepStatus: "pendente" | "em_progresso" | "concluido" = "pendente";
     let completedAt: string | null = null;
 
-    if (approvedUploads.length > 0) {
+    if (activeUploads.length > 0) {
+      stepStatus = "em_progresso";
+    } else if (approvedUploads.length > 0) {
       stepStatus = "concluido";
       const completionCandidates = approvedUploads
         .map((item) => item.updated_at || item.created_at || null)
         .filter((value): value is string => typeof value === "string")
         .sort();
       completedAt = completionCandidates[completionCandidates.length - 1] ?? new Date().toISOString();
-    } else if (activeUploads.length > 0) {
-      stepStatus = "em_progresso";
     }
 
     const { error: updateStepError } = await auth.supabase
