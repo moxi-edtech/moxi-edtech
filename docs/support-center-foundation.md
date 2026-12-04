@@ -1,0 +1,4 @@
+# KLASSE Support Center — foundation
+First increment: report on explicit user confirmation, automatic operation and optional correlation metadata, optional note. Existing AI widget is preserved. The report is independent of the failed operation. No automatic retry of writes. Client-observed correlation is a hint, never proof of an authoritative incident. Do not ingest raw errors, URLs, headers, request bodies or stack traces.
+Release gates: incremental PostgreSQL 17 test for RLS and password rotation; verify active membership, cross-school and cross-user access, concurrent duplicate submission; verify authenticated UI and Super Admin queue. No migration or deployment to production until approved.
+Next: operator queue UI, state machine, messages, notifications, attachments, rate limits, pagination, wider operation instrumentation and retention. The first API is a bounded internal read, not the complete queue.
