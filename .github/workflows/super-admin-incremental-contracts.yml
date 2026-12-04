@@ -5,6 +5,8 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/ops/tests/super_admin_diagnostics*'
       - 'supabase/ops/tests/internal_crm_team.sql'
+      - 'supabase/ops/tests/crm_commercial_workflow*'
+      - 'supabase/ops/tests/run_crm_commercial_workflow_contract.sh'
       - 'supabase/ops/tests/crm_enrollment_scholarship_contract.sql'
       - 'supabase/ops/tests/crm_batch_canonical_fixture.py'
       - '.github/workflows/super-admin-incremental-contracts.yml'
@@ -71,3 +73,27 @@ jobs:
         run: |
           python3 supabase/ops/tests/crm_batch_canonical_fixture.py > /tmp/crm-canonical-fixture.sql
           psql -X -v ON_ERROR_STOP=1 -v crm_canonical_fixture=/tmp/crm-canonical-fixture.sql -f supabase/ops/tests/crm_enrollment_scholarship_contract.sql
+
+  crm-commercial-workflow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: crm_commercial_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture
+      PGDATABASE: crm_commercial_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate commercial conversion and authorization without historical replay
+        run: bash supabase/ops/tests/run_crm_commercial_workflow_contract.sh

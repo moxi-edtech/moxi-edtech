@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Plus, Pencil, UsersRound, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { Plus, Pencil, UsersRound, ChevronLeft, ChevronRight, RefreshCw, LayoutGrid, List, Clock, Eye } from "lucide-react";
+import CommercialLeadFiche from "./CommercialLeadFiche";
+import CommercialPipeline from "@/components/crm/CommercialPipeline";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { useWorkspaceGuard, useSuperAdminWorkspace, WorkspaceLink } from "./workspace-navigation";
 
@@ -18,8 +20,10 @@ const endpoint = "/api/super-admin/crm/operations";
 
 export default function InternalCrm() {
   const [tab, setTab] = useState<"leads" | "team">("leads");
+  const [view, setView] = useState<"kanban" | "lista">("kanban");
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Payload | null>(null);
+  const [ficheId,setFicheId]=useState<string|null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -82,26 +86,41 @@ export default function InternalCrm() {
   const canEdit = data?.access.editLeads === true;
   const canViewSchools = !data || manageTeam || ["comercial","implementacao"].includes(data.access.area);
   const ownerName = (id: string | null) => owners.find(m => m.user_id === id)?.nome ?? "Sem responsável";
-  return <section className="space-y-4 text-sm">
+  const leadAction = (l: Lead) => <div className="flex flex-wrap gap-2">{manageTeam&&<button className={secondary} onClick={()=>setFicheId(l.id)}><Eye className="h-4 w-4"/>Ficha comercial</button>}{l.onboarding_request_id || l.etapa === "ganho"
+    ? (manageTeam ? <WorkspaceLink className={secondary} href={l.onboarding_request_id ? `/super-admin/onboarding?request=${encodeURIComponent(l.onboarding_request_id)}` : "/super-admin/onboarding"}>Ver activação</WorkspaceLink> : <span>Em activação</span>)
+    : canEdit ? <button className={secondary} onClick={() => open({kind:"edit",lead:l})}><Pencil className="h-4 w-4" />Editar</button> : <span>Consulta</span>}</div>;
+  return <section className="min-w-0 space-y-4 text-sm">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-xl font-semibold text-klasse-green">Gestão comercial</h1><p className="text-muted-foreground">{manageTeam ? "Acompanhe as escolas interessadas e organize a sua equipa." : "Acompanhe as escolas sob a sua responsabilidade."}</p></div>
+      <div><h1 className="text-xl font-semibold text-klasse-green">CRM</h1><p className="text-muted-foreground">{manageTeam ? "Acompanhe as escolas interessadas e organize a sua equipa." : "Acompanhe as escolas sob a sua responsabilidade."}</p></div>
       {(canEdit || manageTeam) && <button className={primary} onClick={() => open({ kind: tab === "team" ? "member" : "new" })} disabled={busy}><Plus className="h-4 w-4" />{tab === "team" ? "Adicionar colaborador" : "Nova escola interessada"}</button>}
     </header>
     <nav className="flex flex-wrap gap-2" aria-label="Gestão comercial">
       <button className={secondary} aria-pressed={tab === "leads"} onClick={() => setTab("leads")}>{manageTeam ? "Escolas interessadas" : "Minhas escolas"}</button>
       {manageTeam && <><button className={secondary} aria-pressed={tab === "team"} onClick={() => setTab("team")}><UsersRound className="h-4 w-4" />Minha equipa</button>
       <WorkspaceLink className={secondary} href="/super-admin/onboarding">Activação de escolas</WorkspaceLink>
-      <WorkspaceLink className={secondary} href="/super-admin/analise/comercial">Resultados</WorkspaceLink></>}
+      <WorkspaceLink className={secondary} href="/super-admin/analise/comercial">Resultados</WorkspaceLink>
+      <WorkspaceLink className={secondary} href="/super-admin/parceiros">Parceiros</WorkspaceLink>
+      <WorkspaceLink className={secondary} href="/super-admin/comissoes">Comissões</WorkspaceLink></>}
     </nav>
     {error && <div role="alert" className="rounded-xl border border-red-300 p-3 text-red-600">{error} <button onClick={() => void load()} className={secondary}><RefreshCw className="h-4 w-4" />Actualizar</button></div>}
     {loading ? <p role="status">A carregar…</p> : data && (!canViewSchools ? <p className="rounded-xl border border-border bg-card p-4">A sua área ainda não tem ferramentas disponíveis.</p> : tab === "leads" ? <>
-      <div className="overflow-x-auto rounded-xl border border-border bg-card" role="region" tabIndex={0} aria-label="Escolas interessadas">
-        <table className="w-full text-left"><thead className="bg-muted text-muted-foreground"><tr>{["Escola", "Etapa", "Responsável", "Próximo passo", "Acções"].map(x => <th key={x} scope="col" className="p-3 font-medium">{x}</th>)}</tr></thead>
-          <tbody>{data.leads.map(l => <tr key={l.id} className="border-t border-border"><td className="p-3 font-medium">{l.nome_escola}<div className="text-xs text-muted-foreground">{l.nome_contacto} {l.telefone}</div></td><td className="p-3">{commercialStatusLabel(l.etapa)}</td><td className="p-3">{ownerName(l.internal_owner_id)}</td><td className="p-3">{l.proxima_acao ?? "—"}{l.proxima_acao_data && <div className="text-xs text-muted-foreground">{new Date(l.proxima_acao_data).toLocaleString("pt-AO")}</div>}</td><td className="p-3">{l.onboarding_request_id || l.etapa === "ganho" ? (manageTeam ? <WorkspaceLink className={secondary} href="/super-admin/onboarding">Ver activação</WorkspaceLink> : <span>Em activação</span>) : canEdit ? <button className={secondary} onClick={() => open({kind:"edit",lead:l})}><Pencil className="h-4 w-4" />Editar</button> : <span>Consulta</span>}</td></tr>)}</tbody></table>
-        {!data.leads.length && <p className="p-5 text-muted-foreground">Ainda não há escolas interessadas.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold text-foreground">Negociações comerciais</h2>
+        <div className="flex gap-2"><button className={secondary} aria-pressed={view==="kanban"} onClick={()=>setView("kanban")}><LayoutGrid className="h-4 w-4"/>Kanban</button><button className={secondary} aria-pressed={view==="lista"} onClick={()=>setView("lista")}><List className="h-4 w-4"/>Lista</button></div>
       </div>
-      <div className="flex items-center justify-between"><span>{data.total} {data.total === 1 ? "escola" : "escolas"}</span><div className="flex gap-2"><button className={secondary} disabled={page===0} onClick={() => setPage(p=>p-1)}><ChevronLeft className="h-4 w-4" />Anterior</button><button className={secondary} disabled={(page+1)*50>=data.total} onClick={()=>setPage(p=>p+1)}>Seguinte<ChevronRight className="h-4 w-4" /></button></div></div>
+      {view === "kanban" ? <CommercialPipeline leads={data.leads} stages={Object.entries(stages).map(([id,label])=>({id,label}))} renderLead={l=><article className="space-y-3 rounded-xl border border-border bg-card p-3 shadow-sm">
+        <div className="min-w-0"><p className="break-words font-semibold text-foreground">{l.nome_escola}</p><p className="break-words text-xs text-muted-foreground">{[l.nome_contacto,l.telefone].filter(Boolean).join(" · ") || "Contacto por indicar"}</p></div>
+        <p className="text-xs text-muted-foreground">Responsável: {ownerName(l.internal_owner_id)}</p>
+        <div className="flex gap-2 rounded-xl border border-border bg-muted/30 p-2"><Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="break-words text-xs font-medium">{l.proxima_acao || "Sem próximo passo definido"}</p>{l.proxima_acao_data && <p className="text-xs text-muted-foreground">{new Date(l.proxima_acao_data).toLocaleString("pt-AO")}</p>}</div></div>
+        {leadAction(l)}
+      </article>}/> : <div className="overflow-x-auto rounded-xl border border-border bg-card" role="region" tabIndex={0} aria-label="Escolas interessadas">
+        <table className="w-full text-left"><thead className="bg-muted text-muted-foreground"><tr>{["Escola", "Etapa", "Responsável", "Próximo passo", "Acções"].map(x => <th key={x} scope="col" className="p-3 font-medium">{x}</th>)}</tr></thead>
+          <tbody>{data.leads.map(l => <tr key={l.id} className="border-t border-border"><td className="p-3 font-medium">{l.nome_escola}<div className="text-xs text-muted-foreground">{l.nome_contacto} {l.telefone}</div></td><td className="p-3">{commercialStatusLabel(l.etapa)}</td><td className="p-3">{ownerName(l.internal_owner_id)}</td><td className="p-3">{l.proxima_acao ?? "—"}{l.proxima_acao_data && <div className="text-xs text-muted-foreground">{new Date(l.proxima_acao_data).toLocaleString("pt-AO")}</div>}</td><td className="p-3">{leadAction(l)}</td></tr>)}</tbody></table>
+        {!data.leads.length && <p className="p-5 text-muted-foreground">Ainda não há escolas interessadas.</p>}
+      </div>}
+      <div className="flex items-center justify-between"><span>{data.total} {data.total === 1 ? "escola" : "escolas"} no total · página {page+1}</span><div className="flex gap-2"><button className={secondary} disabled={page===0} onClick={() => setPage(p=>p-1)}><ChevronLeft className="h-4 w-4" />Anterior</button><button className={secondary} disabled={(page+1)*50>=data.total} onClick={()=>setPage(p=>p+1)}>Seguinte<ChevronRight className="h-4 w-4" /></button></div></div>
     </> : <div className="grid gap-3 sm:grid-cols-2">{owners.map(m => <article key={m.user_id} className="rounded-xl border border-border bg-card p-4 space-y-2"><div className="flex justify-between gap-2"><strong>{m.nome}</strong><span className="rounded-full bg-muted px-2 py-1 text-xs">{m.ativo ? "Activo" : "Inactivo"}</span></div><p className="text-muted-foreground">{areas[m.area]}</p><button className={secondary} disabled={busy} onClick={()=>open({kind:"member-area",member:m})}><Pencil className="h-4 w-4"/>Alterar área</button>{" "}<button className={secondary} disabled={busy} onClick={()=>void execute({action:"member_status",user_id:m.user_id,ativo:!m.ativo},false)}>{m.ativo ? "Desactivar" : "Reactivar"}</button></article>)}{!owners.length && <p className="text-muted-foreground">Ainda não há colaboradores na equipa.</p>}</div>)}
+    {ficheId&&manageTeam&&<CommercialLeadFiche key={ficheId} id={ficheId} onClose={()=>setFicheId(null)} onChanged={()=>{workspace?.markChanged();void load();}}/>}
     <ModalShell open={!!modal} title={modal?.kind === "member-area" ? "Alterar área de trabalho" : modal?.kind === "member" ? "Adicionar colaborador" : modal?.kind === "edit" ? "Editar acompanhamento" : "Nova escola interessada"} onClose={()=>{if(!busy)setModal(null);}} mobileFullscreen>
       {modal && <form className="space-y-3" onSubmit={submit}>
         {modal.kind === "member-area" ? <><p className="font-semibold">{modal.member.nome}</p><label className="block">Área de trabalho<select className={field} name="area" defaultValue={modal.member.area}>{Object.entries(areas).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></> : modal.kind === "member" ? <><label className="block">E-mail do colaborador (conta existente)<input className={field} name="email" type="email" required /></label><label className="block">Área de trabalho<select className={field} name="area">{Object.entries(areas).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></> : <>

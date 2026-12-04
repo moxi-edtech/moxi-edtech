@@ -15,19 +15,7 @@ import {
   type PartnerLoginMember,
 } from "./partner-dashboard-model";
 
-export const CRM_PRESET_OPTIONS = [
-  { value: "pre_escolar", label: "Educação Pré-Escolar" },
-  { value: "primario_generico", label: "Ensino Primário (1ª à 6ª Classe)" },
-  { value: "esg_ciclo1", label: "Iº Ciclo do Ensino Secundário (7ª à 9ª Classe)" },
-  { value: "esg_puniv_cfb", label: "PUNIV - Ciências Físicas e Biológicas" },
-  { value: "esg_puniv_cej", label: "PUNIV - Ciências Económicas e Jurídicas" },
-  { value: "esg_puniv_cch", label: "PUNIV - Ciências Sociais e Humanas" },
-  { value: "tec_informatica", label: "Técnico de Informática" },
-  { value: "tec_contabilidade", label: "Técnico de Contabilidade" },
-  { value: "tec_informatica_gestao", label: "Técnico de Informática de Gestão" },
-  { value: "tec_saude_enfermagem", label: "Técnico de Enfermagem" },
-  { value: "tec_saude_analises", label: "Técnico de Análises Clínicas" },
-];
+import { CRM_PRESET_OPTIONS } from "@/lib/crm/commercial-fiche";
 
 type CrmLeadDetailsSheetProps = {
   open: boolean;
