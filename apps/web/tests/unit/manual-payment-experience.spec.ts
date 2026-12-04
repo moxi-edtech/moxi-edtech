@@ -63,7 +63,7 @@ test("financial admin has a mobile queue and both school roles can open the proo
     assert.doesNotMatch(code, /Depois da aprovação|não é extraída automaticamente/);
   }
   assert.match(preview, /href=\{href\} target="_blank"/);
-  assert.match(preview, /<iframe[^\n]+sandbox=""[^\n]+hidden[^\n]+md:block/);
+  assert.doesNotMatch(preview, /<iframe|<embed|<object/);
 });
 
 test("the PDF link is inside the review modal and closing returns to the originating queue action", () => {

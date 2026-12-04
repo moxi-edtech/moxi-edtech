@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/*manual_payment_receiving_v2.sql'
+      - 'supabase/migrations/*manual_receiving_history_and_proof_scope.sql'
+      - 'supabase/ops/tests/manual_receiving_history_*.sql'
+      - 'apps/web/src/features/financeiro/receiving-history.ts'
+      - 'apps/web/src/app/api/aluno/financeiro/comprovativos/route.ts'
       - 'supabase/ops/tests/manual_receiving_installed_*.sql'
       - 'supabase/ops/tests/manual_receiving_hash_concurrency.sh'
       - 'apps/web/src/features/financeiro/actions.ts'
@@ -42,6 +46,16 @@ jobs:
           set -euo pipefail
           changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- supabase/migrations/)
           test "$changed" = "supabase/migrations/20280109000000_manual_payment_receiving_v2.sql"
+      - name: Guard scope of receipt history incremental validation
+        if: github.event.pull_request.number == 535
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed=$(git diff --name-status "$BASE_SHA...$HEAD_SHA" -- supabase/migrations/)
+          test "$changed" = "$(printf 'A\t%s' 'supabase/migrations/20280110000000_manual_receiving_history_and_proof_scope.sql')"
+          git cat-file -e "$BASE_SHA:supabase/migrations/20280109000000_manual_payment_receiving_v2.sql"
       - name: Installed schema projection from current catalogue and synthetic actors
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_installed_bootstrap.sql
       - name: Apply only the original incremental migration
@@ -50,3 +64,9 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_installed_assert.sql
       - name: Concurrent identical proofs cannot enter different batches
         run: bash supabase/ops/tests/manual_receiving_hash_concurrency.sh
+      - name: Verify grouped history and proof read isolation
+        if: github.event.pull_request.number != 533
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_history_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280110000000_manual_receiving_history_and_proof_scope.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/manual_receiving_history_assert.sql
