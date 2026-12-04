@@ -1,6 +1,7 @@
 "use client";
 
 import { StudentIntakePreview } from "@/components/super-admin/StudentIntakePreview";
+import { OnboardingCommercialTermsCard } from "@/components/super-admin/OnboardingCommercialTermsCard";
 import { SchoolContactsCard } from "@/components/super-admin/SchoolContactsCard";
 import { readSchoolContacts } from "@/lib/crm/school-contacts";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
@@ -64,6 +65,7 @@ interface OnboardingRequest {
   cursos_curriculares?: unknown;
   estrutura_revisao_obrigatoria?: boolean;
   estrutura_conferida_em?: string | null;
+  condicoes_publicadas?: unknown;
   faixa_propina: string | null;
   classes: any;
   turnos: any;
@@ -1028,6 +1030,16 @@ export default function SuperAdminOnboardingPage() {
                       );
                     })()}
                     
+                    <OnboardingCommercialTermsCard
+                      key={`${selectedRequest.id}:${selectedRequest.updated_at ?? ""}`}
+                      id={selectedRequest.id}
+                      updatedAt={selectedRequest.updated_at}
+                      financeiro={selectedRequest.financeiro}
+                      publication={selectedRequest.condicoes_publicadas}
+                      disabled={selectedRequest.status === "cancelado"}
+                      onSaved={saved => setRequests(rows => rows.map(row => row.id === selectedRequest.id ? { ...row, ...saved } : row))}
+                    />
+
                     {/* Info Escola */}
                     <div className="space-y-3">
                       <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Informações Fiscais</h4>

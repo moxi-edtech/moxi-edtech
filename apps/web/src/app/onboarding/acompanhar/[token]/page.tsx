@@ -24,6 +24,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { pt } from "date-fns/locale";
 import { toast } from "sonner";
+import { commercialPlans, formatCommercialKz, readCommercialTerms, type CommercialTerms } from "@/lib/crm/onboarding-commercial-terms";
 import { getOperationalBlockerAction } from "@/lib/setupStateClient";
 
 interface OnboardingRequest {
@@ -557,6 +558,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
 
   const [loading, setLoading] = useState(true);
   const [request, setRequest] = useState<OnboardingRequest | null>(null);
+  const [commercialTerms, setCommercialTerms] = useState<CommercialTerms | null>(null);
   const [steps, setSteps] = useState<OnboardingStep[]>([]);
   const [uploads, setUploads] = useState<OnboardingUpload[]>([]);
   const [selectedStep, setSelectedStep] = useState<string>("");
@@ -635,6 +637,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
       }
 
       setRequest(data.request);
+      setCommercialTerms(readCommercialTerms(data.condicoes));
       setSteps(data.steps);
       setUploads(data.uploads);
       setOperationalReadiness(data.operational_readiness || null);
@@ -1290,6 +1293,17 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
           </div>
         </div>
 
+        {commercialTerms && request.tracking_token === token.trim().toUpperCase() && (
+          <section aria-label="Condições do KLASSE" className="rounded-xl border border-zinc-200 bg-white p-5 text-zinc-900">
+            <h2 className="mb-3 text-base font-bold">Condições do KLASSE</h2>
+            <dl className="grid grid-cols-2 gap-4 text-sm">
+              <div><dt className="text-zinc-600">Plano</dt><dd className="font-semibold">{commercialPlans[commercialTerms.plano]}</dd></div>
+              <div><dt className="text-zinc-600">Mensalidade</dt><dd className="font-semibold">{commercialTerms.mensalidade_kz ? formatCommercialKz(commercialTerms.mensalidade_kz) : "Sem cobrança"}</dd></div>
+              <div><dt className="text-zinc-600">Taxa de activação</dt><dd className="font-semibold">{commercialTerms.taxa_ativacao_kz ? formatCommercialKz(commercialTerms.taxa_ativacao_kz) : "Sem taxa"}</dd></div>
+              {commercialTerms.dias_teste > 0 && <div><dt className="text-zinc-600">Teste</dt><dd className="font-semibold">{commercialTerms.dias_teste} dias</dd></div>}
+            </dl>
+          </section>
+        )}
         <div className={`rounded-xl border p-5 shadow-sm ${lifecycleMeta.tone}`}>
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
             <div className="space-y-2">
