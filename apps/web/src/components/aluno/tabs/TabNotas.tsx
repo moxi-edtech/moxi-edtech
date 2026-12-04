@@ -375,7 +375,7 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
   // mas ainda sem uma taxa positiva configurada para boletins.
   const paymentConfigured = boletimServico?.pagamento_configurado !== false && Number(boletimServico?.valor) > 0;
   const serviceUnconfigured = (moneyStatus === "available" || moneyStatus === "pending_payment") && !paymentConfigured;
-  const access = serviceUnconfigured
+  const access = paymentError && !boletimServico ? accessPresentation("unknown") : serviceUnconfigured
     ? {
         title: "Boletim ainda indisponível",
         message: "A escola ainda não definiu a taxa deste serviço.",
@@ -446,31 +446,6 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
         <h2 className="font-semibold">Sem matrícula neste ano letivo</h2>
         <p className="mt-1 text-sm leading-5 text-muted-foreground">Contacta a secretaria para confirmar a tua matrícula.</p>
       </section> : <div className="space-y-4">
-        <BoletimGradeGrid
-          scope={bulletinQuery}
-          subjects={gridSubjects}
-          locked={!safeIsLiberado}
-          mode="grades"
-          canDownloadOfficial={boletimPago}
-          yearLabel={gridYearLabel}
-          loadingSubjects={!safeIsLiberado && curriculumLoading}
-          subjectsError={!safeIsLiberado ? curriculumError : null}
-          historicalRead={historicalRead}
-          downloading={downloading}
-          downloadError={downloadError}
-          onDownload={() => void descarregarBoletim()}
-          onReapreciacao={!historicalRead ? (disc) => {
-            if (reapreciacaoDisc || melhoriaDisc || paymentOpen) return;
-            dialogOpener.current = document.activeElement as HTMLElement | null;
-            setReapreciacaoDisc(disc);
-            setReapreciacaoMessage(null);
-          } : undefined}
-          onMelhoria={!historicalRead ? (disc) => {
-            if (reapreciacaoDisc || melhoriaDisc || paymentOpen) return;
-            dialogOpener.current = document.activeElement as HTMLElement | null;
-            void abrirMelhoria(disc);
-          } : undefined}
-        />
         {!boletimPago ? <section aria-labelledby="boletim-locked" className="rounded-xl border border-border bg-card p-4 sm:p-5 border-l-4 border-l-klasse-gold">
           <div className="flex min-w-0 items-start gap-3">
             <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-klasse-gold-50 text-klasse-gold-700">
@@ -501,6 +476,32 @@ export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boo
             </div>
           </div>
         </section> : null}
+        <BoletimGradeGrid
+          scope={bulletinQuery}
+          subjects={gridSubjects}
+          locked={!safeIsLiberado}
+          mode="grades"
+          canDownloadOfficial={boletimPago}
+          yearLabel={gridYearLabel}
+          loadingSubjects={!safeIsLiberado && curriculumLoading}
+          subjectsError={!safeIsLiberado ? curriculumError : null}
+          historicalRead={historicalRead}
+          downloading={downloading}
+          downloadError={downloadError}
+          onDownload={() => void descarregarBoletim()}
+          onReapreciacao={!historicalRead ? (disc) => {
+            if (reapreciacaoDisc || melhoriaDisc || paymentOpen) return;
+            dialogOpener.current = document.activeElement as HTMLElement | null;
+            setReapreciacaoDisc(disc);
+            setReapreciacaoMessage(null);
+          } : undefined}
+          onMelhoria={!historicalRead ? (disc) => {
+            if (reapreciacaoDisc || melhoriaDisc || paymentOpen) return;
+            dialogOpener.current = document.activeElement as HTMLElement | null;
+            void abrirMelhoria(disc);
+          } : undefined}
+        />
+
       </div>}
       <ServicePaymentDrawer
         open={paymentOpen && !boletimPago && !historicalRead}

@@ -138,7 +138,14 @@ test("restante portal do aluno usa cards compartilhados sem alterar operações"
     read("app/(portal-aluno)/aluno/atividades/page.tsx"),
     read("app/(portal-aluno)/aluno/atividades/[id]/page.tsx"),
   ]);
-  for (const page of [schedule, attendance, subjects]) assert.match(page, /dashboardCompact mobileCompact/);
+  assert.match(schedule, /dashboardCompact mobileCompact/);
+  assert.match(attendance, /<dl className="grid grid-cols-3 divide-x divide-border/);
+  assert.match(subjects, /aria-label="Pesquisar disciplina"/);
+  for(const page of [attendance,subjects]){
+    assert.match(page,/divide-y divide-border/);
+    assert.match(page,/<PortalSheet/);
+    assert.doesNotMatch(page,/<AcaoRapidaCard/);
+  }
   assert.match(card, /emphasizeSublabel = false/);
   assert.match(finance, /aria-label="Resumo financeiro"[\s\S]*?Por pagar[\s\S]*?resumo\.total_pendente/);
   assert.match(finance, /resumo\.saldo_consolidado !== resumo\.total_pendente/);

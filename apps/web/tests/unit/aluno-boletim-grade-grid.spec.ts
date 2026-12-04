@@ -78,8 +78,10 @@ test("pré-visualização recebe exclusivamente atribuições; notas protegidas 
   assert.match(grid,/const valuesVisible = !locked && showGrades/);
   assert.match(grid,/disabled=\{locked\}/);
   assert.match(grid,/disabled=\{locked \|\| downloading \|\| !canDownloadOfficial\}/);
-  assert.match(grid,/Por trimestre/);
-  assert.match(grid,/Por disciplina/);
+  assert.match(grid,/aria-label="Selecionar trimestre"/);
+  assert.match(grid,/aria-label="Trimestre da disciplina"/);
+  assert.match(grid,/Disciplina não lecionada neste período/);
+  assert.doesNotMatch(grid,/Por disciplina|Por trimestre/);
   assert.match(grid,/subjectsInTrimester\(safeSubjects, term\)/);
   assert.match(grid,/trimesterClassification\(subject, term\)/);
   assert.match(grid,/periodAssessments\(subject, selectedTerm\)/);

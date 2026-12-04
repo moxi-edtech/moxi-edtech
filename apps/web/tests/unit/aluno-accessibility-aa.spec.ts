@@ -61,7 +61,7 @@ test("mobile interactive targets have at least 44px, theme-aware foregrounds and
   assert.match(card, /text-foreground/);
   assert.match(card, /text-muted-foreground/);
   const portalAction = await source("components/portal/ui/PortalAction.tsx");
-  assert.match(docs, /<PortalAction onClick=\{\(\) => void handleAction\(doc\)\}/);
+  assert.match(docs, /<PortalAction disabled=\{loading!==null\} onClick=\{\(\)=>\{const doc=progressDoc;setProgressId\(null\);void handleAction\(doc\)\}\}/);
   assert.match(portalAction, /inline-flex min-h-11/);
   assert.match(disciplines, /inline-flex min-h-11 items-center gap-2/);
   for (const file of [notes, card, disciplines, portalAction]) assert.match(file, /focus-visible:ring-(2|ring)/);

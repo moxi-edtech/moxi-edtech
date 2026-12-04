@@ -1,9 +1,9 @@
 "use client";
 
-import { Fragment, useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
-import { ChevronDown, Download, Eye, EyeOff, FileText, Loader2, LockKeyhole } from "lucide-react";
+import { ChevronRight, Download, Eye, EyeOff, FileText, Loader2, LockKeyhole } from "lucide-react";
 import {
   formatPublishedGrade,
   isSubjectOffered,
@@ -33,7 +33,7 @@ type Props = {
 };
 
 const focus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
-type View = "trimestre" | "disciplina";
+
 
 function TermValue({ subject, term, locked, showGrades }: {
   subject: GradeSubject; term: number; locked: boolean; showGrades: boolean;
@@ -45,7 +45,7 @@ function TermValue({ subject, term, locked, showGrades }: {
   </span>;
   if (!showGrades) return <span aria-label="Notas ocultadas"><EyeOff aria-hidden="true" className="inline h-4 w-4 text-muted-foreground" /></span>;
   const final = trimesterClassification(subject, term);
-  if (final) return <span className="inline-flex min-w-10 items-center justify-center rounded-lg bg-klasse-green-50 px-2 py-1 text-base font-semibold tabular-nums text-klasse-green">{formatPublishedGrade(final.nota!)}</span>;
+  if (final) return <span className="inline-flex min-w-10 items-center justify-center rounded-lg px-1 py-1 text-lg font-semibold tabular-nums text-klasse-green">{formatPublishedGrade(final.nota!)}</span>;
   if (trimesterStatus(subject, term) === "pendente") return <span className="text-xs text-muted-foreground">Em apuramento</span>;
   return <span className="text-xs text-muted-foreground" aria-label="Sem classificação">—</span>;
 }
@@ -57,18 +57,14 @@ export function BoletimGradeGrid({
 }: Props) {
   const navigation = usePortalDrawerNavigation();
   const prefix = useId().replace(/:/g, "");
-  const [view, setView] = useState<View>("trimestre");
   const [term, setTerm] = useState(1);
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showGrades, setShowGrades] = useState(true);
 
   useEffect(() => {
     setExpandedId(null);
-    setSelectedSubjectId(null);
     setShowGrades(true);
     setTerm(1);
-    setView("trimestre");
   }, [scope]);
 
   // A locked API response cannot smuggle scores into the grid or its details.
@@ -80,19 +76,14 @@ export function BoletimGradeGrid({
     classificacoes: locked ? [] : (subject.classificacoes ?? []),
   })), [subjects, locked]);
   const quarterSubjects = subjectsInTrimester(safeSubjects, term);
-  const selectedSubject = safeSubjects.find((s) => s.id === selectedSubjectId) ?? safeSubjects[0] ?? null;
+
   const hasPublishedAssessments = safeSubjects.some((s) => s.avaliacoes.length > 0);
   const hasFinals = safeSubjects.some(s => s.classificacoes.some(c => c.status === "disponivel"));
   const valuesVisible = !locked && showGrades;
-  const sheetSubject = view === "trimestre" ? quarterSubjects.find(s => s.id === expandedId) : selectedSubject;
-  const sheetTerm = view === "trimestre" ? term : [1,2,3].find(p => expandedId === `${selectedSubject?.id}:${p}`);
-  const sheetOpen = Boolean(expandedId && sheetSubject && sheetTerm);
-  const sheetScope = `${scope}:${view}:${term}`;
-
-  const selectView = (next: View) => {
-    setView(next);
-    setExpandedId(null);
-  };
+  const sheetSubject = quarterSubjects.find(s => s.id === expandedId);
+  const [detailTerm,setDetailTerm]=useState(1);
+  const sheetOpen = Boolean(expandedId && sheetSubject);
+  const sheetScope = `${scope}:${term}`;
 
   const detail = (subject: GradeSubject, selectedTerm: number | null) => {
     const entries = selectedTerm === null
@@ -104,7 +95,7 @@ export function BoletimGradeGrid({
         : entries.length === 0 ? <p className="text-sm text-muted-foreground">Sem avaliações publicadas.</p>
         : <ul className="space-y-2">
           {entries.map((grade, index) => <li key={`${grade.trimestre}-${grade.nome}-${index}`}
-            className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm">
+            className="flex items-start justify-between gap-3 border-b border-border px-1 py-2 text-sm last:border-b-0">
             <span className="min-w-0">
               <span className="block break-words font-medium text-foreground">{grade.nome}</span>
               {selectedTerm === null && <span className="text-xs text-muted-foreground">{grade.trimestre}.º trimestre</span>}
@@ -153,7 +144,7 @@ export function BoletimGradeGrid({
     </div>
 
     {locked && <p className="flex items-center gap-2 text-sm text-muted-foreground">
-      <LockKeyhole aria-hidden="true" className="h-4 w-4 shrink-0" /> Notas protegidas. Consulta o estado do boletim abaixo.
+      <LockKeyhole aria-hidden="true" className="h-4 w-4 shrink-0" /> Notas protegidas. Consulta o estado do boletim.
     </p>}
     {!locked && !hasPublishedAssessments && !hasFinals && <p className="text-sm text-muted-foreground">
       Ainda não há avaliações publicadas neste período.
@@ -162,12 +153,6 @@ export function BoletimGradeGrid({
       Notas ocultas no ecrã. O PDF não é alterado.
     </p>}
     {downloadError && <p role="alert" className="text-sm text-destructive">{downloadError}</p>}
-
-    <div className="flex w-full gap-1 rounded-xl bg-muted/50 p-1" role="group" aria-label="Modo de consulta do boletim">
-      {([["trimestre", "Por trimestre"], ["disciplina", "Por disciplina"]] as const).map(([id,label]) =>
-        <button key={id} type="button" aria-pressed={view === id} onClick={() => selectView(id)}
-          className={`min-h-11 min-w-0 flex-1 rounded-xl px-2 text-xs font-semibold sm:px-3 sm:text-sm ${view === id ? "bg-accent text-accent-foreground ring-1 ring-primary/15" : "text-muted-foreground hover:text-foreground"} ${focus}`}>{label}</button>)}
-    </div>
 
     {loadingSubjects ? <div role="status" aria-live="polite" className="space-y-2">
       <span className="sr-only">A carregar a grelha das disciplinas</span>
@@ -178,96 +163,40 @@ export function BoletimGradeGrid({
     </p> : safeSubjects.length === 0 ? <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
       <FileText aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0" />
       Ainda não há disciplinas associadas a esta matrícula. Contacta a secretaria se esperavas encontrá-las aqui.
-    </div> : view === "trimestre" ? <>
-      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Selecionar trimestre">
+    </div> : <>
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="group" aria-label="Selecionar trimestre">
         {[1, 2, 3].map(p => <button type="button" key={p} onClick={() => { setTerm(p); setExpandedId(null); }}
           aria-pressed={term === p}
-          className={`min-h-11 rounded-xl border px-1.5 py-1.5 text-xs font-semibold sm:px-3 sm:text-sm ${term === p ? "border-primary/25 bg-accent text-accent-foreground" : "border-border bg-card text-foreground hover:bg-muted"} ${focus}`}>
+          className={`min-h-11 rounded-xl px-1.5 py-1.5 text-xs font-semibold sm:px-3 sm:text-sm ${term === p ? "bg-card text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"} ${focus}`}>
           {p}.º trimestre
         </button>)}
       </div>
       <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <table className="w-full table-fixed border-collapse">
-          <caption className="sr-only">Disciplinas lecionadas e classificação do {term}.º trimestre</caption>
-          <colgroup><col style={{ width: "68%" }} /><col style={{ width: "32%" }} /></colgroup>
-          <thead className="bg-muted/50"><tr>
-            <th scope="col" className="px-3 py-3 text-left text-sm font-semibold text-foreground sm:px-4">Disciplina</th>
-            <th scope="col" className="px-2 py-3 text-right text-xs font-semibold text-foreground sm:px-4 sm:text-sm">Nota</th>
-          </tr></thead>
-          <tbody className="divide-y divide-border">
-            {quarterSubjects.map(subject => {
-              const open = expandedId === subject.id;
-
-              return <Fragment key={subject.id}>
-                <tr key={`${subject.id}-main`}>
-                  <th scope="row" className="px-2 py-1 text-left font-normal sm:px-3">
-                    <button type="button" onClick={() => setExpandedId(open ? null : subject.id)}
-                      aria-expanded={open} aria-haspopup="dialog"
-                      aria-label={`${open ? "Fechar" : "Ver"} detalhes de ${subject.nome}`}
-                      className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-1 py-2 text-left text-sm font-medium text-foreground hover:text-primary ${focus}`}>
-                      <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
-                      <span className="min-w-0 break-words">{subject.nome}</span>
-                    </button>
-                  </th>
-                  <td className="px-2 py-2 text-right align-middle sm:px-4">
-                    <TermValue subject={subject} term={term} locked={locked} showGrades={showGrades} />
-                    {isSubjectOffered(subject, term) === null && <span className="block text-[10px] text-muted-foreground">Período por confirmar</span>}
-                  </td>
-                </tr>
-
-              </Fragment>;
-            })}
-          </tbody>
-        </table>
-        {quarterSubjects.length === 0 && <p className="px-4 py-5 text-sm text-muted-foreground">
-          Não há disciplinas configuradas para este trimestre.
-        </p>}
+        <ul className="divide-y divide-border" aria-label="Classificações do trimestre">
+          {quarterSubjects.map(subject => {
+            const open=expandedId===subject.id;
+            return <li key={subject.id}>
+              <button type="button" onClick={()=>{setDetailTerm(term);setExpandedId(open?null:subject.id)}} aria-expanded={open} aria-haspopup="dialog" aria-label={`${open?"Fechar":"Ver"} detalhes de ${subject.nome}`} className={`flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/40 sm:px-4 ${focus}`}>
+                <span className="min-w-0 flex-1 break-words text-sm font-semibold text-foreground">{subject.nome}{isSubjectOffered(subject,term)===null&&<span className="block text-xs font-normal text-muted-foreground">Período por confirmar</span>}</span>
+                <span className="shrink-0 text-right"><TermValue subject={subject} term={term} locked={locked} showGrades={showGrades}/></span>
+                <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground"/>
+              </button>
+            </li>;
+          })}
+        </ul>
+        {quarterSubjects.length===0&&<p className="px-4 py-5 text-sm text-muted-foreground">Não há disciplinas configuradas para este trimestre.</p>}
       </div>
-      <p className="text-xs leading-5 text-muted-foreground">
-        Classificação do trimestre. Toca numa disciplina para ver as avaliações.
-      </p>
-    </> : <>
-      <label htmlFor={`${prefix}-subject`} className="block text-sm font-medium text-foreground">
-        Disciplina
-      </label>
-      <select id={`${prefix}-subject`} value={selectedSubject?.id ?? ""} onChange={e => { setSelectedSubjectId(e.target.value); setExpandedId(null); }}
-        className={`min-h-11 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground ${focus}`}>
-        {safeSubjects.map(subject => <option key={subject.id} value={subject.id}>{subject.nome}</option>)}
-      </select>
-      {selectedSubject && <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-        {[1, 2, 3].map(p => {
-          const offered = isSubjectOffered(selectedSubject, p);
-          const open = expandedId === `${selectedSubject.id}:${p}`;
-
-          return <div key={p} className="px-3 py-3 sm:px-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-sm font-semibold text-foreground">{p}.º trimestre</p>
-                <p className="text-xs text-muted-foreground">
-                  {offered === false ? "Disciplina não lecionada neste período"
-                    : offered === null ? "Período por confirmar" : "Disciplina lecionada"}
-                </p>
-              </div>
-              <div className="min-w-0 text-right">
-                <TermValue subject={selectedSubject} term={p} locked={locked} showGrades={showGrades} />
-              </div>
-            </div>
-            {offered !== false && <button type="button" aria-expanded={open} aria-haspopup="dialog"
-              onClick={() => setExpandedId(open ? null : `${selectedSubject.id}:${p}`)}
-              className={`mt-1 inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-primary ${focus}`}>
-              {open ? "Fechar avaliações" : "Ver avaliações"}
-              <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
-            </button>}
-
-          </div>;
-        })}
-      </div>}
-      <p className="text-xs leading-5 text-muted-foreground">
-        Classificações trimestrais, sem média anual.
-      </p>
     </>}
-    <PortalSheet key={sheetScope} open={sheetOpen} inline={Boolean(navigation)} onClose={() => setExpandedId(null)} title={sheetSubject?.nome ?? "Avaliações"} description={sheetTerm ? `${sheetTerm}.º trimestre` : "Avaliações"} size="expanded">
-      {sheetOpen && sheetSubject && sheetTerm ? detail(sheetSubject, sheetTerm) : null}
+    <PortalSheet key={sheetScope} open={sheetOpen} inline={Boolean(navigation)} onClose={() => setExpandedId(null)} title={sheetSubject?.nome ?? "Avaliações"} description="Avaliações e classificações" size="expanded">
+      {sheetOpen && sheetSubject && <>
+        <div role="group" aria-label="Trimestre da disciplina" className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
+          {[1,2,3].map(p=><button key={p} type="button" aria-pressed={detailTerm===p} onClick={()=>setDetailTerm(p)} className={`min-h-11 rounded-xl text-xs font-semibold ${detailTerm===p?"bg-card text-primary shadow-sm":"text-muted-foreground"} ${focus}`}>{p}.º trimestre</button>)}
+        </div>
+        {isSubjectOffered(sheetSubject,detailTerm)===false?<p className="text-sm text-muted-foreground">Disciplina não lecionada neste período</p>:<>
+          <div className="flex items-center justify-between rounded-xl border border-border bg-card p-3"><span className="text-sm font-medium">Classificação</span><TermValue subject={sheetSubject} term={detailTerm} locked={locked} showGrades={showGrades}/></div>
+          {detail(sheetSubject,detailTerm)}
+        </>}
+      </>}
     </PortalSheet>
   </section>;
 }
