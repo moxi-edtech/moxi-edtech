@@ -25,7 +25,7 @@ INSERT INTO public.crm_leads(afiliado_codigo,nome_escola) VALUES('LEGACY','Hist√
 CREATE TABLE public.influencer_portal_sessions(id uuid);
 INSERT INTO public.influencer_portal_sessions VALUES(gen_random_uuid());
 CREATE TABLE public.audit_logs(user_id uuid,acao text,entity text,entity_id text,details jsonb);
-\ir ../../migrations/20280111000000_internal_crm_team.sql
+\ir ../../migrations/20280111000100_internal_crm_team.sql
 \ir ../../migrations/20280112000000_crm_internal_staff_access.sql
 
 SET ROLE authenticated;
