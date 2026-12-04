@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     db.from("crm_leads").select(fields, { count: "exact" }).order("updated_at", { ascending: false, nullsFirst: false }).order("id").range(page * 50, page * 50 + 49),
     db.from("crm_internal_members").select("user_id,nome,area,ativo").order("nome").order("user_id"),
   ]);
-  if (leads.error || members.error) return json({ error: "Não foi possível carregar o CRM." }, 500);
+  if (leads.error || members.error) return json({ error: "Não foi possível carregar as escolas e a equipa. Tente novamente." }, 500);
   return json({ leads: leads.data, total: leads.count, members: members.data });
 }
 
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const auth = await requireSuperAdminRoute();
   if (!auth.ok) return auth.response;
   const parsed = command.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return json({ error: "Dados inválidos." }, 400);
+  if (!parsed.success) return json({ error: "Confira os campos e tente novamente." }, 400);
   const db = auth.supabase as any;
   const body = parsed.data;
   let result;
@@ -41,12 +41,12 @@ export async function POST(request: Request) {
       result = await db.from("crm_leads").insert({ nome_escola: body.nome_escola, nome_contacto: body.nome_contacto || null, telefone: body.telefone || null, internal_owner_id: body.internal_owner_id }).select("id").single();
       break;
     case "edit": {
-      if (body.etapa === "perdido" && !body.motivo_perda) return json({ error: "Indique o motivo da perda." }, 400);
+      if (body.etapa === "perdido" && !body.motivo_perda) return json({ error: "Indique por que a escola não avançou." }, 400);
       let query = db.from("crm_leads").update({ internal_owner_id: body.internal_owner_id, etapa: body.etapa, motivo_perda: body.etapa === "perdido" ? body.motivo_perda : null, proxima_acao: body.proxima_acao || null, proxima_acao_data: body.proxima_acao_data })
         .eq("id", body.id).is("onboarding_request_id", null).neq("etapa", "ganho");
       query = body.updated_at ? query.eq("updated_at", body.updated_at) : query.is("updated_at", null);
       result = await query.select("id").maybeSingle();
-      if (!result.error && !result.data) return json({ error: "O registo mudou ou já foi convertido. Actualize a lista." }, 409);
+      if (!result.error && !result.data) return json({ error: "Esta escola já foi alterada ou avançou para a activação. Actualize a lista." }, 409);
       break;
     }
     case "member":
@@ -57,8 +57,11 @@ export async function POST(request: Request) {
       break;
   }
   if (result.error) {
-    if (result.error.code === "42501") return json({ error: "Acesso negado." }, 403);
-    if (["23505", "23514", "22023", "PGRST116"].includes(result.error.code)) return json({ error: "Conta ou responsável indisponível, duplicado ou inválido." }, 409);
+    if (result.error.code === "42501") return json({ error: "Não tem permissão para esta acção." }, 403);
+    if (result.error.code === "23505" && body.action === "member") return json({ error: "Este colaborador já faz parte da equipa." }, 409);
+    if (result.error.code === "22023" && body.action === "member") return json({ error: "Não foi encontrada uma conta activa com este e-mail. Confira o endereço." }, 409);
+    if (result.error.code === "23514") return json({ error: "Escolha um responsável activo na equipa." }, 409);
+    if (["23505", "PGRST116"].includes(result.error.code)) return json({ error: "Não foi possível guardar esta alteração. Actualize a lista e tente novamente." }, 409);
     return json({ error: "Não foi possível concluir a operação." }, 500);
   }
   return json({ ok: true });

@@ -68,7 +68,7 @@ export default function QuickActionsSection() {
       },
       {
         id: "op-crm-interno",
-        label: "CRM e equipa",
+        label: "Comercial e equipa",
         icon: Users,
         href: "/super-admin/crm",
         description: "Oportunidades e responsáveis comerciais.",
@@ -91,7 +91,7 @@ export default function QuickActionsSection() {
       },
       {
         id: "op-onboarding-pendente",
-        label: "Onboarding Pendente",
+        label: "Escolas por activar",
         icon: Filter,
         href: "/super-admin/escolas?onboarding=in_progress",
         description: "Desbloqueio de escolas sem onboarding concluído.",

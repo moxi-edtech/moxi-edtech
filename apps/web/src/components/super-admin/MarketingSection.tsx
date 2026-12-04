@@ -54,9 +54,9 @@ export default function MarketingSection() {
   if (!data?.ok || !data.summary) {
     return (
       <WidgetError
-        title="Falha ao carregar métricas de Marketing"
-        message={data?.error ?? "Dados indisponíveis."}
-        nextStep="Verifique a conectividade da API e permissões de acesso ao banco de dados."
+        title="Não foi possível carregar a divulgação"
+        message="Não foi possível obter os dados."
+        nextStep="Actualize a página e tente novamente."
       />
     );
   }
@@ -67,16 +67,16 @@ export default function MarketingSection() {
         <div>
           <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
             <Megaphone className="h-5 w-5 text-emerald" />
-            Marketing & Parceiros
+            Divulgação
           </h2>
-          <p className="text-sm text-muted-foreground font-medium">Pipeline de prospecção e suporte a parceiros.</p>
+          <p className="text-sm text-muted-foreground font-medium">Acompanhe os pedidos de informação das escolas.</p>
         </div>
         <div className="flex gap-2">
            <Link href="/super-admin/crm" className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
-              GERIR CRM
+              Ver escolas interessadas
            </Link>
            <Link href="/super-admin/marketing" className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted transition-colors">
-              MATERIAIS
+              Materiais
            </Link>
         </div>
       </div>
@@ -87,22 +87,22 @@ export default function MarketingSection() {
            <p className="text-3xl font-semibold text-foreground">{data.summary.total_leads}</p>
         </article>
         <article className="rounded-xl bg-muted p-5 border border-border">
-           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-tight mb-1">Parceiros activos</p>
+           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-tight mb-1">Parceiros activos (histórico)</p>
            <p className="text-3xl font-semibold text-foreground">{data.summary.active_afiliados}</p>
 
         </article>
         
         <div className="md:col-span-2 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Últimas Atividades</h3>
+            <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Actividade recente</h3>
             <Link href="/super-admin/onboarding" className="text-xs font-bold text-emerald hover:underline flex items-center">
-              VER PIPELINE COMPLETO <ChevronRight size={10} />
+              Ver todos os pedidos <ChevronRight size={10} />
             </Link>
           </div>
           
           <div className="space-y-2">
             {data.recent_leads?.length === 0 ? (
-              <p className="text-xs italic text-muted-foreground">Nenhuma atividade recente.</p>
+              <p className="text-xs italic text-muted-foreground">Nenhuma actividade recente.</p>
             ) : (
               data.recent_leads?.map(lead => (
                 <div key={lead.id} className="flex items-center justify-between p-3 rounded-xl bg-card border border-border hover:shadow-sm transition-shadow">
