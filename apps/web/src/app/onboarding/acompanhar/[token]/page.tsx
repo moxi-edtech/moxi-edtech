@@ -1294,13 +1294,13 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
         </div>
 
         {commercialTerms && request.tracking_token === token.trim().toUpperCase() && (
-          <section aria-label="Condições do KLASSE" className="rounded-xl border border-zinc-200 bg-white p-5 text-zinc-900">
+          <section aria-label="Condições do KLASSE" className="rounded-xl border border-border bg-card p-5 text-foreground">
             <h2 className="mb-3 text-base font-bold">Condições do KLASSE</h2>
             <dl className="grid grid-cols-2 gap-4 text-sm">
-              <div><dt className="text-zinc-600">Plano</dt><dd className="font-semibold">{commercialPlans[commercialTerms.plano]}</dd></div>
-              <div><dt className="text-zinc-600">Mensalidade</dt><dd className="font-semibold">{commercialTerms.mensalidade_kz ? formatCommercialKz(commercialTerms.mensalidade_kz) : "Sem cobrança"}</dd></div>
-              <div><dt className="text-zinc-600">Taxa de activação</dt><dd className="font-semibold">{commercialTerms.taxa_ativacao_kz ? formatCommercialKz(commercialTerms.taxa_ativacao_kz) : "Sem taxa"}</dd></div>
-              {commercialTerms.dias_teste > 0 && <div><dt className="text-zinc-600">Teste</dt><dd className="font-semibold">{commercialTerms.dias_teste} dias</dd></div>}
+              <div><dt className="text-muted-foreground">Plano</dt><dd className="font-semibold">{commercialPlans[commercialTerms.plano]}</dd></div>
+              <div><dt className="text-muted-foreground">Mensalidade</dt><dd className="font-semibold">{commercialTerms.mensalidade_kz ? formatCommercialKz(commercialTerms.mensalidade_kz) : "Sem cobrança"}</dd></div>
+              <div><dt className="text-muted-foreground">Taxa de activação</dt><dd className="font-semibold">{commercialTerms.taxa_ativacao_kz ? formatCommercialKz(commercialTerms.taxa_ativacao_kz) : "Sem taxa"}</dd></div>
+              {commercialTerms.dias_teste > 0 && <div><dt className="text-muted-foreground">Teste</dt><dd className="font-semibold">{commercialTerms.dias_teste} dias</dd></div>}
             </dl>
           </section>
         )}
@@ -1419,7 +1419,7 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
               renderReadinessDashboard()
             ) : (
               <>
-                <h3 className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Etapas</h3>
+                <h3 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Etapas</h3>
                 <div className="space-y-3">
                   {steps.map((step, index) => {
                     const isCompleted = step.status === "concluido";
@@ -1850,14 +1850,14 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
             ) : (
               /* Upload Widget Normal */
               <div className="bg-white border border-zinc-200/50 rounded-xl p-5 shadow-sm space-y-4">
-                <h3 className="font-bold text-zinc-900 text-sm">Enviar ficheiros</h3>
+                <h3 className="font-bold text-foreground text-sm">Enviar ficheiros</h3>
                 {schoolUploadableSteps.length === 0 ? (
-                  <p className="text-sm text-zinc-600">Nada a enviar por agora.</p>
+                  <p className="text-sm text-muted-foreground">Nada a enviar por agora.</p>
                 ) : (
                 <form onSubmit={handleUpload} className="space-y-4">
-                  {nextSchoolStep && <p className="text-sm text-zinc-700"><strong>Em falta:</strong> {nextSchoolStep.title}</p>}
+                  {nextSchoolStep && <p className="text-sm text-foreground"><strong>Em falta:</strong> {nextSchoolStep.title}</p>}
                   <div className="space-y-2">
-                    <label htmlFor="etapa-envio" className="block text-xs font-semibold text-zinc-700">Etapa</label>
+                    <label htmlFor="etapa-envio" className="block text-xs font-semibold text-foreground">Etapa</label>
                     <select
                       id="etapa-envio"
                       value={selectedStep} 
@@ -1874,11 +1874,11 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                   </div>
                   
                   {selectedStep === "planilhas" && <div className="space-y-2">
-                    <label className="block text-xs font-semibold">Tipo de informação<select value={categoria} onChange={e=>{setCategoria(e.target.value);setCheckModel(false);}} className="mt-1 w-full rounded-xl border border-zinc-200 bg-white p-2 text-sm">
+                    <label className="block text-xs font-semibold">Tipo de informação<select value={categoria} onChange={e=>{setCategoria(e.target.value);setCheckModel(false);}} className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-sm">
                       <option value="alunos">Lista de alunos e turmas</option><option value="bolseiros">Lista de bolseiros</option><option value="pagamentos">Pagamentos e dívidas</option><option value="horarios">Horários</option><option value="estrutura">Disciplinas por classe</option><option value="outros">Outras informações</option>
                     </select></label>
                     {categoria === "estrutura" && (
-                      <p className="text-xs leading-relaxed text-zinc-600">
+                      <p className="text-xs leading-relaxed text-muted-foreground">
                         Inclui classe, disciplina e curso, se houver.
                       </p>
                     )}
@@ -1893,8 +1893,8 @@ export default function OnboardingAcompanharPage({ params }: { params: Promise<{
                       className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     />
                     <UploadCloud className="w-8 h-8 text-zinc-400 mx-auto mb-2" />
-                    <p className="text-xs font-semibold text-zinc-600">{selectedFile ? selectedFile.name : "Escolher ficheiro"}</p>
-                    <p className="text-[9px] text-zinc-400 mt-1">Excel, CSV, Word, PDF ou imagem até 4 MB</p>
+                    <p className="text-xs font-semibold text-muted-foreground">{selectedFile ? selectedFile.name : "Escolher ficheiro"}</p>
+                    <p className="text-[9px] text-muted-foreground mt-1">Excel, CSV, Word, PDF ou imagem até 4 MB</p>
                   </div>
 
                   

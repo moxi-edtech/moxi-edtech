@@ -553,11 +553,11 @@ function AlunoMigrationWizardContent() {
                   <div className="space-y-4">
                      <div className="p-4 border border-slate-200 rounded-xl">
                         <span className="block text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                           <LayoutDashboard className="w-4 h-4 text-slate-400" /> Data de início financeiro
+                           <LayoutDashboard className="w-4 h-4 text-muted-foreground" /> Data de início financeiro
                         </span>
                         <div className="grid grid-cols-2 gap-4">
                            <label className="block">
-                              <span className="text-xs text-slate-500">Data de referência</span>
+                              <span className="text-xs text-muted-foreground">Data de referência</span>
                               <input type="date" value={dataInicioFinanceiro || ''} onChange={(e) => setDataInicioFinanceiro(e.target.value)} className="w-full mt-1 border-slate-300 rounded-lg text-sm" />
                            </label>
                         </div>

@@ -394,7 +394,7 @@ function OnboardingContent() {
           <p className="text-slate-500 leading-relaxed mb-8">
             Recebemos os dados de <strong className="text-slate-700">{form.escola_nome}</strong>.
           </p>
-          <div className="bg-white border border-slate-100 rounded-3xl p-6 text-left text-sm text-slate-700 leading-relaxed shadow-sm">
+          <div className="bg-card border border-border rounded-3xl p-6 text-left text-sm text-foreground leading-relaxed shadow-sm">
             <p className="font-bold mb-2 flex items-center gap-2">
               <Clock size={16} className="text-amber" aria-hidden="true" /> Em análise pela equipa KLASSE
             </p>
@@ -404,11 +404,11 @@ function OnboardingContent() {
             <div className="mt-5">
               <a
                 href={`/onboarding/acompanhar/${confirmation.trackingToken}`}
-                className="flex min-h-11 w-full items-center justify-center rounded-xl bg-[#1F6B3B] px-4 py-3 text-sm font-bold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F6B3B]"
+                className="flex min-h-11 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 Acompanhar pedido
               </a>
-              <p className="mt-3 text-sm text-slate-600">Guarda o link para consultares o pedido mais tarde.</p>
+              <p className="mt-3 text-sm text-muted-foreground">Guarda o link para consultares o pedido mais tarde.</p>
             </div>
           )}
         </div>
@@ -425,7 +425,7 @@ function OnboardingContent() {
         <div className="max-w-2xl mx-auto px-6 py-4 flex items-center justify-between">
           <div>
             <span className="font-black text-[#1F6B3B] text-xl tracking-tighter">KLASSE.</span>
-            <span className="text-slate-400 text-[10px] font-bold uppercase tracking-widest ml-3 border-l pl-3 border-slate-100">Preparar a escola</span>
+            <span className="text-muted-foreground text-[10px] font-bold uppercase tracking-widest ml-3 border-l pl-3 border-border">Preparar a escola</span>
           </div>
           <div className="flex items-center gap-3">
             <div className="w-24 h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -775,7 +775,7 @@ function OnboardingContent() {
                 />
               </div>
 
-              <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+              <div className="rounded-xl border border-border p-4 space-y-3">
                 <h2 className="font-semibold text-klasse-green">Primeiros acessos</h2>
                 <SchoolContactsFields value={form.utilizadores.contactos_primeiro_acesso} onChange={contactos_primeiro_acesso=>setForm(f=>({...f,utilizadores:{...f.utilizadores,contactos_primeiro_acesso}}))}/>
               </div>
@@ -799,16 +799,16 @@ function OnboardingContent() {
         {passo === 5 && (
           <div className="animate-klasse-fade-up space-y-6">
             <div>
-              <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-[#1F6B3B]">Passo 5</p>
-              <h1 className="mb-2 font-sora text-3xl font-black tracking-tight text-slate-800">Disciplinas da escola</h1>
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-klasse-green">Passo 5</p>
+              <h1 className="mb-2 font-sora text-3xl font-black tracking-tight text-foreground">Disciplinas da escola</h1>
             </div>
-            <p className="text-sm font-semibold text-slate-700">
+            <p className="text-sm font-semibold text-foreground">
               Ano lectivo {form.ano_letivo}/{Number(form.ano_letivo) + 1}
             </p>
             <OnboardingCourses courses={courses} onChange={setCourses} onBusyChange={setCourseLoading} />
-            <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5">
-              <p className="font-bold text-slate-800">Usa a lista que já tens</p>
-              <p className="text-sm leading-relaxed text-slate-600">
+            <div className="space-y-2 rounded-2xl border border-border bg-card p-5">
+              <p className="font-bold text-foreground">Usa a lista que já tens</p>
+              <p className="text-sm leading-relaxed text-muted-foreground">
                 Podes anexar a grelha em «Acompanhar pedido».
               </p>
             </div>
@@ -827,10 +827,10 @@ function OnboardingContent() {
             </div>
 
             {courseRequest.success && courseRequest.data.length > 0 && (
-              <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4">
-                <h2 className="text-sm font-semibold text-slate-800">Cursos e disciplinas</h2>
-                <p className="mt-1 text-sm text-slate-600">{courseRequest.data.map(course => course.nome).join(", ")}</p>
-                <button type="button" onClick={() => irParaPasso(5)} className="mt-1 min-h-10 text-sm font-bold text-[#1F6B3B]">Editar cursos</button>
+              <section className="mb-4 rounded-2xl border border-border bg-card p-4">
+                <h2 className="text-sm font-semibold text-foreground">Cursos e disciplinas</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{courseRequest.data.map(course => course.nome).join(", ")}</p>
+                <button type="button" onClick={() => irParaPasso(5)} className="mt-1 min-h-10 text-sm font-bold text-klasse-green">Editar cursos</button>
               </section>
             )}
             <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm space-y-px">
@@ -858,7 +858,7 @@ function OnboardingContent() {
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Estimativa Alunos</p><p className="font-bold text-slate-700">{form.total_alunos} Alunos</p></div>
 
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Plano de Interesse</p><p className="font-bold text-[#1F6B3B]">{PLANOS_INTERESSE.find(p => p.value === form.plano_interesse)?.label}</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Ano lectivo</p><p className="font-bold text-slate-700">{form.ano_letivo}/{Number(form.ano_letivo) + 1}</p></div>
+                  <div><p className="text-[10px] font-bold text-muted-foreground uppercase mb-0.5">Ano lectivo</p><p className="font-bold text-foreground">{form.ano_letivo}/{Number(form.ano_letivo) + 1}</p></div>
                   <div className="col-span-2">
                     <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Classes Activas</p>
                     <div className="flex flex-wrap gap-1.5">
