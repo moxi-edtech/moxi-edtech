@@ -19,6 +19,18 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.onboarding_requests WHERE id=rid AND crm_lead_id=lid AND crm_intake_only AND status='pendente' AND escola_id IS NULL AND condicoes_publicadas IS NULL AND tracking_token IS NOT NULL) THEN
    RAISE EXCEPTION 'intake request is not safely isolated';
  END IF;
+ BEGIN
+   PERFORM public.provisionar_escola_from_onboarding(rid,'10000000-0000-0000-0000-000000000999'::uuid,NULL::uuid);
+   RAISE EXCEPTION 'intake provision accepted';
+ EXCEPTION WHEN check_violation THEN
+   IF SQLERRM <> 'ONBOARDING_COMMERCIAL_ACTIVATION_REQUIRED' THEN RAISE; END IF;
+ END;
+ BEGIN
+   PERFORM public.create_and_provision_escola_from_onboarding(rid,'CRM blocked fixture',NULL,NULL,NULL,NULL,NULL,NULL,NULL);
+   RAISE EXCEPTION 'intake create and provision accepted';
+ EXCEPTION WHEN check_violation THEN
+   IF SQLERRM <> 'ONBOARDING_COMMERCIAL_ACTIVATION_REQUIRED' THEN RAISE; END IF;
+ END;
  SELECT updated_at INTO stamp FROM public.crm_leads WHERE id=lid;
  BEGIN
    PERFORM public.crm_commercial_command(lid,stamp,'convert','{}');
