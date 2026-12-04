@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useState, useEffect } from "react";
 
 interface AtribuirProfessorFormProps {
@@ -31,8 +32,8 @@ export default function AtribuirProfessorForm({ turmaId, onSuccess }: AtribuirPr
     const fetchData = async () => {
       try {
         const [disciplinasRes, professoresRes] = await Promise.all([
-          fetch("/api/secretaria/disciplinas"),
-          fetch("/api/secretaria/professores"),
+          supportFetch("/api/secretaria/disciplinas"),
+          supportFetch("/api/secretaria/professores"),
         ]);
         const [disciplinasJson, professoresJson] = await Promise.all([
           disciplinasRes.json(),
@@ -57,7 +58,7 @@ export default function AtribuirProfessorForm({ turmaId, onSuccess }: AtribuirPr
     setError(null);
 
     try {
-      const res = await fetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
+      const res = await supportFetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

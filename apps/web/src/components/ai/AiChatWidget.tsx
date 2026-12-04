@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportProblemButton } from "@/components/feedback/ReportProblemButton";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -1242,6 +1243,7 @@ export default function AiChatWidget({
             </div>
           </header>
 
+          <div className="border-b border-border px-5 py-2"><ReportProblemButton context={{ operation: "manual" }} schoolParam={schoolParam ?? schoolId} /></div>
           {showHelp ? (
             <section className="flex min-h-0 flex-1 flex-col bg-card">
               <div className="flex items-center gap-3 border-b border-border px-5 py-4">

@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportProblemButton } from "@/components/feedback/ReportProblemButton";
 import { useEffect } from "react";
 
 export default function ErrorPage({
@@ -34,6 +35,7 @@ export default function ErrorPage({
         >
           Tentar novamente
         </button>
+        <ReportProblemButton context={{ operation: "page.load" }} />
       </section>
     </main>
   );

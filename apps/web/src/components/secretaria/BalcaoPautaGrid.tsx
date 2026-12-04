@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useEffect, useRef, useState } from "react";
 import { Check, RefreshCw } from "lucide-react";
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
@@ -19,7 +20,7 @@ export function parsePautaValue(raw: string, max: number): number {
 }
 
 async function read(url: string, signal: AbortSignal) {
-  const response = await fetch(url, { cache: "no-store", signal });
+  const response = await supportFetch(url, { cache: "no-store", signal });
   const data = await response.json();
   if (!response.ok || data.ok !== true) throw new Error(data.error || "Não foi possível carregar a pauta.");
   return data;
@@ -144,7 +145,7 @@ export function BalcaoPautaGrid(props: Props) {
       if (historical) {
         // One authenticated request and one transaction, reusing the audited writer.
         try {
-          const response = await fetch("/api/secretaria/notas/historicas", {
+          const response = await supportFetch("/api/secretaria/notas/historicas", {
             method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
             body: JSON.stringify({ turma_id: turmaId, ano_letivo_id: anoLetivoId, matricula_id: matriculaId,
               motivo: "Transcrição de nota conforme pauta física escolar",
@@ -163,7 +164,7 @@ export function BalcaoPautaGrid(props: Props) {
           while (next < changes.length && alive.current) {
             const cell = changes[next++];
             try {
-              const response = await fetch("/api/secretaria/notas", {
+              const response = await supportFetch("/api/secretaria/notas", {
                 method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
                 body: JSON.stringify({ turma_id: turmaId, ano_letivo_id: anoLetivoId,
                   disciplina_id: cell.row.disciplinaId, turma_disciplina_id: cell.row.id,

@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
 import { operationDiagnostics } from "@/lib/command-center/operation-failure";
 import { NextResponse } from "next/server";
@@ -81,7 +82,7 @@ function normalizeReceiptType(meta: Record<string, unknown>): "pagamento" | "mat
   return hasConfirmation ? "confirmacao" : "pagamento";
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const diagnostic = operationDiagnostics("balcao.payment");
   let phase: "authorization" | "validation" | "payment" | "receipt" = "authorization";
   try {
@@ -124,6 +125,7 @@ export async function POST(request: Request) {
     }
 
     diagnostic.authorized(escolaId);
+    authorizeSupportIncident(escolaId, user.id);
     phase = "validation";
     const body = await request.json().catch(() => null);
     const parsed = payloadSchema.safeParse(body);
@@ -568,3 +570,5 @@ async function confirmPagamentoIntent({
       .eq("status", "pending_payment");
   }
 }
+
+export const POST = withSupportIncident("balcao.payment", handlePOST);

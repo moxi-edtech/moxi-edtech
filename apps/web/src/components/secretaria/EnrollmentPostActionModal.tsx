@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useEffect, useState } from "react";
 import { CheckCircle2, KeyRound, Loader2, GraduationCap, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -115,7 +116,7 @@ export function EnrollmentPostActionModal({
       return () => { active = false; };
     }
 
-    void fetch("/api/academic-context", { cache: "no-store" })
+    void supportFetch("/api/academic-context", { cache: "no-store" })
       .then((response) => response.json().then((payload) => ({ response, payload })))
       .then(({ response, payload }) => {
         if (!active) return;
@@ -149,7 +150,7 @@ export function EnrollmentPostActionModal({
     setPeriodLoading(true);
     const query = new URLSearchParams({ ano_letivo_id: academicYearId, turma_id: turmaId });
     if (turmaDisciplinaId) query.set("turma_disciplina_id", turmaDisciplinaId);
-    void fetch("/api/secretaria/notas/periodos?" + query.toString(), { cache: "no-store" })
+    void supportFetch("/api/secretaria/notas/periodos?" + query.toString(), { cache: "no-store" })
       .then(async (response) => {
         const payload = await response.json();
         if (!response.ok || !payload.ok || !Array.isArray(payload.items)) {
@@ -193,7 +194,7 @@ export function EnrollmentPostActionModal({
     setDisciplinaId("");
     setTurmaDisciplinaId("");
     const disciplineScope = new URLSearchParams({ aluno_id: alunoId, ano_letivo_id: academicYearId });
-    fetch(`/api/secretaria/turmas/${encodeURIComponent(turmaId)}/disciplinas?${disciplineScope}`, { cache: "no-store" })
+    supportFetch(`/api/secretaria/turmas/${encodeURIComponent(turmaId)}/disciplinas?${disciplineScope}`, { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("Não foi possível consultar as disciplinas desta turma.");
         return response.json();
@@ -234,7 +235,7 @@ export function EnrollmentPostActionModal({
       anoLetivoId: academicYearId,
       alunoId,
     });
-    void fetch("/api/secretaria/turmas/" + encodeURIComponent(turmaId) + "/pauta-grid?" + params.toString(), {
+    void supportFetch("/api/secretaria/turmas/" + encodeURIComponent(turmaId) + "/pauta-grid?" + params.toString(), {
       cache: "no-store",
     })
       .then((response) => response.json().then((payload) => ({ response, payload })))
@@ -274,7 +275,7 @@ export function EnrollmentPostActionModal({
     setLoading(true);
     setResult(null);
     try {
-      const response = await fetch("/api/secretaria/notas", {
+      const response = await supportFetch("/api/secretaria/notas", {
         method: "POST",
         headers: { "Content-Type": "application/json", "idempotency-key": crypto.randomUUID() },
         body: JSON.stringify({
@@ -314,7 +315,7 @@ export function EnrollmentPostActionModal({
     setLoading(true);
     setResult(null);
     try {
-      const response = await fetch("/api/secretaria/alunos/liberar-acesso", {
+      const response = await supportFetch("/api/secretaria/alunos/liberar-acesso", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ escolaId, alunoIds: [alunoId], canal: "whatsapp", gerarCredenciais: true }),

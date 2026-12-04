@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createHash, randomUUID } from "crypto";
@@ -66,7 +67,7 @@ function buildDocumentFingerprint(input: {
     .digest("hex");
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const idempotencyKey = (
       request.headers.get("Idempotency-Key")
@@ -112,6 +113,7 @@ export async function POST(request: Request) {
       roles: [...K12_DOCUMENTOS_ROLE_GROUP],
     });
     if (authError) return authError;
+    authorizeSupportIncident(escolaId, user.id);
 
     // A Central é sempre contextual ao ano letivo selecionado (incluindo
     // ficha e cartão), para não emitir documentos no ano errado.
@@ -561,3 +563,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
+
+export const POST = withSupportIncident("documents.issue", handlePOST);

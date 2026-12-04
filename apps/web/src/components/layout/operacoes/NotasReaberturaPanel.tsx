@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useCallback, useEffect, useState } from "react";
 import { Check, X, ShieldX } from "lucide-react";
 
@@ -34,7 +35,7 @@ export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const res = await fetch(`/api/secretaria/notas/reabertura?status=${tab}`, { cache: "no-store" });
+      const res = await supportFetch(`/api/secretaria/notas/reabertura?status=${tab}`, { cache: "no-store" });
       const data = await res.json().catch(() => null) as Response | null;
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Não foi possível carregar os pedidos.");
       setItems(data.items ?? []);
@@ -65,7 +66,7 @@ export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => 
     setActingId(id);
     setMessage(null);
     try {
-      const res = await fetch("/api/secretaria/notas/reabertura", {
+      const res = await supportFetch("/api/secretaria/notas/reabertura", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { operationDiagnostics } from "@/lib/command-center/operation-failure";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -31,7 +32,7 @@ const Body = z.object({
   decisao_observacao: z.string().trim().max(1000).optional(),
 });
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const diagnostic = operationDiagnostics("balcao.reconciliation");
   let phase: "authorization" | "validation" | "finalization" = "authorization";
   try {
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
     });
     if (authz.error) return authz.error;
     diagnostic.authorized(escolaId);
+    authorizeSupportIncident(escolaId, user.id);
     phase = "validation";
 
     const parsed = Body.safeParse(await request.json().catch(() => null));
@@ -577,3 +579,5 @@ export async function POST(request: Request) {
     return diagnostic.failure(error, phase, 500, "Não foi possível concluir a reconciliação.");
   }
 }
+
+export const POST = withSupportIncident("balcao.reconciliation", handlePOST);

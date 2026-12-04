@@ -1,5 +1,6 @@
 "use client"
 
+import SupportFailureBanner from "@/components/feedback/SupportFailureBanner";
 import Sidebar from "./Sidebar";
 import dynamic from "next/dynamic";
 import { ModalShell } from "@/components/ui/ModalShell";
@@ -437,6 +438,7 @@ export default function AppShell({
             <AcademicContextBanner />
           </Suspense>
           <MaintenanceBanner />
+          {navRole && ["admin","operacoes","secretaria","financeiro","professor","gestor"].includes(navRole) && <SupportFailureBanner key={safePathname+":"+userScope+":"+navEscolaId} path={safePathname} schoolParam={navEscolaId ?? undefined} />}
           {showReceivingBadge && receivingBadge && receivingScope && receivingCount!==null && receivingCount>0 && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-klasse-gold/40 bg-card px-4 py-3 md:mx-6" role="status" aria-live="polite">
             <BellRing className="h-5 w-5 shrink-0 text-klasse-green" aria-hidden />
             <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-primary">{receivingCount} {receivingCount===1?"comprovativo por validar":"comprovativos por validar"}</p><p className="text-xs text-muted-foreground">Recebimentos de propinas e serviços.</p></div>
@@ -455,6 +457,7 @@ export default function AppShell({
       {mobileNav ? <div className="md:hidden">{mobileNav}</div> : null}
       {aiWidgetSchoolId && navEscolaId && (
         <AiChatWidget
+          key={navEscolaId+":"+userScope}
           schoolId={aiWidgetSchoolId}
           schoolParam={navEscolaId}
           hasMobileNav={!!mobileNav}

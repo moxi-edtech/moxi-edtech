@@ -22,6 +22,7 @@ const BillingHistory = dynamic(() => import("./cobrancas/BillingAuditHistoryTab"
 const UsersList = dynamic(() => import("./UsuariosListClient").then(m => m.SuperAdminUsuariosListClient), { ssr: false, loading: Loading });
 const NewUser = dynamic(() => import("@/app/super-admin/usuarios/novo/page"), { ssr: false, loading: Loading });
 const Health = dynamic(() => import("@/app/super-admin/health/page"), { ssr: false, loading: Loading });
+const Support = dynamic(() => import("./SupportWorkspace"), { ssr: false, loading: Loading });
 const Diagnostics = dynamic(() => import("./DiagnosticsDashboard"), { ssr: false, loading: Loading });
 const Plans = dynamic(() => import("./planos/PlanosComerciaisClient"), { ssr: false, loading: Loading });
 const InternalCrm = dynamic(() => import("./InternalCrm"), { ssr: false, loading: Loading });
@@ -63,6 +64,7 @@ function WorkspaceBody({ route, finance, schools, activity }: { route: Workspace
     case "/super-admin/usuarios/novo": return <NewUser />;
     case "/super-admin/health": return <Health />;
     case "/super-admin/diagnostics/falhas": return <OutboxFailures />;
+    case "/super-admin/support": return <Support />;
     case "/super-admin/diagnostics": return <Diagnostics />;
     case "/super-admin/planos": return <Plans />;
     case "/super-admin/crm": return <InternalCrm />;

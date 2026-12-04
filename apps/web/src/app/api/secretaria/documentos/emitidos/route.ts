@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { NextResponse } from "next/server";
 import { requireRoleInSchool } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -9,15 +10,17 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 const PAGE_SIZE = 20;
 
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
+  const requestId = crypto.randomUUID();
   try {
     const supabase = await supabaseServerTyped<any>();
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-    const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, new URL(request.url).searchParams.get("school") ?? undefined);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...K12_DOCUMENTOS_ROLE_GROUP] });
     if (authz.error) return authz.error;
+    authorizeSupportIncident(escolaId, auth.user.id);
     const params = new URL(request.url).searchParams;
     const page = Number(params.get("page") ?? 1);
     if (!Number.isSafeInteger(page) || page < 1 || page > 10000) return NextResponse.json({ ok: false, error: "Página inválida" }, { status: 400 });
@@ -47,8 +50,10 @@ export async function GET(request: Request) {
       id: doc.id, tipo: doc.tipo, aluno: names.get(doc.aluno_id) ?? "Aluno", publicId: doc.public_id,
       ano: doc.ano_letivo, criadoEm: doc.created_at, printUrl: docPrintUrl(doc.id, doc.tipo),
     })) });
-  } catch (error) {
-    console.error("[SECRETARIA_DOCUMENTOS_EMITIDOS]", error);
-    return NextResponse.json({ ok: false, error: "Não foi possível carregar os documentos emitidos." }, { status: 500 });
+  } catch {
+    console.error("[SECRETARIA_DOCUMENTOS_EMITIDOS]", { operation: "secretaria.documents.list", requestId, status: 500 });
+    return NextResponse.json({ ok: false, error: "Não foi possível carregar os documentos emitidos." }, { status: 500, headers: { "X-Correlation-ID": requestId, "Cache-Control": "private, no-store" } });
   }
 }
+
+export const GET = withSupportIncident("secretaria.documents.list", handleGET);

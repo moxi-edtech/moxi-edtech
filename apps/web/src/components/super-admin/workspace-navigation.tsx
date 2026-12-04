@@ -23,6 +23,7 @@ export const workspaceTitles = {
   "/super-admin/usuarios/activos": "Utilizadores activos",
   "/super-admin/usuarios/novo": "Novo utilizador",
   "/super-admin/health": "Saúde e alertas",
+  "/super-admin/support": "Central de suporte",
   "/super-admin/diagnostics": "Diagnósticos",
   "/super-admin/planos": "Planos e preços",
   "/super-admin/crm": "CRM",

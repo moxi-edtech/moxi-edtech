@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -23,7 +24,7 @@ const Body = z.object({
 })
 
 // POST /api/secretaria/turmas/:id/atribuir-professor
-export async function POST(req: Request, ctx: { params: Promise<{ id: string }>; escolaId?: string }) {
+async function handlePOST(req: Request, ctx: { params: Promise<{ id: string }>; escolaId?: string }) {
   const startedAt = Date.now()
   const requestId = crypto.randomUUID()
   const headers = new Headers({ 'X-Correlation-ID': requestId, 'Cache-Control': 'private, no-store' })
@@ -60,6 +61,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
       return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403, headers })
     }
 
+    authorizeSupportIncident(escolaId, user.id);
     headers.set('Deprecation', 'true')
     headers.set('Link', `</api/escolas/${escolaId}/turmas>; rel="successor-version"`)
 
@@ -242,3 +244,5 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
     return NextResponse.json({ ok: false, error: 'Não foi possível atribuir o professor.', requestId }, { status: 500, headers })
   }
 }
+
+export const POST = withSupportIncident("teacher.assignment", handlePOST);

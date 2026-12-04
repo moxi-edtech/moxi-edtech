@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useMemo, useState, useEffect } from "react";
 import { Banknote, CreditCard, Loader2, ReceiptText, Upload, X } from "lucide-react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
@@ -72,7 +73,7 @@ export function PagamentoModal({
   // Buscar nome da escola para o recibo
   useEffect(() => {
     if (!open || !escolaId) return;
-    fetch(`/api/escolas/${escolaId}/nome`, { cache: "no-store" })
+    supportFetch(`/api/escolas/${escolaId}/nome`, { cache: "no-store" })
       .then(r => r.json())
       .then(j => {
         if (j?.ok && j?.nome) setEscolaNome(j.nome);
@@ -120,7 +121,7 @@ export function PagamentoModal({
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-    const response = await fetch("/api/secretaria/balcao/pagamentos", {
+    const response = await supportFetch("/api/secretaria/balcao/pagamentos", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

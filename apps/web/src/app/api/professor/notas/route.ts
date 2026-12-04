@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createHash } from 'node:crypto'
@@ -25,7 +26,7 @@ const Body = z.object({
   })).min(1).max(50),
 })
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   let supabase: Awaited<ReturnType<typeof supabaseServerTyped<Database>>> | null = null
   const outboxEventId: string | null = null
   let escolaId: string | null = null
@@ -71,6 +72,7 @@ export async function POST(req: Request) {
 
     const assignment = await resolveProfessorAcademicContext({ supabase, escolaId, userId: user.id, turmaId: body.turma_id, disciplinaId: body.disciplina_id, turmaDisciplinaId: body.turma_disciplina_id })
     if (!assignment) return NextResponse.json({ ok: false, error: 'Professor não atribuído à disciplina.' }, { status: 403 })
+    authorizeSupportIncident(escolaId, user.id);
     if (body.notas.some(nota => !nota.matricula_id || nota.expected === undefined)) {
       return NextResponse.json({ ok: false, error: 'GRADE_REVISION_REQUIRED: recarregue a pauta e reveja as notas pendentes.' }, { status: 409 })
     }
@@ -210,3 +212,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
 }
+
+export const POST = withSupportIncident("grades.save", handlePOST);

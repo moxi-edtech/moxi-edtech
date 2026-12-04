@@ -1,4 +1,5 @@
 "use client";
+import { supportFetch } from "@/lib/support/client-fetch";
 import { PORTAL_PAGE_HORIZONTAL_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
@@ -135,7 +136,7 @@ function triggerDownload(url: string) {
 }
 
 async function fetchPautaOficial(url: string) {
-  const res = await fetch(url, { cache: "no-store" })
+  const res = await supportFetch(url, { cache: "no-store" })
   const json = await res.json().catch(() => null)
   if (!res.ok || !json?.ok) {
     if (json?.status === "PROCESSING") {
@@ -607,7 +608,7 @@ export default function TurmaDetailClient({
     params.set("cargo", "professor");
     params.set("pageSize", "50");
     params.set("days", "36500");
-    const res = await fetch(`/api/secretaria/professores?${params.toString()}`, { cache: "no-store" });
+    const res = await supportFetch(`/api/secretaria/professores?${params.toString()}`, { cache: "no-store" });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok || !Array.isArray(json.items)) {
       throw new Error(json?.error || "Falha ao carregar professores");
@@ -629,7 +630,7 @@ export default function TurmaDetailClient({
     async function load() {
       try {
         setLoading(true);
-        const res  = await fetch(`/api/secretaria/turmas/${turmaId}/detalhes`, { cache: "no-store" });
+        const res  = await supportFetch(`/api/secretaria/turmas/${turmaId}/detalhes`, { cache: "no-store" });
         if (!res.ok) throw new Error("Falha ao carregar dados da turma.");
         const json = await res.json();
         setData(json.data);
@@ -646,7 +647,7 @@ export default function TurmaDetailClient({
   useEffect(() => {
     if (!escolaParam || !turmaId) return;
     async function fetchPeriodos() {
-      const res  = await fetch(
+      const res  = await supportFetch(
         `/api/escola/${escolaParam}/admin/periodos-por-turma?turma_id=${encodeURIComponent(turmaId)}`,
         { cache: "no-store" }
       );
@@ -669,7 +670,7 @@ export default function TurmaDetailClient({
     async function fetchTurmaFecho() {
       setTurmaFechoLoading(true);
       try {
-        const res = await fetch(`/api/escola/${escolaParam}/admin/turmas/${turmaId}/fecho`, { cache: "no-store" });
+        const res = await supportFetch(`/api/escola/${escolaParam}/admin/turmas/${turmaId}/fecho`, { cache: "no-store" });
         if (!active) return;
         if (res.status === 403) {
           setTurmaFechoAllowed(false);
@@ -717,7 +718,7 @@ export default function TurmaDetailClient({
           disciplinaId: actionModal.disciplina.id,
           trimestre: String(notasPeriodoNumero),
         });
-        const res = await fetch(`/api/secretaria/turmas/${turmaId}/pauta-grid?${params.toString()}`, {
+        const res = await supportFetch(`/api/secretaria/turmas/${turmaId}/pauta-grid?${params.toString()}`, {
           cache: "no-store",
         });
         const json = await res.json().catch(() => ({}));
@@ -813,7 +814,7 @@ export default function TurmaDetailClient({
           disciplina_id: resolvedDisciplinaId,
           professor_user_id: professorUserId,
         });
-        const res = await fetch(
+        const res = await supportFetch(
           `/api/secretaria/turmas/${turmaId}/atribuir-professor/preview?${params.toString()}`,
           { cache: "no-store" }
         );
@@ -856,7 +857,7 @@ export default function TurmaDetailClient({
   useEffect(() => {
     if (!escolaParam || !turmaId || !periodoId) { setPeriodoClosed(false); return; }
     async function fetchStatus() {
-      const res  = await fetch(
+      const res  = await supportFetch(
         `/api/escola/${escolaParam}/admin/frequencias/fechar-periodo?turma_id=${encodeURIComponent(turmaId)}&periodo_letivo_id=${encodeURIComponent(periodoId)}`,
         { cache: "no-store" }
       );
@@ -912,7 +913,7 @@ export default function TurmaDetailClient({
     if (!escolaParam || !turmaId || !periodoId) return;
     setClosing(true);
     try {
-      const res  = await fetch(`/api/escola/${escolaParam}/admin/frequencias/fechar-periodo`, {
+      const res  = await supportFetch(`/api/escola/${escolaParam}/admin/frequencias/fechar-periodo`, {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ turma_id: turmaId, periodo_letivo_id: periodoId }),
@@ -933,7 +934,7 @@ export default function TurmaDetailClient({
     if (!escolaParam || !turmaId || !turmaFechoTarget) return;
     setTurmaFechoLoading(true);
     try {
-      const res = await fetch(`/api/escola/${escolaParam}/admin/turmas/${turmaId}/fecho`, {
+      const res = await supportFetch(`/api/escola/${escolaParam}/admin/turmas/${turmaId}/fecho`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -978,7 +979,7 @@ export default function TurmaDetailClient({
             ? crypto.randomUUID()
             : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-        const res = await fetch(`/api/secretaria/notas`, {
+        const res = await supportFetch(`/api/secretaria/notas`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -1049,7 +1050,7 @@ export default function TurmaDetailClient({
 
   const executeProfessorAssignment = useCallback(async (cursoMatrizId: string, professorUserId: string) => {
     try {
-      const res = await fetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
+      const res = await supportFetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

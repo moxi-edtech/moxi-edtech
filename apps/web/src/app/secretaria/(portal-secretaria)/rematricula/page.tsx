@@ -1,4 +1,5 @@
 "use client";
+import { supportFetch } from "@/lib/support/client-fetch";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
@@ -120,7 +121,7 @@ function NotesModal({ turmaId, academicYearId, alunoId, alunoNome, onClose, onSa
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/secretaria/turmas/${turmaId}/disciplinas`, { cache: "no-store" })
+    supportFetch(`/api/secretaria/turmas/${turmaId}/disciplinas`, { cache: "no-store" })
       .then((res) => res.json())
       .then((json) => {
         if (!active) return;
@@ -143,7 +144,7 @@ function NotesModal({ turmaId, academicYearId, alunoId, alunoNome, onClose, onSa
     setTurmaDisciplinaId(selected?.id ?? null);
     let active = true;
     setLoading(true);
-    fetch(`/api/secretaria/turmas/${turmaId}/pauta-grid?disciplinaId=${disciplinaId}&trimestre=${periodo}`, { cache: "no-store" })
+    supportFetch(`/api/secretaria/turmas/${turmaId}/pauta-grid?disciplinaId=${disciplinaId}&trimestre=${periodo}`, { cache: "no-store" })
       .then((res) => res.json())
       .then((json) => {
         if (!active) return;
@@ -179,7 +180,7 @@ function NotesModal({ turmaId, academicYearId, alunoId, alunoNome, onClose, onSa
           .filter((row) => row.id === alunoId && !row.is_isento && typeof row[field] === "number")
           .map((row) => ({ aluno_id: row.id, valor: row[field] }));
         if (notas.length === 0) continue;
-        const response = await fetch("/api/secretaria/notas", {
+        const response = await supportFetch("/api/secretaria/notas", {
           method: "POST",
           headers: { "Content-Type": "application/json", "idempotency-key": crypto.randomUUID() },
           body: JSON.stringify({
@@ -304,7 +305,7 @@ export default function RematriculaPage() {
     const controller = new AbortController();
     globalSearchAbortRef.current = controller;
     setGlobalSearching(true);
-    fetch(`/api/secretaria/balcao/alunos/search?query=${encodeURIComponent(query)}`, {
+    supportFetch(`/api/secretaria/balcao/alunos/search?query=${encodeURIComponent(query)}`, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -373,7 +374,7 @@ export default function RematriculaPage() {
   useEffect(() => {
     const fetchContext = async () => {
       try {
-        const sessionsRes = await fetch("/api/secretaria/school-sessions", { cache: "no-store" });
+        const sessionsRes = await supportFetch("/api/secretaria/school-sessions", { cache: "no-store" });
         const sessionsJson = await sessionsRes.json();
         const available = ((sessionsJson.data ?? []) as Session[]).sort((a, b) => b.ano_letivo - a.ano_letivo);
         const active = available.find((session) => session.status === "ativa") ?? available[0];
@@ -387,7 +388,7 @@ export default function RematriculaPage() {
         if (target) setDestinationYear(target.ano_letivo);
 
         const years = Array.from(new Set([source?.ano_letivo, target?.ano_letivo].filter((year): year is number => typeof year === "number")));
-        const responses = await Promise.all(years.map((year) => fetch(`/api/secretaria/turmas-simples?ano=${year}`, { cache: "no-store" }).then((res) => res.json())));
+        const responses = await Promise.all(years.map((year) => supportFetch(`/api/secretaria/turmas-simples?ano=${year}`, { cache: "no-store" }).then((res) => res.json())));
         const loaded = responses.flatMap((json) => json.ok ? (json.items ?? json.data ?? []) : []);
         setTurmas(loaded);
         const sourceTurmas = loaded.filter((turma: Turma) => turma.ano_letivo === source?.ano_letivo);
@@ -410,7 +411,7 @@ export default function RematriculaPage() {
 
       setLoading(true);
       try {
-        const res = await fetch(`/api/secretaria/turmas/${originTurmaId}/alunos`, { cache: "no-store" });
+        const res = await supportFetch(`/api/secretaria/turmas/${originTurmaId}/alunos`, { cache: "no-store" });
         const json = await res.json();
         
         if (json.ok) {
@@ -515,7 +516,7 @@ export default function RematriculaPage() {
       const idempotencyKey = typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      const res = await fetch("/api/secretaria/matriculas/transitar", {
+      const res = await supportFetch("/api/secretaria/matriculas/transitar", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({

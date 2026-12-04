@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import React, { useState, useEffect } from "react";
 import { Users, UserPlus, Check, Info, AlertTriangle, Search, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -64,8 +65,8 @@ export function StepProfessores({ escolaId, turmaId, onComplete }: StepProfessor
     setLoading(true);
     try {
       const [discRes, profRes] = await Promise.all([
-        fetch(`/api/secretaria/turmas/${turmaId}/disciplinas`),
-        fetch(`/api/secretaria/professores?pageSize=200`),
+        supportFetch(`/api/secretaria/turmas/${turmaId}/disciplinas`),
+        supportFetch(`/api/secretaria/professores?pageSize=200`),
       ]);
       const [discJson, profJson] = await Promise.all([discRes.json(), profRes.json()]);
       
@@ -103,7 +104,7 @@ export function StepProfessores({ escolaId, turmaId, onComplete }: StepProfessor
     const cursoMatrizId = disciplina?.curso_matriz_id || disciplina?.id;
     if (!cursoMatrizId || !professor) return;
     try {
-      const res = await fetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
+      const res = await supportFetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
         method: "POST",
         body: JSON.stringify({
           curso_matriz_id: cursoMatrizId,
@@ -128,7 +129,7 @@ export function StepProfessores({ escolaId, turmaId, onComplete }: StepProfessor
     e.preventDefault();
     setSavingProf(true);
     try {
-      const res = await fetch(`/api/escolas/${escolaId}/professores/create`, {
+      const res = await supportFetch(`/api/escolas/${escolaId}/professores/create`, {
         method: "POST",
         body: JSON.stringify(newProf),
       });

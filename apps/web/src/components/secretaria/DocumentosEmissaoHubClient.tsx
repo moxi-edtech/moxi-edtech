@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
@@ -141,7 +142,7 @@ export default function DocumentosEmissaoHubClient({
 
     const loadAluno = async () => {
       try {
-        const res = await fetch(`/api/secretaria/alunos/${encodeURIComponent(alunoIdParam)}`, {
+        const res = await supportFetch(`/api/secretaria/alunos/${encodeURIComponent(alunoIdParam)}`, {
           cache: "no-store",
         });
         const json = await res.json().catch(() => ({}));
@@ -199,7 +200,7 @@ export default function DocumentosEmissaoHubClient({
           status: "ativo",
           pageSize: "8",
         });
-        const res = await fetch(`/api/secretaria/alunos?${params.toString()}`);
+        const res = await supportFetch(`/api/secretaria/alunos?${params.toString()}`);
         const json = await res.json().catch(() => ({}));
         if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao buscar alunos");
         const rows = (json.items || json.data || []) as any[];
@@ -229,7 +230,7 @@ export default function DocumentosEmissaoHubClient({
       if (!escolaParam) return;
       setLoadingAnoLetivo(true);
       try {
-        const res = await fetch(`/api/secretaria/school-sessions?escolaId=${encodeURIComponent(escolaParam)}`, {
+        const res = await supportFetch(`/api/secretaria/school-sessions?escolaId=${encodeURIComponent(escolaParam)}`, {
           cache: "no-store",
         });
         const json = await res.json().catch(() => ({}));
@@ -355,7 +356,7 @@ export default function DocumentosEmissaoHubClient({
       if (!paymentRequestRef.current || paymentRequestRef.current.intentId !== estado.pagamentoIntentId) {
         paymentRequestRef.current = { intentId: estado.pagamentoIntentId, key: crypto.randomUUID() };
       }
-      const pagamentoRes = await fetch("/api/secretaria/balcao/pagamentos", {
+      const pagamentoRes = await supportFetch("/api/secretaria/balcao/pagamentos", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
