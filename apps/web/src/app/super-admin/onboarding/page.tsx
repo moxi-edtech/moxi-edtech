@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
-import { onboardingCoursesSchema } from "@/lib/crm/onboarding-courses";
+import { intakeShifts, onboardingCoursesSchema, type OnboardingCourse } from "@/lib/crm/onboarding-courses";
 import { readMissingCourse } from "@/lib/crm/missing-course";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -538,7 +538,7 @@ export default function SuperAdminOnboardingPage() {
   const selectedRequest = requests.find(r => r.id === selectedId);
   const missingCourse = readMissingCourse(selectedRequest?.curso_personalizado);
   const parsedCourses = onboardingCoursesSchema.safeParse(selectedRequest?.cursos_curriculares ?? []);
-  const requestedCourses = parsedCourses.success && parsedCourses.data.length
+  const requestedCourses: OnboardingCourse[] = parsedCourses.success && parsedCourses.data.length
     ? parsedCourses.data
     : missingCourse ? [{ ...missingCourse, preset_id: null }] : [];
   const selectedLead = mLeads.find(l => l.id === selectedId);
@@ -1104,9 +1104,20 @@ export default function SuperAdminOnboardingPage() {
                         <h4 className="text-sm font-bold text-foreground">Currículo enviado pela escola</h4>
                         {requestedCourses.map((course, index) => (
                           <details className="rounded-lg border border-border p-3" key={course.preset_id ?? `${course.nome}-${index}`}>
-                            <summary className="cursor-pointer text-sm font-semibold text-foreground">{course.nome}</summary>
+                            <summary className="cursor-pointer text-sm font-semibold text-foreground">{course.nome} · {course.classes.some(row => row.turmas?.length) ? `${course.classes.reduce((total, row) => total + (row.turmas?.length ?? 0), 0)} turmas` : "Turmas por indicar"}</summary>
                             <ul className="mt-2 space-y-2 text-sm text-muted-foreground">
-                              {course.classes.map(row => <li key={row.classe}><strong>{row.classe}:</strong> {row.disciplinas.join(", ")}</li>)}
+                              {course.classes.map(row => (
+                                <li key={row.classe}>
+                                  <p><strong>{row.classe}:</strong> {row.disciplinas.join(", ")}</p>
+                                  {!!row.turmas?.length && (
+                                    <ul className="mt-1 list-disc space-y-1 pl-5">
+                                      {row.turmas.map(group => (
+                                        <li key={`${group.turno}-${group.turma}`}>{group.turma} · {intakeShifts[group.turno]} · {group.sala}</li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </li>
+                              ))}
                             </ul>
                           </details>
                         ))}

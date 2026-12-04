@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MAX_INTAKE_COURSES, type OnboardingCourse } from "@/lib/crm/onboarding-courses";
+import { intakeShifts, MAX_INTAKE_COURSES, type IntakeClassGroup, type OnboardingCourse } from "@/lib/crm/onboarding-courses";
 
 type CatalogCourse = { id: string; name: string };
-export type CourseDraft = OnboardingCourse & { key: string };
+type GroupDraft = Omit<IntakeClassGroup, "turno"> & { turno: IntakeClassGroup["turno"] | "" };
+type ClassDraft = Omit<OnboardingCourse["classes"][number], "turmas"> & { turmas?: GroupDraft[] };
+export type CourseDraft = Omit<OnboardingCourse, "classes"> & { key: string; classes: ClassDraft[] };
 
 const base = "w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm text-slate-900";
 const action = "min-h-10 rounded-lg px-2 text-sm font-semibold text-[#1F6B3B] disabled:opacity-50";
@@ -66,6 +68,16 @@ export function OnboardingCourses({ courses, onChange, onBusyChange }: {
     onChange(rows => rows.map(row => row.key === key ? mutate(row) : row));
   }
 
+  function updateClass(key: string, index: number, mutate: (row: ClassDraft) => ClassDraft) {
+    update(key, course => ({ ...course, classes: course.classes.map((row, i) => i === index ? mutate(row) : row) }));
+  }
+
+  function updateGroup(key: string, index: number, groupIndex: number, patch: Partial<GroupDraft>) {
+    updateClass(key, index, row => ({
+      ...row, turmas: (row.turmas ?? []).map((group, i) => i === groupIndex ? { ...group, ...patch } : group),
+    }));
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
@@ -91,6 +103,9 @@ export function OnboardingCourses({ courses, onChange, onBusyChange }: {
               : <label className="min-w-0 flex-1 space-y-1 text-sm font-semibold text-slate-800"><span>Nome do curso</span><input className={base} maxLength={120} value={course.nome} onChange={e => update(course.key, item => ({ ...item, nome: e.target.value }))} /></label>}
             <button type="button" className={action} onClick={() => onChange(rows => rows.filter(row => row.key !== course.key))}>Retirar curso</button>
           </div>
+          {course.classes.some(row => row.turmas?.length) && (
+            <p className="text-sm text-slate-700">Total de turmas: {course.classes.reduce((total, row) => total + (row.turmas?.length ?? 0), 0)}</p>
+          )}
           {course.classes.map((row, index) => (
             <div key={index} className="space-y-2 rounded-xl border border-slate-200 p-3">
               <div className="flex items-end justify-between gap-2">
@@ -106,6 +121,38 @@ export function OnboardingCourses({ courses, onChange, onBusyChange }: {
                   value={row.disciplinas.join("\n")}
                   onChange={e => update(course.key, item => ({ ...item, classes: item.classes.map((entry, i) => i === index ? { ...entry, disciplinas: e.target.value.split(/\r?\n/) } : entry) }))} />
               </label>
+              <div className="space-y-2 border-t border-slate-200 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <h4 className="text-sm font-bold text-slate-800">Turmas ({row.turmas?.length ?? 0})</h4>
+                  <button type="button" className={action} disabled={(row.turmas?.length ?? 0) >= 60}
+                    onClick={() => updateClass(course.key, index, entry => ({
+                      ...entry, turmas: [...(entry.turmas ?? []), { turma: "", turno: "", sala: "" }],
+                    }))}>Adicionar turma</button>
+                </div>
+                {(row.turmas ?? []).map((group, groupIndex) => (
+                  <fieldset key={groupIndex} className="rounded-lg border border-slate-200 p-3">
+                    <legend className="px-1 text-xs font-semibold text-slate-700">Turma {groupIndex + 1}</legend>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <label className="space-y-1 text-xs font-semibold text-slate-800"><span>Turma ou código</span>
+                        <input className={base} placeholder="Ex.: A" maxLength={80} value={group.turma}
+                          onChange={e => updateGroup(course.key, index, groupIndex, { turma: e.target.value })} />
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-slate-800"><span>Turno</span>
+                        <select className={base} value={group.turno} onChange={e => updateGroup(course.key, index, groupIndex, { turno: e.target.value as GroupDraft["turno"] })}>
+                          <option value="">Escolhe</option>
+                          {Object.entries(intakeShifts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                        </select>
+                      </label>
+                      <label className="space-y-1 text-xs font-semibold text-slate-800"><span>Sala</span>
+                        <input className={base} placeholder="Ex.: Sala 12" maxLength={80} value={group.sala}
+                          onChange={e => updateGroup(course.key, index, groupIndex, { sala: e.target.value })} />
+                      </label>
+                    </div>
+                    <button type="button" className={action}
+                      onClick={() => updateClass(course.key, index, entry => ({ ...entry, turmas: (entry.turmas ?? []).filter((_, i) => i !== groupIndex) }))}>Retirar turma</button>
+                  </fieldset>
+                ))}
+              </div>
             </div>
           ))}
           {<button type="button" className={action} disabled={course.classes.length >= 15}

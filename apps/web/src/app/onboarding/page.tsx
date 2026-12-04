@@ -263,7 +263,7 @@ function OnboardingContent() {
   const courseRequest = onboardingCoursesSchema.safeParse(courses.map(({ nome, classes, preset_id }) => ({
     nome,
     preset_id,
-    classes: classes.map(({classe, disciplinas}) => ({ classe, disciplinas: disciplinas.map(name => name.trim()).filter(Boolean) })),
+    classes: classes.map(({classe, disciplinas, turmas}) => ({ classe, disciplinas: disciplinas.map(name => name.trim()).filter(Boolean), ...(turmas?.length ? { turmas } : {}) })),
   })));
   const monthlyEstimate = isPremium ? (premiumStudents === null ? "" : String(premiumMonthlyQuote(premiumStudents))) : form.commercial.mensalidade_kz;
 
@@ -319,7 +319,11 @@ function OnboardingContent() {
       return "Confere o nome, o e-mail individual e o telefone de cada responsável.";
     }
     if (etapa === 5 && !courseRequest.success) {
-      return "Confere os nomes dos cursos, as classes e as disciplinas. Retira os cursos que não queres enviar.";
+      const issue = courseRequest.error.issues[0];
+      if (issue?.path.includes("turmas")) {
+        return issue.code === "custom" ? issue.message : "Confere a turma, o turno e a sala. Podes retirar uma linha vazia.";
+      }
+      return "Confere os nomes dos cursos, as classes e as disciplinas.";
     }
     return null;
   }
