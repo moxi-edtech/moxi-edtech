@@ -8,8 +8,8 @@ type GroupDraft = Omit<IntakeClassGroup, "turno"> & { turno: IntakeClassGroup["t
 type ClassDraft = Omit<OnboardingCourse["classes"][number], "turmas"> & { turmas?: GroupDraft[] };
 export type CourseDraft = Omit<OnboardingCourse, "classes"> & { key: string; classes: ClassDraft[] };
 
-const base = "w-full rounded-xl border border-slate-300 bg-white p-2.5 text-sm text-slate-900";
-const action = "min-h-10 rounded-lg px-2 text-sm font-semibold text-[#1F6B3B] disabled:opacity-50";
+const base = "w-full rounded-xl border border-border bg-card p-2.5 text-sm text-foreground";
+const action = "min-h-10 rounded-xl px-2 text-sm font-semibold text-klasse-green disabled:opacity-50";
 
 export function OnboardingCourses({ courses, onChange, onBusyChange }: {
   courses: CourseDraft[];
@@ -81,7 +81,7 @@ export function OnboardingCourses({ courses, onChange, onBusyChange }: {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-0 flex-1 space-y-1 text-sm font-semibold text-slate-800">
+        <label className="min-w-0 flex-1 space-y-1 text-sm font-semibold text-foreground">
           <span>Curso</span>
           <select className={base} value={choice} disabled={adding} onChange={e => setChoice(e.target.value)}>
             <option value="">{loading ? "A carregar cursos…" : "Escolhe um curso"}</option>
@@ -94,56 +94,56 @@ export function OnboardingCourses({ courses, onChange, onBusyChange }: {
           {adding ? "A carregar…" : "Adicionar curso"}
         </button>
       </div>
-      {error && <p role="alert" className="text-sm text-rose-800">{error} <button type="button" className="underline" onClick={() => { setError(""); setAttempt(x => x + 1); }}>Tentar novamente</button></p>}
+      {error && <p role="alert" className="text-sm text-rose-800 dark:text-rose-300">{error} <button type="button" className="underline" onClick={() => { setError(""); setAttempt(x => x + 1); }}>Tentar novamente</button></p>}
       {courses.map(course => (
-        <section key={course.key} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <section key={course.key} className="space-y-3 rounded-xl border border-border bg-card p-4">
           <div className="flex items-start justify-between gap-2">
             {course.preset_id
-              ? <h2 className="min-w-0 break-words font-bold text-slate-900">{course.nome}</h2>
-              : <label className="min-w-0 flex-1 space-y-1 text-sm font-semibold text-slate-800"><span>Nome do curso</span><input className={base} maxLength={120} value={course.nome} onChange={e => update(course.key, item => ({ ...item, nome: e.target.value }))} /></label>}
+              ? <h2 className="min-w-0 break-words font-bold text-foreground">{course.nome}</h2>
+              : <label className="min-w-0 flex-1 space-y-1 text-sm font-semibold text-foreground"><span>Nome do curso</span><input className={base} maxLength={120} value={course.nome} onChange={e => update(course.key, item => ({ ...item, nome: e.target.value }))} /></label>}
             <button type="button" className={action} onClick={() => onChange(rows => rows.filter(row => row.key !== course.key))}>Retirar curso</button>
           </div>
           {course.classes.some(row => row.turmas?.length) && (
-            <p className="text-sm text-slate-700">Total de turmas: {course.classes.reduce((total, row) => total + (row.turmas?.length ?? 0), 0)}</p>
+            <p className="text-sm text-muted-foreground">Total de turmas: {course.classes.reduce((total, row) => total + (row.turmas?.length ?? 0), 0)}</p>
           )}
           {course.classes.map((row, index) => (
-            <div key={index} className="space-y-2 rounded-xl border border-slate-200 p-3">
+            <div key={index} className="space-y-2 rounded-xl border border-border p-3">
               <div className="flex items-end justify-between gap-2">
-                {<label className="min-w-0 flex-1 space-y-1 text-sm font-semibold text-slate-800"><span>Classe</span>
+                {<label className="min-w-0 flex-1 space-y-1 text-sm font-semibold text-foreground"><span>Classe</span>
                     <input className={base} maxLength={80} value={row.classe} placeholder="Ex.: 10.ª Classe"
                       onChange={e => update(course.key, item => ({ ...item, classes: item.classes.map((entry, i) => i === index ? { ...entry, classe: e.target.value } : entry) }))} />
                   </label>}
                 {course.classes.length > 1 && <button type="button" className={action} onClick={() => update(course.key, item => ({ ...item, classes: item.classes.filter((_, i) => i !== index) }))}>Retirar classe</button>}
               </div>
-              <label className="block space-y-1 text-sm font-semibold text-slate-800">
+              <label className="block space-y-1 text-sm font-semibold text-foreground">
                 <span>Disciplinas, uma por linha</span>
                 <textarea className={base} rows={Math.max(3, Math.min(row.disciplinas.length + 1, 9))} maxLength={6050}
                   value={row.disciplinas.join("\n")}
                   onChange={e => update(course.key, item => ({ ...item, classes: item.classes.map((entry, i) => i === index ? { ...entry, disciplinas: e.target.value.split(/\r?\n/) } : entry) }))} />
               </label>
-              <div className="space-y-2 border-t border-slate-200 pt-3">
+              <div className="space-y-2 border-t border-border pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <h4 className="text-sm font-bold text-slate-800">Turmas ({row.turmas?.length ?? 0})</h4>
+                  <h4 className="text-sm font-bold text-foreground">Turmas ({row.turmas?.length ?? 0})</h4>
                   <button type="button" className={action} disabled={(row.turmas?.length ?? 0) >= 60}
                     onClick={() => updateClass(course.key, index, entry => ({
                       ...entry, turmas: [...(entry.turmas ?? []), { turma: "", turno: "", sala: "" }],
                     }))}>Adicionar turma</button>
                 </div>
                 {(row.turmas ?? []).map((group, groupIndex) => (
-                  <fieldset key={groupIndex} className="rounded-lg border border-slate-200 p-3">
-                    <legend className="px-1 text-xs font-semibold text-slate-700">Turma {groupIndex + 1}</legend>
+                  <fieldset key={groupIndex} className="rounded-xl border border-border p-3">
+                    <legend className="px-1 text-xs font-semibold text-muted-foreground">Turma {groupIndex + 1}</legend>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      <label className="space-y-1 text-xs font-semibold text-slate-800"><span>Turma ou código</span>
+                      <label className="space-y-1 text-xs font-semibold text-foreground"><span>Turma ou código</span>
                         <input className={base} placeholder="Ex.: A" maxLength={80} value={group.turma}
                           onChange={e => updateGroup(course.key, index, groupIndex, { turma: e.target.value })} />
                       </label>
-                      <label className="space-y-1 text-xs font-semibold text-slate-800"><span>Turno</span>
+                      <label className="space-y-1 text-xs font-semibold text-foreground"><span>Turno</span>
                         <select className={base} value={group.turno} onChange={e => updateGroup(course.key, index, groupIndex, { turno: e.target.value as GroupDraft["turno"] })}>
                           <option value="">Escolhe</option>
                           {Object.entries(intakeShifts).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                         </select>
                       </label>
-                      <label className="space-y-1 text-xs font-semibold text-slate-800"><span>Sala</span>
+                      <label className="space-y-1 text-xs font-semibold text-foreground"><span>Sala</span>
                         <input className={base} placeholder="Ex.: Sala 12" maxLength={80} value={group.sala}
                           onChange={e => updateGroup(course.key, index, groupIndex, { sala: e.target.value })} />
                       </label>
