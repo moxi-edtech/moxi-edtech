@@ -5,7 +5,7 @@ import { getManualReceivingCount } from "@/features/financeiro/actions";
 
 export function useManualReceivingBadge(school: string | null, user: string | null, enabled: boolean) {
   const scope=enabled&&school&&user?user+":"+school:null;
-  const [state,setState]=useState<{scope:string;count:number}|null>(null);
+  const [state,setState]=useState<{scope:string;count:number;schoolId:string}|null>(null);
   useEffect(()=>{
     if(!scope||!school)return;
     let live=false,lastRefresh=0,disposed=false, running=false, pending=false, canonicalId:string|null=null, lastCount:number|null=null;
@@ -23,7 +23,7 @@ export function useManualReceivingBadge(school: string | null, user: string | nu
         if(disposed)return;
         if(lastCount!==null&&lastCount!==result.count)signal();
         lastCount=result.count;lastRefresh=Date.now();
-        setState({scope:scope!,count:result.count});
+        setState({scope:scope!,count:result.count,schoolId:result.schoolId});
         if(!canonicalId){
           canonicalId=result.schoolId;
           if(process.env.NEXT_PUBLIC_SUPABASE_REALTIME_ENABLED!=="false"){
@@ -49,5 +49,5 @@ export function useManualReceivingBadge(school: string | null, user: string | nu
     void refresh();
     return()=>{disposed=true;window.clearInterval(interval);if(timer)clearTimeout(timer);window.removeEventListener("klasse:manual-receivings",local);window.removeEventListener("focus",focus);document.removeEventListener("visibilitychange",focus);if(client&&channel)void client.removeChannel(channel);};
   },[scope,school]);
-  return scope&&state?.scope===scope?state.count:null;
+  return scope&&state?.scope===scope?state:null;
 }

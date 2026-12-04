@@ -1,3 +1,4 @@
+import { documentPaymentState, type DocumentRequestHistoryItem } from "@/lib/aluno/document-lifecycle";
 import { portalDocumentType, DOCUMENT_BLOCK_REASONS } from "@/lib/documentos/portalDocumentPolicy";
 import { isBoletimPaid, BOLETIM_SERVICE_CODE } from "@/lib/aluno/boletimAccess";
 import { NextResponse } from "next/server";
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
     // 2. Buscar pedidos e intenções
     const { data: pedidos, error: pedError } = await supabase
       .from("servico_pedidos")
-      .select("id, status, servico_codigo, valor_cobrado, contexto, reason_detail, created_at, pagamento_intents(id, status, meta, created_at)")
+      .select("id, status, servico_codigo, servico_nome, valor_cobrado, contexto, reason_detail, created_at, updated_at, pagamento_intents(id, status, meta, created_at, settled_at, evidence_url)")
       .eq("aluno_id", selectedId)
       .eq("escola_id", escolaId)
       .eq("matricula_id", matricula.id)
@@ -117,6 +118,8 @@ export async function GET(request: Request) {
       }
       const chosenPedido = tipo ? pedidosServico.find(order => order.id === decision?.pedido_id) : pedido;
       const chosenIntent = tipo ? (chosenPedido?.pagamento_intents ?? []).find(order => order.id === decision?.pagamento_intent_id) : intent;
+      const paidIntent = (chosenPedido?.pagamento_intents ?? []).find(order => order.status === "settled");
+      const presentationIntent = status === "granted" && paidIntent ? paidIntent : chosenIntent;
       if (tipo && decision?.ok && !decision.granted && chosenIntent?.status === 'failed') status = 'rejected';
       const metadata = chosenIntent?.meta && typeof chosenIntent.meta === "object" && !Array.isArray(chosenIntent.meta)
         ? chosenIntent.meta : null;
@@ -126,6 +129,9 @@ export async function GET(request: Request) {
         pagamento_intent_id: tipo ? decision?.pagamento_intent_id ?? null : intent?.id ?? null,
         indisponivel_motivo: tipo && !decision?.ok ? DOCUMENT_BLOCK_REASONS[decision?.reason] ?? 'Documento indisponível.' : null,
         status,
+        pagamento_estado: documentPaymentState(presentationIntent),
+        pagamento_confirmado_em: presentationIntent?.status === "settled" ? presentationIntent.settled_at : null,
+        solicitado_em: chosenPedido?.created_at ?? null,
         valor: item.codigo === BOLETIM_SERVICE_CODE && boletimPago
           ? pedidoBoletimPago?.valor_cobrado ?? item.valor_base
           : tipo ? chosenPedido?.valor_cobrado ?? decision?.valor ?? item.valor_base : pedido?.valor_cobrado ?? item.valor_base,
@@ -146,7 +152,17 @@ export async function GET(request: Request) {
       };
     });
 
-    return NextResponse.json({ ok: true, documentos: docs, dados_pagamento, boletim_pago: boletimPago });
+    // Only retained requests for the selected school, student and matricula.
+    // History does not grant access or supply a new payment action.
+    const historico: DocumentRequestHistoryItem[] = (pedidos ?? [])
+      .filter(pedido => (PORTAL_DOCUMENT_CODES as readonly string[]).includes(pedido.servico_codigo))
+      .map(pedido => {
+        const intents = [...(pedido.pagamento_intents ?? [])].sort((a,b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
+        const intent = pedido.status === "granted" ? intents.find(item => item.status === "settled") ?? intents[0] : intents[0];
+        return { id: pedido.id, nome: pedido.servico_nome, codigo: pedido.servico_codigo, estado: pedido.status,
+          pagamento: documentPaymentState(intent), solicitado_em: pedido.created_at, actualizado_em: pedido.updated_at };
+      });
+    return NextResponse.json({ ok: true, documentos: docs, historico, dados_pagamento, boletim_pago: boletimPago }, {headers:{"Cache-Control":"private, no-store"}});
   } catch (error: unknown) {
     if (error instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: error.message, code: error.code }, { status: error.status });

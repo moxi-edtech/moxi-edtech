@@ -1,7 +1,8 @@
 "use client"
 
 import Sidebar from "./Sidebar";
-import Link from "next/link";
+import dynamic from "next/dynamic";
+import { ModalShell } from "@/components/ui/ModalShell";
 import { BellRing } from "lucide-react";
 import { useManualReceivingBadge } from "@/hooks/useManualReceivingBadge";
 import { isWidePortalPage } from "@/lib/layout/portal-page";
@@ -14,7 +15,7 @@ import { type UserRole } from "@/hooks/useUserRole";
 import { useUserRoleContext } from "@/components/auth/UserRoleProvider";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { sidebarConfig, isOperationsPortalPath, type NavItem, type SidebarRole } from "@/lib/sidebarNav";
-import { useMemo, useState, useEffect, useCallback, Suspense } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 import { PLAN_NAMES, type PlanTier } from "@/config/plans";
@@ -23,6 +24,8 @@ import { fetchEscolaInfo } from "@/lib/escolaInfoClient";
 import AcademicContextBanner from "@/components/academic/AcademicContextBanner";
 import { supportsAcademicContext } from "@/lib/academic-year/navigation";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
+
+const RecebimentosWorkspace = dynamic(() => import("@/components/financeiro/FilaValidacaoPagamentos").then(m => m.FilaValidacaoPagamentos), { ssr: false, loading: () => <div role="status" className="p-4 text-sm text-muted-foreground">A carregar recebimentos…</div> });
 
 function AcademicContextSync({
   pathname,
@@ -148,9 +151,26 @@ export default function AppShell({
 
   const navEscolaId = inferredRole === "professor" ? escolaIdFromPath : escolaIdFromPath || escolaSlug || escolaIdFromSession;
   const showReceivingBadge = navRole === "secretaria" || navRole === "financeiro" || navRole === "operacoes";
-  const receivingCount = useManualReceivingBadge(navEscolaId ?? null,userScope,showReceivingBadge);
+  const receivingBadge = useManualReceivingBadge(navEscolaId ?? null,userScope,showReceivingBadge);
+  const receivingCount = receivingBadge?.count ?? null;
+  const receivingScope = showReceivingBadge && userScope && navEscolaId ? JSON.stringify([userScope,navEscolaId,navRole]) : null;
+  const [receivingModal, setReceivingModal] = useState<{scope:string;schoolId:string} | null>(null);
+  const receivingCloseGuard = useRef<(() => boolean) | null>(null);
+  const receivingTrigger = useRef<HTMLButtonElement>(null);
+  const [receivingCloseWarning, setReceivingCloseWarning] = useState(false);
+  const activeReceivingModal = receivingModal && receivingModal.scope === receivingScope ? receivingModal : null;
+  useEffect(() => { setReceivingModal(null); setReceivingCloseWarning(false); }, [receivingScope]);
+  const openReceivingModal = () => {
+    if (!receivingScope || !receivingBadge?.schoolId) return false;
+    setReceivingCloseWarning(false);
+    setReceivingModal({scope:receivingScope,schoolId:receivingBadge.schoolId});
+    return true;
+  };
+  const closeReceivingModal = () => {
+    if (receivingCloseGuard.current?.()) { setReceivingCloseWarning(true); return; }
+    setReceivingCloseWarning(false); setReceivingModal(null);
+  };
   const receivingPath = navRole === "financeiro" ? "/financeiro/pagamentos" : navRole === "operacoes" ? "/operacoes/financeiro/recebimentos" : "/secretaria/recebimentos";
-  const receivingHref = navEscolaId ? `/escola/${navEscolaId}${receivingPath}${navRole==="financeiro"?"#recebimentos":""}` : null;
   const displayedEscolaNome = navEscolaId ? escolaNome : null;
   const displayedPlanoNome = navEscolaId ? planoNome : null;
 
@@ -409,21 +429,27 @@ export default function AppShell({
             escolaId={escolaIdFromSession}
             escolaParam={navEscolaId}
             portal={navRole ?? undefined}
+            onOpenReceivings={showReceivingBadge ? openReceivingModal : undefined}
           />
           <Suspense fallback={null}>
             <AcademicContextBanner />
           </Suspense>
           <MaintenanceBanner />
-          {showReceivingBadge && receivingHref && receivingCount!==null && receivingCount>0 && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-klasse-gold/40 bg-card px-4 py-3 md:mx-6" role="status" aria-live="polite">
+          {showReceivingBadge && receivingBadge && receivingScope && receivingCount!==null && receivingCount>0 && <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-klasse-gold/40 bg-card px-4 py-3 md:mx-6" role="status" aria-live="polite">
             <BellRing className="h-5 w-5 shrink-0 text-klasse-green" aria-hidden />
             <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-primary">{receivingCount} {receivingCount===1?"comprovativo por validar":"comprovativos por validar"}</p><p className="text-xs text-muted-foreground">Recebimentos de propinas e serviços.</p></div>
-            <Link href={receivingHref} className="inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900">Ver recebimentos</Link>
+            <button ref={receivingTrigger} type="button" aria-haspopup="dialog" aria-expanded={Boolean(activeReceivingModal)} onClick={openReceivingModal} className="inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900">Ver recebimentos</button>
           </div>}
           <main className={mobileNav ? "p-4 md:p-6 pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-6" : "p-4 md:p-6"}>
             <div className={`mx-auto w-full min-w-0 ${isWidePage ? "max-w-7xl" : "max-w-6xl"}`} key={inferredRole === "professor" ? JSON.stringify([escolaIdFromPath ?? escolaIdFromSession, userScope]) : undefined}>{inferredRole !== "professor" || userScope ? children : null}</div>
           </main>
         </div>
       </div>
+      <ModalShell open={Boolean(activeReceivingModal)} size="wide" title="Recebimentos" description="Conferência de propinas e serviços." onClose={closeReceivingModal}
+        onRestoreFocus={() => receivingTrigger.current?.focus({preventScroll:true})}
+        footer={receivingCloseWarning ? <p role="status" className="text-sm text-muted-foreground">Conclua ou cancele a validação aberta antes de fechar.</p> : undefined}>
+        {activeReceivingModal && <RecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} closeGuardRef={receivingCloseGuard} />}
+      </ModalShell>
       {mobileNav ? <div className="md:hidden">{mobileNav}</div> : null}
       {aiWidgetSchoolId && navEscolaId && (
         <AiChatWidget

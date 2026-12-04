@@ -23,6 +23,8 @@ type Item = {
   recibo_id?: string | null;
   vencimento?: string | null;
   comprovativo_rejeitado?: string | null;
+  comprovativo_confirmado?: boolean;
+  comprovativo_confirmado_em?: string | null;
 };
 type Movimento = {
   id: string;
@@ -73,7 +75,7 @@ function normalizeStatus(value: string): Item["status"] {
 }
 
 function serviceStatusClass(status: AlunoServicoFinanceiro["status"]): string {
-  if (status === "pago") return "text-emerald-700";
+  if (status === "pago" || status === "aprovado") return "text-emerald-700";
   if (status === "rejeitado" || status === "cancelado" || status === "erro") return "text-rose-700";
   return "text-amber-700";
 }
@@ -366,7 +368,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
                   ) : item.status === "pago" ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
-                        <Check className="h-4 w-4" /> {item.bolsa_isencao_integral ? "Pago parcialmente · saldo isento" : "Pago"}
+                        <Check className="h-4 w-4" /> {item.bolsa_isencao_integral ? "Pago parcialmente · saldo isento" : item.comprovativo_confirmado ? "Pagamento confirmado" : "Pago"}
                       </span>
                       {item.recibo_id ? (
                         <button
@@ -395,7 +397,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
                     <div className="flex flex-wrap items-center gap-2">
                     {item.comprovativo_rejeitado && <p className="w-full text-xs text-destructive">{item.comprovativo_rejeitado}</p>}
                     {item.status === "pago_parcial" && (
-                      <span className="text-xs text-muted-foreground">Pago parcialmente · saldo pendente</span>
+                      <span className="text-xs text-muted-foreground">{item.comprovativo_confirmado ? "Pagamento confirmado · saldo pendente" : "Pago parcialmente · saldo pendente"}</span>
                     )}
                     <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-amber-200 px-3 text-xs font-semibold text-amber-800">
                       <input type="checkbox" aria-label={`Seleccionar ${competenceLabel(item.competencia)}`} disabled={Boolean(fetchError) || (!selectedIds.includes(item.id) && (selectedIds.length >= 24 || (selectedMensalidades.length > 0 && selectedForRetry !== Boolean(item.comprovativo_rejeitado))))} checked={selectedIds.includes(item.id)} onChange={(event) => setSelectedIds((prev) => event.target.checked ? [...prev.filter(id => rows.some(row => row.id === id && Boolean(row.comprovativo_rejeitado) === Boolean(item.comprovativo_rejeitado))), item.id] : prev.filter((id) => id !== item.id))} />
@@ -488,6 +490,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       <PortalSheet open={detailOpen && Boolean(selectedMonthly || selectedService)} inline={Boolean(navigation)} onClose={() => setDetailOpen(false)} title={selectedMonthly ? `Propina · ${competenceLabel(selectedMonthly.competencia)}` : selectedService?.nome ?? "Detalhes financeiros"} description={`Período ${fromAno}–${toAno}`} size="medium">
         {selectedMonthly && <>
           <dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{detailStatus[selectedMonthly.status]}</dd></div><div><dt className="text-muted-foreground">Saldo por liquidar</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedMonthly.valor)}</dd></div><div><dt className="text-muted-foreground">Vencimento</dt><dd>{selectedMonthly.vencimento ? selectedMonthly.vencimento.slice(0,10).split("-").reverse().join("/") : "Indisponível"}</dd></div></dl>
+          {selectedMonthly.comprovativo_confirmado && <p className="rounded-xl border border-border bg-muted p-3 text-sm text-foreground"><span className="font-semibold">Comprovativo aprovado.</span>{selectedMonthly.comprovativo_confirmado_em && <> · Confirmado em {new Date(selectedMonthly.comprovativo_confirmado_em).toLocaleString("pt-AO",{timeZone:"Africa/Luanda",dateStyle:"short",timeStyle:"short"})}</>}{selectedMonthly.status === "pago_parcial" && " Ainda existe saldo por liquidar."}</p>}
           {selectedMonthly.comprovativo_rejeitado && canPay(selectedMonthly) && <p className="text-sm text-destructive">{selectedMonthly.comprovativo_rejeitado}</p>}
           {selectedMonthly.bolsa_isencao_integral && <p className="text-sm text-muted-foreground">Saldo abrangido por bolsa integral.</p>}
           {selectedMonthly.status === "pago" && selectedMonthly.recibo_id && <Button tone="gray" className="min-h-11 w-full" onClick={() => handleReprintRecibo(selectedMonthly.recibo_id)}>Ver recibo</Button>}
@@ -496,7 +499,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
         </>}
         {selectedService && <><dl className="space-y-3 text-sm"><div><dt className="text-muted-foreground">Estado</dt><dd className="font-semibold">{selectedService.estado_label}</dd></div><div><dt className="text-muted-foreground">Valor</dt><dd className="text-xl font-semibold tabular-nums text-primary">{money.format(selectedService.valor)}</dd></div><div><dt className="text-muted-foreground">Protocolo</dt><dd className="break-words">{selectedService.protocolo}</dd></div><div><dt className="text-muted-foreground">Data</dt><dd>{new Date(selectedService.data).toLocaleDateString("pt-AO")}</dd></div></dl><p className="text-sm">{selectedService.mensagem_estado}</p><p className="text-sm font-medium">Próximo passo: {selectedService.proximo_passo}</p>
           {PORTAL_GATEWAY_ENABLED && !fetchError && selectedService.status === "pendente" && selectedService.appypay_intent_id && <StudentAppyPayButton targetId={selectedService.appypay_intent_id} kind="service" studentId={studentId} descricao={selectedService.nome} onPaid={refreshAfterPayment} />}
-          {selectedService.acao && (onOpenDocuments ? <button type="button" onClick={() => onOpenDocuments(new URLSearchParams(selectedService.acao!.href.split("?")[1] ?? "").get("servico"))} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</button> : <Link href={studentId ? `${selectedService.acao.href}&studentId=${encodeURIComponent(studentId)}` : selectedService.acao.href} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</Link>)}
+          {selectedService.acao && (onOpenDocuments ? <button type="button" onClick={() => onOpenDocuments(new URLSearchParams(selectedService.acao!.href.split("?")[1] ?? "").get("servico"))} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</button> : <Link href={studentId ? `${selectedService.acao.href}&aluno=${encodeURIComponent(studentId)}` : selectedService.acao.href} className="inline-flex min-h-11 items-center rounded-xl border border-border px-4 text-sm font-semibold text-primary">{selectedService.acao.label} · Secretaria Digital</Link>)}
         </>}
       </PortalSheet>
       </div>
@@ -505,7 +508,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
         mensalidades={paymentRows}
         dadosPagamento={dadosPagamento}
         onClose={closePayment}
-        onUploaded={(ids) => { paymentChanged.current = true; setRows((prev) => prev.map((r) => (ids.includes(r.id) ? { ...r, status: "em_verificacao" } : r))); setSelectedIds(prev => prev.filter(id => !ids.includes(id))); }}
+        onUploaded={(ids) => { paymentChanged.current = true; setRows((prev) => prev.map((r) => (ids.includes(r.id) ? { ...r, status: "em_verificacao", comprovativo_confirmado:false, comprovativo_confirmado_em:null } : r))); setSelectedIds(prev => prev.filter(id => !ids.includes(id))); }}
         studentId={studentId}
       />
     </PortalPullToRefresh>

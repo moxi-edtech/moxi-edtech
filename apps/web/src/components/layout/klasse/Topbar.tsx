@@ -29,6 +29,7 @@ type TopbarProps = {
   planoNome?: string | null;
   escolaId?: string | null;
   escolaParam?: string | null;
+  onOpenReceivings?: () => boolean;
   portal?: "secretaria" | "financeiro" | "admin" | "operacoes" | "professor" | "aluno" | "gestor" | "superadmin";
 };
 
@@ -43,6 +44,7 @@ function ScopedTopbar({
   planoNome: _planoNome,
   escolaId,
   portal,
+  onOpenReceivings,
 }: TopbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -135,7 +137,7 @@ function ScopedTopbar({
 
           <div className={cn("ml-auto flex shrink-0 items-center", academicPortal ? "gap-1 sm:gap-2" : "gap-2")}>
             {showThemeControls && <ThemeToggle className="hidden sm:inline-flex" />}
-            <NotificacoesDropdown />
+            <NotificacoesDropdown onOpenReceivings={onOpenReceivings} />
             <LockScreenButton
               iconOnly
               className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card text-foreground transition hover:bg-muted hover:text-foreground focus:outline-none focus:ring-4 focus:ring-amber/20"

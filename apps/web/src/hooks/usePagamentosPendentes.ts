@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "~types/supabase";
-import { validarPagamentoAction } from "@/features/financeiro/actions";
+import { getPagamentosPendentes, validarPagamentoAction } from "@/features/financeiro/actions";
 
 export type PagamentoPendenteRow = {
   pagamento_id: string;
@@ -20,6 +20,7 @@ export type PagamentoPendenteRow = {
   reference: string | null;
   metodo: string | null;
   created_at: string;
+  comprovativo_enviado_em?: string | null;
   tipo_entidade: 'mensalidade' | 'servico';
   servico_codigo: string | null;
   servico_nome: string | null;
@@ -108,7 +109,16 @@ export function usePagamentosPendentes(pageSize = 20, filters: PagamentosPendent
         query = query.eq("prioridade", filters.prioridade);
       }
 
-      const { data, count, error: queryError } = await query.range(from, to);
+      let result;
+      try {
+        if (escolaId) {
+          const scoped = await getPagamentosPendentes(escolaId,{page:targetPage+1,pageSize,entity:filters.origem,estado:filters.estado,prioridade:filters.prioridade});
+          result = {data:scoped.rows,count:scoped.total,error:null};
+        } else result = await query.range(from,to);
+      } catch {
+        result = {data:null,count:null,error:{message:"Não foi possível consultar os recebimentos."}};
+      }
+      const {data,count,error:queryError}=result;
 
       if (sequence !== readSequence.current) return;
       if (queryError) {

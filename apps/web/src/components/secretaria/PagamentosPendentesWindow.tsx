@@ -5,6 +5,9 @@ import { Loader2, FileText, Image as ImageIcon, CheckCircle2, XCircle } from "lu
 import { isBoletimServiceCode } from "@/lib/aluno/boletimAccess";
 import { usePagamentosPendentes, type PagamentoPendenteRow, type PagamentosPendentesFilters } from "@/hooks/usePagamentosPendentes";
 import { competenceLabel } from "@/lib/financeiro/payment-priority";
+import { ReceivingDateTime } from "@/components/financeiro/ReceivingDateTime";
+import { receivingDateLabel } from "@/lib/financeiro/manual-history";
+import { ManualReceivingHistory } from "@/components/financeiro/ManualReceivingHistory";
 import { ManualProofPreview } from "@/components/financeiro/ManualProofPreview";
 import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import { useRematriculaBalcao } from "@/hooks/useRematriculaBalcao";
@@ -171,6 +174,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
           <button type="button" onClick={() => void reload(true)} disabled={loading || Boolean(approvalRow) || Object.values(actioningById).some(Boolean)} className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm font-semibold">Actualizar fila</button>
         </div>
       </header>
+      <ManualReceivingHistory key={escolaId} escolaId={escolaId} />
 
       <div className="grid gap-3 rounded-xl border border-border bg-muted p-3 md:grid-cols-3">
         <label className="text-xs font-semibold text-muted-foreground">
@@ -282,6 +286,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
                   <span className="text-muted-foreground">Tipo<p className="mt-0.5 font-bold text-foreground">{isBoletim ? "Boletim de notas" : isRematricula ? "Rematrícula" : row.competencias?.length ? [...row.competencias].sort().map(competenceLabel).join(" · ") : row.servico_nome || "Propina"}</p></span>
                   <span className="text-muted-foreground">Valor enviado<p className="mt-0.5 font-bold text-foreground">{kwanza.format(Number(row.valor_enviado || 0))}</p></span>
                 </div>
+                <div className="text-xs text-muted-foreground">Enviado em: <ReceivingDateTime value={row.comprovativo_enviado_em}/></div>
                 {row.mensagem_aluno ? <p className="mt-2 rounded-xl bg-blue-50 p-3 text-xs text-blue-900"><strong>Mensagem:</strong> {row.mensagem_aluno}</p> : null}
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <button type="button" onClick={event => openReceipt(row, event.currentTarget)} disabled={actioning} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground disabled:opacity-50"><CheckCircle2 aria-hidden className="h-4 w-4" /> {row.comprovante_url ? "Ver comprovativo" : "Rever pedido"}</button>
@@ -300,7 +305,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
                 <th className="px-4 py-3">Esperado</th>
                 <th className="px-4 py-3">Enviado</th>
                 <th className="px-4 py-3">Comprovante</th>
-                <th className="px-4 py-3">Criado em</th>
+                <th className="px-4 py-3">Enviado em</th>
                 <th className="px-4 py-3 text-right">Ações</th>
               </tr>
             </thead>
@@ -341,13 +346,7 @@ function PagamentosPendentesScope({ escolaId }: { escolaId: string }) {
                       )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {new Date(row.created_at).toLocaleString("pt-PT", {
-                        day: "2-digit",
-                        month: "2-digit",
-                        year: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                      <ReceivingDateTime value={row.comprovativo_enviado_em}/>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
@@ -524,6 +523,7 @@ function RecebimentoApprovalModal({
           <Detail label="Propina ou serviço" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? row.servico_nome || "Serviço escolar" : "Mensalidade"} />
           <Detail label="Valor esperado" value={kwanza.format(Number(row.valor_esperado || 0))} />
           <Detail label="Valor declarado" value={kwanza.format(Number(row.valor_enviado || 0))} />
+          <Detail label="Comprovativo enviado em (Angola)" value={receivingDateLabel(row.comprovativo_enviado_em)} />
         </div>
         {row.comprovante_url && <ManualProofPreview payment={row} />}
         <details className="rounded-xl border border-border px-3 text-sm">

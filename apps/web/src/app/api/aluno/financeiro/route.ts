@@ -132,10 +132,10 @@ export async function GET(request: Request) {
     }
 
     // 4. Mapear status pendente real baseado no Ledger (opcional, ou manter o flag da tabela legada)
-    const proofByMonthly = new Map<string, {status:string; reason:string|null; at:string|null}>();
+    const proofByMonthly = new Map<string, {status:string; reason:string|null; at:string|null; confirmadoEm:string|null}>();
     if(mensalidadeIds.length){
       const {data:proofs,error:proofError}=await supabase.from("pagamentos")
-        .select("mensalidade_id,status,meta,updated_at").eq("escola_id",ctx.escolaId).eq("aluno_id",alunoId)
+        .select("mensalidade_id,status,meta,updated_at,settled_at").eq("escola_id",ctx.escolaId).eq("aluno_id",alunoId)
         .in("mensalidade_id",mensalidadeIds).in("status",["pending","rejected","settled"]).not("evidence_url","is",null)
         .order("updated_at",{ascending:false});
       if(proofError)throw proofError;
@@ -144,7 +144,7 @@ export async function GET(request: Request) {
         const previous=proofByMonthly.get(p.mensalidade_id);
         if(previous&&(previous.status==="pending"||p.status!=="pending"))continue;
         const meta=p.meta as {validacao?:{mensagem_secretaria?:string}}|null;
-        proofByMonthly.set(p.mensalidade_id,{status:p.status,reason:meta?.validacao?.mensagem_secretaria??null,at:p.updated_at});
+        proofByMonthly.set(p.mensalidade_id,{status:p.status,reason:meta?.validacao?.mensagem_secretaria??null,at:p.updated_at,confirmadoEm:p.status==="settled"?p.settled_at:null});
       }
     }
     const hoje = angolaDate();
@@ -162,6 +162,8 @@ export async function GET(request: Request) {
         vencimento, 
         status, 
         comprovativo_rejeitado: proof?.status==="rejected"&&!["pago","isento","cancelado"].includes(status??"")?proof.reason:null,
+        comprovativo_confirmado: proof?.status==="settled",
+        comprovativo_confirmado_em: proof?.confirmadoEm??null,
         pago_em: m.data_pagamento_efetiva,
         recibo_id: reciboByMensalidadeId.get(m.id) ?? null,
         bolsa_isencao_integral: Boolean(m.bolsa_isencao_integral),

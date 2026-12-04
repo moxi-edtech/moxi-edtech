@@ -5,7 +5,7 @@ import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh"
 import { usePortalDrawerGuard, PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { useContext, useState, useEffect, useCallback, useRef } from "react";
 import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
-import { FileText, Download, Loader2, Clock, Upload, ChevronRight } from "lucide-react";
+import { FileText, Download, Loader2, Clock, Upload, ChevronRight, History } from "lucide-react";
 import { PortalSurface } from "@/components/portal/ui/PortalSurface";
 import { PortalEmptyState } from "@/components/portal/ui/PortalEmptyState";
 import { PortalLoadingState } from "@/components/portal/ui/PortalLoadingState";
@@ -17,17 +17,18 @@ import { BOLETIM_SERVICE_CODE } from "@/lib/aluno/boletimAccess";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { formatKwanza } from "@/lib/formatters";
+import { documentPaymentLabel, documentRequestLabel, type DocumentPaymentState, type DocumentRequestHistoryItem } from "@/lib/aluno/document-lifecycle";
 import { ServicePaymentDrawer } from "../layout/ServicePaymentDrawer";
 
 type DocumentoStatus = 'available' | 'pending_payment' | 'pending' | 'blocked' | 'granted' | 'canceled' | 'rejected';
-function documentNotice(doc: { status: DocumentoStatus; reject_reason?: string | null; pagamento_intent_id?: string | null; valor: number; codigo: string }) {
+function documentNotice(doc: { status: DocumentoStatus; reject_reason?: string | null; pagamento_intent_id?: string | null; pagamento_estado?: DocumentPaymentState; valor: number; codigo: string }) {
   switch (doc.status) {
     case "available": return { title: "Disponível para solicitar", message: doc.valor > 0 ? "Solicita o documento e envia o comprovativo para continuar." : "Podes solicitar este documento gratuitamente." };
     case "pending_payment": return { title: "Solicitação realizada", message: "O pedido foi criado. Envia o comprovativo para a secretaria validar o pagamento." };
-    case "pending": return { title: "Comprovativo recebido", message: "A aguardar validação da escola." };
+    case "pending": return doc.pagamento_estado === "confirmed" ? { title: "Pagamento confirmado", message: "O pagamento foi confirmado. Aguarda a disponibilização do documento." } : doc.pagamento_estado === "processing" ? { title: "Pagamento em processamento", message: "Aguarda a confirmação do pagamento." } : { title: "Comprovativo recebido", message: "A aguardar validação da escola." };
     case "blocked": return { title: "Solicitação recebida", message: "Aguardando análise pela secretaria. Consulta aqui as atualizações do pedido." };
     case "rejected": return { title: "Pedido rejeitado", message: doc.reject_reason?.trim() || (doc.pagamento_intent_id ? "Reenvia o comprovativo." : "Volta a solicitar o documento.") };
-    case "granted": return { title: "Pedido aprovado", message: DIGITAL_DOCUMENT_CODES.has(doc.codigo) ? "O documento está disponível para consulta ou download." : "O pedido foi aprovado. Consulta as orientações da secretaria para receber o documento." };
+    case "granted": return { title: "Documento disponível", message: DIGITAL_DOCUMENT_CODES.has(doc.codigo) ? "Disponível para descarregar ou imprimir." : "Consulta as orientações da secretaria para receber o documento." };
     case "canceled": return { title: "Solicitação cancelada", message: "Este pedido foi cancelado. Contacta a secretaria se precisares de ajuda." };
     default: return { title: "Estado por confirmar", message: "Consulta novamente o estado do pedido." };
   }
@@ -43,6 +44,9 @@ interface DocumentoCatalogo {
   status: DocumentoStatus;
   pedido_id: string | null;
   pagamento_intent_id?: string | null;
+  pagamento_estado?: DocumentPaymentState;
+  pagamento_confirmado_em?: string | null;
+  solicitado_em?: string | null;
   exige_pagamento_antes_de_liberar: boolean;
   reject_reason?: string | null;
   pagamento_configurado?: boolean;
@@ -79,6 +83,9 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
 
   const [loading, setLoading] = useState<string | null>(null);
   const [docs, setDocs] = useState<DocumentoCatalogo[]>([]);
+  const [history, setHistory] = useState<DocumentRequestHistoryItem[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLimit,setHistoryLimit] = useState(10);
   const [dadosPagamento, setDadosPagamento] = useState<{ iban?: string; banco?: string; titular_conta?: string; kwik_chave?: string } | null>(null);
   const [fetching, setFetching] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -94,7 +101,7 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
   const [catalogReading, setCatalogReading] = useState(false);
   usePortalDrawerGuard(false, loading !== null);
   const documentGroup = (status: DocumentoStatus) =>
-    ["pending_payment", "pending", "blocked", "rejected"].includes(status) ? 0 : status === "granted" ? 2 : 1;
+    ["pending_payment", "pending", "blocked", "rejected"].includes(status) ? 0 : status === "granted" ? 2 : status === "canceled" ? 3 : 1;
   const visibleDocs = docs.filter((doc) =>
     (!serviceCode || doc.codigo === serviceCode)
   ).sort((a, b) => documentGroup(a.status) - documentGroup(b.status));
@@ -114,11 +121,12 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
       if (sequence !== catalogSequence.current || !isCurrent(controller)) return false;
       if (!res.ok || !json.ok) throw new Error(json.error || "Não foi possível carregar a Secretaria Digital.");
       setDocs(json.documentos ?? []);
+      setHistory(json.historico ?? []);
       setDadosPagamento(json.dados_pagamento ?? null);
       return true;
     } catch (err) {
       if (sequence !== catalogSequence.current || !isCurrent(controller)) return false;
-      if (!quiet) setDocs([]);
+      if (!quiet) { setDocs([]); setHistory([]); }
       setCatalogError(err instanceof Error ? err.message : "Não foi possível carregar os serviços.");
       return false;
     } finally {
@@ -129,6 +137,7 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
 
   useEffect(() => {
     setDocs([]);
+    setHistory([]); setHistoryOpen(false); setHistoryLimit(10);
     setSelectedDoc(null);
     setShowDrawer(false);
     void fetchCatalogo(false, false);
@@ -137,9 +146,9 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
 
   usePortalResourceRevalidation("/api/aluno/documentos/catalogo", () => { void fetchCatalogo(true, false); }, catalogReading || loading !== null || !active || showDrawer);
 
-  const hasPending = docs.some((item) => item.status === "pending");
+  const hasPending = docs.some((item) => item.status === "pending" || item.status === "blocked" || item.status === "pending_payment");
   useEffect(() => {
-    if (!hasPending || !frameActive || !active) return;
+    if (!hasPending || !frameActive || !active || showDrawer || loading !== null) return;
     let stopped = false;
     let inFlight = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -177,7 +186,7 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [active, frameActive, hasPending, fetchCatalogo]);
+  }, [active, frameActive, hasPending, fetchCatalogo, showDrawer, loading]);
 
   const handleAction = async (doc: DocumentoCatalogo) => {
     if (navigation && (showDrawer || loading !== null)) return;
@@ -312,7 +321,7 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
         <div className="space-y-3">
           {visibleDocs.map((doc, index) => (
              <div key={doc.id} className="space-y-2">
-             {(index === 0 || documentGroup(visibleDocs[index - 1].status) !== documentGroup(doc.status)) && <h2 className="pt-2 text-sm font-semibold text-primary">{["Pedidos em andamento", "Serviços disponíveis", "Os meus documentos"][documentGroup(doc.status)]}</h2>}
+             {(index === 0 || documentGroup(visibleDocs[index - 1].status) !== documentGroup(doc.status)) && <h2 className="pt-2 text-sm font-semibold text-primary">{["Pedidos em andamento", "Serviços disponíveis", "Documentos disponíveis", "Pedidos cancelados"][documentGroup(doc.status)]}</h2>}
              <PortalSurface key={doc.id} as="article" className="min-w-0 space-y-2 rounded-xl">
                <div className="flex min-w-0 items-start gap-3">
                  <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
@@ -335,7 +344,8 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
                      <p className="line-clamp-2 break-words text-sm leading-5 text-muted-foreground">{doc.descricao}</p>
                    )}
                    <div className="flex flex-wrap items-center gap-2">
-                     {doc.pagamento_configurado !== false && <StatusBadge status={doc.status} />}
+                     {doc.pagamento_configurado !== false && <StatusBadge status={doc.status} pagamento={doc.pagamento_estado} />}
+                     {doc.pagamento_estado === "confirmed" && <PortalStatus tone="success">Pagamento confirmado</PortalStatus>}
                      {doc.codigo === BOLETIM_SERVICE_CODE && doc.status === "granted" && (
                        onOpenNotas ? (
                          <button type="button" onClick={onOpenNotas} className="inline-flex min-h-11 items-center rounded-md px-1 text-sm font-semibold text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Ver notas</button>
@@ -355,7 +365,7 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
                    </span>
                  ) : doc.pagamento_configurado === false ? (
                    <p className="text-xs font-medium leading-5 text-amber-800">{doc.indisponivel_motivo ?? "Taxa ainda não disponível."}</p>
-                 ) : (
+                 ) : doc.status === "canceled" ? <p className="text-xs text-muted-foreground">Pedido encerrado.</p> : (
                    <PortalAction onClick={() => void handleAction(doc)}
                       variant={["pending", "blocked"].includes(doc.status) ? "outline" : "primary"}
                       className="w-full sm:w-auto"
@@ -365,9 +375,10 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
                  )}
                </div>
 
-              {(doc.status === "pending_payment" || doc.status === "pending" || doc.status === "blocked" || doc.status === "rejected") && (
+              {doc.pagamento_configurado !== false && doc.status !== "available" && (
                 <p className="text-xs leading-5 text-muted-foreground" role="status">
                   {documentNotice(doc).message}
+                  {doc.pagamento_confirmado_em && <> · Confirmado em {new Date(doc.pagamento_confirmado_em).toLocaleDateString("pt-AO",{timeZone:"Africa/Luanda"})}</>}
                 </p>
               )}
             </PortalSurface>
@@ -376,6 +387,12 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
         </div>
       ))}
 
+      {!catalogError && history.some(item=>!serviceCode || item.codigo===serviceCode) && <section className="rounded-xl border border-border bg-card">
+        <button type="button" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(v=>!v)} className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-sm font-semibold text-foreground"><span className="inline-flex items-center gap-2"><History aria-hidden className="h-4 w-4"/>Histórico dos pedidos</span><span className="text-xs text-muted-foreground">{historyOpen?"Fechar":"Ver histórico"}</span></button>
+        {historyOpen && <div className="border-t border-border p-3"><ul className="divide-y divide-border" aria-label="Pedidos registados">
+          {history.filter(item=>!serviceCode || item.codigo===serviceCode).slice(0,historyLimit).map(item=><li key={item.id} className="space-y-1 py-3 text-sm"><p className="break-words font-semibold">{item.nome}</p><p className="text-xs text-muted-foreground">Solicitado em {new Date(item.solicitado_em).toLocaleDateString("pt-AO",{timeZone:"Africa/Luanda"})} · Protocolo {item.id.slice(0,8).toUpperCase()}</p><p className="text-xs text-muted-foreground">{documentRequestLabel(item.estado)}{item.pagamento!=="none" && " · "+documentPaymentLabel(item.pagamento)}</p></li>)}
+        </ul>{history.filter(item=>!serviceCode || item.codigo===serviceCode).length>historyLimit && <button type="button" onClick={()=>setHistoryLimit(v=>v+10)} className="min-h-11 text-sm font-semibold text-primary underline">Ver mais pedidos</button>}</div>}
+      </section>}
       <ServicePaymentDrawer
         onPaid={() => { navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas"); success("Pagamento confirmado", "O pagamento foi registado. Vamos atualizar o estado do pedido."); void fetchCatalogo(true); }}
         open={showDrawer}
@@ -401,13 +418,13 @@ export function TabDocumentos({ embedded = false, active = true, focusServiceCod
   );
 }
 
-function StatusBadge({ status }: { status: DocumentoStatus }) {
+function StatusBadge({ status, pagamento }: { status: DocumentoStatus; pagamento?: DocumentPaymentState }) {
   const states: Record<DocumentoStatus, { label: string; tone: "neutral" | "pending" | "success" | "danger" }> = {
-    available: { label: "Disponível", tone: "neutral" },
+    available: { label: "Por solicitar", tone: "neutral" },
     pending_payment: { label: "Pagamento pendente", tone: "pending" },
-    pending: { label: "Em análise", tone: "pending" },
+    pending: { label: pagamento === "confirmed" ? "Em preparação" : pagamento === "proof_review" ? "Em verificação" : "Em análise", tone: "pending" },
     blocked: { label: "Em análise", tone: "pending" },
-    granted: { label: "Disponível", tone: "success" },
+    granted: { label: "Documento disponível", tone: "success" },
     canceled: { label: "Cancelado", tone: "neutral" },
     rejected: { label: "Rejeitado", tone: "danger" },
   };

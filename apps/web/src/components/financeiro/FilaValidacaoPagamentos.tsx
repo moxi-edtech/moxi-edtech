@@ -3,6 +3,9 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, type MutableRefObject } from "react";
 import { getPagamentosPendentes, validarPagamentoAction } from "@/features/financeiro/actions";
 import { competenceLabel } from "@/lib/financeiro/payment-priority";
+import { ReceivingDateTime } from "@/components/financeiro/ReceivingDateTime";
+import { receivingDateLabel } from "@/lib/financeiro/manual-history";
+import { ManualReceivingHistory } from "@/components/financeiro/ManualReceivingHistory";
 import { ManualProofPreview } from "@/components/financeiro/ManualProofPreview";
 import { useVisibleQueueRefresh } from "@/hooks/useVisibleQueueRefresh";
 import type { PagamentoPendenteRow } from "@/hooks/usePagamentosPendentes";
@@ -197,7 +200,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
   },{total:0,mensalidades:0,servicos:0,mensalidadesCount:0,servicosCount:0});
   const allCount=stats.mensalidadesCount+stats.servicosCount;
 
-  if (loading) return <OperationalTableSkeleton label="A carregar pagamentos para validação" columns={6} rows={4} />;
+  if (loading) return <OperationalTableSkeleton label="A carregar pagamentos para validação" columns={7} rows={4} />;
   if (fetchError) return <OperationalTableErrorState title="Não foi possível carregar os pagamentos" description={fetchError} onRetry={() => void loadPagamentos()} />;
 
   return (
@@ -206,6 +209,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
         <h2 ref={queueTitle} tabIndex={-1} className="text-lg font-semibold text-foreground">Recebimentos</h2>
         <button type="button" onClick={() => void loadPagamentos(true)} disabled={Boolean(processingId || approvalTarget)} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold">Actualizar fila</button>
       </header>
+      <ManualReceivingHistory key={escolaId} escolaId={escolaId} />
       {/* Cards de Resumo de Receita Unificada */}
       <div className="hidden gap-4 lg:grid lg:grid-cols-3">
         <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
@@ -293,6 +297,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
                   </div>
                   <span className="font-semibold tabular-nums">{formatKwanza(payment.valor_enviado)}</span>
                 </div>
+                <div className="text-xs text-muted-foreground">Enviado em: <ReceivingDateTime value={payment.comprovativo_enviado_em}/></div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={event => handleApprove(payment, event.currentTarget)} disabled={Boolean(processingId) || refreshing || query !== debouncedQuery}
                     className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
@@ -305,27 +310,28 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
             ))}
           </ul>
           <div className="hidden overflow-x-auto lg:block">
-            <table aria-label="Pagamentos aguardando validação" className="min-w-[840px] w-full text-left text-sm">
+            <table aria-label="Pagamentos aguardando validação" className="min-w-[940px] w-full text-left text-sm">
               <thead className="bg-card text-muted-foreground border-b border-border">
                 <tr>
                   <th scope="col" className="px-6 py-4 font-semibold uppercase text-[10px] tracking-widest">Aluno / Turma</th>
                   <th scope="col" className="px-6 py-4 font-semibold uppercase text-[10px] tracking-widest">Item / Serviço</th>
                   <th scope="col" className="px-6 py-4 font-semibold uppercase text-[10px] tracking-widest">Valor Enviado</th>
                   <th scope="col" className="px-6 py-4 font-semibold uppercase text-[10px] tracking-widest">Método / Referência</th>
+                  <th scope="col" className="px-6 py-4 font-semibold uppercase text-[10px] tracking-widest">Enviado em</th>
                   <th scope="col" className="px-6 py-4 font-semibold uppercase text-[10px] tracking-widest text-center">Comprovativo</th>
                   <th scope="col" className="px-6 py-4 font-semibold uppercase text-[10px] tracking-widest text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredCount === 0 && (
-                  <tr><td colSpan={6}><OperationalTableEmptyState title="Nenhum recebimento corresponde aos filtros" description="Ajuste a pesquisa ou o tipo de recebimento para continuar." /></td></tr>
+                  <tr><td colSpan={7}><OperationalTableEmptyState title="Nenhum recebimento corresponde aos filtros" description="Ajuste a pesquisa ou o tipo de recebimento para continuar." /></td></tr>
                 )}
                 {pageItems.map((p) => (
                   <tr key={p.pagamento_id} className="hover:bg-muted/50 transition-colors">
                     <td className="px-6 py-4">
                       <div className="font-bold text-foreground">{p.aluno_nome}</div>
                       <div className="text-xs text-muted-foreground">{p.turma_codigo || "Sem turma"}</div>
-                      <div className="text-xs text-muted-foreground">{new Date(p.created_at).toLocaleString("pt-AO",{timeZone:"Africa/Luanda",dateStyle:"short",timeStyle:"short"})}</div>
+
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex flex-col gap-1">
@@ -348,6 +354,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef }: FilaValidacaoPagamentos
                         <span className="text-[10px] text-muted-foreground font-mono">{p.reference || "—"}</span>
                       </div>
                     </td>
+                    <td className="px-6 py-4"><ReceivingDateTime value={p.comprovativo_enviado_em}/></td>
                     <td className="px-6 py-4 text-center">
                       {p.comprovante_url ? (
                         <span className="text-foreground text-xs">Anexado</span>
@@ -457,6 +464,7 @@ function RecebimentoApprovalModal({
           <ContextDetail label="Propina ou serviço" value={isRematricula ? "Rematrícula" : isGratuito ? "Pedido gratuito" : isLote ? "Lote de mensalidades" : isServico ? pagamento.servico_nome || "Serviço escolar" : "Mensalidade"} />
           <ContextDetail label="Valor esperado" value={formatKwanza(pagamento.valor_esperado)} />
           <ContextDetail label="Valor declarado" value={formatKwanza(pagamento.valor_enviado)} />
+          <ContextDetail label="Comprovativo enviado em (Angola)" value={receivingDateLabel(pagamento.comprovativo_enviado_em)} />
         </div>
         {pagamento.comprovante_url && <ManualProofPreview payment={pagamento} />}
         <details className="rounded-xl border border-border px-3 text-sm">
