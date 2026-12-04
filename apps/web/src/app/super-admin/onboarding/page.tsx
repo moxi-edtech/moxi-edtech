@@ -1,5 +1,6 @@
 "use client";
 
+import { StudentIntakePreview } from "@/components/super-admin/StudentIntakePreview";
 import { SchoolContactsCard } from "@/components/super-admin/SchoolContactsCard";
 import { readSchoolContacts } from "@/lib/crm/school-contacts";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
@@ -1275,6 +1276,7 @@ export default function SuperAdminOnboardingPage() {
                       </div>
                     </div>
 
+                    {["alunos","bolseiros"].includes(selectedUpload.intake_category ?? "") && <StudentIntakePreview key={selectedUpload.id} uploadId={selectedUpload.id}/>}
                     <div className="space-y-3">
                       <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Motivo de rejeição</h4>
                       <textarea
