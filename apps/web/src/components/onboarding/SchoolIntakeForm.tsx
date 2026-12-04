@@ -7,7 +7,7 @@ import {type SchoolContact} from "@/lib/crm/school-contacts";
 import {schoolIntakeCommand,intakeLabels,type IntakeSection,type IntakeEntry} from "@/lib/crm/school-intake";
 const fields=[["escola_nome","Nome da escola"],["escola_nif","NIF"],["escola_provincia","Província"],["escola_municipio","Município"],["escola_morada","Morada"],["escola_email","E-mail institucional"],["escola_tel","Telefone institucional"],["director_nome","Nome do director"],["director_tel","Telefone do director"]] as const;
 const input="block min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm";
-const button="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
+const button="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50";
 export default function SchoolIntakeForm({token,schoolName,onSaved}:{token:string;schoolName:string;onSaved:()=>void}){
  const [entries,setEntries]=useState<IntakeEntry[]>([]),[loading,setLoading]=useState(true),[loaded,setLoaded]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  const [section,setSection]=useState<IntakeSection|null>(null),[busy,setBusy]=useState(false),[courseBusy,setCourseBusy]=useState(false);
