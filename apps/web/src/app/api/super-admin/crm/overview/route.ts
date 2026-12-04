@@ -245,7 +245,7 @@ export async function GET() {
       paymentRes,
     ] = await Promise.all([
       supabase.from("marketing_leads").select("id,escola,nome,afiliado_codigo,status,crm_lead_id,created_at").order("created_at", { ascending: false }).limit(1000),
-      (supabase as any).from("crm_leads").select("id,afiliado_codigo,nome_escola,nome_contacto,etapa,plano_estimado,onboarding_request_id,created_at,updated_at,converted_at").order("created_at", { ascending: false }).limit(1000),
+      (supabase as any).from("crm_leads").select("id,afiliado_codigo,nome_escola,nome_contacto,etapa,plano_estimado,onboarding_request_id,created_at,updated_at,converted_at").is("archived_at",null).order("created_at", { ascending: false }).limit(1000),
       (supabase as any).from("onboarding_requests").select("id,crm_lead_id,escola_id,escola_nome,status,tracking_token,implantation_status,crm_risk_level,crm_risk_score,created_at,updated_at,financeiro").order("created_at", { ascending: false }).limit(1000),
       supabase.from("escolas").select("id,nome,plano_atual,status,created_at").limit(1000),
       supabase.from("assinaturas").select("id,escola_id,plano,status,valor_kz,data_inicio,data_renovacao,created_at").limit(1000),
@@ -492,7 +492,7 @@ export async function GET() {
           onboarding.created_at,
           crmLead?.updated_at,
         ),
-        action_href: onboarding.escola_id ? `/super-admin/escolas/${onboarding.escola_id}` : "/super-admin/onboarding",
+        action_href: onboarding.escola_id ? `/super-admin/escolas/${onboarding.escola_id}` : `/super-admin/onboarding?request=${onboarding.id}`,
       });
     }
 

@@ -30,6 +30,17 @@ on:
       - 'apps/web/src/components/providers/ThemeProvider.tsx'
       - 'apps/web/src/app/globals.css'
       - 'apps/web/visual-harness/**'
+      - 'apps/web/scripts/visual/crm-super-admin.mjs'
+      - 'apps/web/scripts/visual/crm-school-intake.mjs'
+      - 'apps/web/src/components/onboarding/SchoolIntakeForm.tsx'
+      - 'apps/web/src/components/super-admin/SchoolIntakeReview.tsx'
+      - 'apps/web/src/components/super-admin/CommercialPayments.tsx'
+      - 'apps/web/src/lib/crm/school-intake.ts'
+      - 'apps/web/src/components/super-admin/InternalCrm.tsx'
+      - 'apps/web/src/components/super-admin/CommercialLeadFiche.tsx'
+      - 'apps/web/src/components/super-admin/SchoolPortalLinks.tsx'
+      - 'apps/web/src/components/super-admin/SchoolMessages.tsx'
+      - 'apps/web/src/lib/crm/school-links.ts'
       - 'apps/web/src/components/klasse-connect/**'
       - 'apps/web/scripts/visual/klasse-connect-composer.mjs'
       - 'apps/web/scripts/visual/klasse-connect-portals.mjs'
@@ -83,6 +94,16 @@ jobs:
       - name: Validate Vite transformed React entry
         run: |
           curl --fail-with-body --silent --show-error http://127.0.0.1:6006/main.tsx -o /tmp/klasse-main-built.js || { tail -n 70 /tmp/klasse-visual.log; exit 1; }
+      - name: CRM Super Admin desktop and mobile workflow (synthetic API fixture)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+          CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
+        run: node apps/web/scripts/visual/crm-super-admin.mjs
+      - name: School portal structured intake and admin review (synthetic)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+          CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
+        run: node apps/web/scripts/visual/crm-school-intake.mjs
       - name: Test editorial dashboard scenarios
         run: node --test --import tsx apps/web/tests/unit/aluno-dashboard-editorial.spec.ts
       - name: Test editorial grades and payment access

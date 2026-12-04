@@ -1,0 +1,35 @@
+"use client";
+import {useEffect,useState,useRef} from "react";
+import {Save,RefreshCw} from "lucide-react";
+import {OnboardingCourses,type CourseDraft} from "./OnboardingCourses";
+import {SchoolContactsFields} from "@/components/super-admin/SchoolContactsFields";
+import {type SchoolContact} from "@/lib/crm/school-contacts";
+import {schoolIntakeCommand,intakeLabels,type IntakeSection,type IntakeEntry} from "@/lib/crm/school-intake";
+const fields=[["escola_nome","Nome da escola"],["escola_nif","NIF"],["escola_provincia","Província"],["escola_municipio","Município"],["escola_morada","Morada"],["escola_email","E-mail institucional"],["escola_tel","Telefone institucional"],["director_nome","Nome do director"],["director_tel","Telefone do director"]] as const;
+const input="block min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm";
+const button="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50";
+export default function SchoolIntakeForm({token,schoolName,onSaved}:{token:string;schoolName:string;onSaved:()=>void}){
+ const [entries,setEntries]=useState<IntakeEntry[]>([]),[loading,setLoading]=useState(true),[loaded,setLoaded]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [section,setSection]=useState<IntakeSection|null>(null),[busy,setBusy]=useState(false),[courseBusy,setCourseBusy]=useState(false);
+ const [contacts,setContacts]=useState<SchoolContact[]>([]),[courses,setCourses]=useState<CourseDraft[]>([]),[year,setYear]=useState("");
+ const lock=useRef(false),generation=useRef(0);
+ const endpoint="/api/onboarding/acompanhar/"+encodeURIComponent(token)+"/informacoes";
+ async function load(){const g=++generation.current;setLoading(true);setLoaded(false);setError("");try{const r=await fetch(endpoint,{cache:"no-store"});const p=await r.json();if(!r.ok)throw Error(p.error);if(g===generation.current){setEntries(p.entries??[]);setLoaded(true);}}catch(e){if(g===generation.current){setEntries([]);setError(e instanceof Error?e.message:"Não foi possível carregar.");}}finally{if(g===generation.current)setLoading(false);}}
+ useEffect(()=>{setSection(null);void load();return()=>{generation.current++;};},[endpoint]);
+ function edit(s:IntakeSection){const e=entries.find(v=>v.section===s);setError("");setNotice("");setSection(s);if(s==="contactos")setContacts(Array.isArray(e?.data)?e.data as SchoolContact[]:[]);if(s==="estrutura"){const v=e?.data as {ano_letivo?:string;cursos_curriculares?:CourseDraft[]}|undefined;setYear(v?.ano_letivo??"");setCourses((v?.cursos_curriculares??[]).map((c,i)=>({...c,key:String(i)})));}}
+ const current=entries.find(e=>e.section===section);
+ return <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
+  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Informações para implementação</h2><button type="button" disabled={busy||!!section} onClick={()=>void load()} className="inline-flex items-center gap-2 text-sm"><RefreshCw size={16}/>Actualizar</button></div>
+  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{notice&&<p role="status" className="text-sm text-klasse-green">{notice}</p>}
+  {loading?<p>A carregar informações…</p>:Object.entries(intakeLabels).map(([k,label])=>{const s=k as IntakeSection,e=entries.find(v=>v.section===s);return <div key={s} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-3"><div><p className="font-medium">{label}</p><p className="text-xs text-muted-foreground">{e?.status==="aprovado"?"Validado":e?.status==="corrigir"?"A corrigir":e?"Enviado · em revisão":"Por preencher"}</p>{e?.reason&&<p className="text-sm text-red-600">{e.reason}</p>}</div><button type="button" disabled={busy||!!section||!loaded} className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>edit(s)}>{e?"Rever":"Preencher"}</button></div>})}
+  {section&&<form key={section} className="space-y-3" onSubmit={async e=>{e.preventDefault();if(lock.current||courseBusy)return;const f=new FormData(e.currentTarget);const data=section==="instituicao"?Object.fromEntries(fields.map(([k])=>[k,f.get(k)])):section==="contactos"?contacts:{ano_letivo:year,cursos_curriculares:courses.map(({key,...c})=>({...c,classes:c.classes.map(row=>({...row,disciplinas:row.disciplinas.map(v=>v.trim()).filter(Boolean)}))}))};const p=schoolIntakeCommand.safeParse({section,revision:current?.revision??0,data});if(!p.success){setError(p.error.issues[0]?.message??"Confira os campos.");return;}lock.current=true;setBusy(true);setError("");try{const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p.data),cache:"no-store"});const out=await r.json();if(!r.ok)throw Error(out.error);setSection(null);setNotice("Informações guardadas. A equipa KLASSE fará a revisão.");await load();onSaved();}catch(e){setError(e instanceof Error?e.message:"Não foi possível guardar.");}finally{lock.current=false;setBusy(false);}}}>
+   <h3 className="font-semibold">{intakeLabels[section]}</h3>
+   <fieldset disabled={busy} className="space-y-3">
+   {section==="instituicao"&&<div className="grid gap-3 sm:grid-cols-2">{fields.map(([k,label])=><label key={k} className="text-sm">{label}<input className={input} name={k} required type={k==="escola_email"?"email":"text"} defaultValue={String((current?.data as Record<string,unknown>|undefined)?.[k]??(k==="escola_nome"?schoolName:""))}/></label>)}</div>}
+   {section==="contactos"&&<SchoolContactsFields value={contacts} onChange={setContacts} disabled={busy}/>}
+   {section==="estrutura"&&<><label className="block text-sm">Ano lectivo<input className={input} value={year} onChange={e=>setYear(e.target.value)} inputMode="numeric" maxLength={4} required/></label><OnboardingCourses courses={courses} onChange={setCourses} onBusyChange={setCourseBusy}/></>}
+   </fieldset>
+   <div className="flex flex-wrap gap-2"><button type="submit" className={button} disabled={busy||courseBusy}><Save size={16}/>{busy?"A guardar…":"Guardar e enviar"}</button><button type="button" disabled={busy||courseBusy} className="rounded-xl border border-border px-4 py-2 text-sm" onClick={()=>{setSection(null);setError("");}}>Cancelar</button></div>
+  </form>}
+ </section>;
+}

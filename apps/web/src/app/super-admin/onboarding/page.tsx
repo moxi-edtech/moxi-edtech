@@ -8,6 +8,10 @@ import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode } from "react";
+import SchoolIntakeReview from "@/components/super-admin/SchoolIntakeReview";
+import SchoolPortalLinks from "@/components/super-admin/SchoolPortalLinks";
+import SchoolMessages from "@/components/super-admin/SchoolMessages";
+import {schoolTrackingUrl} from "@/lib/crm/school-links";
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { 
@@ -56,6 +60,7 @@ interface OnboardingRequest {
   updated_at: string | null;
   status: 'pendente' | 'em_configuracao' | 'activo' | 'cancelado';
   escola_nome: string;
+  tracking_token?: string | null;
   escola_nif: string | null;
   escola_provincia: string;
   escola_tel: string;
@@ -321,6 +326,7 @@ export default function SuperAdminOnboardingPage() {
     async function loadSelectedRequestSteps() {
       if (activeTab !== 'candidaturas' || !selectedId) {
         setSelectedRequestSteps([]);
+        setLoadingSelectedSteps(false);
         return;
       }
 
@@ -349,12 +355,14 @@ export default function SuperAdminOnboardingPage() {
   const updateStatus = async (id: string, newStatus: string) => {
     try {
       const table = activeTab === 'candidaturas' ? 'onboarding_requests' : 'marketing_leads';
-      const { error } = await (supabase as any)
-        .from(table)
-        .update({ status: newStatus, updated_at: new Date().toISOString() })
-        .eq('id', id);
-
-      if (error) throw error;
+      const current = activeTab === 'candidaturas' ? requests.find(r=>r.id===id) : null;
+      if (current && (current.status==="activo"||current.status==="cancelado")) throw Error("O pedido já foi encerrado.");
+      if(current && newStatus==="cancelado"&&!window.confirm("Cancelar o pedido? O link deixa de permitir mensagens e documentos."))return;
+      let query=(supabase as any).from(table).update({status:newStatus,updated_at:new Date().toISOString()}).eq("id",id);
+      if(current)query=current.updated_at?query.eq("updated_at",current.updated_at):query.is("updated_at",null);
+      const {data,error}=await query.select("id").maybeSingle();
+      if(error)throw error;
+      if(!data)throw Error("O pedido mudou. Actualize a lista.");
       toast.success(`Status actualizado para ${newStatus}`);
       loadData();
     } catch (err: any) {
@@ -1042,6 +1050,13 @@ export default function SuperAdminOnboardingPage() {
                       );
                     })()}
                     
+                    {schoolTrackingUrl(selectedRequest.tracking_token,selectedRequest.status)&&<section className="space-y-3 rounded-xl border border-border p-4">
+                      <h4 className="text-sm font-semibold text-foreground">Acompanhamento da escola</h4>
+                      <SchoolPortalLinks url={schoolTrackingUrl(selectedRequest.tracking_token,selectedRequest.status)!}/>
+                    </section>}
+                    <SchoolMessages key={selectedRequest.id} id={selectedRequest.id}/>
+                    <SchoolIntakeReview key={selectedRequest.id} id={selectedRequest.id} onReviewed={()=>void loadData()}/>
+
                     <OnboardingCommercialTermsCard
                       key={`${selectedRequest.id}:${selectedRequest.updated_at ?? ""}`}
                       id={selectedRequest.id}
@@ -1199,7 +1214,7 @@ export default function SuperAdminOnboardingPage() {
                           size="sm" 
                           className="rounded-xl text-xs font-bold border-border"
                           onClick={() => updateStatus(selectedRequest.id, 'em_configuracao')}
-                          disabled={selectedRequest.status === 'em_configuracao'}
+                          disabled={selectedRequest.status !== 'pendente'}
                         >
                           Iniciar preparação
                         </Button>
@@ -1208,6 +1223,7 @@ export default function SuperAdminOnboardingPage() {
                           size="sm" 
                           className="rounded-xl text-xs font-bold border-border text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                           onClick={() => updateStatus(selectedRequest.id, 'cancelado')}
+                          disabled={!['pendente','em_configuracao'].includes(selectedRequest.status)}
                         >
                           Cancelar Pedido
                         </Button>
