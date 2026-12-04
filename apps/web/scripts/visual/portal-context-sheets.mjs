@@ -367,21 +367,38 @@ try {
       await service.waitFor({state:"hidden"});
 
       let absencePosted=0;
+      const absenceReads=[];
+      const isAbsenceResponse=(response,method)=>new URL(response.url()).pathname==="/api/aluno/faltas"&&response.request().method()===method;
       await page.route(/\/api\/aluno\/faltas(?:\?.*)?$/,async route=>{
         if(route.request().method()==="POST"){
           absencePosted++;
-          assert.equal(route.request().postDataJSON().frequencia_id,"fixture-absence");
+          assert.deepEqual(route.request().postDataJSON(),{frequencia_id:"fixture-absence",motivo:"Justificação sintética de teste."});
           await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({ok:true})});
           return;
         }
+        absenceReads.push(absencePosted?"pending":"initial");
         await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({ok:true,can_submit:true,resumo:{faltas:1,presencas:3,atrasos:0},items:[{id:"fixture-absence",data:"2026-11-20",disciplina_nome:"Matemática",periodo_letivo_id:null,justificacao:absencePosted?{id:"fixture-petition",motivo:"Justificação sintética de teste.",status:"pending",decision_reason:null,created_at:"2026-11-26"}:null}],has_more:false,taxa:null})});
       });
+      const initialRead=page.waitForResponse(response=>isAbsenceResponse(response,"GET"));
       await page.goto(base+"/?story=portal-absence-context");
+      const initialPayload=await (await initialRead).json();
+      assert.equal(initialPayload.items[0].id,"fixture-absence","stateful fixture did not receive initial GET");
+      assert.equal(initialPayload.items[0].justificacao,null);
       await page.getByTestId("aluno-faltas").getByRole("button",{name:/Matemática.*Por justificar/}).click();
       const absence=page.getByRole("dialog",{name:"Matemática"});
       assert.ok(await absence.getByRole("button",{name:"Enviar justificação"}).isDisabled());
       await absence.getByRole("textbox",{name:"Motivo da ausência"}).fill("Justificação sintética de teste.");
+      const submission=page.waitForResponse(response=>isAbsenceResponse(response,"POST"));
+      const refreshedAbsence=page.waitForResponse(response=>isAbsenceResponse(response,"GET"));
       await absence.getByRole("button",{name:"Enviar justificação"}).click();
+      const submitted=await submission;
+      assert.equal(submitted.ok(),true,"submission did not reach stateful fixture");
+      assert.equal((await submitted.json()).ok,true);
+      const refreshed=await refreshedAbsence;
+      assert.equal(refreshed.ok(),true);
+      const refreshedPayload=await refreshed.json();
+      assert.equal(refreshedPayload.items[0].id,"fixture-absence");
+      assert.equal(refreshedPayload.items[0].justificacao.status,"pending","GET after POST did not return persisted state");
       await absence.waitFor({state:"hidden"});
       await page.getByTestId("aluno-faltas").getByRole("button",{name:/Matemática.*Em análise/}).waitFor();
       await page.getByTestId("aluno-faltas").getByRole("button",{name:/Matemática.*Em análise/}).click();
@@ -390,6 +407,7 @@ try {
       await page.keyboard.press("Escape");
       await absence.waitFor({state:"hidden"});
       assert.equal(absencePosted,1);
+      assert.deepEqual(absenceReads,["initial","pending"],"expected one initial GET and one revalidation after POST");
     }finally{release();await ctx.close();}
   }
 }finally{await browser.close();await writeFile(dir+"/portal-context-sheets.json",JSON.stringify(results,null,2));}
