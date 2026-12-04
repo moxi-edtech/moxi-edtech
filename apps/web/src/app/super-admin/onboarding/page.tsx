@@ -8,12 +8,13 @@ import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode } from "react";
+import SchoolPortalLinks from "@/components/super-admin/SchoolPortalLinks";
+import SchoolMessages from "@/components/super-admin/SchoolMessages";
+import {schoolTrackingUrl} from "@/lib/crm/school-links";
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { 
   BarChart3,
-  Copy,
-  ExternalLink,
   School, 
   Clock, 
   CheckCircle2, 
@@ -324,6 +325,7 @@ export default function SuperAdminOnboardingPage() {
     async function loadSelectedRequestSteps() {
       if (activeTab !== 'candidaturas' || !selectedId) {
         setSelectedRequestSteps([]);
+        setLoadingSelectedSteps(false);
         return;
       }
 
@@ -352,12 +354,14 @@ export default function SuperAdminOnboardingPage() {
   const updateStatus = async (id: string, newStatus: string) => {
     try {
       const table = activeTab === 'candidaturas' ? 'onboarding_requests' : 'marketing_leads';
-      const { error } = await (supabase as any)
-        .from(table)
-        .update({ status: newStatus, updated_at: new Date().toISOString() })
-        .eq('id', id);
-
-      if (error) throw error;
+      const current = activeTab === 'candidaturas' ? requests.find(r=>r.id===id) : null;
+      if (current && (current.status==="activo"||current.status==="cancelado")) throw Error("O pedido já foi encerrado.");
+      if(current && newStatus==="cancelado"&&!window.confirm("Cancelar o pedido? O link deixa de permitir mensagens e documentos."))return;
+      let query=(supabase as any).from(table).update({status:newStatus,updated_at:new Date().toISOString()}).eq("id",id);
+      if(current)query=current.updated_at?query.eq("updated_at",current.updated_at):query.is("updated_at",null);
+      const {data,error}=await query.select("id").maybeSingle();
+      if(error)throw error;
+      if(!data)throw Error("O pedido mudou. Actualize a lista.");
       toast.success(`Status actualizado para ${newStatus}`);
       loadData();
     } catch (err: any) {
@@ -1045,22 +1049,11 @@ export default function SuperAdminOnboardingPage() {
                       );
                     })()}
                     
-                    {selectedRequest.status !== "cancelado" && /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(selectedRequest.tracking_token ?? "") && (
-                      <div className="space-y-3 rounded-xl border border-border p-4">
-                        <h4 className="text-sm font-semibold text-foreground">Acompanhamento da escola</h4>
-                        <p className="text-sm text-muted-foreground">Partilhe o link individual com a direcção da escola.</p>
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-3 text-sm font-semibold text-klasse-gold-900 hover:brightness-95" onClick={async()=>{
-                            try {
-                              const url = new URL("/onboarding/acompanhar/" + encodeURIComponent(selectedRequest.tracking_token!),window.location.origin);
-                              await navigator.clipboard.writeText(url.href);
-                              toast.success("Link copiado.");
-                            } catch { toast.error("Não foi possível copiar. Abra o link e copie o endereço."); }
-                          }}><Copy size={16}/> Copiar link</button>
-                          <a className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-foreground" href={"/onboarding/acompanhar/"+encodeURIComponent(selectedRequest.tracking_token!)} target="_blank" rel="noreferrer"><ExternalLink size={16}/> Abrir portal</a>
-                        </div>
-                      </div>
-                    )}
+                    {schoolTrackingUrl(selectedRequest.tracking_token,selectedRequest.status)&&<section className="space-y-3 rounded-xl border border-border p-4">
+                      <h4 className="text-sm font-semibold text-foreground">Acompanhamento da escola</h4>
+                      <SchoolPortalLinks url={schoolTrackingUrl(selectedRequest.tracking_token,selectedRequest.status)!}/>
+                    </section>}
+                    <SchoolMessages key={selectedRequest.id} id={selectedRequest.id}/>
 
                     <OnboardingCommercialTermsCard
                       key={`${selectedRequest.id}:${selectedRequest.updated_at ?? ""}`}
@@ -1219,7 +1212,7 @@ export default function SuperAdminOnboardingPage() {
                           size="sm" 
                           className="rounded-xl text-xs font-bold border-border"
                           onClick={() => updateStatus(selectedRequest.id, 'em_configuracao')}
-                          disabled={selectedRequest.status === 'em_configuracao'}
+                          disabled={selectedRequest.status !== 'pendente'}
                         >
                           Iniciar preparação
                         </Button>
@@ -1228,6 +1221,7 @@ export default function SuperAdminOnboardingPage() {
                           size="sm" 
                           className="rounded-xl text-xs font-bold border-border text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                           onClick={() => updateStatus(selectedRequest.id, 'cancelado')}
+                          disabled={!['pendente','em_configuracao'].includes(selectedRequest.status)}
                         >
                           Cancelar Pedido
                         </Button>

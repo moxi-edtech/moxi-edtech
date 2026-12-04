@@ -1,4 +1,99 @@
 BEGIN;
+-- Scope direct administrative reads to the live CRM authority, never to the public.
+DROP POLICY IF EXISTS onboarding_doubts_select_policy ON public.onboarding_doubts;
+ALTER TABLE public.onboarding_doubts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.onboarding_doubts FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.onboarding_doubts TO authenticated;
+CREATE POLICY crm_doubts_admin_read ON public.onboarding_doubts FOR SELECT TO authenticated USING ((SELECT klasse_private.crm_admin()));
+
+CREATE OR REPLACE FUNCTION public.get_onboarding_tracking_payload(p_token text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_token text := upper(trim(coalesce(p_token, '')));
+  v_request jsonb;
+  v_onboarding_id uuid;
+  v_steps jsonb;
+  v_uploads jsonb;
+  v_rate_limit jsonb;
+BEGIN
+  IF v_token !~ '^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Pedido não encontrado');
+  END IF;
+
+  v_rate_limit := public.check_public_rate_limit(
+    'onboarding_tracking_payload', md5(v_token), 60, 300, 600
+  );
+  IF NOT coalesce((v_rate_limit->>'allowed')::boolean, false) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'rate_limited');
+  END IF;
+
+  SELECT r.id,
+         jsonb_build_object(
+           'id', r.id,
+           'escola_nome', r.escola_nome,
+           'escola_id', r.escola_id,
+           'tracking_token', r.tracking_token,
+           'status', r.status
+         )
+    INTO v_onboarding_id, v_request
+  FROM public.onboarding_requests r
+  WHERE r.tracking_token = v_token
+  LIMIT 1;
+
+  IF v_onboarding_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Pedido não encontrado');
+  END IF;
+
+  IF v_request->>'status'='cancelado' THEN
+    RETURN jsonb_build_object('ok',true,'request',v_request,'steps','[]'::jsonb,'uploads','[]'::jsonb);
+  END IF;
+
+  SELECT coalesce(
+    jsonb_agg(jsonb_build_object(
+      'id', s.id,
+      'step_code', s.step_code,
+      'title', s.title,
+      'status', s.status,
+      'owner_type', s.owner_type,
+      'sla_days', s.sla_days,
+      'deadline_at', s.deadline_at,
+      'completed_at', s.completed_at
+    ) ORDER BY public.onboarding_step_sort_order(s.step_code), s.created_at ASC),
+    '[]'::jsonb
+  ) INTO v_steps
+  FROM public.onboarding_steps s
+  WHERE s.onboarding_id = v_onboarding_id;
+
+  SELECT coalesce(
+    jsonb_agg(jsonb_build_object(
+      'id', u.id,
+      'step_code', u.step_code,
+      'status', u.status,
+      'rejection_reason', CASE WHEN u.status IN ('rejeitado','pendencia_cliente') THEN u.rejection_reason END,
+      'original_name', u.original_name,
+      'intake_category', u.intake_category,
+      'created_by', u.created_by,
+      'created_at', u.created_at
+    ) ORDER BY u.created_at DESC),
+    '[]'::jsonb
+  ) INTO v_uploads
+  FROM public.onboarding_uploads u
+  WHERE u.onboarding_id = v_onboarding_id AND u.created_by='escola';
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'request', v_request,
+    'steps', v_steps,
+    'uploads', v_uploads
+  );
+END;
+$$;
+
+
 CREATE OR REPLACE FUNCTION public.get_onboarding_tracking_with_terms(p_token text)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -131,4 +226,25 @@ GRANT EXECUTE ON FUNCTION public.create_onboarding_doubt_by_token(text, text, te
   TO anon, authenticated, service_role;
 
 
+CREATE FUNCTION klasse_private.crm_reply_school(p_id uuid,p_message text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE m text:=btrim(coalesce(p_message,'')); r public.onboarding_doubts%ROWTYPE;
+BEGIN
+ IF NOT klasse_private.crm_admin() THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
+ IF length(m) NOT BETWEEN 2 AND 4000 THEN RAISE EXCEPTION 'invalid message' USING ERRCODE='22023'; END IF;
+ PERFORM 1 FROM public.onboarding_requests WHERE id=p_id AND status<>'cancelado' FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'request unavailable' USING ERRCODE='P0002'; END IF;
+ INSERT INTO public.onboarding_doubts(onboarding_id,sender_type,sender_name,message)
+ VALUES(p_id,'klasse','Equipa KLASSE',m) RETURNING * INTO r;
+ RETURN jsonb_build_object('id',r.id,'sender_type',r.sender_type,'sender_name',r.sender_name,'message',r.message,'created_at',r.created_at);
+END; $$;
+REVOKE ALL ON FUNCTION klasse_private.crm_reply_school(uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION klasse_private.crm_reply_school(uuid,text) TO authenticated;
+CREATE FUNCTION public.crm_reply_school(p_id uuid,p_message text) RETURNS jsonb
+LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT klasse_private.crm_reply_school(p_id,p_message); $$;
+REVOKE ALL ON FUNCTION public.crm_reply_school(uuid,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.crm_reply_school(uuid,text) TO authenticated;
+-- Existing public reads continue via the token-bound RPC. Only the live CRM admin reads documents directly.
+CREATE POLICY crm_onboarding_docs_live_scope ON public.onboarding_uploads AS RESTRICTIVE FOR ALL TO authenticated USING ((SELECT klasse_private.crm_admin())) WITH CHECK ((SELECT klasse_private.crm_admin()));
+CREATE POLICY crm_onboarding_docs_anon_scope ON public.onboarding_uploads AS RESTRICTIVE FOR ALL TO anon USING (false) WITH CHECK (false);
 COMMIT;

@@ -20,7 +20,7 @@ export async function GET(
     }
     return NextResponse.json({ok:true,messages:data.messages || []},{headers:{"Cache-Control":"no-store"}});
   } catch (err: any) {
-    return NextResponse.json({ ok: false, error: err.message || "Erro interno" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir o pedido." }, { status: 500 });
   }
 }
 
@@ -62,11 +62,11 @@ export async function POST(
           { status: 429 }
         );
       }
-      return NextResponse.json({ ok: false, error: insertError.message }, { status: 500 });
+      return NextResponse.json({ ok: false, error: "Não foi possível registar a mensagem." }, { status: 500 });
     }
 
     return NextResponse.json({ ok: true, doubt });
   } catch (err: any) {
-    return NextResponse.json({ ok: false, error: err.message || "Erro interno" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir o pedido." }, { status: 500 });
   }
 }

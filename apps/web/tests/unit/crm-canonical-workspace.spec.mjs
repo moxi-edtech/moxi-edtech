@@ -17,7 +17,8 @@ test("single internal CRM retains the original pipeline and retires partner entr
 test("commercial results resolve on direct navigation and onboarding preserves the linked request", () => {
   assert.match(read("app/super-admin/analise/comercial/page.tsx"), /<CrmSection/);
   assert.match(read("components/super-admin/CommandCenterWorkspace.tsx"), /case "\/super-admin\/analise\/comercial": return <Crm/);
-  assert.match(read("components/super-admin/InternalCrm.tsx"), /onboarding\?request=/);
+  assert.match(read("components/super-admin/InternalCrm.tsx"), /onboardingAdminPath\(l.onboarding_request_id\)/);
+  assert.match(read("lib/crm/school-links.ts"), /onboarding\?request=/);
   const onboarding = read("app/super-admin/onboarding/page.tsx");
   assert.match(onboarding, /searchParams\?\.get\("request"\)/);
   assert.match(onboarding, /\.eq\("id", requestedId\)\.maybeSingle/);

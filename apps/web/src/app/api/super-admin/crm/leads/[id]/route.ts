@@ -19,14 +19,24 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
   const {id}=await params;
   if(!uuid.safeParse(id).success) return json({error:"Escola inválida."},400);
   const db=auth.supabase as any;
-  const [lead,history]=await Promise.all([
-    db.from("crm_leads").select("id,nome_escola,nome_contacto,telefone,email,segmento,alunos_estimados,plano_estimado,trial_days,taxa_ativacao,mensalidade_kz,commercial_status,etapa,motivo_perda,curriculum_preset,niveis_ensino,contacto_secretaria,contacto_financeiro,contacto_pedagogico,proposal_file_name,onboarding_request_id,updated_at").eq("id",id).maybeSingle(),
+  const [lead,history,proposals]=await Promise.all([
+    db.from("crm_leads").select("id,nome_escola,nome_contacto,telefone,email,segmento,alunos_estimados,plano_estimado,trial_days,taxa_ativacao,mensalidade_kz,commercial_status,etapa,motivo_perda,curriculum_preset,niveis_ensino,contacto_secretaria,contacto_financeiro,contacto_pedagogico,proposal_file_name,onboarding_request_id,updated_at,archived_at").eq("id",id).maybeSingle(),
     db.rpc("crm_commercial_history",{p_id:id}),
+    db.from("crm_proposal_versions").select("id,source,snapshot,created_at").eq("crm_lead_id",id).order("created_at",{ascending:false}).order("id").limit(100),
   ]);
   if(lead.error) return json({error:"Não foi possível carregar a ficha."},500);
   if(!lead.data) return json({error:"Escola não encontrada."},404);
   if(history.error) return json({error:"Não foi possível carregar o histórico."},500);
-  return json({lead:lead.data,history:history.data});
+  if(proposals.error) return json({error:"Não foi possível carregar as propostas."},500);
+  let onboarding=null;
+  if(lead.data.onboarding_request_id){
+    const link=await db.from("onboarding_requests").select("id,tracking_token,status,crm_lead_id").eq("id",lead.data.onboarding_request_id).maybeSingle();
+    if(link.error) return json({error:"Não foi possível confirmar a activação."},500);
+    if(link.data?.crm_lead_id===id) onboarding=link.data;
+  }
+  // The attachment path never crosses the browser boundary.
+  const versions=(proposals.data??[]).map((v:any)=>{const {proposal_file_path,...snapshot}=v.snapshot??{};return {...v,snapshot,has_attachment:typeof proposal_file_path==="string"};});
+  return json({lead:lead.data,history:history.data,proposals:versions,onboarding});
 }
 export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
   const auth=await requireCrmRoute();
