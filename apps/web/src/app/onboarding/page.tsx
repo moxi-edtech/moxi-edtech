@@ -8,7 +8,7 @@ import { OnboardingCourses, type CourseDraft } from "@/components/onboarding/Onb
 import { schoolContactsSchema, type SchoolContact } from "@/lib/crm/school-contacts";
 import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../packages/commercial-pricing";
+import { parseQuoteStudents } from "../../../../../packages/commercial-pricing";
 import { 
   Users, 
   XCircle, 
@@ -52,11 +52,6 @@ interface FormData {
   turnos: string[];
   total_alunos: string;
   plano_interesse: PlanoInteresse | "";
-  commercial: {
-    trial_days: string;
-    taxa_ativacao: string;
-    mensalidade_kz: string;
-  };
   // Passo 4 — Utilizadores
   utilizadores: {
     principal: { nome: string; tel: string; nivel_exp: string };
@@ -140,11 +135,6 @@ const FORM_INICIAL: FormData = {
   turnos: ["M"],
   total_alunos: "",
   plano_interesse: "",
-  commercial: {
-    trial_days: "15",
-    taxa_ativacao: "50000",
-    mensalidade_kz: "",
-  },
   utilizadores: {
     principal: { nome: "", tel: "", nivel_exp: "" },
     contactos_primeiro_acesso: [],
@@ -265,14 +255,10 @@ function OnboardingContent() {
     preset_id,
     classes: classes.map(({classe, disciplinas, turmas}) => ({ classe, disciplinas: disciplinas.map(name => name.trim()).filter(Boolean), ...(turmas?.length ? { turmas } : {}) })),
   })));
-  const monthlyEstimate = isPremium ? (premiumStudents === null ? "" : String(premiumMonthlyQuote(premiumStudents))) : form.commercial.mensalidade_kz;
 
   // ── Helpers ──────────────────────────────────────────────────────────────
   const update = (field: keyof FormData, value: unknown) =>
     setForm(f => ({ ...f, [field]: value }));
-
-  const updateCommercial = (field: keyof FormData["commercial"], value: unknown) =>
-    setForm(f => ({ ...f, commercial: { ...f.commercial, [field]: String(value ?? "") } }));
 
   const updateUtil = (field: keyof FormData["utilizadores"]["principal"], value: string) =>
     setForm(f => ({
@@ -312,8 +298,6 @@ function OnboardingContent() {
         return "Indica o número de alunos da escola.";
       }
       if (!form.plano_interesse) return "Selecciona o plano de interesse.";
-      const taxa = Number(form.commercial.taxa_ativacao);
-      if (!Number.isFinite(taxa) || taxa <= 0) return "Indica uma taxa de activação maior que zero.";
     }
     if (etapa === 4 && !schoolContactsSchema.safeParse(form.utilizadores.contactos_primeiro_acesso).success) {
       return "Confere o nome, o e-mail individual e o telefone de cada responsável.";
@@ -371,7 +355,6 @@ function OnboardingContent() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           ...form,
-          commercial: { ...form.commercial, mensalidade_kz: monthlyEstimate },
           parceiro_ref: parceiroRef || null,
           ...(courseRequest.success && courseRequest.data.length ? { cursos_curriculares: courseRequest.data } : {}),
         }),
@@ -751,45 +734,7 @@ function OnboardingContent() {
                 <Hint>Esta referência fica no pedido para a equipa comercial validar a proposta certa.</Hint>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <Label required>Trial negociado</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={30}
-                    value={form.commercial.trial_days}
-                    onChange={e => updateCommercial("trial_days", Math.min(30, Math.max(0, Number(e.target.value || 0))))}
-                    placeholder="15"
-                  />
-                  <Hint>Máximo 30 dias.</Hint>
-                </div>
-                <div>
-                  <Label required>Taxa de ativação</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step={1000}
-                    value={form.commercial.taxa_ativacao}
-                    onChange={e => updateCommercial("taxa_ativacao", Math.max(0, Number(e.target.value || 0)))}
-                    placeholder="50000"
-                  />
-                  <Hint>Valor em Kz.</Hint>
-                </div>
-                <div>
-                  <Label optional>Mensalidade estimada</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step={1000}
-                    value={monthlyEstimate}
-                    readOnly={isPremium}
-                    onChange={e => updateCommercial("mensalidade_kz", Math.max(0, Number(e.target.value || 0)))}
-                    placeholder="Ex: 75000"
-                  />
-                  <Hint>{isPremium ? "Calculado pelo número de alunos." : "Valor SaaS previsto."}</Hint>
-                </div>
-              </div>
+
 
             </div>
           </div>
@@ -913,9 +858,6 @@ function OnboardingContent() {
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Estimativa Alunos</p><p className="font-bold text-slate-700">{form.total_alunos} Alunos</p></div>
 
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Plano de Interesse</p><p className="font-bold text-[#1F6B3B]">{PLANOS_INTERESSE.find(p => p.value === form.plano_interesse)?.label}</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Trial</p><p className="font-bold text-slate-700">{form.commercial.trial_days || 0} dias</p></div>
-                  <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Taxa de Ativação</p><p className="font-bold text-slate-700">Kz {Number(form.commercial.taxa_ativacao || 0).toLocaleString("pt-PT")}</p></div>
-                  <div><p className="text-[10px] font-bold text-muted-foreground uppercase mb-0.5">Mensalidade SaaS</p><p className="font-bold text-foreground">{monthlyEstimate ? `Kz ${Number(monthlyEstimate).toLocaleString("pt-PT")}` : "A validar"}</p></div>
                   <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-0.5">Ano lectivo</p><p className="font-bold text-slate-700">{form.ano_letivo}/{Number(form.ano_letivo) + 1}</p></div>
                   <div className="col-span-2">
                     <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Classes Activas</p>

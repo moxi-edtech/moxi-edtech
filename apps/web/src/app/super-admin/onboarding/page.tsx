@@ -62,6 +62,8 @@ interface OnboardingRequest {
   ano_letivo: string;
   curso_personalizado?: unknown;
   cursos_curriculares?: unknown;
+  estrutura_revisao_obrigatoria?: boolean;
+  estrutura_conferida_em?: string | null;
   faixa_propina: string | null;
   classes: any;
   turnos: any;
@@ -229,6 +231,7 @@ export default function SuperAdminOnboardingPage() {
   // Provision modal states
   const [provisionModalOpen, setProvisionModalOpen] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
+  const [reviewingStructure, setReviewingStructure] = useState(false);
   useWorkspaceGuard("onboarding-provision", provisioning, provisionModalOpen);
   const [provisionTab, setProvisionTab] = useState<'existente' | 'nova'>('existente');
   const [existingSchools, setExistingSchools] = useState<ExistingSchoolOption[]>([]);
@@ -405,6 +408,30 @@ export default function SuperAdminOnboardingPage() {
     }
   };
 
+  async function confirmStructure(id: string, updatedAt: string | null) {
+    if (reviewingStructure) return;
+    setReviewingStructure(true);
+    try {
+      const res = await fetch(`/api/super-admin/onboarding/${id}/estrutura`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updated_at: updatedAt }),
+      });
+      const saved = await res.json().catch(() => null);
+      if (!res.ok || !saved?.estrutura_conferida_em) {
+        toast.error(saved?.error || "Não foi possível confirmar a estrutura.");
+        if (res.status === 409) await loadData();
+        return;
+      }
+      setRequests(rows => rows.map(row => row.id === id ? { ...row, estrutura_conferida_em: saved.estrutura_conferida_em, updated_at: saved.updated_at } : row));
+      toast.success("Estrutura conferida.");
+    } catch {
+      toast.error("Não foi possível confirmar a estrutura. Tenta novamente.");
+    } finally {
+      setReviewingStructure(false);
+    }
+  }
+
   const handleOpenProvisionModal = () => {
     if (!selectedRequest) return;
     
@@ -547,7 +574,8 @@ export default function SuperAdminOnboardingPage() {
   const pendingSelectedRequestSteps = selectedRequestSteps.filter(step => step.status !== 'concluido');
   const canProvisionSelectedRequest =
     !!selectedRequest &&
-    selectedRequest.status !== 'activo' &&
+    ['pendente', 'em_configuracao'].includes(selectedRequest.status) &&
+    (!selectedRequest.estrutura_revisao_obrigatoria || !!selectedRequest.estrutura_conferida_em) &&
     selectedRequestSteps.length > 0 &&
     pendingSelectedRequestSteps.length === 0;
 
@@ -1124,6 +1152,20 @@ export default function SuperAdminOnboardingPage() {
                       </section>
                     )}
 
+                    {selectedRequest.estrutura_revisao_obrigatoria && (
+                      <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-4">
+                        <h4 className="text-sm font-semibold text-foreground">
+                          {selectedRequest.estrutura_conferida_em ? "Estrutura conferida" : "Estrutura por conferir"}
+                        </h4>
+                        {!selectedRequest.estrutura_conferida_em && ["pendente", "em_configuracao"].includes(selectedRequest.status) && (
+                          <Button type="button" disabled={reviewingStructure}
+                            onClick={() => confirmStructure(selectedRequest.id, selectedRequest.updated_at)}>
+                            {reviewingStructure ? "A confirmar…" : "Confirmar estrutura"}
+                          </Button>
+                        )}
+                      </section>
+                    )}
+
                     {/* Acções de Status */}
                     <div className="pt-4 border-t border-border space-y-3">
                       <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Acções Administrativas</h4>
@@ -1157,7 +1199,9 @@ export default function SuperAdminOnboardingPage() {
                       </Button>
                       {!canProvisionSelectedRequest && (
                         <p className="text-xs font-medium text-amber-700 dark:text-amber-300 leading-relaxed">
-                          Conclua as etapas pendentes antes de preparar a escola.
+                          {selectedRequest.estrutura_revisao_obrigatoria && !selectedRequest.estrutura_conferida_em
+                            ? "Confirma a estrutura antes de preparar a escola."
+                            : "Conclui as etapas pendentes antes de preparar a escola."}
                         </p>
                       )}
                     </div>

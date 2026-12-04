@@ -35,13 +35,6 @@ type PublicOnboardingPayload = {
   faixa_propina?: string;
   total_alunos?: string | number;
   plano_interesse?: string;
-  commercial?: {
-    trial_days?: string | number;
-    taxa_ativacao?: string | number;
-    mensalidade_kz?: string | number;
-    curriculum_preset?: string | null;
-  };
-  financeiro?: Record<string, unknown>;
   utilizadores?: {
     contactos_primeiro_acesso?: unknown;
     principal?: {
@@ -54,19 +47,6 @@ type PublicOnboardingPayload = {
 };
 
 const VALID_PLANS = new Set(["essencial", "profissional", "premium"]);
-const VALID_PRESETS = new Set([
-  "pre_escolar",
-  "primario_generico",
-  "esg_ciclo1",
-  "esg_puniv_cfb",
-  "esg_puniv_cej",
-  "esg_puniv_cch",
-  "tec_informatica",
-  "tec_contabilidade",
-  "tec_informatica_gestao",
-  "tec_saude_enfermagem",
-  "tec_saude_analises",
-]);
 
 function text(value: unknown, max = 240) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -138,17 +118,15 @@ export async function POST(request: Request) {
       ? text(body.plano_interesse, 32)
       : "";
     const totalAlunos = integer(body.total_alunos, 0, { min: 0 });
-    const trialDays = integer(body.commercial?.trial_days, 15, { min: 0, max: 30 });
-    const taxaAtivacao = integer(body.commercial?.taxa_ativacao, 50000, { min: 0 });
+    const trialDays = 15;
+    const taxaAtivacao = 50000;
     const premiumStudents = parseQuoteStudents(body.total_alunos);
     if (planoInteresse === "premium" && premiumStudents === null) {
       return NextResponse.json({ ok: false, error: "Número de alunos inválido para o plano Premium." }, { status: 400 });
     }
     const mensalidadeKz = planoInteresse === "premium" && premiumStudents !== null
       ? premiumMonthlyQuote(premiumStudents)
-      : integer(body.commercial?.mensalidade_kz, 0, { min: 0 });
-    const curriculumPresetRaw = text(body.commercial?.curriculum_preset, 80);
-    const curriculumPreset = VALID_PRESETS.has(curriculumPresetRaw) ? curriculumPresetRaw : null;
+      : 0;
 
     if (!escolaNome) {
       return NextResponse.json({ ok: false, error: "Nome da escola é obrigatório." }, { status: 400 });
@@ -159,9 +137,6 @@ export async function POST(request: Request) {
     if (!planoInteresse) {
       return NextResponse.json({ ok: false, error: "Plano de interesse é obrigatório." }, { status: 400 });
     }
-    if (taxaAtivacao <= 0) {
-      return NextResponse.json({ ok: false, error: "A taxa de ativação precisa ser maior que zero." }, { status: 400 });
-    }
 
     const classes = normalizeClasses(body.classes);
     const turnos = normalizeTurnos(body.turnos);
@@ -169,7 +144,6 @@ export async function POST(request: Request) {
     const principal = body.utilizadores?.principal ?? {};
 
     const financeiro = {
-      ...(body.financeiro && typeof body.financeiro === "object" ? body.financeiro : {}),
       total_alunos: String(totalAlunos || ""),
       plano_interesse: planoInteresse,
       plano_interesse_label: planLabel(planoInteresse),
@@ -180,7 +154,7 @@ export async function POST(request: Request) {
       taxa_ativacao: taxaAtivacao,
       mensalidade_kz: mensalidadeKz,
       commercial_status: "rascunho",
-      curriculum_preset: curriculumPreset,
+      curriculum_preset: null,
     };
 
     // Send the token only after the public insert succeeds. Public callers do not need SELECT.
@@ -229,7 +203,7 @@ export async function POST(request: Request) {
       } as any,
       status: "pendente",
       notas_admin: `Pedido criado pelo formulário público de onboarding${parceiroRef ? ` com referência ${parceiroRef}` : ""}.`,
-      curriculum_preset: curriculumPreset,
+      curriculum_preset: null,
       niveis_ensino: inferNiveisEnsino(classes) as any,
       // Contacts are requests for access, not authorization to create accounts.
       contacto_secretaria: null,
