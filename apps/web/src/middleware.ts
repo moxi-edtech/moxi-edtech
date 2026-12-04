@@ -6,6 +6,7 @@ import { resolveEscolaParam } from '@/lib/tenant/resolveEscolaParam';
 import { logAuthEvent } from '@/lib/auth/logAuthEvent';
 import { isProfessorPagePath, resolveLegacyProfessorPath } from '@/lib/professor/route-contract';
 import {
+  checkPasswordRotationRequest, passwordRotationBlocked, passwordRotationRecoveryPath, isPasswordRotationExemptPath,
   buildProductRedirectUrl,
   createMiddlewareSupabaseClient,
   getSupabaseAuthCookieConflicts,
@@ -93,7 +94,7 @@ function summarizeRequestCookies(request: NextRequest) {
     klasseCtxCount: counts.get(TENANT_CONTEXT_COOKIE) ?? 0,
     supabaseCookieCount: names.filter(
       (name) =>
-        name.startsWith('sb-') &&
+        name.startsWith('sb-') && !name.includes('code-verifier') &&
         (name.includes('auth-token') || name.includes('access-token') || name.includes('refresh-token'))
     ).length,
     supabaseConflicts: conflicts.map((conflict) => ({
@@ -797,6 +798,44 @@ export async function middleware(request: NextRequest) {
     .toLowerCase();
   const response = NextResponse.next();
 
+  // Before any signed tenant-cookie fast path or service-backed handler.
+  // Internal jobs use their own secret and do not represent a browser user.
+  if (request.method !== 'OPTIONS' && !isPasswordRotationExemptPath(pathname) &&
+      !pathname.startsWith('/api/jobs/')) {
+    const hasCookie = hasLikelySupabaseSessionCookie(request);
+    const authorization = request.headers.get('authorization');
+    if (hasCookie || authorization) {
+      const cors = resolveAllowedOrigin(request, request.headers.get('origin'));
+      try {
+        const state = await checkPasswordRotationRequest({
+          hasAuthCookie: hasCookie,
+          cookieClient: hasCookie ? createSupabaseClient(request, response) : null,
+          authorization,
+          supabaseUrl: process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL,
+          supabaseAnonKey: process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+        });
+        if (state && passwordRotationBlocked(state)) {
+          const dest = state.required
+            ? new URL(passwordRotationRecoveryPath(state), request.nextUrl.origin)
+            : new URL('/logout', resolveUniversalLoginUrl(host));
+          const denied = pathname.startsWith('/api/')
+            ? NextResponse.json({ error: 'PASSWORD_ROTATION_REQUIRED' }, { status: 403 })
+            : NextResponse.redirect(dest, 303);
+          applyResponseCookies(response, denied);
+          denied.headers.set('Cache-Control', 'private, no-store');
+          return finalizeResponse(request, denied, cors);
+        }
+      } catch (error) {
+        // Invalid/expired cookie recovery must not create a login loop.
+        if (error instanceof Error && (error.message === 'PASSWORD_ROTATION_SESSION_UNAVAILABLE' || isRefreshTokenNotFoundError(error))) {
+          if (pathname.startsWith('/api/')) return finalizeResponse(request, NextResponse.json({ error: 'UNAUTHENTICATED' }, { status: 401 }), cors);
+          return finalizeResponse(request, redirectToCentralAuthAfterCookieReset(request, response), cors);
+        }
+        return finalizeResponse(request, NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } }), cors);
+      }
+    }
+  }
+
   // Força redirecionamento imediato para Central Auth se acessar /login local
   if (pathname === '/login' || pathname === '/login/') {
     const fastAuthContext = await resolveAuthContextFromTenantCookie(request);
@@ -1228,5 +1267,14 @@ export const config = {
     '/api/professor/:path*',
     '/api/aluno/:path*',
     '/api/jobs/auth-admin',
+    '/api/:path*',
+    '/conta/:path*',
+    '/crm/:path*',
+    '/app/:path*',
+    '/parceiros/:path*',
+    '/documentos/:path*',
+    '/migracao/:path*',
+    '/onboarding/:path*',
+    '/admin-seed/:path*',
   ],
 };

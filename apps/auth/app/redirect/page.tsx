@@ -1,3 +1,4 @@
+import { readPasswordRotationStatus, passwordRotationRecoveryPath } from "@moxi/auth-middleware";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import crypto from "node:crypto";
@@ -196,18 +197,9 @@ function normalizeRole(value: unknown): string {
     .toLowerCase();
 }
 
-function shouldForcePasswordChange(userMetadata: unknown) {
-  return Boolean((userMetadata as Record<string, unknown> | null | undefined)?.must_change_password);
-}
-
 function buildLogoutRecoveryUrl(loginSuffix: string) {
   const next = loginSuffix ? `/redirect${loginSuffix}` : "/redirect";
   return `/logout?next=${encodeURIComponent(next)}`;
-}
-
-function resolvePasswordChangeDestination(productBase: string, product: string) {
-  if (product !== "k12") return null;
-  return `${productBase.replace(/\/$/, "")}/mudar-senha`;
 }
 
 function buildSessionHandoffUrl(destination: string, payload: string) {
@@ -298,7 +290,7 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
     redirect(buildLogoutRecoveryUrl(loginSuffix));
   }
 
-  const forcePasswordChange = shouldForcePasswordChange(user.user_metadata);
+  const rotation = await readPasswordRotationStatus(supabase);
   const headerStore = await headers();
   const host = (headerStore.get("x-forwarded-host") ?? headerStore.get("host") ?? "")
     .split(",")[0]
@@ -308,6 +300,9 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
   const refererHint = headerStore.get("referer");
   const cookieSummary = summarizeCookieHeader(headerStore.get("cookie"));
   const bases = resolveProductBases(host, params.redirect, originHint, refererHint);
+  if (rotation.required) redirect(`${bases.k12.replace(/\/$/, "")}${passwordRotationRecoveryPath(rotation)}`);
+  if (rotation.session_stale) redirect(buildLogoutRecoveryUrl(loginSuffix));
+
 
   const isResolverTarget = (url: string | null) => {
     if (!url) return false;
@@ -354,21 +349,6 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
       role: cachedContext.role,
     });
     const productBase = destinationConfig.product === "formacao" ? bases.formacao : bases.k12;
-    const passwordChangeDestination = forcePasswordChange
-      ? resolvePasswordChangeDestination(productBase, destinationConfig.product)
-      : null;
-    if (passwordChangeDestination) {
-      logAuthEvent({
-        action: "redirect",
-        route: "/redirect",
-        user_id: user.id,
-        tenant_id: cachedContext.tenant_id,
-        tenant_type: cachedContext.tenant_type,
-        details: { destination: passwordChangeDestination, source: "must_change_password" },
-      });
-      redirect(passwordChangeDestination);
-    }
-
     const preferred = normalizeRedirectTarget(params.redirect, productBase);
     const destination = preferred && !isResolverTarget(preferred)
       ? preferred
@@ -467,15 +447,10 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
       const preferredDestinationConfig = resolveTenantRoute(preferredTenant);
       const preferredProductBase =
         preferredDestinationConfig.product === "formacao" ? bases.formacao : bases.k12;
-      const preferredPasswordChangeDestination = forcePasswordChange
-        ? resolvePasswordChangeDestination(preferredProductBase, preferredDestinationConfig.product)
-        : null;
       const preferred = normalizeRedirectTarget(params.redirect, preferredProductBase);
-      const destination =
-        preferredPasswordChangeDestination ??
-        (preferred && !isResolverTarget(preferred)
+      const destination = preferred && !isResolverTarget(preferred)
           ? preferred
-          : `${preferredProductBase.replace(/\/$/, "")}${preferredDestinationConfig.path}`);
+          : `${preferredProductBase.replace(/\/$/, "")}${preferredDestinationConfig.path}`;
 
       logAuthEvent({
         action: "redirect",
@@ -502,21 +477,6 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
   const destinationConfig = resolveTenantRoute(selected);
 
   const productBase = destinationConfig.product === "formacao" ? bases.formacao : bases.k12;
-  const passwordChangeDestination = forcePasswordChange
-    ? resolvePasswordChangeDestination(productBase, destinationConfig.product)
-    : null;
-  if (passwordChangeDestination) {
-    logAuthEvent({
-      action: "redirect",
-      route: "/redirect",
-      user_id: user.id,
-      tenant_id: selected.tenantId,
-      tenant_type: selected.tenantType,
-      details: { destination: passwordChangeDestination, source: "must_change_password" },
-    });
-    redirect(passwordChangeDestination);
-  }
-
   const preferred = normalizeRedirectTarget(params.redirect, productBase);
   const destination = preferred && !isResolverTarget(preferred)
     ? preferred

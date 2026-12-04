@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabaseClient'
-import { recordAuditClient } from '@/lib/auditClient'
 import { Button } from '@/components/ui/Button'
 
 export default function Page() {
@@ -67,23 +66,17 @@ export default function Page() {
 
     try {
       setLoading(true)
-      // Verifica senha atual reautenticando
-      const { error: signinErr } = await supabase.auth.signInWithPassword({ email, password: current })
-      if (signinErr) {
-        setError('Senha atual incorreta.')
-        return
-      }
-
-      const { error: updErr } = await supabase.auth.updateUser({ password: nextPwd, data: { must_change_password: false } })
-      if (updErr) {
-        setError(updErr.message)
-        return
-      }
-
-      setOk('Senha alterada com sucesso.')
-      // Auditoria (client): senha alterada
-      recordAuditClient({ portal: 'outro', acao: 'SENHA_ALTERADA', entity: 'usuario' }).catch(() => null)
-      setTimeout(() => router.replace('/redirect'), 800)
+      const response = await fetch('/api/auth/password-rotation', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'temporary', current, next: nextPwd }),
+        cache: 'no-store',
+      })
+      const result = await response.json()
+      if (!response.ok) { setError(result.error || 'Não foi possível alterar a senha.'); return }
+      if (result.notRequired && !result.sessionStale) { window.location.replace('/redirect'); return }
+      setOk('Senha alterada com sucesso. Entre novamente.')
+      await fetch('/api/auth/logout', { method: 'POST' })
+      window.location.replace('/login')
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       setError(msg)

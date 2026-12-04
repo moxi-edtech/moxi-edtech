@@ -1,3 +1,4 @@
+import { createTemporaryFormacaoUser } from "@/lib/auth-admin-job";
 import type { FormacaoSupabaseClient } from "@/lib/db-types";
 
 type UploadRow = {
@@ -87,6 +88,7 @@ async function ensureB2BClient(s: FormacaoSupabaseClient, escolaId: string, nome
 }
 
 export async function processB2BUploadJob(params: {
+  request: Request;
   supabase: FormacaoSupabaseClient;
   escolaId: string;
   userId: string;
@@ -148,10 +150,11 @@ export async function processB2BUploadJob(params: {
         }
 
         tempPassword = generateTemporaryPassword();
-        const { data: signUpData, error: signUpError } = await s.auth.signUp({
+        const { data: signUpData, error: signUpError } = await createTemporaryFormacaoUser(params.request, {
           email,
           password: tempPassword,
-          options: { data: { nome, role: "formando", escola_id: escolaId, tenant_type: "formacao" } },
+          user_metadata: { nome, role: "formando", escola_id: escolaId, tenant_type: "formacao" },
+          app_metadata: { role: "formando", escola_id: escolaId, tenant_type: "formacao" },
         });
 
         if (signUpError) {

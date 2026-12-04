@@ -10,6 +10,7 @@ import {
 import { normalizeRoleForTenant } from "@/lib/role-semantics";
 import { decideProductAccess } from "@/lib/product-access";
 import {
+  checkPasswordRotationRequest, passwordRotationBlocked, passwordRotationRecoveryPath, isPasswordRotationExemptPath,
   buildProductRedirectUrl,
   createMiddlewareSupabaseClient,
   resolveDbAuthContext,
@@ -174,7 +175,7 @@ function hasLikelySupabaseSessionCookie(request: NextRequest): boolean {
     .getAll()
     .some(
       ({ name }) =>
-        name.startsWith("sb-") &&
+        name.startsWith("sb-") && !name.includes("code-verifier") &&
         (name.includes("auth-token") || name.includes("access-token") || name.includes("refresh-token"))
     );
 }
@@ -473,6 +474,41 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const productContext = detectProductContextFromHostname(request.headers.get("host"));
   const response = NextResponse.next();
+
+  if (request.method !== "OPTIONS" && !isPasswordRotationExemptPath(pathname) &&
+      !pathname.startsWith("/api/jobs/")) {
+    const hasCookie = hasLikelySupabaseSessionCookie(request);
+    const authorization = request.headers.get("authorization");
+    if (hasCookie || authorization) {
+      try {
+        const state = await checkPasswordRotationRequest({
+          hasAuthCookie: hasCookie,
+          cookieClient: hasCookie ? createSupabaseClient(request, response) : null,
+          authorization,
+          supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+          supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+        });
+        if (state && passwordRotationBlocked(state)) {
+          const dest = state.required ? buildProductRedirectUrl({
+            requestUrl: request.nextUrl, targetProduct: "k12", pathname: passwordRotationRecoveryPath(state),
+            localK12Origin: process.env.KLASSE_K12_LOCAL_ORIGIN ?? "http://app.lvh.me:3001",
+            localFormacaoOrigin: process.env.KLASSE_FORMACAO_LOCAL_ORIGIN ?? "http://formacao.lvh.me:3002",
+          }) : new URL("/logout", UNIVERSAL_LOGIN_URL);
+          const denied = pathname.startsWith("/api/")
+            ? NextResponse.json({ error: "PASSWORD_ROTATION_REQUIRED" }, { status: 403 })
+            : NextResponse.redirect(dest, 303);
+          denied.headers.set("Cache-Control", "private, no-store");
+          return redirectWithCookies(response, denied);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message === "PASSWORD_ROTATION_SESSION_UNAVAILABLE") {
+          if (!pathname.startsWith("/api/")) return redirectWithCookies(response, NextResponse.redirect(new URL("/logout", UNIVERSAL_LOGIN_URL), 303));
+          return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
+        }
+        return NextResponse.json({ error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+      }
+    }
+  }
 
   if (productContext === "k12") {
     const redirectUrl = buildProductRedirectUrl({
@@ -833,5 +869,9 @@ export const config = {
     "/pagamentos/:path*",
     "/conquistas/:path*",
     "/loja-cursos/:path*",
+    "/api/:path*",
+    "/parceiro/:path*",
+    "/inscricao/:path*",
+    "/c/:path*",
   ],
 };

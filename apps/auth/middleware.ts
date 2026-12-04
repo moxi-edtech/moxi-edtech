@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createMiddlewareSupabaseClient } from "@moxi/auth-middleware";
+import { readPasswordRotationStatus, passwordRotationBlocked, createMiddlewareSupabaseClient } from "@moxi/auth-middleware";
 import type { Database } from "~types/supabase";
 import { readEnv } from "@/lib/env";
 
@@ -79,8 +79,24 @@ export async function middleware(request: NextRequest) {
     if (supabase) {
       const { data } = await supabase.auth.getUser();
       hasSession = Boolean(data.user);
+      if (data.user && pathname !== "/redirect" && pathname !== "/logout" &&
+          pathname !== "/login" && !pathname.startsWith("/_next/") && !PUBLIC_ASSET_PATTERN.test(pathname)) {
+        const rotation = await readPasswordRotationStatus(supabase);
+        if (passwordRotationBlocked(rotation)) {
+          const target = pathname.startsWith("/api/")
+            ? NextResponse.json({ error: "PASSWORD_ROTATION_REQUIRED" }, { status: 403 })
+            : NextResponse.redirect(new URL("/redirect", request.url), 303);
+          applyResponseCookies(response, target);
+          applyCorsHeaders(target, allowedOrigin);
+          target.headers.set("Cache-Control", "private, no-store");
+          return target;
+        }
+      }
     }
   } catch (error) {
+    if (error instanceof Error && error.message === "PASSWORD_ROTATION_STATUS_UNAVAILABLE") {
+      return NextResponse.json({ error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    }
     console.error(
       JSON.stringify({
         event: "auth_middleware_error",

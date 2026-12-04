@@ -66,8 +66,10 @@ export async function aprovarInscricaoAction(formData: FormData) {
         email: staging.email,
         password: tempPass,
         email_confirm: true,
+        app_metadata: { password_rotation_id: crypto.randomUUID() },
         user_metadata: {
           nome: staging.nome_completo,
+          must_change_password: true,
           role: "formando",
           escola_id: escolaId,
           tenant_type: "formacao",

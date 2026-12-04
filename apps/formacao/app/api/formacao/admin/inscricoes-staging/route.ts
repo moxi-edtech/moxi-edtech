@@ -1,3 +1,4 @@
+import { privateProofLink } from "@/lib/private-proof";
 import { NextResponse } from "next/server";
 import { requireFormacaoRoles } from "@/lib/route-auth";
 import { supabaseServer } from "@/lib/supabaseServer";
@@ -123,6 +124,7 @@ export async function GET() {
 
       return {
         ...typed,
+        comprovativo_url: privateProofLink("staging", String(typed.id), typed.comprovativo_url),
         priority_score: score,
         priority_level: level,
         priority_reasons: reasons,

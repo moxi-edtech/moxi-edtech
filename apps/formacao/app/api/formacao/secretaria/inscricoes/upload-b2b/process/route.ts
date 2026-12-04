@@ -56,6 +56,7 @@ export async function POST(request: Request) {
 
   try {
     const report = await processB2BUploadJob({
+      request,
       supabase: s,
       escolaId: String(auth.escolaId),
       userId: String(auth.userId),

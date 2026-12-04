@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { proofExtension,storedProofPath } from "../../src/lib/financeiro/manual-proof";
+import { proofExtension,storedProofPath,billingProofLocator } from "../../src/lib/financeiro/manual-proof";
 import { registeredPaymentEmail } from "../../src/lib/financeiro/manual-email";
 
 test("manual proof accepts only matching supported file signatures",()=>{
@@ -77,4 +77,13 @@ test("the PDF link is inside the review modal and closing returns to the origina
     assert.doesNotMatch(code, /target="_blank"/);
   }
   assert.match(read("components/financeiro/ManualProofPreview.tsx"), /href=\{href\} target="_blank"/);
+});
+
+
+test("new proof references contain no bearer token and remain scope checked", () => {
+  const base = "https://example.supabase.co";
+  const locator = billingProofLocator(base,"school/student/consolidado/proof.pdf");
+  assert.equal(new URL(locator).search, "");
+  assert.equal(storedProofPath(locator,base,"school","student"),"school/student/consolidado/proof.pdf");
+  assert.equal(storedProofPath(locator,base,"school","other"),null);
 });
