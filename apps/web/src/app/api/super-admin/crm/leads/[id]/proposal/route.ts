@@ -9,14 +9,20 @@ function validMagic(bytes:Uint8Array,type:string){
   const ascii=(start:number,end:number)=>String.fromCharCode(...bytes.slice(start,end));
   return type==="application/pdf"?ascii(0,5)==="%PDF-":type==="image/png"?[137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n):type==="image/jpeg"?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:type==="image/webp"?ascii(0,4)==="RIFF"&&ascii(8,12)==="WEBP":false;
 }
-export async function GET(_req:Request,{params}:{params:Promise<{id:string}>}){
+export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
   const auth=await requireCrmRoute();
   if(!auth.ok) return auth.response;
   if(auth.area!=="admin") return json({error:"Sem permissão."},403);
   const {id}=await params;
   if(!z.string().uuid().safeParse(id).success) return json({error:"Escola inválida."},400);
-  const {data,error}=await (auth.supabase as any).from("crm_leads").select("proposal_file_path,proposal_file_name").eq("id",id).maybeSingle();
-  if(error) return json({error:"Não foi possível abrir o documento."},500);
+  const db=auth.supabase as any;
+  const version=new URL(req.url).searchParams.get("version");
+  if(version&&!z.string().uuid().safeParse(version).success) return json({error:"Proposta inválida."},400);
+  const result=version
+    ? await db.from("crm_proposal_versions").select("snapshot").eq("crm_lead_id",id).eq("id",version).maybeSingle()
+    : await db.from("crm_leads").select("proposal_file_path,proposal_file_name").eq("id",id).maybeSingle();
+  if(result.error) return json({error:"Não foi possível abrir o documento."},500);
+  const data=version?result.data?.snapshot:result.data;
   const path=data?.proposal_file_path;
   if(typeof path!=="string"||!path.startsWith("crm-leads/")||path.split("/")[2]!==id) return json({error:"Sem proposta anexada."},404);
   const signed=await auth.supabase.storage.from("onboarding").createSignedUrl(path,60,{download:data.proposal_file_name||true});
@@ -38,10 +44,10 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
   const bytes=new Uint8Array(await file.arrayBuffer());
   if(!validMagic(bytes,file.type)) return json({error:"Formato do ficheiro inválido."},400);
   const db=auth.supabase as any;
-  const lead=await db.from("crm_leads").select("id,updated_at,onboarding_request_id").eq("id",id).maybeSingle();
+  const lead=await db.from("crm_leads").select("id,updated_at,onboarding_request_id,archived_at").eq("id",id).maybeSingle();
   if(lead.error) return json({error:"Não foi possível confirmar a ficha."},500);
   if(!lead.data) return json({error:"Escola não encontrada."},404);
-  if(lead.data.onboarding_request_id||lead.data.updated_at!==expected.data) return json({error:"A ficha mudou. Actualize antes de continuar."},409);
+  if(lead.data.archived_at||lead.data.onboarding_request_id||lead.data.updated_at!==expected.data) return json({error:"A ficha mudou. Actualize antes de continuar."},409);
   const path=`crm-leads/internal/${id}/${crypto.randomUUID()}.${types[file.type]}`;
   const upload=await auth.supabase.storage.from("onboarding").upload(path,bytes,{contentType:file.type,upsert:false});
   if(upload.error) return json({error:"Não foi possível anexar a proposta."},500);

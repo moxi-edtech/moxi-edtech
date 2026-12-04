@@ -8,26 +8,32 @@ const uuid = z.string().uuid();
 const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), nome_escola: z.string().trim().min(1).max(255), nome_contacto: z.string().trim().max(255), telefone: z.string().trim().max(50), internal_owner_id: uuid.nullable() }),
   z.object({ action: z.literal("edit"), id: uuid, updated_at: z.string().datetime({ offset: true }).nullable(), internal_owner_id: uuid.nullable(), etapa: z.enum(["prospeccao", "contacto", "apresentacao", "negociacao", "perdido"]), motivo_perda: z.string().trim().max(2000), proxima_acao: z.string().trim().max(255), proxima_acao_data: z.string().datetime({ offset: true }).nullable() }),
+  z.object({ action: z.literal("followup"), id: uuid, updated_at: z.string().datetime({offset:true}).nullable(), internal_owner_id: uuid.nullable(), proxima_acao: z.string().trim().max(255), proxima_acao_data: z.string().datetime({offset:true}).nullable() }),
+  z.object({ action: z.literal("archive"), id: uuid, updated_at: z.string().datetime({offset:true}).nullable(), archive:z.boolean() }),
   z.object({ action: z.literal("member"), email: z.string().trim().email(), area }),
   z.object({ action: z.literal("member_status"), user_id: uuid, ativo: z.boolean() }),
   z.object({ action: z.literal("member_area"), user_id: uuid, area }),
 ]);
-const fields = "id,nome_escola,nome_contacto,telefone,etapa,motivo_perda,proxima_acao,proxima_acao_data,internal_owner_id,onboarding_request_id,updated_at";
+const fields = "id,nome_escola,nome_contacto,telefone,etapa,motivo_perda,proxima_acao,proxima_acao_data,internal_owner_id,onboarding_request_id,updated_at,archived_at";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function GET(request: Request) {
   const auth = await requireCrmRoute();
   if (!auth.ok) return auth.response;
   const db = auth.supabase as any;
-  const page = Number(new URL(request.url).searchParams.get("page") ?? 0);
+  const params = new URL(request.url).searchParams;
+  const archived = params.get("archived") === "true";
+  const page = Number(params.get("page") ?? 0);
   if (!Number.isSafeInteger(page) || page < 0 || page > 100000) return json({ error: "Página inválida." }, 400);
   if (auth.area !== "admin") {
+    if (archived) return json({error:"Sem permissão."},403);
     const {data, error} = await db.rpc("crm_internal_staff_list", {p_page:page});
     if (error) return json({error:"Não foi possível carregar as suas escolas."},error.code === "42501" ? 403 : 500);
     return json(data);
   }
+  const all = db.from("crm_leads").select(fields, { count: "exact" });
   const [leads, members] = await Promise.all([
-    db.from("crm_leads").select(fields, { count: "exact" }).order("updated_at", { ascending: false, nullsFirst: false }).order("id").range(page * 50, page * 50 + 49),
+    (archived ? all.not("archived_at","is",null) : all.is("archived_at",null)).order("updated_at", { ascending: false, nullsFirst: false }).order("id").range(page * 50, page * 50 + 49),
     db.from("crm_internal_members").select("user_id,nome,area,ativo").order("nome").order("user_id"),
   ]);
   if (leads.error || members.error) return json({ error: "Não foi possível carregar as escolas e a equipa. Tente novamente." }, 500);
@@ -58,12 +64,22 @@ export async function POST(request: Request) {
     case "edit": {
       if (body.etapa === "perdido" && !body.motivo_perda) return json({ error: "Indique por que a escola não avançou." }, 400);
       let query = db.from("crm_leads").update({ internal_owner_id: body.internal_owner_id, etapa: body.etapa, motivo_perda: body.etapa === "perdido" ? body.motivo_perda : null, proxima_acao: body.proxima_acao || null, proxima_acao_data: body.proxima_acao_data })
-        .eq("id", body.id).is("onboarding_request_id", null).neq("etapa", "ganho");
+        .eq("id", body.id).is("archived_at",null).is("onboarding_request_id", null).neq("etapa", "ganho");
       query = body.updated_at ? query.eq("updated_at", body.updated_at) : query.is("updated_at", null);
       result = await query.select("id").maybeSingle();
       if (!result.error && !result.data) return json({ error: "Esta escola já foi alterada ou avançou para a activação. Actualize a lista." }, 409);
       break;
     }
+    case "followup": {
+      let query=db.from("crm_leads").update({internal_owner_id:body.internal_owner_id,proxima_acao:body.proxima_acao||null,proxima_acao_data:body.proxima_acao_data}).eq("id",body.id).is("archived_at",null);
+      query=body.updated_at?query.eq("updated_at",body.updated_at):query.is("updated_at",null);
+      result=await query.select("id").maybeSingle();
+      if(!result.error&&!result.data)return json({error:"Esta escola mudou. Actualize a lista."},409);
+      break;
+    }
+    case "archive":
+      result=await db.rpc("crm_archive_lead",{p_id:body.id,p_expected:body.updated_at,p_archive:body.archive});
+      break;
     case "member":
       result = await db.rpc("crm_internal_add_member", { p_email: body.email, p_area: body.area });
       break;
@@ -75,6 +91,7 @@ export async function POST(request: Request) {
       break;
   }
   if (result.error) {
+    if (["40001","P0002"].includes(result.error.code)) return json({error:"Esta escola mudou. Actualize a lista."},409);
     if (result.error.code === "42501") return json({ error: "Não tem permissão para esta acção." }, 403);
     if (result.error.code === "23505" && body.action === "member") return json({ error: "Este colaborador já faz parte da equipa." }, 409);
     if (result.error.code === "22023" && body.action === "member") return json({ error: "Não foi encontrada uma conta activa com este e-mail. Confira o endereço." }, 409);
@@ -82,5 +99,5 @@ export async function POST(request: Request) {
     if (["23505", "PGRST116"].includes(result.error.code)) return json({ error: "Não foi possível guardar esta alteração. Actualize a lista e tente novamente." }, 409);
     return json({ error: "Não foi possível concluir a operação." }, 500);
   }
-  return json({ ok: true });
+  return json({ ok: true, id: body.action==="create" ? result.data?.id : undefined });
 }

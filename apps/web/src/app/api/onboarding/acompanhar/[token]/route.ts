@@ -21,7 +21,7 @@ export async function GET(
     });
 
     if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "Não foi possível consultar o pedido." }, { status: 400 });
     }
 
     if (!data?.ok || !data.request) {
@@ -38,7 +38,7 @@ export async function GET(
       blockers: any[];
       badges: Record<string, boolean>;
     } | null = null;
-    if (data.request.escola_id) {
+    if (data.request.escola_id && data.request.status !== "cancelado") {
       const { data: handoff, error: handoffError } = await (supabase.rpc as any)(
         "get_onboarding_public_handoff",
         { p_token: token }
@@ -60,8 +60,10 @@ export async function GET(
       operational_readiness: operationalReadiness,
       setup_handoff: setupHandoff,
       condicoes: readCommercialTerms(data.condicoes),
+      contacts_received: data.contacts_received === true,
+      messages: data.messages || [],
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (err: any) {
-    return NextResponse.json({ ok: false, error: err.message || "Erro interno" }, { status: 500 });
+    return NextResponse.json({ ok: false, error: "Não foi possível consultar o pedido." }, { status: 500 });
   }
 }

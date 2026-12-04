@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 const BodySchema = z.object({
   step_code: z.enum(["planilhas", "docs_legais"]),
   created_by: z.literal("escola"),
-  categoria: z.enum(["alunos", "bolseiros", "pagamentos", "horarios", "estrutura", "outros"]).default("outros"),
+  categoria: z.enum(["alunos", "bolseiros", "horarios", "estrutura", "outros"]).default("outros"),
 });
 
 const ALLOWED_TYPES = new Set([
