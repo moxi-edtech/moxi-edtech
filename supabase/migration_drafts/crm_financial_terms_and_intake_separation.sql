@@ -112,8 +112,8 @@ BEGIN
       OR coalesce((p_data->>'alunos_estimados')::integer,-1) NOT BETWEEN 0 AND 1000000
       OR coalesce((p_data->>'trial_days')::integer,-1) NOT BETWEEN 0 AND 30
       OR coalesce((p_data->>'taxa_ativacao')::integer,-1) NOT BETWEEN 0 AND 100000000
-      OR coalesce((p_data->>'mensalidade_kz')::integer,-1) NOT BETWEEN 0 AND 100000000
-      OR (v_status<>'rascunho' AND ((p_data->>'mensalidade_kz')::integer<=0 OR (p_data->>'alunos_estimados')::integer<=0))
+      OR (p_data->>'mensalidade_kz' IS NOT NULL AND (p_data->>'mensalidade_kz')::integer NOT BETWEEN 0 AND 100000000)
+      OR (v_status<>'rascunho' AND (coalesce((p_data->>'mensalidade_kz')::integer,0)<=0 OR (p_data->>'alunos_estimados')::integer<=0))
       OR coalesce(p_data->>'etapa','') NOT IN ('prospeccao','contacto','apresentacao','negociacao','ganho','perdido')
       OR (p_data->>'etapa'='ganho' AND v_status NOT IN ('aceite_comercial','aguardando_contrato_klasse'))
       OR (p_data->>'etapa'='perdido' AND length(btrim(coalesce(p_data->>'motivo_perda','')))=0)
