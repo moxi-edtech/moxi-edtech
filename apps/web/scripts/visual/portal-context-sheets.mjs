@@ -72,7 +72,7 @@ async function validateDrawerData() {
     assert.deepEqual(Object.fromEntries(counts), visitedCounts, "revisiting retained tabs repeated API calls");
     console.log("Student academic GET budget:", JSON.stringify({ initial:loaded, visited:visitedCounts, redundantOnRevisit:0 }));
     await page.getByRole("tab",{name:"Faltas",exact:true}).click();
-    await page.getByRole("button",{name:"Solicitar justificação"}).click();
+    await page.getByTestId("aluno-faltas").getByRole("button",{name:/Matemática.*Por justificar/}).click();
     const draft = page.getByRole("textbox",{name:"Motivo da ausência"});
     await draft.fill("Justificação sintética por guardar");
     await page.getByRole("tab",{name:"Notas",exact:true}).click();
@@ -377,13 +377,18 @@ try {
         await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({ok:true,can_submit:true,resumo:{faltas:1,presencas:3,atrasos:0},items:[{id:"fixture-absence",data:"2026-11-20",disciplina_nome:"Matemática",periodo_letivo_id:null,justificacao:absencePosted?{id:"fixture-petition",motivo:"Justificação sintética de teste.",status:"pending",decision_reason:null,created_at:"2026-11-26"}:null}],has_more:false,taxa:null})});
       });
       await page.goto(base+"/?story=portal-absence-context");
-      await page.getByRole("button",{name:"Solicitar justificação"}).click();
+      await page.getByTestId("aluno-faltas").getByRole("button",{name:/Matemática.*Por justificar/}).click();
       const absence=page.getByRole("dialog",{name:"Matemática"});
       assert.ok(await absence.getByRole("button",{name:"Enviar justificação"}).isDisabled());
       await absence.getByRole("textbox",{name:"Motivo da ausência"}).fill("Justificação sintética de teste.");
       await absence.getByRole("button",{name:"Enviar justificação"}).click();
       await absence.waitFor({state:"hidden"});
-      await page.getByText("Em análise",{exact:true}).waitFor();
+      await page.getByTestId("aluno-faltas").getByRole("button",{name:/Matemática.*Em análise/}).waitFor();
+      await page.getByTestId("aluno-faltas").getByRole("button",{name:/Matemática.*Em análise/}).click();
+      await absence.getByText("Em análise",{exact:true}).waitFor();
+      assert.equal(await absence.getByRole("button",{name:"Enviar justificação"}).count(),0,"pending absence cannot be submitted twice");
+      await page.keyboard.press("Escape");
+      await absence.waitFor({state:"hidden"});
       assert.equal(absencePosted,1);
     }finally{release();await ctx.close();}
   }
