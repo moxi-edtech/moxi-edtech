@@ -189,7 +189,7 @@ function ProposalPreviewContent() {
               <p className="text-lg font-bold text-[#1F6B3B] mt-1 font-mono">
                 {taxa > 0 ? `Kz ${taxa.toLocaleString("pt-PT")}` : "Isento"}
               </p>
-              <span className="text-[10px] font-medium text-zinc-500 block mt-1">{taxa > 0 ? "Pago na assinatura do contrato" : taxaOriginal > 0 ? `Isenção de Kz ${taxaOriginal.toLocaleString("pt-PT")}` : "Sem taxa de activação"}</span>
+              <span className="text-[10px] font-medium text-muted-foreground block mt-1">{taxa > 0 ? "Pago na assinatura do contrato" : taxaOriginal > 0 ? `Isenção de Kz ${taxaOriginal.toLocaleString("pt-PT")}` : "Sem taxa de activação"}</span>
             </div>
             <div className="p-5 rounded-2xl bg-[#1F6B3B]/5 border border-[#1F6B3B]/10">
               <span className="text-[9px] font-black uppercase tracking-wider text-[#1F6B3B]">Subscrição Mensal</span>
