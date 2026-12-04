@@ -4,6 +4,7 @@ import { useCallback,useEffect,useRef,useState,type FormEvent } from "react";
 import { FileText,Download,ArrowRight,Save,Plus } from "lucide-react";
 import CommercialPayments,{type CommercialPayment} from "./CommercialPayments";
 import { CommercialImplementation } from "./CommercialImplementation";
+import SchoolPortalLinks from "./SchoolPortalLinks";
 import { angolaDateTimeInput,parseAngolaDateTimeInput,type SchoolImplementation } from "@/lib/crm/school-implementation";
 import SchoolMessages from "./SchoolMessages";
 import { ModalShell } from "@/components/ui/ModalShell";
@@ -27,6 +28,16 @@ const field="block w-full rounded-xl border border-border bg-background px-3 py-
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-50";
 const primary="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
 const contactRoles=[["contacto_secretaria","Secretaria"],["contacto_financeiro","Financeiro"],["contacto_pedagogico","Pedagógico"]] as const;
+function TrialField({value}:{value:number|null}){
+ const [enabled,setEnabled]=useState((value??0)>0);
+ const [days,setDays]=useState(String(value&&value>0?value:15));
+ return <div className="space-y-2"><label className="block space-y-1">Conceder período de teste?<select className={field} value={enabled?"sim":"nao"} onChange={e=>setEnabled(e.target.value==="sim")}><option value="nao">Não</option><option value="sim">Sim</option></select></label>{enabled?<label className="block space-y-1">Dias de teste<input name="trial_days" className={field} type="number" min={1} max={30} step={1} required value={days} onChange={e=>setDays(e.target.value)}/></label>:<input type="hidden" name="trial_days" value="0"/>}</div>;
+}
+function MonthlyField({value,payments,onDirty}:{value:number|null;payments:CommercialPayment[];onDirty:()=>void}){
+ const [amount,setAmount]=useState(value===null?"":String(value));
+ const candidates=payments.filter(p=>p.kind==="mensalidade"&&!p.voided_at&&p.amount_kz>0);
+ return <div className="space-y-2"><label className="block space-y-1">Mensalidade (Kz)<input name="mensalidade_kz" className={field} type="number" min={0} max={100000000} step={1} required value={amount} onChange={e=>setAmount(e.target.value)}/></label>{(value===null||value===0)&&candidates.length>0&&<label className="block space-y-1 text-xs text-muted-foreground">Usar pagamento como mensalidade acordada<select className={field} value="" onChange={e=>{const p=candidates.find(item=>item.id===e.target.value);if(p&&window.confirm("Confirma que este pagamento corresponde a uma mensalidade integral acordada, e não a um pagamento parcial ou adiantamento?")){setAmount(String(p.amount_kz));onDirty();}}}><option value="">Seleccionar pagamento</option>{candidates.map(p=><option key={p.id} value={p.id}>{Number(p.amount_kz).toLocaleString("pt-AO")} Kz · {p.paid_on} · {p.reference}</option>)}</select></label>}</div>;
+}
 export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:string;onClose:()=>void;onChanged:()=>void;owners:Owner[]}){
  const [lead,setLead]=useState<Lead|null>(null);
  const [history,setHistory]=useState<Event[]>([]);
@@ -115,6 +126,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:st
        </div>
      </form>}
    </section>
+   {implementation?.public_url && !lead.archived_at && tab!=="implementacao" && <div className="mb-4"><SchoolPortalLinks url={implementation.public_url}/></div>}
    <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["pagamentos","Pagamentos"],["implementacao","Implementação"],["historico","Histórico"],["mensagens","Mensagens"]] as const).filter(([k])=>k!=="mensagens"||!!implementation).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty||followUp} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
    {lead.archived_at&&<p className="mb-3 text-sm text-muted-foreground">Lead arquivado — restaure na lista para editar.</p>}
    {!followUp&&tab==="ficha"&&<form key={lead.updated_at??lead.id} onChange={()=>setDirty(true)} onSubmit={save} className="space-y-5 text-sm">
@@ -128,9 +140,9 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:st
     <fieldset disabled={busy||readonly} className="grid gap-3 sm:grid-cols-2">
      <legend className="mb-2 font-semibold text-klasse-green">Condições negociadas</legend>
      {select("plano_estimado","Plano",lead.plano_estimado,{essencial:"Essencial",profissional:"Profissional",premium:"Premium"})}
-     {input("mensalidade_kz","Mensalidade (Kz)",lead.mensalidade_kz,"number",true)}
+     <MonthlyField value={lead.mensalidade_kz} payments={payments} onDirty={()=>setDirty(true)}/>
      {input("taxa_ativacao","Taxa de activação (Kz)",lead.taxa_ativacao,"number",true)}
-     {input("trial_days","Dias de teste",lead.trial_days,"number",true)}
+     <TrialField value={lead.trial_days}/>
      {select("commercial_status","Estado comercial",lead.commercial_status,proposalStatuses)}
      {select("etapa","Etapa",lead.etapa,commercialStages)}
      <label className="sm:col-span-2">Motivo de perda (se aplicável)<textarea className={field} name="motivo_perda" maxLength={2000} defaultValue={lead.motivo_perda??""}/></label>
