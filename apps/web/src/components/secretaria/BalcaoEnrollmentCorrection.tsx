@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useEffect, useState } from "react";
 import { Check, Pencil, X } from "lucide-react";
 import { isAllowedClassCorrectionTarget } from "@/lib/secretaria/class-rectification-target";
@@ -70,7 +71,7 @@ export function BalcaoEnrollmentCorrection({
     setOptions(null);
     setSelected("");
     setError(null);
-    void fetch(endpoint(matriculaId), { signal: controller.signal, cache: "no-store" })
+    void supportFetch(endpoint(matriculaId), { signal: controller.signal, cache: "no-store" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok || body.ok !== true || body.matricula_id !== matriculaId ||
@@ -99,7 +100,7 @@ export function BalcaoEnrollmentCorrection({
     const controller = new AbortController();
     setChecking(true);
     const url = endpoint(matriculaId) + "?target_turma_id=" + encodeURIComponent(selected);
-    void fetch(url, { cache: "no-store", signal: controller.signal })
+    void supportFetch(url, { cache: "no-store", signal: controller.signal })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok || typeof body.allow !== "boolean")
@@ -129,7 +130,7 @@ export function BalcaoEnrollmentCorrection({
     setSaving(true);
     setError(null);
     try {
-      const response = await fetch(endpoint(matriculaId), {
+      const response = await supportFetch(endpoint(matriculaId), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

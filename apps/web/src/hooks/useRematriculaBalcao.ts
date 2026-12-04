@@ -1,3 +1,4 @@
+import { supportFetch } from "@/lib/support/client-fetch";
 import { classifyRematriculaResponse } from "@/lib/secretaria/rematricula-result";
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 import { useState, useCallback, useEffect, useRef } from "react";
@@ -690,7 +691,7 @@ export function useRematriculaBalcao(opts: {
     }
     setReconciling(true);
     try {
-      const response = await fetch("/api/secretaria/balcao/rematriculas/reconcile", {
+      const response = await supportFetch("/api/secretaria/balcao/rematriculas/reconcile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -714,7 +715,7 @@ export function useRematriculaBalcao(opts: {
     setReconciling(true);
     setApiError(null);
     try {
-      const response = await fetch("/api/secretaria/balcao/rematriculas/reconcile", {
+      const response = await supportFetch("/api/secretaria/balcao/rematriculas/reconcile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pedido_id: pedido.id, action: "complete" }),
@@ -737,7 +738,7 @@ export function useRematriculaBalcao(opts: {
     setReconciling(true);
     setApiError(null);
     try {
-      const response = await fetch("/api/secretaria/balcao/rematriculas/reconcile", {
+      const response = await supportFetch("/api/secretaria/balcao/rematriculas/reconcile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pedido_id: pedido.id, action: "cancel" }),
@@ -790,7 +791,7 @@ export function useRematriculaBalcao(opts: {
 
     try {
       if (reconciliationMode) {
-        const response = await fetch("/api/secretaria/balcao/rematriculas/reconcile", {
+        const response = await supportFetch("/api/secretaria/balcao/rematriculas/reconcile", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -855,7 +856,7 @@ export function useRematriculaBalcao(opts: {
         if (code === "REMATRICULA_RECONCILIATION_REQUIRED" && data.pedido_id) {
           // O pagamento já foi confirmado. Tenta concluir a matrícula no
           // mesmo atendimento; a fila manual fica apenas como fallback.
-          const reconciliationResponse = await fetch("/api/secretaria/balcao/rematriculas/reconcile", {
+          const reconciliationResponse = await supportFetch("/api/secretaria/balcao/rematriculas/reconcile", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
@@ -31,7 +32,7 @@ export function FinalizarMatriculaButton({ matriculaId, alunoNome }: FinalizarMa
     if (loading) return;
     setLoading(true);
     try {
-      const response = await fetch(`/api/secretaria/matriculas/${matriculaId}/finalizar`, {
+      const response = await supportFetch(`/api/secretaria/matriculas/${matriculaId}/finalizar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

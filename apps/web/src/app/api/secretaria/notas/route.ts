@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { authorizeBalcaoAcademicWrite, authorizeBalcaoPendingAcademicWrite } from "@/lib/academico/authorize-balcao-academic-write";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -31,7 +32,7 @@ const Body = z.object({
   })).min(1).max(50),
 })
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     const supabase = await supabaseServerTyped<Database>()
     const { data: userRes } = await supabase.auth.getUser()
@@ -67,6 +68,7 @@ export async function POST(req: Request) {
     const authz = canWriteAcademic
       ? { allowed: true } : await authorizeTurmasManage(supabase, escolaId, user.id)
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
+    authorizeSupportIncident(escolaId, user.id);
     if (historical && !canWritePendingGrades) {
       return NextResponse.json({ ok: false, code: 'HISTORIC_GRADE_FORBIDDEN',
         error: 'Apenas a secretaria académica ou a direção pode regularizar notas de anos anteriores.' }, { status: 403 })
@@ -243,3 +245,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
 }
+
+export const POST = withSupportIncident("grades.save", handlePOST);

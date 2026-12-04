@@ -11,20 +11,22 @@ export function ReportProblemButton({ context, schoolParam }: { context: ReportC
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [limited, setLimited] = useState(false);
   const locked = useRef(false);
   const open = () => {
     setDraft({ ...context, reportId: crypto.randomUUID(), schoolParam: schoolParam ?? schoolParamFromPath(window.location.pathname) });
-    setNote(""); setSent(false); setFailed(false);
+    setNote(""); setSent(false); setFailed(false); setLimited(false);
   };
   async function submit() {
     if (!draft || locked.current || sent) return;
-    locked.current = true; setBusy(true); setFailed(false);
+    locked.current = true; setBusy(true); setFailed(false); setLimited(false);
     try {
       const response = await fetch("/api/support/reports", {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...draft, note: note.trim() || undefined }),
       });
+      if (response.status === 429) { setLimited(true); return; }
       const result = await response.json();
       if (!response.ok || result.ok !== true || result.reportId !== draft.reportId) throw new Error("REPORT_FAILED");
       setSent(true);
@@ -46,6 +48,7 @@ export function ReportProblemButton({ context, schoolParam }: { context: ReportC
           <label className="grid gap-2 text-sm">Observação (opcional)
             <textarea maxLength={1000} rows={3} value={note} disabled={busy} onChange={event => setNote(event.target.value)} placeholder="Acrescente algum detalhe, se necessário" className="rounded-xl border border-input bg-background p-3 focus:ring-4 focus:ring-klasse-gold/20" />
           </label>
+          {limited && <p role="alert" className="text-sm text-destructive">Já enviou vários pedidos. Tente novamente dentro de alguns minutos.</p>}
           {failed && <p role="alert" className="text-sm text-destructive">Não foi possível enviar. Tente novamente.</p>}
           <button type="button" onClick={() => void submit()} disabled={busy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{busy && <Loader2 size={16} className="animate-spin" />}Enviar pedido</button>
         </>}

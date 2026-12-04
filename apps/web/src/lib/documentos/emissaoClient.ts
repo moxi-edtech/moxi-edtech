@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { docPrintUrl, type TipoDocumentoEmitivel } from "./printUrl";
 
 /**
@@ -53,7 +54,7 @@ function nextActionSegura(value: unknown): DocumentoNextAction | null {
 }
 
 export async function consultarDocumentoIndividual(input: ConsultarDocumentoInput): Promise<Record<string, unknown>> {
-  const response = await fetch("/api/secretaria/documentos/emitir", {
+  const response = await supportFetch("/api/secretaria/documentos/emitir", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -95,7 +96,7 @@ export async function emitirDocumento(
   }
 
   try {
-    const response = await fetch("/api/secretaria/documentos/emitir", {
+    const response = await supportFetch("/api/secretaria/documentos/emitir", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -18,7 +19,7 @@ const BodySchema = z.object({
 const ALLOWED_ROLES = K12_SECRETARIA_OPERACIONAL_ROLE_GROUP;
 const OVERRIDE_ROLES = ["admin", "admin_escola", "staff_admin", "admin_financeiro"] as const;
 
-export async function POST(
+async function handlePOST(
   request: Request,
   { params }: { params: Promise<{ matriculaId: string }> }
 ) {
@@ -66,6 +67,7 @@ export async function POST(
       roles: [...ALLOWED_ROLES],
     });
     if (authError) return authError;
+    authorizeSupportIncident(escolaId, user.id);
 
     const isOverride = parsed.data.is_override_manual;
     const overrideStatus = parsed.data.status_override;
@@ -125,3 +127,5 @@ export async function POST(
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
+
+export const POST = withSupportIncident("enrollment.finalize", handlePOST);

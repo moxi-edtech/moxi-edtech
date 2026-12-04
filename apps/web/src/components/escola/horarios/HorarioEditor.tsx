@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useParams, useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Save, WifiOff, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
@@ -227,7 +228,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
   useEffect(() => {
     let active = true;
-    fetch("/api/secretaria/professores?pageSize=200")
+    supportFetch("/api/secretaria/professores?pageSize=200")
       .then((res) => res.json())
       .then((json) => {
         if (!active) return;
@@ -253,7 +254,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     setVersionError(null);
     setHasSavedDraft(false);
     let active = true;
-    fetch(`/api/secretaria/turmas/${turmaId}/horario/versao?escola_id=${encodeURIComponent(escolaId)}`, { cache: "no-store" })
+    supportFetch(`/api/secretaria/turmas/${turmaId}/horario/versao?escola_id=${encodeURIComponent(escolaId)}`, { cache: "no-store" })
       .then(async (res) => {
         const json = await res.json();
         if (!active) return;
@@ -312,10 +313,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     const currentTurmaClassId = turmas.find((turma) => turma.id === turmaId)?.classe_id ?? null;
 
     const [disciplinasJson, padroesJson] = await Promise.all([
-      fetch(`/api/escolas/${escolaId}/disciplinas?curso_id=${targetCursoId}&limit=500`, {
+      supportFetch(`/api/escolas/${escolaId}/disciplinas?curso_id=${targetCursoId}&limit=500`, {
         cache: "no-store",
       }).then((res) => res.json()),
-      fetch(`/api/escolas/${escolaId}/curriculo/padroes?curso_id=${targetCursoId}`, {
+      supportFetch(`/api/escolas/${escolaId}/curriculo/padroes?curso_id=${targetCursoId}`, {
         cache: "no-store",
       }).then((res) => res.json()),
     ]);
@@ -450,7 +451,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
   const loadCurriculoStatus = useCallback(async () => {
     if (!escolaParam) return [] as CurriculoStatusItem[];
-    const res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/status`, { cache: "no-store" });
+    const res = await supportFetch(`/api/escola/${escolaParam}/admin/curriculo/status`, { cache: "no-store" });
     const json = await res.json().catch(() => null);
     if (!res.ok || json?.ok === false) {
       throw new Error(json?.error || "Falha ao carregar status do currículo.");
@@ -627,7 +628,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if (!canCompressSameTurn) return;
     try {
       setAdjustingSlots(true);
-      const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`);
+      const res = await supportFetch(`/api/escolas/${escolaId}/horarios/slots`);
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.ok === false) {
         throw new Error(json?.error || "Falha ao carregar slots.");
@@ -691,7 +692,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         return;
       }
 
-      const saveRes = await fetch(`/api/escolas/${escolaId}/horarios/slots`, {
+      const saveRes = await supportFetch(`/api/escolas/${escolaId}/horarios/slots`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ slots: newSlots }),
@@ -726,7 +727,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     const anoLetivo = selectedTurma.ano_letivo ?? new Date().getFullYear();
     try {
       setGeneratingContraturno(true);
-      const res = await fetch(`/api/escola/${escolaParam}/admin/turmas/generate`, {
+      const res = await supportFetch(`/api/escola/${escolaParam}/admin/turmas/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -773,7 +774,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if(!turmaId||historyLoading)return;
     setHistoryOpen(true);setHistoryLoading(true);setHistoryError(null);setVersionHistory([]);
     try{
-      const res=await fetch(`/api/secretaria/turmas/${turmaId}/horario/versao?escola_id=${encodeURIComponent(escolaId)}`,{cache:"no-store"});
+      const res=await supportFetch(`/api/secretaria/turmas/${turmaId}/horario/versao?escola_id=${encodeURIComponent(escolaId)}`,{cache:"no-store"});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok||!Array.isArray(json.versoes))throw new Error(json.error||"Não foi possível consultar o histórico.");
       setVersionHistory(json.versoes);
@@ -785,7 +786,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     setAutoScheduling(true);
     try{
       const params=new URLSearchParams({turma_id:copySource,ano_letivo_id:selectedTurma.ano_letivo_id});
-      const res=await fetch(`/api/escolas/${escolaId}/horarios/quadro?${params}`,{cache:"no-store"});
+      const res=await supportFetch(`/api/escolas/${escolaId}/horarios/quadro?${params}`,{cache:"no-store"});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok||!json.versao_id||!Array.isArray(json.items)||!json.items.length)throw new Error(json.error||"A turma de origem não tem um horário publicado.");
       const lookup=new Map(Object.entries(slotLookup).map(([key,id])=>[id,key]));
@@ -923,7 +924,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         return false;
       }
 
-      const res = await fetch(`/api/escolas/${escolaId}/horarios/quadro`, {
+      const res = await supportFetch(`/api/escolas/${escolaId}/horarios/quadro`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -1038,7 +1039,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if (!escolaId || !turmaId) return;
     setAutoConfiguring(true);
     try {
-      const res = await fetch(`/api/escolas/${escolaId}/horarios/cargas/auto`, {
+      const res = await supportFetch(`/api/escolas/${escolaId}/horarios/cargas/auto`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ turma_id: turmaId, strategy: "preset_then_default", overwrite: false }),
@@ -1081,7 +1082,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       await Promise.all(
         mismatches.flatMap((disc) =>
           disc.matrix_ids.map(async (matrixId) => {
-            const res = await fetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
+            const res = await supportFetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -1140,7 +1141,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         bulk: true,
       });
 
-      let res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
+      let res = await supportFetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(buildPublishBody(false)),
@@ -1153,7 +1154,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           confirmLabel: "Sincronizar",
         });
         if (!confirmed) return;
-        res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
+        res = await supportFetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(buildPublishBody(true)),
@@ -1191,7 +1192,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     setAutoScheduling(true);
     try {
       const turnoId = selectedTurma ? mapTurnoId(selectedTurma.turno ?? "M") : undefined;
-      const res = await fetch(`/api/escolas/${escolaId}/horarios/auto`, {
+      const res = await supportFetch(`/api/escolas/${escolaId}/horarios/auto`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1268,7 +1269,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       return false;
     }
     try {
-      const res = await fetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
+      const res = await supportFetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1299,7 +1300,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       return false;
     }
     try {
-      const res = await fetch(`/api/escolas/${escolaId}/turmas/${turmaId}/sala`, {
+      const res = await supportFetch(`/api/escolas/${escolaId}/turmas/${turmaId}/sala`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sala: sala.nome }),
@@ -1336,7 +1337,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     try {
       await Promise.all(
         matrixIds.map(async (matrixId) => {
-          const res = await fetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
+          const res = await supportFetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1396,7 +1397,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     try {
       await Promise.all(
         matrixIds.map(async (matrixId) => {
-          const res = await fetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
+          const res = await supportFetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

@@ -15,3 +15,15 @@ test("extracts only school scope, never student identifiers or query strings", (
   assert.equal(schoolParamFromPath("/escola/zinga/secretaria/alunos/secret"), "zinga");
   assert.equal(schoolParamFromPath("/secretaria"), undefined);
 });
+
+test("only approved operation routes and methods are classified", async () => {
+  const { supportOperationForPath } = await import("../../src/lib/support/report-contract");
+  assert.equal(supportOperationForPath("/api/secretaria/matriculas/123/finalizar","POST"),"enrollment.finalize");
+  assert.equal(supportOperationForPath("/api/escolas/123/turmas/456/atribuir-professor","POST"),"teacher.assignment");
+  assert.equal(supportOperationForPath("/api/secretaria/balcao/pagamentos","POST"),"balcao.payment");
+  assert.equal(supportOperationForPath("/api/professor/notas","POST"),"grades.save");
+  assert.equal(supportOperationForPath("/api/secretaria/documentos/emitir","POST"),"documents.issue");
+  assert.equal(supportOperationForPath("/api/secretaria/documentos/emitidos","GET"),"secretaria.documents.list");
+  assert.equal(supportOperationForPath("/api/secretaria/balcao/pagamentos","GET"),null);
+  assert.equal(supportOperationForPath("/api/support/reports","POST"),null);
+});

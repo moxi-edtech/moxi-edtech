@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import Link from "next/link";
 import { ProfessorSkeletonBone } from "@/components/professor/ProfessorLoadingSkeletons";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -39,7 +40,7 @@ export default function ProfessorReopeningRequests({
   const [sessionExpired, setSessionExpired] = useState(false);
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/professor/notas/reabertura", { cache: "no-store" });
+      const res = await supportFetch("/api/professor/notas/reabertura", { cache: "no-store" });
       if (res.status === 401) {
         setItems([]);
         setSessionExpired(true);

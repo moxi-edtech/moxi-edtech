@@ -1,4 +1,5 @@
 "use client"
+import { supportFetch } from "@/lib/support/client-fetch";
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
@@ -233,7 +234,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       setLoadingAtribs(true)
       try {
         const assignmentParams = new URLSearchParams(); if (requestedAnoLetivoId) assignmentParams.set("ano_letivo_id", requestedAnoLetivoId)
-        const res = await (read ? read(`/api/professor/atribuicoes${assignmentParams.size ? "?" + assignmentParams.toString() : ""}`) : fetch(`/api/professor/atribuicoes${assignmentParams.size ? "?" + assignmentParams.toString() : ""}`, { cache: "no-store" }))
+        const res = await (read ? read(`/api/professor/atribuicoes${assignmentParams.size ? "?" + assignmentParams.toString() : ""}`) : supportFetch(`/api/professor/atribuicoes${assignmentParams.size ? "?" + assignmentParams.toString() : ""}`, { cache: "no-store" }))
         const json = await res.json().catch(() => null)
         if (!active) return
         if (res.ok && json?.ok && (!requestedAnoLetivoId || json.context?.anoLetivoId === requestedAnoLetivoId)) {
@@ -288,7 +289,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       if (document.hidden || (fresh && !visibleForPolling.current) || controller.signal.aborted || inFlight) return
       inFlight = true
       try {
-        const response = await (read ? read(`/api/professor/notas/reabertura?${key}`, { fresh, signal: controller.signal }) : fetch(`/api/professor/notas/reabertura?${key}`, { cache: "no-store", signal: controller.signal }))
+        const response = await (read ? read(`/api/professor/notas/reabertura?${key}`, { fresh, signal: controller.signal }) : supportFetch(`/api/professor/notas/reabertura?${key}`, { cache: "no-store", signal: controller.signal }))
         const payload = await response.json().catch(() => null)
         if (!controller.signal.aborted && response.ok && payload?.ok) {
           reopenLoadedKey.current = key
@@ -312,7 +313,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     }
     setRequestingReopen(true)
     try {
-      const response = await fetch("/api/professor/notas/reabertura", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: trimestreSelecionado, ano_letivo_id: anoLetivoId, motivo: requestReason.trim() }) })
+      const response = await supportFetch("/api/professor/notas/reabertura", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: trimestreSelecionado, ano_letivo_id: anoLetivoId, motivo: requestReason.trim() }) })
       const payload = await response.json().catch(() => null)
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível enviar a solicitação.")
       navigation?.notifyChanged("/api/professor/notas/reabertura")
@@ -352,7 +353,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         if (turmaDisciplinaId) {
           params.set("turmaDisciplinaId", turmaDisciplinaId)
         }
-        const res = await (read ? read(`/api/professor/pauta?${params.toString()}`, { fresh: pautaReload > 0 }) : fetch(`/api/professor/pauta?${params.toString()}`, { cache: "no-store" }))
+        const res = await (read ? read(`/api/professor/pauta?${params.toString()}`, { fresh: pautaReload > 0 }) : supportFetch(`/api/professor/pauta?${params.toString()}`, { cache: "no-store" }))
         const maxRaw = res.headers.get("x-klasse-grade-max")
         const cutoffRaw = res.headers.get("x-klasse-grade-cutoff")
         const maxHeader = maxRaw === null || maxRaw === "" ? null : Number(maxRaw)
@@ -422,7 +423,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       setLoadingExamSessions(true)
       try {
         const params = new URLSearchParams({ ano_letivo_id: anoLetivoId, turma_id: turmaId })
-        const response = await (read ? read(`/api/academico/exames/sessoes?${params.toString()}`) : fetch(`/api/academico/exames/sessoes?${params.toString()}`, { cache: "no-store" }))
+        const response = await (read ? read(`/api/academico/exames/sessoes?${params.toString()}`) : supportFetch(`/api/academico/exames/sessoes?${params.toString()}`, { cache: "no-store" }))
         const payload = await response.json().catch(() => null)
         if (!active) return
         if (response.ok && payload?.ok) {
@@ -465,7 +466,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         }
         const matriculaId = matriculaIds[student.id]
         if (!matriculaId) throw new Error(`Matrícula de ${student.nome} não encontrada na pauta.`)
-        const response = await fetch("/api/academico/exames/resultados", {
+        const response = await supportFetch("/api/academico/exames/resultados", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -500,12 +501,12 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       const params = new URLSearchParams({ matricula_id: matriculaId })
       if (anoLetivoId) params.set("ano_letivo_id", anoLetivoId)
       if (disciplinaId) params.set("disciplina_id", disciplinaId)
-      const response = await (read ? read(`/api/academico/raa/elegibilidade?${params.toString()}`) : fetch(`/api/academico/raa/elegibilidade?${params.toString()}`, { cache: "no-store" }))
+      const response = await (read ? read(`/api/academico/raa/elegibilidade?${params.toString()}`) : supportFetch(`/api/academico/raa/elegibilidade?${params.toString()}`, { cache: "no-store" }))
       const payload = await response.json().catch(() => null)
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível consultar a elegibilidade.")
       if (raaScopeRef.current !== scope) return
       setRaaResult(payload as RaaEligibilityResponse)
-      const existingResponse = await (read ? read(`/api/academico/raa/reapreciacao?matricula_id=${encodeURIComponent(matriculaId)}&disciplina_id=${encodeURIComponent(disciplinaId)}`) : fetch(`/api/academico/raa/reapreciacao?matricula_id=${encodeURIComponent(matriculaId)}&disciplina_id=${encodeURIComponent(disciplinaId)}`, { cache: "no-store" }))
+      const existingResponse = await (read ? read(`/api/academico/raa/reapreciacao?matricula_id=${encodeURIComponent(matriculaId)}&disciplina_id=${encodeURIComponent(disciplinaId)}`) : supportFetch(`/api/academico/raa/reapreciacao?matricula_id=${encodeURIComponent(matriculaId)}&disciplina_id=${encodeURIComponent(disciplinaId)}`, { cache: "no-store" }))
       const existingPayload = await existingResponse.json().catch(() => null)
       if (raaScopeRef.current === scope && existingResponse.ok && existingPayload?.ok) setReapreciacaoItem(existingPayload.items?.[0] ?? null)
     } catch (cause) {
@@ -527,7 +528,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     raaInFlight.current = true
     setSubmittingReapreciacao(true)
     try {
-      const response = await fetch("/api/academico/raa/reapreciacao", {
+      const response = await supportFetch("/api/academico/raa/reapreciacao", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -569,7 +570,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       setRaaRisksError(null)
       try {
         const params = new URLSearchParams({ turma_id: turmaId, disciplina_id: disciplinaId, ano_letivo_id: anoLetivoId })
-        const response = await (read ? read(`/api/academico/raa/riscos?${params.toString()}`, { fresh: raaRisksRetry > 0 }) : fetch(`/api/academico/raa/riscos?${params.toString()}`, { cache: "no-store" }))
+        const response = await (read ? read(`/api/academico/raa/riscos?${params.toString()}`, { fresh: raaRisksRetry > 0 }) : supportFetch(`/api/academico/raa/riscos?${params.toString()}`, { cache: "no-store" }))
         const payload = await response.json().catch(() => null)
         if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível carregar os riscos RAA.")
         if (active) {
@@ -610,7 +611,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       try {
         const periodosParams = new URLSearchParams({ turma_id: turmaId })
         if (anoLetivoId) periodosParams.set("ano_letivo_id", anoLetivoId)
-        const res = await (read ? read(`/api/professor/periodos?${periodosParams.toString()}`, { fresh: periodosRetry > 0 }) : fetch(`/api/professor/periodos?${periodosParams.toString()}`, { cache: "no-store" }))
+        const res = await (read ? read(`/api/professor/periodos?${periodosParams.toString()}`, { fresh: periodosRetry > 0 }) : supportFetch(`/api/professor/periodos?${periodosParams.toString()}`, { cache: "no-store" }))
         const json = await res.json().catch(() => null)
         if (!active) return
         if (!res.ok || !json?.ok || !Array.isArray(json.items)) {
@@ -717,7 +718,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         // edit will become an explicit 409 conflict, never overwrite silently.
         await enqueueOfflineAction(request)
       } else {
-        const res = await fetch(request.url, { method: request.method, headers: request.headers, body: request.body })
+        const res = await supportFetch(request.url, { method: request.method, headers: request.headers, body: request.body })
         const json = await res.json().catch(() => null)
         if (!res.ok || !json?.ok) {
           if (res.status === 409 && /GRADE_CONFLICT|GRADE_REVISION_REQUIRED/.test(String(json?.error ?? ""))) {
@@ -781,7 +782,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       trimestre: String(trimestreSelecionado),
     })
     const url = `/api/professor/notas/concluir?${params.toString()}`
-    void (read ? read(url, { signal: controller.signal }) : fetch(url, { cache: "no-store", signal: controller.signal })).then(async (response) => {
+    void (read ? read(url, { signal: controller.signal }) : supportFetch(url, { cache: "no-store", signal: controller.signal })).then(async (response) => {
       if (!response.ok) return
       const payload = await response.json()
       if (payload?.ok && !controller.signal.aborted) {
@@ -817,7 +818,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     }
     setCompletingGrades(true)
     try {
-      const response = await fetch("/api/professor/notas/concluir", {
+      const response = await supportFetch("/api/professor/notas/concluir", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

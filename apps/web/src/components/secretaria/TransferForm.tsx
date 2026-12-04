@@ -1,5 +1,6 @@
 "use client";
 
+import { supportFetch } from "@/lib/support/client-fetch";
 import { useState, useEffect } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
@@ -89,7 +90,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     const url = retificarClasse
       ? `/api/secretaria/matriculas/${encodeURIComponent(matriculaId)}/rectify-class`
       : `/api/secretaria/turmas-simples?${params.toString()}`;
-    void fetch(url, { signal: controller.signal, cache: "no-store" })
+    void supportFetch(url, { signal: controller.signal, cache: "no-store" })
       .then(async (res) => {
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.ok !== true || !Array.isArray(json.items)) {
@@ -117,7 +118,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     }
     setChecking(true);
     setError(null);
-    void fetch(`/api/secretaria/admissoes/matriculas/${encodeURIComponent(matriculaId)}/${retificarClasse ? "rectify-class" : "check-transfer"}?target_turma_id=${encodeURIComponent(turmaId)}`, {
+    void supportFetch(`/api/secretaria/admissoes/matriculas/${encodeURIComponent(matriculaId)}/${retificarClasse ? "rectify-class" : "check-transfer"}?target_turma_id=${encodeURIComponent(turmaId)}`, {
       signal: controller.signal, cache: "no-store",
     })
       .then((r) => r.json().catch(() => ({})).then((body) => ({ ok: r.ok, body })))
@@ -143,7 +144,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/secretaria/admissoes/matriculas/${matriculaId}/${retificarClasse ? "rectify-class" : "transfer"}`, {
+      const res = await supportFetch(`/api/secretaria/admissoes/matriculas/${matriculaId}/${retificarClasse ? "rectify-class" : "transfer"}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ turma_id: turmaId, ano_letivo_id: anoLetivoId, motivo: motivo.trim(), confirmar_historico: retificarClasse && confirmarHistorico }),

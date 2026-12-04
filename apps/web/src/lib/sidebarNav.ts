@@ -36,6 +36,7 @@ export const sidebarConfig: SidebarConfig = {
   superadmin: [
     { href: "/super-admin", label: "Dashboard", icon: "LayoutDashboard" },
     { href: "/super-admin/health", label: "Saúde", icon: "HeartPulse" },
+    { href: "/super-admin/support", label: "Suporte", icon: "MessageSquare" },
     { href: "/super-admin/diagnostics", label: "Diagnostics", icon: "Activity" },
     { href: "/super-admin/klasse-connect", label: "KLASSE Connect", icon: "RadioTower" },
     { href: "/super-admin/escolas", label: "Escolas", icon: "Building2" },

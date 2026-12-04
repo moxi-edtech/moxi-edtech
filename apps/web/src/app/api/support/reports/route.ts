@@ -5,7 +5,7 @@ import { reportSchema } from "@/lib/support/report-contract";
 
 export const dynamic = "force-dynamic";
 const reply = (body: object, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
-const roles = ["admin", "admin_escola", "staff_admin", "diretor", "secretaria", "secretaria_financeiro", "admin_financeiro", "financeiro", "admin_secretaria", "admin_secretario"];
+const roles = ["admin", "admin_escola", "staff_admin", "diretor", "secretaria", "secretaria_financeiro", "admin_financeiro", "financeiro", "admin_secretaria", "admin_secretario", "professor"];
 
 export async function POST(request: Request) {
   try {
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       operation: input.operation, correlation_id: input.correlationId ?? null,
       http_status: input.status ?? null, note: input.note || null,
     }, { onConflict: "escola_id,reporter_id,id", ignoreDuplicates: true });
-    if (result.error) return reply({ ok: false }, 503);
+    if (result.error) return reply({ ok: false }, result.error.code === "P0001" && result.error.message === "SUPPORT_RATE_LIMIT" ? 429 : 503);
     return reply({ ok: true, reportId: input.reportId }, 201);
   } catch { return reply({ ok: false }, 503); }
 }

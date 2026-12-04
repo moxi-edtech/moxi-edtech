@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -19,7 +20,7 @@ const Body = z.object({
 }).strict();
 
 /** One pupil/year transaction. All writes delegate to the audited historical RPC. */
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     const db = await supabaseServerTyped<any>();
     const { data: { user } } = await db.auth.getUser();
@@ -31,6 +32,7 @@ export async function POST(req: Request) {
     const escolaId = await resolveEscolaIdForUser(db, user.id);
     if (!escolaId || !await authorizeBalcaoPendingAcademicWrite(db, escolaId, user.id))
       return NextResponse.json({ ok: false, error: "Sem permissão para regularizar estas notas." }, { status: 403 });
+    authorizeSupportIncident(escolaId, user.id);
     const context = await resolveAcademicYearContext(db, { userId: user.id, requestedAcademicYearId: body.ano_letivo_id, operation: "READ" });
     await assertAcademicYearEntity(db, { table: "turmas", entityId: body.turma_id, escolaId, anoLetivoId: context.anoLetivoId });
     const { data: source, error: sourceError } = await db.from("matriculas").select("id")
@@ -51,3 +53,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: cause instanceof Error ? cause.message : "Não foi possível guardar." }, { status: 500 });
   }
 }
+
+export const POST = withSupportIncident("grades.historical", handlePOST);

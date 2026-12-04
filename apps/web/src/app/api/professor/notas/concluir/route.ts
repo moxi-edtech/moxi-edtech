@@ -1,3 +1,4 @@
+import { withSupportIncident, authorizeSupportIncident } from "@/lib/support/incident-server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -23,7 +24,7 @@ const Body = z.object({
 // Saving grades never completes a register or emits inbox notifications.
 // The PostgreSQL RPC validates the *entire* active roster and the canonical
 // assessment components before its unique completion insert emits one event.
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     const supabase = await supabaseServerTyped<any>();
     const { data: auth } = await supabase.auth.getUser();
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Esta disciplina não está atribuída ao professor." }, { status: 403 });
     }
 
+    authorizeSupportIncident(escolaId, auth.user.id);
     const { data: periods, error: periodError } = await supabase
       .from("periodos_letivos")
       .select("id")
@@ -172,3 +174,5 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "Falha ao consultar a pauta." }, { status: 500 });
   }
 }
+
+export const POST = withSupportIncident("grades.finalize", handlePOST);
