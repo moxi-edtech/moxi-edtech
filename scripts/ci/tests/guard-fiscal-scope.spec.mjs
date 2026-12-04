@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 86 previously reviewed migrations + exactly the SHA256-pinned central policy migration.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 88);
+  // 88 previously reviewed migrations + exactly two SHA256-pinned CRM migrations.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 90);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -657,4 +657,13 @@ test("central automation policy migration is content-pinned and cannot disable R
    assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n"+extra).some(x=>x.includes("Connect central policy migration differs")));
  }
  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280104000001_unreviewed.sql"])[0],/Unapproved database migration/);
+});
+
+ test("CRM migration approvals are exact and preserve fiscal and academic boundaries",()=>{
+ for(const name of ["20280122000000_school_tracking_public_portal.sql","20280123000000_crm_admin_lifecycle_and_proposal_history.sql"]){
+  const path="supabase/migrations/"+name;
+  assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
+  assert.match(checkFiscalAndSchemaScope([path],()=>"SELECT 1;")[0]??"",/differs from reviewed SQL/);
+  assert.ok(checkFiscalAndSchemaScope([path],()=>"UPDATE public.pagamentos SET valor=0;").some(v=>v.includes("academic/financial")));
+ }
 });

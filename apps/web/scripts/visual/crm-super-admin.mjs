@@ -8,7 +8,7 @@ const versionId="30000000-0000-4000-8000-000000000001";
 const stamp="2026-12-04T10:00:00Z";
 try{
 for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
- const context=await browser.newContext({viewport,permissions:["clipboard-read","clipboard-write"]});
+ const context=await browser.newContext({viewport,timezoneId:"America/Sao_Paulo",permissions:["clipboard-read","clipboard-write"]});
  const page=await context.newPage();
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  let lead=null;let history=[];let replies=[];let commands=[];
@@ -27,12 +27,12 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  await page.route("**/api/super-admin/crm/leads/"+leadId,async route=>{
    if(route.request().method()==="POST"){
     const b=route.request().postDataJSON();commands.push(b.action);
-    if(b.action==="save")lead={...lead,...b.data};
+    if(b.action==="save"||b.action==="follow_up")lead={...lead,...b.data};
     if(b.action==="convert")lead.onboarding_request_id=requestId;
     if(b.action==="note")history.push({id:1,created_at:stamp,acao:"CRM_INTERNAL_INTERACTION",actor:"Admin",notes:b.data.notes});
     return json(route,{ok:true,id:requestId});
    }
-   return json(route,{lead,history,proposals:[{id:versionId,source:"legacy",created_at:stamp,has_attachment:false,snapshot:{status:"proposta_enviada",plano_estimado:"profissional",mensalidade_kz:40000}}],onboarding:lead.onboarding_request_id?{id:requestId,tracking_token:"AAAA-BBBB-CCCC",status:"pendente"}:null});
+   return json(route,{lead,history,proposals:[{id:versionId,source:"legacy",created_at:stamp,has_attachment:false,snapshot:{status:"proposta_enviada",plano_estimado:"profissional",mensalidade_kz:40000}}],implementation:lead.onboarding_request_id?{id:requestId,status:"pendente",updated_at:stamp,public_url:"https://app.klasse.ao/onboarding/acompanhar/AAAA-BBBB-CCCC",steps:[{id:"step2",step_code:"planilhas",title:"Documentos",status:"pendente"},{id:"step1",step_code:"diagnostico",title:"Diagnóstico",status:"concluido"}],documents:[],financeiro:{},condicoes_publicadas:null,cursos_curriculares:[]}:null});
  });
  await page.route("**/api/super-admin/onboarding/"+requestId+"/messages",async route=>{
    if(route.request().method()==="POST"){const b=route.request().postDataJSON();replies.push({id:"reply",sender_type:"klasse",sender_name:"Equipa KLASSE",message:b.message,created_at:stamp});return json(route,{message:replies[0]});}
@@ -50,9 +50,16 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  await dialog.getByRole("button",{name:"Iniciar activação"}).click();
  await dialog.getByRole("link",{name:"Abrir portal da escola"}).waitFor();
  assert.equal(await dialog.getByRole("link",{name:"Abrir portal da escola"}).getAttribute("href"),"https://app.klasse.ao/onboarding/acompanhar/AAAA-BBBB-CCCC");
- assert.equal(await dialog.getByRole("link",{name:"Ver activação"}).getAttribute("href"),"/super-admin/onboarding?request="+requestId);
+ assert.equal(await dialog.getByRole("link",{name:"Gerir implementação"}).getAttribute("href"),"/super-admin/onboarding?request="+requestId);
  await dialog.getByRole("button",{name:"Copiar link",exact:true}).click();
  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),"https://app.klasse.ao/onboarding/acompanhar/AAAA-BBBB-CCCC");
+ await dialog.getByRole("button",{name:"Editar próximo passo"}).click();
+ await dialog.locator('textarea[name="proxima_acao"]').fill("Recolher dados");
+ await dialog.locator('input[name="proxima_acao_data"]').fill("2026-12-09T19:27");
+ await dialog.getByRole("button",{name:"Guardar próximo passo"}).click();
+ await dialog.getByRole("button",{name:"Editar próximo passo"}).waitFor();
+ assert.equal(lead.proxima_acao_data,"2026-12-09T18:27:00.000Z");
+ await dialog.getByText("Recolher dados",{exact:true}).waitFor();
  await dialog.getByRole("button",{name:"Propostas",exact:true}).click();
  await dialog.getByText("Histórico de propostas").waitFor();
  await dialog.getByRole("button",{name:"Histórico",exact:true}).click();
@@ -70,8 +77,8 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  await page.getByRole("button",{name:"Restaurar",exact:true}).click();
  await page.getByRole("dialog").getByRole("button",{name:"Restaurar",exact:true}).click();
  await page.getByRole("button",{name:"Ver activos",exact:true}).click();
- await page.getByRole("button",{name:"Ficha comercial",exact:true}).waitFor();
- assert.deepEqual(commands,["create","save","convert","note","archive","archive"]);
+ await page.getByRole("button",{name:"Abrir ficha",exact:true}).waitFor();
+ assert.deepEqual(commands,["create","save","convert","follow_up","note","archive","archive"]);
  assert.equal(errors.length,0,errors.join("\n"));
  console.log("CRM synthetic browser workflow passed",viewport.width);
  await context.close();

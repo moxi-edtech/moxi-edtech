@@ -10,10 +10,17 @@ DO $$DECLARE lid uuid:='10000000-0000-0000-0000-000000000001'; expected timestam
 BEGIN
  SELECT updated_at,onboarding_request_id INTO expected,rid FROM public.crm_leads WHERE id=lid;
  IF (SELECT count(*) FROM public.crm_proposal_versions WHERE crm_lead_id=lid)<>2 THEN RAISE EXCEPTION 'proposal preservation'; END IF;
+ PERFORM public.crm_commercial_command(lid,expected,'follow_up','{"proxima_acao":"Recolher dados","proxima_acao_data":"2026-12-09T19:27:00+01:00","internal_owner_id":null}');
+ IF NOT EXISTS(SELECT 1 FROM public.crm_leads WHERE id=lid AND proxima_acao='Recolher dados' AND proxima_acao_data='2026-12-09T18:27:00Z'::timestamptz AND onboarding_request_id=rid) THEN RAISE EXCEPTION 'follow-up not saved'; END IF;
+ IF (SELECT count(*) FROM public.crm_proposal_versions WHERE crm_lead_id=lid)<>2 THEN RAISE EXCEPTION 'unexpected proposal revision'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.crm_commercial_history(lid)) h WHERE h->>'acao'='CRM_LEAD_FOLLOW_UP_UPDATED' AND h->>'notes'='Recolher dados') THEN RAISE EXCEPTION 'follow-up audit missing'; END IF;
+ BEGIN PERFORM public.crm_commercial_command(lid,(SELECT updated_at FROM public.crm_leads WHERE id=lid),'follow_up','{"proxima_acao":"","proxima_acao_data":"2026-12-09T19:27:00+01:00","internal_owner_id":null}'); RAISE EXCEPTION 'invalid deadline accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ SELECT updated_at INTO expected FROM public.crm_leads WHERE id=lid;
  PERFORM public.crm_archive_lead(lid,expected,true);
  IF NOT EXISTS(SELECT 1 FROM public.crm_leads WHERE id=lid AND archived_at IS NOT NULL AND onboarding_request_id=rid) THEN RAISE EXCEPTION 'archive state or link'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.onboarding_requests WHERE id=rid AND crm_lead_id=lid) THEN RAISE EXCEPTION 'reverse link'; END IF;
  BEGIN PERFORM public.crm_commercial_command(lid,(SELECT updated_at FROM public.crm_leads WHERE id=lid),'note','{"notes":"Archive"}'); RAISE EXCEPTION 'archived edit'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM public.crm_commercial_command(lid,(SELECT updated_at FROM public.crm_leads WHERE id=lid),'follow_up','{"proxima_acao":"Archived","proxima_acao_data":null,"internal_owner_id":null}'); RAISE EXCEPTION 'archived follow-up accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
  PERFORM public.crm_archive_lead(lid,(SELECT updated_at FROM public.crm_leads WHERE id=lid),false);
  IF NOT EXISTS(SELECT 1 FROM public.crm_leads WHERE id=lid AND archived_at IS NULL AND onboarding_request_id=rid) THEN RAISE EXCEPTION 'restore state'; END IF;
  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(public.crm_commercial_history(lid)) h WHERE h->>'acao'='CRM_LEAD_RESTORED') THEN RAISE EXCEPTION 'restore audit'; END IF;

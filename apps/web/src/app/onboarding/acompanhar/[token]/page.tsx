@@ -672,7 +672,7 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
 	                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
 	                  <div className="rounded-xl border border-border bg-muted p-3 text-center">
 	                    <span className="block text-lg font-black text-foreground">{stagedRows.length}</span>
-	                    <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">Analisadas</span>
+	                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Analisadas</span>
 	                  </div>
 	                  <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-center">
 	                    <span className="block text-lg font-black text-emerald-700">{stagedValidCount}</span>

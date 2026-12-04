@@ -116,6 +116,23 @@ BEGIN
     VALUES(auth.uid(),'CRM_INTERNAL_INTERACTION','crm_leads',p_id::text,jsonb_build_object('notes',v_note));
     RETURN jsonb_build_object('ok',true);
   END IF;
+  -- Operational follow-up remains editable after conversion; commercial terms do not.
+  IF p_action='follow_up' THEN
+    IF jsonb_typeof(p_data) IS DISTINCT FROM 'object'
+       OR jsonb_typeof(p_data->'proxima_acao') IS DISTINCT FROM 'string'
+       OR length(btrim(p_data->>'proxima_acao'))>255
+       OR coalesce(jsonb_typeof(p_data->'proxima_acao_data'),'missing') NOT IN ('string','null')
+       OR coalesce(jsonb_typeof(p_data->'internal_owner_id'),'missing') NOT IN ('string','null')
+       OR (btrim(p_data->>'proxima_acao')='' AND p_data->>'proxima_acao_data' IS NOT NULL)
+       OR (p_data->>'proxima_acao_data' IS NOT NULL AND p_data->>'proxima_acao_data' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$')
+    THEN RAISE EXCEPTION 'invalid follow-up' USING ERRCODE='22023'; END IF;
+    UPDATE public.crm_leads SET proxima_acao=nullif(btrim(p_data->>'proxima_acao'),''),
+       proxima_acao_data=(p_data->>'proxima_acao_data')::timestamptz,
+       internal_owner_id=(p_data->>'internal_owner_id')::uuid WHERE id=p_id;
+    INSERT INTO public.audit_logs(user_id,acao,entity,entity_id,details)
+    VALUES(auth.uid(),'CRM_LEAD_FOLLOW_UP_UPDATED','crm_leads',p_id::text,jsonb_build_object('notes',nullif(btrim(p_data->>'proxima_acao'),''),'deadline',p_data->>'proxima_acao_data','owner',p_data->>'internal_owner_id'));
+    RETURN jsonb_build_object('id',p_id);
+  END IF;
   IF l.onboarding_request_id IS NOT NULL THEN RAISE EXCEPTION 'lead converted' USING ERRCODE='40001'; END IF;
   IF p_action='save' THEN
     v_status:=p_data->>'commercial_status';

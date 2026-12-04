@@ -11,6 +11,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  // CRM-only reviewed migrations, exact content checked below.
+  "20280122000000_school_tracking_public_portal.sql",
+  "20280123000000_crm_admin_lifecycle_and_proposal_history.sql",
+
   "20280108000000_teacher_workload_advisory_only.sql",
   // PR #523: exact candidate bytes; no change to fiscal modules or scanner.
   "20280103000000_atomic_enrollment_tuition_sync.sql",
@@ -384,6 +388,14 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
     }
     if (name === "20280108000000_teacher_workload_advisory_only.sql") {
       if (createHash("sha256").update(content, "utf8").digest("hex") !== "809a6a786522c1445666fb3a2d9eb258beb68d66e02afc7f6c77ba09c23426b9") violations.push("Teacher workload migration differs from reviewed SQL: " + path);
+    }
+    const reviewedCrm = {
+      "20280122000000_school_tracking_public_portal.sql": "ea79ec5937d86b7bf5d88e7b18b91594df76f44bce735e4520ff45c33075e443",
+      "20280123000000_crm_admin_lifecycle_and_proposal_history.sql": "73730227a70548718b205e1d7abec3a9dd8963467103696ea1ecbb90b5c4aff9",
+    };
+    if (Object.hasOwn(reviewedCrm,name)) {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== reviewedCrm[name]) violations.push("CRM migration differs from reviewed SQL: " + path);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) violations.push("CRM migration cannot modify academic/financial records or disable RLS: " + path);
     }
     let sqlForFiscalScan = executableSql;
     if (name === "20280103000000_atomic_enrollment_tuition_sync.sql") {
