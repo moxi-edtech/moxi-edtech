@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {documentState,latestByCategory,uploadCategory,uploadableSteps,schoolProgress,stepLabel,type SchoolUpload} from "../../src/lib/crm/school-tracking";
+const up=(over:Partial<SchoolUpload>={}):SchoolUpload=>({id:"one",step_code:"planilhas",status:"pendente",created_at:"2026-12-04T10:00:00Z",intake_category:"alunos",...over});
+const steps=[{id:"1",step_code:"planilhas",owner_type:"escola",status:"em_progresso",title:"Dados"},{id:"2",step_code:"validacao",owner_type:"klasse",status:"concluido",title:"Validação"},{id:"3",step_code:"docs_legais",owner_type:"parceiro",status:"pendente",title:"Docs"}];
+test("latest correction cannot be hidden by an older approval",()=>{assert.equal(documentState(latestByCategory([up({status:"aprovado"}),up({id:"two",status:"rejeitado",created_at:"2026-12-04T11:00:00Z"})],"alunos")),"correction");});
+test("unknown legacy document is not misclassified as scholarship or student file",()=>{assert.equal(uploadCategory(up({intake_category:null,file_path:"old/alunos_lista.xlsx"})),null);assert.equal(uploadCategory(up({intake_category:null,file_path:"x/bolseiros_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.xlsx"})),"bolseiros");assert.equal(uploadCategory(up({step_code:"docs_legais"})),null);});
+test("received is not approved and missing is never received",()=>{assert.equal(documentState(), "missing");assert.equal(documentState(up()),"received");assert.equal(documentState(up({status:"aprovado"})),"approved");});
+test("upload actions follow the school's actual permissions and lifecycle",()=>{assert.deepEqual(uploadableSteps("pendente",steps).map(s=>s.id),["1"]);assert.deepEqual(uploadableSteps("activo",steps),[]);assert.deepEqual(uploadableSteps("cancelado",steps),[]);});
+test("progress follows actual stages, and activation is not operational readiness",()=>{assert.equal(schoolProgress("em_configuracao",steps,false).percent,33);assert.equal(schoolProgress("activo",steps,false).title,"Acesso à escola preparado");assert.equal(schoolProgress("cancelado",[],false).percent,0);assert.equal(stepLabel("live"),"Activação da escola");});

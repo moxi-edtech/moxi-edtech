@@ -14,27 +14,11 @@ export async function GET(
     }
 
     const supabase = await supabaseRouteClient();
-    const { data: request, error: reqError } = await supabase
-      .from("onboarding_requests")
-      .select("id")
-      .eq("tracking_token", token.toUpperCase().trim())
-      .maybeSingle();
-
-    if (reqError || !request) {
-      return NextResponse.json({ ok: false, error: "Pedido não encontrado" }, { status: 404 });
+    const {data, error} = await (supabase.rpc as any)("get_onboarding_tracking_with_terms", {p_token: token});
+    if (error || !data?.ok || data.request?.status === "cancelado") {
+      return NextResponse.json({ok:false,error:"Pedido indisponível."},{status:404,headers:{"Cache-Control":"no-store"}});
     }
-
-    const { data: doubts, error: doubtsError } = await (supabase as any)
-      .from("onboarding_doubts")
-      .select("*")
-      .eq("onboarding_id", request.id)
-      .order("created_at", { ascending: true });
-
-    if (doubtsError) {
-      return NextResponse.json({ ok: false, error: doubtsError.message }, { status: 500 });
-    }
-
-    return NextResponse.json({ ok: true, messages: doubts || [] });
+    return NextResponse.json({ok:true,messages:data.messages || []},{headers:{"Cache-Control":"no-store"}});
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err.message || "Erro interno" }, { status: 500 });
   }
@@ -53,7 +37,7 @@ export async function POST(
     const body = await req.json();
     const { sender_name, message, step_code } = body;
 
-    if (!sender_name?.trim() || !message?.trim()) {
+    if (typeof sender_name !== "string" || typeof message !== "string" || sender_name.trim().length < 2 || sender_name.trim().length > 120 || message.trim().length < 2 || message.trim().length > 4000) {
       return NextResponse.json({ ok: false, error: "Nome e mensagem são obrigatórios" }, { status: 400 });
     }
 

@@ -60,6 +60,8 @@ export async function GET(
       operational_readiness: operationalReadiness,
       setup_handoff: setupHandoff,
       condicoes: readCommercialTerms(data.condicoes),
+      contacts_received: data.contacts_received === true,
+      messages: data.messages || [],
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err.message || "Erro interno" }, { status: 500 });

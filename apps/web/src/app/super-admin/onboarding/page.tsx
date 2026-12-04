@@ -11,6 +11,8 @@ import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { 
   BarChart3,
+  Copy,
+  ExternalLink,
   School, 
   Clock, 
   CheckCircle2, 
@@ -55,6 +57,7 @@ interface OnboardingRequest {
   updated_at: string | null;
   status: 'pendente' | 'em_configuracao' | 'activo' | 'cancelado';
   escola_nome: string;
+  tracking_token?: string | null;
   escola_nif: string | null;
   escola_provincia: string;
   escola_tel: string;
@@ -1030,6 +1033,23 @@ export default function SuperAdminOnboardingPage() {
                       );
                     })()}
                     
+                    {selectedRequest.status !== "cancelado" && /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(selectedRequest.tracking_token ?? "") && (
+                      <div className="space-y-3 rounded-xl border border-border p-4">
+                        <h4 className="text-sm font-semibold text-foreground">Acompanhamento da escola</h4>
+                        <p className="text-sm text-muted-foreground">Partilhe o link individual com a direcção da escola.</p>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-3 text-sm font-semibold text-klasse-gold-900 hover:brightness-95" onClick={async()=>{
+                            try {
+                              const url = new URL("/onboarding/acompanhar/" + encodeURIComponent(selectedRequest.tracking_token!),window.location.origin);
+                              await navigator.clipboard.writeText(url.href);
+                              toast.success("Link copiado.");
+                            } catch { toast.error("Não foi possível copiar. Abra o link e copie o endereço."); }
+                          }}><Copy size={16}/> Copiar link</button>
+                          <a className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-foreground" href={"/onboarding/acompanhar/"+encodeURIComponent(selectedRequest.tracking_token!)} target="_blank" rel="noreferrer"><ExternalLink size={16}/> Abrir portal</a>
+                        </div>
+                      </div>
+                    )}
+
                     <OnboardingCommercialTermsCard
                       key={`${selectedRequest.id}:${selectedRequest.updated_at ?? ""}`}
                       id={selectedRequest.id}
