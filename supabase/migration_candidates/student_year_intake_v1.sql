@@ -6,6 +6,17 @@ ALTER TABLE public.staging_alunos ADD COLUMN resolved_aluno_id uuid REFERENCES p
 CREATE INDEX staging_alunos_resolved_year_idx ON public.staging_alunos(escola_id,resolved_aluno_id,ano_letivo)
  WHERE resolved_aluno_id IS NOT NULL;
 
+-- The staging transaction candidate removes client DML. Require that
+-- invariant here: a resolved source identity must never be client-writable.
+DO $
+BEGIN
+ IF has_column_privilege('authenticated','public.staging_alunos','resolved_aluno_id','INSERT')
+ OR has_column_privilege('authenticated','public.staging_alunos','resolved_aluno_id','UPDATE')
+ OR has_column_privilege('anon','public.staging_alunos','resolved_aluno_id','INSERT')
+ OR has_column_privilege('anon','public.staging_alunos','resolved_aluno_id','UPDATE')
+ THEN RAISE EXCEPTION 'STAGING_SOURCE_LINK_PRIVILEGE_GATE' USING ERRCODE='42501'; END IF;
+END $;
+
 CREATE FUNCTION internal.student_intake_context_merge(p_old jsonb,p_patch jsonb)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$
 DECLARE k text; v jsonb; merged jsonb;
