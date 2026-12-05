@@ -40,6 +40,25 @@ const PERSONAL_FIELDS: FieldOption[] = [
   { key: "turma_letra", label: "TURMA_LETRA", hint: "Ex.: A, B, C, AA" },
 ];
 
+const COMPLEMENTARY_FIELDS: FieldOption[] = [
+  { key: "naturalidade", label: "Naturalidade" },
+  { key: "provincia", label: "Província" },
+  { key: "pai_nome", label: "Nome do pai" },
+  { key: "mae_nome", label: "Nome da mãe" },
+  { key: "encarregado_relacao", label: "Parentesco" },
+  { key: "encarregado_profissao", label: "Profissão do encarregado" },
+  { key: "documento_data_emissao", label: "Data de emissão" },
+  { key: "documento_data_validade", label: "Validade" },
+  { key: "documento_local_emissao", label: "Local de emissão" },
+  { key: "escola_proveniencia", label: "Escola de proveniência" },
+  { key: "modalidade_ingresso", label: "Modalidade de ingresso" },
+  { key: "situacao_classe", label: "Situação nesta classe" },
+  { key: "lingua_estrangeira", label: "Língua estrangeira declarada" },
+  { key: "disciplina_opcional", label: "Opção declarada" },
+  { key: "dependencias_declaradas", label: "Dependências declaradas" },
+  { key: "processo_individual", label: "Processo individual declarado" },
+];
+
 export function ColumnMapper({ headers, mapping, onChange }: ColumnMapperProps) {
   const options = useMemo(() => headers.filter(Boolean), [headers]);
 
@@ -123,6 +142,12 @@ export function ColumnMapper({ headers, mapping, onChange }: ColumnMapperProps) 
           {PERSONAL_FIELDS.map(renderSelect)}
         </div>
       </div>
+
+      <details className="rounded-xl border border-border bg-card p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-foreground">Dados complementares (opcional)</summary>
+        <p className="mt-2 text-xs text-muted-foreground">O percurso e as indicações académicas são dados de origem para revisão, não decisões de matrícula.</p>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">{COMPLEMENTARY_FIELDS.map(renderSelect)}</div>
+      </details>
 
       {/* Resumo das colunas detectadas no arquivo */}
       <div className="space-y-1.5">
