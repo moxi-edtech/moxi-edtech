@@ -27,7 +27,7 @@ ALTER TABLE public.exame_sessoes ADD CONSTRAINT raa_documentary_session_target_v
 CREATE UNIQUE INDEX raa_documentary_session_unique_v1 ON public.exame_sessoes(dependencia_id)
  WHERE dependencia_id IS NOT NULL;
 CREATE FUNCTION internal.raa_documentary_session_immutable_v1() RETURNS trigger
-LANGUAGE plpgsql SET search_path='' AS $
+LANGUAGE plpgsql SET search_path='' AS $$
 BEGIN
  IF TG_OP='DELETE' THEN
   IF OLD.dependencia_id IS NOT NULL THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SESSION_IMMUTABLE' USING ERRCODE='23514'; END IF;
@@ -38,7 +38,7 @@ BEGIN
     IS DISTINCT FROM (NEW.id,NEW.escola_id,NEW.turma_id,NEW.ano_letivo_id,NEW.tipo,NEW.dependencia_id)
  THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SESSION_IMMUTABLE' USING ERRCODE='23514'; END IF;
  RETURN NEW;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION internal.raa_documentary_session_immutable_v1() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER raa_documentary_session_immutable_v1 BEFORE UPDATE OR DELETE ON public.exame_sessoes
  FOR EACH ROW EXECUTE FUNCTION internal.raa_documentary_session_immutable_v1();
