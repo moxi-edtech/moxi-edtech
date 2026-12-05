@@ -99,11 +99,11 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await section.getByText("Dados institucionais · Validado",{exact:true}).waitFor();
  const contacts=page.locator("details").filter({hasText:"Contactos dos responsáveis"});
  await contacts.locator("summary").click();
- await contacts.getByText(/Chefe da Secretaria Geral/).waitFor();
- await contacts.getByText("Perfil pretendido: Secretaria",{exact:true}).waitFor();
  await contacts.getByLabel("Motivo da correcção").fill("Confirme o telefone");
  await contacts.getByRole("button",{name:"Pedir correcção"}).click();
  await contacts.getByText("Contactos dos responsáveis · A corrigir",{exact:true}).waitFor();
+ await contacts.getByText(/Chefe da Secretaria Geral/).waitFor();
+ await contacts.getByText("Perfil pretendido: Secretaria",{exact:true}).waitFor();
  await open();
  await page.getByText("Confirme o telefone",{exact:true}).waitFor();
  await select("Contactos dos responsáveis","Rever").click();
