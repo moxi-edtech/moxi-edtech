@@ -251,16 +251,39 @@ BEGIN
  INSERT INTO public.exame_resultados(id,escola_id,exame_sessao_id,exame_componente_id,matricula_id,aluno_id,turma_disciplina_id,estado,nota,lancado_por,dependencia_id) VALUES(rs,e,s,c,m,a,NULL,'submetido',15,actor,dep);
  BEGIN PERFORM internal.raa_commit_documentary_exam_v1(e,dep,s,'publicar'); RAISE EXCEPTION 'unvalidated exam published'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%COMPONENTS_NOT_VALIDATED%' THEN RAISE; END IF; END;
  UPDATE public.exame_resultados SET estado='validado' WHERE id=rs;
+ -- A changed archive version must abort the whole publication, including session state.
+ UPDATE storage.objects SET version='changed' WHERE id=o;
+ BEGIN
+  PERFORM internal.raa_commit_documentary_exam_v1(e,dep,s,'publicar');
+  RAISE EXCEPTION 'changed archive published';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_EVIDENCE_ARCHIVE_MISMATCH%' THEN RAISE; END IF; END;
+ IF (SELECT estado FROM public.exame_sessoes WHERE id=s)<>'aberta' THEN RAISE EXCEPTION 'partial publication'; END IF;
+ UPDATE storage.objects SET version='v1' WHERE id=o;
  result:=internal.raa_commit_documentary_exam_v1(e,dep,s,'publicar');
  IF result->>'status'<>'aprovado' OR (result->>'nota')::numeric<>15 OR (SELECT status FROM public.dependencias_academicas_transicao WHERE id=dep)<>'resolvida_aprovada' THEN RAISE EXCEPTION 'publication mismatch %',result; END IF;
  IF (internal.klasse_raw_resolve_estado_resultado_academico_base(m,d)->>'nota')::numeric IS DISTINCT FROM 8 THEN RAISE EXCEPTION 'curricular grade contaminated'; END IF;
  IF (SELECT count(*) FROM public.dependencias_academicas_transicao_eventos WHERE dependencia_id=dep)<>2 THEN RAISE EXCEPTION 'missing audit events'; END IF;
  result:=internal.raa_commit_documentary_exam_v1(e,dep,s,'publicar');
  IF (SELECT count(*) FROM public.dependencias_academicas_transicao_eventos WHERE dependencia_id=dep)<>2 THEN RAISE EXCEPTION 'retry duplicated event'; END IF;
+ -- Regular session on the same enrollment remains independent.
+ INSERT INTO public.exame_sessoes(id,escola_id,turma_id,ano_letivo_id,estado,tipo)
+ VALUES('00000000-0000-4000-8000-000000000093',e,'00000000-0000-4000-8000-000000000081','00000000-0000-4000-8000-000000000031','aberta','extraordinario');
+ INSERT INTO public.exame_componentes(id,escola_id,exame_sessao_id,peso,nota_max)
+ VALUES('00000000-0000-4000-8000-000000000094',e,'00000000-0000-4000-8000-000000000093',1,20);
+ INSERT INTO public.exame_resultados(id,escola_id,exame_sessao_id,exame_componente_id,matricula_id,aluno_id,turma_disciplina_id,estado,nota,lancado_por)
+ VALUES('00000000-0000-4000-8000-000000000095',e,'00000000-0000-4000-8000-000000000093','00000000-0000-4000-8000-000000000094',m,a,'00000000-0000-4000-8000-000000000082','submetido',12,actor);
+ UPDATE public.exame_sessoes SET estado='publicada' WHERE id='00000000-0000-4000-8000-000000000093';
+ IF (internal.klasse_raw_resolve_estado_resultado_academico_base(m,d)->>'nota')::numeric IS DISTINCT FROM 12
+ OR (SELECT resultado_nota FROM public.dependencias_academicas_transicao WHERE id=dep) IS DISTINCT FROM 15 THEN RAISE EXCEPTION 'regular/extern coexistence failed'; END IF;
  result:=internal.raa_commit_documentary_exam_v1(e,dep,s,'cancelar');
  IF result->>'status'<>'pendente_dados' OR (SELECT resultado_nota FROM public.dependencias_academicas_transicao WHERE id=dep) IS NOT NULL THEN RAISE EXCEPTION 'cancel did not reopen dependency'; END IF;
- IF (internal.klasse_raw_resolve_estado_resultado_academico_base(m,d)->>'nota')::numeric IS DISTINCT FROM 8 THEN RAISE EXCEPTION 'cancellation contaminated current grade'; END IF;
+ IF (internal.klasse_raw_resolve_estado_resultado_academico_base(m,d)->>'nota')::numeric IS DISTINCT FROM 12 THEN RAISE EXCEPTION 'cancellation contaminated current grade'; END IF;
 END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
+SET LOCAL ROLE authenticated;
+DO $ BEGIN
+ IF (SELECT count(*) FROM public.exame_sessoes)<>1 OR (SELECT count(*) FROM public.exame_componentes)<>1 OR (SELECT count(*) FROM public.exame_resultados)<>1 THEN RAISE EXCEPTION 'documentary exam leaked via regular reader'; END IF;
+END $;
+RESET ROLE;
 ROLLBACK;
 SELECT 'RAA_DOCUMENTARY_RATIFICATION_PUBLICATION_FIXTURE_PASSED' AS marker;
