@@ -2,13 +2,9 @@ import * as XLSX from "xlsx";
 import { studentRecordPatchSchema } from "../student-records/contract";
 import { intakeContextFromSource } from "../student-records/intake-context";
 
-export const intakeFields = {
-  naturalidade:"Naturalidade", provincia:"Província", pai_nome:"Nome do pai", mae_nome:"Nome da mãe", encarregado_relacao:"Parentesco", encarregado_profissao:"Profissão do encarregado", documento_data_emissao:"Emissão do documento", documento_data_validade:"Validade do documento", documento_local_emissao:"Local de emissão", escola_proveniencia:"Escola de proveniência", modalidade_ingresso:"Modalidade de ingresso", situacao_classe:"Situação nesta classe", lingua_estrangeira:"Língua estrangeira declarada", disciplina_opcional:"Opção declarada", dependencias_declaradas:"Dependências declaradas", processo_individual:"Estado documental declarado",
-  nif:"NIF", telefone:"Telefone", email:"E-mail", encarregado:"Encarregado de educação", telefone_encarregado:"Telefone do encarregado", email_encarregado:"E-mail do encarregado", nome: "Nome completo", processo: "Número de processo", bi: "BI", nascimento: "Nascimento", genero: "Género", curso: "Curso", classe: "Classe", turma: "Turma", turno: "Turno", bolsa: "Bolseiro", percentagem: "Percentagem da bolsa", vigencia: "Início da bolsa",
-} as const;
-export type IntakeField = keyof typeof intakeFields;
-export type IntakeMapping = Partial<Record<IntakeField, number>>;
-export type IntakeCategory = "alunos" | "bolseiros";
+import { intakeFields, type IntakeField, type IntakeMapping, type IntakeCategory } from "./intake-fields";
+export { intakeFields } from "./intake-fields";
+export type { IntakeField, IntakeMapping, IntakeCategory } from "./intake-fields";
 export const normalizeHeader = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const aliases: Record<IntakeField,string[]> = {
  naturalidade:["naturalidade"], provincia:["provincia"], pai_nome:["nome do pai","pai"], mae_nome:["nome da mae","mae"], encarregado_relacao:["parentesco","grau de parentesco","relacao com o aluno"], encarregado_profissao:["profissao do encarregado"], documento_data_emissao:["data de emissao do bi","data de emissao","data emissao"], documento_data_validade:["data de validade do bi","data de validade","validade do bi"], documento_local_emissao:["local de emissao do bi","local de emissao"], escola_proveniencia:["escola de proveniencia","escola anterior","proveniencia"], modalidade_ingresso:["modalidade de ingresso","modo de acesso"], situacao_classe:["nesta classe","situacao nesta classe"], lingua_estrangeira:["lingua estrangeira"], disciplina_opcional:["opcao","disciplina opcional"], dependencias_declaradas:["deficiencias","dependencias academicas"], processo_individual:["processo individual"],
