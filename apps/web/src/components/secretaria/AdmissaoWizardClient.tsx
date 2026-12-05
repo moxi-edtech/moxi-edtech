@@ -118,7 +118,7 @@ function isJsonRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null;
 }
 
-import { readStudentRecord, studentRecordChanges, type StudentRecordForm } from "@/lib/student-records/contract";
+import { readStudentRecord, studentRecordChanges, studentRecordPatchSchema, type StudentRecordForm } from "@/lib/student-records/contract";
 import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
 
 type CandidaturaDraft = {
@@ -405,7 +405,7 @@ function Step1Identificacao(props: {
     if (!hydrated || initialData || !isUuid(escolaId)) return;
     const cached = readLocalDraft(escolaId, draftScope);
     if (cached?.identificacao) {
-      setForm((prev) => ({ ...prev, ...cached.identificacao }));
+      setForm((prev) => ({ ...prev, ...cached.identificacao, studentRecord: prev.studentRecord }));
       const hasAny = Object.values(cached.identificacao).some(
         (value) =>
           (typeof value === "string" && value.trim() !== "") ||
@@ -545,6 +545,10 @@ function Step1Identificacao(props: {
       // If it's auto and nothing meaningful, skip
       if (mode === "auto" && !canAutosave) return { ok: true as const, skipped: true as const };
 
+      if (!studentRecordPatchSchema.safeParse(studentRecordChanges(form.studentRecord, (persistedForm ?? initialFormSnapshot).studentRecord)).success) {
+        setError("Confira as datas e os dados complementares.");
+        return { ok: false as const };
+      }
       const hash = JSON.stringify(payload);
       if (mode === "auto" && hash === lastHashRef.current) {
         return { ok: true as const, skipped: true as const };
@@ -562,6 +566,7 @@ function Step1Identificacao(props: {
       setSaving(false);
 
       if (!resp.ok) {
+        lastHashRef.current = "";
         // Keep candidaturaId (don’t nuke it) — nuking causes loops and UX pain
         setError(resp.error);
         return { ok: false as const };
@@ -575,7 +580,7 @@ function Step1Identificacao(props: {
       setLastSavedAt(Date.now());
       return { ok: true as const };
     },
-    [canAutosave, canEditDraft, escolaId, payload, form, setCandidaturaId]
+    [canAutosave, canEditDraft, escolaId, payload, form, persistedForm, initialFormSnapshot, setCandidaturaId]
   );
 
   // autosave on debounced form change
@@ -589,7 +594,7 @@ function Step1Identificacao(props: {
     if (!hydrated || !isUuid(escolaId)) return;
     writeLocalDraft(escolaId, {
       candidaturaId,
-      identificacao: debouncedForm,
+      identificacao: { ...debouncedForm, studentRecord: readStudentRecord(null) },
     }, draftScope);
   }, [debouncedForm, hydrated, escolaId, draftScope, candidaturaId]);
 
