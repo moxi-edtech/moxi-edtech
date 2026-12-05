@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { intakeContextChanges, intakeContextFromSource, intakeContextSchema, readIntakeContext } from "../../src/lib/student-records/intake-context";
+import { intakeContextChanges, intakeContextFromSource, intakeContextSchema, readIntakeContext, studentIntakeProjectionSchema } from "../../src/lib/student-records/intake-context";
 import { intakeStudentRecord, registrationRows, reviewIntakeRows, suggestIntakeMapping } from "../../src/lib/crm/student-intake";
 
 test("declared academic context accepts only the allowed source fields", () => {
@@ -26,4 +26,15 @@ test("CRM maps civil metadata and keeps source declarations separate", () => {
   assert.equal(record.raw_data.intake_context_v1.situacao_classe, "Repete");
   assert.equal(record.raw_data.naturalidade, "Benguela");
   assert.equal(intakeStudentRecord({ documento_data_emissao: "31/02/2024" }).success, false);
+});
+
+test("protected projection never serializes raw extensions and fails closed on invalid metadata", () => {
+  const valid = { ano_letivo: 2026, student_record: { documento_data_emissao: "2024-02-01" }, declaration: { situacao_classe: "Repete" } };
+  assert.deepEqual(studentIntakeProjectionSchema.parse({ ...valid, campos_extras: { secret: true }, raw_data: { secret: true } }), valid);
+  assert.equal(studentIntakeProjectionSchema.safeParse(null).success, false);
+  assert.equal(studentIntakeProjectionSchema.safeParse({ ...valid, student_record: { extra_secret: "x" } }).success, false);
+  assert.equal(studentIntakeProjectionSchema.safeParse({ ...valid, student_record: { documento_data_emissao: "2025-02-29" } }).success, false);
+  assert.equal(studentIntakeProjectionSchema.safeParse({ ...valid, declaration: { status: "ativo" } }).success, false);
+  assert.deepEqual(studentIntakeProjectionSchema.parse({ ...valid, source: "conflito", conflict: true }).declaration, {});
+  assert.deepEqual(studentIntakeProjectionSchema.parse({ ano_letivo: null, student_record: {}, declaration: {} }), { ano_letivo: null, student_record: {}, declaration: {} });
 });

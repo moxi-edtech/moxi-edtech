@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { studentRecordPatchSchema } from "./contract";
 
 /** Source declarations for one school year. These never confer academic status. */
 export const intakeContextLabels = {
@@ -34,3 +35,16 @@ export function intakeContextChanges(current: IntakeContextForm, initial: Intake
 export function intakeContextFromSource(values: Partial<Record<IntakeContextKey,string>>) {
   return intakeContextSchema.safeParse(Object.fromEntries(intakeContextKeys.filter(key => values[key]?.trim()).map(key => [key, values[key]!.trim()])));
 }
+
+
+/** A missing/invalid projection is not an empty editable record. Strip unrelated RPC fields. */
+export const studentIntakeProjectionSchema = z.object({
+  ano_letivo: z.number().int().nullable(),
+  student_record: studentRecordPatchSchema,
+  source: z.enum(["admissao", "importacao", "multiplas", "conflito"]).optional(),
+  conflict: z.boolean().optional(),
+  declaration: intakeContextSchema,
+}).transform(value => ({
+  ...value,
+  declaration: value.conflict || value.source === "conflito" ? {} : value.declaration,
+}));

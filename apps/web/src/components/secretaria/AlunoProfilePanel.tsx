@@ -37,7 +37,7 @@ type ProfileForm = StudentRecordForm & {
 };
 
 type AlunoProfileItem = Partial<ProfileForm> & {
-  campos_extras?: unknown;
+  student_record?: unknown;
   intake_context?: { ano_letivo: number; source?: string; conflict?: boolean; source_count?: number; declaration: unknown } | null;
   responsavel_nome?: string | null;
   responsavel_contato?: string | null;
@@ -66,7 +66,7 @@ const EMPTY_FORM: ProfileForm = {
 
 function toForm(item: AlunoProfileItem): ProfileForm {
   return {
-    ...readStudentRecord(item.campos_extras),
+    ...readStudentRecord({ student_record_v1: item.student_record }),
     bi_numero: item.bi_numero || "",
     data_nascimento: item.data_nascimento || "",
     telefone: item.telefone || "",
@@ -87,6 +87,7 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
   const [savedForm, setSavedForm] = useState<ProfileForm>(EMPTY_FORM);
+  const [recordAvailable, setRecordAvailable] = useState(false);
   const [intake, setIntake] = useState<AlunoProfileItem["intake_context"]>(null);
   const { toast } = useToast();
 
@@ -95,6 +96,7 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
     setLoading(true);
     setError(null);
     setIntake(null);
+    setRecordAvailable(false);
 
     void fetch(`/api/secretaria/alunos/${alunoId}`, {
       cache: "no-store",
@@ -111,6 +113,7 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         setForm(next);
         setSavedForm(next);
         setIntake(payload.item.intake_context ?? null);
+        setRecordAvailable(payload.item.student_record != null);
       })
       .catch((fetchError) => {
         if (fetchError instanceof DOMException && fetchError.name === "AbortError") return;
@@ -149,7 +152,7 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         ]),
       );
 
-      const recordPatch = studentRecordPatch(form, savedForm);
+      const recordPatch = recordAvailable ? studentRecordPatch(form, savedForm) : {};
       if (Object.keys(recordPatch).length) updatePayload.student_record_patch = recordPatch;
 
       const response = await fetch(`/api/secretaria/alunos/${alunoId}`, {
@@ -372,10 +375,12 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         </div>
       </div>
 
-      <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
-        <h2 className="text-sm font-bold text-foreground">Identificação civil e encarregado</h2>
-        <StudentRecordFields value={form} onChange={updateField} disabled={saving} />
-      </div>
+      {recordAvailable && (
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
+          <h2 className="text-sm font-bold text-foreground">Identificação civil e encarregado</h2>
+          <StudentRecordFields value={form} onChange={updateField} disabled={saving} />
+        </div>
+      )}
 
       {intake?.source && (
         <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">

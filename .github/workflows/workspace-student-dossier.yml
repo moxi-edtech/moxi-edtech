@@ -19,6 +19,12 @@ on:
       - "apps/web/src/lib/aluno/load-dossier-data.ts"
       - "apps/web/src/app/api/secretaria/alunos/**/dossier/route.ts"
       - "apps/web/tests/unit/workspace-student-dossier.spec.tsx"
+      - "apps/web/tests/unit/student-intake-context.spec.ts"
+      - "apps/web/tests/unit/student-record-contract.spec.ts"
+      - "apps/web/src/lib/student-records/**"
+      - "apps/web/src/app/api/secretaria/alunos/**/route.ts"
+      - "apps/web/src/app/api/financeiro/cobrancas/alunos/route.ts"
+      - "apps/web/src/components/secretaria/AlunoProfilePanel.tsx"
 
 permissions:
   contents: read
@@ -39,7 +45,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Student switching, dossier parity and authorization guards
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts
+        run: node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts tests/unit/student-record-contract.spec.ts tests/unit/student-intake-context.spec.ts
       - name: TypeScript
         # Full web typecheck needs more than the default Node ~2 GiB V8 heap.
         env:

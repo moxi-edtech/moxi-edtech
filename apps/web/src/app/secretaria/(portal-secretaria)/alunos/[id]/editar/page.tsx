@@ -19,7 +19,7 @@ import { readIntakeContext } from "@/lib/student-records/intake-context";
 import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 
 type AlunoDetails = {
-  campos_extras?: unknown;
+  student_record?: unknown;
   intake_context?: { ano_letivo: number; source?: string; conflict?: boolean; source_count?: number; declaration: unknown } | null;
   id: string;
   escola_id: string | null;
@@ -79,12 +79,12 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
           `/api/secretaria/alunos/${encodeURIComponent(alunoId)}`,
           undefined,
           cacheKey,
-          value => value?.item ? { ...value, item: { ...value.item, campos_extras: undefined, intake_context: null } } : value
+          value => value?.item ? { ...value, item: { ...value.item, campos_extras: undefined, student_record: null, intake_context: null } } : value
         );
         if (!json?.ok) throw new Error(json?.error || "Falha ao carregar aluno");
         if (active) {
           setForm(json.item as AlunoDetails);
-          const record = readStudentRecord(json.item?.campos_extras);
+          const record = readStudentRecord({ student_record_v1: json.item?.student_record });
           setStudentRecord(record);
           setInitialRecord(record);
           setOfflineMeta({ fromCache, updatedAt });
@@ -110,7 +110,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
     setQueued(false);
     
     try {
-      const patch = studentRecordPatch(studentRecord, initialRecord);
+      const patch = !offlineMeta.fromCache && form.student_record != null ? studentRecordPatch(studentRecord, initialRecord) : {};
       const payload: Partial<AlunoDetails> & { student_record_patch?: StudentRecordPatch } = {
         ...(Object.keys(patch).length ? { student_record_patch: patch } : {}),
         nome: form.nome,
@@ -407,8 +407,10 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                     onChange={(e) => updateField('provincia', e.target.value)}
                   />
                 </div>
-                <StudentRecordFields value={studentRecord} disabled={saving || offlineMeta.fromCache}
-                  onChange={(key, value) => setStudentRecord(prev => ({ ...prev, [key]: value }))} />
+                {!offlineMeta.fromCache && form.student_record != null && (
+                  <StudentRecordFields value={studentRecord} disabled={saving}
+                    onChange={(key, value) => setStudentRecord(prev => ({ ...prev, [key]: value }))} />
+                )}
               </TabsContent>
 
               {/* Tab 3: Contactos */}

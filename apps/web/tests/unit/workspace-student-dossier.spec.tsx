@@ -152,7 +152,7 @@ test("both dossier surfaces reuse the same protected complementary record and re
   assert.match(dossierLoader, /aluno\.perfil\.escola_id === resolvedEscolaId/);
   assert.match(dossierLoader, /rpc\("student_year_intake_get"/);
   assert.match(dossierLoader, /selectedYear == null \|\| parsed\.data\.ano_letivo === selectedYear/);
-  assert.match(dossierLoader, /student_record: studentRecordPatchSchema/);
+  assert.match(dossierLoader, /studentIntakeProjectionSchema\.safeParse/);
   assert.doesNotMatch(dossierLoader, /\.select\([^\n]*campos_extras/);
   assert.match(sections, /aluno\.registo_complementar/);
   assert.match(dossier, /showComplementary=\{!notConfirmed\}/);
@@ -160,4 +160,20 @@ test("both dossier surfaces reuse the same protected complementary record and re
   assert.match(sections, /complementary\.intake\.conflict \? /);
   assert.match(sections, /<IntakeContextFields value=\{complementary\.intake\.declaration\} \/>/);
   assert.match(recordFields, /if \(!onChange\) return/);
+});
+
+test("student edit and collections do not select or serialize arbitrary student extensions", () => {
+  const detail = source("app/api/secretaria/alunos/[id]/route.ts");
+  const profile = source("components/secretaria/AlunoProfilePanel.tsx");
+  const editor = source("app/secretaria/(portal-secretaria)/alunos/[id]/editar/page.tsx");
+  const collections = source("app/api/financeiro/cobrancas/alunos/route.ts");
+  assert.doesNotMatch(detail, /\.select\([^\n]*campos_extras/);
+  assert.doesNotMatch(detail, /campos_extras: \(aluno/);
+  assert.match(detail, /studentIntakeProjectionSchema\.safeParse/);
+  assert.match(detail, /student_record: projection\?\.student_record \?\? null/);
+  assert.match(detail, /Cache-Control.*private, no-store/);
+  assert.match(profile, /recordAvailable \? studentRecordPatch/);
+  assert.match(editor, /student_record: null, intake_context: null/);
+  assert.match(editor, /!offlineMeta\.fromCache && form\.student_record != null/);
+  assert.doesNotMatch(collections, /aluno:alunos\(\*/);
 });

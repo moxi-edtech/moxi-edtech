@@ -1,7 +1,6 @@
 import type { supabaseServer } from "@/lib/supabaseServer";
 import { readStudentRecord, studentRecordPatchSchema, studentRecordChanges } from "@/lib/student-records/contract";
-import { intakeContextSchema, readIntakeContext } from "@/lib/student-records/intake-context";
-import { z } from "zod";
+import { studentIntakeProjectionSchema, readIntakeContext } from "@/lib/student-records/intake-context";
 import { normalizeDossier } from "@/lib/aluno/normalize";
 import type { RawDossier, RawDossierMensalidade } from "@/lib/aluno/types";
 import { loadIssuedMonthlyReceipts } from "@/lib/financeiro/issued-monthly-receipts";
@@ -94,13 +93,7 @@ export async function loadAlunoDossierData({
         p_escola_id: resolvedEscolaId, p_aluno_id: alunoId, p_ano_letivo_id: yearId,
       });
       if (!recordError) {
-        const parsed = z.object({
-          ano_letivo: z.number().int().nullable(),
-          student_record: studentRecordPatchSchema,
-          source: z.enum(["admissao", "importacao", "multiplas", "conflito"]).optional(),
-          conflict: z.boolean().optional(),
-          declaration: intakeContextSchema,
-        }).safeParse(data);
+        const parsed = studentIntakeProjectionSchema.safeParse(data);
         if (parsed.success && (selectedYear == null || parsed.data.ano_letivo === selectedYear)) {
           const record = readStudentRecord({ student_record_v1: parsed.data.student_record });
           // Reuse the validated contract; no arbitrary extension JSON is serialized.
