@@ -1,6 +1,8 @@
 import * as XLSX from "xlsx";
+import { studentRecordPatchSchema } from "../student-records/contract";
 
 export const intakeFields = {
+  naturalidade:"Naturalidade", provincia:"Província", pai_nome:"Nome do pai", mae_nome:"Nome da mãe", encarregado_relacao:"Parentesco", encarregado_profissao:"Profissão do encarregado", documento_data_emissao:"Emissão do documento", documento_data_validade:"Validade do documento", documento_local_emissao:"Local de emissão", escola_proveniencia:"Escola de proveniência", modalidade_ingresso:"Modalidade de ingresso", situacao_classe:"Situação nesta classe", lingua_estrangeira:"Língua estrangeira declarada", disciplina_opcional:"Opção declarada", dependencias_declaradas:"Dependências declaradas", processo_individual:"Estado documental declarado",
   nif:"NIF", telefone:"Telefone", email:"E-mail", encarregado:"Encarregado de educação", telefone_encarregado:"Telefone do encarregado", email_encarregado:"E-mail do encarregado", nome: "Nome completo", processo: "Número de processo", bi: "BI", nascimento: "Nascimento", genero: "Género", curso: "Curso", classe: "Classe", turma: "Turma", turno: "Turno", bolsa: "Bolseiro", percentagem: "Percentagem da bolsa", vigencia: "Início da bolsa",
 } as const;
 export type IntakeField = keyof typeof intakeFields;
@@ -8,6 +10,7 @@ export type IntakeMapping = Partial<Record<IntakeField, number>>;
 export type IntakeCategory = "alunos" | "bolseiros";
 export const normalizeHeader = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const aliases: Record<IntakeField,string[]> = {
+ naturalidade:["naturalidade"], provincia:["provincia"], pai_nome:["nome do pai","pai"], mae_nome:["nome da mae","mae"], encarregado_relacao:["parentesco","grau de parentesco","relacao com o aluno"], encarregado_profissao:["profissao do encarregado"], documento_data_emissao:["data de emissao do bi","data de emissao","data emissao"], documento_data_validade:["data de validade do bi","data de validade","validade do bi"], documento_local_emissao:["local de emissao do bi","local de emissao"], escola_proveniencia:["escola de proveniencia","escola anterior","proveniencia"], modalidade_ingresso:["modalidade de ingresso","modo de acesso"], situacao_classe:["nesta classe","situacao nesta classe"], lingua_estrangeira:["lingua estrangeira"], disciplina_opcional:["opcao","disciplina opcional"], dependencias_declaradas:["deficiencias","dependencias academicas"], processo_individual:["processo individual"],
  nif:["nif"], telefone:["telefone","telefone aluno","contacto do aluno","contato do aluno"], email:["email","email aluno"], encarregado:["nome encarregado","encarregado","encarregado de educacao"], telefone_encarregado:["telefone encarregado","telefone do encarregado"], email_encarregado:["email encarregado","email do encarregado"], nome:["nome completo","nome do aluno","aluno","nome"], processo:["numero processo","numero de processo","n processo","processo","n de processo","no de processo","n aluno","numero aluno","numero de aluno","no aluno"], bi:["bi numero","numero bi","bi","bilhete de identidade","n do bilhete de identidade","numero do bilhete de identidade","no do bilhete de identidade"], nascimento:["data nascimento","data de nascimento","nascimento"], genero:["genero","sexo","genero do aluno","sexo do aluno"], curso:["curso","curso codigo"], classe:["classe","classe numero"], turma:["turma codigo","codigo turma","turma","turma letra"], turno:["turno","turno codigo"], bolsa:["bolseiro","bolsista","bolsa","tem bolsa"], percentagem:["percentagem bolsa","percentagem da bolsa","percentual bolsa","percentagem","percentual"], vigencia:["vigencia inicio","inicio da bolsa","vigencia"],
 };
 export function suggestIntakeMapping(headers:string[]): IntakeMapping {
@@ -59,12 +62,27 @@ export function scholarshipValue(status:string,percentage:string,category:Intake
  if(flag==="integral")return {kind:"grant",percent:100};
  return {kind:"unknown"}; // A list or 'Sim' alone never implies a 100% scholarship.
 }
+/** Only normalized, explicitly mapped values enter this payload. Declarations are not academic decisions. */
+export function intakeStudentRecord(v: Partial<Record<IntakeField,string>>) {
+ const date = (raw?: string) => {
+  const value = raw?.trim(); if (!value) return undefined;
+  const local = value.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  return local ? `${local[3]}-${local[2].padStart(2,"0")}-${local[1].padStart(2,"0")}` : value;
+ };
+ return studentRecordPatchSchema.safeParse({
+  documento_data_emissao:date(v.documento_data_emissao),
+  documento_data_validade:date(v.documento_data_validade),
+  documento_local_emissao:v.documento_local_emissao?.trim() || undefined,
+  encarregado_profissao:v.encarregado_profissao?.trim() || undefined,
+ });
+}
 export function reviewIntakeRows(rows:{line:number;cells:string[]}[], mapping:IntakeMapping, category:IntakeCategory) {
  const read=(row:string[],f:IntakeField)=>mapping[f]===undefined?"":String(row[mapping[f]!]??"").trim();
  const entries=rows.map(({line,cells})=>{
  const values=Object.fromEntries(Object.keys(intakeFields).map(f=>[f,read(cells,f as IntakeField)])) as Record<IntakeField,string>;
  const bolsa=scholarshipValue(values.bolsa,values.percentagem,category);const issues:string[]=[];
  if(!values.nome)issues.push("Nome em falta");
+ if(category==="alunos"&&!intakeStudentRecord(values).success)issues.push("Confira as datas e os dados complementares do documento/encarregado");
  if(!values.processo&&!values.bi)issues.push("Identificador em falta");
  if(category==="alunos"&&(!values.turma||(!values.classe&&!/^[A-Z0-9]{2,8}-\d{1,2}-[MTN]-[A-Z0-9]{1,3}$/i.test(values.turma))))issues.push("Confirmar classe e turma");
  if(bolsa.kind==="invalid"||(category==="bolseiros"&&bolsa.kind!=="grant"))issues.push("Confirmar tipo e percentagem da bolsa");
@@ -104,9 +122,10 @@ export function registrationRows(rows:ReturnType<typeof reviewIntakeRows>) {
   const v=r.values; const raw=v.nascimento; const m=raw.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/); const birth=m?`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`:raw;
   const date=new Date(birth); const gender=normalizeHeader(v.genero);const sexo=["m","masculino"].includes(gender)?"M":["f","feminino"].includes(gender)?"F":"";
   if(r.issues.length||!/^\d{4}-\d{2}-\d{2}$/.test(birth)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==birth||date>=new Date()||!sexo)throw new Error(`Linha ${r.line}: confira os dados pessoais, nascimento e género.`);
+  const record=intakeStudentRecord(v); if(!record.success)throw new Error(`Linha ${r.line}: dados complementares inválidos.`);
   const code=v.turma.toUpperCase().trim();const shift=normalizeHeader(v.turno); const turno=["m","manha","matutino"].includes(shift)?"M":["t","tarde","vespertino"].includes(shift)?"T":["n","noite","noturno"].includes(shift)?"N":null;
   const classe=v.classe.match(/^(\d{1,2})(?:[.ªºaAoO ]*(?:classe)?)?$/i);
-  return {nome:v.nome,data_nascimento:birth,sexo,numero_processo:v.processo||null,bi_numero:v.bi||null,nif:v.nif||null,telefone:v.telefone||null,email:v.email||null,encarregado_nome:v.encarregado||null,encarregado_telefone:v.telefone_encarregado||null,encarregado_email:v.email_encarregado||null,turma_codigo:code,curso_codigo:v.curso||null,classe_numero:classe?Number(classe[1]):null,turno_codigo:turno,turma_letra:/^[A-Z0-9]{1,3}$/.test(code)?code:null,row_number:r.line,raw_data:{...v,bolsa_indicada:r.bolsa.kind,bolsa_percentagem:r.bolsa.percent??null}};
+  return {nome:v.nome,data_nascimento:birth,sexo,numero_processo:v.processo||null,bi_numero:v.bi||null,nif:v.nif||null,telefone:v.telefone||null,email:v.email||null,encarregado_nome:v.encarregado||null,encarregado_telefone:v.telefone_encarregado||null,encarregado_email:v.email_encarregado||null,turma_codigo:code,curso_codigo:v.curso||null,classe_numero:classe?Number(classe[1]):null,turno_codigo:turno,turma_letra:/^[A-Z0-9]{1,3}$/.test(code)?code:null,row_number:r.line,raw_data:{...v,student_record_v1:record.data,bolsa_indicada:r.bolsa.kind,bolsa_percentagem:r.bolsa.percent??null}};
  });
 }
 
