@@ -107,7 +107,8 @@ begin
         where a.id = v_aluno_id AND a.escola_id=p_escola_id;
       end if;
 
-      PERFORM internal.student_year_intake_capture(p_escola_id,v_aluno_id,r.ano_letivo,'importacao',p_import_id,r.raw_data->'intake_context_v1');
+      -- Validate source declarations within the same row transaction.
+      PERFORM internal.student_intake_context_merge('{}',coalesce(r.raw_data->'intake_context_v1','{}'::jsonb));
 
       if p_modo = 'migracao' and (
         nullif(btrim(r.turma_codigo), '') is not null
@@ -333,6 +334,14 @@ begin
           end if;
         end if;
       end if;
+      -- Link the existing source row only after successful registration/enrollment.
+      IF coalesce(r.raw_data->'intake_context_v1','{}'::jsonb)<>'{}'::jsonb THEN
+        UPDATE public.staging_alunos
+        SET resolved_aluno_id=v_aluno_id
+        WHERE id=r.id AND escola_id=p_escola_id AND import_id=p_import_id
+          AND (resolved_aluno_id IS NULL OR resolved_aluno_id=v_aluno_id);
+        IF NOT FOUND THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+      END IF;
       v_imported := v_imported + 1;
 
     exception when others then
