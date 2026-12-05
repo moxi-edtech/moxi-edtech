@@ -105,7 +105,9 @@ export function createDraftIdentificacao(initialData: CandidaturaDraft | null = 
 export type LocalDraftIdentificacao = Omit<DraftIdentificacao, "studentRecord" | "intakeContext">;
 
 export function toLocalDraftIdentificacao(form: DraftIdentificacao): LocalDraftIdentificacao {
-  const { studentRecord, intakeContext, ...local } = form;
+  const local: Partial<DraftIdentificacao> = { ...form };
+  delete local.studentRecord;
+  delete local.intakeContext;
   return local;
 }
 
