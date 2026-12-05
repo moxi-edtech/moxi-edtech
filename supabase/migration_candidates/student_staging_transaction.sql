@@ -100,7 +100,7 @@ REVOKE EXECUTE ON FUNCTION public.importar_alunos_v4(uuid,uuid,text,date),public
 -- Every staging consumer uses this parent-row fence. Only the private
 -- implementation runs with elevated privileges; the public API is invoker.
 CREATE FUNCTION klasse_private.lock_student_import(p_import_id uuid,p_escola_id uuid,p_revision uuid,p_for_backfill boolean)
-RETURNS public.import_migrations LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS public.import_migrations LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE m public.import_migrations%ROWTYPE;
 BEGIN
  IF auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin']::text[]),false)
@@ -113,11 +113,11 @@ BEGIN
  OR EXISTS(SELECT 1 FROM public.staging_alunos WHERE import_id=p_import_id AND escola_id IS DISTINCT FROM p_escola_id)
  THEN RAISE EXCEPTION 'STAGING_CONFLICT' USING ERRCODE='40001'; END IF;
  RETURN m;
-END; $;
+END; $$;
 REVOKE ALL ON FUNCTION klasse_private.lock_student_import(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
 
 CREATE FUNCTION klasse_private.backfill_student_structure(p_import_id uuid,p_escola_id uuid,p_revision uuid,p_apply boolean)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE m public.import_migrations%ROWTYPE; r record; c_id uuid; y_id uuid; c_count int; t_count int; n int; created_courses int:=0; created_turmas int:=0; invalid_count int; courses jsonb:='[]'; turmas jsonb:='[]'; missing_courses text[]:='{}';
 BEGIN
  m:=klasse_private.lock_student_import(p_import_id,p_escola_id,p_revision,true);
@@ -169,18 +169,18 @@ BEGIN
  END LOOP;
  RETURN jsonb_build_object('ok',true,'preview',jsonb_build_object('cursos',courses,'turmas',turmas,'ignored_count',invalid_count),
  'created',jsonb_build_object('cursos',created_courses,'turmas',created_turmas,'ignored_rows',invalid_count));
-END; $;
+END; $$;
 REVOKE ALL ON FUNCTION klasse_private.backfill_student_structure(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION klasse_private.backfill_student_structure(uuid,uuid,uuid,boolean) TO authenticated;
 CREATE FUNCTION public.backfill_student_structure(p_import_id uuid,p_escola_id uuid,p_revision uuid,p_apply boolean)
-RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $ SELECT klasse_private.backfill_student_structure(p_import_id,p_escola_id,p_revision,p_apply) $;
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT klasse_private.backfill_student_structure(p_import_id,p_escola_id,p_revision,p_apply) $$;
 REVOKE ALL ON FUNCTION public.backfill_student_structure(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.backfill_student_structure(uuid,uuid,uuid,boolean) TO authenticated;
 
 -- Exact turma code and year; never infer section from the display name, or
 -- identify a student via a shared phone/email. Use canonical enrollment RPC.
 CREATE FUNCTION klasse_private.enroll_student_staging(p_import_id uuid,p_escola_id uuid,p_turma_id uuid,p_expected_code text,p_expected_year integer)
-RETURNS TABLE(success_count integer,error_count integer,errors jsonb) LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS TABLE(success_count integer,error_count integer,errors jsonb) LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE m public.import_migrations%ROWTYPE; t public.turmas%ROWTYPE; r record; a_id uuid; existing_id uuid; existing_status text; existing_turma uuid; existing_active boolean; n int; successes int:=0; failures int:=0; issues jsonb:='[]'; resolved uuid[]:='{}'; enrolled jsonb;
 BEGIN
  m:=klasse_private.lock_student_import(p_import_id,p_escola_id,NULL,false);
@@ -225,26 +225,26 @@ BEGIN
  END LOOP;
  IF successes+failures=0 THEN RAISE EXCEPTION 'NO_MATCHING_STAGING_ROWS' USING ERRCODE='23514'; END IF;
  RETURN QUERY SELECT successes,failures,issues;
-END; $;
+END; $$;
 REVOKE ALL ON FUNCTION klasse_private.enroll_student_staging(uuid,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION klasse_private.enroll_student_staging(uuid,uuid,uuid,text,integer) TO authenticated;
 -- Maintain HTTP/RPC contracts while replacing unsafe legacy implementation.
 CREATE OR REPLACE FUNCTION public.matricular_em_massa(p_import_id uuid,p_escola_id uuid,p_curso_codigo text,p_classe_numero integer,p_turno_codigo text,p_turma_letra text,p_ano_letivo integer,p_turma_id uuid)
-RETURNS TABLE(success_count integer,error_count integer,errors jsonb) LANGUAGE sql SECURITY INVOKER SET search_path='' AS $
+RETURNS TABLE(success_count integer,error_count integer,errors jsonb) LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  SELECT * FROM klasse_private.enroll_student_staging(p_import_id,p_escola_id,p_turma_id,
  upper(p_curso_codigo)||'-'||p_classe_numero::text||'-'||upper(p_turno_codigo)||'-'||upper(p_turma_letra),p_ano_letivo)
-$;
+$$;
 CREATE OR REPLACE FUNCTION public.matricular_em_massa_por_turma(p_import_id uuid,p_escola_id uuid,p_turma_id uuid)
-RETURNS TABLE(success_count integer,error_count integer,errors jsonb) LANGUAGE sql SECURITY INVOKER SET search_path='' AS $
+RETURNS TABLE(success_count integer,error_count integer,errors jsonb) LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  SELECT * FROM klasse_private.enroll_student_staging(p_import_id,p_escola_id,p_turma_id,NULL,NULL)
-$;
+$$;
 REVOKE ALL ON FUNCTION public.matricular_em_massa(uuid,uuid,text,integer,text,text,integer,uuid),public.matricular_em_massa_por_turma(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.matricular_em_massa(uuid,uuid,text,integer,text,text,integer,uuid),public.matricular_em_massa_por_turma(uuid,uuid,uuid) TO authenticated;
 
 
 -- Deleting a source must be atomic and must never remove a processed source.
 CREATE FUNCTION klasse_private.discard_student_import(p_import_id uuid,p_escola_id uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE m public.import_migrations%ROWTYPE;
 BEGIN
  IF auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin']::text[]),false)
@@ -261,11 +261,11 @@ BEGIN
  DELETE FROM public.staging_alunos WHERE import_id=p_import_id AND escola_id=p_escola_id;
  DELETE FROM public.import_migrations WHERE id=p_import_id AND escola_id=p_escola_id;
  RETURN jsonb_build_object('ok',true);
-END; $;
+END; $$;
 REVOKE ALL ON FUNCTION klasse_private.discard_student_import(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION klasse_private.discard_student_import(uuid,uuid) TO authenticated;
 CREATE FUNCTION public.discard_student_import(p_import_id uuid,p_escola_id uuid)
-RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $ SELECT klasse_private.discard_student_import(p_import_id,p_escola_id) $;
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$ SELECT klasse_private.discard_student_import(p_import_id,p_escola_id) $$;
 REVOKE ALL ON FUNCTION public.discard_student_import(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.discard_student_import(uuid,uuid) TO authenticated;
 -- Table grants and RLS: clients cannot change state or fabricate error rows.
