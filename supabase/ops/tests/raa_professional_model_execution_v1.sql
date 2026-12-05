@@ -53,6 +53,17 @@ CREATE FUNCTION public.can_write_historical_grade(uuid,uuid,uuid) RETURNS boolea
 CREATE FUNCTION public.resolve_regime_academico(uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"escala":"quantitativa_secundario"}'::jsonb $$;
 \ir ../../migration_candidates/raa_professional_model_execution_v1.sql
 \ir ../../migration_candidates/raa_professional_grade_writer_v1.sql
+-- Real import function with reduced ledger; seed legacy reference before guard.
+ALTER TABLE public.notas ADD UNIQUE(matricula_id,avaliacao_id);
+CREATE TABLE public.virada_importacoes(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_origem int,status text,aplicado_em timestamptz,updated_at timestamptz);
+CREATE TABLE public.virada_importacao_linhas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),importacao_id uuid,escola_id uuid,linha int,status text,matricula_id uuid,aluno_id uuid,normalized_data jsonb,aplicado_em timestamptz);
+INSERT INTO public.virada_importacoes VALUES('00000000-0000-4000-8000-000000000099','00000000-0000-4000-8000-000000000010',2026,'APROVADO',NULL,NULL);
+INSERT INTO public.virada_importacao_linhas(importacao_id,escola_id,linha,status,matricula_id,aluno_id,normalized_data)
+ SELECT '00000000-0000-4000-8000-000000000099',escola_id,1,'VALIDA','00000000-0000-4000-8000-000000000085','00000000-0000-4000-8000-000000000086',
+ jsonb_build_object('avaliacao_id',id,'nota',15) FROM public.avaliacoes WHERE turma_disciplina_id='00000000-0000-4000-8000-000000000080';
+\ir ../../migration_candidates/raa_professional_import_boundary_v1.sql
+GRANT EXECUTE ON FUNCTION public.aplicar_virada_importacao(uuid) TO authenticated;
+
 GRANT EXECUTE ON FUNCTION public.lancar_notas_batch(uuid,uuid,uuid,uuid,integer,text,jsonb,boolean) TO authenticated;
 DO $$ BEGIN
  BEGIN PERFORM public.raa_prepare_stage_v1('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000085','00000000-0000-4000-8000-000000000080','00000000-0000-4000-8000-000000000053');
@@ -119,6 +130,22 @@ BEGIN
  IF (SELECT count(*) FROM public.notas n JOIN public.avaliacoes a ON a.id=n.avaliacao_id WHERE a.turma_disciplina_id=td AND n.valor=0 AND a.tipo='RELATORIO' AND a.peso=40)<>1
   OR (SELECT count(*) FROM public.avaliacoes WHERE turma_disciplina_id=td)<>2
  THEN RAISE EXCEPTION 'stage grade modified instruments or lost zero'; END IF;
+ -- Reject already staged legacy imports and new indirect references.
+ BEGIN PERFORM public.aplicar_virada_importacao('00000000-0000-4000-8000-000000000099');
+ RAISE EXCEPTION 'legacy stage import accepted'; EXCEPTION WHEN check_violation THEN
+ IF SQLERRM NOT LIKE '%RAA_STAGE_IMPORT_NOT_SUPPORTED%' THEN RAISE; END IF; END;
+ IF (SELECT status FROM public.virada_importacoes WHERE id='00000000-0000-4000-8000-000000000099')<>'APROVADO'
+ OR EXISTS(SELECT 1 FROM public.notas n JOIN public.avaliacoes a ON a.id=n.avaliacao_id WHERE a.turma_disciplina_id=old_td)
+ THEN RAISE EXCEPTION 'legacy import rollback failed'; END IF;
+ BEGIN INSERT INTO public.virada_importacao_linhas(importacao_id,escola_id,linha,status,matricula_id,aluno_id,normalized_data)
+ SELECT '00000000-0000-4000-8000-000000000099',e,2,'VALIDA',m,'00000000-0000-4000-8000-000000000086',
+ jsonb_build_object('avaliacao_id',a.id,'nota',10) FROM public.avaliacoes a WHERE a.turma_disciplina_id=td LIMIT 1;
+ RAISE EXCEPTION 'stage reference accepted'; EXCEPTION WHEN check_violation THEN
+ IF SQLERRM NOT LIKE '%RAA_STAGE_IMPORT_NOT_SUPPORTED%' THEN RAISE; END IF; END;
+ BEGIN INSERT INTO public.virada_importacao_linhas(importacao_id,escola_id,linha,status,normalized_data)
+ VALUES('00000000-0000-4000-8000-000000000099',e,3,'VALIDA','{"avaliacao_id":"00000000-0000-4000-8000-000000000098","nota":10}');
+ RAISE EXCEPTION 'orphan reference accepted'; EXCEPTION WHEN check_violation THEN
+ IF SQLERRM NOT LIKE '%RAA_IMPORT_ASSESSMENT_REFERENCE_INVALID%' THEN RAISE; END IF; END;
  -- General quarterly path retains creation and weight/scale.
  INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,periodos_ativos)
  VALUES(e,t,'00000000-0000-4000-8000-000000000070',ARRAY[1]) RETURNING id INTO pap;
@@ -129,6 +156,26 @@ BEGIN
  IF r->>'inserted' IS DISTINCT FROM '1' OR NOT EXISTS(SELECT 1 FROM public.avaliacoes a JOIN public.notas n ON n.avaliacao_id=a.id
   WHERE a.turma_disciplina_id=pap AND a.tipo='MAC' AND a.peso=1 AND a.nota_max=20 AND n.valor=12)
  THEN RAISE EXCEPTION 'quarterly batch regression %',r; END IF;
+ -- Mixed legacy lot: first row is valid, second professional. The full
+ -- transaction must roll back the preceding grade and row status.
+ UPDATE public.virada_importacao_linhas SET linha=2 WHERE importacao_id='00000000-0000-4000-8000-000000000099';
+ INSERT INTO public.virada_importacao_linhas(importacao_id,escola_id,linha,status,matricula_id,aluno_id,normalized_data)
+ SELECT '00000000-0000-4000-8000-000000000099',e,1,'VALIDA',m,'00000000-0000-4000-8000-000000000086',
+ jsonb_build_object('avaliacao_id',a.id,'nota',19) FROM public.avaliacoes a WHERE a.turma_disciplina_id=pap;
+ BEGIN PERFORM public.aplicar_virada_importacao('00000000-0000-4000-8000-000000000099');
+ RAISE EXCEPTION 'mixed batch applied'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_IMPORT_NOT_SUPPORTED%' THEN RAISE; END IF; END;
+ IF NOT EXISTS(SELECT 1 FROM public.notas n JOIN public.avaliacoes a ON a.id=n.avaliacao_id WHERE a.turma_disciplina_id=pap AND n.valor=12)
+ OR EXISTS(SELECT 1 FROM public.virada_importacao_linhas WHERE importacao_id='00000000-0000-4000-8000-000000000099' AND status<>'VALIDA')
+ THEN RAISE EXCEPTION 'mixed import not atomic'; END IF;
+ DELETE FROM public.virada_importacao_linhas WHERE importacao_id='00000000-0000-4000-8000-000000000099' AND linha=1;
+ -- Exercise ordinary import using the same existing batch function.
+ INSERT INTO public.virada_importacoes VALUES('00000000-0000-4000-8000-000000000088',e,2026,'APROVADO',NULL,NULL);
+ INSERT INTO public.virada_importacao_linhas(importacao_id,escola_id,linha,status,matricula_id,aluno_id,normalized_data)
+ SELECT '00000000-0000-4000-8000-000000000088',e,1,'VALIDA',m,'00000000-0000-4000-8000-000000000086',
+ jsonb_build_object('avaliacao_id',a.id,'nota',13) FROM public.avaliacoes a WHERE a.turma_disciplina_id=pap;
+ r:=public.aplicar_virada_importacao('00000000-0000-4000-8000-000000000088');
+ IF r->>'status' IS DISTINCT FROM 'APLICADO' OR NOT EXISTS(SELECT 1 FROM public.notas n JOIN public.avaliacoes a ON a.id=n.avaliacao_id WHERE a.turma_disciplina_id=pap AND n.valor=13)
+ THEN RAISE EXCEPTION 'general import regression %',r; END IF;
  IF (SELECT sum(peso) FROM public.avaliacoes WHERE turma_disciplina_id=td) IS DISTINCT FROM 100::numeric
  OR (SELECT count(*) FROM public.avaliacoes WHERE turma_disciplina_id=old_td)<>1 THEN RAISE EXCEPTION 'wrong instruments or old instrument changed'; END IF;
  BEGIN PERFORM count(*) FROM internal.raa_stage_instruments_v1('{"tipo":"estagio","estado":"resolvido","componentes":[{"code":"MAC","peso":100}]}');
@@ -154,5 +201,9 @@ BEGIN
  IF r->>'reused' IS DISTINCT FROM 'true' OR (SELECT pap_acta->'modelo_pap' FROM public.exame_sessoes WHERE id=s) IS DISTINCT FROM snap
  OR (SELECT count(*) FROM public.exame_resultados WHERE exame_sessao_id=s)<>1 THEN RAISE EXCEPTION 'PAP retry changed original model'; END IF;
 END $$;
+\if :{?raa_disposable_concurrency}
+COMMIT;
+\else
 ROLLBACK;
+\endif
 SELECT 'RAA_PROFESSIONAL_MODEL_EXECUTION_FIXTURE_PASSED' AS marker;
