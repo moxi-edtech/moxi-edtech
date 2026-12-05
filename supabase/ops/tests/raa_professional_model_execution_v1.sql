@@ -31,7 +31,21 @@ INSERT INTO public.calendario_templates VALUES('00000000-0000-4000-8000-00000000
 INSERT INTO public.calendario_template_items VALUES('00000000-0000-4000-8000-000000000091','00000000-0000-4000-8000-000000000090','PERIODO_LETIVO',1,CURRENT_DATE-30,CURRENT_DATE+30);
 UPDATE public.periodos_letivos SET source_template_id='00000000-0000-4000-8000-000000000090',source_item_id='00000000-0000-4000-8000-000000000091';
 INSERT INTO public.matriculas VALUES('00000000-0000-4000-8000-000000000085','00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000052','00000000-0000-4000-8000-000000000050',2026,'00000000-0000-4000-8000-000000000086',true,'ativo');
+CREATE FUNCTION internal.raa_professional_curricular_review_v1(p_escola uuid,p_matricula uuid) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+ PERFORM internal.raa_documentary_require_actor_v1(p_escola);
+ RETURN jsonb_build_object('regime',jsonb_build_object('etapa_terminal',true),'componentes',
+ (SELECT coalesce(jsonb_agg(jsonb_build_object('tipo','estagio','turma_disciplina_id',td.id,'avaliacoes',
+ (SELECT count(*) FROM public.avaliacoes a WHERE a.turma_disciplina_id=td.id))), '[]'::jsonb)
+ FROM public.turma_disciplinas td WHERE td.escola_id=p_escola AND td.curso_matriz_id='00000000-0000-4000-8000-000000000071'));
+END $$;
+CREATE FUNCTION internal.raa_pap_policy_candidates_v1(date) RETURNS SETOF integer LANGUAGE sql STABLE AS $$ SELECT 1 $$;
 \ir ../../migration_candidates/raa_professional_model_execution_v1.sql
+DO $$ BEGIN
+ BEGIN PERFORM public.raa_prepare_stage_v1('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000085','00000000-0000-4000-8000-000000000080','00000000-0000-4000-8000-000000000053');
+ RAISE EXCEPTION 'activation gate bypassed';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%ACTIVATION_PENDING%' THEN RAISE; END IF; END;
+END $$;
 BEGIN;
 -- No production gate is removed; only this disposable transaction enables
 -- candidate professional models.
@@ -71,6 +85,11 @@ BEGIN
  RAISE EXCEPTION 'incomplete weights accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
  BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('a',64),'Acta oficial',CURRENT_DATE,'aprovado',15);
  RAISE EXCEPTION 'missing PAP model allowed'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%PAP_MODEL_REQUIRED%' THEN RAISE; END IF; END;
+ r:=internal.raa_professional_balcao_status_v1(e,m);
+ IF r#>>'{pap,estado}' IS DISTINCT FROM 'modelo_indisponivel'
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'componentes') j WHERE j->>'modelo_estado'='legado_com_instrumentos')
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'componentes') j WHERE j->>'modelo_estado'='resolvido')
+ THEN RAISE EXCEPTION 'readiness failed %',r; END IF;
  PERFORM public.raa_set_model_default_v1(e,NULL,'pap','00000000-0000-4000-8000-000000000032');
  pap:=public.raa_set_model_default_v1(e,c,'pap','00000000-0000-4000-8000-000000000032');
  UPDATE public.modelos_avaliacao SET formula='{"tipo":"jury-model-v1"}' WHERE id=pap;
