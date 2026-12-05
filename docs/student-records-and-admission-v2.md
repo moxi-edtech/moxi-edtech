@@ -175,3 +175,31 @@ O histórico documental dispõe de ratificar_resultado_historico_escola e dos me
 - Teste SQL real em PG17.7 descartável (11cf371): SOURCE_PROJECTION_FIXTURE_PASSED e RAA_INTAKE_PROJECTION_FIXTURE_PASSED, com validação de whitelist civil, exclusão de campos desconhecidos/tipos inválidos, ausência de calendário activo, tenant e ano. O teste de contrato workspace-student-dossier foi estendido para verificar o loader/componente partilhados e ocultação na revalidação.
 - Sem alteração ao portal do aluno nesta revisão. Não é autorização para expor declarações internas ao aluno. O bloqueador de privacidade global permanece: os consumidores antigos do GET da ficha individual ainda seleccionam campos_extras directamente, e os grants efectivos precisam de ser reconciliados antes de promover a persistência. A projecção protegida do dossier não substitui essa homologação transversal.
 - Não promover candidatos, merge ou deploy enquanto a homologação conjunta e privacidade estiverem pendentes.
+
+
+### RAA — auditoria de incorporação de dependências externas (2026-12-05)
+
+**Decisão:** preservar o RAA como SSOT; não abrir um segundo módulo de dependências. A lacuna é a origem documental externa, não o lifecycle interno. Auditoria somente de leitura da main e das funções/constraints efectivamente instaladas no Supabase.
+
+| Mecanismo | Evidência e limite actual |
+|---|---|
+| `upsert_historico_transitado` | Reutiliza historico_transitado_anos/notas; exige nota final 0–20 e disciplina. Não recebe referência documental nem decisão de dependência; não cria matrícula. A função instalada substitui as notas do ano; não deve ser chamada com apenas a disciplina pendente para sobrescrever uma pauta existente. |
+| `ratificar_resultado_historico_escola` | Ratifica resultado de matrícula de origem elegível, com referência documental, motivo e autorização; não recebe histórico transitado externo. O resolver histórico ratificado retorna disciplina_ids_pendentes vazio no caminho auditado. |
+| `autorizar_promocao_com_pendencias` | Exige matrícula de origem da mesma escola/aluno, ano anterior e decisão RAA pendente; obtém pendências do RAA, não do payload. Não é uma API de importação de negativas externas. |
+| `dependencias_academicas_transicao` | matricula_origem_id NOT NULL, FK matriculas, UNIQUE(escola_id, matricula_origem_id, disciplina_id); sincronizador lê matrícula, resultado RAA e snapshots de rematrícula. |
+| `exame_resultados` | matricula_id NOT NULL, FK matriculas; unique de sessão/componente/matrícula/turma-disciplina. O resolver actual consulta resultados da matrícula de origem; associar silenciosamente à matrícula actual pode contaminar o percurso corrente. |
+| `disciplina_equivalencia_decisoes` | Reutilizar a decisão curricular oficial quando aplicável; não assumir que equivalência de nome é homologação de uma negativa. |
+
+A projecção candidata raa_intake_dependencies e a secção da fila RAA já permitem descobrir declarações sem mutar o percurso. Preservá-las; não confundir contagem de registos oficiais com confirmação de uma declaração.
+
+**Desenho da extensão mínima a homologar (não implementado):**
+
+1. Reutilizar a ficha/histórico transitado e os documentos existentes para conferência pela secretaria; decisão académica por papel autorizado já reconhecido no RAA/direcção. Confirmar identidade do aluno, estabelecimento de origem, classe/curso e ano de origem, disciplina oficial (incluindo equivalência validada quando necessária), documento verificado e situação académica expressamente comprovada. Uma indicação quantitativa/textual não basta; não exigir nota inventada quando só existe evidência de pendência.
+2. Reutilizar a matrícula interna de origem quando verdadeira e compatível: nesse caso continuar pelo resolver/sincronizador existente; não duplicar uma dependência já materializada.
+3. Para origem genuinamente externa sem matrícula interna, avaliar a extensão da **mesma** dependencias_academicas_transicao com referência de origem documental ratificada (preferir vínculo ao histórico transitado/nota e evidência existente; se o documento não tiver nota, preservar a evidência de pendência sem preencher nota fictícia). Definir identidade e constraints de origem mutuamente exclusiva, escopo escola/aluno/ano/disciplina, idempotência e preservação da versão da evidência antes de alterar NOT NULL/FK/unique. Não introduzir nova tabela sem demonstrar insuficiência das existentes; não relaxar constraints antes de existir alternativa segura.
+4. Adaptar a elegibilidade e o vínculo dos exames para essa origem, preservando o percurso da matrícula actual. O mesmo RAA/GradeEngine e a publicação de resultados deverão resolver o estado oficial; não implementar segunda fórmula, resultado manual, ou resolução pela simples edição de histórico. Avaliar candidatos de vínculo somente depois de auditar todas as regras de inscrição, publicação, RLS e triggers do exame.
+5. Manter auditoria de ratificação, idempotência em concorrência, reversão formal da evidência e resolução oficial; histórico/nota original não pode ser alterado silenciosamente depois de confirmado. A fila de declarações permanece separada até existir correlação comprovada por disciplina. Nenhuma alteração automática a notas, matrículas, propinas ou situação de progressão baseada em texto importado.
+
+**Aceitação antes de promover:** aluno externo sem matrícula de origem, declaração sem disciplina/documento (não materializa), disciplina de outra escola (nega), evidência conflitante (revisão), nota ausente (não inventa), matrícula interna real (reutiliza), dupla ratificação simultânea (uma só dependência), exame publicado/anulado/reaberto (mesmo lifecycle RAA; resultado não afecta disciplina corrente indevidamente), revogação/revisão de evidência (evento), isolamento tenant/RLS e regressão integral de rematrícula/RAA/certificados. Testar PostgreSQL 17 incremental e fluxos reais.
+
+Não foi promovida nenhuma migração nem alterado o motor RAA nesta auditoria. A extensão de escrita depende da homologação do modelo de origem documental e do contrato de exame; a interface de triagem existente não autoriza essa escrita. Esta lacuna específica não exige redesenhar a arquitectura geral de dependências.
