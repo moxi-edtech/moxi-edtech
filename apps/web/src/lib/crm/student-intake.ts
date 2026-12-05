@@ -8,12 +8,28 @@ export type IntakeMapping = Partial<Record<IntakeField, number>>;
 export type IntakeCategory = "alunos" | "bolseiros";
 export const normalizeHeader = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const aliases: Record<IntakeField,string[]> = {
- nif:["nif"], telefone:["telefone","telefone aluno"], email:["email","email aluno"], encarregado:["nome encarregado","encarregado","encarregado de educacao"], telefone_encarregado:["telefone encarregado","telefone do encarregado"], email_encarregado:["email encarregado","email do encarregado"], nome:["nome completo","nome do aluno","aluno","nome"], processo:["numero processo","numero de processo","n processo","processo","n de processo","no de processo"], bi:["bi numero","numero bi","bi","bilhete de identidade"], nascimento:["data nascimento","data de nascimento","nascimento"], genero:["genero","sexo"], curso:["curso","curso codigo"], classe:["classe","classe numero"], turma:["turma codigo","codigo turma","turma","turma letra"], turno:["turno","turno codigo"], bolsa:["bolseiro","bolsista","bolsa","tem bolsa"], percentagem:["percentagem bolsa","percentagem da bolsa","percentual bolsa","percentagem","percentual"], vigencia:["vigencia inicio","inicio da bolsa","vigencia"],
+ nif:["nif"], telefone:["telefone","telefone aluno","contacto do aluno","contato do aluno"], email:["email","email aluno"], encarregado:["nome encarregado","encarregado","encarregado de educacao"], telefone_encarregado:["telefone encarregado","telefone do encarregado"], email_encarregado:["email encarregado","email do encarregado"], nome:["nome completo","nome do aluno","aluno","nome"], processo:["numero processo","numero de processo","n processo","processo","n de processo","no de processo","n aluno","numero aluno","numero de aluno","no aluno"], bi:["bi numero","numero bi","bi","bilhete de identidade","n do bilhete de identidade","numero do bilhete de identidade","no do bilhete de identidade"], nascimento:["data nascimento","data de nascimento","nascimento"], genero:["genero","sexo","genero do aluno","sexo do aluno"], curso:["curso","curso codigo"], classe:["classe","classe numero"], turma:["turma codigo","codigo turma","turma","turma letra"], turno:["turno","turno codigo"], bolsa:["bolseiro","bolsista","bolsa","tem bolsa"], percentagem:["percentagem bolsa","percentagem da bolsa","percentual bolsa","percentagem","percentual"], vigencia:["vigencia inicio","inicio da bolsa","vigencia"],
 };
 export function suggestIntakeMapping(headers:string[]): IntakeMapping {
  const normalized=headers.map(normalizeHeader); const result:IntakeMapping={};
  for(const [field, names] of Object.entries(aliases) as [IntakeField,string[]][]) {const hits=normalized.flatMap((h,i)=>names.includes(h)?[i]:[]); if(hits.length===1)result[field]=hits[0];}
  return result;
+}
+/** Only auto-select a unique, strongly identifiable student header.
+ * Explicit header selection always wins; ambiguous sheets still require review.
+ * Count field families, not duplicate header cells.
+ */
+export function detectIntakeHeader(rows: readonly (readonly string[])[]): number {
+ const matches=(row:readonly string[])=>{
+  const headers=new Set(row.map(normalizeHeader));
+  return (Object.keys(aliases) as IntakeField[]).filter(field=>aliases[field].some(alias=>headers.has(alias)));
+ };
+ if(matches(rows[0]??[]).length>0)return 0;
+ const candidates=rows.slice(1,101).flatMap((row,i)=>{
+  const fields=matches(row);
+  return fields.includes("nome")&&(fields.includes("processo")||fields.includes("bi"))&&fields.length>=4?[i+1]:[];
+ });
+ return candidates.length===1?candidates[0]:0;
 }
 export function parseIntakeWorkbook(bytes:Buffer, filename:string, sheetIndex=0, headerIndex?:number) {
  if(!/\.(xlsx|xls|csv)$/i.test(filename)||bytes.length>4*1024*1024)throw new Error("Use um ficheiro Excel ou CSV até 4 MB.");
@@ -23,7 +39,7 @@ export function parseIntakeWorkbook(bytes:Buffer, filename:string, sheetIndex=0,
  const range=XLSX.utils.decode_range(sheet["!fullref"]??sheet["!ref"]??"A1:A1");
  if(range.e.c>119||range.e.r>5104)throw new Error("Divida a lista em folhas com até 5.000 linhas e 120 colunas.");
  const rows=XLSX.utils.sheet_to_json<string[]>(sheet,{header:1,range:{s:{r:0,c:0},e:range.e},raw:false,defval:"",blankrows:true}).map(row=>row.map(v=>String(v??"").trim()));
- const index=headerIndex??(rows[0]?.[0]?.includes("KLASSE")?3:0);
+ const index=headerIndex??(rows[0]?.[0]?.includes("KLASSE")?3:detectIntakeHeader(rows));
  if(index<0||index>=rows.length||index>100)throw new Error("Seleccione a linha dos títulos.");
  const headers=rows[index]; if(headers.length>120)throw new Error("O ficheiro tem demasiadas colunas.");
  const data=rows.slice(index+1).map((cells,i)=>({line:index+i+2,cells})).filter(row=>row.cells.some(Boolean));
