@@ -1,7 +1,7 @@
 -- CANDIDATE ONLY. Install after typed default, reader and technical catalog
 -- candidates as one coordinated cutover. Existing rows remain unmodified.
 BEGIN;
-ALTER TABLE public.turma_disciplinas ADD COLUMN avaliacao_modelo_snapshot jsonb;
+ALTER TABLE public.turma_disciplinas ADD COLUMN IF NOT EXISTS avaliacao_modelo_snapshot jsonb;
 -- New offering contracts are immutable. NULL identifies a legacy offering;
 -- do not retroactively resolve it against a new model or a mutable preset.
 CREATE FUNCTION internal.raa_offering_assessment_type_v1(p_school uuid,p_matrix uuid)
@@ -91,7 +91,9 @@ BEGIN
  IF target='trimestral' THEN
    -- Preserve the existing school configuration fallback. Never use it for stage.
    RETURN jsonb_build_object('version',1,'tipo','trimestral','estado','configuracao_legada','modelo_id',NULL,
-     'componentes',coalesce(config.avaliacao_config,'{}'::jsonb),'regras','{}'::jsonb,'formula','{}'::jsonb);
+     'modelo_legado',coalesce(config.modelo_avaliacao,'SIMPLIFICADO'),
+     'componentes',coalesce(config.avaliacao_config,'{}'::jsonb),'regras','{}'::jsonb,
+     'formula','{"tipo":"aritmetica_simples","mt_formula":["MAC","NPP","PT"]}'::jsonb);
  END IF;
  RETURN jsonb_build_object('version',1,'tipo',target,'estado','pendente_modelo','modelo_id',NULL);
 END $$;
@@ -160,6 +162,15 @@ $function$
 CREATE FUNCTION internal.raa_offering_snapshot_guard_v1() RETURNS trigger
 LANGUAGE plpgsql SET search_path='' AS $$
 BEGIN
+ IF OLD.avaliacao_modelo_snapshot IS NOT NULL AND
+    (NEW.escola_id,NEW.turma_id) IS DISTINCT FROM (OLD.escola_id,OLD.turma_id)
+ THEN RAISE EXCEPTION 'RAA_OFFERING_MODEL_IMMUTABLE' USING ERRCODE='23514'; END IF;
+ IF OLD.avaliacao_modelo_snapshot IS NOT NULL AND NEW.curso_matriz_id IS DISTINCT FROM OLD.curso_matriz_id
+ AND NOT EXISTS(SELECT 1 FROM public.curso_matriz om JOIN public.curso_matriz nm ON nm.id=NEW.curso_matriz_id AND nm.escola_id=om.escola_id
+   WHERE om.id=OLD.curso_matriz_id AND om.escola_id=OLD.escola_id
+   AND (to_jsonb(om)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
+     IS NOT DISTINCT FROM (to_jsonb(nm)-ARRAY['id','curso_curriculo_id','created_at','ordem']))
+ THEN RAISE EXCEPTION 'RAA_OFFERING_MODEL_IMMUTABLE' USING ERRCODE='23514'; END IF;
  IF NEW.avaliacao_modelo_snapshot IS DISTINCT FROM OLD.avaliacao_modelo_snapshot
  OR (OLD.avaliacao_modelo_snapshot IS NOT NULL AND NEW.modelo_avaliacao_id IS DISTINCT FROM OLD.modelo_avaliacao_id)
  THEN RAISE EXCEPTION 'RAA_OFFERING_MODEL_IMMUTABLE' USING ERRCODE='23514'; END IF;
