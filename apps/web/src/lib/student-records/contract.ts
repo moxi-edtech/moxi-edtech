@@ -43,8 +43,12 @@ export function readStudentRecord(extras: unknown): StudentRecordForm {
 }
 
 /** Only changed keys are sent; null explicitly clears a value, omission preserves it. */
-export function studentRecordPatch(current: StudentRecordForm, initial: StudentRecordForm): StudentRecordPatch {
-  return studentRecordPatchSchema.parse(Object.fromEntries(studentRecordFields
+export function studentRecordChanges(current: StudentRecordForm, initial: StudentRecordForm): StudentRecordPatch {
+  return Object.fromEntries(studentRecordFields
     .filter(key => current[key] !== initial[key])
-    .map(key => [key, current[key].trim() || null])));
+    .map(key => [key, current[key].trim() || null])) as StudentRecordPatch;
+}
+
+export function studentRecordPatch(current: StudentRecordForm, initial: StudentRecordForm): StudentRecordPatch {
+  return studentRecordPatchSchema.parse(studentRecordChanges(current, initial));
 }
