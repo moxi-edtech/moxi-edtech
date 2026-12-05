@@ -141,3 +141,13 @@ Esta secção substitui a decisão P1.2 de criar a tabela privada student_year_i
 - staging: política SELECT actual is_staff_escola restringe aos papéis administrativos/secretaria específicos. Candidato aplica restrição adicional para novos namespaces e mantém proibição de mutação directa. Consulta da ficha usa escopo explícito de papéis e tenant, sem devolver raw_data completo.
 - Testes PG17.7 em base descartável com dados sintéticos: SOURCE_PROJECTION_FIXTURE_PASSED na revisão 8473a16, inclui fontes por ano, candidatura não convertida excluída, lote não processado excluído, escola estrangeira rejeitada, divergência detectada, política restritiva vencendo política permissiva simulada, escrita directa do vínculo negada e ausência de tabela paralela. PRIVACY_GATE_TEST_PASSED: bloqueou SELECT directo no fixture e passou a precondição após revogação no fixture. Isso não autoriza revogação dos grants de produção nem certifica a homologação integral.
 - Próximo bloqueador: solução de leitura por campo de alunos.campos_extras e revisão dos consumidores reais, validação das políticas de fontes com papéis efectivos, execução conjunta dos candidatos de staging/metadata/importação, e CI/typecheck. Nenhum candidato promovido, nenhuma migração aplicada, merge/deploy não efectuados.
+
+
+### Correcção de contratos UI — CI 451f205
+
+Os quatro workflows vermelhos partilhavam três erros de TypeScript: dois resets da identificação atribuíam um objecto vazio incompatível com os novos campos obrigatórios; o preview CRM mantinha uma segunda lista de campos desactualizada.
+
+- `lib/admission/draft-identification.ts` concentra o tipo da identificação e da candidatura e a função createDraftIdentificacao, utilizada na inicialização, hidratação e reposição. O fallback de BI legado é preservado. Cada inicialização cria objectos independentes; o cache local tem um tipo que exclui studentRecord e intakeContext, e a recuperação legada nunca sobrepõe esses dados do servidor.
+- `lib/crm/intake-fields.ts` é o contrato leve único de mapeamento para o preview e o parser. Os exports anteriores de student-intake.ts continuam compatíveis, sem carregar XLSX no preview do browser. Foram mantidos os rótulos e a ordem dos campos principais, seguidos pelos complementares.
+- Testes focados executados em cópia temporária isolada com Node 22 e dependências existentes: 8/8 passaram (admission-draft-identification, student-intake-context, student-record-contract). CI integral da nova revisão ainda não confirmado.
+- Sem alterações de schema ou autorização nesta correcção. O STUDENT_RECORD_PRIVACY_GATE e a homologação incremental continuam bloqueadores de produção.
