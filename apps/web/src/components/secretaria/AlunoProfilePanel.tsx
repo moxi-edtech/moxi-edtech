@@ -38,7 +38,7 @@ type ProfileForm = StudentRecordForm & {
 
 type AlunoProfileItem = Partial<ProfileForm> & {
   campos_extras?: unknown;
-  intake_context?: { ano_letivo: number; source?: string; declaration: unknown } | null;
+  intake_context?: { ano_letivo: number; source?: string; conflict?: boolean; source_count?: number; declaration: unknown } | null;
   responsavel_nome?: string | null;
   responsavel_contato?: string | null;
 };
@@ -380,8 +380,8 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
       {intake?.source && (
         <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
           <h2 className="text-sm font-bold text-foreground">Percurso declarado · {intake.ano_letivo}</h2>
-          <p className="text-xs text-muted-foreground">{intake.source === "importacao" ? "Origem: importação" : "Origem: admissão"}</p>
-          <IntakeContextFields value={readIntakeContext(intake.declaration)} />
+          <p className="text-xs text-muted-foreground">{intake.conflict ? "Declarações divergentes: consulte as fontes de origem." : intake.source === "importacao" ? "Origem: importação" : intake.source === "multiplas" ? "Origens concordantes: admissão e importação" : "Origem: admissão"}</p>
+          {!intake.conflict && <IntakeContextFields value={readIntakeContext(intake.declaration)} />}
         </div>
       )}
       <div className="sticky bottom-3 flex flex-col gap-3 rounded-xl border border-border bg-card/95 p-3 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between">
