@@ -113,24 +113,37 @@ REVOKE ALL ON FUNCTION internal.raa_professional_curricular_review_v1(uuid,uuid)
 -- Publication remains gated. The archive object represents the signed act
 -- containing the report, defense, professional performance and jury decision.
 -- A server-side bytes verifier / trusted act reviewer must precede this writer.
+-- Normative policy is selected by the server for the actual date of the act.
+-- The school never chooses a version or requests a per-student approval.
+CREATE FUNCTION internal.raa_pap_policy_candidates_v1(p_data date)
+RETURNS SETOF public.assessment_policy_versions
+LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT p.* FROM public.assessment_policy_versions p
+ WHERE p.key='raa.pap.formacao_media_tecnica'
+ AND p.regulatory_profile='formacao_media_tecnica_regular'
+ AND p.education_level='secundario' AND p.status='approved'
+ AND p.source_document_id IS NOT NULL AND nullif(btrim(p.source_reference),'') IS NOT NULL
+ AND p.effective_from<=p_data AND (p.effective_until IS NULL OR p.effective_until>=p_data)
+$$;
+REVOKE ALL ON FUNCTION internal.raa_pap_policy_candidates_v1(date) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION internal.raa_pap_act_snapshot_v1(p_escola uuid,p_matricula uuid,p_sessao uuid,
- p_object uuid,p_version text,p_sha256 text,p_referencia text,p_politica uuid,p_decisao text)
+ p_object uuid,p_version text,p_sha256 text,p_referencia text,p_data date,p_decisao text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE a uuid; o storage.objects%ROWTYPE; k text; p public.assessment_policy_versions%ROWTYPE; d date:=(now() AT TIME ZONE 'Africa/Luanda')::date;
+DECLARE a uuid; o storage.objects%ROWTYPE; k text; p public.assessment_policy_versions%ROWTYPE; n integer;
 BEGIN
  a:=internal.raa_documentary_require_actor_v1(p_escola);
  IF NOT internal.raa_pap_finalista_v1(p_matricula,p_escola) OR p_sessao IS NULL OR p_object IS NULL
  OR p_version IS NULL OR p_sha256 IS NULL OR p_sha256 !~ '^[a-f0-9]{64}$'
  OR length(btrim(coalesce(p_referencia,''))) NOT BETWEEN 8 AND 200
- OR p_politica IS NULL
+ OR p_data IS NULL OR p_data>(now() AT TIME ZONE 'Africa/Luanda')::date
  OR p_decisao IS NULL OR p_decisao NOT IN ('aprovado','reprovado')
  THEN RAISE EXCEPTION 'RAA_PAP_ACT_INVALID' USING ERRCODE='23514'; END IF;
  -- Only a version approved in the existing normative registry is eligible.
- SELECT * INTO p FROM public.assessment_policy_versions WHERE id=p_politica
- AND status='approved' AND key='raa.pap.formacao_media_tecnica'
- AND regulatory_profile='formacao_media_tecnica_regular' AND education_level='secundario'
- AND source_document_id IS NOT NULL AND nullif(btrim(source_reference),'') IS NOT NULL
- AND effective_from<=d AND (effective_until IS NULL OR effective_until>=d) FOR SHARE;
+ SELECT count(*)::integer INTO n FROM internal.raa_pap_policy_candidates_v1(p_data);
+ IF n<>1 THEN RAISE EXCEPTION 'RAA_PAP_POLICY_NOT_APPROVED' USING ERRCODE='23514'; END IF;
+ SELECT av.* INTO p FROM public.assessment_policy_versions av
+ JOIN internal.raa_pap_policy_candidates_v1(p_data) eligible ON eligible.id=av.id FOR SHARE OF av;
  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_PAP_POLICY_NOT_APPROVED' USING ERRCODE='23514'; END IF;
  k:=p_escola::text||'/raa-professional/v1/'||p_matricula::text||'/'||p_sessao::text||'/acta/'||p_sha256;
  SELECT * INTO o FROM storage.objects WHERE id=p_object AND bucket_id='archive-retention'
@@ -138,9 +151,9 @@ BEGIN
   AND metadata->>'mimetype'='application/pdf' FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_PAP_ACT_ARCHIVE_MISMATCH' USING ERRCODE='23514'; END IF;
  RETURN jsonb_build_object('object_id',o.id,'version',o.version,'sha256',p_sha256,'referencia',btrim(p_referencia),
-  'policy_version_id',p.id,'politica_versao',p.version,'politica_referenciada',p.source_reference,'policy_source_document_id',p.source_document_id,'decisao_registada',p_decisao,'conferido_por',a);
+  'data_realizacao',p_data,'policy_version_id',p.id,'politica_versao',p.version,'politica_referenciada',p.source_reference,'policy_source_document_id',p.source_document_id,'decisao_registada',p_decisao,'conferido_por',a);
 END $$;
-REVOKE ALL ON FUNCTION internal.raa_pap_act_snapshot_v1(uuid,uuid,uuid,uuid,text,text,text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION internal.raa_pap_act_snapshot_v1(uuid,uuid,uuid,uuid,text,text,text,date,text) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Existing exam writer/trigger contract, with an isolated third target.
 CREATE OR REPLACE FUNCTION public.raa_assert_exam_result_context_v2()
@@ -390,6 +403,9 @@ BEGIN
  SELECT * INTO s FROM public.exame_sessoes WHERE id=NEW.id;
  IF NOT FOUND OR s.tipo<>'pap' OR s.estado<>'publicada' THEN RETURN NEW; END IF;
  IF jsonb_typeof(s.pap_acta) IS DISTINCT FROM 'object'
+ OR s.pap_acta->>'data_realizacao' IS DISTINCT FROM s.data_inicio::text
+ OR s.data_inicio IS DISTINCT FROM s.data_fim
+ OR (SELECT count(*) FROM internal.raa_pap_policy_candidates_v1(s.data_inicio))<>1
  OR s.pap_acta->>'policy_version_id' IS DISTINCT FROM s.pap_policy_version_id::text
  OR NOT EXISTS (SELECT 1 FROM public.assessment_policy_versions p WHERE p.id=s.pap_policy_version_id AND p.status='approved' AND p.key='raa.pap.formacao_media_tecnica' AND p.regulatory_profile='formacao_media_tecnica_regular' AND p.education_level='secundario' AND p.effective_from<=s.data_inicio AND (p.effective_until IS NULL OR p.effective_until>=s.data_inicio) AND p.source_document_id IS NOT NULL AND p.source_document_id::text=s.pap_acta->>'policy_source_document_id' AND p.version=s.pap_acta->>'politica_versao' AND p.source_reference=s.pap_acta->>'politica_referenciada')
  OR s.pap_acta->>'decisao_registada' IS NULL OR s.pap_acta->>'decisao_registada' NOT IN ('aprovado','reprovado')
@@ -425,7 +441,7 @@ CREATE TRIGGER raa_pap_result_delete_guard_v1 BEFORE DELETE ON public.exame_resu
 -- classification from the reviewed act. No diploma, progression or grade
 -- mutation, no public RPC, no approval inferred from the numeric mark.
 CREATE FUNCTION internal.raa_publish_pap_act_v1(p_escola uuid,p_matricula uuid,p_sessao uuid,
- p_object uuid,p_version text,p_sha256 text,p_referencia text,p_politica uuid,p_decisao text,p_nota numeric)
+ p_object uuid,p_version text,p_sha256 text,p_referencia text,p_data date,p_decisao text,p_nota numeric)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a uuid; m public.matriculas%ROWTYPE; s public.exame_sessoes%ROWTYPE; acta jsonb; cid uuid; grade numeric;
 BEGIN
@@ -433,7 +449,11 @@ BEGIN
  IF p_nota IS NULL OR p_nota<0 OR p_nota>20 THEN RAISE EXCEPTION 'RAA_PAP_GRADE_INVALID' USING ERRCODE='23514'; END IF;
  SELECT * INTO m FROM public.matriculas WHERE id=p_matricula AND escola_id=p_escola FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_PAP_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
- acta:=internal.raa_pap_act_snapshot_v1(p_escola,p_matricula,p_sessao,p_object,p_version,p_sha256,p_referencia,p_politica,p_decisao);
+ IF p_data IS NULL OR p_data>(now() AT TIME ZONE 'Africa/Luanda')::date
+ OR NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=m.session_id AND y.escola_id=p_escola
+  AND y.ano=m.ano_letivo AND p_data BETWEEN y.data_inicio AND y.data_fim)
+ THEN RAISE EXCEPTION 'RAA_PAP_ACT_DATE_INVALID' USING ERRCODE='23514'; END IF;
+ acta:=internal.raa_pap_act_snapshot_v1(p_escola,p_matricula,p_sessao,p_object,p_version,p_sha256,p_referencia,p_data,p_decisao);
  SELECT * INTO s FROM public.exame_sessoes WHERE pap_matricula_id=m.id AND tipo='pap' FOR UPDATE;
  IF FOUND THEN
   SELECT nota INTO grade FROM public.exame_resultados WHERE escola_id=p_escola AND exame_sessao_id=s.id
@@ -444,8 +464,8 @@ BEGIN
   RETURN jsonb_build_object('sessao_id',s.id,'estado','publicada','reused',true,'autoriza_conclusao',false);
  END IF;
  INSERT INTO public.exame_sessoes(id,escola_id,ano_letivo_id,turma_id,tipo,modalidade,estado,data_inicio,data_fim,created_by,pap_matricula_id,pap_acta,pap_policy_version_id)
- VALUES(p_sessao,p_escola,m.session_id,NULL,'pap','simples','aberta',(now() AT TIME ZONE 'Africa/Luanda')::date,
- (now() AT TIME ZONE 'Africa/Luanda')::date,a,m.id,acta,p_politica);
+ VALUES(p_sessao,p_escola,m.session_id,NULL,'pap','simples','aberta',p_data,
+ p_data,a,m.id,acta,(acta->>'policy_version_id')::uuid);
  INSERT INTO public.exame_componentes(escola_id,exame_sessao_id,codigo,peso,nota_max)
  VALUES(p_escola,p_sessao,'classificacao_juri',1,20) RETURNING id INTO cid;
  INSERT INTO public.exame_resultados(escola_id,exame_sessao_id,exame_componente_id,matricula_id,aluno_id,estado,nota,lancado_por,lancado_em,alvo_pap)
@@ -454,7 +474,7 @@ BEGIN
  UPDATE public.exame_sessoes SET estado='publicada',updated_at=now(),updated_by=a WHERE id=p_sessao AND escola_id=p_escola;
  RETURN jsonb_build_object('sessao_id',p_sessao,'estado','publicada','autoriza_conclusao',false);
 END $$;
-REVOKE ALL ON FUNCTION internal.raa_publish_pap_act_v1(uuid,uuid,uuid,uuid,text,text,text,uuid,text,numeric),
+REVOKE ALL ON FUNCTION internal.raa_publish_pap_act_v1(uuid,uuid,uuid,uuid,text,text,text,date,text,numeric),
  internal.raa_pap_component_guard_v1(),internal.raa_pap_session_guard_v1(),internal.raa_pap_result_delete_guard_v1()
  FROM PUBLIC,anon,authenticated,service_role;
 
@@ -466,11 +486,7 @@ DECLARE review jsonb; p_count integer; s public.exame_sessoes%ROWTYPE; grade num
  today date:=(now() AT TIME ZONE 'Africa/Luanda')::date; blocked boolean;
 BEGIN
  review:=internal.raa_professional_curricular_review_v1(p_escola,p_matricula);
- SELECT count(*)::integer INTO p_count FROM public.assessment_policy_versions p
- WHERE p.key='raa.pap.formacao_media_tecnica' AND p.regulatory_profile='formacao_media_tecnica_regular'
- AND p.education_level='secundario' AND p.status='approved' AND p.source_document_id IS NOT NULL
- AND nullif(btrim(p.source_reference),'') IS NOT NULL
- AND p.effective_from<=today AND (p.effective_until IS NULL OR p.effective_until>=today);
+ SELECT count(*)::integer INTO p_count FROM internal.raa_pap_policy_candidates_v1(today);
  SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE
  (conrelid='public.exame_sessoes'::regclass AND conname='raa_pap_activation_gate_v1') OR
  (conrelid='public.exame_resultados'::regclass AND conname='raa_pap_result_activation_gate_v1')) INTO blocked;
