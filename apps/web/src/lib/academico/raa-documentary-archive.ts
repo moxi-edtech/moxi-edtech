@@ -30,7 +30,7 @@ export function documentarySourcePath(escolaId: string, candidaturaId: string, d
   }
   return path;
 }
-function mime(bytes: Uint8Array): string {
+export function documentaryMime(bytes: Uint8Array): string {
   const b = Buffer.from(bytes);
   if (b.subarray(0, 5).toString("ascii") === "%PDF-") return "application/pdf";
   if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return "image/png";
@@ -38,7 +38,7 @@ function mime(bytes: Uint8Array): string {
   if (b.length >= 12 && b.subarray(0, 4).toString("ascii") === "RIFF" && b.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
   throw new Error("RAA_DOCUMENT_FORMAT_INVALID");
 }
-async function readBytes(blob: Blob) {
+export async function readDocumentaryBytes(blob: Blob) {
   if (blob.size === 0 || blob.size > MAX_BYTES) throw new Error("RAA_DOCUMENT_SIZE_INVALID");
   return new Uint8Array(await blob.arrayBuffer());
 }
@@ -50,8 +50,8 @@ export function documentarySha256(bytes: Uint8Array) {
  * The hash is an optimistic review token, not proof of academic authenticity. */
 export async function archiveReviewedDocument(context: DocumentaryArchiveContext, io: DocumentaryArchiveIO) {
   const c = documentaryArchiveContext.parse(context);
-  const bytes = await readBytes(await io.readSource());
-  const contentType = mime(bytes);
+  const bytes = await readDocumentaryBytes(await io.readSource());
+  const contentType = documentaryMime(bytes);
   const sha256 = documentarySha256(bytes);
   if (sha256 !== c.expectedSha256) throw new Error("RAA_DOCUMENT_CHANGED_REVIEW_REQUIRED");
   const path = [c.escolaId, "raa-evidence", "v1", c.alunoId, c.historicoId, c.disciplinaId, sha256].join("/");
@@ -59,11 +59,11 @@ export async function archiveReviewedDocument(context: DocumentaryArchiveContext
   // immutable archive must independently pass read-back verification either way.
   try { await io.uploadOnce(path, bytes, contentType); } catch { /* verify below */ }
   const before = await io.getArchiveObject(path);
-  const stored = await readBytes(await io.readArchive(path));
+  const stored = await readDocumentaryBytes(await io.readArchive(path));
   const after = await io.getArchiveObject(path);
   if (!uuid.safeParse(before.id).success || !before.version || before.name !== path ||
       after.id !== before.id || after.version !== before.version || after.name !== path ||
-      documentarySha256(stored) !== sha256 || mime(stored) !== contentType) {
+      documentarySha256(stored) !== sha256 || documentaryMime(stored) !== contentType) {
     throw new Error("RAA_DOCUMENT_ARCHIVE_MISMATCH");
   }
   return { objectId: before.id, version: before.version, sha256 };
