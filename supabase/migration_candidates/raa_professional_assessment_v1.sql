@@ -330,12 +330,12 @@ $function$
 CREATE FUNCTION internal.raa_pap_component_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
 DECLARE s public.exame_sessoes%ROWTYPE;
 BEGIN
- SELECT * INTO s FROM public.exame_sessoes WHERE id=CASE WHEN TG_OP='DELETE' THEN OLD.exame_sessao_id ELSE NEW.exame_sessao_id END FOR UPDATE;
+ SELECT * INTO s FROM public.exame_sessoes WHERE id=CASE WHEN TG_OP='DELETE' THEN OLD.exame_sessao_id ELSE NEW.exame_sessao_id END;
  IF TG_OP='DELETE' THEN
   IF s.tipo='pap' THEN RAISE EXCEPTION 'RAA_PAP_COMPONENT_IMMUTABLE' USING ERRCODE='23514'; END IF;
   RETURN OLD;
  END IF;
- IF (s.tipo='pap') IS DISTINCT FROM (NEW.codigo='classificacao_juri')
+ IF (coalesce(s.tipo,'')='pap') IS DISTINCT FROM (NEW.codigo='classificacao_juri')
  OR (s.tipo='pap' AND (NEW.escola_id IS DISTINCT FROM s.escola_id OR NEW.peso<>1 OR NEW.nota_max<>20 OR TG_OP='UPDATE'))
  THEN RAISE EXCEPTION 'RAA_PAP_COMPONENT_INVALID' USING ERRCODE='23514'; END IF;
  RETURN NEW;
@@ -357,6 +357,38 @@ BEGIN
  RETURN NEW;
 END $$;
 CREATE TRIGGER raa_pap_session_guard_v1 BEFORE UPDATE OR DELETE ON public.exame_sessoes FOR EACH ROW EXECUTE FUNCTION internal.raa_pap_session_guard_v1();
+
+-- Published PAP must be the exact consolidated, validated result of this act.
+-- This assertion runs even for a privileged writer at transaction end.
+CREATE FUNCTION internal.raa_pap_publication_check_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE s public.exame_sessoes%ROWTYPE; n integer;
+BEGIN
+ SELECT * INTO s FROM public.exame_sessoes WHERE id=NEW.id;
+ IF NOT FOUND OR s.tipo<>'pap' OR s.estado<>'publicada' THEN RETURN NEW; END IF;
+ IF jsonb_typeof(s.pap_acta) IS DISTINCT FROM 'object'
+ OR s.pap_acta->>'decisao_registada' IS NULL OR s.pap_acta->>'decisao_registada' NOT IN ('aprovado','reprovado')
+ OR NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id='archive-retention'
+ AND o.id=(s.pap_acta->>'object_id')::uuid AND o.version=s.pap_acta->>'version'
+ AND NOT o.is_delete_marker AND o.name=s.escola_id::text||'/raa-professional/v1/'||
+ s.pap_matricula_id::text||'/'||s.id::text||'/acta/'||(s.pap_acta->>'sha256'))
+ THEN RAISE EXCEPTION 'RAA_PAP_ACT_REQUIRED' USING ERRCODE='23514'; END IF;
+ SELECT count(*)::integer INTO n FROM public.exame_resultados r
+ JOIN public.exame_componentes c ON c.id=r.exame_componente_id AND c.escola_id=r.escola_id AND c.exame_sessao_id=r.exame_sessao_id
+ JOIN public.matriculas m ON m.id=r.matricula_id AND m.escola_id=r.escola_id AND m.aluno_id=r.aluno_id
+ WHERE r.escola_id=s.escola_id AND r.exame_sessao_id=s.id AND r.matricula_id=s.pap_matricula_id
+ AND r.alvo_pap AND r.estado='validado' AND r.nota BETWEEN 0 AND c.nota_max
+ AND c.codigo='classificacao_juri' AND c.peso=1 AND c.nota_max=20 AND m.session_id=s.ano_letivo_id;
+ IF n<>1 OR (SELECT count(*) FROM public.exame_componentes WHERE exame_sessao_id=s.id)<>1
+ OR (SELECT count(*) FROM public.exame_resultados WHERE exame_sessao_id=s.id)<>1
+ THEN RAISE EXCEPTION 'RAA_PAP_VALIDATED_RESULT_REQUIRED' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION internal.raa_pap_publication_check_v1() FROM PUBLIC,anon,authenticated,service_role;
+CREATE CONSTRAINT TRIGGER raa_pap_publication_check_v1 AFTER INSERT OR UPDATE OF estado ON public.exame_sessoes
+ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.tipo='pap' AND NEW.estado='publicada')
+ EXECUTE FUNCTION internal.raa_pap_publication_check_v1();
+
 CREATE FUNCTION internal.raa_pap_result_delete_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
 BEGIN
  IF OLD.alvo_pap THEN RAISE EXCEPTION 'RAA_PAP_RESULT_IMMUTABLE' USING ERRCODE='23514'; END IF;
