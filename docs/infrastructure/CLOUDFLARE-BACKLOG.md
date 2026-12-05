@@ -1,0 +1,141 @@
+# KLASSE — Cloudflare migration backlog
+
+**Fonte canónica de acompanhamento** | 2026-12-05 | PR [#553](https://github.com/moxi-edtech/moxi-edtech/pull/553) (Draft) | baseline auditado `da536c3165f3819634e0ee1c85a18735b8fd3357`.
+
+Os documentos anteriores preservam o histórico e os detalhes técnicos; em caso de divergência de **estado**, prevalece este backlog. Actualizar este arquivo na mesma PR que fecha cada item. Não confundir implementação, compilação, teste local, CI, homologação remota e autorização de produção.
+
+## Decisão arquitectural e invariantes
+
+- Substituir **hosting Vercel** por Cloudflare Workers (Landing, Auth, App); manter o mesmo Supabase de produção (PostgreSQL, Auth, Storage, Realtime, RLS, RPC e transacções). Não migrar para D1 nem introduzir acesso privilegiado directo por Hyperdrive.
+- Produção continua na Vercel. Sem alteração de DNS, rotas, segredos, jobs, dados escolares ou conta de produção antes de aprovação expressa. Sem alterações a FEXA/WAHA ou aos registos de e-mail.
+- **US$ 0 de custo incremental**: não activar Workers Paid, Containers, R2 pago ou qualquer recurso facturável. Se um requisito não couber nas quotas gratuitas, documentar o impedimento; manter workload na Vercel ou rever arquitectura com autorização explícita. Não reduzir segurança, validação fiscal ou qualidade para cumprir preço.
+- Homologação Supabase separada: `hjmcxqchhqrjxdwrootk`, PostgreSQL 17.12; produção `wjtifcpxxxotsbmvbgoq`, PostgreSQL 17.6. Apenas dados sintéticos e configuração de referência revista. Sem cópia de Auth, Storage, Vault, credenciais, dados pessoais ou jobs de produção.
+- Preservar pipeline Next.js e rollback Vercel; nenhuma obrigação de migrar todos os workloads se paridade ou custo não forem demonstrados.
+
+## Estado executivo verificado
+
+| Componente | Estado | Evidência |
+|---|---|---|
+| Inventário | Concluído | [Inventário e DNS](cloudflare-migration.md), sem cutover |
+| Workers reservados | Concluído (infraestrutura apenas) | [Staging](cloudflare-staging.md): 3 placeholders 503, sem bindings de aplicação; workers.dev/previews desactivados na última verificação |
+| Adaptador vinext | Parcial | 1.4.7; scanner landing 86%, auth 96%, web 87% → 91%; 453 páginas, 719 handlers, 29 layouts web; dependências React/Vite pré-release a homologar |
+| Builds locais anteriores | Parcial | Instalação frozen bem-sucedida; KB 5/5; três builds anteriores à integração nativa reportados; preview landing e auth HTTP 200, app sem validação funcional. Repetir contra head actual |
+| TypeScript Next | Parcial (evidência local) | [Extensões e TypeScript](cloudflare-staging-extensions.md): web/auth exit 0; landing exit 0 reportado na sessão local. Repetir em CI com head actual; não equivale a typecheck Worker |
+| Processador nativo | Parcial | [Commit 450cb6abb](https://github.com/moxi-edtech/moxi-edtech/commit/450cb6abb4c45a353cecaff882c5d11464c3fec3), 6/6 testes locais sintéticos; sem deploy nem build Docker comprovado |
+| Exportação e reconciliação | Concluído (preparação) | [Reconciliação](cloudflare-schema-reconciliation.md), 4 archives schema-only, exit 0, 8.519 entradas no archive da aplicação, nenhum item de dados |
+| Restauro/paridade | Bloqueado | Consulta Supabase de 2026-12-05: 0 tabelas public, 0 políticas public/storage, 0 auth.users, 0 storage.objects. Não existe commit de restauro confirmado |
+| CI | Bloqueado | Consulta GitHub Actions no baseline da PR: 9 workflows success, 4 failure; ver B08. Nenhum run push encontrado para esse SHA |
+| Deploy funcional/cutover | Pendente | Não autorizado. Vercel permanece activa |
+
+### Registo de evidências do banco
+
+- Produção: 405 tabelas em 9 schemas da aplicação, 357 em public, 402 com RLS, 62 FORCE RLS; 814 políticas da aplicação, 37 Storage; 4 triggers personalizadas Auth; 8 memberships na publicação de aplicação Realtime.
+- Captura read-only local mais recente reportada: 63 grupos canónicos, 596 relações (inclui views e sequências), 6.467 colunas, 2.034 constraints, 1.653 índices, 1.176 rotinas nos schemas de aplicação, 914 triggers não internas, 173 views (118 normais + 55 materializadas), 18 sequências, 22 grupos enum, 7 grupos de ACL default, 851 políticas incluindo Storage. As métricas de triggers do TOC e catálogo não usam a mesma contagem; reconciliar antes do restauro. Hashes incluem definições e ACLs normalizadas; não constituem prova de segurança funcional.
+- Arquivos locais preparados: `restore-guard.sql`, `apply-app.sql`, `apply-managed.sql`, `restore-publication.sql`, `restore-verify.sql`, `fresh-source-fingerprints.csv` no directório privado do Mac `/tmp/klasse-schema-retry-7o1olqrm`. Não estão no Git; não considerar /tmp persistente. Confirmar disponibilidade e checksums antes de retomar; reproduzir de forma segura se necessário.
+- O pedido de execução remota foi bloqueado antes de iniciar. O teste manual apresentou falha de senha; a ligação guardada foi posteriormente validada em read-only. O utilizador informou que repetiu o comando, mas a consulta posterior continua vazia; não assumir que o SQL foi aplicado. Obter código de saída e diagnóstico de uma execução autorizada. Não contornar o bloqueio nem dividir em migrações que percam atomicidade.
+
+## Backlog — ordem de execução
+
+P0 = bloqueador de segurança/viabilidade ou integridade; P1 = requisito funcional/operacional obrigatório para saída da Vercel; P2 = fase subsequente ou cutover, nunca implícito. Prioridade não substitui dependências.
+
+| ID | Prioridade | Trabalho | Estado | Depende de |
+|---|---|---|---|---|
+| B01 | P0 | Credenciais, identidade, TLS e isolamento staging | Parcial | — |
+| B02 | P0 | Exportar/reconciliar estrutura Supabase | Concluído (preparação) | B01 |
+| B03 | P0 | Restauro transaccional e fingerprints antes do COMMIT | Bloqueado | B01, B02 |
+| B04 | P0 | Fixtures, buckets e materialized views de staging | Pendente | B03 |
+| B05 | P0 | Auth, RLS, Storage, Realtime e cache multi-tenant | Pendente | B04, B09 |
+| B06 | P0 | Integridade académica e financeira sob concorrência | Pendente | B04, B05, B09 |
+| B07 | P0 | Dependências nativas e contratos fiscais/documentais | Parcial | B01 |
+| B08 | P0 | CI e builds de ambas as plataformas | Bloqueado | B07; pode começar em paralelo |
+| B09 | P0 | Workers privados, ambiente, segredos e deploy funcional | Pendente | B03, B07, B08 |
+| B10 | P0 | Viabilidade Free: bundle, CPU, memória, tráfego, custo | Pendente | B08, B09 |
+| B11 | P1 | Paridade de rotas, RSC, middleware, UI e mobile | Parcial | B08, B09 |
+| B12 | P1 | Integrações, scheduler e notificações | Pendente | B04, B05, B09 |
+| B13 | P1 | Observabilidade e benchmark Vercel/Workers | Pendente | B05, B06, B09, B10, B11 |
+| B14 | P2 | Downloads/Formação e workloads residuais | Pendente | B09, B10 |
+| B15 | P2 | Cutover faseado, rollback e aceitação de produção | Bloqueado | B05–B14 + aprovação explícita |
+
+### B01 — Identidade e ambiente isolado
+**Aceitação:** validar project refs, TLS verify-full, contas e ambientes build/runtime separados; segredos somente em armazenamento autorizado; cookies próprios de homologação, redirects e callbacks exclusivamente staging; nenhuma escrita de teste em produção. Confirmar protecção dos subdomínios, TLS e acesso autenticado; manter previews públicos desactivados. Manter credenciais fora do repo e logs.
+**Evidência:** preflights PostgreSQL read-only passaram; quatro extensões btree_gin 1.3, btree_gist 1.7, pg_trgm 1.6 e unaccent 1.1 instaladas apenas em staging. Vault gerido 0.3.2 vs 0.3.1, não fazer downgrade; pg_cron diferido. Falta validação de credenciais/runtime dos Workers, isolamento dos cookies e Access.
+
+### B02 — Exportação e reconciliação
+**Aceitação já satisfeita para preparação:** quatro archives schema-only com TOC/SQL legíveis, ausência de entradas de dados, owners/ACLs preservados, selecção de objectos geridos identificada, estrutura de produção sem alterações.
+**Evidência:** [da536c3](https://github.com/moxi-edtech/moxi-edtech/commit/da536c3165f3819634e0ee1c85a18735b8fd3357), archive principal 6.364.009 bytes, exportação principal 384,2s. Timeout externo anterior 240s → limite 1800s; locks 5s; sem bloqueios detectados durante amostragem. Não afirmar que a captura é uma única snapshot partilhada entre archives; reconfirmar ausência de drift no B03.
+
+### B03 — Restauro e paridade
+**Aceitação:** validar destino vazio e comparar fonte actual à captura; uma transacção com ON_ERROR_STOP e rollback automático perante qualquer erro ou diferença não aprovada; preservar objectos geridos Auth/Storage/Realtime e owners; aplicar apenas 37 políticas Storage, 4 triggers Auth, 8 memberships Realtime, ACLs e correcção de default grants de funções. Não sobrescrever schemas geridos nem mudar owners para contornar permissões. A publicação gerida de mensagens ausente em staging exige validação separada do Supabase. 55 matviews WITH NO DATA. Validar 63 grupos de fingerprint/contagens esperadas actualizadas, ACL efectiva (incluindo PUBLIC), RLS/FORCE, funções SECURITY DEFINER, índices, constraints, triggers e zero linhas de aplicação/Auth/Storage antes do COMMIT. Revalidar catálogos após COMMIT; demonstrar rollback negativo.
+**Evidência exigida:** exit 0 do cliente autorizado, resultado do gate `FINGERPRINT_AND_EMPTY_DATA_GATES_PASSED`, diferenças explicitamente revistas, relatório pós-commit e teste rollback. Guardas/SQL locais ainda não homologados integralmente; contagens não bastam. Não usar o conector para dividir a restauração: limite por chamada incompatível com arquivo único de ~5,4 MB.
+
+### B04 — Dados de teste e serviços geridos
+**Aceitação:** duas escolas sintéticas independentes, perfis e vínculos realistas, calendários, matrículas, pagamentos e recibos fictícios; buckets vazios de allowlist com configuração/regras revistas; inicialização de matviews necessárias após fixtures; jobs/outbound e webhooks desactivados ou sandbox explícito. Nenhum envio a contactos reais ou seed de dados de produção.
+**Evidência exigida:** seed reproduzível/idempotente, inventário de buckets/matviews, testes e contagem de tenants isolados.
+
+### B05 — Segurança e Auth
+**Aceitação:** login/SSO, logout, recuperação, alteração de senha inicial/temporária, revogação de JWT antigo e refresh; validar cookies, CSRF, CORS, redirects, APIs, RLS e RPC em todos os papéis, incluindo negativos de leitura/escrita entre A/B e utilizadores da mesma escola. Storage upload/download/signed URL/upsert; Realtime subscribe/reauthorize e revogação; testar cache autenticada por utilizador/escola, sem cache de dados privados, signed URLs ou cookies. Verificar rate limits por múltiplos isolates, trusted IP, logs sem PII, Supabase advisors e superfície SECURITY DEFINER, grants e views. Não considerar paridade com eventuais falhas existentes como certificação de segurança.
+**Evidência exigida:** matriz de papéis/recursos por tenant, respostas HTTP reais, testes adversariais com resultados esperados/observados, nenhuma fuga de dados.
+
+### B06 — Financeiro e académico
+**Aceitação:** matrícula, troca de classe e turma, atribuição docente, notas, frequência, provas, documentos e CRM/onboarding; propinas/serviços, validação de comprovativos, recibos, bolsas, transferências, fecho de caixa e desbloqueio de documentos. Testar idempotência, concorrência real em duas sessões, falhas injectadas e rollback; reconciliar totais e vínculos, impedir pagamento/recibo duplicado e autorização indevida; paridade de transacções/RPC.
+**Evidência exigida:** testes integrados autenticados, logs redigidos, reconciliação SQL e comparação Next/Vercel vs Worker com os mesmos fixtures.
+
+### B07 — Native runtime
+**Aceitação:** logo sharp, SAF-T xmllint com rejeição de DTD e fail-closed, pautas geral/anual, PDFs fiscais, boletins/certificados, admissões, horários/relatórios, nominal roster e ZIP/lote. Auditar fs/archiver, @react-pdf/renderer, pdf-lib, xlsx, AWS KMS, postgres, web-push, Inngest, Sentry e dependências Node-only; testar cada caminho real. Serviço nativo isolado/autenticado, sem segredos de banco, limites de tamanho/concorrência/timeout e tratamento de erro; nunca fallback Node incompatível dentro do Worker. Manter os workloads incompatíveis numa alternativa já disponível de custo zero se não houver opção Free validada. Containers Cloudflare não aprovados.
+**Evidência parcial:** commit 450cb6abb, testes locais 6/6 para logo, XML/DTD, duas pautas, auth; Docker/deploy não comprovados. Verificar cliente remoto obrigatório, caminho nativo DTD e todos os restantes consumidores. Exigir testes de integração reais e paridade de conteúdo, não só HTTP 200.
+
+### B08 — CI, builds e dependências
+**Aceitação:** frozen lockfile; build Next e vinext/Worker nas 3 apps com Node 24 compatível; typecheck Next e declarações Cloudflare isoladas; lint, testes integrais e segurança, sem enfraquecer asserções/fixtures. Validar efeitos de React 19.3.1/ESM/dependências rc, route manifest e Sentry; confirmar schema real de `defineWorker` para settings de privacidade; comparar OpenNext se bloqueios vinext persistirem.
+**Evidência:** scanner e testes locais históricos em [Compatibility](cloudflare-compatibility-report.md), [Staging](cloudflare-staging.md) e [Extensions](cloudflare-staging-extensions.md). CI no baseline da PR: 9 sucessos e 4 falhas, todos completed.
+**Falhas a investigar (não assumir causa):**
+- KLASSE IA Usability Gate
+- Balcao Performance Budgets
+- Portal Visual Fixture Screenshots
+- Balcao Nice-to-have Regression
+
+Sucessos observados: Next.js Route Segment Integrity, Vercel Monorepo Deployment Guard, KF2 Search Audit, Theme Switcher Guard, KLASSE IA Clean Chat Browser, Balcao academic operations, Command Center Contextual, Provas pedagógicas — segurança e impressão, Command Center Explorer. Consultar [Checks da PR](https://github.com/moxi-edtech/moxi-edtech/pull/553/checks). Após alterações, exigir evidências do novo SHA, não reutilizar sucesso anterior. Sem merge com falhas relevantes.
+
+### B09 — Worker staging funcional
+**Aceitação:** substituir os 3 placeholders `klasse-landing-homologacao`, `klasse-auth-homologacao`, `klasse-app-homologacao` por builds verificados; credenciais de deploy autorizadas para conta KLASSE; ambiente e bindings exclusivos de staging. Verificar settings workersDev/previewUrls segundo versão instalada, Access ou mecanismo equivalente, TLS e domínios de homologação; fail closed para pedidos sem autorização. Variáveis de auth, K12, formação e cookies apontam somente para destinos staging. Nenhum cron, produção ou domínio público activado implicitamente.
+**Evidência exigida:** versões dos Workers, relatório de configuração sem segredos, 200/401/403 esperados, chamadas autenticadas reais, prova de ausência de acesso não autorizado. Hoje só placeholders, não deploy funcional.
+
+### B10 — Limites gratuitos
+**Aceitação:** confirmar limites oficiais actuais (não usar valores históricos como garantia), tamanho comprimido e descomprimido de upload, startup, CPU, memória, requests diários agregados da conta, logs, bandwidth e quotas Supabase; medir tráfego concorrente representativo. Validar plano/billing e ausência de despesas incrementais; detectar risco de saturação e definir fallback. Medições locais não substituem deploy real. Limites Free não devem ser contornados ou tratados como upgrade autorizado.
+**Evidência parcial:** [Free Gates](cloudflare-free-staging-gates.md); artefactos anteriores sem mapas de 1,43 / 1,42 / 29,44 MiB (landing/auth/app), não são tamanhos finais de upload. Containers exigiam plano pago na verificação anterior. Quotas exactas e métricas reais por obter. [Limites oficiais](https://developers.cloudflare.com/workers/platform/limits/).
+
+### B11 — Paridade funcional
+**Aceitação:** manifest de rotas, redirects/rewrites/headers, middleware matchers, SSR/RSC, Server Actions, streaming, uploads, assets e downloads; testes de navegação mobile/desktop, acessibilidade, rotas 404/500 e fluxo dos portais; UI e experiência sem regressões. Verificar analytics Vercel/alternativa, imagens/Draco e loaders sem editar assets vendorizados por pressuposto. Comparar efeitos de adaptação ESM.
+**Evidência parcial:** mudança de _document para src/pages corrigiu detecção App Router; KB 5/5 local; landing e auth previews 200 com configuração fictícia. App funcional e cobertura autenticada não comprovados.
+
+### B12 — Jobs e integrações
+**Aceitação:** mapear produtores, consumidores, autorização, locks, outbox, retries e idempotência; validar Inngest, web push, e-mail, integrações e callbacks em sandbox. Schedules existentes UTC: `/api/jobs/outbox` 05 06, `/api/jobs/subscriptions/reminders` 00 08, `/api/cron/ai/calendar-alerts` 00 07. Preservar Vercel como único owner em produção até switch coordenado; testar falha, retry, deduplicação e recuperação de execuções perdidas. Sem jobs duplicados nem notificações reais durante staging.
+**Evidência exigida:** inventário de jobs, teste de exclusão mútua/dedup, plano de handover e rollback de scheduler.
+
+### B13 — Observabilidade e desempenho
+**Aceitação:** baseline Vercel e Cloudflare com workloads equivalentes, p50/p95/p99, erros, cold starts, CPU/memória, cache, latência Supabase e rede representativa de Angola quando viável. Traces/telemetria com correlação e redacção; testar limites, alertas e resposta a falhas. Definir limiares mensuráveis de aceitação antes do teste, sem inventar resultados; desempenho pelo menos equivalente ao baseline nos fluxos críticos acordados.
+**Evidência exigida:** relatório comparativo reproduzível, resultados reais de Worker, limiares aprovados e sem regressão de segurança/custo.
+
+### B14 — Downloads, Formação e workloads residuais
+**Aceitação:** confirmar repositórios, projectos, domínios, dependências e custos de downloads.klasse.ao / formacao.klasse.ao; reproduzir comportamento ou registar permanência justificada na Vercel. Verificar todos os workloads residuais antes de anunciar saída total. Não alterar serviços fora do escopo.
+**Evidência exigida:** inventário actualizado, testes por workload, decisão explícita de migração ou retenção e custo.
+
+### B15 — Cutover e rollback
+**Aceitação:** B05–B14 aprovados conforme aplicabilidade; B01–B04 fechados; aprovação expressa do utilizador, snapshot DNS/TTL, runbook com reversão testada de rotas, DNS, TLS, jobs e releases. Primeiro landing pública, depois Auth/App de forma coordenada; preservar Vercel e banco original. Monitorizar erros, Auth, dados, pagamentos e custos na janela acordada; rollback se limites forem ultrapassados. Não apagar projectos Vercel até estabilidade confirmada e verificação de workloads restantes.
+**Evidência exigida:** aprovação, checklist assinada, IDs de deploy, DNS antes/depois, smoke tests, métricas, confirmação sem duplicação de jobs e relatório de observação. Não considerar merge da PR autorização de cutover.
+
+## Regra de encerramento e manutenção
+
+Cada item só muda para **Concluído** quando os critérios de aceitação forem verificados e a evidência incluir data, SHA ou versão, ambiente/project ref, comando/teste e resultado real (link de CI/deploy ou registo redigido). Se não houver evidência, usar Pendente/Parcial/Bloqueado; se houver divergência histórica, preservar o registo e corrigi-lo aqui. Não incluir credenciais, PII, arquivos SQL privados ou logs sensíveis no repositório.
+
+**Próxima sequência:** B03 (diagnóstico do restauro autorizado e gate de paridade); B07/B08 em paralelo sem interferir na produção; B04 após COMMIT; B09 após dependências; B05/B06/B10/B11/B12; B13/B14; B15 somente com aprovação. Prioridades e dependências propostas para orientar execução, não autorização de mudanças de produção.
+
+## Referências históricas
+- [Inventário e plano](cloudflare-migration.md)
+- [Relatório de compatibilidade](cloudflare-compatibility-report.md)
+- [Implementação de staging](cloudflare-staging.md)
+- [Free staging gates](cloudflare-free-staging-gates.md)
+- [Extensões e TypeScript](cloudflare-staging-extensions.md)
+- [Fingerprints iniciais](cloudflare-schema-fingerprints.json) — não são os 63 grupos canónicos da captura local posterior.
+- [Reconciliação](cloudflare-schema-reconciliation.md)
+
+Esses arquivos são evidências históricas, não listas concorrentes de estado. O backlog canónico é este documento.
