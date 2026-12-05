@@ -240,7 +240,7 @@ export function BalcaoAcademicOperations({ matriculaId, preferredDisciplineId, p
         {ctx.professional.componentes.map((component) => <div key={component.matriz_id + (component.turma_disciplina_id ?? "")} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-sm">
           <div><p className="font-medium">{component.tipo === "estagio" ? "Estágio curricular" : "Projecto tecnológico"}</p>
             <p className="text-xs text-muted-foreground">{component.estado === "sem_vinculo" ? "Disciplina por vincular" : component.modelo_estado === "legado_com_instrumentos" ? "Instrumentos anteriores por conferir" : component.avaliacoes === 0 ? "Avaliações por elaborar" : component.notas_registadas + "/" + component.avaliacoes + " notas registadas"}</p></div>
-          {component.tipo === "estagio" && component.turma_disciplina_id && ctx.can_manage && ctx.ano_ativo && ctx.source.ativo && ctx.source.status === "ativo" && component.avaliacoes === 0 && allowParticipantResolution && <button type="button" disabled={saving || loading} onClick={() => setStagePreparation({ td: component.turma_disciplina_id!, period: "" })} className="min-h-10 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-white">Preparar estágio</button>}
+          {component.tipo === "estagio" && component.turma_disciplina_id && ctx.can_manage && ctx.ano_ativo && ctx.source.ativo && ctx.source.status === "ativo" && component.avaliacoes === 0 && allowParticipantResolution && <button type="button" disabled={saving || loading} onClick={() => setStagePreparation({ td: component.turma_disciplina_id!, period: "" })} className="min-h-10 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-klasse-gold-900 disabled:opacity-50">Preparar estágio</button>}
           {component.estado === "pendente_registos" && component.modelo_estado !== "legado_com_instrumentos" && component.avaliacoes > 0 && ctx.turma_disciplinas.some(d => d.id === component.turma_disciplina_id && d.avaliacao_disciplina_id) && ctx.can_manage && ctx.ano_ativo && ctx.source.ativo && ctx.source.status === "ativo" && allowParticipantResolution && <button type="button" disabled={saving || loading} onClick={() => { const id = ctx.turma_disciplinas.find(d => d.id === component.turma_disciplina_id)?.avaliacao_disciplina_id; if (id) onLancarNota(null, id); }} className="min-h-10 rounded-xl border border-border px-3 py-2 text-sm font-medium">Conferir notas</button>}
         </div>)}
         {stagePreparation && <div className="space-y-2 rounded-xl border border-border p-3">
@@ -251,7 +251,7 @@ export function BalcaoAcademicOperations({ matriculaId, preferredDisciplineId, p
             </select>
           </label>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={saving || loading || !stagePreparation.period} onClick={() => void prepareStage()} className="min-h-10 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-white">Preparar instrumentos</button>
+            <button type="button" disabled={saving || loading || !stagePreparation.period} onClick={() => void prepareStage()} className="min-h-10 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-klasse-gold-900 disabled:opacity-50">Preparar instrumentos</button>
             <button type="button" disabled={saving} onClick={() => setStagePreparation(null)} className={inputClass}>Cancelar</button>
           </div>
         </div>}
