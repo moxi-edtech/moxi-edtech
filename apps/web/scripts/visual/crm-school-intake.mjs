@@ -96,17 +96,35 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await section.getByText("Dados institucionais · Validado",{exact:true}).waitFor();
  const contacts=page.locator("details").filter({hasText:"Contactos dos responsáveis"});
  await contacts.locator("summary").click();
+ await contacts.getByRole("button",{name:"Preparar correcção"}).click();
+ await contacts.getByLabel("Telefone",{exact:true}).check();
  await contacts.getByLabel("Motivo da correcção").fill("Confirme o telefone");
  await contacts.getByRole("button",{name:"Pedir correcção"}).click();
  await contacts.getByText("Contactos dos responsáveis · A corrigir",{exact:true}).waitFor();
  await open();
- await page.getByText("Confirme o telefone",{exact:true}).waitFor();
- await select("Contactos dos responsáveis","Rever").click();
+ await page.getByText("Tem 1 informação por corrigir",{exact:true}).waitFor();
+ await page.getByText(/Campos a corrigir: Telefone/).waitFor();
+ await page.getByRole("button",{name:"Ver correcções"}).click();
+ await select("Contactos dos responsáveis","Corrigir").click();
  assert.equal(await page.getByLabel("E-mail",{exact:true}).inputValue(),"qa@test.invalid");
  await page.getByLabel("Telefone",{exact:true}).fill("923000003");
- await page.getByRole("button",{name:"Guardar e enviar"}).click();
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ assert.equal(await page.getByLabel("Telefone",{exact:true}).inputValue(),"923000003");
+ await page.getByRole("button",{name:"Reenviar correcção"}).click();
  await select("Contactos dos responsáveis","Rever").waitFor();
  assert.equal(entries.find(v=>v.section==="contactos").revision,2);
+ assert.equal(await page.getByText("Tem 1 informação por corrigir",{exact:true}).count(),0);
+ // A new review arrives while the portal is already open.
+ const institutionEntry=entries.find(v=>v.section==="instituicao");
+ institutionEntry.status="corrigir";institutionEntry.reason="Campos a corrigir: NIF\nConfirme o NIF";
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await page.getByText("Tem 1 informação por corrigir",{exact:true}).waitFor();
+ await select("Dados institucionais","Corrigir").click();
+ assert.equal(await institutional.locator('input[name="escola_nif"]').getAttribute("aria-invalid"),"true");
+ assert.equal(await institutional.locator('input[name="escola_nif"]').inputValue(),"123456789");
+ assert.equal(await institutional.locator('input[name="escola_provincia"]').getAttribute("aria-invalid"),null);
+ await institutional.getByRole("button",{name:"Fechar",exact:true}).click();
+
  await page.getByText("Lista de alunos e turmas",{exact:true}).locator("..").getByRole("button",{name:"Enviar",exact:true}).click();
  await page.getByLabel("Escolher ficheiro").setInputFiles({name:"alunos-qa.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4 synthetic fixture")});
  await page.getByRole("button",{name:"Enviar ficheiro"}).click();

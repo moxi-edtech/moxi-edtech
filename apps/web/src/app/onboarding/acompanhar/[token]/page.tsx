@@ -118,6 +118,7 @@ const convertToCsvFile = (headers: string[], rows: any[], fileName: string): Fil
 
 export default function OnboardingAcompanharPage({params}:{params:Promise<{token:string}>}) {
  const {token}=use(params);
+ const [correctionCount,setCorrectionCount]=useState(0),[intakeRefresh,setIntakeRefresh]=useState(0);
  const [loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[loadError,setLoadError]=useState("");
  const [request,setRequest]=useState<RequestData|null>(null),[steps,setSteps]=useState<SchoolStep[]>([]),[uploads,setUploads]=useState<SchoolUpload[]>([]);
  const [commercialTerms,setCommercialTerms]=useState<CommercialTerms|null>(null);
@@ -145,7 +146,7 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
   }catch(e){if(generation===loadGeneration.current){setLoadError(e instanceof Error?e.message:"Não foi possível carregar o pedido.");setRequest(null);setUploads([]);setHelpMessages([]);setCommercialTerms(null);}}
   finally{if(generation===loadGeneration.current){setLoading(false);setRefreshing(false);}}
  };
- useEffect(()=>{setLoading(true);setUploadOpen(false);setSelectedFile(null);setIsEditingErrors(false);void loadData();return()=>{loadGeneration.current++;};},[token]);
+ useEffect(()=>{setCorrectionCount(0);setLoading(true);setUploadOpen(false);setSelectedFile(null);setIsEditingErrors(false);void loadData();return()=>{loadGeneration.current++;};},[token]);
  const startUpload=(category:DocumentCategory,stepCode="planilhas")=>{
   if(uploading||!allowedSteps.some(s=>s.step_code===stepCode))return;
   setSelectedStep(stepCode);setCategoria(category);setCheckModel(false);setSelectedFile(null);setValidationErrors([]);setInvalidRows([]);setStagedRows([]);setIsEditingErrors(false);setUploadOpen(true);
@@ -515,11 +516,12 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
   <header className="sticky top-0 z-20 border-b border-border bg-background">
    <div className="mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
     <div className="flex items-center gap-2"><Image src="/logo-klasse-ui.png" alt="" width={32} height={32} className="h-8 w-8 object-contain"/><span className="text-lg font-bold tracking-tight text-klasse-green dark:text-klasse-green-300">KLASSE</span></div>
-    <div className="flex items-center gap-2"><button aria-label="Actualizar acompanhamento" disabled={refreshing||uploading} onClick={()=>void loadData()} className={secondary}><RefreshCw size={16} className={refreshing?"animate-spin":""}/><span className="hidden sm:inline">Actualizar</span></button>{!cancelled&&<button type="button" className={secondary} onClick={()=>{const el=document.getElementById("ajuda") as HTMLDetailsElement|null;if(el){el.open=true;el.scrollIntoView({block:"start",behavior:"smooth"});}}}><Headset size={16}/> Ajuda</button>}</div>
+    <div className="flex items-center gap-2"><button aria-label="Actualizar acompanhamento" disabled={refreshing||uploading} onClick={()=>{setIntakeRefresh(v=>v+1);void loadData();}} className={secondary}><RefreshCw size={16} className={refreshing?"animate-spin":""}/><span className="hidden sm:inline">Actualizar</span></button>{!cancelled&&<button type="button" className={secondary} onClick={()=>{const el=document.getElementById("ajuda") as HTMLDetailsElement|null;if(el){el.open=true;el.scrollIntoView({block:"start",behavior:"smooth"});}}}><Headset size={16}/> Ajuda</button>}</div>
    </div>
   </header>
   <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
    <div className="space-y-1"><p className="text-sm text-muted-foreground">Implementação da escola</p><h1 className="break-words text-2xl font-bold text-klasse-green dark:text-klasse-green-300 sm:text-3xl">{request.escola_nome}</h1></div>
+   {!cancelled&&!active&&correctionCount>0&&<section role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-4"><AlertCircle size={22} className="shrink-0 text-rose-700 dark:text-rose-300"/><div className="min-w-0 flex-1"><p className="font-semibold">{correctionCount===1?"Tem 1 informação por corrigir":`Tem ${correctionCount} informações por corrigir`}</p><p className="text-sm text-muted-foreground">Consulte o pedido da equipa KLASSE e reenvie os dados.</p></div><button type="button" className={primary} onClick={()=>document.getElementById("informacoes-implementacao")?.scrollIntoView({block:"start",behavior:"smooth"})}>Ver correcções <ArrowRight size={16}/></button></section>}
    <section className={`${panel} space-y-4`} aria-label="Progresso da implementação">
     <div className="flex items-start justify-between gap-3"><div><h2 className="text-base font-semibold sm:text-lg">{progress.title}</h2><p className="mt-1 text-sm text-muted-foreground">{cancelled?"Este pedido já não está em curso.":active?operational?"A sua escola pode começar a utilizar o KLASSE.":"Entre no portal da escola para continuar a preparação.":needsCorrection.length?"Existem documentos que precisam de correcção.":nextStep?.owner_type==="escola"?"Veja abaixo o que pode enviar.":"A equipa KLASSE está a acompanhar o pedido."}</p></div>{!cancelled&&progress.total>0&&<span className="shrink-0 text-xl font-bold text-klasse-green dark:text-klasse-green-300">{progress.percent}%</span>}</div>
     {!cancelled&&progress.total>0&&<><div role="progressbar" aria-label="Etapas concluídas" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-klasse-green" style={{width:`${progress.percent}%`}}/></div><p className="text-xs text-muted-foreground">{progress.completed} de {progress.total} etapas concluídas</p></>}
@@ -527,7 +529,7 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
    </section>
    {!cancelled&&<div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-4">
-     {["pendente","em_configuracao"].includes(request.status)&&<SchoolIntakeForm key={token} token={token} schoolName={request.escola_nome} onSaved={()=>void loadData()}/>}
+     {["pendente","em_configuracao"].includes(request.status)&&<SchoolIntakeForm key={token} token={token} schoolName={request.escola_nome} onSaved={()=>void loadData()} onCorrectionCount={setCorrectionCount} refreshVersion={intakeRefresh}/>}
      <section className={`${panel} space-y-4`} aria-labelledby="documentos-heading">
       <div><h2 id="documentos-heading" className="text-lg font-semibold">O que precisamos de si</h2><p className="mt-1 text-sm text-muted-foreground">{canUpload?"Utilize os ficheiros que a sua escola já possui.":"Não há novos envios disponíveis neste momento."}</p></div>
       <div className="divide-y divide-border">
