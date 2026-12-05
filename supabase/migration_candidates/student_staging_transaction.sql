@@ -15,6 +15,8 @@ BEGIN
  OR m.staging_revision IS DISTINCT FROM p_expected_revision
  OR EXISTS(SELECT 1 FROM public.alunos WHERE escola_id=p_escola_id AND import_id=p_import_id)
  OR EXISTS(SELECT 1 FROM public.matriculas WHERE escola_id=p_escola_id AND import_id=p_import_id)
+ OR EXISTS(SELECT 1 FROM public.cursos WHERE escola_id=p_escola_id AND import_id=p_import_id)
+ OR EXISTS(SELECT 1 FROM public.turmas WHERE escola_id=p_escola_id AND import_id=p_import_id)
  THEN RAISE EXCEPTION 'STAGING_CONFLICT' USING ERRCODE='40001'; END IF;
  IF EXISTS(SELECT 1 FROM public.staging_alunos WHERE import_id=p_import_id AND escola_id IS DISTINCT FROM p_escola_id)
  THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
@@ -94,4 +96,149 @@ REVOKE INSERT,UPDATE,DELETE ON public.staging_alunos FROM authenticated,anon,PUB
 REVOKE UPDATE ON public.import_migrations FROM authenticated,anon,PUBLIC;
 GRANT UPDATE(file_name) ON public.import_migrations TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.importar_alunos_v4(uuid,uuid,text,date),public.importar_alunos(uuid,uuid,integer),public.importar_alunos_v2(uuid,integer,uuid,jsonb) FROM authenticated,anon,PUBLIC;
+
+-- Every staging consumer uses this parent-row fence. Only the private
+-- implementation runs with elevated privileges; the public API is invoker.
+CREATE FUNCTION klasse_private.lock_student_import(p_import_id uuid,p_escola_id uuid,p_revision uuid,p_for_backfill boolean)
+RETURNS public.import_migrations LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE m public.import_migrations%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin']::text[]),false)
+ THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ SELECT * INTO m FROM public.import_migrations WHERE id=p_import_id AND escola_id=p_escola_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ IF m.crm_source_upload_id IS NOT NULL OR
+ (p_for_backfill AND (m.status IS DISTINCT FROM 'validado' OR m.staging_revision IS NULL OR m.staging_revision IS DISTINCT FROM p_revision OR m.processed_at IS NOT NULL))
+ OR (NOT p_for_backfill AND m.status IS DISTINCT FROM 'imported')
+ OR EXISTS(SELECT 1 FROM public.staging_alunos WHERE import_id=p_import_id AND escola_id IS DISTINCT FROM p_escola_id)
+ THEN RAISE EXCEPTION 'STAGING_CONFLICT' USING ERRCODE='40001'; END IF;
+ RETURN m;
+END; $;
+REVOKE ALL ON FUNCTION klasse_private.lock_student_import(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+
+CREATE FUNCTION klasse_private.backfill_student_structure(p_import_id uuid,p_escola_id uuid,p_revision uuid,p_apply boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE m public.import_migrations%ROWTYPE; r record; c_id uuid; y_id uuid; c_count int; t_count int; n int; created_courses int:=0; created_turmas int:=0; invalid_count int; courses jsonb:='[]'; turmas jsonb:='[]'; missing_courses text[]:='{}';
+BEGIN
+ m:=klasse_private.lock_student_import(p_import_id,p_escola_id,p_revision,true);
+ IF p_apply IS NULL THEN RAISE EXCEPTION 'INVALID_INPUT' USING ERRCODE='22023'; END IF;
+ -- Do not return raw_data or student PII. No 1000-row cap.
+ SELECT count(*) INTO invalid_count FROM public.staging_alunos s
+ WHERE s.import_id=p_import_id AND s.escola_id=p_escola_id AND
+ (s.turma_codigo IS NULL OR s.turma_codigo !~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3} OR s.ano_letivo IS NULL);
+ FOR r IN SELECT DISTINCT s.ano_letivo AS ano,s.turma_codigo AS code,split_part(s.turma_codigo,'-',1) AS course
+ FROM public.staging_alunos s WHERE s.import_id=p_import_id AND s.escola_id=p_escola_id
+ AND s.turma_codigo ~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3} AND s.ano_letivo IS NOT NULL ORDER BY 1,2
+ LOOP
+  SELECT count(*),(array_agg(a.id))[1] INTO n,y_id FROM public.anos_letivos a WHERE a.escola_id=p_escola_id AND a.ano=r.ano;
+  IF n<>1 THEN RAISE EXCEPTION 'ACADEMIC_YEAR_AMBIGUOUS' USING ERRCODE='23514'; END IF;
+  SELECT count(*),(array_agg(c.id))[1] INTO c_count,c_id FROM public.cursos c WHERE c.escola_id=p_escola_id AND (c.course_code=r.course OR c.codigo=r.course);
+  IF c_count>1 THEN RAISE EXCEPTION 'COURSE_AMBIGUOUS' USING ERRCODE='23514'; END IF;
+  IF c_count=0 THEN
+   IF NOT r.course=ANY(missing_courses) THEN
+    courses:=courses||jsonb_build_array(jsonb_build_object('codigo',r.course,'nome','Curso Importado '||r.course));
+    missing_courses:=array_append(missing_courses,r.course);
+   END IF;
+   IF p_apply THEN
+    INSERT INTO public.cursos(escola_id,codigo,course_code,nome,status_aprovacao,import_id)
+    VALUES(p_escola_id,r.course,r.course,'Curso Importado '||r.course,'rascunho',p_import_id)
+    ON CONFLICT DO NOTHING RETURNING id INTO c_id;
+    IF FOUND THEN created_courses:=created_courses+1;
+    ELSE
+     SELECT count(*),(array_agg(c.id))[1] INTO c_count,c_id FROM public.cursos c WHERE c.escola_id=p_escola_id AND (c.course_code=r.course OR c.codigo=r.course);
+     IF c_count<>1 THEN RAISE EXCEPTION 'COURSE_CONFLICT' USING ERRCODE='40001'; END IF;
+    END IF;
+   END IF;
+  END IF;
+  SELECT count(*) INTO t_count FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND (t.turma_codigo=r.code OR t.turma_code=r.code);
+  IF t_count>1 OR EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND (t.turma_codigo=r.code OR t.turma_code=r.code) AND (c_id IS NULL OR t.curso_id IS DISTINCT FROM c_id OR t.ano_letivo_id IS DISTINCT FROM y_id))
+  THEN RAISE EXCEPTION 'TURMA_CONFLICT' USING ERRCODE='23514'; END IF;
+  IF t_count=0 THEN
+   turmas:=turmas||jsonb_build_array(jsonb_build_object('nome',r.code,'turma_codigo',r.code,'ano_letivo',r.ano));
+   IF p_apply THEN
+    INSERT INTO public.turmas(escola_id,nome,ano_letivo,ano_letivo_id,session_id,turno,curso_id,turma_codigo,turma_code,classe_num,letra,status_validacao,import_id,capacidade_maxima)
+    VALUES(p_escola_id,r.code,r.ano,y_id,y_id,split_part(r.code,'-',3),c_id,r.code,r.code,split_part(r.code,'-',2)::int,split_part(r.code,'-',4),'rascunho',p_import_id,70)
+    ON CONFLICT DO NOTHING;
+    IF FOUND THEN created_turmas:=created_turmas+1;
+    ELSE
+     IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND t.turma_codigo=r.code AND t.curso_id=c_id AND t.ano_letivo_id=y_id)
+     THEN RAISE EXCEPTION 'TURMA_CONFLICT' USING ERRCODE='40001'; END IF;
+    END IF;
+   END IF;
+  END IF;
+ END LOOP;
+ RETURN jsonb_build_object('ok',true,'preview',jsonb_build_object('cursos',courses,'turmas',turmas,'ignored_count',invalid_count),
+ 'created',jsonb_build_object('cursos',created_courses,'turmas',created_turmas,'ignored_rows',invalid_count));
+END; $;
+REVOKE ALL ON FUNCTION klasse_private.backfill_student_structure(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION klasse_private.backfill_student_structure(uuid,uuid,uuid,boolean) TO authenticated;
+CREATE FUNCTION public.backfill_student_structure(p_import_id uuid,p_escola_id uuid,p_revision uuid,p_apply boolean)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $ SELECT klasse_private.backfill_student_structure(p_import_id,p_escola_id,p_revision,p_apply) $;
+REVOKE ALL ON FUNCTION public.backfill_student_structure(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.backfill_student_structure(uuid,uuid,uuid,boolean) TO authenticated;
+
+-- Exact turma code and year; never infer section from the display name, or
+-- identify a student via a shared phone/email. Use canonical enrollment RPC.
+CREATE FUNCTION klasse_private.enroll_student_staging(p_import_id uuid,p_escola_id uuid,p_turma_id uuid,p_expected_code text,p_expected_year integer)
+RETURNS TABLE(success_count integer,error_count integer,errors jsonb) LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE m public.import_migrations%ROWTYPE; t public.turmas%ROWTYPE; r record; a_id uuid; existing_id uuid; existing_status text; existing_turma uuid; existing_active boolean; n int; successes int:=0; failures int:=0; issues jsonb:='[]'; resolved uuid[]:='{}'; enrolled jsonb;
+BEGIN
+ m:=klasse_private.lock_student_import(p_import_id,p_escola_id,NULL,false);
+ PERFORM internal.archived_identity_fence(p_escola_id);
+ SELECT * INTO t FROM public.turmas WHERE id=p_turma_id AND escola_id=p_escola_id FOR UPDATE;
+ IF NOT FOUND OR t.turma_codigo IS NULL OR t.turma_codigo !~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3} OR t.ano_letivo IS NULL OR t.session_id IS NULL
+ OR (p_expected_code IS NOT NULL AND t.turma_codigo IS DISTINCT FROM p_expected_code)
+ OR (p_expected_year IS NOT NULL AND t.ano_letivo IS DISTINCT FROM p_expected_year)
+ OR t.status_validacao IS DISTINCT FROM 'ativo' OR lower(t.status_fecho) NOT IN ('aberto','open')
+ THEN RAISE EXCEPTION 'TURMA_CONTEXT_MISMATCH' USING ERRCODE='23514'; END IF;
+ FOR r IN SELECT * FROM public.staging_alunos s WHERE s.import_id=p_import_id AND s.escola_id=p_escola_id AND s.ano_letivo=t.ano_letivo AND s.turma_codigo=t.turma_codigo ORDER BY s.id
+ LOOP
+  BEGIN
+   a_id:=NULL;
+   -- Legacy student number can identify a unique same-tenant student from
+   -- the import, but the canonical resolver must still verify name/DOB/BI.
+   IF nullif(btrim(r.numero_processo),'') IS NOT NULL THEN
+    SELECT count(*),(array_agg(a.id))[1] INTO n,a_id FROM public.alunos a WHERE a.escola_id=p_escola_id AND a.deleted_at IS NULL
+    AND a.numero_processo_legado=btrim(r.numero_processo);
+    IF n>1 THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+    IF a_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.alunos a WHERE a.id=a_id AND a.data_nascimento=r.data_nascimento) THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+   END IF;
+   a_id:=internal.resolve_student_identity(p_escola_id,r.nome,r.data_nascimento,coalesce(nullif(btrim(r.bi_numero),''),nullif(btrim(r.bi),'')),NULL,a_id);
+   IF a_id IS NULL OR a_id=ANY(resolved) THEN RAISE EXCEPTION 'STUDENT_IDENTITY_CONFLICT' USING ERRCODE='P0001'; END IF;
+   resolved:=array_append(resolved,a_id);
+   SELECT mm.id,mm.status,mm.turma_id,mm.ativo INTO existing_id,existing_status,existing_turma,existing_active FROM public.matriculas mm WHERE mm.escola_id=p_escola_id AND mm.aluno_id=a_id AND mm.ano_letivo=t.ano_letivo FOR UPDATE;
+   IF FOUND THEN
+    IF existing_turma IS DISTINCT FROM t.id OR existing_status IS DISTINCT FROM 'ativo' OR NOT existing_active
+    THEN RAISE EXCEPTION 'ENROLLMENT_EXISTING_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+   END IF;
+   enrolled:=public.matricula_criar_confirmar_por_turma_v1(p_escola_id,a_id,t.id,t.session_id,t.classe_id,t.curso_id);
+   IF enrolled->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'ENROLLMENT_FAILED' USING ERRCODE='23514'; END IF;
+   IF enrolled->>'idempotent'='false' THEN
+    UPDATE public.matriculas SET import_id=p_import_id WHERE id=(enrolled->'matricula'->>'id')::uuid AND escola_id=p_escola_id AND import_id IS NULL;
+   END IF;
+   successes:=successes+1;
+  EXCEPTION WHEN OTHERS THEN
+   IF SQLSTATE IN ('40001','40P01','42501') THEN RAISE; END IF;
+   failures:=failures+1;
+   issues:=issues||jsonb_build_array(jsonb_build_object('staging_id',r.id,'row_number',r.row_number,'erro',CASE WHEN SQLERRM='STUDENT_IDENTITY_CONFLICT' THEN 'STUDENT_IDENTITY_CONFLICT' WHEN SQLERRM='ENROLLMENT_EXISTING_REVIEW_REQUIRED' THEN 'ENROLLMENT_EXISTING_REVIEW_REQUIRED' ELSE 'ENROLLMENT_REVIEW_REQUIRED' END));
+  END;
+ END LOOP;
+ IF successes+failures=0 THEN RAISE EXCEPTION 'NO_MATCHING_STAGING_ROWS' USING ERRCODE='23514'; END IF;
+ RETURN QUERY SELECT successes,failures,issues;
+END; $;
+REVOKE ALL ON FUNCTION klasse_private.enroll_student_staging(uuid,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION klasse_private.enroll_student_staging(uuid,uuid,uuid,text,integer) TO authenticated;
+-- Maintain HTTP/RPC contracts while replacing unsafe legacy implementation.
+CREATE OR REPLACE FUNCTION public.matricular_em_massa(p_import_id uuid,p_escola_id uuid,p_curso_codigo text,p_classe_numero integer,p_turno_codigo text,p_turma_letra text,p_ano_letivo integer,p_turma_id uuid)
+RETURNS TABLE(success_count integer,error_count integer,errors jsonb) LANGUAGE sql SECURITY INVOKER SET search_path='' AS $
+ SELECT * FROM klasse_private.enroll_student_staging(p_import_id,p_escola_id,p_turma_id,
+ upper(p_curso_codigo)||'-'||p_classe_numero::text||'-'||upper(p_turno_codigo)||'-'||upper(p_turma_letra),p_ano_letivo)
+$;
+CREATE OR REPLACE FUNCTION public.matricular_em_massa_por_turma(p_import_id uuid,p_escola_id uuid,p_turma_id uuid)
+RETURNS TABLE(success_count integer,error_count integer,errors jsonb) LANGUAGE sql SECURITY INVOKER SET search_path='' AS $
+ SELECT * FROM klasse_private.enroll_student_staging(p_import_id,p_escola_id,p_turma_id,NULL,NULL)
+$;
+REVOKE ALL ON FUNCTION public.matricular_em_massa(uuid,uuid,text,integer,text,text,integer,uuid),public.matricular_em_massa_por_turma(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.matricular_em_massa(uuid,uuid,text,integer,text,text,integer,uuid),public.matricular_em_massa_por_turma(uuid,uuid,uuid) TO authenticated;
+
 COMMIT;
