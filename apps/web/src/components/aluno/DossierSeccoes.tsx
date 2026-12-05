@@ -23,11 +23,11 @@ import {
   getEscolaParamFromPath,
 } from "@/lib/navigation";
 
-export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void }) {
+export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged, showComplementary = true }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void; showComplementary?: boolean }) {
   const router = useRouter();
   const p = aluno.perfil;
   const matricula = aluno.matricula_atual;
-  const complementary = aluno.registo_complementar;
+  const complementary = showComplementary ? aluno.registo_complementar : undefined;
 
   const renderValue = (value?: string | null) =>
     value ? (
