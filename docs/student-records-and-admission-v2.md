@@ -1,0 +1,47 @@
+# Registo integral do aluno — evolução V2
+
+Estado: proposta técnica e implementação incremental; não autorizada para produção até homologação.
+Origem: diagnóstico do ficheiro de alunos Makuntima Zinga 2026/2027 e consulta de metadados do PostgreSQL 17. Nenhuma informação pessoal do ficheiro deve entrar no Git, logs, fixtures ou relatórios de CI.
+
+## Evidência e lacunas
+
+A folha tem cabeçalhos na linha 4, 34 células de cabeçalho preenchidas (incluindo dois "Nº Aluno", com valores concordantes nos registos inspeccionados), 938 registos com classe atribuída e um registo adicional sem classe a reconciliar. A classe contém também a letra da turma (incluindo letras duplas). Existem três grupos de números de aluno repetidos e três grupos de BI repetidos. Datas podem estar em formato serial Excel; a coluna "Língua Estrangeira" tem quebra de linha. Não deduzir a semântica de campos com nomes ambíguos nem importar o registo sem classe automaticamente.
+
+| Dados de origem | Destino / decisão |
+|---|---|
+| Nome, nascimento, sexo, BI, contacto, naturalidade, província, filiação | alunos: campos existentes |
+| Nº Aluno | reconciliar com numero_processo/numero_processo_legado; preservar representação textual; Ordem/Nº Ordem2 não são identificadores |
+| Encarregado, relação, contactos | encarregados + aluno_encarregados; confirmar as três colunas ambíguas; profissão opcional |
+| Classe, curso, turno | resolver para a turma e currículo oficiais do tenant; nunca adivinhar curso ou criar estrutura sem revisão |
+| Propina mensal, valor matrícula | comparar preçário/bolsas; não representam pagamentos |
+| Escola proveniência, nesta classe, modo acesso, situação matrícula | percurso e matrícula por ano lectivo; confirmar enumerações com escola |
+| Processo individual e observação | requisitos e pendências documentais, com estados e rastreabilidade; não confundir com documentos emitidos |
+| Emissão/caducidade BI | metadados do documento de identidade; acesso restrito |
+| Língua estrangeira, disciplina de opção | confirmar se escolha individual ou curricular; modelar por matrícula se necessário |
+| Deficiências | confirmar dependências académicas e disciplinas em causa; não inferir condição de saúde |
+| Autor | proveniência legada, nunca identidade do operador autenticado |
+| Fotografias | opcional, Storage privado |
+
+## Fonte canónica e paridade
+
+O caminho de migração passa por apps/web/src/app/api/migracao/alunos/validar/route.ts, ../../utils.ts e importar_alunos_v4. A main já contém integração CRM canónica (supabase/migrations/20280114000000_crm_student_intake_canonical_import.sql) e protecções de identidade: preservar essas regras. O staging tem raw_data mas não colunas dedicadas para naturalidade, filiação, relação e outros atributos. A RPC de conversão de admissão referencia esses campos, a RPC de importação não os referencia directamente. Auditar funções completas e consumidores antes de alterar. Não substituir a resolução de identidade existente.
+
+P0: leitura sem perda de colunas, cabeçalho multi-linha, datas Excel, números como texto, coordenada de linha original; rejeição de ambiguidades; contrato tipado para os campos já suportados; mapeamento e preview sem persistir informação ambígua; reconciliação de identidade por escola e paridade entre CRM, importação, secretaria e admissão. Validar staging atómico: a rota actual apaga e insere em lotes separados, o que exige protecção contra concorrência e falha parcial. Não confiar em escola_id, perfil ou valores de autorização vindos da planilha. A validação de ano lectivo explícito deve impedir divergências de linha.
+
+P1: processo individual (requisitos por escola/nível, entrega, verificação, pendência, validade, histórico), percurso académico (proveniência, repetência, modo de ingresso, transferência), dependências externas (sem fabricar matrículas históricas) e optativas (impacto em pautas, notas, frequência, provas e cálculo de médias).
+
+P2: contacto alternativo/emergência, profissão opcional e morada se finalidade definida. Minimizar recolha; nunca tornar informação não essencial obrigatória.
+
+## Critérios de aceitação
+
+- Fixtures sintéticas reproduzem cabeçalhos na linha 4, nomes duplicados, datas Excel, campos com vírgula/aspas/quebra de linha, turno e turma com letra dupla; nenhum dado real em testes.
+- Não perder dados silenciosamente; preservar valor original e reportar ambiguidade com linha, sem expor PII em logs.
+- Identidade e autorização validadas server-side; RLS e FKs por escola; testar escola A/B, professor sem permissão, utilizador revogado; nenhuma expansão de service role.
+- Reexecução e chamadas concorrentes não duplicam aluno, encarregado ou matrícula; importação vazia/falha não destrói staging válido; conflitos não sobrescrevem cadastro automaticamente.
+- Não criar recibos, pagamentos, bolsas ou cobranças indevidas; respeitar início financeiro e preçário canónico.
+- Validar PostgreSQL 17 com migração incremental, sem replay histórico; typecheck, testes de unidade e integração, preview e fluxo autenticado em ambiente de teste.
+- Manter UI KLASSE limpa e progressiva, campos opcionais e revisão de pendências. Sem deploy ou aplicação de migração nesta fase.
+
+## Decisões pendentes com a escola
+
+Confirmar se o número de aluno é número de processo; reconciliar as duplicidades e registo sem classe; identificar relação, profissão e contacto nas três colunas de encarregado; validar cursos/turnos/turmas, dependências e opções; confirmar preçário, bolsas e saldos de abertura separadamente. Só avançar para importação após revisão formal.
