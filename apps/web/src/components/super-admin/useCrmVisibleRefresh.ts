@@ -11,10 +11,17 @@ export function useCrmVisibleRefresh(root:RefObject<HTMLElement|null>,refresh:()
   if(!element)return;
   const panel=element.closest("[data-workspace-path]");
   let last=0;
+  let trailing:number|undefined;
   const run=()=>{
    if(document.visibilityState!=="visible"||element.closest("[hidden]"))return;
    const now=Date.now();
-   if(now-last<750)return;
+   // Coalesce bursts, but never discard the final focus/visibility event.
+   const remaining=750-(now-last);
+   if(remaining>0){
+    if(trailing===undefined)trailing=window.setTimeout(()=>{trailing=undefined;run();},remaining);
+    return;
+   }
+   if(trailing!==undefined){window.clearTimeout(trailing);trailing=undefined;}
    last=now;
    callback.current();
   };
@@ -24,6 +31,6 @@ export function useCrmVisibleRefresh(root:RefObject<HTMLElement|null>,refresh:()
   window.addEventListener("pageshow",run);
   document.addEventListener("visibilitychange",run);
   const timer=window.setInterval(run,intervalMs);
-  return()=>{observer?.disconnect();window.removeEventListener("focus",run);window.removeEventListener("pageshow",run);document.removeEventListener("visibilitychange",run);window.clearInterval(timer);};
+  return()=>{observer?.disconnect();window.removeEventListener("focus",run);window.removeEventListener("pageshow",run);document.removeEventListener("visibilitychange",run);window.clearInterval(timer);if(trailing!==undefined)window.clearTimeout(trailing);};
  },[root,intervalMs]);
 }

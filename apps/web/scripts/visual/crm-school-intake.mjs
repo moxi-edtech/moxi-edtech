@@ -7,7 +7,7 @@ const stamp="2026-12-04T12:00:00Z";
 try{
 for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  const page=await browser.newPage({viewport});
- const errors=[];page.on("pageerror",e=>errors.push(e.message));page.on("dialog",d=>d.accept());
+ const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("Browser error:",e.message);});page.on("dialog",d=>d.accept());
  let entries=[],uploads=[],messages=[];
  const logoBuffer=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII=","base64");
  const preview="data:image/png;base64,"+logoBuffer.toString("base64");
@@ -32,6 +32,11 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
     entries=[...entries.filter(v=>v.section!==body.section),e];return json(r,{revision:e.revision,status:e.status});
   }
   if(last==="upload"){assert.equal(parts.at(-2),a);const ct=r.request().headers()["content-type"];const form=await new Response(r.request().postDataBuffer(),{headers:{"Content-Type":ct}}).formData();uploads.push({id:"doc-"+String(uploads.length+1),step_code:"planilhas",status:"pendente",created_by:"escola",intake_category:"alunos",original_name:form.get("file").name,created_at:new Date(Date.parse(stamp)+uploads.length*1000).toISOString()});return json(r,{ok:true});}
+  if(last==="messages"){
+   const token=parts.at(-2);const visible=token===a?messages:[];
+   if(r.request().method()==="PATCH"){assert.equal(token,a);const body=r.request().postDataJSON();for(const msg of visible)if(msg.sender_type!=="escola"&&body.ids.includes(msg.id))msg.unread=false;}
+   return json(r,{status:"pendente",messages:visible,unread:visible.filter(m=>m.unread).length});
+  }
   if(last==="help"){assert.equal(parts.at(-2),a);const m=r.request().postDataJSON(),doubt={id:"message",sender_type:"escola",sender_name:m.sender_name,message:m.message,created_at:stamp};messages.push(doubt);return json(r,{ok:true,doubt});}
   const token=last;
   return json(r,{ok:true,request:{id,escola_nome:token===a?"Escola QA A":token===b?"Escola QA B":"Pedido encerrado",status:token===cancelled?"cancelado":"pendente",tracking_token:token},steps:token===cancelled?[]:[{id:"1",step_code:"diagnostico",title:"Informações iniciais",status:"concluido",owner_type:"escola"},{id:"2",step_code:"planilhas",title:"Documentos",status:"pendente",owner_type:"escola"}],uploads:token===a?uploads:[],messages:token===a?messages:[],condicoes:null});
@@ -53,7 +58,22 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await institutional.getByAltText("Logótipo da escola",{exact:true}).waitFor();
  const data={escola_nif:"123456789",escola_provincia:"Benguela",escola_municipio:"Benguela",escola_morada:"Rua QA",escola_email:"escola@test.invalid",escola_tel:"923000000",director_nome:"Director QA",director_tel:"923000001"};
  for(const [k,v] of Object.entries(data))await page.locator('input[name="'+k+'"]').fill(v);
- await page.getByRole("button",{name:"Guardar e enviar"}).click();
+ await select("Contactos dos responsáveis","Preencher").click();
+ const contactDraft=page.locator("#intake-contactos");
+ await contactDraft.getByRole("button",{name:"Adicionar responsável"}).click();
+ await contactDraft.getByLabel("Nome completo").fill("Rascunho preservado");
+ await select("Estrutura académica","Preencher").click();
+ const structureDraft=page.locator("#intake-estrutura");
+ await structureDraft.getByLabel("Ano lectivo").fill("2026");
+ await institutional.getByRole("button",{name:"Guardar e enviar"}).click();
+ await select("Dados institucionais","Rever").waitFor();
+ assert.equal(await contactDraft.getByLabel("Nome completo").inputValue(),"Rascunho preservado");
+ assert.equal(await structureDraft.getByLabel("Ano lectivo").inputValue(),"2026");
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ assert.equal(await contactDraft.getByLabel("Nome completo").inputValue(),"Rascunho preservado");
+ await contactDraft.getByRole("button",{name:"Cancelar",exact:true}).click();
+ assert.equal(await structureDraft.getByLabel("Ano lectivo").inputValue(),"2026");
+ await structureDraft.getByRole("button",{name:"Cancelar",exact:true}).click();
  await select("Dados institucionais","Rever").waitFor();
  assert.equal(entries.find(e=>e.section==="instituicao").has_logo,true);
  await select("Dados institucionais","Rever").click();
@@ -145,6 +165,16 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await page.getByLabel("Mensagem",{exact:true}).fill("Dados para validação");
  await page.getByRole("button",{name:"Enviar mensagem"}).click();
  await page.getByText("Dados para validação",{exact:true}).waitFor();
+ messages.push({id:"90000000-0000-4000-8000-000000000001",sender_type:"klasse",sender_name:"Equipa KLASSE",message:"Resposta nova da equipa",created_at:stamp,unread:true});
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await page.getByRole("button",{name:"Ler mensagens",exact:true}).waitFor();
+ await open();
+ await page.getByRole("button",{name:"Ler mensagens",exact:true}).click();
+ await page.getByText("Resposta nova da equipa",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Marcar como lidas",exact:true}).click();
+ await page.getByRole("button",{name:"Ler mensagens",exact:true}).waitFor({state:"detached"});
+ await open();
+ assert.equal(await page.getByRole("button",{name:"Ler mensagens",exact:true}).count(),0);
  await page.goto(origin+"/school-intake.html?token="+b);
  await select("Dados institucionais","Preencher").waitFor();
  assert.equal(await page.getByText("alunos-qa.pdf",{exact:true}).count(),0);

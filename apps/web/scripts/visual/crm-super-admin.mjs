@@ -10,12 +10,12 @@ try{
 for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  const context=await browser.newContext({viewport,timezoneId:"America/Sao_Paulo",permissions:["clipboard-read","clipboard-write"]});
  const page=await context.newPage();
- const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("Browser error:",e.message);});
  let lead=null;let history=[];let replies=[];let commands=[];let payments=[];let entries=[];let reviewCalls=[];let docs=[];let docReviews=[];
  const json=(route,data,status=200)=>route.fulfill({status,json:data});
  await page.route("**/api/super-admin/crm/operations?**",async route=>{
    const archived=new URL(route.request().url()).searchParams.get("archived")==="true";
-   const rows=lead&&!!lead.archived_at===archived?[{...lead,pending_documents:docs.filter(d=>d.status==="pendente").length,intake_summary:{pending:entries.filter(e=>e.status==="pendente").length,latestAt:stamp}}]:[];
+   const rows=lead&&!!lead.archived_at===archived?[{...lead,unread_messages:replies.filter(m=>m.unread).length,pending_documents:docs.filter(d=>d.status==="pendente").length,intake_summary:{pending:entries.filter(e=>e.status==="pendente").length,latestAt:stamp}}]:[];
    return json(route,{leads:rows,total:rows.length,members:[],access:{area:"admin",manageTeam:true,editLeads:true,userId:"fixture"}});
  });
  await page.route("**/api/super-admin/crm/operations",async route=>{
@@ -45,7 +45,8 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  });
  await page.route("**/api/super-admin/onboarding/"+requestId+"/messages",async route=>{
    if(route.request().method()==="POST"){const b=route.request().postDataJSON();replies.push({id:"reply",sender_type:"klasse",sender_name:"Equipa KLASSE",message:b.message,created_at:stamp});return json(route,{message:replies[0]});}
-   return json(route,{status:"pendente",messages:replies});
+   if(route.request().method()==="PATCH"){const b=route.request().postDataJSON();for(const msg of replies)if(msg.sender_type==="escola"&&b.ids.includes(msg.id))msg.unread=false;}
+   return json(route,{status:"pendente",messages:replies,unread:replies.filter(m=>m.unread).length});
  });
  await page.route("**/api/super-admin/onboarding/"+requestId+"/informacoes",async route=>{
    if(route.request().method()==="PATCH"){const b=route.request().postDataJSON();reviewCalls.push(b);const entry=entries.find(e=>e.section===b.section&&e.revision===b.revision);assert.ok(entry);entry.status=b.decision;return json(route,{ok:true});}
@@ -140,10 +141,31 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  await dialog.locator("textarea").fill("Reunião confirmada");
  await dialog.getByRole("button",{name:"Registar",exact:true}).click();
  await dialog.getByText("Reunião confirmada",{exact:true}).waitFor();
- await dialog.getByRole("button",{name:"Mensagens",exact:true}).click();
+ // Wait for the actual save completion, not just the history row. Escape is
+ // intentionally ignored while saving; verify that the modal is really closed.
+ await dialog.locator("textarea:not([disabled])").waitFor();
+ await page.waitForFunction(()=>document.querySelector("[role=dialog] textarea")?.value==="");
+ await page.keyboard.press("Escape");
+ await dialog.waitFor({state:"hidden"});
+ const operations=resp=>resp.url().includes("/api/super-admin/crm/operations?")&&resp.request().method()==="GET"&&resp.ok();
+ // Establish a fresh zero-unread snapshot. Then simulate a message arriving
+ // between two rapid focus events; the second must not be lost to throttling.
+ const firstRefresh=page.waitForResponse(operations);
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await firstRefresh;
+ replies.push({id:"90000000-0000-4000-8000-000000000002",sender_type:"escola",sender_name:"Director QA",message:"Mensagem nova da escola",created_at:stamp,unread:true});
+ const unreadResponse=page.waitForResponse(async resp=>operations(resp)&&(await resp.json()).leads.some(l=>l.unread_messages===1),{timeout:5000});
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await unreadResponse;
+ await page.getByRole("button",{name:"1 mensagem não lida",exact:true}).click({timeout:5000});
+ dialog=page.getByRole("dialog");
+ await dialog.getByText("Mensagem nova da escola",{exact:true}).waitFor();
  await dialog.getByRole("textbox",{name:"Responder"}).fill("Dados recebidos");
  await dialog.getByRole("button",{name:"Enviar resposta"}).click();
  await dialog.getByText("Dados recebidos",{exact:true}).waitFor();
+ await dialog.getByRole("button",{name:"Marcar como lidas",exact:true}).waitFor();
+ await dialog.getByRole("button",{name:"Marcar como lidas",exact:true}).click();
+ await dialog.getByRole("button",{name:"Mensagens",exact:true}).waitFor();
  await page.keyboard.press("Escape");
  await page.getByRole("button",{name:"Apagar lead",exact:true}).click();
  await page.getByRole("dialog").getByRole("button",{name:"Apagar lead",exact:true}).click();
