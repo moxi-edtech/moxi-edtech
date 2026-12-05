@@ -54,10 +54,10 @@ BEGIN
  IF r#>>'{componentes,0,estado}' IS DISTINCT FROM 'pendente_registos' THEN RAISE EXCEPTION 'exemption treated as evidence %',r; END IF;
  UPDATE public.notas SET is_isento=false;
  BEGIN
- PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001','00000000-0000-4000-8000-000000000097','aprovado',15);
+ PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001',CURRENT_DATE-2,'aprovado',15);
  RAISE EXCEPTION 'hard activation gate bypassed';
  EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%raa_pap_activation_gate_v1%' THEN RAISE; END IF; END;
- IF has_function_privilege('authenticated','internal.raa_publish_pap_act_v1(uuid,uuid,uuid,uuid,text,text,text,uuid,text,numeric)','EXECUTE')
+ IF has_function_privilege('authenticated','internal.raa_publish_pap_act_v1(uuid,uuid,uuid,uuid,text,text,text,date,text,numeric)','EXECUTE')
  THEN RAISE EXCEPTION 'unhomologated writer exposed'; END IF;
 END $$;
 BEGIN;
@@ -67,19 +67,27 @@ DO $$
 DECLARE e uuid:='00000000-0000-4000-8000-000000000010'; m uuid:='00000000-0000-4000-8000-000000000080'; s uuid:='00000000-0000-4000-8000-000000000098'; o uuid:='00000000-0000-4000-8000-000000000099'; r jsonb;
 BEGIN
  UPDATE public.assessment_policy_versions SET status='draft';
- BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001','00000000-0000-4000-8000-000000000097','aprovado',15);
+ BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001',CURRENT_DATE-2,'aprovado',15);
  RAISE EXCEPTION 'draft policy accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%POLICY_NOT_APPROVED%' THEN RAISE; END IF; END;
- UPDATE public.assessment_policy_versions SET status='approved',effective_until=CURRENT_DATE-1;
- BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001','00000000-0000-4000-8000-000000000097','aprovado',15);
+ UPDATE public.assessment_policy_versions SET status='approved',effective_until=CURRENT_DATE-3;
+ BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001',CURRENT_DATE-2,'aprovado',15);
  RAISE EXCEPTION 'expired policy accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%POLICY_NOT_APPROVED%' THEN RAISE; END IF; END;
  UPDATE public.assessment_policy_versions SET effective_until=CURRENT_DATE+10;
- BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'wrong',repeat('b',64),'Acta PAP 001','00000000-0000-4000-8000-000000000097','aprovado',15);
+ -- A school cannot choose a version when two approved policies overlap.
+ INSERT INTO public.assessment_policy_versions SELECT '00000000-0000-4000-8000-000000000095',key,'fixture-v2',education_level,regulatory_profile,source_reference,source_document_id,effective_from,effective_until,status FROM public.assessment_policy_versions;
+ BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001',CURRENT_DATE-2,'aprovado',15);
+ RAISE EXCEPTION 'ambiguous policy accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%POLICY_NOT_APPROVED%' THEN RAISE; END IF; END;
+ DELETE FROM public.assessment_policy_versions WHERE version='fixture-v2';
+ BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001',CURRENT_DATE+1,'aprovado',15);
+ RAISE EXCEPTION 'future act accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%ACT_DATE_INVALID%' THEN RAISE; END IF; END;
+
+ BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'wrong',repeat('b',64),'Acta PAP 001',CURRENT_DATE-2,'aprovado',15);
  RAISE EXCEPTION 'changed version accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%ARCHIVE_MISMATCH%' THEN RAISE; END IF; END;
- r:=internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001','00000000-0000-4000-8000-000000000097','aprovado',15);
- IF r->>'estado' IS DISTINCT FROM 'publicada' OR r->>'autoriza_conclusao' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'publication mismatch %',r; END IF;
- r:=internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001','00000000-0000-4000-8000-000000000097','aprovado',15);
+ r:=internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001',CURRENT_DATE-2,'aprovado',15);
+ IF r->>'estado' IS DISTINCT FROM 'publicada' OR r->>'autoriza_conclusao' IS DISTINCT FROM 'false' OR NOT EXISTS(SELECT 1 FROM public.exame_sessoes WHERE id=s AND data_inicio=CURRENT_DATE-2 AND pap_policy_version_id='00000000-0000-4000-8000-000000000097') THEN RAISE EXCEPTION 'publication mismatch %',r; END IF;
+ r:=internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001',CURRENT_DATE-2,'aprovado',15);
  IF r->>'reused' IS DISTINCT FROM 'true' OR (SELECT count(*) FROM public.exame_resultados WHERE alvo_pap)<>1 THEN RAISE EXCEPTION 'retry duplicate'; END IF;
- BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001','00000000-0000-4000-8000-000000000097','aprovado',16);
+ BEGIN PERFORM internal.raa_publish_pap_act_v1(e,m,s,o,'v1',repeat('b',64),'Acta PAP 001',CURRENT_DATE-2,'aprovado',16);
  RAISE EXCEPTION 'altered act score accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%FORMAL_CORRECTION_REQUIRED%' THEN RAISE; END IF; END;
  BEGIN DELETE FROM public.exame_resultados WHERE alvo_pap; RAISE EXCEPTION 'published result deleted'; EXCEPTION WHEN check_violation THEN NULL; END;
  BEGIN UPDATE public.exame_sessoes SET pap_acta='{}' WHERE id=s; RAISE EXCEPTION 'published act overwritten'; EXCEPTION WHEN check_violation THEN NULL; END;
