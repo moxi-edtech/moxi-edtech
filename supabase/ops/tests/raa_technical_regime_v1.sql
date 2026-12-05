@@ -115,6 +115,8 @@ BEGIN
 END;
 $function$
 ;
+-- Legacy-only technical fixture; selection predicate tested by curricular fixture.
+CREATE FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
 \ir ../../migration_candidates/raa_technical_regime_v1.sql
 
 DO $$

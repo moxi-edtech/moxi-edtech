@@ -1,3 +1,4 @@
+import { loadCurricularSelection, selectedOfferIds } from "@/lib/academico/matricula-curricular";
 import { NextResponse } from "next/server";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
@@ -34,9 +35,11 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: true, disciplinas: [], context: { anoLetivoLabel: context.anoLetivoLabel } });
     }
 
+    const selection = await loadCurricularSelection(supabase, ctx.escolaId, matricula.id);
+    const selected = selection ? selectedOfferIds(selection) : null;
     let query = supabase
       .from("turma_disciplinas")
-      .select("periodos_ativos, curso_matriz:curso_matriz_id(periodos_ativos, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome))")
+      .select("id, periodos_ativos, curso_matriz:curso_matriz_id(periodos_ativos, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome))")
       .eq("escola_id", ctx.escolaId)
       .eq("turma_id", matricula.turma_id);
 
@@ -50,6 +53,7 @@ export async function GET(request: Request) {
     };
     const seen = new Map<string, { id: string; nome: string; periodos_ativos: number[] | null }>();
     (data ?? []).forEach((row: any) => {
+      if (selected && !selected.has(row.id)) return;
       const disciplina = row?.curso_matriz?.disciplina;
       if (!disciplina?.id || typeof disciplina.nome !== "string") return;
       // Assignment overrides the curriculum matrix only when explicitly defined.

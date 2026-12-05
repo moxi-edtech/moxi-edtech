@@ -270,7 +270,7 @@ BEGIN
  END IF;
  FOR td IN SELECT d.id AS assignment_id,d.periodos_ativos AS assignment_periods,c.* FROM public.turma_disciplinas d
  JOIN public.curso_matriz c ON c.id=d.curso_matriz_id AND c.escola_id=d.escola_id
- WHERE d.escola_id=p_escola AND d.turma_id=m.turma_id LOOP
+ WHERE d.escola_id=p_escola AND d.turma_id=m.turma_id AND internal.matricula_curricular_eligible_v1(p_escola,p_matricula,d.id) LOOP
    n:=n+1; comps:=base_comps; model_type:=base_type;
    chosen:=NULL;
    IF td.avaliacao_mode='custom' THEN
@@ -299,7 +299,7 @@ BEGIN
      END LOOP;
    END LOOP;
  END LOOP;
- RETURN n>0 AND n=(SELECT count(*) FROM public.turma_disciplinas d WHERE d.escola_id=p_escola AND d.turma_id=m.turma_id);
+ RETURN n>0 AND n=(SELECT count(*) FROM public.turma_disciplinas d WHERE d.escola_id=p_escola AND d.turma_id=m.turma_id AND internal.matricula_curricular_eligible_v1(p_escola,p_matricula,d.id));
 END $function$
 ;
 
@@ -471,10 +471,16 @@ BEGIN
       MESSAGE='Configure os componentes da avaliação antes de concluir a pauta.';
   END IF;
 
+  -- Acquire the publication fence before reading the eligible roster,
+  -- not only when writing the completion row.
+  IF internal.matricula_curricular_enabled_v1() THEN
+    PERFORM 1 FROM public.turmas t WHERE t.id=v_ctx.turma_id AND t.escola_id=p_escola_id FOR UPDATE NOWAIT;
+  END IF;
   SELECT count(*)::integer INTO v_total
   FROM public.matriculas m
   WHERE m.escola_id = p_escola_id AND m.turma_id = v_ctx.turma_id
-    AND m.session_id = v_ano_id AND m.ativo IS TRUE;
+    AND m.session_id = v_ano_id AND m.ativo IS TRUE
+    AND internal.matricula_curricular_eligible_v1(p_escola_id,m.id,p_turma_disciplina_id);
   IF v_total = 0 THEN
     RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='A turma não possui matrículas ativas.';
   END IF;
@@ -484,6 +490,7 @@ BEGIN
   CROSS JOIN unnest(v_required) required(tipo)
   WHERE m.escola_id = p_escola_id AND m.turma_id = v_ctx.turma_id
     AND m.session_id = v_ano_id AND m.ativo IS TRUE
+    AND internal.matricula_curricular_eligible_v1(p_escola_id,m.id,p_turma_disciplina_id)
     AND NOT EXISTS (
       SELECT 1 FROM public.notas n
       JOIN public.avaliacoes a ON a.id = n.avaliacao_id AND a.escola_id = p_escola_id
@@ -702,6 +709,7 @@ AS $function$
             dc.sigla AS disciplina_sigla
            FROM matriculas m
              JOIN turma_disciplinas td ON td.turma_id = m.turma_id AND td.escola_id = m.escola_id
+               AND internal.matricula_curricular_eligible_v1(m.escola_id,m.id,td.id)
              JOIN curso_matriz cm ON cm.id = td.curso_matriz_id
              JOIN disciplinas_catalogo dc ON dc.id = cm.disciplina_id
           WHERE m.status = ANY (ARRAY['ativo'::text, 'ativa'::text, 'active'::text, 'pendente'::text, 'concluido'::text])
@@ -923,6 +931,7 @@ WITH configuracoes AS (
             dc.sigla AS disciplina_sigla
            FROM matriculas m
              JOIN turma_disciplinas td ON td.turma_id = m.turma_id AND td.escola_id = m.escola_id
+               AND internal.matricula_curricular_eligible_v1(m.escola_id,m.id,td.id)
              JOIN curso_matriz cm ON cm.id = td.curso_matriz_id
              JOIN disciplinas_catalogo dc ON dc.id = cm.disciplina_id
           WHERE m.status = ANY (ARRAY['ativo'::text, 'ativa'::text, 'active'::text])

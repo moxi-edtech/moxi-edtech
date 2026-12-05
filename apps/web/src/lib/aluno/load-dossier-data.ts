@@ -1,3 +1,4 @@
+import { loadCurricularSelection } from "@/lib/academico/matricula-curricular";
 import type { supabaseServer } from "@/lib/supabaseServer";
 import { readStudentRecord, studentRecordPatchSchema, studentRecordChanges } from "@/lib/student-records/contract";
 import { studentIntakeProjectionSchema, readIntakeContext } from "@/lib/student-records/intake-context";
@@ -78,6 +79,12 @@ export async function loadAlunoDossierData({
 
   const aluno = normalizeDossier(alunoId, enrichedRaw, selectedYear);
   if (!aluno) return null;
+  const curricularMatricula = aluno.matricula_atual;
+  if (aluno.perfil.escola_id === resolvedEscolaId && curricularMatricula?.matricula_id &&
+    (selectedYear == null || String(selectedYear) === curricularMatricula.ano_letivo)) {
+    const selection = await loadCurricularSelection(supabase, resolvedEscolaId, curricularMatricula.matricula_id);
+    if (selection) aluno.curriculo_matricula = selection;
+  }
   // Do not select campos_extras directly. Only the scoped projection may enrich
   // the dossier, and never for a student belonging to another tenant.
   if (aluno.perfil.escola_id === resolvedEscolaId) {

@@ -506,6 +506,7 @@ BEGIN
       AND dc.escola_id = p_escola_id
     WHERE td.escola_id = p_escola_id
       AND td.turma_id = v_matricula.turma_id
+      AND internal.matricula_curricular_eligible_v1(p_escola_id,p_matricula_id,td.id)
       AND COALESCE(td.conta_para_media_med, cm.conta_para_media_med, true)
       AND COALESCE(td.avaliacao_disciplina_id, cm.avaliacao_disciplina_id, cm.disciplina_id) IS NOT NULL
   LOOP
@@ -702,6 +703,7 @@ BEGIN
       AND cm.escola_id = td.escola_id
     WHERE td.escola_id = p_escola_id
       AND td.turma_id = v_matricula.turma_id
+      AND internal.matricula_curricular_eligible_v1(p_escola_id,p_matricula_id,td.id)
       AND COALESCE(td.conta_para_media_med, cm.conta_para_media_med, true)
       AND COALESCE(td.avaliacao_disciplina_id, cm.avaliacao_disciplina_id, cm.disciplina_id) IS NOT NULL
   LOOP

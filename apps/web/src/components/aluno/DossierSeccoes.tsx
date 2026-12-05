@@ -45,6 +45,19 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
   return (
     <div className="space-y-4">
       <PushSettings escolaId={aluno.perfil.escola_id} />
+      {aluno.curriculo_matricula && (
+        <section className="rounded-xl border border-border bg-card p-4">
+          <h3 className="mb-3 text-sm font-bold text-foreground">Disciplinas da matrícula</h3>
+          <div className="divide-y divide-border">
+            {aluno.curriculo_matricula.items.map(item => (
+              <div key={item.offering_id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="text-foreground">{item.nome}</span>
+                <span className="text-xs text-muted-foreground">{item.obrigatoria ? "Obrigatória" : item.selected ? "Optativa · Seleccionada" : "Optativa · Não seleccionada"}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       
       <div className="rounded-2xl border border-border bg-card p-4">
         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">

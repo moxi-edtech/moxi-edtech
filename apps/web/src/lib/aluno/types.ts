@@ -1,3 +1,4 @@
+import type { CurricularSelection } from "@/lib/academico/matricula-curricular";
 import type { StudentRecordForm } from "@/lib/student-records/contract";
 import type { IntakeContextForm } from "@/lib/student-records/intake-context";
 
@@ -143,6 +144,7 @@ export type AlunoNormalizado = {
   id: string;
   perfil: DossierPerfil;
   registo_complementar?: DossierComplementaryRecord;
+  curriculo_matricula?: CurricularSelection;
   historico: DossierMatricula[];
   financeiro: DossierFinanceiro;
   matricula_atual: DossierMatricula | null;
