@@ -22,6 +22,26 @@ ALTER TABLE public.exame_sessoes ADD COLUMN dependencia_id uuid
  REFERENCES public.dependencias_academicas_transicao(id) ON DELETE RESTRICT;
 ALTER TABLE public.exame_sessoes ADD CONSTRAINT raa_documentary_session_target_v1
  CHECK (dependencia_id IS NULL OR (turma_id IS NULL AND tipo='extraordinario'));
+-- Initial rollout allows only one dedicated session per dependency; reopening
+-- or a new attempt requires an explicit audited lifecycle rather than overwriting.
+CREATE UNIQUE INDEX raa_documentary_session_unique_v1 ON public.exame_sessoes(dependencia_id)
+ WHERE dependencia_id IS NOT NULL;
+CREATE FUNCTION internal.raa_documentary_session_immutable_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path='' AS $
+BEGIN
+ IF TG_OP='DELETE' THEN
+  IF OLD.dependencia_id IS NOT NULL THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SESSION_IMMUTABLE' USING ERRCODE='23514'; END IF;
+  RETURN OLD;
+ END IF;
+ IF (OLD.dependencia_id IS NOT NULL OR NEW.dependencia_id IS NOT NULL)
+   AND (OLD.id,OLD.escola_id,OLD.turma_id,OLD.ano_letivo_id,OLD.tipo,OLD.dependencia_id)
+    IS DISTINCT FROM (NEW.id,NEW.escola_id,NEW.turma_id,NEW.ano_letivo_id,NEW.tipo,NEW.dependencia_id)
+ THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SESSION_IMMUTABLE' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $;
+REVOKE ALL ON FUNCTION internal.raa_documentary_session_immutable_v1() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER raa_documentary_session_immutable_v1 BEFORE UPDATE OR DELETE ON public.exame_sessoes
+ FOR EACH ROW EXECUTE FUNCTION internal.raa_documentary_session_immutable_v1();
 CREATE POLICY raa_documentary_session_boundary_v1 ON public.exame_sessoes
  AS RESTRICTIVE FOR ALL TO authenticated USING (dependencia_id IS NULL)
  WITH CHECK (dependencia_id IS NULL);
@@ -135,7 +155,7 @@ CREATE TRIGGER raa_documentary_origin_immutable_v1 BEFORE UPDATE OR DELETE ON pu
 CREATE FUNCTION internal.raa_publish_documentary_dependency_v1(p_escola uuid,p_dependencia uuid,p_sessao uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a uuid; dep public.dependencias_academicas_transicao%ROWTYPE; s public.exame_sessoes%ROWTYPE;
- m public.matriculas%ROWTYPE; x record; nota numeric; result jsonb;
+ m public.matriculas%ROWTYPE; x record; nota numeric; result jsonb; evidence jsonb;
 BEGIN
  a:=internal.raa_documentary_require_actor_v1(p_escola);
  SELECT * INTO s FROM public.exame_sessoes WHERE id=p_sessao AND escola_id=p_escola
@@ -155,8 +175,10 @@ BEGIN
  IF dep.exame_sessao_id IS NOT NULL AND dep.exame_sessao_id<>s.id THEN
   RAISE EXCEPTION 'RAA_DOCUMENTARY_ATTEMPT_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  IF s.estado<>'cancelada' THEN
-  PERFORM internal.raa_documentary_evidence_snapshot_v1(p_escola,dep.aluno_id,dep.historico_transitado_origem_id,dep.disciplina_id,
+  evidence:=internal.raa_documentary_evidence_snapshot_v1(p_escola,dep.aluno_id,dep.historico_transitado_origem_id,dep.disciplina_id,
    (dep.origem_documental->>'archive_object_id')::uuid,dep.origem_documental->>'archive_object_version',dep.origem_documental->>'sha256');
+  IF NOT (dep.origem_documental @> (evidence - 'conferido_por')) THEN
+   RAISE EXCEPTION 'RAA_DOCUMENTARY_SOURCE_CHANGED_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  END IF;
  IF s.estado='cancelada' THEN
   result:=jsonb_build_object('status','pendente_dados','motivo','sessao_cancelada');
