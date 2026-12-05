@@ -3,12 +3,13 @@
 -- Storage/JWT/publication workflows are homologated.
 BEGIN;
 ALTER TABLE public.exame_sessoes ADD COLUMN pap_matricula_id uuid REFERENCES public.matriculas(id) ON DELETE RESTRICT,
- ADD COLUMN pap_acta jsonb;
+ ADD COLUMN pap_acta jsonb,
+ ADD COLUMN pap_policy_version_id uuid REFERENCES public.assessment_policy_versions(id) ON DELETE RESTRICT;
 ALTER TABLE public.exame_sessoes DROP CONSTRAINT exame_sessoes_tipo_check;
 ALTER TABLE public.exame_sessoes ADD CONSTRAINT exame_sessoes_tipo_check CHECK (tipo IN ('exame_nacional','recurso','extraordinario','pap')),
  ADD CONSTRAINT raa_pap_session_target_v1 CHECK (
-  (tipo='pap' AND pap_matricula_id IS NOT NULL AND turma_id IS NULL AND dependencia_id IS NULL AND modalidade='simples')
-  OR (tipo<>'pap' AND pap_matricula_id IS NULL AND pap_acta IS NULL)),
+  (tipo='pap' AND pap_matricula_id IS NOT NULL AND turma_id IS NULL AND dependencia_id IS NULL AND modalidade='simples' AND pap_policy_version_id IS NOT NULL)
+  OR (tipo<>'pap' AND pap_matricula_id IS NULL AND pap_acta IS NULL AND pap_policy_version_id IS NULL)),
  ADD CONSTRAINT raa_pap_activation_gate_v1 CHECK (tipo<>'pap');
 ALTER TABLE public.exame_componentes DROP CONSTRAINT exame_componentes_codigo_check;
 ALTER TABLE public.exame_componentes ADD CONSTRAINT exame_componentes_codigo_check CHECK(codigo IN ('escrita','oral','pratica','classificacao_juri'));
@@ -113,26 +114,33 @@ REVOKE ALL ON FUNCTION internal.raa_professional_curricular_review_v1(uuid,uuid)
 -- containing the report, defense, professional performance and jury decision.
 -- A server-side bytes verifier / trusted act reviewer must precede this writer.
 CREATE FUNCTION internal.raa_pap_act_snapshot_v1(p_escola uuid,p_matricula uuid,p_sessao uuid,
- p_object uuid,p_version text,p_sha256 text,p_referencia text,p_politica text,p_decisao text)
+ p_object uuid,p_version text,p_sha256 text,p_referencia text,p_politica uuid,p_decisao text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE a uuid; o storage.objects%ROWTYPE; k text;
+DECLARE a uuid; o storage.objects%ROWTYPE; k text; p public.assessment_policy_versions%ROWTYPE; d date:=(now() AT TIME ZONE 'Africa/Luanda')::date;
 BEGIN
  a:=internal.raa_documentary_require_actor_v1(p_escola);
  IF NOT internal.raa_pap_finalista_v1(p_matricula,p_escola) OR p_sessao IS NULL OR p_object IS NULL
  OR p_version IS NULL OR p_sha256 IS NULL OR p_sha256 !~ '^[a-f0-9]{64}$'
  OR length(btrim(coalesce(p_referencia,''))) NOT BETWEEN 8 AND 200
- OR length(btrim(coalesce(p_politica,''))) NOT BETWEEN 8 AND 500
+ OR p_politica IS NULL
  OR p_decisao IS NULL OR p_decisao NOT IN ('aprovado','reprovado')
  THEN RAISE EXCEPTION 'RAA_PAP_ACT_INVALID' USING ERRCODE='23514'; END IF;
+ -- Only a version approved in the existing normative registry is eligible.
+ SELECT * INTO p FROM public.assessment_policy_versions WHERE id=p_politica
+ AND status='approved' AND key='raa.pap.formacao_media_tecnica'
+ AND regulatory_profile='formacao_media_tecnica_regular' AND education_level='secundario'
+ AND source_document_id IS NOT NULL AND nullif(btrim(source_reference),'') IS NOT NULL
+ AND effective_from<=d AND (effective_until IS NULL OR effective_until>=d) FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'RAA_PAP_POLICY_NOT_APPROVED' USING ERRCODE='23514'; END IF;
  k:=p_escola::text||'/raa-professional/v1/'||p_matricula::text||'/'||p_sessao::text||'/acta/'||p_sha256;
  SELECT * INTO o FROM storage.objects WHERE id=p_object AND bucket_id='archive-retention'
   AND name=k AND version=p_version AND NOT is_delete_marker
   AND metadata->>'mimetype'='application/pdf' FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_PAP_ACT_ARCHIVE_MISMATCH' USING ERRCODE='23514'; END IF;
  RETURN jsonb_build_object('object_id',o.id,'version',o.version,'sha256',p_sha256,'referencia',btrim(p_referencia),
-  'politica_referenciada',btrim(p_politica),'decisao_registada',p_decisao,'conferido_por',a);
+  'policy_version_id',p.id,'politica_versao',p.version,'politica_referenciada',p.source_reference,'policy_source_document_id',p.source_document_id,'decisao_registada',p_decisao,'conferido_por',a);
 END $$;
-REVOKE ALL ON FUNCTION internal.raa_pap_act_snapshot_v1(uuid,uuid,uuid,uuid,text,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION internal.raa_pap_act_snapshot_v1(uuid,uuid,uuid,uuid,text,text,text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Existing exam writer/trigger contract, with an isolated third target.
 CREATE OR REPLACE FUNCTION public.raa_assert_exam_result_context_v2()
@@ -364,8 +372,8 @@ BEGIN
   RETURN OLD;
  END IF;
  IF OLD.tipo='pap' OR NEW.tipo='pap' THEN
- IF (OLD.id,OLD.escola_id,OLD.ano_letivo_id,OLD.tipo,OLD.pap_matricula_id,OLD.pap_acta)
- IS DISTINCT FROM (NEW.id,NEW.escola_id,NEW.ano_letivo_id,NEW.tipo,NEW.pap_matricula_id,NEW.pap_acta)
+ IF (OLD.id,OLD.escola_id,OLD.ano_letivo_id,OLD.tipo,OLD.pap_matricula_id,OLD.pap_acta,OLD.pap_policy_version_id)
+ IS DISTINCT FROM (NEW.id,NEW.escola_id,NEW.ano_letivo_id,NEW.tipo,NEW.pap_matricula_id,NEW.pap_acta,NEW.pap_policy_version_id)
  OR OLD.estado<>'aberta' OR NEW.estado<>'publicada'
  THEN RAISE EXCEPTION 'RAA_PAP_SESSION_IMMUTABLE' USING ERRCODE='23514'; END IF;
  END IF;
@@ -382,6 +390,8 @@ BEGIN
  SELECT * INTO s FROM public.exame_sessoes WHERE id=NEW.id;
  IF NOT FOUND OR s.tipo<>'pap' OR s.estado<>'publicada' THEN RETURN NEW; END IF;
  IF jsonb_typeof(s.pap_acta) IS DISTINCT FROM 'object'
+ OR s.pap_acta->>'policy_version_id' IS DISTINCT FROM s.pap_policy_version_id::text
+ OR NOT EXISTS (SELECT 1 FROM public.assessment_policy_versions p WHERE p.id=s.pap_policy_version_id AND p.status='approved' AND p.key='raa.pap.formacao_media_tecnica' AND p.regulatory_profile='formacao_media_tecnica_regular' AND p.education_level='secundario' AND p.effective_from<=s.data_inicio AND (p.effective_until IS NULL OR p.effective_until>=s.data_inicio) AND p.source_document_id IS NOT NULL AND p.source_document_id::text=s.pap_acta->>'policy_source_document_id' AND p.version=s.pap_acta->>'politica_versao' AND p.source_reference=s.pap_acta->>'politica_referenciada')
  OR s.pap_acta->>'decisao_registada' IS NULL OR s.pap_acta->>'decisao_registada' NOT IN ('aprovado','reprovado')
  OR NOT EXISTS (SELECT 1 FROM storage.objects o WHERE o.bucket_id='archive-retention'
  AND o.id=(s.pap_acta->>'object_id')::uuid AND o.version=s.pap_acta->>'version'
@@ -415,7 +425,7 @@ CREATE TRIGGER raa_pap_result_delete_guard_v1 BEFORE DELETE ON public.exame_resu
 -- classification from the reviewed act. No diploma, progression or grade
 -- mutation, no public RPC, no approval inferred from the numeric mark.
 CREATE FUNCTION internal.raa_publish_pap_act_v1(p_escola uuid,p_matricula uuid,p_sessao uuid,
- p_object uuid,p_version text,p_sha256 text,p_referencia text,p_politica text,p_decisao text,p_nota numeric)
+ p_object uuid,p_version text,p_sha256 text,p_referencia text,p_politica uuid,p_decisao text,p_nota numeric)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a uuid; m public.matriculas%ROWTYPE; s public.exame_sessoes%ROWTYPE; acta jsonb; cid uuid; grade numeric;
 BEGIN
@@ -433,9 +443,9 @@ BEGIN
   THEN RAISE EXCEPTION 'RAA_PAP_FORMAL_CORRECTION_REQUIRED' USING ERRCODE='23514'; END IF;
   RETURN jsonb_build_object('sessao_id',s.id,'estado','publicada','reused',true,'autoriza_conclusao',false);
  END IF;
- INSERT INTO public.exame_sessoes(id,escola_id,ano_letivo_id,turma_id,tipo,modalidade,estado,data_inicio,data_fim,created_by,pap_matricula_id,pap_acta)
+ INSERT INTO public.exame_sessoes(id,escola_id,ano_letivo_id,turma_id,tipo,modalidade,estado,data_inicio,data_fim,created_by,pap_matricula_id,pap_acta,pap_policy_version_id)
  VALUES(p_sessao,p_escola,m.session_id,NULL,'pap','simples','aberta',(now() AT TIME ZONE 'Africa/Luanda')::date,
- (now() AT TIME ZONE 'Africa/Luanda')::date,a,m.id,acta);
+ (now() AT TIME ZONE 'Africa/Luanda')::date,a,m.id,acta,p_politica);
  INSERT INTO public.exame_componentes(escola_id,exame_sessao_id,codigo,peso,nota_max)
  VALUES(p_escola,p_sessao,'classificacao_juri',1,20) RETURNING id INTO cid;
  INSERT INTO public.exame_resultados(escola_id,exame_sessao_id,exame_componente_id,matricula_id,aluno_id,estado,nota,lancado_por,lancado_em,alvo_pap)
@@ -444,7 +454,7 @@ BEGIN
  UPDATE public.exame_sessoes SET estado='publicada',updated_at=now(),updated_by=a WHERE id=p_sessao AND escola_id=p_escola;
  RETURN jsonb_build_object('sessao_id',p_sessao,'estado','publicada','autoriza_conclusao',false);
 END $$;
-REVOKE ALL ON FUNCTION internal.raa_publish_pap_act_v1(uuid,uuid,uuid,uuid,text,text,text,text,text,numeric),
+REVOKE ALL ON FUNCTION internal.raa_publish_pap_act_v1(uuid,uuid,uuid,uuid,text,text,text,uuid,text,numeric),
  internal.raa_pap_component_guard_v1(),internal.raa_pap_session_guard_v1(),internal.raa_pap_result_delete_guard_v1()
  FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;
