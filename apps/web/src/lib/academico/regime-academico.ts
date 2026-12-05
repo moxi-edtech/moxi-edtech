@@ -18,11 +18,12 @@ export type RegimeAcademico = {
   exames_aplicaveis: string[];
   /** Legal descriptor is returned by the canonical SQL resolver; optional
    * while the incremental candidate is not installed. */
-  subsistema?: "tecnico_profissional";
+  subsistema?: "tecnico_profissional" | "por_confirmar";
   modalidade_tecnica?: "formacao_media_tecnica_regular" | "por_confirmar";
   classe_terminal?: number | null;
   etapa_terminal?: boolean | null;
   politica_academica?: "pendente_homologacao_tecnica";
+  politica_exames?: "pendente_homologacao_tecnica";
   requisitos_conclusao?: string[];
   validar_prova_pratica_saude?: boolean;
   base_legal?: string;
