@@ -6,13 +6,16 @@ CREATE SCHEMA klasse_private;
 GRANT USAGE ON SCHEMA auth,internal,klasse_private TO authenticated;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 CREATE FUNCTION public.user_has_role_in_school(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT auth.uid()='00000000-0000-0000-0000-000000000001'::uuid AND $1='00000000-0000-0000-0000-000000000010'::uuid $$;
+CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $ SELECT '00000000-0000-0000-0000-000000000010'::uuid $;
+CREATE FUNCTION public.can_manage_historico_transitado(uuid) RETURNS boolean LANGUAGE sql STABLE AS $ SELECT public.user_has_role_in_school($1,ARRAY['secretaria']) $;
 CREATE FUNCTION public.is_staff_escola(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT public.user_has_role_in_school($1,ARRAY['secretaria']) $$;
-CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,deleted_at timestamptz);
-CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ano int NOT NULL,UNIQUE(escola_id,ano));
+CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,deleted_at timestamptz,nome text,numero_processo text);
+CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ano int NOT NULL,UNIQUE(escola_id,ano),ativo boolean DEFAULT false);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid,ano_letivo int);
 CREATE TABLE public.candidaturas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid,ano_letivo int,status text,matricula_id uuid,dados_candidato jsonb);
 CREATE TABLE public.import_migrations(id uuid PRIMARY KEY,escola_id uuid NOT NULL,status text,processed_at timestamptz);
 CREATE TABLE public.staging_alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,import_id uuid,ano_letivo int,raw_data jsonb);
+CREATE TABLE public.dependencias_academicas_transicao(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid NOT NULL,matricula_destino_id uuid,status text);
 ALTER TABLE public.candidaturas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.staging_alunos ENABLE ROW LEVEL SECURITY;
 -- Simulate broad existing permissive policies. New restrictive policy must win.
@@ -70,3 +73,54 @@ DO $$BEGIN
  IF to_regclass('klasse_private.student_year_intake') IS NOT NULL THEN RAISE EXCEPTION 'PARALLEL_TABLE_CREATED'; END IF;
 END $$;
 SELECT 'SOURCE_PROJECTION_FIXTURE_PASSED' AS result;
+-- RAA queue shares the exact same eligible source projection.
+UPDATE public.anos_letivos SET ativo=true WHERE id='00000000-0000-0000-0000-000000000030';
+UPDATE public.staging_alunos SET raw_data='{"intake_context_v1":{"dependencias_declaradas":"Def. 1 disciplina"}}'
+ WHERE id='00000000-0000-0000-0000-000000000050';
+UPDATE public.candidaturas SET dados_candidato='{"intake_context_v1":{"dependencias_declaradas":"Não há"}}'
+ WHERE id='00000000-0000-0000-0000-000000000073';
+UPDATE public.staging_alunos SET raw_data='{"intake_context_v1":{"dependencias_declaradas":"Def. 2 disciplinas"}}'
+ WHERE id IN ('00000000-0000-0000-0000-000000000051','00000000-0000-0000-0000-000000000052');
+INSERT INTO public.dependencias_academicas_transicao VALUES
+ ('00000000-0000-0000-0000-000000000080','00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000020','00000000-0000-0000-0000-000000000061','pendente'),
+ ('00000000-0000-0000-0000-000000000081','00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000020','00000000-0000-0000-0000-000000000060','pendente'),
+ ('00000000-0000-0000-0000-000000000082','00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000020','00000000-0000-0000-0000-000000000061','cancelada');
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+SET ROLE authenticated;
+DO $$
+DECLARE s uuid:='00000000-0000-0000-0000-000000000010'; a uuid:='00000000-0000-0000-0000-000000000020'; r jsonb;
+BEGIN
+ r:=public.raa_intake_dependencies(s,NULL,NULL,0);
+ IF r->>'total' IS DISTINCT FROM '1' OR r->>'ano_letivo' IS DISTINCT FROM '2026'
+ OR r#>>'{items,0,aluno_id}' IS DISTINCT FROM a::text
+ OR r#>>'{items,0,conflict}' IS DISTINCT FROM 'true'
+ OR r#>>'{items,0,official_count}' IS DISTINCT FROM '1'
+ OR jsonb_array_length(r#>'{items,0,declarations}')<>2
+ OR NOT (r#>'{items,0,declarations}' ? 'Def. 1 disciplina')
+ OR NOT (r#>'{items,0,declarations}' ? 'Não há')
+ THEN RAISE EXCEPTION 'WRONG_RAA_PROJECTION %',r; END IF;
+ r:=public.raa_intake_dependencies(s,NULL,a,50);
+ IF r->>'total' IS DISTINCT FROM '1' OR r->'items' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'PAGINATION_FAILED'; END IF;
+ r:=public.raa_intake_dependencies(s,'00000000-0000-0000-0000-000000000031',NULL,0);
+ IF r->>'total' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'CROSS_YEAR'; END IF;
+ BEGIN PERFORM public.raa_intake_dependencies(s,'00000000-0000-0000-0000-000000000032',NULL,0); RAISE EXCEPTION 'FOREIGN_YEAR'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.raa_intake_dependencies('00000000-0000-0000-0000-000000000011',NULL,NULL,0); RAISE EXCEPTION 'FOREIGN_SCHOOL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM internal.student_intake_sources(s,2026,a); RAISE EXCEPTION 'RAW_SOURCE_ACCESS'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+-- A declaration alone must not modify official dependences, enrollments or sources.
+DO $$BEGIN
+ IF (SELECT count(*) FROM public.dependencias_academicas_transicao)<>3 THEN RAISE EXCEPTION 'OFFICIAL_STATE_CHANGED'; END IF;
+END $$;
+UPDATE public.staging_alunos SET raw_data='{"intake_context_v1":{"dependencias_declaradas":"Não há"}}' WHERE id='00000000-0000-0000-0000-000000000050';
+SET ROLE authenticated;
+DO $$BEGIN
+ IF (public.raa_intake_dependencies('00000000-0000-0000-0000-000000000010',NULL,NULL,0)->>'total') IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'NEGATIVE_DECLARATION_SHOWN'; END IF;
+END $$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+DO $$BEGIN
+ BEGIN PERFORM public.raa_intake_dependencies('00000000-0000-0000-0000-000000000010',NULL,NULL,0); RAISE EXCEPTION 'UNAUTHORIZED_RAA_READ'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+SELECT 'RAA_INTAKE_PROJECTION_FIXTURE_PASSED' AS result;
+
