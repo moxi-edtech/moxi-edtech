@@ -686,7 +686,8 @@ BEGIN
     ) || coalesce(p_metadata, '{}'::jsonb)
   );
 
-  PERFORM internal.student_year_intake_capture(p_escola_id,v_aluno_id,v_cand.ano_letivo,'admissao',p_candidatura_id,v_dados->'intake_context_v1');
+  -- The linked candidatura remains the source of the original declaration.
+  -- No parallel history or declaration copy is created.
   PERFORM financeiro.gerar_carnet_anual(v_matricula_id);
 
   RETURN v_matricula_id;
