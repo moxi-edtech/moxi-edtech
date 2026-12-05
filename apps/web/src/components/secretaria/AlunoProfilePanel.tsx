@@ -19,6 +19,8 @@ import { useBalcaoDraftForm } from "@/components/secretaria/command-center/Balca
 
 import { readStudentRecord, studentRecordFields, studentRecordPatch, type StudentRecordForm } from "@/lib/student-records/contract";
 import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { readIntakeContext } from "@/lib/student-records/intake-context";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 
 type ProfileForm = StudentRecordForm & {
   bi_numero: string;
@@ -36,6 +38,7 @@ type ProfileForm = StudentRecordForm & {
 
 type AlunoProfileItem = Partial<ProfileForm> & {
   campos_extras?: unknown;
+  intake_context?: { ano_letivo: number; source?: string; declaration: unknown } | null;
   responsavel_nome?: string | null;
   responsavel_contato?: string | null;
 };
@@ -84,12 +87,14 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
   const [savedForm, setSavedForm] = useState<ProfileForm>(EMPTY_FORM);
+  const [intake, setIntake] = useState<AlunoProfileItem["intake_context"]>(null);
   const { toast } = useToast();
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    setIntake(null);
 
     void fetch(`/api/secretaria/alunos/${alunoId}`, {
       cache: "no-store",
@@ -105,6 +110,7 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         const next = toForm(payload.item as AlunoProfileItem);
         setForm(next);
         setSavedForm(next);
+        setIntake(payload.item.intake_context ?? null);
       })
       .catch((fetchError) => {
         if (fetchError instanceof DOMException && fetchError.name === "AbortError") return;
@@ -371,6 +377,13 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         <StudentRecordFields value={form} onChange={updateField} disabled={saving} />
       </div>
 
+      {intake?.source && (
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
+          <h2 className="text-sm font-bold text-foreground">Percurso declarado · {intake.ano_letivo}</h2>
+          <p className="text-xs text-muted-foreground">{intake.source === "importacao" ? "Origem: importação" : "Origem: admissão"}</p>
+          <IntakeContextFields value={readIntakeContext(intake.declaration)} />
+        </div>
+      )}
       <div className="sticky bottom-3 flex flex-col gap-3 rounded-xl border border-border bg-card/95 p-3 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-muted-foreground">
           {hasChanges ? `${changedEntries.length} alteração(ões) por guardar` : "Sem alterações pendentes"}
