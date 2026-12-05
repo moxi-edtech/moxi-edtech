@@ -118,9 +118,13 @@ function isJsonRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null;
 }
 
+import { readStudentRecord, studentRecordChanges, type StudentRecordForm } from "@/lib/student-records/contract";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+
 type CandidaturaDraft = {
   nome_candidato?: string | null;
   dados_candidato?: {
+    campos_extras?: unknown;
     telefone?: string | null;
     bi_numero?: string | null;
     tipo_documento?: string | null;
@@ -257,6 +261,7 @@ async function postJson<TResp>(
  * ========================= */
 
 type DraftIdentificacao = {
+  studentRecord: StudentRecordForm;
   nome_candidato?: string;
   telefone?: string;
   bi_numero?: string;
@@ -294,6 +299,7 @@ function Step1Identificacao(props: {
   const { draftScope, onNext, escolaId, candidaturaId, setCandidaturaId, initialData, hydrated, canEditDraft } = props;
 
   const [form, setForm] = useState<DraftIdentificacao>({
+    studentRecord: readStudentRecord(null),
     nome_candidato: "",
     telefone: "",
     bi_numero: "",
@@ -335,6 +341,7 @@ function Step1Identificacao(props: {
   useEffect(() => {
     if (!initialData) return;
     const hydratedForm: DraftIdentificacao = {
+      studentRecord: readStudentRecord(initialData.dados_candidato?.campos_extras),
       nome_candidato: initialData.nome_candidato ?? "",
       telefone: initialData.dados_candidato?.telefone ?? "",
       bi_numero: initialData.dados_candidato?.bi_numero ?? "",
@@ -418,6 +425,7 @@ function Step1Identificacao(props: {
 
   const extraHasData = useMemo(() => {
     return [
+      ...Object.values(form.studentRecord),
       form.data_nascimento,
       form.sexo,
       form.nif,
@@ -432,6 +440,7 @@ function Step1Identificacao(props: {
       form.encarregado_email,
     ].some((v) => (v ?? "").trim() !== "");
   }, [
+    form.studentRecord,
     form.data_nascimento,
     form.sexo,
     form.nif,
@@ -492,30 +501,33 @@ function Step1Identificacao(props: {
         ? numeroDocumentoRaw
         : undefined;
 
-    // IMPORTANT: no nulls; no empty strings
+    const { studentRecord, ...baseForm } = form;
+    const changes = studentRecordChanges(studentRecord, (persistedForm ?? initialFormSnapshot).studentRecord);
+    // IMPORTANT: no nulls at root; null within the record patch clears a field.
     const clean = pickDefined({
       escolaId: safeUuid(escolaId), // must be uuid
       candidaturaId: safeUuid(candidaturaId),
       source: "walkin",
       ...pickDefined({
-        ...form,
+        ...baseForm,
         telefone,
         responsavel_contato: responsavelContato,
         email,
         numero_documento: numeroDocumento,
       }),
       bi_numero: biNumero,
+      student_record_patch: Object.keys(changes).length ? changes : undefined,
     });
 
     return clean;
-  }, [escolaId, candidaturaId, form]);
+  }, [escolaId, candidaturaId, form, persistedForm, initialFormSnapshot]);
 
   const canAutosave = useMemo(() => {
     if (!hydrated) return false;
     if (!isUuid(escolaId)) return false;
     if (!canEditDraft) return false;
     // only autosave if any field has content
-    const anyValue = Object.values(form).some((v) => (typeof v === 'string' && v.trim() !== "") || (typeof v === 'boolean' && v !== false));
+    const anyValue = Object.values(form.studentRecord).some(v => v.trim() !== "") || Object.values(form).some((v) => (typeof v === 'string' && v.trim() !== "") || (typeof v === 'boolean' && v !== false));
     return anyValue;
   }, [hydrated, escolaId, form, canEditDraft]);
 
@@ -954,6 +966,10 @@ function Step1Identificacao(props: {
               disabled={!canEditDraft || Boolean(form.mesmo_que_encarregado)}
               className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
+            <div className="md:col-span-2">
+              <StudentRecordFields value={form.studentRecord} disabled={!canEditDraft}
+                onChange={(field, value) => setForm(prev => ({ ...prev, studentRecord: { ...prev.studentRecord, [field]: value } }))} />
+            </div>
           </div>
         ) : null}
       </div>
