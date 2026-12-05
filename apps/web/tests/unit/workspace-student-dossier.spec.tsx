@@ -142,3 +142,21 @@ test("bolsa integral is visible to admin, admin_financeiro and admin_secretaria 
   assert.match(dossierRoute, /requestedEscolaId && !z\.string\(\)\.uuid\(\)/);
   assert.match(dossierRoute, /Cache-Control": "private, no-store/);
 });
+
+
+test("both dossier surfaces reuse the same protected complementary record and read-only fields", () => {
+  const sections = source("components/aluno/DossierSeccoes.tsx");
+  const recordFields = source("components/secretaria/StudentRecordFields.tsx");
+  assert.match(existingPage, /DossierPerfilSection aluno=\{aluno\}/);
+  assert.match(dossier, /<DossierPerfilSection\s+aluno=\{aluno\}/);
+  assert.match(dossierLoader, /aluno\.perfil\.escola_id === resolvedEscolaId/);
+  assert.match(dossierLoader, /rpc\("student_year_intake_get"/);
+  assert.match(dossierLoader, /selectedYear == null \|\| parsed\.data\.ano_letivo === selectedYear/);
+  assert.match(dossierLoader, /student_record: studentRecordPatchSchema/);
+  assert.doesNotMatch(dossierLoader, /\.select\([^\n]*campos_extras/);
+  assert.match(sections, /aluno\.registo_complementar/);
+  assert.match(sections, /<StudentRecordFields value=\{complementary\.studentRecord\} \/>/);
+  assert.match(sections, /complementary\.intake\.conflict \? /);
+  assert.match(sections, /<IntakeContextFields value=\{complementary\.intake\.declaration\} \/>/);
+  assert.match(recordFields, /if \(!onChange\) return/);
+});
