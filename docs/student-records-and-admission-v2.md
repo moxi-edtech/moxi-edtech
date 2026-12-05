@@ -106,3 +106,20 @@ Reutilizar alunos.campos_extras e candidaturas.dados_candidato.campos_extras, co
 7. Homologar esquema efectivo e triggers, validação incremental, typecheck e CI integral. Não aplicar candidato em produção antes da aprovação.
 
 Decisão: entregar por fatias verificáveis; esta primeira entrega não conclui toda a ficha escolar nem os vínculos académicos. Nenhuma migração foi aplicada em produção.
+
+
+## P1.2 — Percurso declarado e paridade de importação
+
+Implementação na branch (não em produção):
+- CRM e importação regular mapeiam naturalidade, província, filiação, parentesco, profissão, emissão/validade/local do documento. Datas com quatro dígitos de ano em formato local são convertidas para ISO; dados inválidos bloqueiam validação antes de substituir staging. As colunas novas são opcionais. O candidato student_record_import_v1 acrescenta persistência dos dados de cadastro em alunos novos, usando o contrato validado. Alunos existentes não recebem automaticamente os novos metadados; manter informação de origem para reconciliação. A contagem de importados foi deslocada para depois do processamento por linha.
+- Escola de proveniência, modalidade de ingresso, situação nesta classe, língua estrangeira, opção, dependências e processo individual são declarações de origem, limitadas a 160 caracteres por campo. Contrato intake-context.ts e componente IntakeContextFields reaproveitados no wizard de admissão, conversão e leitura na ficha rápida/integral. O draft aceita alterações por chave e não armazena esses campos no rascunho local do browser.
+- Candidato student_year_intake_v1 cria tabela privada por escola/aluno/ano, FK para ano da escola, sem grants de acesso directo a clientes. A captura ocorre no fluxo de conversão/importação; a leitura verifica escola, ano, aluno e papéis pedagógico-administrativos, sem incluir professores, alunos ou funções exclusivamente financeiras. A primeira declaração por ano é preservada; outras fontes ficam no seu lote/candidatura para revisão. Não se fabrica matrícula histórica. A ficha consulta o ano solicitado ou o calendário activo. Novos campos não são gravados no cache offline da ficha integral.
+- Testes: student_year_intake_v1.sql executado em PostgreSQL 17.7, base descartável e esquema sintético: passou separação de anos, isolamento por escola, não sobrescrita, validação de chaves, null e recusa de acesso directo por authenticated. Teste TypeScript student-intake-context.spec.ts criado; CI da revisão final ainda a confirmar.
+- Ordem dos candidatos antes de promoção: student_staging_transaction.sql; student_year_intake_v1.sql; student_record_metadata_v1.sql; student_record_import_v1.sql. Reconciliar definições com main/esquema efectivo antes de gerar migrações; não aplicar em produção sem homologação completa. O CI do commit anterior 305c98b tinha 6 workflows verdes e 4 falhas (Balcão/workspace); ainda necessário investigar e executar CI/typecheck da revisão actual.
+
+### Limites desta etapa
+- Declarações de proveniência, ingresso e repetência são capturadas e consultadas; rectificação posterior e reconciliação entre fontes ainda não têm fluxo dedicado.
+- Língua estrangeira e opcional declaradas não criam vínculo curricular. Falta selecção por disciplina/curso_matriz publicada e vínculo individual por matrícula, com paridade nas notas, frequência e horários.
+- Dependências declaradas não criam registros em dependencias_academicas_transicao. Falta tratamento explícito pela equipa pedagógica com disciplina e origem/evidência, aproveitando as RPCs existentes.
+- Estado do processo individual declarado não substitui documentos reais. Falta checklist por escola/ano, estados de revisão, relação com Storage e permissões, e eventual reconciliação de uploads.
+- A segunda linha de cabeçalho e as classes combinadas do ficheiro original continuam a exigir validação específica. Não assumir importação integral de Makuntima. Validação integral das três RPCs de negócio, importador/CRM, concorrência, Auth e efeitos financeiros continua bloqueada até homologação incremental real. Nenhum candidato foi promovido/aplicado, nem foi feito merge/deploy.
