@@ -22,8 +22,7 @@ ALTER TABLE public.exame_sessoes ADD COLUMN dependencia_id uuid
  REFERENCES public.dependencias_academicas_transicao(id) ON DELETE RESTRICT;
 ALTER TABLE public.exame_sessoes ADD CONSTRAINT raa_documentary_session_target_v1
  CHECK (dependencia_id IS NULL OR (turma_id IS NULL AND tipo='extraordinario'));
--- Initial rollout allows only one dedicated session per dependency; reopening
--- or a new attempt requires an explicit audited lifecycle rather than overwriting.
+-- At most one open attempt per dependency; past sessions remain immutable evidence.
 CREATE UNIQUE INDEX raa_documentary_session_unique_v1 ON public.exame_sessoes(dependencia_id)
  WHERE dependencia_id IS NOT NULL AND estado IN ('rascunho','aberta');
 CREATE FUNCTION internal.raa_documentary_session_immutable_v1() RETURNS trigger
@@ -332,5 +331,196 @@ BEGIN
  RETURN r;
 END $$;
 REVOKE ALL ON FUNCTION internal.raa_commit_documentary_exam_v1(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+
+-- Reuse the existing Balcao idempotency key as the immutable ID of the new
+-- session/result, with exact payload comparison. No secondary ledger.
+CREATE FUNCTION internal.raa_documentary_balcao_v1(
+ p_escola_id uuid,p_matricula_id uuid,p_acao text,p_payload jsonb,p_chave uuid
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE a uuid; m public.matriculas%ROWTYPE; dep public.dependencias_academicas_transicao%ROWTYPE;
+ s public.exame_sessoes%ROWTYPE; er public.exame_resultados%ROWTYPE; old_session public.exame_sessoes%ROWTYPE;
+ y public.anos_letivos%ROWTYPE; ca public.candidaturas%ROWTYPE; o storage.objects%ROWTYPE;
+ d uuid; h uuid; cid uuid; path text; sha text; archive_path text; reason text;
+ sid uuid; component_id uuid; result_id uuid; start_date date; end_date date;
+ components jsonb; codes text[]; existing_components jsonb; mode text; grade numeric; result jsonb;
+BEGIN
+ a:=internal.raa_documentary_require_actor_v1(p_escola_id);
+ IF p_chave IS NULL OR jsonb_typeof(p_payload) IS DISTINCT FROM 'object' THEN
+  RAISE EXCEPTION 'RAA_DOCUMENTARY_INVALID_PAYLOAD' USING ERRCODE='22023'; END IF;
+ -- This gateway cannot activate itself. Removing the existing two hard gates
+ -- is an explicit migration decision, never an API parameter or feature flag.
+ IF EXISTS(SELECT 1 FROM pg_catalog.pg_constraint
+  WHERE (conrelid='public.dependencias_academicas_transicao'::regclass AND conname='raa_documentary_dependency_activation_gate_v1')
+     OR (conrelid='public.exame_resultados'::regclass AND conname='raa_external_exam_activation_gate_v1'))
+ THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_NOT_ENABLED' USING ERRCODE='23514'; END IF;
+ SELECT * INTO m FROM public.matriculas WHERE escola_id=p_escola_id AND id=p_matricula_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_DESTINATION_INVALID' USING ERRCODE='23514'; END IF;
+
+ IF p_acao IN ('conferir_documento_dependencia','arquivo_dependencia_metadata','ratificar_dependencia_documental') THEN
+  cid:=(p_payload->>'candidatura_id')::uuid; h:=(p_payload->>'historico_id')::uuid; d:=(p_payload->>'disciplina_id')::uuid;
+  SELECT * INTO ca FROM public.candidaturas WHERE escola_id=p_escola_id AND id=cid
+    AND aluno_id=m.aluno_id AND matricula_id=m.id AND status='matriculado' FOR SHARE;
+  IF NOT FOUND OR NOT m.ativo OR m.status<>'ativo' OR NOT EXISTS(SELECT 1 FROM public.historico_transitado_anos ht
+   WHERE ht.id=h AND ht.escola_id=p_escola_id AND ht.aluno_id=m.aluno_id AND ht.ano_letivo<m.ano_letivo)
+   OR NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo dc WHERE dc.id=d AND dc.escola_id=p_escola_id)
+  THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SOURCE_INVALID' USING ERRCODE='23514'; END IF;
+  path:=ca.dados_candidato#>>'{documentos,notas}';
+  IF path IS NULL OR path NOT LIKE p_escola_id::text||'/'||cid::text||'/%'
+    OR split_part(path,'/',3) !~ '^[A-Za-z0-9_-]+[.](pdf|jpg|jpeg|png|webp)$'
+    OR split_part(path,'/',4)<>''
+  THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SOURCE_INVALID' USING ERRCODE='23514'; END IF;
+  IF p_acao='conferir_documento_dependencia' THEN
+   RETURN jsonb_build_object('ok',true,'source_path',path,'aluno_id',m.aluno_id);
+  END IF;
+  sha:=p_payload->>'expected_sha256';
+  IF sha IS NULL OR sha !~ '^[0-9a-f]{64}$' THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_INVALID_HASH' USING ERRCODE='22023'; END IF;
+  archive_path:=p_escola_id::text||'/raa-evidence/v1/'||m.aluno_id::text||'/'||h::text||'/'||d::text||'/'||sha;
+  SELECT * INTO o FROM storage.objects WHERE bucket_id='archive-retention' AND name=archive_path
+   AND NOT is_delete_marker AND version IS NOT NULL
+   AND user_metadata->>'raa_source_candidatura_id'=cid::text
+   AND user_metadata->>'raa_source_path'=path
+   AND user_metadata->>'raa_sha256'=sha FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_ARCHIVE_NOT_VERIFIED' USING ERRCODE='23514'; END IF;
+  IF p_acao='arquivo_dependencia_metadata' THEN
+   RETURN jsonb_build_object('id',o.id,'name',o.name,'version',o.version);
+  END IF;
+  IF o.id IS DISTINCT FROM (p_payload->>'object_id')::uuid OR o.version IS DISTINCT FROM p_payload->>'version'
+  THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_ARCHIVE_NOT_VERIFIED' USING ERRCODE='23514'; END IF;
+  d:=internal.raa_ratify_documentary_dependency_v1(p_escola_id,m.aluno_id,h,d,m.id,o.id,o.version,sha,
+    p_payload->>'escola_origem',p_payload->>'referencia_documental',p_payload->>'motivo',cid,path);
+  RETURN jsonb_build_object('ok',true,'dependencia_id',d);
+ END IF;
+
+ reason:=btrim(coalesce(p_payload->>'motivo',''));
+ IF length(reason) NOT BETWEEN 15 AND 1000 THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_REASON_REQUIRED' USING ERRCODE='22023'; END IF;
+ d:=(p_payload->>'dependencia_id')::uuid;
+ -- For existing attempt, acquire the session lock before dependency lock,
+ -- matching publication. Revocation also locks the current session if present.
+ IF p_acao<>'abrir_exame_dependencia' THEN
+  sid:=(p_payload->>'sessao_id')::uuid;
+  IF p_acao='revogar_dependencia_documental' THEN
+   SELECT exame_sessao_id INTO sid FROM public.dependencias_academicas_transicao
+   WHERE id=d AND escola_id=p_escola_id AND matricula_destino_id=m.id;
+  END IF;
+  IF sid IS NOT NULL THEN
+   SELECT * INTO s FROM public.exame_sessoes WHERE id=sid AND escola_id=p_escola_id AND dependencia_id=d FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SESSION_INVALID' USING ERRCODE='23514'; END IF;
+  END IF;
+ END IF;
+ SELECT * INTO dep FROM public.dependencias_academicas_transicao WHERE id=d AND escola_id=p_escola_id
+ AND matricula_destino_id=m.id AND aluno_id=m.aluno_id AND historico_transitado_origem_id IS NOT NULL FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_DEPENDENCY_INVALID' USING ERRCODE='23514'; END IF;
+ IF p_acao='revogar_dependencia_documental' AND dep.status='cancelada' THEN
+  IF dep.resultado_snapshot->>'chave'=p_chave::text AND dep.resultado_snapshot->>'motivo'=reason
+  THEN RETURN jsonb_build_object('ok',true,'status','cancelada'); END IF;
+  RAISE EXCEPTION 'RAA_DOCUMENTARY_CONFLICT_REVIEW_REQUIRED' USING ERRCODE='23514';
+ END IF;
+ IF dep.status='cancelada' THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_DEPENDENCY_INVALID' USING ERRCODE='23514'; END IF;
+
+ IF p_acao='abrir_exame_dependencia' THEN
+  mode:=p_payload->>'modalidade'; start_date:=(p_payload->>'data_inicio')::date; end_date:=(p_payload->>'data_fim')::date;
+  components:=p_payload->'componentes';
+  IF mode IS NULL OR mode NOT IN ('simples','escrita_oral','oral_pratica') OR start_date IS NULL OR end_date IS NULL
+   OR end_date<start_date OR jsonb_typeof(components) IS DISTINCT FROM 'array' OR jsonb_array_length(components) NOT BETWEEN 1 AND 2
+  THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_EXAM_INVALID' USING ERRCODE='22023'; END IF;
+  SELECT array_agg(x.codigo ORDER BY x.codigo),jsonb_agg(jsonb_build_object('codigo',x.codigo,'peso',x.peso) ORDER BY x.codigo)
+    INTO codes,components FROM jsonb_to_recordset(components) AS x(codigo text,peso numeric);
+  IF EXISTS(SELECT 1 FROM jsonb_to_recordset(components) x(codigo text,peso numeric)
+    WHERE x.codigo IS NULL OR x.codigo NOT IN ('escrita','oral','pratica') OR x.peso IS NULL OR x.peso<=0 OR x.peso>100)
+    OR (mode='simples' AND cardinality(codes)<>1)
+    OR (mode='escrita_oral' AND codes IS DISTINCT FROM ARRAY['escrita','oral']::text[])
+    OR (mode='oral_pratica' AND codes IS DISTINCT FROM ARRAY['oral','pratica']::text[])
+  THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_COMPONENTS_INVALID' USING ERRCODE='22023'; END IF;
+  SELECT * INTO s FROM public.exame_sessoes WHERE id=p_chave;
+  IF FOUND THEN
+   SELECT jsonb_agg(jsonb_build_object('codigo',ec.codigo,'peso',ec.peso) ORDER BY ec.codigo) INTO existing_components
+    FROM public.exame_componentes ec WHERE ec.escola_id=p_escola_id AND ec.exame_sessao_id=s.id;
+   IF s.escola_id IS DISTINCT FROM p_escola_id OR s.dependencia_id IS DISTINCT FROM d OR s.modalidade IS DISTINCT FROM mode
+    OR s.data_inicio IS DISTINCT FROM start_date OR s.data_fim IS DISTINCT FROM end_date OR existing_components IS DISTINCT FROM components
+    OR s.observacoes IS DISTINCT FROM reason
+   THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='23514'; END IF;
+   RETURN jsonb_build_object('ok',true,'sessao_id',s.id,'reused',true);
+  END IF;
+  IF NOT m.ativo OR m.status<>'ativo' OR dep.status NOT IN ('pendente','resolvida_reprovada') THEN
+   RAISE EXCEPTION 'RAA_DOCUMENTARY_ATTEMPT_NOT_ALLOWED' USING ERRCODE='23514'; END IF;
+  SELECT * INTO y FROM public.anos_letivos WHERE id=m.session_id AND escola_id=p_escola_id AND ativo;
+  IF NOT FOUND OR start_date<y.data_inicio OR end_date>y.data_fim THEN
+   RAISE EXCEPTION 'RAA_DOCUMENTARY_EXAM_YEAR_INVALID' USING ERRCODE='23514'; END IF;
+  IF dep.exame_sessao_id IS NOT NULL THEN
+   SELECT * INTO old_session FROM public.exame_sessoes WHERE id=dep.exame_sessao_id AND escola_id=p_escola_id AND dependencia_id=d;
+   IF NOT FOUND OR NOT (old_session.estado='cancelada' OR (old_session.estado IN ('publicada','encerrada') AND dep.status='resolvida_reprovada'))
+   THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_ATTEMPT_NOT_ALLOWED' USING ERRCODE='23514'; END IF;
+  END IF;
+  INSERT INTO public.exame_sessoes(id,escola_id,ano_letivo_id,turma_id,tipo,modalidade,estado,data_inicio,data_fim,observacoes,created_by,dependencia_id)
+   VALUES(p_chave,p_escola_id,m.session_id,NULL,'extraordinario',mode,'aberta',start_date,end_date,reason,a,d);
+  INSERT INTO public.exame_componentes(escola_id,exame_sessao_id,codigo,peso,nota_max)
+   SELECT p_escola_id,p_chave,x.codigo,x.peso,20 FROM jsonb_to_recordset(components) x(codigo text,peso numeric);
+  UPDATE public.dependencias_academicas_transicao SET exame_sessao_id=p_chave,status='em_recurso',
+    resultado_status=NULL,resultado_nota=NULL,resultado_motivo=NULL,resolvido_em=NULL,
+    resultado_snapshot=jsonb_build_object('motivo',reason,'chave',p_chave,'sessao_anterior',dep.exame_sessao_id),
+    updated_at=now(),updated_by=a WHERE id=d;
+  RETURN jsonb_build_object('ok',true,'sessao_id',p_chave);
+ END IF;
+
+ IF p_acao='revogar_dependencia_documental' THEN
+  IF sid IS DISTINCT FROM dep.exame_sessao_id OR EXISTS(SELECT 1 FROM public.dependencias_academicas_transicao_eventos ev
+   WHERE ev.escola_id=p_escola_id AND ev.dependencia_id=d AND ev.status_novo IN ('resolvida_aprovada','resolvida_reprovada'))
+  THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_FORMAL_CORRECTION_REQUIRED' USING ERRCODE='23514'; END IF;
+  IF sid IS NOT NULL THEN
+   IF s.estado NOT IN ('rascunho','aberta','cancelada') THEN
+    RAISE EXCEPTION 'RAA_DOCUMENTARY_FORMAL_CORRECTION_REQUIRED' USING ERRCODE='23514'; END IF;
+   IF s.estado<>'cancelada' THEN UPDATE public.exame_sessoes SET estado='cancelada',updated_at=now(),updated_by=a WHERE id=sid; END IF;
+  END IF;
+  UPDATE public.dependencias_academicas_transicao SET status='cancelada',resultado_status=NULL,resultado_nota=NULL,
+   resultado_motivo='ratificacao_revogada',resultado_snapshot=jsonb_build_object('motivo',reason,'chave',p_chave,'acao','revogacao_documental'),
+   resolvido_em=NULL,updated_at=now(),updated_by=a WHERE id=d;
+  RETURN jsonb_build_object('ok',true,'status','cancelada');
+ END IF;
+ IF sid IS NULL OR sid IS DISTINCT FROM dep.exame_sessao_id THEN
+  RAISE EXCEPTION 'RAA_DOCUMENTARY_ATTEMPT_NOT_CURRENT' USING ERRCODE='23514'; END IF;
+
+ IF p_acao='lancar_exame_dependencia' THEN
+  component_id:=(p_payload->>'componente_id')::uuid; grade:=(p_payload->>'nota')::numeric;
+  IF grade IS NULL OR grade<0 OR grade>20 OR component_id IS NULL THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_GRADE_INVALID' USING ERRCODE='22023'; END IF;
+  SELECT * INTO er FROM public.exame_resultados WHERE escola_id=p_escola_id AND exame_sessao_id=sid
+   AND exame_componente_id=component_id AND dependencia_id=d;
+  IF FOUND THEN
+   IF er.id IS DISTINCT FROM p_chave OR er.nota IS DISTINCT FROM grade OR er.observacao IS DISTINCT FROM reason
+   THEN RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='23514'; END IF;
+   RETURN jsonb_build_object('ok',true,'resultado_id',er.id,'reused',true);
+  END IF;
+  INSERT INTO public.exame_resultados(id,escola_id,exame_sessao_id,exame_componente_id,matricula_id,aluno_id,
+   turma_disciplina_id,estado,nota,observacao,lancado_por,lancado_em,dependencia_id)
+  VALUES(p_chave,p_escola_id,sid,component_id,m.id,m.aluno_id,NULL,'submetido',grade,reason,a,now(),d);
+  RETURN jsonb_build_object('ok',true,'resultado_id',p_chave);
+ ELSIF p_acao='validar_exame_dependencia' THEN
+  result_id:=(p_payload->>'resultado_id')::uuid;
+  SELECT * INTO er FROM public.exame_resultados WHERE id=result_id AND escola_id=p_escola_id
+   AND exame_sessao_id=sid AND dependencia_id=d AND matricula_id=m.id FOR UPDATE;
+  IF NOT FOUND OR er.estado NOT IN ('submetido','validado') THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_EXAM_RESULT_INVALID' USING ERRCODE='23514'; END IF;
+  IF er.estado='submetido' THEN UPDATE public.exame_resultados SET estado='validado',updated_at=now(),updated_by=a WHERE id=er.id; END IF;
+  RETURN jsonb_build_object('ok',true,'resultado_id',er.id,'estado','validado');
+ ELSIF p_acao IN ('publicar_exame_dependencia','cancelar_exame_dependencia') THEN
+  result:=internal.raa_commit_documentary_exam_v1(p_escola_id,d,sid,CASE WHEN p_acao='publicar_exame_dependencia' THEN 'publicar' ELSE 'cancelar' END);
+  -- Record formal reason using the existing dependency event stream, not a generic audit log.
+  INSERT INTO public.dependencias_academicas_transicao_eventos(escola_id,dependencia_id,status_anterior,status_novo,fonte,actor_id,resultado_snapshot)
+  SELECT p_escola_id,d,dep.status,current_dep.status,'extraordinario',a,jsonb_build_object('acao',p_acao,'motivo',reason,'chave',p_chave,'resultado',result)
+  FROM public.dependencias_academicas_transicao current_dep WHERE current_dep.id=d
+  AND NOT EXISTS(SELECT 1 FROM public.dependencias_academicas_transicao_eventos ev
+    WHERE ev.escola_id=p_escola_id AND ev.dependencia_id=d AND ev.resultado_snapshot->>'chave'=p_chave::text);
+  RETURN jsonb_build_object('ok',true,'resultado',result);
+ END IF;
+ RAISE EXCEPTION 'RAA_DOCUMENTARY_ACTION_INVALID' USING ERRCODE='22023';
+END $$;
+
+REVOKE ALL ON FUNCTION internal.raa_documentary_balcao_v1(uuid,uuid,text,jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.raa_documentary_balcao_v1(uuid,uuid,text,jsonb,uuid) TO authenticated;
+CREATE FUNCTION public.raa_documentary_balcao_v1(p_escola_id uuid,p_matricula_id uuid,p_acao text,p_payload jsonb,p_chave uuid)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+ SELECT internal.raa_documentary_balcao_v1(p_escola_id,p_matricula_id,p_acao,p_payload,p_chave)
+$$;
+REVOKE ALL ON FUNCTION public.raa_documentary_balcao_v1(uuid,uuid,text,jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.raa_documentary_balcao_v1(uuid,uuid,text,jsonb,uuid) TO authenticated;
 
 COMMIT;
