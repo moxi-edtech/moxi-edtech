@@ -125,10 +125,10 @@ BEGIN
  -- Do not return raw_data or student PII. No 1000-row cap.
  SELECT count(*) INTO invalid_count FROM public.staging_alunos s
  WHERE s.import_id=p_import_id AND s.escola_id=p_escola_id AND
- (s.turma_codigo IS NULL OR s.turma_codigo !~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3} OR s.ano_letivo IS NULL);
+ (s.turma_codigo IS NULL OR s.turma_codigo !~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3}$' OR s.ano_letivo IS NULL);
  FOR r IN SELECT DISTINCT s.ano_letivo AS ano,s.turma_codigo AS code,split_part(s.turma_codigo,'-',1) AS course
  FROM public.staging_alunos s WHERE s.import_id=p_import_id AND s.escola_id=p_escola_id
- AND s.turma_codigo ~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3} AND s.ano_letivo IS NOT NULL ORDER BY 1,2
+ AND s.turma_codigo ~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3}$' AND s.ano_letivo IS NOT NULL ORDER BY 1,2
  LOOP
   SELECT count(*),(array_agg(a.id))[1] INTO n,y_id FROM public.anos_letivos a WHERE a.escola_id=p_escola_id AND a.ano=r.ano;
   IF n<>1 THEN RAISE EXCEPTION 'ACADEMIC_YEAR_AMBIGUOUS' USING ERRCODE='23514'; END IF;
@@ -186,7 +186,7 @@ BEGIN
  m:=klasse_private.lock_student_import(p_import_id,p_escola_id,NULL,false);
  PERFORM internal.archived_identity_fence(p_escola_id);
  SELECT * INTO t FROM public.turmas WHERE id=p_turma_id AND escola_id=p_escola_id FOR UPDATE;
- IF NOT FOUND OR t.turma_codigo IS NULL OR t.turma_codigo !~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3} OR t.ano_letivo IS NULL OR t.session_id IS NULL
+ IF NOT FOUND OR t.turma_codigo IS NULL OR t.turma_codigo !~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3}$' OR t.ano_letivo IS NULL OR t.session_id IS NULL
  OR (p_expected_code IS NOT NULL AND t.turma_codigo IS DISTINCT FROM p_expected_code)
  OR (p_expected_year IS NOT NULL AND t.ano_letivo IS DISTINCT FROM p_expected_year)
  OR t.status_validacao IS DISTINCT FROM 'ativo' OR lower(t.status_fecho) NOT IN ('aberto','open')
