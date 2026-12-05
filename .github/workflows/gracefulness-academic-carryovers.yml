@@ -36,6 +36,10 @@ on:
       - "apps/web/src/lib/academico/raa-documentary-archive.ts"
       - "apps/web/src/lib/rematricula/raa-documentary-*.ts"
       - "apps/web/tests/unit/raa-documentary-archive.spec.ts"
+      - "supabase/migration_candidates/raa_technical_regime_v1.sql"
+      - "supabase/migration_candidates/raa_technical_catalog_semantics_v1.sql"
+      - "supabase/ops/tests/raa_technical_regime_v1.sql"
+      - "apps/web/src/lib/academico/curriculum-presets.ts"
       - "supabase/migration_candidates/raa_documentary_ratification_publication_v1.sql"
       - "supabase/ops/tests/raa_documentary_ratification_publication_v1.sql"
       - ".github/workflows/gracefulness-academic-carryovers.yml"
@@ -137,7 +141,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [raa_exam_target_isolation_v1, raa_documentary_evidence_boundary_v1, raa_documentary_ratification_publication_v1]
+        fixture: [raa_exam_target_isolation_v1, raa_documentary_evidence_boundary_v1, raa_documentary_ratification_publication_v1, raa_technical_regime_v1]
     services:
       postgres:
         image: postgres:17
