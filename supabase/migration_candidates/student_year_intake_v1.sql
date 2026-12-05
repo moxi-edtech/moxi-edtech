@@ -71,13 +71,29 @@ REVOKE ALL ON FUNCTION internal.student_intake_sources(uuid,integer,uuid) FROM P
 -- historical result, or verified document status.
 CREATE FUNCTION klasse_private.student_year_intake_get(p_escola_id uuid,p_aluno_id uuid,p_ano_letivo_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
-DECLARE yr int; result jsonb; n int; variants int; source_types int; one_source text; declaration jsonb;
+DECLARE yr int; n int; variants int; source_types int; one_source text; declaration jsonb; record_fields jsonb;
 BEGIN
- IF auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin','admin_secretaria','admin_secretario','diretor']::text[]),false)
+ IF auth.uid() IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+ OR NOT coalesce(public.can_manage_historico_transitado(p_escola_id),false)
  THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
- SELECT ano INTO yr FROM public.anos_letivos WHERE id=p_ano_letivo_id AND escola_id=p_escola_id;
- IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.alunos WHERE id=p_aluno_id AND escola_id=p_escola_id AND deleted_at IS NULL)
- THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ -- The same authorized projection supplies the dossier and existing edit reads.
+ -- Never return the complete campos_extras document.
+ SELECT coalesce((SELECT jsonb_object_agg(e.key,e.value)
+   FROM jsonb_each(CASE WHEN jsonb_typeof(a.campos_extras->'student_record_v1')='object'
+     THEN a.campos_extras->'student_record_v1' ELSE '{}'::jsonb END) e
+   WHERE e.key IN ('documento_data_emissao','documento_data_validade','documento_local_emissao','encarregado_profissao')
+     AND jsonb_typeof(e.value)='string' AND length(e.value#>>'{}') BETWEEN 1 AND 120),'{}'::jsonb)
+ INTO record_fields FROM public.alunos a
+ WHERE a.id=p_aluno_id AND a.escola_id=p_escola_id AND a.deleted_at IS NULL;
+ IF NOT FOUND THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ IF p_ano_letivo_id IS NULL THEN
+  SELECT y.ano INTO yr FROM public.anos_letivos y
+  WHERE y.escola_id=p_escola_id AND y.ativo ORDER BY y.ano DESC LIMIT 1;
+ ELSE
+  SELECT y.ano INTO yr FROM public.anos_letivos y WHERE y.id=p_ano_letivo_id AND y.escola_id=p_escola_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ END IF;
+ IF yr IS NULL THEN RETURN jsonb_build_object('ano_letivo',NULL,'student_record',record_fields,'declaration','{}'::jsonb); END IF;
  WITH sources AS (
   SELECT src.kind,src.data FROM internal.student_intake_sources(p_escola_id,yr,p_aluno_id) src
  ), normalized AS (
@@ -86,10 +102,10 @@ BEGIN
  )
  SELECT count(*),count(DISTINCT data),count(DISTINCT kind),min(kind),(array_agg(DISTINCT data))[1]
  INTO n,variants,source_types,one_source,declaration FROM normalized WHERE data<>'{}'::jsonb;
- IF n=0 THEN RETURN jsonb_build_object('ano_letivo',yr,'declaration','{}'::jsonb); END IF;
+ IF n=0 THEN RETURN jsonb_build_object('ano_letivo',yr,'student_record',record_fields,'declaration','{}'::jsonb); END IF;
  -- Distinct versions need review. Do not choose newest or oldest silently.
- IF variants>1 THEN RETURN jsonb_build_object('ano_letivo',yr,'source','conflito','conflict',true,'source_count',n,'declaration','{}'::jsonb); END IF;
- RETURN jsonb_build_object('ano_letivo',yr,'source',CASE WHEN source_types>1 THEN 'multiplas' ELSE one_source END,'source_count',n,'declaration',declaration);
+ IF variants>1 THEN RETURN jsonb_build_object('ano_letivo',yr,'student_record',record_fields,'source','conflito','conflict',true,'source_count',n,'declaration','{}'::jsonb); END IF;
+ RETURN jsonb_build_object('ano_letivo',yr,'student_record',record_fields,'source',CASE WHEN source_types>1 THEN 'multiplas' ELSE one_source END,'source_count',n,'declaration',declaration);
 END $$;
 REVOKE ALL ON FUNCTION klasse_private.student_year_intake_get(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION klasse_private.student_year_intake_get(uuid,uuid,uuid) TO authenticated;
