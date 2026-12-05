@@ -8,18 +8,24 @@ CREATE FUNCTION internal.raa_offering_model_contract_v1(p_school uuid,p_matrix u
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path='' AS $$
 DECLARE cm public.curso_matriz%ROWTYPE; cu public.cursos%ROWTYPE; ps public.curriculum_preset_subjects%ROWTYPE;
  chosen public.modelos_avaliacao%ROWTYPE; candidate_id uuid; source text; target text:='trimestral'; config public.configuracoes_escola%ROWTYPE;
- inherited_count integer;
+ inherited_count integer; class_number integer; profile jsonb;
 BEGIN
  SELECT * INTO cm FROM public.curso_matriz WHERE id=p_matrix AND escola_id=p_school;
  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_MODEL_MATRIX_INVALID' USING ERRCODE='23514'; END IF;
  SELECT * INTO cu FROM public.cursos WHERE id=cm.curso_id AND escola_id=p_school;
  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_MODEL_COURSE_INVALID' USING ERRCODE='23514'; END IF;
+ SELECT numero INTO class_number FROM public.classes WHERE id=cm.classe_id AND escola_id=p_school;
+ profile:=internal.raa_technical_preset_descriptor_v1(
+   CASE WHEN left(coalesce(cu.curriculum_key,''),4)='tec_' THEN cu.curriculum_key
+    WHEN lower(coalesce(cu.tipo,'')) IN ('tecnico','tecnico_ind','tecnico_saude') THEN 'tec__legado_sem_preset'
+    ELSE cu.curriculum_key END,'secundario',class_number);
  SELECT * INTO ps FROM public.curriculum_preset_subjects WHERE id=cm.preset_subject_id AND preset_id=cu.curriculum_key;
- IF left(coalesce(cu.curriculum_key,''),4)='tec_' THEN
-   IF ps.id IS NULL OR NOT ps.is_active THEN
+ IF profile IS NOT NULL THEN
+   IF profile->>'modalidade_tecnica' IS DISTINCT FROM 'formacao_media_tecnica_regular'
+    OR ps.id IS NULL OR ps.is_active IS NOT TRUE OR ps.grade_level IS DISTINCT FROM class_number::text||'ª Classe' THEN
      RETURN jsonb_build_object('version',1,'tipo','por_confirmar','estado','pendente_vinculo','modelo_id',NULL);
    ELSIF ps.subject_type='estagio' THEN target:='estagio';
-   ELSIF ps.subject_type NOT IN ('core','projeto','eletivo') THEN
+   ELSIF ps.subject_type IS NULL OR ps.subject_type NOT IN ('core','projeto','eletivo') THEN
      RETURN jsonb_build_object('version',1,'tipo','por_confirmar','estado','pendente_vinculo','modelo_id',NULL);
    END IF;
  END IF;
