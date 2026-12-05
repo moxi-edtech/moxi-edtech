@@ -498,8 +498,8 @@ function AlunoMigrationWizardContent() {
       
       case 4: // Estrutura (Backfill)
          return (
-            <WizardShell title="Estrutura Acadêmica" subtitle="O sistema irá criar as turmas e cursos necessários automaticamente." icon={School}>
-               <BackfillStep importId={importId!} escolaId={escolaId!} stagingRevision={stagingRevision} onBack={() => setStep(3)} onNext={() => setStep(5)} />
+            <WizardShell title="Estrutura Acadêmica" subtitle="Confirme a estrutura académica antes das matrículas." icon={School}>
+               <BackfillStep importId={importId!} escolaId={escolaId!} stagingRevision={stagingRevision} onBack={() => setStep(3)} onNext={(registrationOnly) => { if (registrationOnly) setSkipMatricula(true); setStep(5); }} />
             </WizardShell>
          );
 
@@ -511,7 +511,7 @@ function AlunoMigrationWizardContent() {
                      <CheckCircle className="w-6 h-6 text-emerald-600 mt-1" />
                      <div>
                         <h4 className="font-bold text-emerald-900">Tudo pronto para importar</h4>
-                        <p className="text-sm text-emerald-800/80 mt-1">Os dados foram validados e a estrutura acadêmica preparada. Esta ação irá criar os perfis dos alunos no banco de dados.</p>
+                        <p className="text-sm text-emerald-800/80 mt-1">Os dados foram validados. Seleccione se deseja cadastrar ou também matricular os alunos.</p>
                      </div>
                   </div>
 
