@@ -1,5 +1,17 @@
 -- Candidate only: validate against the effective schema and coordinate web rollout.
 BEGIN;
+-- Rollout blocker: row-level RLS cannot redact a key of a JSON column.
+-- Do not introduce new civil/guardian metadata until the existing column's
+-- direct access has been replaced by an authorized projection and tested.
+DO $student_record_privacy_gate$
+BEGIN
+ IF has_column_privilege('authenticated','public.alunos','campos_extras','SELECT')
+ OR has_column_privilege('anon','public.alunos','campos_extras','SELECT') THEN
+  RAISE EXCEPTION 'STUDENT_RECORD_PRIVACY_GATE: direct campos_extras read grants must be reviewed and replaced before enabling new metadata' USING ERRCODE='42501';
+ END IF;
+END
+$student_record_privacy_gate$;
+
 -- Pure JSON helper; no elevated privileges or table access.
 CREATE OR REPLACE FUNCTION internal.student_record_apply(p_existing jsonb,p_patch jsonb)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$
