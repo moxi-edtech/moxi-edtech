@@ -1,4 +1,7 @@
 import type { supabaseServer } from "@/lib/supabaseServer";
+import { readStudentRecord, studentRecordPatchSchema, studentRecordChanges } from "@/lib/student-records/contract";
+import { intakeContextSchema, readIntakeContext } from "@/lib/student-records/intake-context";
+import { z } from "zod";
 import { normalizeDossier } from "@/lib/aluno/normalize";
 import type { RawDossier, RawDossierMensalidade } from "@/lib/aluno/types";
 import { loadIssuedMonthlyReceipts } from "@/lib/financeiro/issued-monthly-receipts";
@@ -76,6 +79,46 @@ export async function loadAlunoDossierData({
 
   const aluno = normalizeDossier(alunoId, enrichedRaw, selectedYear);
   if (!aluno) return null;
+  // Do not select campos_extras directly. Only the scoped projection may enrich
+  // the dossier, and never for a student belonging to another tenant.
+  if (aluno.perfil.escola_id === resolvedEscolaId) {
+    let yearId: string | null = null;
+    let yearResolved = selectedYear == null;
+    if (selectedYear != null) {
+      const { data: year, error: yearError } = await supabase.from("anos_letivos")
+        .select("id").eq("escola_id", resolvedEscolaId).eq("ano", selectedYear).maybeSingle();
+      if (!yearError && year?.id) { yearId = year.id; yearResolved = true; }
+    }
+    if (yearResolved) {
+      const { data, error: recordError } = await (supabase as any).rpc("student_year_intake_get", {
+        p_escola_id: resolvedEscolaId, p_aluno_id: alunoId, p_ano_letivo_id: yearId,
+      });
+      if (!recordError) {
+        const parsed = z.object({
+          ano_letivo: z.number().int().nullable(),
+          student_record: studentRecordPatchSchema,
+          source: z.enum(["admissao", "importacao", "multiplas", "conflito"]).optional(),
+          conflict: z.boolean().optional(),
+          declaration: intakeContextSchema,
+        }).safeParse(data);
+        if (parsed.success && (selectedYear == null || parsed.data.ano_letivo === selectedYear)) {
+          const record = readStudentRecord({ student_record_v1: parsed.data.student_record });
+          // Reuse the validated contract; no arbitrary extension JSON is serialized.
+          if (studentRecordPatchSchema.safeParse(studentRecordChanges(record, readStudentRecord(null))).success) {
+            aluno.registo_complementar = {
+              studentRecord: record,
+              intake: {
+                ano_letivo: parsed.data.ano_letivo,
+                source: parsed.data.source,
+                conflict: parsed.data.conflict === true,
+                declaration: readIntakeContext(parsed.data.conflict ? null : parsed.data.declaration),
+              },
+            };
+          }
+        }
+      }
+    }
+  }
   const { data: pagamentosServicos } = await supabase
     .from("pagamentos")
     .select("id, status, created_at, meta")
