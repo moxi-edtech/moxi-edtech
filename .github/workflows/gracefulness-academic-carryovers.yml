@@ -29,6 +29,10 @@ on:
       - "supabase/ops/tests/bootstrap_academic_carryovers_minimal.sql"
       - "supabase/ops/tests/regression_academic_carryovers_lifecycle.sql"
       - "docs/CONTRATO_ESTADOS_MATRICULA_REMATRICULA.md"
+      - "supabase/migration_candidates/raa_exam_target_isolation_v1.sql"
+      - "supabase/migration_candidates/raa_documentary_evidence_boundary_v1.sql"
+      - "supabase/ops/tests/raa_exam_target_isolation_v1.sql"
+      - "supabase/ops/tests/raa_documentary_evidence_boundary_v1.sql"
       - ".github/workflows/gracefulness-academic-carryovers.yml"
 
 permissions:
@@ -115,3 +119,32 @@ jobs:
         env:
           PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_academic_carryovers_lifecycle.sql
+
+  external-candidate:
+    name: External carryover candidate — ${{ matrix.fixture }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [raa_exam_target_isolation_v1, raa_documentary_evidence_boundary_v1]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate isolated candidate
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          FIXTURE: ${{ matrix.fixture }}
+        run: psql "$PGURL" -X -v ON_ERROR_STOP=1 -f "supabase/ops/tests/$FIXTURE.sql"
