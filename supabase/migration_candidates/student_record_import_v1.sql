@@ -1,6 +1,18 @@
 -- Candidate: apply after student_record_metadata_v1 and staging transaction.
 -- Only new students receive supplementary metadata; existing records require reconciliation.
 BEGIN;
+-- Rollout blocker: row-level RLS cannot redact a key of a JSON column.
+-- Do not introduce new civil/guardian metadata until the existing column's
+-- direct access has been replaced by an authorized projection and tested.
+DO $student_record_privacy_gate$
+BEGIN
+ IF has_column_privilege('authenticated','public.alunos','campos_extras','SELECT')
+ OR has_column_privilege('anon','public.alunos','campos_extras','SELECT') THEN
+  RAISE EXCEPTION 'STUDENT_RECORD_PRIVACY_GATE: direct campos_extras read grants must be reviewed and replaced before enabling new metadata' USING ERRCODE='42501';
+ END IF;
+END
+$student_record_privacy_gate$;
+
 CREATE OR REPLACE FUNCTION public.importar_alunos_v4(p_import_id uuid, p_escola_id uuid, p_modo text DEFAULT 'migracao'::text, p_data_inicio_financeiro date DEFAULT NULL::date)
  RETURNS TABLE(ok boolean, imported integer, turmas_created integer, matriculas_pendentes integer, errors integer)
  LANGUAGE plpgsql
