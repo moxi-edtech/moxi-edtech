@@ -138,13 +138,39 @@ export const resolveModeloAvaliacao = async (args: {
   escolaId: string
   cursoId: string
   classeId: string
+  /** Exact offering when reading an operational grade sheet; legacy readers
+   * without it retain their existing behavior until fully migrated. */
+  turmaDisciplinaId?: string
   matriz: {
+    id?: string | null
     avaliacao_mode?: string | null
     avaliacao_modelo_id?: string | null
     avaliacao_disciplina_id?: string | null
   }
 }): Promise<ResolvedModelo> => {
-  const { supabase, escolaId, cursoId, classeId, matriz } = args
+  const { supabase, escolaId, cursoId, classeId, matriz, turmaDisciplinaId } = args
+
+  if (turmaDisciplinaId) {
+    const { data, error } = await supabase.from('turma_disciplinas')
+      .select('avaliacao_modelo_snapshot, curso_matriz_id')
+      .eq('escola_id', escolaId).eq('id', turmaDisciplinaId).maybeSingle()
+    // Additive candidate is not installed on the legacy schema. Any other
+    // failure is not permission to recalculate against mutable defaults.
+    if (error && error.code !== '42703' && error.code !== 'PGRST204') throw error
+    if (!error) {
+      if (!data || (matriz.id && (data as unknown as { curso_matriz_id: string }).curso_matriz_id !== matriz.id)) {
+        throw new Error('RAA_MODEL_OFFERING_INVALID')
+      }
+      const snapshot = (data as unknown as { avaliacao_modelo_snapshot?: Record<string, unknown> | null }).avaliacao_modelo_snapshot
+      if (snapshot != null) {
+        if (snapshot.version !== 1 || !['resolvido', 'configuracao_legada'].includes(String(snapshot.estado)) ||
+            !['trimestral','estagio','isencao','final_unica'].includes(String(snapshot.tipo))) {
+          throw new Error('RAA_MODEL_OFFERING_PENDING')
+        }
+        return normalizeResolvedModelo(snapshot)
+      }
+    }
+  }
 
   const { data: configuracoes } = await supabase
     .from('configuracoes_escola')
