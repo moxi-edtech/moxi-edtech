@@ -25,7 +25,7 @@ ALTER TABLE public.exame_sessoes ADD CONSTRAINT raa_documentary_session_target_v
 -- Initial rollout allows only one dedicated session per dependency; reopening
 -- or a new attempt requires an explicit audited lifecycle rather than overwriting.
 CREATE UNIQUE INDEX raa_documentary_session_unique_v1 ON public.exame_sessoes(dependencia_id)
- WHERE dependencia_id IS NOT NULL;
+ WHERE dependencia_id IS NOT NULL AND estado IN ('rascunho','aberta');
 CREATE FUNCTION internal.raa_documentary_session_immutable_v1() RETURNS trigger
 LANGUAGE plpgsql SET search_path='' AS $$
 BEGIN
@@ -72,7 +72,7 @@ END $$;
 -- invoking this function. The protected archive is verified by the existing helper.
 CREATE FUNCTION internal.raa_ratify_documentary_dependency_v1(
  p_escola uuid,p_aluno uuid,p_historico uuid,p_disciplina uuid,p_destino uuid,
- p_object uuid,p_version text,p_sha256 text,p_escola_origem text,p_referencia text,p_motivo text
+ p_object uuid,p_version text,p_sha256 text,p_escola_origem text,p_referencia text,p_motivo text,p_candidatura uuid DEFAULT NULL,p_source_path text DEFAULT NULL
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a uuid; h public.historico_transitado_anos%ROWTYPE; m public.matriculas%ROWTYPE;
  snapshot jsonb; regime jsonb; cl record; dep public.dependencias_academicas_transicao%ROWTYPE;
@@ -112,7 +112,7 @@ BEGIN
   RAISE EXCEPTION 'RAA_DOCUMENTARY_REGIME_UNSUPPORTED' USING ERRCODE='23514'; END IF;
  snapshot:=snapshot || jsonb_build_object('estabelecimento_origem',btrim(p_escola_origem),
    'referencia_documental',btrim(p_referencia),'motivo',btrim(p_motivo),'regime',regime,
-   'curso_matriz_id',matrix_id,'decisao','dependencia_comprovada');
+   'curso_matriz_id',matrix_id,'decisao','dependencia_comprovada','candidatura_id',p_candidatura,'source_path',p_source_path);
  SELECT * INTO dep FROM public.dependencias_academicas_transicao WHERE escola_id=p_escola AND aluno_id=p_aluno
  AND historico_transitado_origem_id=p_historico AND disciplina_id=p_disciplina FOR UPDATE;
  IF FOUND THEN
@@ -172,7 +172,7 @@ BEGIN
  IF dep.origem_documental#>>'{regime,escala}' IS DISTINCT FROM 'quantitativa_secundario' THEN
   RAISE EXCEPTION 'RAA_DOCUMENTARY_REGIME_UNSUPPORTED' USING ERRCODE='23514'; END IF;
  -- Do not overwrite a result with an older or unrelated attempt.
- IF dep.exame_sessao_id IS NOT NULL AND dep.exame_sessao_id<>s.id THEN
+ IF dep.exame_sessao_id IS DISTINCT FROM s.id THEN
   RAISE EXCEPTION 'RAA_DOCUMENTARY_ATTEMPT_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  IF s.estado<>'cancelada' THEN
   evidence:=internal.raa_documentary_evidence_snapshot_v1(p_escola,dep.aluno_id,dep.historico_transitado_origem_id,dep.disciplina_id,
@@ -211,7 +211,7 @@ BEGIN
  RETURN result;
 END $$;
 REVOKE ALL ON FUNCTION internal.raa_documentary_require_actor_v1(uuid),
- internal.raa_ratify_documentary_dependency_v1(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,text,text),
+ internal.raa_ratify_documentary_dependency_v1(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,text,text,uuid,text),
  internal.raa_documentary_origin_immutable_v1(),
  internal.raa_publish_documentary_dependency_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -245,7 +245,7 @@ BEGIN
       OR NOT EXISTS(SELECT 1 FROM public.dependencias_academicas_transicao d
          WHERE d.id=NEW.dependencia_id AND d.escola_id=NEW.escola_id AND d.aluno_id=NEW.aluno_id
            AND d.matricula_destino_id=NEW.matricula_id AND d.historico_transitado_origem_id IS NOT NULL
-           AND d.status<>'cancelada')
+           AND d.status<>'cancelada' AND d.exame_sessao_id=NEW.exame_sessao_id)
     THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_EXAM_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
     IF TG_OP='INSERT' THEN
       IF v_m.status IS DISTINCT FROM 'ativo' OR NOT v_m.ativo OR v_s.estado<>'aberta'
