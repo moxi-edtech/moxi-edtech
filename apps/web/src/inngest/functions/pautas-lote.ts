@@ -1,3 +1,4 @@
+import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular"
 import { createClient } from "@supabase/supabase-js"
 import { createHash, randomUUID } from "crypto"
 import archiver from "archiver"
@@ -155,6 +156,9 @@ export const pautasLote = inngest.createFunction(
               if (!item?.id) throw new Error("Falha ao iniciar item")
               currentRetryCount = item.retry_count ?? 0
 
+              if (curricularSelectionEnabled() && (tipo === "trimestral" || tipo === "anual")) {
+                throw new Error("DOCUMENT_BATCH_PUBLICATION_AUTHORITY_PENDING")
+              }
               let pdfBuffer: Buffer
               let filePrefix = "pauta"
                let nominalRows: number | null = null

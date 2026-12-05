@@ -22,6 +22,13 @@ on:
       - "apps/web/tests/unit/student-intake-context.spec.ts"
       - "apps/web/tests/unit/crm-student-intake.spec.ts"
       - "apps/web/src/lib/crm/student-intake.ts"
+      - "supabase/migration_candidates/pauta_publication_source_fence_v1.sql"
+      - "supabase/ops/tests/pauta_publication_source_*"
+      - "apps/web/tests/unit/pauta-publication-source-fence.spec.ts"
+      - "apps/web/src/lib/pedagogico/balcao-pauta-publication.ts"
+      - "apps/web/src/app/api/secretaria/turmas/**/oficial/route.ts"
+      - "apps/web/src/app/api/escola/**/frequencias/fechar-periodo/route.ts"
+      - "apps/web/src/inngest/functions/pautas-lote.ts"
       - "supabase/migration_candidates/matricula_curricular_*.sql"
       - "supabase/ops/tests/matricula_curricular_selection_v1.sql"
       - "supabase/ops/tests/matricula_curricular_concurrency.py"
@@ -63,7 +70,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Student switching, dossier parity and authorization guards
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts tests/unit/student-record-contract.spec.ts tests/unit/student-intake-context.spec.ts tests/unit/crm-student-intake.spec.ts tests/unit/matricula-curricular.spec.ts tests/unit/curricular-pauta-render.spec.ts
+        run: node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts tests/unit/student-record-contract.spec.ts tests/unit/student-intake-context.spec.ts tests/unit/crm-student-intake.spec.ts tests/unit/matricula-curricular.spec.ts tests/unit/curricular-pauta-render.spec.ts tests/unit/pauta-publication-source-fence.spec.ts
       - name: TypeScript
         # Full web typecheck needs more than the default Node ~2 GiB V8 heap.
         env:
@@ -93,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [student_dossier_privacy_v1, student_record_column_boundary_v1, student_record_crm_import_v1, student_staging_transaction, student_year_intake_v1, matricula_curricular_selection_v1]
+        fixture: [student_dossier_privacy_v1, student_record_column_boundary_v1, student_record_crm_import_v1, student_staging_transaction, student_year_intake_v1, matricula_curricular_selection_v1, pauta_publication_source_fence_v1]
     services:
       postgres:
         image: postgres:17
@@ -127,3 +134,11 @@ jobs:
           PGUSER: postgres
           PGDATABASE: postgres
         run: python3 supabase/ops/tests/matricula_curricular_concurrency.py
+      - name: Concurrent source mutation versus official PDF confirmation
+        if: matrix.fixture == 'pauta_publication_source_fence_v1'
+        env:
+          PGPASSWORD: ${{ github.run_id }}
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: postgres
+        run: python3 supabase/ops/tests/pauta_publication_source_concurrency.py
