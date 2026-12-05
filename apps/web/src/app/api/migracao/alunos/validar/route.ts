@@ -4,7 +4,8 @@ import { importBelongsToEscola, userHasAccessToEscola } from "../../auth-helpers
 
 import type { Database } from "~types/supabase";
 import type { AlunoStagingRecord, MappedColumns } from "~types/migracao";
-import { csvToJsonLines, fileToCsvText, mapAlunoFromCsv, summarizePreview } from "../../utils";
+import { mapAlunoFromCsv, summarizePreview } from "../../utils";
+import { readStudentImportFile } from "@/lib/migracao/student-import-table";
 
 const UPSERT_BATCH_SIZE = 500;
 
@@ -63,14 +64,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: downloadError?.message || "Arquivo não encontrado" }, { status: 404 });
     }
 
-    const text = await fileToCsvText(fileData as Blob, {
-      fileName: migration.file_name || migration.storage_path || undefined,
-      mimeType: (fileData as any).type,
-    });
-    const entries = csvToJsonLines(text);
-    const mappedStaged: AlunoStagingRecord[] = entries.map((entry, index) =>
-      mapAlunoFromCsv(entry, columnMap, importId, escolaId, anoLetivo, index + 2)
+    let table: Awaited<ReturnType<typeof readStudentImportFile>>;
+    try {
+      table = await readStudentImportFile(fileData as Blob, migration.file_name || migration.storage_path || "");
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "Ficheiro inválido" }, { status: 400 });
+    }
+    if (!columnMap || Object.values(columnMap).some(value => value && !table.headers.includes(value))) {
+      return NextResponse.json({ error: "Revise o mapeamento das colunas do ficheiro." }, { status: 400 });
+    }
+    const mappedStaged: AlunoStagingRecord[] = table.rows.map(({ values, rowNumber }) =>
+      mapAlunoFromCsv(values, columnMap, importId, escolaId, anoLetivo, rowNumber)
     );
+    if (mappedStaged.some(row => row.ano_letivo !== anoLetivo)) {
+      return NextResponse.json({ error: "O ficheiro contém um ano lectivo diferente do seleccionado." }, { status: 400 });
+    }
 
     // Filter out effectively empty rows after mapping
     const staged = mappedStaged.filter(
