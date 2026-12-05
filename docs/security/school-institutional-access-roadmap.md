@@ -135,3 +135,45 @@ Inventário estático do snapshot base 302df5153. Caminhos abaixo relativos a ap
 4. Testar reuso de ponta a ponta dos fluxos da secção 8 com utilizadores reais de teste e duas escolas, incluindo tentativa de mutação com perfil de consulta, acesso por URL/API/RPC e revogação.
 5. Nenhuma regressão no portal do aluno/professor, pagamentos, provas, Curtume ou onboarding. Medir p95 e chamadas de rede antes/depois, sem N+1 ou novas subscrições desnecessárias.
 6. Documentar por componente/rota: reutilizado sem alteração, adaptado, ou novo com justificação; revisão de segurança obrigatória antes de autorizar o rollout.
+
+
+## 10. Reconciliação auditada — 05/12/2026 (#548 / #550)
+
+Referência verificável: main `902bb5173549eac017eb9cf06cb0a9e2e2f779a8`; #548 `51f6b1d60eea912531501cfab2b90b7f2f0738cd`; #550 `01af83ab34dd4da53db4083a138200e825fcaa73`. Ambas partem de `302df5153a1fb349fbe8e20644b2b21f28475c05`, 2 commits à frente e 9 atrás da main nesta inspecção. [#548](https://github.com/moxi-edtech/moxi-edtech/pull/548), [#550](https://github.com/moxi-edtech/moxi-edtech/pull/550). Este roadmap (#549) é a referência única de decisões de produto e reutilização; a documentação da #550 é o contrato técnico da fundação, não outro roadmap.
+
+| Responsabilidade | Fonte existente / decisão reconciliada |
+|---|---|
+| Contactos e cargos | `lib/crm/school-contacts.ts` e JSON existente; manter o mesmo schema e os componentes SchoolContactsFields/Card/IntakeReview. Sem tabela ou portal paralelo. `perfil_sugerido` é intenção, não papel nem preset efectivo. |
+| Edição de contactos | Reutilizar PATCH `api/super-admin/onboarding/[id]/contacts` (admin CRM, CAS por updated_at, preservação de chaves JSON e no-store). Não criar novo escritor. Distinguir equipa interna CRM (crm_internal_access) de autorização escolar. |
+| Identidade e sessão | Reutilizar Auth e contrato de rotação/revogação do hardening; não implementar segunda sessão ou confiar em metadata. |
+| Vínculo escolar | `escola_users` por escola/utilizador; candidato #550 é projecção somente leitura. Não duplicar memberships nem criar provisionamento paralelo. |
+| Papéis e permissões existentes | `lib/roles.ts`, `lib/permissions.ts`, `lib/portalAccess.ts`, `lib/api/assertEscolaAccessAndPermissions.ts`. Inventariar equivalências por operação e migrar consumidores para uma autoridade efectiva, sem segundo motor permanente, sem união permissiva de grants. |
+| Presets e catálogo #550 | Extensão de granularidade e apresentação, não substituição imediata do RBAC. Não mapear cargos livres a grants. Mapear capacidades antigas apenas quando equivalentes ao contrato de domínio; não presumir equivalência de leitura agregada, nominal, exportação ou mutação. |
+| Navegação | `sidebarConfig`, Sidebar, PortalBottomNav e AppShell continuam canónicos. `navigation.ts` #550 contém regras e extras candidatos; antes de runtime, consolidar destino/labels/ícones num registry existente, eliminar duplicação de hrefs inclusive filhos, e validar acesso exacto de cada rota. |
+| Indicadores | Reutilizar KpiCard e secções do dashboard; catálogo #550 só define apresentação. Reconciliar significado, unidade, período e query de cada métrica com dados existentes. Não criar segunda agregação de receitas, matrículas ou docentes; não enviar payload misto ao browser. |
+| Domínios | Reutilizar os workflows da secção 8 e componentes da secção 9. Não criar nova fila de provas, notas, documentos, matrículas, recebimentos, horários ou RH docente. |
+
+### Divergências concretas de autorização (bloqueadoras de activação)
+
+- `roles.ts` aceita diretor; `normalizePapel` converte para admin_escola; lista de portais/defaults não oferece equivalência uniforme. O candidato #550 recusa diretor e não deve alargar o alias automaticamente. Preservar compatibilidade legada até teste de paridade SQL/HTTP.
+- `admin_secretaria` herda ADMIN_PERMISSIONS no mapa existente e tem destino default Operações, enquanto a projecção candidata #550 usa Secretaria com indicadores operacionais. É uma diferença deliberadamente conservadora de apresentação, não uma alteração de direitos. Resolver a paridade antes do runtime.
+- `assertPortalAccess` usa profiles.role/current_escola_id; `assertEscolaAccessAndPermissions` aceita perfil OU vínculo OU escola_administradores, além de bypass global. Não reutilizar estes caminhos como prova de autorização granular nem juntar permissões do perfil e do vínculo. Migrar guard existente através do hardening, com testes de regressão; preservar caminhos globais legítimos separados.
+- `resolveEscolaIdForUser` tem cache de 5 minutos e fallback de profiles/escola_users mesmo após RPC negativa. Não usar como autoridade para novos perfis; distinguir resolução de slug/contexto da autorização viva. Fechar fallback e revogação no hardening, não numa implementação paralela #550.
+- #550 repete allowlist de papéis e matriz de capacidades na RPC/contrato TS. Enquanto candidato, exigir teste de paridade exacta papel/portal/capacidades entre SQL e TS; no rollout, uma matriz de autoridade no servidor/DB e parser estrutural defensivo, sem grants calculados por presets. Não transformar o catálogo de UI em autoridade.
+- O hardening citado na documentação #550 (c6a686c84) não foi resolvido pelo GitHub nesta revisão (422). O runner exige HARDENING_ROOT. Não afirmar dependências instaladas nem renumerar migrações sem verificar o checkout/ledger efectivo. A main agora contém CRM document review 20280125000100 e message receipts 20280125000200; reconciliar ordem e versões do hardening sem replay histórico.
+
+### Reconciliação com a main actual
+
+#548 toca quatro ficheiros que também mudaram na main desde a base comum: `apps/web/scripts/visual/crm-school-intake.mjs`, `apps/web/src/app/super-admin/onboarding/page.tsx`, `apps/web/src/components/super-admin/CommercialImplementation.tsx`, `apps/web/src/components/super-admin/SchoolIntakeReview.tsx`. Preservar revisão documental, mensagens/lidas, refresh, correcções e estados actuais; reaplicar apenas extensão de contactos. Não substituir ficheiros da main por versões antigas. Validar CAS, privacidade de contactos na ficha CRM, múltiplos directores, contactos legados inválidos (readSchoolContacts actualmente devolve lista vazia quando qualquer entrada falha; não persistir vazio por erro de leitura), e regressões de revisão/mensagens. Ambas PRs alteram portal-visual-fixtures.yml de forma complementar; conservar os filtros e steps das duas sem criar outro workflow. #550 não sobrepõe ficheiros com as alterações da main observadas nesta comparação.
+
+CI observado nos heads antigos: #548 6/6 e #550 10/10 workflows bem-sucedidos; visual sintético e suíte unitária aprovados. Isso não valida a combinação com a main actual, nem a autoridade PG17. Homologação conjunta apenas de produto/UI/contrato de não-concessão; gates independentes para CRM e autorização. Revalidar CI após sincronização de branches em ambiente de integração isolado. Sem aprovação humana de screenshots, sem teste real Auth/RLS/Storage/Realtime e sem execução do runner SQL nesta auditoria.
+
+### Ordem e critérios de saída
+
+1. Actualizar #548 contra main, preservar CRM actual e homologar sem novos acessos.
+2. Consolidar hardening já existente, obter SHA acessível e confirmar ledger/definições efectivas, escritores e revogação; não criar outro escritor/guard concorrente.
+3. Reconciliar matriz legada com catálogo candidato por operação (incluindo alias/portal), registry de rotas e queries mínimas. Testar paridade SQL/TS e negação por defeito, inclusive sessão antiga e dois tenants.
+4. Homologar #550 em isolamento; manter SQL fora do ledger, rotas não aprovadas e AppShell activo inalterado.
+5. Somente numa entrega posterior autorizada: migrar consumidores de guards e activar perfis aprovados por escola, sem disfarçar perfis como admin legado.
+
+Decisão desta revisão: documentação e reconciliação de responsabilidades; nenhuma activação, merge, deploy, alteração de dados ou aplicação de migração. Sincronização de branches e reconciliação funcional ainda requerem checkout/testes; não declarar concluídas com base neste documento.
