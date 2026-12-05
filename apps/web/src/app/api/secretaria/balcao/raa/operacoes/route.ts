@@ -7,7 +7,7 @@ import { resolveRegimeAcademico } from "@/lib/academico/regime-academico";
 import { readVerifiedAcademicTrimesters } from "@/lib/academico/read-verified-academic-trimesters";
 import { resolveAcademicYearContext, assertAcademicYearEntity } from "@/lib/academic-year/context";
 import { balcaoAcademicOperation, canManageBalcaoAcademic } from "@/lib/rematricula/balcao-academic-operation";
-import { documentaryBalcaoOperation } from "@/lib/rematricula/raa-documentary-operation";
+import { isDocumentaryBalcaoRole, documentaryBalcaoOperation } from "@/lib/rematricula/raa-documentary-operation";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -69,7 +69,15 @@ export async function GET(req: NextRequest) {
     const frequencies = canManage && regime.escala === "qualitativa"
       ? await db.rpc("balcao_eja_frequencias", { p_escola_id: escolaId, p_matricula_id: source.id }) : { data: [], error: null };
     if (frequencies.error) throw frequencies.error;
-    return json({ ok: true, hoje_angola: new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Luanda" }),
+    let professional = null;
+    if (regime.modalidade_tecnica === "formacao_media_tecnica_regular" && isDocumentaryBalcaoRole(ctx.role)) {
+      const { data, error } = await db.rpc("raa_professional_balcao_status_v1", { p_escola: escolaId, p_matricula: source.id });
+      if (error) {
+        // Readiness is additive: do not break the existing student dossier.
+        console.warn("[balcao/raa/professional]", { code: error.code });
+      } else professional = data;
+    }
+    return json({ ok: true, professional, hoje_angola: new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Luanda" }),
       frequencias: frequencies.data ?? [], turma_disciplinas: links.data ?? [], can_manage: canManage, source, regime, ano_ativo: year.status === "ACTIVE",
       periodos: periods, disciplinas: names.data ?? [], resultados: (results.data ?? []).map((r: { turma_disciplina_id: string }) => {
         const link = (links.data ?? []).find((d: { id: string }) => d.id === r.turma_disciplina_id);
