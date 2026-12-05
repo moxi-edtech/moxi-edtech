@@ -133,6 +133,25 @@ Após instalação e leitura independente, activados os dois anos iniciais numa 
 
 B04 continua Parcial: catálogos curriculares e restantes fixtures, Auth, buckets e matviews por preparar. Produção, DNS, Workers e billing intactos.
 
+#### B04 — Catálogo curricular global instalado, 2026-12-05
+
+Inspecionadas as quatro tabelas globais e dependências, triggers de auditoria, `curriculo_install_orchestrated` e `ensure_k12_course_offering` no esquema restaurado. Captura em uma transacção REPEATABLE READ READ ONLY de produção, apenas colunas de referência explicitamente autorizadas (sem timestamps/actores de auditoria, escolas, utilizadores ou históricos de alterações). As quatro tabelas estavam vazias em staging antes da instalação.
+
+Instalação no projecto `hjmcxqchhqrjxdwrootk`, psql processo 15537 exit 0, transacção única com ON_ERROR_STOP, guardas dos dois tenants, isolamento de Auth/Storage/Vault/cron, ano lectivo e perfis MED, advisory lock, quatro fingerprints e verificação de resolução única do perfil MED antes do commit. Triggers e RLS originais preservados; nenhum DDL/replay histórico. Resultado CURRICULUM_REFERENCE_GATES_PASSED. Reconsulta independente pós-COMMIT pelo Supabase confirmou:
+
+| Referência global | Linhas | Fingerprint MD5 das colunas projectadas |
+|---|---:|---|
+| curriculum_presets | 34 | 7859213b6024ffc3decf1cb9040ab8b1 |
+| curriculum_preset_subjects | 1204 (1142 activas, 62 inactivas) | 31b9a516f04d942aa172e60ef3ca5de7 |
+| curriculum_preset_subjects_expected | 1257 | 0d736056cdce26d4ee1047e2940995a3 |
+| curriculum_preset_calendar_contract | 34 | 18030effe8ffefeb0a981f4b144cc6b3 |
+
+Todos os quatro hashes coincidem com o snapshot fonte, incluindo versões, IDs, regras de avaliação, classificação MED e flags de actividade. Nenhum vínculo de disciplina/expected/contrato órfão. Distribuição original: PRE_ESCOLAR 1 preset/6 disciplinas activas; REGULAR_ADULTOS PRIMARY 1/44, SECONDARY 5/167; TECNICO_PROFISSIONAL SECONDARY 27/925. SECUNDARIO_PEDAGOGICO tem perfil MED publicado, mas nenhum preset classificado na fonte; não inventar classificação.
+
+Consulta pós-commit das duas escolas: Alfa READY, 34 correspondências únicas preset/perfil para 34 presets; Beta READY, 34/34 igualmente. Este é o teste de resolução dos dados, não execução autenticada da RPC nem criação real de oferta. Cursos, ofertas, Auth users e alunos continuam a zero. `ensure_k12_course_offering` exige auth.uid() e papel autorizado na escola; `curriculo_install_orchestrated` exige tenant e papel. Próximo passo: criar contas de teste pela API Auth autorizada, vincular papéis pela fonte canónica, exercitar instalação/publicação, vínculo anual MED e aplicação de eventos, e validar novamente readiness (incluindo ofertas/eventos). Sem falsificar claims, inserir Auth manualmente, criar RPCs paralelas ou desactivar guards.
+
+Artefactos privados locais (0600, não versionados): `curriculum-reference-2026.json` 691589 bytes SHA256 2ec22d945d05509ae002cb83e56081650317872d208cb884f0c9e3e7cad901b0; `install-curriculum-reference.sql` 648821 bytes SHA256 82e888a0052b7b170047b5612018622c4271d956507f0484d20206632ccb0bad. Instalação preparada para execução idempotente enquanto o ambiente permanece no estado de bootstrap; qualquer divergência aborta. Não aplicar em produção. B04 continua Parcial, restantes referências eventualmente exigidas pelos fluxos, Auth, turmas, fixtures financeiros, buckets e matviews ainda pendentes.
+
 ### B05 — Segurança e Auth
 **Aceitação:** login/SSO, logout, recuperação, alteração de senha inicial/temporária, revogação de JWT antigo e refresh; validar cookies, CSRF, CORS, redirects, APIs, RLS e RPC em todos os papéis, incluindo negativos de leitura/escrita entre A/B e utilizadores da mesma escola. Storage upload/download/signed URL/upsert; Realtime subscribe/reauthorize e revogação; testar cache autenticada por utilizador/escola, sem cache de dados privados, signed URLs ou cookies. Verificar rate limits por múltiplos isolates, trusted IP, logs sem PII, Supabase advisors e superfície SECURITY DEFINER, grants e views. Não considerar paridade com eventuais falhas existentes como certificação de segurança.
 **Evidência exigida:** matriz de papéis/recursos por tenant, respostas HTTP reais, testes adversariais com resultados esperados/observados, nenhuma fuga de dados.
