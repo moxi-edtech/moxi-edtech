@@ -1,0 +1,730 @@
+{
+  "captured_date": "2026-12-05",
+  "source_project": "wjtifcpxxxotsbmvbgoq",
+  "target_project": "hjmcxqchhqrjxdwrootk",
+  "note": "Structural metadata only; managed schema version differences require review. Hashes are not full schema equivalence or proof of security.",
+  "source": [
+    {
+      "schema_name": "auth",
+      "kind": "columns",
+      "object_count": 278,
+      "fingerprint": "9d69d2e2655951ac064efe897004db5e"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "constraints",
+      "object_count": 111,
+      "fingerprint": "9bd224d417f1a22fbbd12ebeb033a9d4"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "default_acl",
+      "object_count": 3,
+      "fingerprint": "f3a2ad6494720acf1f030c483ed2294f"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "enums",
+      "object_count": 9,
+      "fingerprint": "9172e4e8b7bbd43f30afa28bd824d06d"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "indexes",
+      "object_count": 108,
+      "fingerprint": "58855d16dd894939950c9b1151605ee5"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "relations",
+      "object_count": 28,
+      "fingerprint": "f54191fa26aa3e801656b31c44320dfa"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "routines",
+      "object_count": 4,
+      "fingerprint": "6e0ca6b9937dabfb97fcd5d10c4c6795"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "666d3f4f6bad7140a8677e32db1ed25b"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "triggers",
+      "object_count": 4,
+      "fingerprint": "224445a583e488733f09c8a1c0d94b2e"
+    },
+    {
+      "schema_name": "cc_security",
+      "kind": "columns",
+      "object_count": 3,
+      "fingerprint": "4cb2d168855326eb6cf5efc16f150553"
+    },
+    {
+      "schema_name": "cc_security",
+      "kind": "constraints",
+      "object_count": 2,
+      "fingerprint": "3c4948c89b00a1ae9054fd4221e90818"
+    },
+    {
+      "schema_name": "cc_security",
+      "kind": "indexes",
+      "object_count": 1,
+      "fingerprint": "90e0f5158e490dbf1798bfa3f8171084"
+    },
+    {
+      "schema_name": "cc_security",
+      "kind": "relations",
+      "object_count": 1,
+      "fingerprint": "eddc227120ed350b76d0576c3d0e1f8c"
+    },
+    {
+      "schema_name": "cc_security",
+      "kind": "routines",
+      "object_count": 4,
+      "fingerprint": "e1cd082efe53d88ca415f6548f3749e4"
+    },
+    {
+      "schema_name": "cc_security",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "5187f32383cf3346ebc2f141863bad02"
+    },
+    {
+      "schema_name": "extensions",
+      "kind": "extensions",
+      "object_count": 7,
+      "fingerprint": "77b2971e8c186c64cf6503835cff9216"
+    },
+    {
+      "schema_name": "financeiro",
+      "kind": "routines",
+      "object_count": 1,
+      "fingerprint": "fa30901bb399628cf7c31f40d161d3d1"
+    },
+    {
+      "schema_name": "financeiro",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "765ff01d1e8b5ca8161c7ff84e11b8e7"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "columns",
+      "object_count": 546,
+      "fingerprint": "428bcaa8332ede6a5fc8d04f077b7292"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "constraints",
+      "object_count": 55,
+      "fingerprint": "8277e1a9438532ce24214f179b760d49"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "default_acl",
+      "object_count": 1,
+      "fingerprint": "d4043fbf5f0043dbd3de78872a483060"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "indexes",
+      "object_count": 81,
+      "fingerprint": "dff6a87f4344155ede102130073f7ddd"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "policies",
+      "object_count": 1,
+      "fingerprint": "13fb76c3af5dfc757f9af230d2ac922c"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "relations",
+      "object_count": 70,
+      "fingerprint": "cbd5434ca5f2a2924cca9102e4842b03"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "routines",
+      "object_count": 115,
+      "fingerprint": "8c789479cafce2f89696fa14c84a05bf"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "a49b59f292e34a1485bcc06efc473379"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "triggers",
+      "object_count": 3,
+      "fingerprint": "020696bd245e87de775ff7a070be1ec4"
+    },
+    {
+      "schema_name": "internal",
+      "kind": "views",
+      "object_count": 54,
+      "fingerprint": "d1d1683ae81e49b17bba17c462d5290a"
+    },
+    {
+      "schema_name": "klasse_auth_security",
+      "kind": "columns",
+      "object_count": 9,
+      "fingerprint": "d1c431770fa12a42119fc006e71003c2"
+    },
+    {
+      "schema_name": "klasse_auth_security",
+      "kind": "constraints",
+      "object_count": 3,
+      "fingerprint": "28f9d42854023bb827e5010752818dbb"
+    },
+    {
+      "schema_name": "klasse_auth_security",
+      "kind": "indexes",
+      "object_count": 3,
+      "fingerprint": "28e9f5f55d04bc29a8e18f98810313fb"
+    },
+    {
+      "schema_name": "klasse_auth_security",
+      "kind": "relations",
+      "object_count": 2,
+      "fingerprint": "bb0208126796613dfefcd08e17a65709"
+    },
+    {
+      "schema_name": "klasse_auth_security",
+      "kind": "routines",
+      "object_count": 3,
+      "fingerprint": "a91441648eba413b6e4c0eea858db29d"
+    },
+    {
+      "schema_name": "klasse_auth_security",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "e7038471c8f8f0cd29cef35c247e28e4"
+    },
+    {
+      "schema_name": "klasse_connect_private",
+      "kind": "columns",
+      "object_count": 233,
+      "fingerprint": "54da99e3bcefd2b8540554a0ce9b9717"
+    },
+    {
+      "schema_name": "klasse_connect_private",
+      "kind": "constraints",
+      "object_count": 130,
+      "fingerprint": "1dd81ca80e0578c1d9606f292c4a0dfb"
+    },
+    {
+      "schema_name": "klasse_connect_private",
+      "kind": "indexes",
+      "object_count": 73,
+      "fingerprint": "f9bd3b6d6b52d4b8edcdc3a565f90a7d"
+    },
+    {
+      "schema_name": "klasse_connect_private",
+      "kind": "relations",
+      "object_count": 29,
+      "fingerprint": "4e804280b1c8f624ddf9ba6db9184fa5"
+    },
+    {
+      "schema_name": "klasse_connect_private",
+      "kind": "routines",
+      "object_count": 86,
+      "fingerprint": "45c96b6f5565ca3facc94375a0d8010a"
+    },
+    {
+      "schema_name": "klasse_connect_private",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "7c33c622b852bb7409924d480f8a8993"
+    },
+    {
+      "schema_name": "klasse_connect_private",
+      "kind": "triggers",
+      "object_count": 6,
+      "fingerprint": "b5fbe32de8efe944afe2b899c0e2c982"
+    },
+    {
+      "schema_name": "klasse_presence_private",
+      "kind": "columns",
+      "object_count": 2,
+      "fingerprint": "88939958f532bb7be4a3654147b0126c"
+    },
+    {
+      "schema_name": "klasse_presence_private",
+      "kind": "constraints",
+      "object_count": 2,
+      "fingerprint": "aaa51337fc2c305c85c6a10b802c1dd7"
+    },
+    {
+      "schema_name": "klasse_presence_private",
+      "kind": "indexes",
+      "object_count": 2,
+      "fingerprint": "cf6effc9ab042ec5246dca93f9510799"
+    },
+    {
+      "schema_name": "klasse_presence_private",
+      "kind": "relations",
+      "object_count": 1,
+      "fingerprint": "2b99967370093cc232cdae19381d790d"
+    },
+    {
+      "schema_name": "klasse_presence_private",
+      "kind": "routines",
+      "object_count": 3,
+      "fingerprint": "02c753853c2a528a11a51642961f7d09"
+    },
+    {
+      "schema_name": "klasse_presence_private",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "8b20e43ccf051be6c1913db2df4ed0c2"
+    },
+    {
+      "schema_name": "klasse_private",
+      "kind": "columns",
+      "object_count": 30,
+      "fingerprint": "6961525710ae7bbb3659c7757ca1ddfa"
+    },
+    {
+      "schema_name": "klasse_private",
+      "kind": "constraints",
+      "object_count": 14,
+      "fingerprint": "774e116033b88090ab31f409bf39bf1d"
+    },
+    {
+      "schema_name": "klasse_private",
+      "kind": "indexes",
+      "object_count": 4,
+      "fingerprint": "73d9797088ae5bc45a8468f2ea03a808"
+    },
+    {
+      "schema_name": "klasse_private",
+      "kind": "relations",
+      "object_count": 4,
+      "fingerprint": "33e186f93a4caab0f83bbd4a559fa7a7"
+    },
+    {
+      "schema_name": "klasse_private",
+      "kind": "routines",
+      "object_count": 28,
+      "fingerprint": "6f36c08e39af3a3880ab01869f4ff920"
+    },
+    {
+      "schema_name": "klasse_private",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "c367ffe7d0bfa817dd43dbecaa09fff5"
+    },
+    {
+      "schema_name": "pg_catalog",
+      "kind": "extensions",
+      "object_count": 2,
+      "fingerprint": "c937ebf6d93b4018d6f61aa75ca05cb5"
+    },
+    {
+      "schema_name": "provas_private",
+      "kind": "routines",
+      "object_count": 17,
+      "fingerprint": "0ca9cc3e1e803c61a3a27b868cc7f61e"
+    },
+    {
+      "schema_name": "provas_private",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "cafe84ddb69d5f7d5f2d3489a11441d1"
+    },
+    {
+      "schema_name": "public",
+      "kind": "columns",
+      "object_count": 5644,
+      "fingerprint": "792c488bc13a8553578ec68ff2fa6b0e"
+    },
+    {
+      "schema_name": "public",
+      "kind": "constraints",
+      "object_count": 1828,
+      "fingerprint": "d2d0248559c123ac1d83b248f51714dc"
+    },
+    {
+      "schema_name": "public",
+      "kind": "default_acl",
+      "object_count": 6,
+      "fingerprint": "270e0244a45221f3504e316c8ed693b4"
+    },
+    {
+      "schema_name": "public",
+      "kind": "enums",
+      "object_count": 22,
+      "fingerprint": "045216090166e0aae2750ce006a9fd7f"
+    },
+    {
+      "schema_name": "public",
+      "kind": "indexes",
+      "object_count": 1489,
+      "fingerprint": "c88fafffeae46afc5403fd2e6e232139"
+    },
+    {
+      "schema_name": "public",
+      "kind": "policies",
+      "object_count": 813,
+      "fingerprint": "1d645a632672eb363d0b81493d7dbfa9"
+    },
+    {
+      "schema_name": "public",
+      "kind": "publication_membership",
+      "object_count": 8,
+      "fingerprint": "79565542b074ebe4494c8c6ff5e68404"
+    },
+    {
+      "schema_name": "public",
+      "kind": "relations",
+      "object_count": 489,
+      "fingerprint": "b057a139ef8c68677b0f8cc7008eb8ff"
+    },
+    {
+      "schema_name": "public",
+      "kind": "routines",
+      "object_count": 919,
+      "fingerprint": "8b6e0c30bc2f8167ac2465bd8acedead"
+    },
+    {
+      "schema_name": "public",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "f3e8e3377001303a3adcc5abc8f81ce9"
+    },
+    {
+      "schema_name": "public",
+      "kind": "triggers",
+      "object_count": 905,
+      "fingerprint": "616c8167b217395a8d79ea51b9cb663c"
+    },
+    {
+      "schema_name": "public",
+      "kind": "views",
+      "object_count": 119,
+      "fingerprint": "7d9bb31a7219204682b3af155e470e7f"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "columns",
+      "object_count": 102,
+      "fingerprint": "57dfad9626b675f2f358c5f4a6f807b7"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "constraints",
+      "object_count": 19,
+      "fingerprint": "169a7a394bc8efebfaf6895ab5cd4a93"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "default_acl",
+      "object_count": 3,
+      "fingerprint": "1c4ddfad292cdc29e8ec343c87b01fe6"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "enums",
+      "object_count": 2,
+      "fingerprint": "474ea9b75165dbff4b2a9f9c3c4b0357"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "indexes",
+      "object_count": 20,
+      "fingerprint": "b174c7d9b0d6d2ef3977689f2ee5cb96"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "publication_membership",
+      "object_count": 1,
+      "fingerprint": "e771b785874407ead60bd464efd21767"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "relations",
+      "object_count": 11,
+      "fingerprint": "acd99311e74267304056365a7f8e44b0"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "routines",
+      "object_count": 19,
+      "fingerprint": "022682366973a310f624043f0c1f055e"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "6f03fbeec619bf89bb9432f6da8c9f24"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "triggers",
+      "object_count": 1,
+      "fingerprint": "0ebf86f9fe04e06ba5fdf3436a6556b0"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "columns",
+      "object_count": 91,
+      "fingerprint": "21585be02f82c368fbdad74a985c8c6e"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "constraints",
+      "object_count": 26,
+      "fingerprint": "b27bf2d3fbc95dc6860583e4caf3dec6"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "default_acl",
+      "object_count": 3,
+      "fingerprint": "d79df9f113ae203c3156f9f3556b3248"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "enums",
+      "object_count": 1,
+      "fingerprint": "963c5ea79a5cbd1d4bc21c16e5bcd3f2"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "indexes",
+      "object_count": 27,
+      "fingerprint": "4d3fc9c2574f4a795ad95232d1eb34a4"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "policies",
+      "object_count": 37,
+      "fingerprint": "d2498eb6f60c8cb53b8722f0f52eb429"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "relations",
+      "object_count": 10,
+      "fingerprint": "65f8187c8246e710764514cd463dc04e"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "routines",
+      "object_count": 24,
+      "fingerprint": "44180c255b7fe9c43734dce9bcdec3b8"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "501ea9a0e0d65da213684e1cff67920d"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "triggers",
+      "object_count": 11,
+      "fingerprint": "0bb5e373b102db893d13d562dba03f11"
+    },
+    {
+      "schema_name": "vault",
+      "kind": "extensions",
+      "object_count": 1,
+      "fingerprint": "a3e41c293d423d50c5292164b6afbba4"
+    }
+  ],
+  "target": [
+    {
+      "schema_name": "auth",
+      "kind": "columns",
+      "object_count": 278,
+      "fingerprint": "9d69d2e2655951ac064efe897004db5e"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "constraints",
+      "object_count": 110,
+      "fingerprint": "eaf934a514114348f87e622619a7296c"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "default_acl",
+      "object_count": 3,
+      "fingerprint": "f3a2ad6494720acf1f030c483ed2294f"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "enums",
+      "object_count": 9,
+      "fingerprint": "9172e4e8b7bbd43f30afa28bd824d06d"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "indexes",
+      "object_count": 112,
+      "fingerprint": "b6329f9f6ff1fa531ae1ae06933d8199"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "relations",
+      "object_count": 28,
+      "fingerprint": "5f9a08c1196ffe206239edc9d27032cd"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "routines",
+      "object_count": 4,
+      "fingerprint": "6e0ca6b9937dabfb97fcd5d10c4c6795"
+    },
+    {
+      "schema_name": "auth",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "666d3f4f6bad7140a8677e32db1ed25b"
+    },
+    {
+      "schema_name": "extensions",
+      "kind": "extensions",
+      "object_count": 3,
+      "fingerprint": "7be38e1723f67d901771e96c95c387e5"
+    },
+    {
+      "schema_name": "pg_catalog",
+      "kind": "extensions",
+      "object_count": 1,
+      "fingerprint": "cce4f6ab563fcaa0de4b4af48026fd79"
+    },
+    {
+      "schema_name": "public",
+      "kind": "default_acl",
+      "object_count": 6,
+      "fingerprint": "47ed0bc8e89910ede1c7848144be83d9"
+    },
+    {
+      "schema_name": "public",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "f3e8e3377001303a3adcc5abc8f81ce9"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "columns",
+      "object_count": 25,
+      "fingerprint": "b78c177e7c69eed99e5b2b03ff40b540"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "constraints",
+      "object_count": 5,
+      "fingerprint": "f197731aa6ee890e9877e38c6eb1926f"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "default_acl",
+      "object_count": 3,
+      "fingerprint": "1c4ddfad292cdc29e8ec343c87b01fe6"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "enums",
+      "object_count": 2,
+      "fingerprint": "474ea9b75165dbff4b2a9f9c3c4b0357"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "indexes",
+      "object_count": 6,
+      "fingerprint": "ca82f72d76861e58662df2da78e70741"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "relations",
+      "object_count": 4,
+      "fingerprint": "aae82ec82654aae36a88cbdd7702473a"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "routines",
+      "object_count": 19,
+      "fingerprint": "022682366973a310f624043f0c1f055e"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "fbd74154b7476c39fce48e01f05fe89c"
+    },
+    {
+      "schema_name": "realtime",
+      "kind": "triggers",
+      "object_count": 1,
+      "fingerprint": "0ebf86f9fe04e06ba5fdf3436a6556b0"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "columns",
+      "object_count": 91,
+      "fingerprint": "0c46f2e032aca6287007ecaf2c8ce32d"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "constraints",
+      "object_count": 26,
+      "fingerprint": "b27bf2d3fbc95dc6860583e4caf3dec6"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "default_acl",
+      "object_count": 3,
+      "fingerprint": "d79df9f113ae203c3156f9f3556b3248"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "enums",
+      "object_count": 1,
+      "fingerprint": "963c5ea79a5cbd1d4bc21c16e5bcd3f2"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "indexes",
+      "object_count": 27,
+      "fingerprint": "4d3fc9c2574f4a795ad95232d1eb34a4"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "relations",
+      "object_count": 10,
+      "fingerprint": "a7387382f5d5dce2124682e4bf64a816"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "routines",
+      "object_count": 24,
+      "fingerprint": "44180c255b7fe9c43734dce9bcdec3b8"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "schemas",
+      "object_count": 1,
+      "fingerprint": "24417cab8919010a4e65cdd0d6e03805"
+    },
+    {
+      "schema_name": "storage",
+      "kind": "triggers",
+      "object_count": 11,
+      "fingerprint": "0bb5e373b102db893d13d562dba03f11"
+    },
+    {
+      "schema_name": "vault",
+      "kind": "extensions",
+      "object_count": 1,
+      "fingerprint": "de7ba842330793918063cdea52889f40"
+    }
+  ]
+}
