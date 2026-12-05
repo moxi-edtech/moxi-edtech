@@ -17,7 +17,10 @@ import {
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 
-type ProfileForm = {
+import { readStudentRecord, studentRecordFields, studentRecordPatch, type StudentRecordForm } from "@/lib/student-records/contract";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+
+type ProfileForm = StudentRecordForm & {
   bi_numero: string;
   data_nascimento: string;
   telefone: string;
@@ -32,6 +35,7 @@ type ProfileForm = {
 };
 
 type AlunoProfileItem = Partial<ProfileForm> & {
+  campos_extras?: unknown;
   responsavel_nome?: string | null;
   responsavel_contato?: string | null;
 };
@@ -43,6 +47,7 @@ type Props = {
 };
 
 const EMPTY_FORM: ProfileForm = {
+  ...readStudentRecord(null),
   bi_numero: "",
   data_nascimento: "",
   telefone: "",
@@ -58,6 +63,7 @@ const EMPTY_FORM: ProfileForm = {
 
 function toForm(item: AlunoProfileItem): ProfileForm {
   return {
+    ...readStudentRecord(item.campos_extras),
     bi_numero: item.bi_numero || "",
     data_nascimento: item.data_nascimento || "",
     telefone: item.telefone || "",
@@ -130,12 +136,15 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
 
     setSaving(true);
     try {
-      const updatePayload = Object.fromEntries(
-        changedEntries.map(([key, value]) => [
+      const updatePayload: Record<string, unknown> = Object.fromEntries(
+        changedEntries.filter(([key]) => !studentRecordFields.some(field => field === key)).map(([key, value]) => [
           key,
           value.trim() === "" ? null : value.trim(),
         ]),
       );
+
+      const recordPatch = studentRecordPatch(form, savedForm);
+      if (Object.keys(recordPatch).length) updatePayload.student_record_patch = recordPatch;
 
       const response = await fetch(`/api/secretaria/alunos/${alunoId}`, {
         method: "PATCH",
@@ -168,10 +177,10 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
       });
       onSuccess?.();
       onDone?.();
-    } catch {
+    } catch (err) {
       toast({
-        title: "Erro de conexão",
-        message: "Não foi possível comunicar com o servidor.",
+        title: "Não foi possível guardar",
+        message: err instanceof Error && err.name === "ZodError" ? "Confira as datas e os dados complementares." : "Não foi possível comunicar com o servidor.",
         variant: "error",
       });
     } finally {
@@ -355,6 +364,11 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
             />
           </Field>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
+        <h2 className="text-sm font-bold text-foreground">Identificação civil e encarregado</h2>
+        <StudentRecordFields value={form} onChange={updateField} disabled={saving} />
       </div>
 
       <div className="sticky bottom-3 flex flex-col gap-3 rounded-xl border border-border bg-card/95 p-3 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between">
