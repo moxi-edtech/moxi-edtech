@@ -546,7 +546,7 @@ REVOKE EXECUTE ON FUNCTION public.lancar_notas_batch(uuid,uuid,uuid,uuid,integer
 -- instrument here: a reference-safe reconciliation must be a separate
 -- coordinated extension of raa_prepare_stage_v1.
 CREATE FUNCTION internal.raa_stage_offering_snapshot_for_write_v1(p_school uuid,p_offering uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_matrix uuid; v_snapshot jsonb; v_type text;
 BEGIN
  SELECT td.curso_matriz_id,td.avaliacao_modelo_snapshot INTO v_matrix,v_snapshot
@@ -564,12 +564,12 @@ BEGIN
    RETURN coalesce(v_snapshot,'{"tipo":"estagio","estado":"pendente_modelo"}'::jsonb);
  END IF;
  RETURN NULL;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION internal.raa_stage_offering_snapshot_for_write_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION internal.raa_assert_stage_instrument_write_v1(p_snapshot jsonb,p_school uuid,p_offering uuid,
  p_period uuid,p_year integer,p_trimester integer,p_type text,p_weight numeric,p_scale numeric)
-RETURNS void LANGUAGE plpgsql SET search_path='' AS $
+RETURNS void LANGUAGE plpgsql SET search_path='' AS $$
 BEGIN
  IF EXISTS(SELECT 1 FROM pg_catalog.pg_constraint
   WHERE conrelid='public.modelos_avaliacao'::regclass AND conname='raa_typed_model_default_activation_gate_v1')
@@ -588,11 +588,11 @@ BEGIN
  AND y.ativo IS TRUE AND t.status_fecho='ABERTO' AND (p.trava_notas_em IS NULL OR p.trava_notas_em>now())
  FOR SHARE OF td,t,y,p)
  THEN RAISE EXCEPTION 'RAA_STAGE_PERIOD_INVALID' USING ERRCODE='23514'; END IF;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION internal.raa_assert_stage_instrument_write_v1(jsonb,uuid,uuid,uuid,integer,integer,text,numeric,numeric) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION internal.raa_guard_stage_assessment_write_v1()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE old_snapshot jsonb; new_snapshot jsonb;
 BEGIN
  IF TG_OP<>'INSERT' THEN
@@ -628,7 +628,7 @@ BEGIN
    THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
  END IF;
  RETURN NEW;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION internal.raa_guard_stage_assessment_write_v1() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER raa_guard_stage_assessment_write_v1 BEFORE INSERT OR UPDATE OR DELETE ON public.avaliacoes
  FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_assessment_write_v1();
@@ -637,7 +637,7 @@ CREATE TRIGGER raa_guard_stage_assessment_write_v1 BEFORE INSERT OR UPDATE OR DE
 -- actual assessment before accepting the grade. Existing tenant, RLS, period
 -- and audit triggers remain in place.
 CREATE FUNCTION internal.raa_guard_stage_grade_reference_v1()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a public.avaliacoes%ROWTYPE; old_a public.avaliacoes%ROWTYPE; snap jsonb; actor uuid; v_td public.turma_disciplinas%ROWTYPE;
 BEGIN
  IF TG_OP='UPDATE' THEN
@@ -685,7 +685,7 @@ BEGIN
      OR ax.periodo_letivo_id IS DISTINCT FROM a.periodo_letivo_id OR ax.trimestre IS DISTINCT FROM a.trimestre))
  THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
  RETURN NEW;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION internal.raa_guard_stage_grade_reference_v1() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER raa_guard_stage_grade_reference_v1 BEFORE INSERT OR UPDATE ON public.notas
  FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_grade_reference_v1();
@@ -693,26 +693,5 @@ CREATE TRIGGER raa_guard_stage_grade_reference_v1 BEFORE INSERT OR UPDATE ON pub
  FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_grade_reference_v1();
 CREATE TRIGGER raa_guard_stage_grade_reference_v1 BEFORE INSERT OR UPDATE ON public.notas_avaliacoes
  FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_grade_reference_v1();
-
-
--- The existing importer has no professional snapshot/period/revision contract.
--- Refuse new staging references to confirmed stage, including valid instruments,
--- rather than allowing the legacy importer to bypass the canonical batch.
-CREATE FUNCTION internal.raa_guard_stage_import_reference_v1()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
-DECLARE v_ref text; a public.avaliacoes%ROWTYPE;
-BEGIN
- v_ref:=NEW.normalized_data->>'avaliacao_id';
- IF v_ref IS NULL OR v_ref !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} THEN
-   RETURN NEW; -- existing import validation owns malformed/unresolved data
- END IF;
- SELECT * INTO a FROM public.avaliacoes WHERE id=v_ref::uuid FOR SHARE;
- IF FOUND AND internal.raa_stage_offering_snapshot_for_write_v1(a.escola_id,a.turma_disciplina_id) IS NOT NULL
- THEN RAISE EXCEPTION 'RAA_STAGE_LEGACY_WRITER_FORBIDDEN' USING ERRCODE='23514'; END IF;
- RETURN NEW;
-END $;
-REVOKE ALL ON FUNCTION internal.raa_guard_stage_import_reference_v1() FROM PUBLIC,anon,authenticated,service_role;
-CREATE TRIGGER raa_guard_stage_import_reference_v1 BEFORE INSERT OR UPDATE OF normalized_data ON public.virada_importacao_linhas
- FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_import_reference_v1();
 
 COMMIT;
