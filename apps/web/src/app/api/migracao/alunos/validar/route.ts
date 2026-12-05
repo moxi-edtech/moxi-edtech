@@ -50,6 +50,7 @@ export async function POST(request: Request) {
       .from("import_migrations")
       .select("storage_path, file_name")
       .eq("id", importId)
+      .eq("escola_id", escolaId)
       .single();
 
     if (migrationError || !migration) {
@@ -93,25 +94,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Nenhuma linha encontrada no arquivo" }, { status: 400 });
     }
 
-    // Descobre suporte a coluna row_number (nem todos os ambientes migraram ainda)
-    const { data: stagingColumns } = await supabase
-      .from("information_schema.columns" as any)
-      .select("column_name")
-      .eq("table_schema", "public")
-      .eq("table_name", "staging_alunos")
-      .eq("column_name", "row_number");
+    // row_number is present in the deployed schema; do not silently discard it.
+    // These operations remain non-atomic; a transactional staging replacement is a follow-up.
+    const { error: clearErrorsError } = await supabase.from("import_errors").delete().eq("import_id", importId);
+    if (clearErrorsError) return NextResponse.json({ error: "Falha ao limpar erros anteriores." }, { status: 500 });
+    const { error: clearStageError } = await supabase.from("staging_alunos").delete().eq("import_id", importId).eq("escola_id", escolaId);
+    if (clearStageError) return NextResponse.json({ error: "Falha ao limpar preparação anterior." }, { status: 500 });
 
-    const supportsRowNumber = (stagingColumns?.length ?? 0) > 0;
-    const stagedForUpsert = supportsRowNumber
-      ? staged
-      : staged.map(({ row_number: _rn, ...rest }) => rest);
-
-    // Clear previous staging/errors for idempotency
-    await supabase.from("import_errors").delete().eq("import_id", importId);
-    await supabase.from("staging_alunos").delete().eq("import_id", importId);
-
-    for (let i = 0; i < stagedForUpsert.length; i += UPSERT_BATCH_SIZE) {
-      const chunk = stagedForUpsert.slice(i, i + UPSERT_BATCH_SIZE);
+    for (let i = 0; i < staged.length; i += UPSERT_BATCH_SIZE) {
+      const chunk = staged.slice(i, i + UPSERT_BATCH_SIZE);
       const { error: stageError } = await supabase.from("staging_alunos").upsert(chunk);
       if (stageError) {
         const rangeEnd = Math.min(staged.length, i + UPSERT_BATCH_SIZE);
@@ -122,10 +113,12 @@ export async function POST(request: Request) {
       }
     }
 
-    await supabase
+    const { error: updateError } = await supabase
       .from("import_migrations")
       .update({ status: "validado", total_rows: staged.length, column_map: columnMap })
-      .eq("id", importId);
+      .eq("id", importId)
+      .eq("escola_id", escolaId);
+    if (updateError) return NextResponse.json({ error: "Falha ao actualizar a validação." }, { status: 500 });
 
     return NextResponse.json({ preview: summarizePreview(staged), total: staged.length });
   } catch (error) {
