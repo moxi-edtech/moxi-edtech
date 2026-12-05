@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { archiveReviewedDocument, documentarySha256, documentarySourcePath, documentaryMime, type DocumentaryArchiveIO } from "../../src/lib/academico/raa-documentary-archive";
+import { archiveReviewedDocument, archiveReviewedPapAct, documentarySha256, documentarySourcePath, documentaryMime, type DocumentaryArchiveIO } from "../../src/lib/academico/raa-documentary-archive";
 import { documentaryBalcaoOperation, isDocumentaryBalcaoRole } from "../../src/lib/rematricula/raa-documentary-operation";
 
 const ids = Array.from({length: 8}, (_, i) => "00000000-0000-4000-8000-" + String(i + 1).padStart(12, "0"));
@@ -60,4 +60,24 @@ test("documentary actions require distinct target, review hash and exact role", 
   assert.equal(documentaryBalcaoOperation.safeParse({...launch, turma_disciplina_id:ids[0]}).success,false);
   assert.equal(documentaryBalcaoOperation.safeParse({...launch, nota:21}).success,false);
   assert.equal(documentaryBalcaoOperation.safeParse({acao:"ratificar_dependencia_documental",matricula_id:c.matriculaId,candidatura_id:c.candidaturaId,historico_id:c.historicoId,disciplina_id:c.disciplinaId,escola_origem:"Escola de origem",referencia_documental:"Certificado 001",motivo:launch.motivo}).success,false);
+});
+
+test("PAP act shares immutable archive verification and has a distinct finalista/session target", async () => {
+  const f = fixture();
+  const pap = { escolaId: ids[0], matriculaId: ids[5], sessaoId: ids[7], expectedSha256: c.expectedSha256 };
+  let actualPath = "";
+  const upload = f.io.uploadOnce;
+  f.io.uploadOnce = async (path, value, mime) => { actualPath = path; assert.equal(mime, "application/pdf"); await upload(path, value, mime); };
+  const first = await archiveReviewedPapAct(pap, f.io);
+  assert.equal(actualPath, [pap.escolaId, "raa-professional", "v1", pap.matriculaId, pap.sessaoId, "acta", c.expectedSha256].join("/"));
+  assert.deepEqual(await archiveReviewedPapAct(pap, f.io), first);
+  f.corrupt();
+  await assert.rejects(archiveReviewedPapAct(pap, f.io), /ARCHIVE_MISMATCH/);
+});
+test("PAP act rejects non-PDF evidence before archive writes", async () => {
+  const f = fixture();
+  const image = Buffer.from("RIFF0000WEBP");
+  f.io.readSource = async () => new Blob([image]);
+  await assert.rejects(archiveReviewedPapAct({ escolaId: ids[0], matriculaId: ids[5], sessaoId: ids[7], expectedSha256: documentarySha256(image) }, f.io), /FORMAT_INVALID/);
+  assert.equal(f.writes(), 0);
 });
