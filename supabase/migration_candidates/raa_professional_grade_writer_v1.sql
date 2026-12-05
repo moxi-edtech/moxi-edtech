@@ -540,4 +540,143 @@ BEGIN
 END;
 $function$;
 REVOKE EXECUTE ON FUNCTION public.lancar_notas_batch(uuid,uuid,uuid,uuid,integer,text,jsonb,boolean) FROM PUBLIC,anon;
+
+-- Enforce the typed model at the data boundary, including legacy SECURITY
+-- DEFINER writers and direct DML. Never authorize deletion of a legacy
+-- instrument here: a reference-safe reconciliation must be a separate
+-- coordinated extension of raa_prepare_stage_v1.
+CREATE FUNCTION internal.raa_stage_offering_snapshot_for_write_v1(p_school uuid,p_offering uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE v_matrix uuid; v_snapshot jsonb; v_type text;
+BEGIN
+ SELECT td.curso_matriz_id,td.avaliacao_modelo_snapshot INTO v_matrix,v_snapshot
+ FROM public.turma_disciplinas td WHERE td.id=p_offering AND td.escola_id=p_school FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'RAA_STAGE_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
+ -- Unbound legacy general offerings retain their existing write contract.
+ IF v_matrix IS NOT NULL THEN
+   v_type:=internal.raa_offering_assessment_type_v1(p_school,v_matrix);
+ END IF;
+ IF v_type='estagio' OR v_snapshot->>'tipo'='estagio' THEN
+   IF v_type IS DISTINCT FROM 'estagio' THEN
+     RAISE EXCEPTION 'RAA_STAGE_CONTEXT_INVALID' USING ERRCODE='23514';
+   END IF;
+   -- SQL NULL means non-stage; a JSON marker represents unresolved stage.
+   RETURN coalesce(v_snapshot,'{"tipo":"estagio","estado":"pendente_modelo"}'::jsonb);
+ END IF;
+ RETURN NULL;
+END $;
+REVOKE ALL ON FUNCTION internal.raa_stage_offering_snapshot_for_write_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION internal.raa_assert_stage_instrument_write_v1(p_snapshot jsonb,p_school uuid,p_offering uuid,
+ p_period uuid,p_year integer,p_trimester integer,p_type text,p_weight numeric,p_scale numeric)
+RETURNS void LANGUAGE plpgsql SET search_path='' AS $
+BEGIN
+ IF EXISTS(SELECT 1 FROM pg_catalog.pg_constraint
+  WHERE conrelid='public.modelos_avaliacao'::regclass AND conname='raa_typed_model_default_activation_gate_v1')
+ THEN RAISE EXCEPTION 'RAA_STAGE_ACTIVATION_PENDING' USING ERRCODE='23514'; END IF;
+ IF p_snapshot->>'tipo' IS DISTINCT FROM 'estagio' OR p_snapshot->>'estado' IS DISTINCT FROM 'resolvido'
+ THEN RAISE EXCEPTION 'RAA_STAGE_MODEL_REQUIRED' USING ERRCODE='23514'; END IF;
+ IF p_scale IS DISTINCT FROM 20::numeric OR NOT EXISTS(
+ SELECT 1 FROM internal.raa_stage_instruments_v1(p_snapshot) k WHERE k.code=p_type AND k.peso=p_weight)
+ THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_REQUIRED' USING ERRCODE='23514'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td
+ JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+ JOIN public.anos_letivos y ON y.id=t.ano_letivo_id AND y.escola_id=t.escola_id
+ JOIN public.periodos_letivos p ON p.id=p_period AND p.escola_id=td.escola_id AND p.ano_letivo_id=y.id
+ WHERE td.id=p_offering AND td.escola_id=p_school AND y.ano=p_year AND p.tipo='TRIMESTRE'
+ AND p.numero=p_trimester AND p.offering_id IS NULL AND p.numero=ANY(coalesce(td.periodos_ativos,ARRAY[1,2,3]))
+ AND y.ativo IS TRUE AND t.status_fecho='ABERTO' AND (p.trava_notas_em IS NULL OR p.trava_notas_em>now())
+ FOR SHARE OF td,t,y,p)
+ THEN RAISE EXCEPTION 'RAA_STAGE_PERIOD_INVALID' USING ERRCODE='23514'; END IF;
+END $;
+REVOKE ALL ON FUNCTION internal.raa_assert_stage_instrument_write_v1(jsonb,uuid,uuid,uuid,integer,integer,text,numeric,numeric) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION internal.raa_guard_stage_assessment_write_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE old_snapshot jsonb; new_snapshot jsonb;
+BEGIN
+ IF TG_OP<>'INSERT' THEN
+   old_snapshot:=internal.raa_stage_offering_snapshot_for_write_v1(OLD.escola_id,OLD.turma_disciplina_id);
+   IF old_snapshot IS NOT NULL THEN
+     IF TG_OP='DELETE' THEN
+       RAISE EXCEPTION 'RAA_STAGE_DELETE_REQUIRES_RECONCILIATION' USING ERRCODE='23514';
+     END IF;
+     IF to_jsonb(OLD) IS DISTINCT FROM to_jsonb(NEW) THEN
+       RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_IMMUTABLE' USING ERRCODE='23514';
+     END IF;
+   END IF;
+ END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ new_snapshot:=internal.raa_stage_offering_snapshot_for_write_v1(NEW.escola_id,NEW.turma_disciplina_id);
+ IF new_snapshot IS NOT NULL THEN
+   IF TG_OP='UPDATE' AND old_snapshot IS NULL THEN
+     RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_IMMUTABLE' USING ERRCODE='23514';
+   END IF;
+   PERFORM internal.raa_documentary_require_actor_v1(NEW.escola_id);
+   PERFORM internal.raa_assert_stage_instrument_write_v1(new_snapshot,NEW.escola_id,NEW.turma_disciplina_id,
+     NEW.periodo_letivo_id,NEW.ano_letivo,NEW.trimestre,NEW.tipo,NEW.peso,NEW.nota_max);
+   IF EXISTS(SELECT 1 FROM public.avaliacoes a WHERE a.escola_id=NEW.escola_id
+     AND a.turma_disciplina_id=NEW.turma_disciplina_id AND a.ano_letivo=NEW.ano_letivo
+     AND (a.periodo_letivo_id IS DISTINCT FROM NEW.periodo_letivo_id OR a.trimestre IS DISTINCT FROM NEW.trimestre))
+   THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
+ END IF;
+ RETURN NEW;
+END $;
+REVOKE ALL ON FUNCTION internal.raa_guard_stage_assessment_write_v1() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER raa_guard_stage_assessment_write_v1 BEFORE INSERT OR UPDATE OR DELETE ON public.avaliacoes
+ FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_assessment_write_v1();
+
+-- Validate a reference independently of the RPC that produced it. Lock the
+-- actual assessment before accepting the grade. Existing tenant, RLS, period
+-- and audit triggers remain in place.
+CREATE FUNCTION internal.raa_guard_stage_grade_reference_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE a public.avaliacoes%ROWTYPE; snap jsonb; actor uuid; v_td public.turma_disciplinas%ROWTYPE;
+BEGIN
+ SELECT * INTO a FROM public.avaliacoes WHERE id=NEW.avaliacao_id FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'RAA_GRADE_ASSESSMENT_INVALID' USING ERRCODE='23503'; END IF;
+ snap:=internal.raa_stage_offering_snapshot_for_write_v1(a.escola_id,a.turma_disciplina_id);
+ IF snap IS NULL THEN RETURN NEW; END IF;
+ -- Legacy ledgers are not a supported professional grade writer.
+ IF TG_TABLE_NAME<>'notas' THEN
+   RAISE EXCEPTION 'RAA_STAGE_LEGACY_WRITER_FORBIDDEN' USING ERRCODE='23514';
+ END IF;
+ IF NEW.escola_id IS DISTINCT FROM a.escola_id THEN RAISE EXCEPTION 'RAA_STAGE_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM internal.raa_assert_stage_instrument_write_v1(snap,a.escola_id,a.turma_disciplina_id,
+   a.periodo_letivo_id,a.ano_letivo,a.trimestre,a.tipo,a.peso,a.nota_max);
+ actor:=public.safe_auth_uid();
+ SELECT * INTO v_td FROM public.turma_disciplinas WHERE id=a.turma_disciplina_id AND escola_id=a.escola_id;
+ IF actor IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM a.escola_id
+  OR NOT (
+    EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=a.escola_id AND eu.user_id=actor
+      AND eu.papel IN ('secretaria','admin_secretaria','admin_secretario','admin','admin_escola','staff_admin','diretor'))
+    OR EXISTS(SELECT 1 FROM public.professores pr JOIN public.curso_matriz cm ON cm.id=v_td.curso_matriz_id AND cm.escola_id=a.escola_id
+      WHERE pr.escola_id=a.escola_id AND pr.profile_id=actor AND (pr.id=v_td.professor_id OR EXISTS(
+        SELECT 1 FROM public.turma_disciplinas_professores tdp WHERE tdp.escola_id=a.escola_id
+         AND tdp.turma_id=v_td.turma_id AND tdp.disciplina_id=cm.disciplina_id AND tdp.professor_id=pr.id)))
+  )
+ THEN RAISE EXCEPTION 'RAA_STAGE_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.matriculas m JOIN public.turmas t ON t.id=v_td.turma_id AND t.escola_id=a.escola_id
+   WHERE m.id=NEW.matricula_id AND m.escola_id=a.escola_id AND m.turma_id=v_td.turma_id
+   AND m.session_id=t.ano_letivo_id AND m.ativo IS TRUE AND m.status='ativo' FOR SHARE OF m)
+ THEN RAISE EXCEPTION 'RAA_STAGE_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
+ IF EXISTS(SELECT 1 FROM internal.raa_stage_instruments_v1(snap) k WHERE NOT EXISTS(
+   SELECT 1 FROM public.avaliacoes ax WHERE ax.escola_id=a.escola_id AND ax.turma_disciplina_id=a.turma_disciplina_id
+   AND ax.ano_letivo=a.ano_letivo AND ax.periodo_letivo_id=a.periodo_letivo_id AND ax.trimestre=a.trimestre
+   AND ax.tipo=k.code AND ax.peso=k.peso AND ax.nota_max=20))
+ OR EXISTS(SELECT 1 FROM public.avaliacoes ax LEFT JOIN internal.raa_stage_instruments_v1(snap) k ON k.code=ax.tipo
+   WHERE ax.escola_id=a.escola_id AND ax.turma_disciplina_id=a.turma_disciplina_id AND ax.ano_letivo=a.ano_letivo
+   AND (k.code IS NULL OR ax.peso IS DISTINCT FROM k.peso OR ax.nota_max IS DISTINCT FROM 20::numeric
+     OR ax.periodo_letivo_id IS DISTINCT FROM a.periodo_letivo_id OR ax.trimestre IS DISTINCT FROM a.trimestre))
+ THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $;
+REVOKE ALL ON FUNCTION internal.raa_guard_stage_grade_reference_v1() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER raa_guard_stage_grade_reference_v1 BEFORE INSERT OR UPDATE ON public.notas
+ FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_grade_reference_v1();
+CREATE TRIGGER raa_guard_stage_grade_reference_v1 BEFORE INSERT OR UPDATE ON public.lancamentos
+ FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_grade_reference_v1();
+CREATE TRIGGER raa_guard_stage_grade_reference_v1 BEFORE INSERT OR UPDATE ON public.notas_avaliacoes
+ FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_grade_reference_v1();
+
 COMMIT;
