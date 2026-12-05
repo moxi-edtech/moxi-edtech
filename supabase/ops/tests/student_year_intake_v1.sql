@@ -9,7 +9,7 @@ CREATE FUNCTION public.user_has_role_in_school(uuid,text[]) RETURNS boolean LANG
 CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '00000000-0000-0000-0000-000000000010'::uuid $$;
 CREATE FUNCTION public.can_manage_historico_transitado(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT public.user_has_role_in_school($1,ARRAY['secretaria']) $$;
 CREATE FUNCTION public.is_staff_escola(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT public.user_has_role_in_school($1,ARRAY['secretaria']) $$;
-CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,deleted_at timestamptz,nome text,numero_processo text);
+CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,deleted_at timestamptz,nome text,numero_processo text,campos_extras jsonb);
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ano int NOT NULL,UNIQUE(escola_id,ano),ativo boolean DEFAULT false);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid,ano_letivo int);
 CREATE TABLE public.candidaturas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid,ano_letivo int,status text,matricula_id uuid,dados_candidato jsonb);
@@ -26,6 +26,7 @@ GRANT SELECT ON public.staging_alunos TO authenticated;
 INSERT INTO public.alunos VALUES('00000000-0000-0000-0000-000000000020','00000000-0000-0000-0000-000000000010',NULL);
 INSERT INTO public.anos_letivos VALUES('00000000-0000-0000-0000-000000000030','00000000-0000-0000-0000-000000000010',2026),('00000000-0000-0000-0000-000000000031','00000000-0000-0000-0000-000000000010',2027),('00000000-0000-0000-0000-000000000032','00000000-0000-0000-0000-000000000011',2026);
 INSERT INTO public.import_migrations VALUES('00000000-0000-0000-0000-000000000040','00000000-0000-0000-0000-000000000010','imported',now()),('00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000010','validado',NULL);
+UPDATE public.alunos SET campos_extras='{"private_unrelated":"never return","student_record_v1":{"documento_data_emissao":"2020-01-01","encarregado_profissao":"Docente","extra_secret":"never return","documento_local_emissao":123}}';
 \ir ../../migration_candidates/student_year_intake_v1.sql
 INSERT INTO public.staging_alunos VALUES
  ('00000000-0000-0000-0000-000000000050','00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000040',2026,'{"intake_context_v1":{"situacao_classe":"Repete"}}','00000000-0000-0000-0000-000000000020'),
@@ -42,10 +43,14 @@ DO $$
 DECLARE s uuid:='00000000-0000-0000-0000-000000000010'; a uuid:='00000000-0000-0000-0000-000000000020'; r jsonb;
 BEGIN
  r:=public.student_year_intake_get(s,a,'00000000-0000-0000-0000-000000000030');
+ IF r->'student_record' IS DISTINCT FROM '{"documento_data_emissao":"2020-01-01","encarregado_profissao":"Docente"}'::jsonb OR r?'campos_extras' THEN RAISE EXCEPTION 'UNSAFE_RECORD_PROJECTION %',r; END IF;
  IF r#>>'{declaration,situacao_classe}' IS DISTINCT FROM 'Repete' OR r->>'source' IS DISTINCT FROM 'importacao' THEN RAISE EXCEPTION 'WRONG_IMPORT_SOURCE %',r; END IF;
  r:=public.student_year_intake_get(s,a,'00000000-0000-0000-0000-000000000031');
  IF r#>>'{declaration,situacao_classe}' IS DISTINCT FROM '1ª Vez' OR r->>'source' IS DISTINCT FROM 'admissao' THEN RAISE EXCEPTION 'WRONG_ADMISSION_SOURCE %',r; END IF;
  BEGIN PERFORM public.student_year_intake_get(s,a,'00000000-0000-0000-0000-000000000032'); RAISE EXCEPTION 'FOREIGN_YEAR_ACCEPTED'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ r:=public.student_year_intake_get(s,a,NULL);
+ IF r->'ano_letivo' IS DISTINCT FROM 'null'::jsonb OR r#>>'{student_record,encarregado_profissao}' IS DISTINCT FROM 'Docente' OR r->'declaration' IS DISTINCT FROM '{}'::jsonb THEN RAISE EXCEPTION 'NO_YEAR_RECORD_PROJECTION %',r; END IF;
+ BEGIN PERFORM public.student_year_intake_get('00000000-0000-0000-0000-000000000011',a,NULL); RAISE EXCEPTION 'FOREIGN_TENANT'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN UPDATE public.staging_alunos SET resolved_aluno_id=a; RAISE EXCEPTION 'DIRECT_LINK_ACCEPTED'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM internal.student_intake_context_merge('{}','{"status":"ativo"}'); RAISE EXCEPTION 'UNKNOWN_FIELD'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  IF internal.student_intake_context_merge('{"situacao_classe":"Repete"}','{"situacao_classe":null}')<>'{}' THEN RAISE EXCEPTION 'NULL_CLEAR'; END IF;
