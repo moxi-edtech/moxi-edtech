@@ -149,6 +149,7 @@ function AlunoMigrationWizardContent() {
   const [step, setStep] = useState(1);
   const [file, setFile] = useState<File | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
+  const [stagingRevision, setStagingRevision] = useState<string | null>(null);
   const [mapping, setMapping] = useState<MappedColumns>({});
   const [preview, setPreview] = useState<AlunoStagingRecord[]>([]);
   const [apiErrors, setApiErrors] = useState<string[]>([]);
@@ -244,6 +245,7 @@ function AlunoMigrationWizardContent() {
     setStep(1);
     setFile(null);
     setHeaders([]);
+    setStagingRevision(null);
     setMapping({});
     setPreview([]);
     setApiErrors([]);
@@ -307,6 +309,7 @@ function AlunoMigrationWizardContent() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       setPreview(data.preview);
+      setStagingRevision(data.stagingRevision ?? null);
       setStep(3);
     } catch (e: any) { setApiErrors([e.message]); } finally { setLoading(false); }
   };
@@ -318,7 +321,7 @@ function AlunoMigrationWizardContent() {
       const res = await fetch("/api/migracao/alunos/importar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ importId, escolaId, skipMatricula, modo, dataInicioFinanceiro }),
+        body: JSON.stringify({ importId, escolaId, skipMatricula, modo, dataInicioFinanceiro, stagingRevision }),
       });
       const data = await res.json();
       const result = data.result || data;
