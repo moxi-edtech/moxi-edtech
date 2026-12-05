@@ -203,7 +203,7 @@ export default function BackfillStep({ importId, escolaId, stagingRevision, onNe
           </ul>
           <div className="mt-3 flex flex-wrap gap-2">
             <button onClick={fetchPreview} className="rounded-xl border border-amber-300 px-3 py-2">Actualizar análise</button>
-            <button onClick={() => onNext(true)} className="rounded-xl bg-white border border-amber-300 px-3 py-2">Continuar apenas cadastro</button>
+            <button onClick={() => onNext(true)} className="rounded-xl bg-card border border-amber-300 px-3 py-2">Continuar apenas cadastro</button>
           </div>
         </div>
       )}
