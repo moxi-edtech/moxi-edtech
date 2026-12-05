@@ -81,13 +81,26 @@ BEGIN
  LEFT JOIN public.notas n ON n.avaliacao_id=a.id AND n.matricula_id=m.id AND n.escola_id=p_escola
  WHERE a.escola_id=p_escola AND a.turma_disciplina_id=l.turma_disciplina_id AND a.ano_letivo=m.ano_letivo
  ) x
+ ), missing_links AS (
+ SELECT cm.id AS matriz_id,cm.disciplina_id,cc.id AS curriculo_id,ps.subject_type
+ FROM public.curso_matriz cm
+ JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_escola
+  AND cc.curso_id=t.curso_id AND cc.ano_letivo_id=m.session_id AND cc.status::text='published'
+ JOIN public.curriculum_preset_subjects ps ON ps.id=cm.preset_subject_id
+  AND ps.preset_id=profile->>'curriculum_key' AND ps.is_active
+  AND ps.grade_level=(profile->>'classe_num')||'ª Classe'
+ WHERE cm.escola_id=p_escola AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id AND cm.ativo
+ AND ps.subject_type IN ('projeto','estagio')
+ AND NOT EXISTS(SELECT 1 FROM links l WHERE l.matriz_id=cm.id AND l.curriculo_id=cc.id)
  )
  SELECT coalesce(jsonb_agg(jsonb_build_object('turma_disciplina_id',turma_disciplina_id,'matriz_id',matriz_id,
   'disciplina_id',disciplina_id,'curriculo_id',curriculo_id,'tipo',subject_type,
   'avaliacoes',total,'notas_registadas',completas,
   'estado',CASE WHEN total=0 OR completas<>total THEN 'pendente_registos' ELSE 'registos_disponiveis' END)
-  ORDER BY turma_disciplina_id) FILTER(WHERE curriculo_id IS NOT NULL AND subject_type IN ('projeto','estagio')),'[]'::jsonb),
- count(*) FILTER(WHERE curriculo_id IS NULL OR subject_type IS NULL)::integer
+  ORDER BY turma_disciplina_id) FILTER(WHERE curriculo_id IS NOT NULL AND subject_type IN ('projeto','estagio')),'[]'::jsonb)
+ || (SELECT coalesce(jsonb_agg(jsonb_build_object('turma_disciplina_id',NULL,'matriz_id',matriz_id,'disciplina_id',disciplina_id,
+ 'curriculo_id',curriculo_id,'tipo',subject_type,'avaliacoes',0,'notas_registadas',0,'estado','sem_vinculo') ORDER BY matriz_id),'[]'::jsonb) FROM missing_links),
+ count(*) FILTER(WHERE curriculo_id IS NULL OR subject_type IS NULL)::integer + (SELECT count(*)::integer FROM missing_links)
  INTO items,unresolved FROM inspected;
  RETURN jsonb_build_object('regime',profile,'componentes',items,'vinculos_por_reconciliar',unresolved,
   'politica','pendente_homologacao_tecnica','autoriza_conclusao',false);
@@ -330,6 +343,8 @@ $function$
 CREATE FUNCTION internal.raa_pap_component_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
 DECLARE s public.exame_sessoes%ROWTYPE;
 BEGIN
+ IF TG_OP='UPDATE' AND (OLD.codigo='classificacao_juri' OR EXISTS(SELECT 1 FROM public.exame_sessoes WHERE id=OLD.exame_sessao_id AND tipo='pap')) THEN
+  RAISE EXCEPTION 'RAA_PAP_COMPONENT_IMMUTABLE' USING ERRCODE='23514'; END IF;
  SELECT * INTO s FROM public.exame_sessoes WHERE id=CASE WHEN TG_OP='DELETE' THEN OLD.exame_sessao_id ELSE NEW.exame_sessao_id END;
  IF TG_OP='DELETE' THEN
   IF s.tipo='pap' THEN RAISE EXCEPTION 'RAA_PAP_COMPONENT_IMMUTABLE' USING ERRCODE='23514'; END IF;
