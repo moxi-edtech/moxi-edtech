@@ -15,6 +15,8 @@ CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano integer,
 CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid);
 CREATE TABLE public.disciplinas_catalogo(id uuid PRIMARY KEY,escola_id uuid);
 CREATE TABLE public.historico_transitado_anos(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,classe_id uuid,curso_id uuid,ano_letivo_id uuid,ano_letivo integer);
+CREATE TABLE storage.buckets(id text PRIMARY KEY, allowed_mime_types text[]);
+INSERT INTO storage.buckets VALUES ('archive-retention',ARRAY['application/pdf','application/zip','image/png','image/jpeg']);
 CREATE TABLE storage.objects(id uuid PRIMARY KEY,bucket_id text,name text,version text,metadata jsonb,is_delete_marker boolean DEFAULT false);
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 GRANT USAGE ON SCHEMA storage TO anon,authenticated,service_role;
