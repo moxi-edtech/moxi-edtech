@@ -107,7 +107,7 @@ begin
         where a.id = v_aluno_id AND a.escola_id=p_escola_id;
       end if;
 
-      v_imported := v_imported + 1;
+      PERFORM internal.student_year_intake_capture(p_escola_id,v_aluno_id,r.ano_letivo,'importacao',p_import_id,r.raw_data->'intake_context_v1');
 
       if p_modo = 'migracao' and (
         nullif(btrim(r.turma_codigo), '') is not null
@@ -333,6 +333,7 @@ begin
           end if;
         end if;
       end if;
+      v_imported := v_imported + 1;
 
     exception when others then
       IF SQLERRM IN ('STUDENT_IDENTITY_CONFLICT','ARCHIVED_STUDENT_IDENTITY_CONFLICT') THEN RAISE; END IF;
