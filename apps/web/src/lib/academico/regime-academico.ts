@@ -16,6 +16,16 @@ export type RegimeAcademico = {
   escala: EscalaAcademica;
   formula_mfd: Record<string, unknown>;
   exames_aplicaveis: string[];
+  /** Legal descriptor is returned by the canonical SQL resolver; optional
+   * while the incremental candidate is not installed. */
+  subsistema?: "tecnico_profissional";
+  modalidade_tecnica?: "formacao_media_tecnica_regular" | "por_confirmar";
+  classe_terminal?: number | null;
+  etapa_terminal?: boolean | null;
+  politica_academica?: "pendente_homologacao_tecnica";
+  requisitos_conclusao?: string[];
+  validar_prova_pratica_saude?: boolean;
+  base_legal?: string;
 };
 
 /** Único wrapper TS do resolvedor. Não duplicar regras académicas aqui. */
