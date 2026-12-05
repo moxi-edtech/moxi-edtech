@@ -612,6 +612,13 @@ BEGIN
    IF TG_OP='UPDATE' AND old_snapshot IS NULL THEN
      RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_IMMUTABLE' USING ERRCODE='23514';
    END IF;
+   -- Serialize competing periods at the same offering. A deadlock with a
+   -- legacy writer aborts the transaction; never accept a mixed set.
+   PERFORM 1 FROM public.turma_disciplinas td WHERE td.id=NEW.turma_disciplina_id
+     AND td.escola_id=NEW.escola_id FOR UPDATE;
+   new_snapshot:=internal.raa_stage_offering_snapshot_for_write_v1(NEW.escola_id,NEW.turma_disciplina_id);
+   IF new_snapshot IS NULL OR current_setting('role',true)='service_role'
+   THEN RAISE EXCEPTION 'RAA_STAGE_FORBIDDEN' USING ERRCODE='42501'; END IF;
    PERFORM internal.raa_documentary_require_actor_v1(NEW.escola_id);
    PERFORM internal.raa_assert_stage_instrument_write_v1(new_snapshot,NEW.escola_id,NEW.turma_disciplina_id,
      NEW.periodo_letivo_id,NEW.ano_letivo,NEW.trimestre,NEW.tipo,NEW.peso,NEW.nota_max);
@@ -631,8 +638,15 @@ CREATE TRIGGER raa_guard_stage_assessment_write_v1 BEFORE INSERT OR UPDATE OR DE
 -- and audit triggers remain in place.
 CREATE FUNCTION internal.raa_guard_stage_grade_reference_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
-DECLARE a public.avaliacoes%ROWTYPE; snap jsonb; actor uuid; v_td public.turma_disciplinas%ROWTYPE;
+DECLARE a public.avaliacoes%ROWTYPE; old_a public.avaliacoes%ROWTYPE; snap jsonb; actor uuid; v_td public.turma_disciplinas%ROWTYPE;
 BEGIN
+ IF TG_OP='UPDATE' THEN
+   IF OLD.avaliacao_id IS DISTINCT FROM NEW.avaliacao_id OR OLD.matricula_id IS DISTINCT FROM NEW.matricula_id THEN
+     SELECT * INTO old_a FROM public.avaliacoes WHERE id=OLD.avaliacao_id FOR SHARE;
+     IF FOUND AND internal.raa_stage_offering_snapshot_for_write_v1(old_a.escola_id,old_a.turma_disciplina_id) IS NOT NULL
+     THEN RAISE EXCEPTION 'RAA_STAGE_GRADE_IDENTITY_IMMUTABLE' USING ERRCODE='23514'; END IF;
+   END IF;
+ END IF;
  SELECT * INTO a FROM public.avaliacoes WHERE id=NEW.avaliacao_id FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_GRADE_ASSESSMENT_INVALID' USING ERRCODE='23503'; END IF;
  snap:=internal.raa_stage_offering_snapshot_for_write_v1(a.escola_id,a.turma_disciplina_id);
@@ -646,7 +660,8 @@ BEGIN
    a.periodo_letivo_id,a.ano_letivo,a.trimestre,a.tipo,a.peso,a.nota_max);
  actor:=public.safe_auth_uid();
  SELECT * INTO v_td FROM public.turma_disciplinas WHERE id=a.turma_disciplina_id AND escola_id=a.escola_id;
- IF actor IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM a.escola_id
+ IF actor IS NULL OR current_setting('role',true)='service_role' OR current_setting('request.jwt.claim.role',true)='service_role'
+  OR public.current_tenant_escola_id() IS DISTINCT FROM a.escola_id
   OR NOT (
     EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=a.escola_id AND eu.user_id=actor
       AND eu.papel IN ('secretaria','admin_secretaria','admin_secretario','admin','admin_escola','staff_admin','diretor'))
@@ -678,5 +693,26 @@ CREATE TRIGGER raa_guard_stage_grade_reference_v1 BEFORE INSERT OR UPDATE ON pub
  FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_grade_reference_v1();
 CREATE TRIGGER raa_guard_stage_grade_reference_v1 BEFORE INSERT OR UPDATE ON public.notas_avaliacoes
  FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_grade_reference_v1();
+
+
+-- The existing importer has no professional snapshot/period/revision contract.
+-- Refuse new staging references to confirmed stage, including valid instruments,
+-- rather than allowing the legacy importer to bypass the canonical batch.
+CREATE FUNCTION internal.raa_guard_stage_import_reference_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE v_ref text; a public.avaliacoes%ROWTYPE;
+BEGIN
+ v_ref:=NEW.normalized_data->>'avaliacao_id';
+ IF v_ref IS NULL OR v_ref !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} THEN
+   RETURN NEW; -- existing import validation owns malformed/unresolved data
+ END IF;
+ SELECT * INTO a FROM public.avaliacoes WHERE id=v_ref::uuid FOR SHARE;
+ IF FOUND AND internal.raa_stage_offering_snapshot_for_write_v1(a.escola_id,a.turma_disciplina_id) IS NOT NULL
+ THEN RAISE EXCEPTION 'RAA_STAGE_LEGACY_WRITER_FORBIDDEN' USING ERRCODE='23514'; END IF;
+ RETURN NEW;
+END $;
+REVOKE ALL ON FUNCTION internal.raa_guard_stage_import_reference_v1() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER raa_guard_stage_import_reference_v1 BEFORE INSERT OR UPDATE OF normalized_data ON public.virada_importacao_linhas
+ FOR EACH ROW EXECUTE FUNCTION internal.raa_guard_stage_import_reference_v1();
 
 COMMIT;
