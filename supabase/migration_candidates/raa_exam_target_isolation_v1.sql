@@ -98,6 +98,12 @@ BEGIN
   LIMIT 1;
 
   v_regime := public.resolve_regime_academico(v_turma_id);
+  -- A technical profile must not fall back to the general 0–20 approval
+  -- threshold or a substitutive/national exam formula while its policy is pending.
+  IF v_regime->>'politica_academica'='pendente_homologacao_tecnica' THEN
+    RETURN jsonb_build_object('status','pendente_formula','positivo',NULL,
+      'cor',NULL,'nota',NULL,'regime',v_regime,'motivo','politica_tecnica_pendente');
+  END IF;
   v_escala := COALESCE(v_regime->>'escala', 'quantitativa_secundario');
   v_corte := CASE WHEN v_escala = 'quantitativa_primario' THEN 5 ELSE 10 END;
   v_peso_percurso := COALESCE((v_regime#>>'{formula_mfd,peso_percurso}')::numeric, 1);
