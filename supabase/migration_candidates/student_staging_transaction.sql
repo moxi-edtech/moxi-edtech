@@ -51,7 +51,7 @@ CREATE FUNCTION klasse_private.execute_student_staging(
  p_import_id uuid,p_escola_id uuid,p_expected_revision uuid,p_modo text,p_data_inicio_financeiro date
 ) RETURNS TABLE(ok boolean,imported integer,turmas_created integer,matriculas_pendentes integer,errors integer)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE m public.import_migrations%ROWTYPE; r record;
+DECLARE m public.import_migrations%ROWTYPE; r record; v_plan text; v_max integer;
 BEGIN
  IF auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin']::text[]),false)
  THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
@@ -62,6 +62,15 @@ BEGIN
  THEN RAISE EXCEPTION 'STAGING_CONFLICT' USING ERRCODE='40001'; END IF;
  IF m.total_rows IS NULL OR m.total_rows<1 OR m.total_rows<>(SELECT count(*) FROM public.staging_alunos WHERE import_id=p_import_id AND escola_id=p_escola_id)
  THEN RAISE EXCEPTION 'STAGING_CONFLICT' USING ERRCODE='40001'; END IF;
+ -- The HTTP preflight is not a security boundary; serialize plan verification
+ -- with the existing canonical identity writers (same lock order as v4).
+ PERFORM internal.archived_identity_fence(p_escola_id);
+ SELECT plano_atual::text INTO v_plan FROM public.escolas WHERE id=p_escola_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ SELECT max_alunos INTO v_max FROM public.app_plan_limits WHERE plan::text=v_plan;
+ IF NOT FOUND THEN RAISE EXCEPTION 'PLAN_NOT_CONFIRMED' USING ERRCODE='23514'; END IF;
+ IF v_max IS NOT NULL AND (SELECT count(*) FROM public.alunos WHERE escola_id=p_escola_id AND deleted_at IS NULL)+m.total_rows>v_max
+ THEN RAISE EXCEPTION 'PLAN_LIMIT' USING ERRCODE='23514'; END IF;
  SELECT * INTO STRICT r FROM public.importar_alunos_v4(p_import_id,p_escola_id,p_modo,p_data_inicio_financeiro);
  UPDATE public.import_migrations SET status=CASE WHEN r.ok AND r.errors=0 THEN 'imported' ELSE 'error' END,
  imported_rows=r.imported,error_rows=r.errors,processed_at=now() WHERE id=p_import_id AND escola_id=p_escola_id;
