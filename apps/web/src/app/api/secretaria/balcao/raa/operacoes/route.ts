@@ -90,6 +90,27 @@ export async function POST(req: NextRequest) {
   try {
     const key = z.string().uuid().safeParse(req.headers.get("idempotency-key"));
     const raw = await req.json().catch(() => null);
+    if (raw?.acao === "preparar_estagio") {
+      const parsed = z.object({ acao: z.literal("preparar_estagio"), matricula_id: z.string().uuid(),
+        turma_disciplina_id: z.string().uuid(), periodo_id: z.string().uuid() }).strict().safeParse(raw);
+      if (!key.success || !parsed.success) return json({ ok: false, error: "Confira o estágio e o período." }, 400);
+      const ctx = await context(req, parsed.data.matricula_id);
+      if (ctx.response) return ctx.response;
+      if (!isDocumentaryBalcaoRole(ctx.role)) return json({ ok: false, error: "Operação reservada à direção ou secretaria autorizada." }, 403);
+      const { data, error } = await (ctx.db as any).rpc("raa_prepare_stage_v1", {
+        p_escola: ctx.escolaId, p_matricula: ctx.source.id, p_td: parsed.data.turma_disciplina_id, p_periodo: parsed.data.periodo_id,
+      });
+      if (error || data?.ok !== true) {
+        const code = data?.code ?? error?.message?.match(/RAA_STAGE_[A-Z_]+/)?.[0] ?? "RAA_STAGE_PREPARE_FAILED";
+        return json({ ok: false, code, error: code === "RAA_STAGE_REVIEW_EXISTING_EVIDENCE"
+          ? "Existem instrumentos ou documentos anteriores. A preparação não alterou esses registos."
+          : code === "RAA_STAGE_MODEL_REQUIRED" || code === "RAA_STAGE_COMPONENTS_INVALID" || code === "RAA_STAGE_WEIGHTS_INVALID"
+          ? "Confira o modelo de estágio nas configurações académicas."
+          : code === "RAA_STAGE_PERIOD_INVALID" ? "Seleccione um período oficial disponível."
+          : "Não foi possível preparar os instrumentos neste contexto." }, error?.code === "42501" ? 403 : 409);
+      }
+      return json(data);
+    }
     const documentary = documentaryBalcaoOperation.safeParse(raw);
     if (documentary.success) {
       if (!key.success) return json({ ok: false, error: "Identificador da operação inválido." }, 400);
