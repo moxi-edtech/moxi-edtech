@@ -41,6 +41,16 @@ on:
       - "supabase/ops/tests/raa_technical_regime_v1.sql"
       - "supabase/migration_candidates/raa_professional_assessment_v1.sql"
       - "supabase/ops/tests/raa_professional_assessment_v1.sql"
+      - "supabase/migration_candidates/raa_assessment_model_defaults_v1.sql"
+      - "supabase/migration_candidates/raa_assessment_model_default_readers_v1.sql"
+      - "supabase/ops/tests/raa_assessment_model_defaults_v1.sql"
+      - "apps/web/tests/unit/raa-assessment-model-defaults.spec.ts"
+      - "apps/web/src/lib/academico/avaliacao-utils.ts"
+      - "apps/web/src/components/escola/settings/CourseManager.tsx"
+      - "apps/web/src/components/escola/settings/StructureMarketplace.tsx"
+      - "apps/web/src/app/api/escolas/**/avaliacao/route.ts"
+      - "apps/web/src/app/api/escolas/**/modelos-avaliacao/route.ts"
+      - "apps/web/src/app/api/escola/**/avaliacao-frequencia/route.ts"
       - "apps/web/src/lib/academico/curriculum-presets.ts"
       - "supabase/migration_candidates/raa_documentary_ratification_publication_v1.sql"
       - "supabase/ops/tests/raa_documentary_ratification_publication_v1.sql"
@@ -71,7 +81,7 @@ jobs:
       - name: Documentary archive and certificate regression
         run: |
           cd apps/web
-          node --test --import tsx tests/unit/raa-documentary-archive.spec.ts
+          node --test --import tsx tests/unit/raa-documentary-archive.spec.ts tests/unit/raa-assessment-model-defaults.spec.ts
           node --test tests/unit/documentos-historicos-transversal.spec.mjs
       - name: Typecheck
         # The full Next.js 15 monorepo type graph exceeds Node's default
@@ -143,7 +153,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [raa_exam_target_isolation_v1, raa_documentary_evidence_boundary_v1, raa_documentary_ratification_publication_v1, raa_technical_regime_v1, raa_professional_assessment_v1]
+        fixture: [raa_exam_target_isolation_v1, raa_documentary_evidence_boundary_v1, raa_documentary_ratification_publication_v1, raa_technical_regime_v1, raa_professional_assessment_v1, raa_assessment_model_defaults_v1]
     services:
       postgres:
         image: postgres:17
