@@ -4,7 +4,7 @@ export default defineConfig({
   worker: defineWorker({
     name: "klasse-auth-homologacao",
     entrypoint: "vinext/server/fetch-handler",
-    compatibilityDate: "2026-12-05",
+    compatibilityDate: "2026-11-23",
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",
