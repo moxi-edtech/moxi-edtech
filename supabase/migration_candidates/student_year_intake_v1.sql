@@ -47,6 +47,26 @@ CREATE POLICY staging_alunos_new_intake_scope ON public.staging_alunos AS RESTRI
  USING (NOT coalesce(raw_data ? 'intake_context_v1' OR raw_data ? 'student_record_v1',false)
  OR (auth.uid() IS NOT NULL AND coalesce(public.is_staff_escola(escola_id),false)));
 
+-- Shared source projection; never grant clients raw admission/staging access here.
+CREATE FUNCTION internal.student_intake_sources(p_escola_id uuid,p_year integer,p_aluno_id uuid DEFAULT NULL)
+RETURNS TABLE(aluno_id uuid,kind text,data jsonb)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT c.aluno_id,'admissao'::text,c.dados_candidato->'intake_context_v1'
+ FROM public.candidaturas c
+ WHERE c.escola_id=p_escola_id AND c.ano_letivo=p_year
+  AND (p_aluno_id IS NULL OR c.aluno_id=p_aluno_id)
+  AND c.status='matriculado' AND c.matricula_id IS NOT NULL
+  AND c.dados_candidato?'intake_context_v1'
+  AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.id=c.matricula_id AND m.escola_id=p_escola_id AND m.aluno_id=c.aluno_id AND m.ano_letivo=p_year)
+ UNION ALL
+ SELECT s.resolved_aluno_id,'importacao'::text,s.raw_data->'intake_context_v1'
+ FROM public.staging_alunos s JOIN public.import_migrations i ON i.id=s.import_id AND i.escola_id=s.escola_id
+ WHERE s.escola_id=p_escola_id AND s.ano_letivo=p_year AND s.resolved_aluno_id IS NOT NULL
+  AND (p_aluno_id IS NULL OR s.resolved_aluno_id=p_aluno_id)
+  AND s.raw_data?'intake_context_v1' AND i.status='imported' AND i.processed_at IS NOT NULL
+$$;
+REVOKE ALL ON FUNCTION internal.student_intake_sources(uuid,integer,uuid) FROM PUBLIC,anon,authenticated;
+
 -- Validate declarations without treating them as actual curriculum, enrollment,
 -- historical result, or verified document status.
 CREATE FUNCTION klasse_private.student_year_intake_get(p_escola_id uuid,p_aluno_id uuid,p_ano_letivo_id uuid)
@@ -59,16 +79,7 @@ BEGIN
  IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.alunos WHERE id=p_aluno_id AND escola_id=p_escola_id AND deleted_at IS NULL)
  THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
  WITH sources AS (
-  SELECT 'admissao'::text AS kind, c.dados_candidato->'intake_context_v1' AS data
-  FROM public.candidaturas c
-  WHERE c.escola_id=p_escola_id AND c.aluno_id=p_aluno_id AND c.ano_letivo=yr
-   AND c.status='matriculado' AND c.matricula_id IS NOT NULL
-   AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.id=c.matricula_id AND m.escola_id=p_escola_id AND m.aluno_id=p_aluno_id AND m.ano_letivo=yr)
-  UNION ALL
-  SELECT 'importacao'::text, s.raw_data->'intake_context_v1'
-  FROM public.staging_alunos s JOIN public.import_migrations i ON i.id=s.import_id AND i.escola_id=s.escola_id
-  WHERE s.escola_id=p_escola_id AND s.resolved_aluno_id=p_aluno_id AND s.ano_letivo=yr
-   AND i.status='imported' AND i.processed_at IS NOT NULL
+  SELECT src.kind,src.data FROM internal.student_intake_sources(p_escola_id,yr,p_aluno_id) src
  ), normalized AS (
   SELECT kind,internal.student_intake_context_merge('{}',data) AS data FROM sources
   WHERE jsonb_typeof(data)='object' AND data<>'{}'::jsonb
@@ -88,4 +99,62 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.student_year_intake_get(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.student_year_intake_get(uuid,uuid,uuid) TO authenticated;
+-- Read-only RAA intake queue: separate from canonical carryovers and their counters.
+-- No inferred disciplines, fabricated origin enrollments, grades or automatic approval.
+CREATE FUNCTION klasse_private.raa_intake_dependencies(p_escola_id uuid,p_ano_letivo_id uuid DEFAULT NULL,p_aluno_id uuid DEFAULT NULL,p_offset integer DEFAULT 0)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE yr integer; result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+  OR NOT coalesce(public.can_manage_historico_transitado(p_escola_id),false)
+ THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ IF p_offset IS NULL OR p_offset<0 OR p_offset>1000000 THEN RAISE EXCEPTION 'INVALID_OFFSET' USING ERRCODE='22023'; END IF;
+ IF p_ano_letivo_id IS NULL THEN
+  SELECT y.ano INTO yr FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.ativo ORDER BY y.ano DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ano_letivo',NULL,'total',0,'items','[]'::jsonb); END IF;
+ ELSE
+  SELECT y.ano INTO yr FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.id=p_ano_letivo_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ END IF;
+ IF p_aluno_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.alunos a WHERE a.id=p_aluno_id AND a.escola_id=p_escola_id AND a.deleted_at IS NULL)
+ THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ WITH raw AS (
+  SELECT src.aluno_id,src.kind,btrim(src.data->>'dependencias_declaradas') AS declared
+  FROM internal.student_intake_sources(p_escola_id,yr,p_aluno_id) src
+  WHERE jsonb_typeof(src.data->'dependencias_declaradas')='string'
+   AND length(btrim(src.data->>'dependencias_declaradas')) BETWEEN 1 AND 160
+ ), grouped AS (
+  SELECT r.aluno_id,array_agg(DISTINCT r.declared ORDER BY r.declared) AS declarations,
+    array_agg(DISTINCT r.kind ORDER BY r.kind) AS sources
+  FROM raw r
+  JOIN public.alunos a ON a.id=r.aluno_id AND a.escola_id=p_escola_id AND a.deleted_at IS NULL
+  GROUP BY r.aluno_id
+  -- Only explicit negatives are excluded; unknown or divergent declarations stay visible.
+  HAVING bool_or(lower(r.declared) NOT IN ('não há','nao ha','nenhuma','nenhum','sem dependências','sem dependencias','0'))
+ ), page AS (
+  SELECT g.*,a.nome,a.numero_processo FROM grouped g
+  JOIN public.alunos a ON a.id=g.aluno_id AND a.escola_id=p_escola_id
+  ORDER BY a.nome NULLS LAST,g.aluno_id OFFSET p_offset LIMIT 50
+ ), enriched AS (
+  SELECT p.*, (SELECT count(*) FROM public.dependencias_academicas_transicao d
+   JOIN public.matriculas m ON m.id=d.matricula_destino_id AND m.escola_id=p_escola_id AND m.aluno_id=p.aluno_id AND m.ano_letivo=yr
+   WHERE d.escola_id=p_escola_id AND d.aluno_id=p.aluno_id AND d.status<>'cancelada') AS official_count
+  FROM page p
+ )
+ SELECT jsonb_build_object('ano_letivo',yr,'total',(SELECT count(*) FROM grouped),
+  'items',coalesce(jsonb_agg(jsonb_build_object('aluno_id',e.aluno_id,'nome',e.nome,'numero_processo',e.numero_processo,
+   'declarations',e.declarations,'sources',e.sources,'conflict',cardinality(e.declarations)>1,'official_count',e.official_count)
+   ORDER BY e.nome NULLS LAST,e.aluno_id),'[]'::jsonb))
+ INTO result FROM enriched e;
+ RETURN result;
+END $$;
+REVOKE ALL ON FUNCTION klasse_private.raa_intake_dependencies(uuid,uuid,uuid,integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION klasse_private.raa_intake_dependencies(uuid,uuid,uuid,integer) TO authenticated;
+CREATE FUNCTION public.raa_intake_dependencies(p_escola_id uuid,p_ano_letivo_id uuid DEFAULT NULL,p_aluno_id uuid DEFAULT NULL,p_offset integer DEFAULT 0)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_private.raa_intake_dependencies(p_escola_id,p_ano_letivo_id,p_aluno_id,p_offset)
+$$;
+REVOKE ALL ON FUNCTION public.raa_intake_dependencies(uuid,uuid,uuid,integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.raa_intake_dependencies(uuid,uuid,uuid,integer) TO authenticated;
+
 COMMIT;
