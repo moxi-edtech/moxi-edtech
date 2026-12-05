@@ -245,7 +245,13 @@ BEGIN
       END
   ));
 
+  IF p_dados_candidato?'intake_context_patch' THEN
+    PERFORM internal.student_intake_context_merge('{}',p_dados_candidato->'intake_context_patch');
+  END IF;
   IF p_candidatura_id IS NULL THEN
+    IF p_dados_candidato?'intake_context_patch' THEN
+      v_clean:=v_clean||jsonb_build_object('intake_context_v1',internal.student_intake_context_merge('{}',p_dados_candidato->'intake_context_patch'));
+    END IF;
     INSERT INTO public.candidaturas (
       escola_id,
       status,
@@ -296,6 +302,9 @@ BEGIN
         jsonb_build_object('campos_extras',internal.student_record_apply(
           internal.student_record_legacy_extras(c.dados_candidato->'campos_extras',CASE WHEN v_clean?'campos_extras' THEN v_clean->'campos_extras' ELSE c.dados_candidato->'campos_extras' END),
           coalesce(p_dados_candidato->'student_record_patch','{}'::jsonb)))
+      ELSE '{}'::jsonb END ||
+      CASE WHEN p_dados_candidato?'intake_context_patch' THEN
+       jsonb_build_object('intake_context_v1',internal.student_intake_context_merge(c.dados_candidato->'intake_context_v1',p_dados_candidato->'intake_context_patch'))
       ELSE '{}'::jsonb END
     WHERE c.id = p_candidatura_id
       AND c.escola_id = v_tenant_escola_id
@@ -677,6 +686,7 @@ BEGIN
     ) || coalesce(p_metadata, '{}'::jsonb)
   );
 
+  PERFORM internal.student_year_intake_capture(p_escola_id,v_aluno_id,v_cand.ano_letivo,'admissao',p_candidatura_id,v_dados->'intake_context_v1');
   PERFORM financeiro.gerar_carnet_anual(v_matricula_id);
 
   RETURN v_matricula_id;
