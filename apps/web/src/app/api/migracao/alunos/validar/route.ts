@@ -72,9 +72,14 @@ export async function POST(request: Request) {
     if (!columnMap || Object.values(columnMap).some(value => value && !table.headers.includes(value))) {
       return NextResponse.json({ error: "Revise o mapeamento das colunas do ficheiro." }, { status: 400 });
     }
-    const mappedStaged: AlunoStagingRecord[] = table.rows.map(({ values, rowNumber }) =>
-      mapAlunoFromCsv(values, columnMap, importId, escolaId, anoLetivo, rowNumber)
-    );
+    let mappedStaged: AlunoStagingRecord[];
+    try {
+      mappedStaged = table.rows.map(({ values, rowNumber }) =>
+        mapAlunoFromCsv(values, columnMap, importId, escolaId, anoLetivo, rowNumber)
+      );
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "Dados complementares inválidos." }, { status: 400 });
+    }
     if (mappedStaged.some(row => row.ano_letivo !== anoLetivo)) {
       return NextResponse.json({ error: "O ficheiro contém um ano lectivo diferente do seleccionado." }, { status: 400 });
     }
