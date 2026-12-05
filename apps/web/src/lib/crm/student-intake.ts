@@ -1,19 +1,35 @@
 import * as XLSX from "xlsx";
+import { studentRecordPatchSchema } from "../student-records/contract";
+import { intakeContextFromSource } from "../student-records/intake-context";
 
-export const intakeFields = {
-  nif:"NIF", telefone:"Telefone", email:"E-mail", encarregado:"Encarregado de educação", telefone_encarregado:"Telefone do encarregado", email_encarregado:"E-mail do encarregado", nome: "Nome completo", processo: "Número de processo", bi: "BI", nascimento: "Nascimento", genero: "Género", curso: "Curso", classe: "Classe", turma: "Turma", turno: "Turno", bolsa: "Bolseiro", percentagem: "Percentagem da bolsa", vigencia: "Início da bolsa",
-} as const;
-export type IntakeField = keyof typeof intakeFields;
-export type IntakeMapping = Partial<Record<IntakeField, number>>;
-export type IntakeCategory = "alunos" | "bolseiros";
+import { intakeFields, type IntakeField, type IntakeMapping, type IntakeCategory } from "./intake-fields";
+export { intakeFields } from "./intake-fields";
+export type { IntakeField, IntakeMapping, IntakeCategory } from "./intake-fields";
 export const normalizeHeader = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 const aliases: Record<IntakeField,string[]> = {
- nif:["nif"], telefone:["telefone","telefone aluno"], email:["email","email aluno"], encarregado:["nome encarregado","encarregado","encarregado de educacao"], telefone_encarregado:["telefone encarregado","telefone do encarregado"], email_encarregado:["email encarregado","email do encarregado"], nome:["nome completo","nome do aluno","aluno","nome"], processo:["numero processo","numero de processo","n processo","processo","n de processo","no de processo"], bi:["bi numero","numero bi","bi","bilhete de identidade"], nascimento:["data nascimento","data de nascimento","nascimento"], genero:["genero","sexo"], curso:["curso","curso codigo"], classe:["classe","classe numero"], turma:["turma codigo","codigo turma","turma","turma letra"], turno:["turno","turno codigo"], bolsa:["bolseiro","bolsista","bolsa","tem bolsa"], percentagem:["percentagem bolsa","percentagem da bolsa","percentual bolsa","percentagem","percentual"], vigencia:["vigencia inicio","inicio da bolsa","vigencia"],
+ naturalidade:["naturalidade"], provincia:["provincia"], pai_nome:["nome do pai","pai"], mae_nome:["nome da mae","mae"], encarregado_relacao:["parentesco","grau de parentesco","relacao com o aluno"], encarregado_profissao:["profissao do encarregado"], documento_data_emissao:["data de emissao do bi","data de emissao","data emissao"], documento_data_validade:["data de validade do bi","data de validade","validade do bi"], documento_local_emissao:["local de emissao do bi","local de emissao"], escola_proveniencia:["escola de proveniencia","escola anterior","proveniencia"], modalidade_ingresso:["modalidade de ingresso","modo de acesso"], situacao_classe:["nesta classe","situacao nesta classe"], lingua_estrangeira:["lingua estrangeira"], disciplina_opcional:["opcao","disciplina opcional"], dependencias_declaradas:["deficiencias","dependencias academicas"], processo_individual:["processo individual"],
+ nif:["nif"], telefone:["telefone","telefone aluno","contacto do aluno","contato do aluno"], email:["email","email aluno"], encarregado:["nome encarregado","encarregado","encarregado de educacao"], telefone_encarregado:["telefone encarregado","telefone do encarregado"], email_encarregado:["email encarregado","email do encarregado"], nome:["nome completo","nome do aluno","aluno","nome"], processo:["numero processo","numero de processo","n processo","processo","n de processo","no de processo","n aluno","numero aluno","numero de aluno","no aluno"], bi:["bi numero","numero bi","bi","bilhete de identidade","n do bilhete de identidade","numero do bilhete de identidade","no do bilhete de identidade"], nascimento:["data nascimento","data de nascimento","nascimento"], genero:["genero","sexo","genero do aluno","sexo do aluno"], curso:["curso","curso codigo"], classe:["classe","classe numero"], turma:["turma codigo","codigo turma","turma","turma letra"], turno:["turno","turno codigo"], bolsa:["bolseiro","bolsista","bolsa","tem bolsa"], percentagem:["percentagem bolsa","percentagem da bolsa","percentual bolsa","percentagem","percentual"], vigencia:["vigencia inicio","inicio da bolsa","vigencia"],
 };
 export function suggestIntakeMapping(headers:string[]): IntakeMapping {
  const normalized=headers.map(normalizeHeader); const result:IntakeMapping={};
  for(const [field, names] of Object.entries(aliases) as [IntakeField,string[]][]) {const hits=normalized.flatMap((h,i)=>names.includes(h)?[i]:[]); if(hits.length===1)result[field]=hits[0];}
  return result;
+}
+/** Only auto-select a unique, strongly identifiable student header.
+ * Explicit header selection always wins; ambiguous sheets still require review.
+ * Count field families, not duplicate header cells.
+ */
+export function detectIntakeHeader(rows: readonly (readonly string[])[]): number {
+ const matches=(row:readonly string[])=>{
+  const headers=new Set(row.map(normalizeHeader));
+  return (Object.keys(aliases) as IntakeField[]).filter(field=>aliases[field].some(alias=>headers.has(alias)));
+ };
+ if(matches(rows[0]??[]).length>0)return 0;
+ const candidates=rows.slice(1,101).flatMap((row,i)=>{
+  const fields=matches(row);
+  return fields.includes("nome")&&(fields.includes("processo")||fields.includes("bi"))&&fields.length>=4?[i+1]:[];
+ });
+ return candidates.length===1?candidates[0]:0;
 }
 export function parseIntakeWorkbook(bytes:Buffer, filename:string, sheetIndex=0, headerIndex?:number) {
  if(!/\.(xlsx|xls|csv)$/i.test(filename)||bytes.length>4*1024*1024)throw new Error("Use um ficheiro Excel ou CSV até 4 MB.");
@@ -23,7 +39,7 @@ export function parseIntakeWorkbook(bytes:Buffer, filename:string, sheetIndex=0,
  const range=XLSX.utils.decode_range(sheet["!fullref"]??sheet["!ref"]??"A1:A1");
  if(range.e.c>119||range.e.r>5104)throw new Error("Divida a lista em folhas com até 5.000 linhas e 120 colunas.");
  const rows=XLSX.utils.sheet_to_json<string[]>(sheet,{header:1,range:{s:{r:0,c:0},e:range.e},raw:false,defval:"",blankrows:true}).map(row=>row.map(v=>String(v??"").trim()));
- const index=headerIndex??(rows[0]?.[0]?.includes("KLASSE")?3:0);
+ const index=headerIndex??(rows[0]?.[0]?.includes("KLASSE")?3:detectIntakeHeader(rows));
  if(index<0||index>=rows.length||index>100)throw new Error("Seleccione a linha dos títulos.");
  const headers=rows[index]; if(headers.length>120)throw new Error("O ficheiro tem demasiadas colunas.");
  const data=rows.slice(index+1).map((cells,i)=>({line:index+i+2,cells})).filter(row=>row.cells.some(Boolean));
@@ -43,12 +59,28 @@ export function scholarshipValue(status:string,percentage:string,category:Intake
  if(flag==="integral")return {kind:"grant",percent:100};
  return {kind:"unknown"}; // A list or 'Sim' alone never implies a 100% scholarship.
 }
+/** Only normalized, explicitly mapped values enter this payload. Declarations are not academic decisions. */
+export function intakeStudentRecord(v: Partial<Record<IntakeField,string>>) {
+ const date = (raw?: string) => {
+  const value = raw?.trim(); if (!value) return undefined;
+  const local = value.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  return local ? `${local[3]}-${local[2].padStart(2,"0")}-${local[1].padStart(2,"0")}` : value;
+ };
+ return studentRecordPatchSchema.safeParse({
+  documento_data_emissao:date(v.documento_data_emissao),
+  documento_data_validade:date(v.documento_data_validade),
+  documento_local_emissao:v.documento_local_emissao?.trim() || undefined,
+  encarregado_profissao:v.encarregado_profissao?.trim() || undefined,
+ });
+}
 export function reviewIntakeRows(rows:{line:number;cells:string[]}[], mapping:IntakeMapping, category:IntakeCategory) {
  const read=(row:string[],f:IntakeField)=>mapping[f]===undefined?"":String(row[mapping[f]!]??"").trim();
  const entries=rows.map(({line,cells})=>{
  const values=Object.fromEntries(Object.keys(intakeFields).map(f=>[f,read(cells,f as IntakeField)])) as Record<IntakeField,string>;
  const bolsa=scholarshipValue(values.bolsa,values.percentagem,category);const issues:string[]=[];
  if(!values.nome)issues.push("Nome em falta");
+ if(category==="alunos"&&!intakeContextFromSource(values).success)issues.push("Confira os dados declarados de ingresso (máximo 160 caracteres por campo)");
+ if(category==="alunos"&&!intakeStudentRecord(values).success)issues.push("Confira as datas e os dados complementares do documento/encarregado");
  if(!values.processo&&!values.bi)issues.push("Identificador em falta");
  if(category==="alunos"&&(!values.turma||(!values.classe&&!/^[A-Z0-9]{2,8}-\d{1,2}-[MTN]-[A-Z0-9]{1,3}$/i.test(values.turma))))issues.push("Confirmar classe e turma");
  if(bolsa.kind==="invalid"||(category==="bolseiros"&&bolsa.kind!=="grant"))issues.push("Confirmar tipo e percentagem da bolsa");
@@ -88,9 +120,11 @@ export function registrationRows(rows:ReturnType<typeof reviewIntakeRows>) {
   const v=r.values; const raw=v.nascimento; const m=raw.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/); const birth=m?`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`:raw;
   const date=new Date(birth); const gender=normalizeHeader(v.genero);const sexo=["m","masculino"].includes(gender)?"M":["f","feminino"].includes(gender)?"F":"";
   if(r.issues.length||!/^\d{4}-\d{2}-\d{2}$/.test(birth)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==birth||date>=new Date()||!sexo)throw new Error(`Linha ${r.line}: confira os dados pessoais, nascimento e género.`);
+  const context=intakeContextFromSource(v); if(!context.success)throw new Error(`Linha ${r.line}: dados de ingresso inválidos.`);
+  const record=intakeStudentRecord(v); if(!record.success)throw new Error(`Linha ${r.line}: dados complementares inválidos.`);
   const code=v.turma.toUpperCase().trim();const shift=normalizeHeader(v.turno); const turno=["m","manha","matutino"].includes(shift)?"M":["t","tarde","vespertino"].includes(shift)?"T":["n","noite","noturno"].includes(shift)?"N":null;
   const classe=v.classe.match(/^(\d{1,2})(?:[.ªºaAoO ]*(?:classe)?)?$/i);
-  return {nome:v.nome,data_nascimento:birth,sexo,numero_processo:v.processo||null,bi_numero:v.bi||null,nif:v.nif||null,telefone:v.telefone||null,email:v.email||null,encarregado_nome:v.encarregado||null,encarregado_telefone:v.telefone_encarregado||null,encarregado_email:v.email_encarregado||null,turma_codigo:code,curso_codigo:v.curso||null,classe_numero:classe?Number(classe[1]):null,turno_codigo:turno,turma_letra:/^[A-Z0-9]{1,3}$/.test(code)?code:null,row_number:r.line,raw_data:{...v,bolsa_indicada:r.bolsa.kind,bolsa_percentagem:r.bolsa.percent??null}};
+  return {nome:v.nome,data_nascimento:birth,sexo,numero_processo:v.processo||null,bi_numero:v.bi||null,nif:v.nif||null,telefone:v.telefone||null,email:v.email||null,encarregado_nome:v.encarregado||null,encarregado_telefone:v.telefone_encarregado||null,encarregado_email:v.email_encarregado||null,turma_codigo:code,curso_codigo:v.curso||null,classe_numero:classe?Number(classe[1]):null,turno_codigo:turno,turma_letra:/^[A-Z0-9]{1,3}$/.test(code)?code:null,row_number:r.line,raw_data:{...v,student_record_v1:record.data,intake_context_v1:context.data,bolsa_indicada:r.bolsa.kind,bolsa_percentagem:r.bolsa.percent??null}};
  });
 }
 

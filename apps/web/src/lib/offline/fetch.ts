@@ -9,7 +9,8 @@ export type OfflineFetchResult<T> = {
 export async function fetchJsonWithOffline<T>(
   url: string,
   init?: RequestInit,
-  cacheKey?: string
+  cacheKey?: string,
+  sanitizeSnapshot?: (value: T) => T
 ): Promise<OfflineFetchResult<T>> {
   const key = cacheKey || url;
   try {
@@ -20,12 +21,12 @@ export async function fetchJsonWithOffline<T>(
       const message = data?.error || data?.message || "Falha ao carregar dados.";
       throw new Error(message);
     }
-    await saveSnapshot(key, data);
+    await saveSnapshot(key, sanitizeSnapshot ? sanitizeSnapshot(data as T) : data);
     return { data: data as T, fromCache: false, updatedAt: null };
   } catch {
     const cached = await readSnapshot<T>(key);
     if (cached) {
-      return { data: cached.payload, fromCache: true, updatedAt: cached.updatedAt };
+      return { data: sanitizeSnapshot ? sanitizeSnapshot(cached.payload) : cached.payload, fromCache: true, updatedAt: cached.updatedAt };
     }
     return { data: null, fromCache: true, updatedAt: null };
   }

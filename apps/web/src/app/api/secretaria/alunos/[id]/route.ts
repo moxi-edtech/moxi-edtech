@@ -10,7 +10,10 @@ import { applyKf2ListInvariants } from '@/lib/kf2'
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 import { AcademicYearContextError, resolveAcademicYearContext, type AcademicWorkspaceMode } from '@/lib/academic-year/context'
 
+import { studentRecordPatchSchema } from '@/lib/student-records/contract'
+
 const UpdateSchema = z.object({
+  student_record_patch: studentRecordPatchSchema.optional(),
   nome: z.string().trim().min(2, 'Informe o nome completo').max(160, 'Nome demasiado longo').optional(),
   nome_anterior: z.string().nullable().optional(),
   email: z.string().email('Email inválido').nullable().or(z.string().length(0)).optional(),
@@ -157,6 +160,24 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       (aluno as any).encarregado_telefone ||
       null
 
+    // Source declarations are private, scoped to the chosen year (or the current
+    // active calendar). Never expose another school's registration context.
+    let intakeContext: unknown = null
+    if (String((aluno as any).escola_id) === String(escolaFromProfile)) {
+      let intakeYearId = requestedAcademicYearId ?? null
+      if (!intakeYearId) {
+        const { data: year } = await s.from('anos_letivos').select('id')
+          .eq('escola_id', escolaFromProfile).eq('ativo', true).maybeSingle()
+        intakeYearId = year?.id ?? null
+      }
+      if (intakeYearId) {
+        const { data: intake, error: intakeError } = await (s as any).rpc('student_year_intake_get', {
+          p_escola_id: escolaFromProfile, p_aluno_id: alunoId, p_ano_letivo_id: intakeYearId,
+        })
+        if (!intakeError) intakeContext = intake
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       item: {
@@ -188,7 +209,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         responsavel_financeiro_nif: (aluno as any).responsavel_financeiro_nif ?? dadosCandidato?.responsavel_financeiro_nif ?? null,
         mesmo_que_encarregado: (aluno as any).mesmo_que_encarregado ?? dadosCandidato?.mesmo_que_encarregado ?? null,
         documentos: (aluno as any).documentos ?? dadosCandidato?.documentos ?? {},
-        campos_extras: (aluno as any).campos_extras ?? dadosCandidato?.campos_extras ?? {},
+        campos_extras: (aluno as any).campos_extras ?? {},
+        intake_context: intakeContext,
         turma_id: (matricula as any)?.turma_id ?? null,
         turma_nome: (turma as any)?.nome ?? null,
         turma_codigo: (turma as any)?.turma_codigo ?? null,

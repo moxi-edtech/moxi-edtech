@@ -71,15 +71,11 @@ export async function POST(request: NextRequest) {
     if (!turma_code || !ano_letivo) {
       return NextResponse.json({ error: "turma_id ou (turma_code + ano_letivo) são obrigatórios" }, { status: 400 });
     }
-    const { data: turmaRow, error: turmaErr } = await supabase.rpc("create_or_get_turma_by_code", {
-      p_escola_id: escola_id,
-      p_ano_letivo: ano_letivo,
-      p_turma_code: turma_code,
-    });
-    if (turmaErr) return NextResponse.json({ error: turmaErr.message }, { status: 400 });
-    const turmaData = Array.isArray(turmaRow) ? turmaRow[0] : turmaRow;
-    finalTurmaId = turmaData?.id as string | undefined;
-    if (!finalTurmaId) return NextResponse.json({ error: "Falha ao resolver turma" }, { status: 400 });
+    const { data: turmaRow, error: turmaErr } = await supabase.from("turmas")
+      .select("id").eq("escola_id", escola_id).eq("ano_letivo", ano_letivo)
+      .eq("turma_codigo", turma_code).maybeSingle();
+    if (turmaErr || !turmaRow) return NextResponse.json({ error: "Seleccione a turma oficial correspondente ao lote." }, { status: 409 });
+    finalTurmaId = turmaRow.id;
   }
 
   const { data, error } = await supabase.rpc("matricular_em_massa_por_turma", {
@@ -87,7 +83,7 @@ export async function POST(request: NextRequest) {
     p_escola_id: escola_id,
     p_turma_id: finalTurmaId,
   });
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return NextResponse.json({ error: "Não foi possível matricular o lote na turma." }, { status: error.code === "42501" ? 403 : ["40001", "40P01"].includes(error.code) ? 409 : 400 });
   type ImportRow = { success_count?: number; error_count?: number; errors?: unknown };
   const row = (Array.isArray(data) && data.length ? data[0] : data) as ImportRow | null;
 
@@ -97,18 +93,12 @@ export async function POST(request: NextRequest) {
     .select('id')
     .eq('escola_id', escola_id)
     .eq('import_id', import_id)
-    .eq('turma_id', finalTurmaId);
+    .eq('turma_id', finalTurmaId)
+    .eq('status', 'ativo').eq('ativo', true);
 
   const confirm_errors: Array<{ id: string; error: string }> = [];
   if (matriculasCriadas && matriculasCriadas.length > 0) {
     for (const m of matriculasCriadas) {
-      const { error: cErr } = await supabase.rpc('confirmar_matricula', {
-        p_matricula_id: m.id,
-      });
-      if (cErr) {
-        confirm_errors.push({ id: m.id as string, error: cErr.message });
-        continue;
-      }
       const comprovanteResult = await emitirComprovanteMatricula({
         supabase,
         escolaId: escola_id,

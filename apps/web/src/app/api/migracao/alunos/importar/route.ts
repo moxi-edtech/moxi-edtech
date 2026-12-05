@@ -58,6 +58,7 @@ interface ImportBody {
   importId: string;
   escolaId: string;
   skipMatricula?: boolean;
+  stagingRevision?: string;
   modo?: 'migracao' | 'onboarding';
   dataInicioFinanceiro?: string;
 }
@@ -90,6 +91,15 @@ export async function POST(request: Request) {
   if (!hasAccess) return NextResponse.json({ error: "Sem vínculo com a escola" }, { status: 403 });
   const sameEscola = await importBelongsToEscola(supabase, importId, escolaId);
   if (!sameEscola) return NextResponse.json({ error: "Importação não pertence à escola" }, { status: 403 });
+
+  const { data: ledger, error: ledgerError } = await (supabase as any).from("import_migrations")
+    .select("staging_revision,status").eq("id", importId).eq("escola_id", escolaId).single();
+  if (ledgerError || ledger?.status !== "validado" || !ledger.staging_revision) {
+    return NextResponse.json({ error: "Valide novamente a planilha antes de importar." }, { status: 409 });
+  }
+  if (body.stagingRevision !== ledger.staging_revision) {
+    return NextResponse.json({ error: "O lote foi alterado. Revise a pré-visualização novamente." }, { status: 409 });
+  }
 
   // Identity is validated for the complete batch inside importar_alunos_v4, under the database write fence.
   const { count: stagedCount, error: stagedCountError } = await supabase
@@ -146,15 +156,18 @@ export async function POST(request: Request) {
   const params = {
     p_import_id: importId,
     p_escola_id: escolaId,
+    p_expected_revision: ledger.staging_revision,
     p_modo: modoFinal,
     p_data_inicio_financeiro: dataInicioFinal, // null intencional
   };
 
   // Usa o RPC com `as any` para contornar a incompatibilidade de tipos entre o esquema local e o remoto
-  const { data, error } = await (supabase as any).rpc("importar_alunos_v4", params);
+  const { data, error } = await (supabase as any).rpc("execute_student_staging", params);
 
   if (error) {
     if (isIdentityConflict(error.message)) return identityConflictResponse(supabase as any, escolaId, "import", importId);
+    if (error.message === "ACADEMIC_STRUCTURE_REVIEW_REQUIRED") return NextResponse.json({ ok: false, error: "Configure as turmas e os currículos antes de matricular, ou seleccione apenas cadastro." }, { status: 409 });
+    if (error.message === "PLAN_LIMIT") return NextResponse.json({ ok: false, error: "O limite de alunos do plano foi atingido." }, { status: 403 });
     if (error.code === "42501") return NextResponse.json({ ok: false, error: "Sem permissão para importar nesta escola." }, { status: 403 });
     if (error.code === "40001" || error.code === "40P01") return NextResponse.json({ ok: false, code: "IMPORT_RETRY", error: "Outra operação alterou as identidades. Tente novamente." }, { status: 409 });
     console.error("[importar_alunos_v4] rpc error", error);
@@ -180,20 +193,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Resposta inesperada da importação" }, { status: 500 });
   }
 
-  const { error: updateErr } = await supabase
-    .from("import_migrations")
-    .update({
-      status: result.ok && result.errors === 0 ? "imported" : "error",
-      imported_rows: result.imported ?? 0,
-      error_rows: result.errors ?? 0,
-      processed_at: new Date().toISOString(),
-    })
-    .eq("id", importId);
-
-  if (updateErr) {
-    // Não quebra a request, mas loga o erro de atualização
-    console.error("[import_migrations] update error", { importId, error: updateErr });
-  }
+  // The RPC commits the final ledger state with the imported records.
 
   const { data: importErrors, error: importErrorsErr } = await supabase
     .from("import_errors")

@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState, useRef } from "react";
-import * as XLSX from "xlsx";
+import { readStudentImportFile } from "@/lib/migracao/student-import-table";
 import { useSearchParams } from 'next/navigation';
 import { createClient } from "@/lib/supabaseClient";
 import {
@@ -149,6 +149,7 @@ function AlunoMigrationWizardContent() {
   const [step, setStep] = useState(1);
   const [file, setFile] = useState<File | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
+  const [stagingRevision, setStagingRevision] = useState<string | null>(null);
   const [mapping, setMapping] = useState<MappedColumns>({});
   const [preview, setPreview] = useState<AlunoStagingRecord[]>([]);
   const [apiErrors, setApiErrors] = useState<string[]>([]);
@@ -240,27 +241,11 @@ function AlunoMigrationWizardContent() {
   // --- HANDLERS (Upload, Validate, Import) ---
   // (Mantive a lógica original, focando na refatoração visual)
 
-  const extractHeaders = async () => {
-    if (!file) return;
-    try {
-      const isXlsx = file.name.toLowerCase().endsWith(".xlsx") || file.type.includes("sheet");
-      if (isXlsx) {
-        const buffer = await file.arrayBuffer();
-        const wb = XLSX.read(buffer, { type: "array" });
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }) as any[][];
-        setHeaders(rows[0]?.map(String).filter(Boolean) || []);
-      } else {
-        const text = await file.text();
-        const delimiter = text.split('\n')[0].includes(';') ? ';' : ',';
-        setHeaders(text.split('\n')[0].split(delimiter).map(h => h.trim()));
-      }
-    } catch (e) { console.error(e); }
-  };
-
   const resetWizard = () => {
     setStep(1);
     setFile(null);
     setHeaders([]);
+    setStagingRevision(null);
     setMapping({});
     setPreview([]);
     setApiErrors([]);
@@ -294,6 +279,8 @@ function AlunoMigrationWizardContent() {
     if (!file || !escolaId) return setApiErrors(["Selecione um arquivo e verifique sua conexão."]);
     setLoading(true); setApiErrors([]);
     try {
+      const table = await readStudentImportFile(file, file.name);
+      if (!table.headers.length || !table.rows.length) throw new Error("Nenhuma linha encontrada no ficheiro.");
       const formData = new FormData();
       formData.append("file", file);
       formData.append("escolaId", escolaId);
@@ -304,8 +291,9 @@ function AlunoMigrationWizardContent() {
       if (!res.ok) throw new Error(data.error);
       
       setImportId(data.importId);
+      setHeaders(table.headers);
+      setMapping({});
       setStep(2);
-      await extractHeaders();
     } catch (e: any) { setApiErrors([e.message]); } finally { setLoading(false); }
   };
 
@@ -321,6 +309,7 @@ function AlunoMigrationWizardContent() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       setPreview(data.preview);
+      setStagingRevision(data.stagingRevision ?? null);
       setStep(3);
     } catch (e: any) { setApiErrors([e.message]); } finally { setLoading(false); }
   };
@@ -332,7 +321,7 @@ function AlunoMigrationWizardContent() {
       const res = await fetch("/api/migracao/alunos/importar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ importId, escolaId, skipMatricula, modo, dataInicioFinanceiro }),
+        body: JSON.stringify({ importId, escolaId, skipMatricula, modo, dataInicioFinanceiro, stagingRevision }),
       });
       const data = await res.json();
       const result = data.result || data;
@@ -509,8 +498,8 @@ function AlunoMigrationWizardContent() {
       
       case 4: // Estrutura (Backfill)
          return (
-            <WizardShell title="Estrutura Acadêmica" subtitle="O sistema irá criar as turmas e cursos necessários automaticamente." icon={School}>
-               <BackfillStep importId={importId!} escolaId={escolaId!} onBack={() => setStep(3)} onNext={() => setStep(5)} />
+            <WizardShell title="Estrutura Acadêmica" subtitle="Confirme a estrutura académica antes das matrículas." icon={School}>
+               <BackfillStep importId={importId!} escolaId={escolaId!} stagingRevision={stagingRevision} onBack={() => setStep(3)} onNext={(registrationOnly) => { if (registrationOnly) setSkipMatricula(true); setStep(5); }} />
             </WizardShell>
          );
 
@@ -522,7 +511,7 @@ function AlunoMigrationWizardContent() {
                      <CheckCircle className="w-6 h-6 text-emerald-600 mt-1" />
                      <div>
                         <h4 className="font-bold text-emerald-900">Tudo pronto para importar</h4>
-                        <p className="text-sm text-emerald-800/80 mt-1">Os dados foram validados e a estrutura acadêmica preparada. Esta ação irá criar os perfis dos alunos no banco de dados.</p>
+                        <p className="text-sm text-emerald-800/80 mt-1">Os dados foram validados. Seleccione se deseja cadastrar ou também matricular os alunos.</p>
                      </div>
                   </div>
 
