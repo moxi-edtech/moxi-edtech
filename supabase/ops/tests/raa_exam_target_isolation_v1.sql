@@ -110,4 +110,13 @@ DO $$ DECLARE r jsonb; BEGIN
  IF (r->>'nota')::numeric IS DISTINCT FROM 11.2 THEN RAISE EXCEPTION 'national formula regression %',r; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conname='raa_external_exam_activation_gate_v1') THEN RAISE EXCEPTION 'fixture removed gate permanently'; END IF;
 END $$;
+-- A technical regime without approved formula cannot inherit the general
+-- national or extraordinary result even if a numerical result is present.
+UPDATE public.fixture_regime SET regime=regime||'{"politica_academica":"pendente_homologacao_tecnica"}'::jsonb;
+DO $$ DECLARE r jsonb; BEGIN
+ r:=internal.klasse_raw_resolve_estado_resultado_academico_base('00000000-0000-4000-8000-000000000020','00000000-0000-4000-8000-000000000060');
+ IF r->>'status' IS DISTINCT FROM 'pendente_formula' OR r->>'nota' IS NOT NULL
+ THEN RAISE EXCEPTION 'unhomologated technical grade inherited general formula %',r; END IF;
+ IF (SELECT nota FROM public.fixture_percurso) IS DISTINCT FROM 8 THEN RAISE EXCEPTION 'original mark changed'; END IF;
+END $$;
 SELECT 'RAA_TARGET_ISOLATION_FIXTURE_PASSED' AS marker;
