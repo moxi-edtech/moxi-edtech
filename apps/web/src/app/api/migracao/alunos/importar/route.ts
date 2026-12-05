@@ -166,6 +166,8 @@ export async function POST(request: Request) {
 
   if (error) {
     if (isIdentityConflict(error.message)) return identityConflictResponse(supabase as any, escolaId, "import", importId);
+    if (error.message === "ACADEMIC_STRUCTURE_REVIEW_REQUIRED") return NextResponse.json({ ok: false, error: "Configure as turmas e os currículos antes de matricular, ou seleccione apenas cadastro." }, { status: 409 });
+    if (error.message === "PLAN_LIMIT") return NextResponse.json({ ok: false, error: "O limite de alunos do plano foi atingido." }, { status: 403 });
     if (error.code === "42501") return NextResponse.json({ ok: false, error: "Sem permissão para importar nesta escola." }, { status: 403 });
     if (error.code === "40001" || error.code === "40P01") return NextResponse.json({ ok: false, code: "IMPORT_RETRY", error: "Outra operação alterou as identidades. Tente novamente." }, { status: 409 });
     console.error("[importar_alunos_v4] rpc error", error);
