@@ -3,6 +3,8 @@ import type { Database } from '~types/supabase'
 
 type ComponentConfig = { code?: string | null; peso?: number | null; ativo?: boolean | null }
 
+export type AssessmentModelType = 'trimestral' | 'estagio' | 'pap' | 'isencao' | 'final_unica'
+
 type ResolvedModelo = {
   componentes: ComponentConfig[]
   tipo: string
@@ -52,13 +54,15 @@ const resolveDefaultModelo = async (
   supabase: SupabaseClient<Database>,
   escolaId: string,
   cursoId?: string | null,
-  configuredModeloAvaliacao?: string | null
+  configuredModeloAvaliacao?: string | null,
+  tipo: AssessmentModelType = 'trimestral'
 ): Promise<ResolvedModelo | null> => {
   if (cursoId) {
     const { data: courseDefault } = await supabase
       .from('modelos_avaliacao')
       .select('componentes, tipo, regras, formula')
       .eq('escola_id', escolaId)
+      .eq('tipo', tipo)
       .eq('curso_id', cursoId)
       .eq('is_default', true)
       .order('updated_at', { ascending: false })
@@ -67,11 +71,13 @@ const resolveDefaultModelo = async (
     if (courseDefault) return normalizeResolvedModelo(courseDefault)
   }
 
-  if (configuredModeloAvaliacao) {
+  if (tipo === 'trimestral' && configuredModeloAvaliacao) {
     const { data: configuredDefault } = await supabase
       .from('modelos_avaliacao')
       .select('componentes, tipo, regras, formula')
       .eq('escola_id', escolaId)
+      .eq('tipo', tipo)
+      .is('curso_id', null)
       .or(`id.eq.${configuredModeloAvaliacao},nome.eq.${configuredModeloAvaliacao}`)
       .order('updated_at', { ascending: false })
       .limit(1)
@@ -83,6 +89,7 @@ const resolveDefaultModelo = async (
     .from('modelos_avaliacao')
     .select('componentes, tipo, regras, formula')
     .eq('escola_id', escolaId)
+    .eq('tipo', tipo)
     .is('curso_id', null)
     .eq('is_default', true)
     .order('updated_at', { ascending: false })
@@ -92,6 +99,11 @@ const resolveDefaultModelo = async (
 
   return null
 }
+
+/** Professional default is explicit and never inherits the general school
+ * formula or another evaluation type when a model is absent. */
+export const resolveProfessionalDefaultModelo = (supabase: SupabaseClient<Database>, escolaId: string, cursoId: string, tipo: 'estagio' | 'pap') =>
+  resolveDefaultModelo(supabase, escolaId, cursoId, null, tipo)
 
 const resolveModeloById = async (
   supabase: SupabaseClient<Database>,
@@ -164,6 +176,7 @@ export const resolveModeloAvaliacao = async (args: {
       .from('curso_matriz')
       .select('avaliacao_modelo_id')
       .eq('escola_id', escolaId)
+      .eq('tipo', tipo)
       .eq('curso_id', cursoId)
       .eq('classe_id', classeId)
       .eq('disciplina_id', matriz.avaliacao_disciplina_id)
