@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import { studentRecordPatchSchema } from "../student-records/contract";
+import { intakeContextFromSource } from "../student-records/intake-context";
 
 export const intakeFields = {
   naturalidade:"Naturalidade", provincia:"Província", pai_nome:"Nome do pai", mae_nome:"Nome da mãe", encarregado_relacao:"Parentesco", encarregado_profissao:"Profissão do encarregado", documento_data_emissao:"Emissão do documento", documento_data_validade:"Validade do documento", documento_local_emissao:"Local de emissão", escola_proveniencia:"Escola de proveniência", modalidade_ingresso:"Modalidade de ingresso", situacao_classe:"Situação nesta classe", lingua_estrangeira:"Língua estrangeira declarada", disciplina_opcional:"Opção declarada", dependencias_declaradas:"Dependências declaradas", processo_individual:"Estado documental declarado",
@@ -82,6 +83,7 @@ export function reviewIntakeRows(rows:{line:number;cells:string[]}[], mapping:In
  const values=Object.fromEntries(Object.keys(intakeFields).map(f=>[f,read(cells,f as IntakeField)])) as Record<IntakeField,string>;
  const bolsa=scholarshipValue(values.bolsa,values.percentagem,category);const issues:string[]=[];
  if(!values.nome)issues.push("Nome em falta");
+ if(category==="alunos"&&!intakeContextFromSource(values).success)issues.push("Confira os dados declarados de ingresso (máximo 160 caracteres por campo)");
  if(category==="alunos"&&!intakeStudentRecord(values).success)issues.push("Confira as datas e os dados complementares do documento/encarregado");
  if(!values.processo&&!values.bi)issues.push("Identificador em falta");
  if(category==="alunos"&&(!values.turma||(!values.classe&&!/^[A-Z0-9]{2,8}-\d{1,2}-[MTN]-[A-Z0-9]{1,3}$/i.test(values.turma))))issues.push("Confirmar classe e turma");
@@ -122,10 +124,11 @@ export function registrationRows(rows:ReturnType<typeof reviewIntakeRows>) {
   const v=r.values; const raw=v.nascimento; const m=raw.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/); const birth=m?`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`:raw;
   const date=new Date(birth); const gender=normalizeHeader(v.genero);const sexo=["m","masculino"].includes(gender)?"M":["f","feminino"].includes(gender)?"F":"";
   if(r.issues.length||!/^\d{4}-\d{2}-\d{2}$/.test(birth)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==birth||date>=new Date()||!sexo)throw new Error(`Linha ${r.line}: confira os dados pessoais, nascimento e género.`);
+  const context=intakeContextFromSource(v); if(!context.success)throw new Error(`Linha ${r.line}: dados de ingresso inválidos.`);
   const record=intakeStudentRecord(v); if(!record.success)throw new Error(`Linha ${r.line}: dados complementares inválidos.`);
   const code=v.turma.toUpperCase().trim();const shift=normalizeHeader(v.turno); const turno=["m","manha","matutino"].includes(shift)?"M":["t","tarde","vespertino"].includes(shift)?"T":["n","noite","noturno"].includes(shift)?"N":null;
   const classe=v.classe.match(/^(\d{1,2})(?:[.ªºaAoO ]*(?:classe)?)?$/i);
-  return {nome:v.nome,data_nascimento:birth,sexo,numero_processo:v.processo||null,bi_numero:v.bi||null,nif:v.nif||null,telefone:v.telefone||null,email:v.email||null,encarregado_nome:v.encarregado||null,encarregado_telefone:v.telefone_encarregado||null,encarregado_email:v.email_encarregado||null,turma_codigo:code,curso_codigo:v.curso||null,classe_numero:classe?Number(classe[1]):null,turno_codigo:turno,turma_letra:/^[A-Z0-9]{1,3}$/.test(code)?code:null,row_number:r.line,raw_data:{...v,student_record_v1:record.data,bolsa_indicada:r.bolsa.kind,bolsa_percentagem:r.bolsa.percent??null}};
+  return {nome:v.nome,data_nascimento:birth,sexo,numero_processo:v.processo||null,bi_numero:v.bi||null,nif:v.nif||null,telefone:v.telefone||null,email:v.email||null,encarregado_nome:v.encarregado||null,encarregado_telefone:v.telefone_encarregado||null,encarregado_email:v.email_encarregado||null,turma_codigo:code,curso_codigo:v.curso||null,classe_numero:classe?Number(classe[1]):null,turno_codigo:turno,turma_letra:/^[A-Z0-9]{1,3}$/.test(code)?code:null,row_number:r.line,raw_data:{...v,student_record_v1:record.data,intake_context_v1:context.data,bolsa_indicada:r.bolsa.kind,bolsa_percentagem:r.bolsa.percent??null}};
  });
 }
 
