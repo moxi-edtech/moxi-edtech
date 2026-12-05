@@ -5,7 +5,7 @@
 ALTER TABLE public.anos_letivos ADD COLUMN ativo boolean DEFAULT true,ADD COLUMN data_inicio date DEFAULT CURRENT_DATE-100,ADD COLUMN data_fim date DEFAULT CURRENT_DATE+100;
 ALTER TABLE public.turmas ADD COLUMN status_fecho text DEFAULT 'ABERTO';
 ALTER TABLE public.periodos_letivos ADD COLUMN trava_notas_em timestamptz,ADD COLUMN data_inicio date DEFAULT CURRENT_DATE-30,
- ADD COLUMN data_fim date DEFAULT CURRENT_DATE+30,ADD COLUMN source_template_id uuid,ADD COLUMN source_item_id uuid;
+ ADD COLUMN data_fim date DEFAULT CURRENT_DATE+30,ADD COLUMN source_template_id uuid,ADD COLUMN source_item_id uuid,ADD COLUMN offering_id uuid;
 CREATE TABLE public.calendario_templates(id uuid PRIMARY KEY,is_oficial boolean,estado text,ano_base int);
 CREATE TABLE public.calendario_template_items(id uuid PRIMARY KEY,template_id uuid,tipo text,numero int,data_inicio date,data_fim date);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,session_id uuid,ano_letivo int,aluno_id uuid,ativo boolean,status text);
@@ -40,7 +40,20 @@ BEGIN
  FROM public.turma_disciplinas td WHERE td.escola_id=p_escola AND td.curso_matriz_id='00000000-0000-4000-8000-000000000071'));
 END $$;
 CREATE FUNCTION internal.raa_pap_policy_candidates_v1(date) RETURNS SETOF integer LANGUAGE sql STABLE AS $$ SELECT 1 $$;
+-- Minimal contracts for executing the actual batch body, not a second writer.
+ALTER TABLE public.turma_disciplinas ADD COLUMN professor_id uuid;
+ALTER TABLE public.matriculas ADD COLUMN created_at timestamptz DEFAULT now(),ADD COLUMN status_fecho_origem text;
+ALTER TABLE public.historico_anos ADD COLUMN matricula_id uuid,ADD COLUMN resultado_final text;
+CREATE TABLE public.professores(id uuid,profile_id uuid,escola_id uuid);
+CREATE TABLE public.turma_disciplinas_professores(escola_id uuid,turma_id uuid,disciplina_id uuid,professor_id uuid);
+CREATE TABLE public.notas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,avaliacao_id uuid REFERENCES public.avaliacoes(id) ON DELETE CASCADE,matricula_id uuid,valor numeric,is_isento boolean,updated_at timestamptz DEFAULT now(),UNIQUE(escola_id,matricula_id,avaliacao_id));
+CREATE TABLE public.audit_logs(escola_id uuid,actor_id uuid,action text,entity text,entity_id text,portal text,details jsonb);
+CREATE FUNCTION public.safe_auth_uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT auth.uid() $$;
+CREATE FUNCTION public.can_write_historical_grade(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.resolve_regime_academico(uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"escala":"quantitativa_secundario"}'::jsonb $$;
 \ir ../../migration_candidates/raa_professional_model_execution_v1.sql
+\ir ../../migration_candidates/raa_professional_grade_writer_v1.sql
+GRANT EXECUTE ON FUNCTION public.lancar_notas_batch(uuid,uuid,uuid,uuid,integer,text,jsonb,boolean) TO authenticated;
 DO $$ BEGIN
  BEGIN PERFORM public.raa_prepare_stage_v1('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000085','00000000-0000-4000-8000-000000000080','00000000-0000-4000-8000-000000000053');
  RAISE EXCEPTION 'activation gate bypassed';
@@ -76,7 +89,46 @@ BEGIN
  PERFORM set_config('fixture.actor','00000000-0000-4000-8000-000000000012',true);
  BEGIN PERFORM public.raa_prepare_stage_v1(e,m,td,p); RAISE EXCEPTION 'finance allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-4000-8000-000000000011',true);
+ -- Reject an offering-specific period in preparation (batch only uses shared periods).
  RESET ROLE;
+ INSERT INTO public.periodos_letivos(id,escola_id,ano_letivo_id,tipo,numero,offering_id,data_inicio,data_fim,source_template_id,source_item_id)
+ SELECT '00000000-0000-4000-8000-000000000089',escola_id,ano_letivo_id,tipo,numero,td,data_inicio,data_fim,source_template_id,source_item_id
+ FROM public.periodos_letivos WHERE id=p;
+ SET LOCAL ROLE authenticated;
+ BEGIN PERFORM public.raa_prepare_stage_v1(e,m,td,'00000000-0000-4000-8000-000000000089');
+ RAISE EXCEPTION 'specialized period accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_PERIOD_INVALID%' THEN RAISE; END IF; END;
+ -- Use the existing batch and its optimistic revision contract.
+ r:=public.lancar_notas_batch(e,t,'00000000-0000-4000-8000-000000000061',td,1,'RELATORIO',
+  jsonb_build_array(jsonb_build_object('aluno_id','00000000-0000-4000-8000-000000000086','matricula_id',m,'valor',0,'expected',NULL)),false);
+ IF r->>'inserted' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'stage grade not inserted %',r; END IF;
+ BEGIN PERFORM public.lancar_notas_batch(e,t,'00000000-0000-4000-8000-000000000061',td,1,'MAC',
+  jsonb_build_array(jsonb_build_object('aluno_id','00000000-0000-4000-8000-000000000086','valor',10)),false);
+  RAISE EXCEPTION 'quarterly grade accepted on stage';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_INSTRUMENT_REQUIRED%' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.lancar_notas_batch(e,t,'00000000-0000-4000-8000-000000000061',old_td,1,'MAC',
+  jsonb_build_array(jsonb_build_object('aluno_id','00000000-0000-4000-8000-000000000086','valor',10)),false);
+  RAISE EXCEPTION 'legacy stage grade accepted';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_MODEL_REQUIRED%' THEN RAISE; END IF; END;
+ PERFORM set_config('fixture.actor','00000000-0000-4000-8000-000000000012',true);
+ BEGIN PERFORM public.lancar_notas_batch(e,t,'00000000-0000-4000-8000-000000000061',td,1,'RELATORIO',
+  jsonb_build_array(jsonb_build_object('aluno_id','00000000-0000-4000-8000-000000000086','valor',10)),false);
+  RAISE EXCEPTION 'financial grade accepted';
+ EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM NOT LIKE '%RAA_STAGE_FORBIDDEN%' THEN RAISE; END IF; END;
+ PERFORM set_config('fixture.actor','00000000-0000-4000-8000-000000000011',true);
+ RESET ROLE;
+ IF (SELECT count(*) FROM public.notas n JOIN public.avaliacoes a ON a.id=n.avaliacao_id WHERE a.turma_disciplina_id=td AND n.valor=0 AND a.tipo='RELATORIO' AND a.peso=40)<>1
+  OR (SELECT count(*) FROM public.avaliacoes WHERE turma_disciplina_id=td)<>2
+ THEN RAISE EXCEPTION 'stage grade modified instruments or lost zero'; END IF;
+ -- General quarterly path retains creation and weight/scale.
+ INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,periodos_ativos)
+ VALUES(e,t,'00000000-0000-4000-8000-000000000070',ARRAY[1]) RETURNING id INTO pap;
+ SET LOCAL ROLE authenticated;
+ r:=public.lancar_notas_batch(e,t,'00000000-0000-4000-8000-000000000060',pap,1,'MAC',
+  jsonb_build_array(jsonb_build_object('aluno_id','00000000-0000-4000-8000-000000000086','valor',12)),false);
+ RESET ROLE;
+ IF r->>'inserted' IS DISTINCT FROM '1' OR NOT EXISTS(SELECT 1 FROM public.avaliacoes a JOIN public.notas n ON n.avaliacao_id=a.id
+  WHERE a.turma_disciplina_id=pap AND a.tipo='MAC' AND a.peso=1 AND a.nota_max=20 AND n.valor=12)
+ THEN RAISE EXCEPTION 'quarterly batch regression %',r; END IF;
  IF (SELECT sum(peso) FROM public.avaliacoes WHERE turma_disciplina_id=td) IS DISTINCT FROM 100::numeric
  OR (SELECT count(*) FROM public.avaliacoes WHERE turma_disciplina_id=old_td)<>1 THEN RAISE EXCEPTION 'wrong instruments or old instrument changed'; END IF;
  BEGIN PERFORM count(*) FROM internal.raa_stage_instruments_v1('{"tipo":"estagio","estado":"resolvido","componentes":[{"code":"MAC","peso":100}]}');

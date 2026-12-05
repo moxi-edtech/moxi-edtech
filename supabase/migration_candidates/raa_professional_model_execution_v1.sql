@@ -136,7 +136,7 @@ BEGIN
  IF NOT FOUND OR internal.raa_offering_assessment_type_v1(p_escola,cm.id) IS DISTINCT FROM 'estagio'
  THEN RAISE EXCEPTION 'RAA_STAGE_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
  SELECT * INTO p FROM public.periodos_letivos WHERE id=p_periodo AND escola_id=p_escola AND ano_letivo_id=y.id
- AND tipo='TRIMESTRE' AND numero BETWEEN 1 AND 3 AND (trava_notas_em IS NULL OR trava_notas_em>now()) FOR SHARE;
+ AND tipo='TRIMESTRE' AND offering_id IS NULL AND numero BETWEEN 1 AND 3 AND (trava_notas_em IS NULL OR trava_notas_em>now()) FOR SHARE;
  IF NOT FOUND OR NOT (p.numero=ANY(coalesce(td.periodos_ativos,ARRAY[1,2,3])))
  OR p.data_inicio IS NULL OR p.data_fim IS NULL OR p.data_inicio>p.data_fim
  THEN RAISE EXCEPTION 'RAA_STAGE_PERIOD_INVALID' USING ERRCODE='23514'; END IF;
@@ -166,7 +166,7 @@ BEGIN
  -- Existing same-period instruments must match the frozen model exactly.
  IF EXISTS(SELECT 1 FROM public.avaliacoes a LEFT JOIN internal.raa_stage_instruments_v1(snap) k ON k.code=a.tipo
  WHERE a.escola_id=p_escola AND a.turma_disciplina_id=td.id AND a.ano_letivo=y.ano
- AND (a.periodo_letivo_id<>p.id OR k.code IS NULL OR a.peso IS DISTINCT FROM k.peso OR a.nota_max IS DISTINCT FROM 20::numeric))
+ AND (a.periodo_letivo_id IS DISTINCT FROM p.id OR a.trimestre IS DISTINCT FROM p.numero OR k.code IS NULL OR a.peso IS DISTINCT FROM k.peso OR a.nota_max IS DISTINCT FROM 20::numeric))
  THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
  IF EXISTS(SELECT 1 FROM public.pauta_conclusoes pc WHERE pc.escola_id=p_escola AND pc.turma_disciplina_id=td.id)
  OR EXISTS(SELECT 1 FROM public.exame_resultados er WHERE er.escola_id=p_escola AND er.turma_disciplina_id=td.id)
@@ -177,6 +177,12 @@ BEGIN
  SELECT p_escola,td.id,p.id,y.ano,p.numero,k.code,k.code,k.peso,20 FROM internal.raa_stage_instruments_v1(snap) k
  ON CONFLICT(escola_id,turma_disciplina_id,ano_letivo,trimestre,tipo) DO NOTHING;
  GET DIAGNOSTICS n=ROW_COUNT;
+ -- ON CONFLICT is only a retry mechanism; verify the exact final set.
+ IF EXISTS(SELECT 1 FROM internal.raa_stage_instruments_v1(snap) k
+  WHERE NOT EXISTS(SELECT 1 FROM public.avaliacoes a WHERE a.escola_id=p_escola
+   AND a.turma_disciplina_id=td.id AND a.ano_letivo=y.ano AND a.periodo_letivo_id=p.id
+   AND a.trimestre=p.numero AND a.tipo=k.code AND a.peso=k.peso AND a.nota_max=20))
+ THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
  RETURN jsonb_build_object('ok',true,'instrumentos_criados',n,'modelo_id',snap->>'modelo_id','vinculo_regularizado',snap IS DISTINCT FROM before_model);
 END $$;
 REVOKE ALL ON FUNCTION internal.raa_prepare_stage_v1(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
