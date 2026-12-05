@@ -7,8 +7,6 @@ import type { AlunoStagingRecord, MappedColumns } from "~types/migracao";
 import { mapAlunoFromCsv, summarizePreview } from "../../utils";
 import { readStudentImportFile } from "@/lib/migracao/student-import-table";
 
-const UPSERT_BATCH_SIZE = 500;
-
 export const dynamic = "force-dynamic";
 
 interface ValidateBody {
@@ -48,7 +46,7 @@ export async function POST(request: Request) {
 
     const { data: migration, error: migrationError } = await supabase
       .from("import_migrations")
-      .select("storage_path, file_name")
+      .select("storage_path, file_name, staging_revision")
       .eq("id", importId)
       .eq("escola_id", escolaId)
       .single();
@@ -94,33 +92,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Nenhuma linha encontrada no arquivo" }, { status: 400 });
     }
 
-    // row_number is present in the deployed schema; do not silently discard it.
-    // These operations remain non-atomic; a transactional staging replacement is a follow-up.
-    const { error: clearErrorsError } = await supabase.from("import_errors").delete().eq("import_id", importId);
-    if (clearErrorsError) return NextResponse.json({ error: "Falha ao limpar erros anteriores." }, { status: 500 });
-    const { error: clearStageError } = await supabase.from("staging_alunos").delete().eq("import_id", importId).eq("escola_id", escolaId);
-    if (clearStageError) return NextResponse.json({ error: "Falha ao limpar preparação anterior." }, { status: 500 });
-
-    for (let i = 0; i < staged.length; i += UPSERT_BATCH_SIZE) {
-      const chunk = staged.slice(i, i + UPSERT_BATCH_SIZE);
-      const { error: stageError } = await supabase.from("staging_alunos").upsert(chunk);
-      if (stageError) {
-        const rangeEnd = Math.min(staged.length, i + UPSERT_BATCH_SIZE);
-        return NextResponse.json(
-          { error: `Falha ao salvar linhas ${i + 1}-${rangeEnd}: ${stageError.message}` },
-          { status: 500 }
-        );
-      }
+    const { data: result, error: stageError } = await supabase.rpc("replace_student_staging", {
+      p_import_id: importId,
+      p_escola_id: escolaId,
+      p_expected_revision: migration.staging_revision ?? null,
+      p_ano_letivo: anoLetivo,
+      p_column_map: columnMap,
+      p_rows: staged,
+    });
+    if (stageError) {
+      const status = stageError.code === "42501" ? 403 : ["40001","40P01"].includes(stageError.code) ? 409 : ["22023","22007","22008","22P02","23514"].includes(stageError.code) ? 400 : 500;
+      return NextResponse.json({ error: status === 409 ? "A importação foi alterada ou já processada. Actualize a página." : status === 403 ? "Sem permissão para validar a importação." : "Não foi possível validar o lote. A preparação anterior foi preservada." }, { status });
     }
-
-    const { error: updateError } = await supabase
-      .from("import_migrations")
-      .update({ status: "validado", total_rows: staged.length, column_map: columnMap })
-      .eq("id", importId)
-      .eq("escola_id", escolaId);
-    if (updateError) return NextResponse.json({ error: "Falha ao actualizar a validação." }, { status: 500 });
-
-    return NextResponse.json({ preview: summarizePreview(staged), total: staged.length });
+    return NextResponse.json({ preview: summarizePreview(staged), total: staged.length, stagingRevision: result.revision });
   } catch (error) {
     console.error("[migracao][alunos][validar] erro inesperado", error);
     return NextResponse.json(
