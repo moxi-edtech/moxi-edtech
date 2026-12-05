@@ -1,6 +1,9 @@
 export { schoolTrackingUrl, SCHOOL_APPLICATION_URL as schoolIntakeUrl } from "./school-links";
 
+import type { SchoolContact } from "./school-contacts";
+
 export type SchoolImplementation = {
+  contactos?: SchoolContact[];
   id: string;
   crm_intake_only?: boolean;
   status: "pendente" | "em_configuracao" | "activo" | "cancelado";
