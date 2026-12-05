@@ -5,6 +5,9 @@ export default defineConfig({
     name: "klasse-landing-homologacao",
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-11-23",
+    // Staging remains private until Access, environment isolation and runtime gates pass.
+    workersDev: false,
+    previewUrls: false,
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",
