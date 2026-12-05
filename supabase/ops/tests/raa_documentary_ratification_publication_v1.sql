@@ -22,6 +22,8 @@ CREATE TABLE public.dependencias_academicas_transicao_eventos(id uuid PRIMARY KE
 CREATE TABLE public.exame_sessoes(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,ano_letivo_id uuid,estado text,tipo text,updated_at timestamptz DEFAULT now(),updated_by uuid,data_inicio date NOT NULL DEFAULT CURRENT_DATE-1,modalidade text DEFAULT 'simples');
 CREATE TABLE public.exame_componentes(id uuid PRIMARY KEY,escola_id uuid,exame_sessao_id uuid,peso numeric,nota_max numeric,codigo text DEFAULT 'escrita');
 CREATE TABLE public.exame_resultados(id uuid PRIMARY KEY,escola_id uuid,exame_sessao_id uuid,exame_componente_id uuid,matricula_id uuid NOT NULL,aluno_id uuid,turma_disciplina_id uuid,estado text,nota numeric,lancado_por uuid,UNIQUE(exame_sessao_id,exame_componente_id,matricula_id,turma_disciplina_id));
+CREATE TABLE storage.buckets(id text PRIMARY KEY, allowed_mime_types text[]);
+INSERT INTO storage.buckets VALUES ('archive-retention',ARRAY['application/pdf','application/zip','image/png','image/jpeg']);
 CREATE TABLE storage.objects(id uuid PRIMARY KEY,bucket_id text,name text,version text,metadata jsonb,is_delete_marker boolean DEFAULT false);
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exame_sessoes ENABLE ROW LEVEL SECURITY;
