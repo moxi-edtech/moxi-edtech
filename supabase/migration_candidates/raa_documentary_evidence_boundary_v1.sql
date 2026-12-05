@@ -1,6 +1,11 @@
 -- CANDIDATE ONLY. Protect new RAA evidence namespace; existing archive users
 -- retain their policies outside this prefix. No public ratification writer.
 BEGIN;
+-- The existing admission uploader compresses images to WebP. Keep the exact
+-- reviewed bytes instead of transcoding evidence. Preserve all other MIME types.
+UPDATE storage.buckets SET allowed_mime_types=array_append(allowed_mime_types,'image/webp')
+ WHERE id='archive-retention' AND allowed_mime_types IS NOT NULL
+ AND NOT ('image/webp'=ANY(allowed_mime_types));
 CREATE POLICY raa_evidence_archive_anon_boundary_v1 ON storage.objects
  AS RESTRICTIVE FOR ALL TO anon
  USING (NOT (bucket_id='archive-retention' AND split_part(name,'/',2)='raa-evidence'))
@@ -63,7 +68,7 @@ BEGIN
  IF NOT FOUND THEN
    RAISE EXCEPTION 'RAA_EVIDENCE_ARCHIVE_MISMATCH' USING ERRCODE='23514';
  END IF;
- IF coalesce(v_o.metadata->>'mimetype','') NOT IN ('application/pdf','image/png','image/jpeg')
+ IF coalesce(v_o.metadata->>'mimetype','') NOT IN ('application/pdf','image/png','image/jpeg','image/webp')
  THEN RAISE EXCEPTION 'RAA_EVIDENCE_MEDIA_INVALID' USING ERRCODE='23514'; END IF;
  -- No historical numeric mark is fabricated. The future ratifier must confirm
  -- the actual pending discipline and equivalence from the reviewed evidence.
