@@ -11,6 +11,8 @@ import type { AlunoServicoFinanceiro } from "@/lib/financeiro/servicosPagamento"
 import type { DossierRole } from "@/components/aluno/DossierAcoes";
 import { DossierHistoricoTimelineSection } from "@/components/aluno/DossierHistoricoTimelineSection";
 import { DossierHistoricoTransitadoSection as DossierHistoricoTransitadoSectionClient } from "@/components/aluno/DossierHistoricoTransitadoSection";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 import { QuickEditField } from "@/components/aluno/QuickEditField";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { PushSettings } from "@/components/aluno/PushSettings";
@@ -25,6 +27,7 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
   const router = useRouter();
   const p = aluno.perfil;
   const matricula = aluno.matricula_atual;
+  const complementary = aluno.registo_complementar;
 
   const renderValue = (value?: string | null) =>
     value ? (
@@ -112,6 +115,12 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
         </div>
       </div>
 
+      {complementary && (
+        <section className="rounded-xl border border-border bg-card p-4">
+          <h3 className="mb-3 text-sm font-semibold text-foreground">Dados complementares</h3>
+          <StudentRecordFields value={complementary.studentRecord} />
+        </section>
+      )}
       <div className="rounded-2xl border border-border bg-card p-4">
         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Académico
@@ -131,6 +140,19 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
           </div>
         </div>
       </div>
+      {complementary?.intake.source && (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+          <h3 className="text-sm font-semibold text-foreground">Percurso declarado · {complementary.intake.ano_letivo}</h3>
+          {complementary.intake.conflict ? (
+            <p className="text-sm text-muted-foreground">Declarações divergentes. Consulte as fontes de origem.</p>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">{complementary.intake.source === "multiplas" ? "Admissão e importação" : complementary.intake.source === "importacao" ? "Importação" : "Admissão"}</p>
+              <IntakeContextFields value={complementary.intake.declaration} />
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }
