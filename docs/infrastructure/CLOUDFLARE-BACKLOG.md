@@ -23,7 +23,7 @@ Os documentos anteriores preservam o histórico e os detalhes técnicos; em caso
 | TypeScript Next | Parcial (evidência local) | [Extensões e TypeScript](cloudflare-staging-extensions.md): web/auth exit 0; landing exit 0 reportado na sessão local. Repetir em CI com head actual; não equivale a typecheck Worker |
 | Processador nativo | Parcial | [Commit 450cb6abb](https://github.com/moxi-edtech/moxi-edtech/commit/450cb6abb4c45a353cecaff882c5d11464c3fec3), 6/6 testes locais sintéticos; sem deploy nem build Docker comprovado |
 | Exportação e reconciliação | Concluído (preparação) | [Reconciliação](cloudflare-schema-reconciliation.md), 4 archives schema-only, exit 0, 8.519 entradas no archive da aplicação, nenhum item de dados |
-| Restauro/paridade | Bloqueado | Consulta Supabase de 2026-12-05: 0 tabelas public, 0 políticas public/storage, 0 auth.users, 0 storage.objects. Primeira tentativa chegou ao gate; 7/63 divergências, rollback confirmado; diagnóstico granular preparado. Não existe commit de restauro confirmado |
+| Restauro/paridade | Concluído | 63/63 grupos e 25 pares exactos revistos; 13.932 objectos, zero divergências antes e após COMMIT. 405 tabelas vazias, 0 Auth/Storage dados; consulta read-only independente em 2026-12-05 |
 | CI | Bloqueado | Consulta GitHub Actions no baseline da PR: 9 workflows success, 4 failure; ver B08. Nenhum run push encontrado para esse SHA |
 | Deploy funcional/cutover | Pendente | Não autorizado. Vercel permanece activa |
 
@@ -32,7 +32,7 @@ Os documentos anteriores preservam o histórico e os detalhes técnicos; em caso
 - Produção: 405 tabelas em 9 schemas da aplicação, 357 em public, 402 com RLS, 62 FORCE RLS; 814 políticas da aplicação, 37 Storage; 4 triggers personalizadas Auth; 8 memberships na publicação de aplicação Realtime.
 - Captura read-only local mais recente reportada: 63 grupos canónicos, 596 relações (inclui views e sequências), 6.467 colunas, 2.034 constraints, 1.653 índices, 1.176 rotinas nos schemas de aplicação, 914 triggers não internas, 173 views (118 normais + 55 materializadas), 18 sequências, 22 grupos enum, 7 grupos de ACL default, 851 políticas incluindo Storage. As métricas de triggers do TOC e catálogo não usam a mesma contagem; reconciliar antes do restauro. Hashes incluem definições e ACLs normalizadas; não constituem prova de segurança funcional.
 - Arquivos locais preparados: `restore-guard.sql`, `apply-app.sql`, `apply-managed.sql`, `restore-publication.sql`, `restore-verify.sql`, `fresh-source-fingerprints.csv` no directório privado do Mac `/tmp/klasse-schema-retry-7o1olqrm`. Não estão no Git; não considerar /tmp persistente. Confirmar disponibilidade e checksums antes de retomar; reproduzir de forma segura se necessário.
-- O pedido de execução remota foi bloqueado antes de iniciar. O teste manual apresentou falha de senha; a ligação guardada foi posteriormente validada em read-only. O utilizador informou que repetiu o comando, mas a consulta posterior continua vazia; não assumir que o SQL foi aplicado. Obter código de saída e diagnóstico de uma execução autorizada. Não contornar o bloqueio nem dividir em migrações que percam atomicidade.
+- O pedido de execução remota foi bloqueado antes de iniciar. O teste manual apresentou falha de senha; a ligação guardada foi posteriormente validada em read-only. O utilizador informou que repetiu o comando; a consulta daquela tentativa ainda estava vazia. A sequência de diagnósticos e a conclusão posterior estão registadas em B03. Não contornar o bloqueio nem dividir em migrações que percam atomicidade.
 
 ## Backlog — ordem de execução
 
@@ -42,7 +42,7 @@ P0 = bloqueador de segurança/viabilidade ou integridade; P1 = requisito funcion
 |---|---|---|---|---|
 | B01 | P0 | Credenciais, identidade, TLS e isolamento staging | Parcial | — |
 | B02 | P0 | Exportar/reconciliar estrutura Supabase | Concluído (preparação) | B01 |
-| B03 | P0 | Restauro transaccional e fingerprints antes do COMMIT | Bloqueado | B01, B02 |
+| B03 | P0 | Restauro transaccional e fingerprints antes do COMMIT | Concluído | B01, B02 |
 | B04 | P0 | Fixtures, buckets e materialized views de staging | Pendente | B03 |
 | B05 | P0 | Auth, RLS, Storage, Realtime e cache multi-tenant | Pendente | B04, B09 |
 | B06 | P0 | Integridade académica e financeira sob concorrência | Pendente | B04, B05, B09 |
@@ -91,6 +91,14 @@ O utilizador executou a restauração com `restore-acl-and-index.sql` e `restore
 Causa fortemente sustentada: PostgreSQL 17 [REVOKE](https://www.postgresql.org/docs/17/sql-revoke.html) revoga também privilégios correspondentes de coluna ao revogar o privilégio da tabela. Captura read-only de 5644 colunas públicas via `capture-source-columns.sql` / `source-columns.csv` (privado, 0600), fingerprint recalculado e comparado com o baseline original: hash exactamente igual, sem drift nesse grupo. Existem 26 concessões explícitas de coluna, todas de postgres a authenticated sem grant option (7 INSERT, 19 UPDATE), todas atingidas pelos REVOKE de tabela do candidato. Distribuição: aluno_falta_justificacoes (7 INSERT + 4 UPDATE), exame_resultados (2 UPDATE), exame_sessoes (3 UPDATE), raa_indisciplina_eventos (5 UPDATE), reapreciacao_pedidos (5 UPDATE). A versão anterior à revogação já passava o grupo column; portanto a regressão é consistente com a revogação automática.
 
 Preparado `restore-column-acl.sql` (0600) com seis GRANTs exclusivamente ao nível das colunas, reproduzindo as 26 ACLs exactas da fonte. Aplicar **depois** de `restore-acl-and-index.sql`, **antes** de `restore-verify-v2.sql`, na mesma transacção autorizada de staging. Nenhum GRANT de tabela, nenhum grant option, nenhuma modificação de RLS nem do gate v2. A geração e comparação do fingerprint passaram localmente; ainda não há verificação pós-aplicação. Exigir 0 diferenças, mensagem FINGERPRINT_AND_EMPTY_DATA_GATES_PASSED, COMMIT exit 0 e consulta independente de paridade/ausência de dados. Caso falhe, rollback e diagnóstico `diagnostic-columns-rollback.sql` (preparado, não executado). Não modificar produção. Custo incremental zero.
+
+#### B03 — Conclusão: restauro transaccional e verificação pós-COMMIT, 2026-12-05
+
+O utilizador executou o restauro com `restore-column-acl.sql` após `restore-acl-and-index.sql` e antes do gate v2. Resultado reportado: COPY 25, SELECT 13932, SELECT 63, (0 rows) no relatório de divergências, FINGERPRINT_AND_EMPTY_DATA_GATES_PASSED. A persistência após COMMIT foi confirmada por consultas independentes ao projecto de homologação hjmcxqchhqrjxdwrootk, sem escrita adicional.
+
+Verificação read-only pós-COMMIT no Mac, processo 12865, exit 0: {"groups":63,"read_only":"on","differences":[],"exact_pairs":25,"raw_objects":13932}; POSTCOMMIT_STRUCTURAL_PARITY_CONFIRMED. Comparação integral contra o baseline capturado e os 25 pares exactos revistos (24 equivalências de representação, um índice reconstruído válido); nenhum grupo excluído. Consulta independente pelo conector Supabase: 405 tabelas de aplicação, 357 public, 402 com RLS, 62 FORCE RLS, 814 políticas de aplicação, 37 Storage, 55 matviews (0 populadas), 118 views, 18 sequências, 4 triggers Auth personalizadas, 8 memberships Realtime de aplicação, 0 Auth users, 0 Storage objects, índice de matrículas válido/ready/live. Verificação adicional de todas as 405 tabelas confirmou ausência de linhas e 26 ACLs de coluna restauradas. Rollback negativo já demonstrado nas tentativas anteriores.
+
+**B03 concluído:** paridade estrutural com as diferenças intencionais documentadas, não certificação de segurança funcional, nem paridade de serviços geridos. B04 está desbloqueado: preparar fixtures sintéticas, buckets revistos e inicializar matviews necessárias; não importar dados, segredos ou jobs de produção. B05/B06 ainda exigem testes adversariais e funcionais. B07/B08 continuam em paralelo. Não há autorização de cutover ou serviços pagos. Produção inalterada.
 
 ### B04 — Dados de teste e serviços geridos
 **Aceitação:** duas escolas sintéticas independentes, perfis e vínculos realistas, calendários, matrículas, pagamentos e recibos fictícios; buckets vazios de allowlist com configuração/regras revistas; inicialização de matviews necessárias após fixtures; jobs/outbound e webhooks desactivados ou sandbox explícito. Nenhum envio a contactos reais ou seed de dados de produção.
@@ -151,7 +159,7 @@ Sucessos observados: Next.js Route Segment Integrity, Vercel Monorepo Deployment
 
 Cada item só muda para **Concluído** quando os critérios de aceitação forem verificados e a evidência incluir data, SHA ou versão, ambiente/project ref, comando/teste e resultado real (link de CI/deploy ou registo redigido). Se não houver evidência, usar Pendente/Parcial/Bloqueado; se houver divergência histórica, preservar o registo e corrigi-lo aqui. Não incluir credenciais, PII, arquivos SQL privados ou logs sensíveis no repositório.
 
-**Próxima sequência:** B03 (diagnóstico do restauro autorizado e gate de paridade); B07/B08 em paralelo sem interferir na produção; B04 após COMMIT; B09 após dependências; B05/B06/B10/B11/B12; B13/B14; B15 somente com aprovação. Prioridades e dependências propostas para orientar execução, não autorização de mudanças de produção.
+**Próxima sequência:** B04 (fixtures sintéticas, buckets, matviews) após B03 concluído; B07/B08 em paralelo sem interferir na produção; B09 após dependências; B05/B06/B10/B11/B12; B13/B14; B15 somente com aprovação. Prioridades e dependências propostas para orientar execução, não autorização de mudanças de produção.
 
 ## Referências históricas
 - [Inventário e plano](cloudflare-migration.md)
