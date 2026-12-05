@@ -4,7 +4,7 @@ import { supabaseServerRole } from "@/lib/supabaseServerRole";
 
 import {intakeLogoPath} from "./school-intake-image";
 export {normalizeIntakeLogo,intakeLogoPath} from "./school-intake-image";
-type Storage = ReturnType<typeof supabaseServerRole>;
+type Storage = Pick<ReturnType<typeof supabaseServerRole>, "storage">;
 
 export async function storeIntakeLogo(storage:Storage,id:string,bytes:Buffer){
   const path=id+"/logo/"+randomUUID()+".png";
@@ -39,7 +39,7 @@ export async function applyApprovedIntakeLogo(requestId:string,schoolId:string):
     if(school.data.logo_url)return {ok:true,status:"preserved"};
     const source=await storage.storage.from("onboarding").download(path);
     if(source.error||!source.data)return {ok:false,status:"pending"};
-    const destination="escolas/"+schoolId+"/logo/onboarding-"+path.split("/").at(-1);
+    const destination="escolas/"+schoolId+"/logo/onboarding-"+path.slice(path.lastIndexOf("/")+1);
     const bucket=storage.storage.from("school-branding");
     // Unique immutable source; repeated attempts write the same verified bytes.
     const upload=await bucket.upload(destination,source.data,{contentType:"image/png",upsert:true});
