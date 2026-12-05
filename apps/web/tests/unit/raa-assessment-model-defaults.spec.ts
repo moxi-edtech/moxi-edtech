@@ -73,3 +73,10 @@ test("legacy offering without snapshot retains the established reader path", asy
   const result=await resolveModeloAvaliacao({supabase:f.client,escolaId:e,cursoId:c,classeId:"class-a",matriz:{id:"matrix-a"},turmaDisciplinaId:"td-old"});
   assert.equal(result.tipo,"trimestral");
 });
+
+test("RAA and bulletin SQL readers freeze formula and avoid mutable model joins for snapshotted offerings", () => {
+  const sql = readFileSync(new URL("../../../../supabase/migration_candidates/raa_assessment_model_default_readers_v1.sql",import.meta.url),"utf8").split("END $guard$;")[1] ?? "";
+  assert.equal((sql.match(/WHEN n\.avaliacao_modelo_snapshot IS NOT NULL THEN n\.avaliacao_modelo_snapshot->'formula'/g) ?? []).length,2);
+  assert.equal((sql.match(/LEFT JOIN modelos_avaliacao ma_curso ON n\.avaliacao_modelo_snapshot IS NULL/g) ?? []).length,2);
+  assert.equal((sql.match(/AND n\.avaliacao_modelo_snapshot->>'estado'='resolvido' THEN 'CUSTOM'/g) ?? []).length,2);
+});
