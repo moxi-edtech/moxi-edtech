@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { resolveModeloAvaliacao, resolveProfessionalDefaultModelo } from "../../src/lib/academico/avaliacao-utils";
+
+const e = "school-a", c = "course-a";
+const model = (tipo: string, curso_id: string | null, escola_id = e, code = tipo) => ({
+  tipo, curso_id, escola_id, id: code, nome: code, is_default: true,
+  componentes: [{ code, peso: 100 }], regras: {}, formula: {}, updated_at: "2026-12-05",
+});
+function db(rows: ReturnType<typeof model>[]) {
+  const queries: Array<{ table: string; filters: unknown[] }> = [];
+  const client = {
+    from(table: string) {
+      let candidates: Record<string, unknown>[] = table === "modelos_avaliacao" ? [...rows] : [];
+      const filters: unknown[] = [];
+      queries.push({ table, filters });
+      const q = {
+        select() { return q; },
+        eq(key: string, value: unknown) { filters.push([key,value]); candidates = candidates.filter(r => r[key] === value); return q; },
+        is(key: string, value: unknown) { return q.eq(key,value); },
+        neq(key: string, value: unknown) { candidates = candidates.filter(r => r[key] !== value); return q; },
+        order() { return q; }, limit() { return q; },
+        maybeSingle: async () => ({ data: candidates[0] ?? null, error: null }),
+      };
+      return q;
+    },
+  };
+  return { client: client as unknown as Parameters<typeof resolveProfessionalDefaultModelo>[0], queries };
+}
+
+test("quarterly reader does not select a newer internship or PAP default", async () => {
+  const f = db([model("pap",c),model("estagio",c),model("trimestral",c),model("trimestral",null,e,"global")]);
+  const result = await resolveModeloAvaliacao({ supabase:f.client,escolaId:e,cursoId:c,classeId:"class-a",matriz:{} });
+  assert.equal(result.tipo,"trimestral");
+  assert.equal(result.componentes[0]?.code,"trimestral");
+});
+test("professional resolution prioritizes only same type and course, then same school", async () => {
+  const f = db([model("pap",c,"school-b"),model("pap","course-b"),model("trimestral",c),model("pap",null,e,"school-pap"),model("estagio",c),model("pap",c)]);
+  assert.equal((await resolveProfessionalDefaultModelo(f.client,e,c,"pap"))?.componentes[0]?.code,"pap");
+  assert.equal((await resolveProfessionalDefaultModelo(f.client,e,"course-c","pap"))?.componentes[0]?.code,"school-pap");
+  assert.equal((await resolveProfessionalDefaultModelo(f.client,e,c,"estagio"))?.tipo,"estagio");
+});
+test("missing professional model never inherits another type or school", async () => {
+  const f = db([model("trimestral",c),model("pap",null,"school-b"),model("estagio","course-b")]);
+  assert.equal(await resolveProfessionalDefaultModelo(f.client,e,c,"pap"),null);
+  assert.equal(await resolveProfessionalDefaultModelo(f.client,e,c,"estagio"),null);
+});
+test("installed grade and materialized view reader candidates both constrain default joins by type", () => {
+  const sql = readFileSync(new URL("../../../../supabase/migration_candidates/raa_assessment_model_default_readers_v1.sql",import.meta.url),"utf8");
+  const executable = sql.split("END $guard$;")[1] ?? "";
+  assert.equal((executable.match(/ma_curso\.is_default IS TRUE AND ma_curso\.tipo = 'trimestral'/g) ?? []).length,2);
+  assert.equal((executable.match(/ma_global\.curso_id IS NULL AND ma_global\.tipo = 'trimestral'/g) ?? []).length,2);
+  assert.match(executable,/CREATE UNIQUE INDEX ux_mv_boletim_por_matricula/);
+  assert.match(executable,/DROP MATERIALIZED VIEW internal\.mv_boletim_por_matricula_before_typed_defaults RESTRICT/);
+});
