@@ -64,19 +64,6 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
--- Materialized rows can be stale between refreshes. This read-side check
--- uses the canonical catalog ID in the existing boletim row, not text/alias.
-CREATE FUNCTION internal.matricula_curricular_subject_eligible_v1(p_school uuid,p_enrollment uuid,p_subject uuid)
-RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
-BEGIN
- IF NOT internal.matricula_curricular_enabled_v1() OR NOT EXISTS(
-   SELECT 1 FROM internal.matricula_curricular_opcoes o WHERE o.matricula_id=p_enrollment
- ) THEN RETURN true; END IF;
- RETURN EXISTS(SELECT 1 FROM internal.matricula_curricular_offers_v1(p_school,p_enrollment) f
-   WHERE f.disciplina_id=p_subject AND internal.matricula_curricular_eligible_v1(p_school,p_enrollment,f.offering_id));
-END $$;
-REVOKE ALL ON FUNCTION internal.matricula_curricular_subject_eligible_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-
 -- No client permission to evaluate arbitrary enrollments. Existing staff and
 -- exact owner authorization gate the projection; no grades or private declarations.
 CREATE FUNCTION klasse_private.matricula_curricular_get_v1(p_escola_id uuid,p_matricula_id uuid)
