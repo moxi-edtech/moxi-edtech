@@ -10,7 +10,10 @@ import { applyKf2ListInvariants } from '@/lib/kf2'
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 import { AcademicYearContextError, resolveAcademicYearContext, type AcademicWorkspaceMode } from '@/lib/academic-year/context'
 
+import { studentRecordPatchSchema } from '@/lib/student-records/contract'
+
 const UpdateSchema = z.object({
+  student_record_patch: studentRecordPatchSchema.optional(),
   nome: z.string().trim().min(2, 'Informe o nome completo').max(160, 'Nome demasiado longo').optional(),
   nome_anterior: z.string().nullable().optional(),
   email: z.string().email('Email inválido').nullable().or(z.string().length(0)).optional(),
@@ -188,7 +191,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         responsavel_financeiro_nif: (aluno as any).responsavel_financeiro_nif ?? dadosCandidato?.responsavel_financeiro_nif ?? null,
         mesmo_que_encarregado: (aluno as any).mesmo_que_encarregado ?? dadosCandidato?.mesmo_que_encarregado ?? null,
         documentos: (aluno as any).documentos ?? dadosCandidato?.documentos ?? {},
-        campos_extras: (aluno as any).campos_extras ?? dadosCandidato?.campos_extras ?? {},
+        campos_extras: (aluno as any).campos_extras ?? {},
         turma_id: (matricula as any)?.turma_id ?? null,
         turma_nome: (turma as any)?.nome ?? null,
         turma_codigo: (turma as any)?.turma_codigo ?? null,
