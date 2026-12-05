@@ -111,6 +111,9 @@ DECLARE actor uuid; m public.matriculas%ROWTYPE; t public.turmas%ROWTYPE; td pub
  snap jsonb; n integer; before_model jsonb;
 BEGIN
  actor:=internal.raa_documentary_require_actor_v1(p_escola);
+ IF EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid='public.modelos_avaliacao'::regclass
+ AND conname='raa_typed_model_default_activation_gate_v1') THEN
+ RAISE EXCEPTION 'RAA_STAGE_ACTIVATION_PENDING' USING ERRCODE='23514'; END IF;
  SELECT * INTO m FROM public.matriculas WHERE id=p_matricula AND escola_id=p_escola;
  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_STAGE_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
  SELECT * INTO t FROM public.turmas WHERE id=m.turma_id AND escola_id=p_escola;
