@@ -74,3 +74,12 @@ test("workspace projection rejects mismatched tenant, user, portal and absent sn
   assert.deepEqual(composeInstitutionalWorkspace(scope,mismatch,values),{navigation:[],metricIds:[],values:{}});
  }
 });
+
+import { parseInstitutionalAuthority } from "../../src/lib/institutional-access/authority-contract";
+test("canonical authority response must belong to exact identity and school",()=>{
+ const value={user_id:"u",school_id:"s",membership_role:"secretaria",portal:"secretaria",capabilities:["dashboard.read","operations.summary"],approved_route_templates:[]};
+ assert.deepEqual(parseInstitutionalAuthority(value,"u","s")?.capabilities,["dashboard.read","operations.summary"]);
+ for(const bad of [null,{...value,user_id:"other"},{...value,school_id:"other"},{...value,membership_role:"pedagogico"},{...value,portal:"superadmin"},{...value,capabilities:["dashboard.read","super_admin"]},{...value,approved_route_templates:["/super-admin"]}]){
+  assert.equal(parseInstitutionalAuthority(bad,"u","s"),null);
+ }
+});
