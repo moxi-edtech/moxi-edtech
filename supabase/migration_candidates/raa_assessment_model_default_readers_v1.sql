@@ -234,6 +234,9 @@ DO $guard$ BEGIN
           WHERE m.id = b.matricula_id AND m.escola_id = b.escola_id AND m.turma_id = b.turma_id AND m.aluno_id = b.aluno_id)));$expected$
  THEN RAISE EXCEPTION 'RAA_MODEL_READMODEL_DRIFT' USING ERRCODE='23514'; END IF;
 END $guard$;
+-- Snapshot column is shared with the offering inheritance candidate.
+ALTER TABLE public.turma_disciplinas ADD COLUMN IF NOT EXISTS avaliacao_modelo_snapshot jsonb;
+
 CREATE OR REPLACE FUNCTION public.balcao_pauta_completa(p_escola uuid, p_matricula uuid)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -686,6 +689,7 @@ AS $function$
             m.escola_id,
             m.ano_letivo,
             td.id AS turma_disciplina_id,
+            td.avaliacao_modelo_snapshot,
             COALESCE(td.conta_para_media_med, true) AS conta_para_media_med,
             cm.disciplina_id,
             cm.curso_id,
@@ -716,6 +720,7 @@ AS $function$
             b.escola_id,
             b.ano_letivo,
             b.turma_disciplina_id,
+            b.avaliacao_modelo_snapshot,
             b.conta_para_media_med,
             b.disciplina_id,
             b.curso_id,
@@ -740,6 +745,7 @@ AS $function$
             a.escola_id,
             a.ano_letivo,
             a.turma_disciplina_id,
+            a.avaliacao_modelo_snapshot,
             a.conta_para_media_med,
             a.disciplina_id,
             a.curso_id,
@@ -783,27 +789,35 @@ AS $function$
             n.avaliacao_peso,
             n.nota,
             n.is_isento,
-            COALESCE(
+            CASE WHEN n.avaliacao_modelo_snapshot IS NOT NULL THEN
+                CASE WHEN n.avaliacao_modelo_snapshot->>'tipo'='trimestral'
+                       AND n.avaliacao_modelo_snapshot->>'estado'='resolvido' THEN 'CUSTOM'
+                     WHEN n.avaliacao_modelo_snapshot->>'tipo'='trimestral'
+                       AND n.avaliacao_modelo_snapshot->>'estado'='configuracao_legada'
+                       THEN coalesce(n.avaliacao_modelo_snapshot->>'modelo_legado','SIMPLIFICADO')
+                     ELSE 'DEPOIS' END
+                ELSE COALESCE(
                 CASE
                     WHEN n.avaliacao_mode = 'custom'::text AND n.avaliacao_modelo_id IS NOT NULL THEN 'CUSTOM'::text
                     WHEN n.avaliacao_mode = 'inherit_disciplina'::text AND mb.avaliacao_modelo_id IS NOT NULL THEN 'CUSTOM'::text
                     ELSE NULL::text
-                END, cfg.modelo_avaliacao, 'SIMPLIFICADO'::text) AS modelo_avaliacao,
+                END, cfg.modelo_avaliacao, 'SIMPLIFICADO'::text) END AS modelo_avaliacao,
             COALESCE(cmc.peso, comp.peso, n.avaliacao_peso, 1::numeric) AS peso_aplicado,
-            COALESCE(ma_excecao.formula, ma_curso.formula, ma_global.formula, '{"tipo": "aritmetica_simples", "mt_formula": ["MAC", "NPP", "PT"]}'::jsonb) AS formula_avaliacao
+            CASE WHEN n.avaliacao_modelo_snapshot IS NOT NULL THEN n.avaliacao_modelo_snapshot->'formula'
+            ELSE COALESCE(ma_excecao.formula, ma_curso.formula, ma_global.formula, '{"tipo": "aritmetica_simples", "mt_formula": ["MAC", "NPP", "PT"]}'::jsonb) END AS formula_avaliacao
            FROM notas n
              LEFT JOIN configuracoes cfg ON cfg.escola_id = n.escola_id
-             LEFT JOIN matriz_base mb ON mb.escola_id = n.escola_id AND mb.curso_id = n.curso_id AND mb.classe_id = n.classe_id AND mb.disciplina_id = n.avaliacao_disciplina_id
-             LEFT JOIN modelos_avaliacao ma_excecao ON ma_excecao.id = n.modelo_excecao_id AND ma_excecao.escola_id = n.escola_id AND ma_excecao.tipo <> 'pap'
-             LEFT JOIN modelos_avaliacao ma_curso ON ma_curso.escola_id = n.escola_id AND ma_curso.curso_id = n.curso_id AND ma_curso.is_default IS TRUE AND ma_curso.tipo = 'trimestral'
-             LEFT JOIN modelos_avaliacao ma_global ON ma_global.escola_id = n.escola_id AND ma_global.curso_id IS NULL AND ma_global.tipo = 'trimestral' AND (ma_global.id::text = cfg.modelo_avaliacao OR ma_global.nome = cfg.modelo_avaliacao)
-             LEFT JOIN componentes_modelo cmc ON cmc.modelo_id =
+             LEFT JOIN matriz_base mb ON n.avaliacao_modelo_snapshot IS NULL AND mb.escola_id = n.escola_id AND mb.curso_id = n.curso_id AND mb.classe_id = n.classe_id AND mb.disciplina_id = n.avaliacao_disciplina_id
+             LEFT JOIN modelos_avaliacao ma_excecao ON n.avaliacao_modelo_snapshot IS NULL AND ma_excecao.id = n.modelo_excecao_id AND ma_excecao.escola_id = n.escola_id AND ma_excecao.tipo <> 'pap'
+             LEFT JOIN modelos_avaliacao ma_curso ON n.avaliacao_modelo_snapshot IS NULL AND ma_curso.escola_id = n.escola_id AND ma_curso.curso_id = n.curso_id AND ma_curso.is_default IS TRUE AND ma_curso.tipo = 'trimestral'
+             LEFT JOIN modelos_avaliacao ma_global ON n.avaliacao_modelo_snapshot IS NULL AND ma_global.escola_id = n.escola_id AND ma_global.curso_id IS NULL AND ma_global.tipo = 'trimestral' AND (ma_global.id::text = cfg.modelo_avaliacao OR ma_global.nome = cfg.modelo_avaliacao)
+             LEFT JOIN componentes_modelo cmc ON n.avaliacao_modelo_snapshot IS NULL AND cmc.modelo_id =
                 CASE
                     WHEN n.avaliacao_mode = 'custom'::text THEN n.avaliacao_modelo_id
                     WHEN n.avaliacao_mode = 'inherit_disciplina'::text THEN mb.avaliacao_modelo_id
                     ELSE NULL::uuid
                 END AND cmc.ativo IS TRUE AND cmc.code = upper(COALESCE(n.avaliacao_tipo, n.avaliacao_nome))
-             LEFT JOIN componentes_escola comp ON comp.escola_id = n.escola_id AND comp.ativo IS TRUE AND comp.code = upper(COALESCE(n.avaliacao_tipo, n.avaliacao_nome))
+             LEFT JOIN componentes_escola comp ON n.avaliacao_modelo_snapshot IS NULL AND comp.escola_id = n.escola_id AND comp.ativo IS TRUE AND comp.code = upper(COALESCE(n.avaliacao_tipo, n.avaliacao_nome))
         )
  SELECT escola_id,
     matricula_id,
@@ -896,6 +910,7 @@ WITH configuracoes AS (
             m.escola_id,
             m.ano_letivo,
             td.id AS turma_disciplina_id,
+            td.avaliacao_modelo_snapshot,
             COALESCE(td.conta_para_media_med, true) AS conta_para_media_med,
             cm.disciplina_id,
             cm.curso_id,
@@ -926,6 +941,7 @@ WITH configuracoes AS (
             b.escola_id,
             b.ano_letivo,
             b.turma_disciplina_id,
+            b.avaliacao_modelo_snapshot,
             b.conta_para_media_med,
             b.disciplina_id,
             b.curso_id,
@@ -950,6 +966,7 @@ WITH configuracoes AS (
             a.escola_id,
             a.ano_letivo,
             a.turma_disciplina_id,
+            a.avaliacao_modelo_snapshot,
             a.conta_para_media_med,
             a.disciplina_id,
             a.curso_id,
@@ -993,27 +1010,35 @@ WITH configuracoes AS (
             n.avaliacao_peso,
             n.nota,
             n.is_isento,
-            COALESCE(
+            CASE WHEN n.avaliacao_modelo_snapshot IS NOT NULL THEN
+                CASE WHEN n.avaliacao_modelo_snapshot->>'tipo'='trimestral'
+                       AND n.avaliacao_modelo_snapshot->>'estado'='resolvido' THEN 'CUSTOM'
+                     WHEN n.avaliacao_modelo_snapshot->>'tipo'='trimestral'
+                       AND n.avaliacao_modelo_snapshot->>'estado'='configuracao_legada'
+                       THEN coalesce(n.avaliacao_modelo_snapshot->>'modelo_legado','SIMPLIFICADO')
+                     ELSE 'DEPOIS' END
+                ELSE COALESCE(
                 CASE
                     WHEN n.avaliacao_mode = 'custom'::text AND n.avaliacao_modelo_id IS NOT NULL THEN 'CUSTOM'::text
                     WHEN n.avaliacao_mode = 'inherit_disciplina'::text AND mb.avaliacao_modelo_id IS NOT NULL THEN 'CUSTOM'::text
                     ELSE NULL::text
-                END, cfg.modelo_avaliacao, 'SIMPLIFICADO'::text) AS modelo_avaliacao,
+                END, cfg.modelo_avaliacao, 'SIMPLIFICADO'::text) END AS modelo_avaliacao,
             COALESCE(cmc.peso, comp.peso, n.avaliacao_peso, 1::numeric) AS peso_aplicado,
-            COALESCE(ma_excecao.formula, ma_curso.formula, ma_global.formula, '{"tipo": "aritmetica_simples", "mt_formula": ["MAC", "NPP", "PT"]}'::jsonb) AS formula_avaliacao
+            CASE WHEN n.avaliacao_modelo_snapshot IS NOT NULL THEN n.avaliacao_modelo_snapshot->'formula'
+            ELSE COALESCE(ma_excecao.formula, ma_curso.formula, ma_global.formula, '{"tipo": "aritmetica_simples", "mt_formula": ["MAC", "NPP", "PT"]}'::jsonb) END AS formula_avaliacao
            FROM notas n
              LEFT JOIN configuracoes cfg ON cfg.escola_id = n.escola_id
-             LEFT JOIN matriz_base mb ON mb.escola_id = n.escola_id AND mb.curso_id = n.curso_id AND mb.classe_id = n.classe_id AND mb.disciplina_id = n.avaliacao_disciplina_id
-             LEFT JOIN modelos_avaliacao ma_excecao ON ma_excecao.id = n.modelo_excecao_id AND ma_excecao.escola_id = n.escola_id AND ma_excecao.tipo <> 'pap'
-             LEFT JOIN modelos_avaliacao ma_curso ON ma_curso.escola_id = n.escola_id AND ma_curso.curso_id = n.curso_id AND ma_curso.is_default IS TRUE AND ma_curso.tipo = 'trimestral'
-             LEFT JOIN modelos_avaliacao ma_global ON ma_global.escola_id = n.escola_id AND ma_global.curso_id IS NULL AND ma_global.tipo = 'trimestral' AND (ma_global.id::text = cfg.modelo_avaliacao OR ma_global.nome = cfg.modelo_avaliacao)
-             LEFT JOIN componentes_modelo cmc ON cmc.modelo_id =
+             LEFT JOIN matriz_base mb ON n.avaliacao_modelo_snapshot IS NULL AND mb.escola_id = n.escola_id AND mb.curso_id = n.curso_id AND mb.classe_id = n.classe_id AND mb.disciplina_id = n.avaliacao_disciplina_id
+             LEFT JOIN modelos_avaliacao ma_excecao ON n.avaliacao_modelo_snapshot IS NULL AND ma_excecao.id = n.modelo_excecao_id AND ma_excecao.escola_id = n.escola_id AND ma_excecao.tipo <> 'pap'
+             LEFT JOIN modelos_avaliacao ma_curso ON n.avaliacao_modelo_snapshot IS NULL AND ma_curso.escola_id = n.escola_id AND ma_curso.curso_id = n.curso_id AND ma_curso.is_default IS TRUE AND ma_curso.tipo = 'trimestral'
+             LEFT JOIN modelos_avaliacao ma_global ON n.avaliacao_modelo_snapshot IS NULL AND ma_global.escola_id = n.escola_id AND ma_global.curso_id IS NULL AND ma_global.tipo = 'trimestral' AND (ma_global.id::text = cfg.modelo_avaliacao OR ma_global.nome = cfg.modelo_avaliacao)
+             LEFT JOIN componentes_modelo cmc ON n.avaliacao_modelo_snapshot IS NULL AND cmc.modelo_id =
                 CASE
                     WHEN n.avaliacao_mode = 'custom'::text THEN n.avaliacao_modelo_id
                     WHEN n.avaliacao_mode = 'inherit_disciplina'::text THEN mb.avaliacao_modelo_id
                     ELSE NULL::uuid
                 END AND cmc.ativo IS TRUE AND cmc.code = upper(COALESCE(n.avaliacao_tipo, n.avaliacao_nome))
-             LEFT JOIN componentes_escola comp ON comp.escola_id = n.escola_id AND comp.ativo IS TRUE AND comp.code = upper(COALESCE(n.avaliacao_tipo, n.avaliacao_nome))
+             LEFT JOIN componentes_escola comp ON n.avaliacao_modelo_snapshot IS NULL AND comp.escola_id = n.escola_id AND comp.ativo IS TRUE AND comp.code = upper(COALESCE(n.avaliacao_tipo, n.avaliacao_nome))
         )
  SELECT escola_id,
     matricula_id,
