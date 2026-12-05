@@ -44,11 +44,12 @@ type BackfillPreview = {
 interface BackfillStepProps {
   importId: string;
   escolaId: string;
+  stagingRevision: string | null;
   onNext: () => void;
   onBack: () => void;
 }
 
-export default function BackfillStep({ importId, escolaId, onNext, onBack }: BackfillStepProps) {
+export default function BackfillStep({ importId, escolaId, stagingRevision, onNext, onBack }: BackfillStepProps) {
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [rawPreview, setRawPreview] = useState<BackfillPreviewAPI | null>(null);
@@ -86,7 +87,7 @@ export default function BackfillStep({ importId, escolaId, onNext, onBack }: Bac
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(`/api/migracao/${encodeURIComponent(importId)}/academico/backfill?escola_id=${encodeURIComponent(escolaId)}`, { cache: "no-store" });
+      const res = await fetch(`/api/migracao/${encodeURIComponent(importId)}/academico/backfill?escola_id=${encodeURIComponent(escolaId)}&staging_revision=${encodeURIComponent(stagingRevision ?? "")}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Falha ao analisar estrutura acadêmica.");
       const json = (await res.json()) as any;
       // Nosso endpoint retorna { ok, preview, create }
@@ -102,15 +103,12 @@ export default function BackfillStep({ importId, escolaId, onNext, onBack }: Bac
     try {
       setProcessing(true);
       setError(null);
-      const resStruct = await fetch(`/api/migracao/${encodeURIComponent(importId)}/academico/backfill?escola_id=${encodeURIComponent(escolaId)}`, { method: "POST" });
+      const resStruct = await fetch(`/api/migracao/${encodeURIComponent(importId)}/academico/backfill?escola_id=${encodeURIComponent(escolaId)}&staging_revision=${encodeURIComponent(stagingRevision ?? "")}`, { method: "POST" });
       if (!resStruct.ok) {
         const j = await resStruct.json().catch(() => ({}));
         throw new Error(j?.error || "Erro ao criar estrutura acadêmica.");
       }
-      // Ofertas (opcional) — não falha o fluxo se der erro
-      try {
-        await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/academico/offers/backfill`, { method: "POST" });
-      } catch (_) {}
+      // Curriculum offers belong to the official academic configuration flow; no separate unscoped write here.
       toastSuccess("Estrutura criada com sucesso.");
       setSuccess(true);
       // Recarrega preview para refletir estado atual (opcional)
