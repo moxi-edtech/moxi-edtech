@@ -175,5 +175,6 @@ test("student edit and collections do not select or serialize arbitrary student 
   assert.match(profile, /recordAvailable \? studentRecordPatch/);
   assert.match(editor, /student_record: null, intake_context: null/);
   assert.match(editor, /!offlineMeta\.fromCache && form\.student_record != null/);
+  assert.match(editor, /!offlineMeta\.fromCache && form\?\.student_record != null/);
   assert.doesNotMatch(collections, /aluno:alunos\(\*/);
 });

@@ -407,7 +407,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                     onChange={(e) => updateField('provincia', e.target.value)}
                   />
                 </div>
-                {!offlineMeta.fromCache && form.student_record != null && (
+                {!offlineMeta.fromCache && form?.student_record != null && (
                   <StudentRecordFields value={studentRecord} disabled={saving}
                     onChange={(key, value) => setStudentRecord(prev => ({ ...prev, [key]: value }))} />
                 )}

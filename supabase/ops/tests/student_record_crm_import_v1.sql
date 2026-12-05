@@ -19,6 +19,18 @@ CREATE TABLE public.app_plan_limits(plan text PRIMARY KEY,max_alunos int);
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano int,ativo boolean DEFAULT true);
 CREATE TABLE public.alunos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,import_id uuid,deleted_at timestamptz,nome text,nome_completo text,data_nascimento date,numero_processo_legado text,bi_numero text,nif text,sexo text,telefone text,encarregado_nome text,encarregado_telefone text,encarregado_email text,naturalidade text,provincia text,pai_nome text,mae_nome text,encarregado_relacao text,email text,campos_extras jsonb,status text,updated_at timestamptz);
 CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,deleted_at timestamptz,role text,escola_id uuid);
+CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text);
+CREATE TABLE auth.users(id uuid PRIMARY KEY,banned_until timestamptz);
+CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid,not_after timestamptz);
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
+CREATE FUNCTION public.raa_has_exact_school_role(p_escola_id uuid,p_roles text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT auth.uid() IS NOT NULL AND EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() AND eu.papel=ANY(p_roles))
+$$;
+INSERT INTO public.profiles VALUES('00000000-0000-0000-0000-000000000001',NULL,'secretaria','00000000-0000-0000-0000-000000000010');
+INSERT INTO public.escola_users VALUES('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000001','secretaria');
+INSERT INTO auth.users VALUES('00000000-0000-0000-0000-000000000001',NULL);
+INSERT INTO auth.sessions VALUES('00000000-0000-0000-0000-000000000099','00000000-0000-0000-0000-000000000001',NULL);
+SELECT set_config('request.jwt.claims','{"session_id":"00000000-0000-0000-0000-000000000099","app_metadata":{"role":"super_admin"}}',false);
 CREATE TABLE public.candidaturas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,ano_letivo int,status text,matricula_id uuid,dados_candidato jsonb);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,import_id uuid,aluno_id uuid,turma_id uuid,ano_letivo int,status text,ativo boolean,session_id uuid,data_matricula date,numero_matricula text,data_inicio_financeiro date,UNIQUE(escola_id,aluno_id,ano_letivo));
 CREATE TABLE public.cursos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,codigo text,course_code text,nome text,status_aprovacao text,import_id uuid);

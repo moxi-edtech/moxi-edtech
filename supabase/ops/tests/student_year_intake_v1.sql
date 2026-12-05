@@ -9,9 +9,22 @@ CREATE FUNCTION public.user_has_role_in_school(uuid,text[]) RETURNS boolean LANG
 CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '00000000-0000-0000-0000-000000000010'::uuid $$;
 CREATE FUNCTION public.can_manage_historico_transitado(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT public.user_has_role_in_school($1,ARRAY['secretaria']) $$;
 CREATE FUNCTION public.is_staff_escola(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT public.user_has_role_in_school($1,ARRAY['secretaria']) $$;
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,deleted_at timestamptz,role text,escola_id uuid);
 CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,deleted_at timestamptz,nome text,numero_processo text,campos_extras jsonb);
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ano int NOT NULL,UNIQUE(escola_id,ano),ativo boolean DEFAULT false);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid,ano_letivo int);
+CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text);
+CREATE TABLE auth.users(id uuid PRIMARY KEY,banned_until timestamptz);
+CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid,not_after timestamptz);
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
+CREATE FUNCTION public.raa_has_exact_school_role(p_escola_id uuid,p_roles text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT auth.uid() IS NOT NULL AND EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() AND eu.papel=ANY(p_roles))
+$$;
+INSERT INTO public.profiles VALUES('00000000-0000-0000-0000-000000000001',NULL,'secretaria','00000000-0000-0000-0000-000000000010');
+INSERT INTO public.escola_users VALUES('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000001','secretaria');
+INSERT INTO auth.users VALUES('00000000-0000-0000-0000-000000000001',NULL);
+INSERT INTO auth.sessions VALUES('00000000-0000-0000-0000-000000000099','00000000-0000-0000-0000-000000000001',NULL);
+SELECT set_config('request.jwt.claims','{"session_id":"00000000-0000-0000-0000-000000000099","app_metadata":{"role":"super_admin"}}',false);
 CREATE TABLE public.candidaturas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,aluno_id uuid,ano_letivo int,status text,matricula_id uuid,dados_candidato jsonb);
 CREATE TABLE public.import_migrations(id uuid PRIMARY KEY,escola_id uuid NOT NULL,status text,processed_at timestamptz);
 CREATE TABLE public.staging_alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,import_id uuid,ano_letivo int,raw_data jsonb);
@@ -129,3 +142,21 @@ END $$;
 RESET ROLE;
 SELECT 'RAA_INTAKE_PROJECTION_FIXTURE_PASSED' AS result;
 
+
+-- The same signed claim is deliberately retained while membership/session is revoked.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+UPDATE public.escola_users SET papel='financeiro';
+SET ROLE authenticated;
+DO $$BEGIN
+ BEGIN PERFORM public.student_year_intake_get('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000020',NULL); RAISE EXCEPTION 'FINANCE_ONLY_OR_STALE_ADMIN_CLAIM_ACCEPTED'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+UPDATE public.escola_users SET papel='secretaria';
+DELETE FROM auth.sessions;
+SET ROLE authenticated;
+DO $$BEGIN
+ BEGIN PERFORM public.student_year_intake_get('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000020',NULL); RAISE EXCEPTION 'REVOKED_SESSION_ACCEPTED'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF EXISTS(SELECT 1 FROM public.candidaturas WHERE dados_candidato?'intake_context_v1') THEN RAISE EXCEPTION 'REVOKED_RAW_SOURCE_ACCESS'; END IF;
+END $$;
+RESET ROLE;
+SELECT 'STUDENT_PRIVATE_LIVE_AUTH_FIXTURE_PASSED';

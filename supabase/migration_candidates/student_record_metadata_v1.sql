@@ -67,6 +67,7 @@ BEGIN
  v_name_only:=p_patch?'nome' AND (p_patch-ARRAY['nome','nome_anterior']::text[])='{}'::jsonb;
  IF NOT coalesce(public.user_has_role_in_school(p_escola_id,
    CASE WHEN v_name_only THEN ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin','financeiro','admin_secretaria','admin_secretario','diretor']::text[] ELSE ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin','financeiro']::text[] END),false) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ IF p_patch?'student_record_patch' AND NOT internal.student_private_access_v1(p_escola_id) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
  PERFORM internal.student_identity_fence(p_escola_id);
  SELECT * INTO v_student FROM public.alunos WHERE id=p_aluno_id AND escola_id=p_escola_id AND deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'STUDENT_NOT_FOUND' USING ERRCODE='P0002'; END IF;
@@ -168,6 +169,8 @@ BEGIN
   IF auth.uid() IS NULL OR p_escola_id IS NULL OR p_escola_id IS DISTINCT FROM v_tenant_escola_id THEN
     RAISE EXCEPTION 'Acesso negado: escola inválida';
   END IF;
+
+  IF p_dados_candidato ?| ARRAY['student_record_patch','intake_context_patch'] AND NOT internal.student_private_access_v1(p_escola_id) THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
 
   BEGIN
     IF nullif(p_dados_candidato->>'curso_id', '') IS NOT NULL THEN

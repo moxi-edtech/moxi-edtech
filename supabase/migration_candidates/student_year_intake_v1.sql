@@ -34,18 +34,35 @@ REVOKE ALL ON FUNCTION internal.student_intake_context_merge(jsonb,jsonb) FROM P
 GRANT EXECUTE ON FUNCTION internal.student_intake_context_merge(jsonb,jsonb) TO authenticated;
 
 
+-- Compose the existing exact membership authority with a live identity/session
+-- check for the supplementary private data, not a JWT role or alias expansion.
+CREATE FUNCTION internal.student_private_access_v1(p_escola_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT coalesce(
+   auth.uid() IS NOT NULL AND p_escola_id IS NOT NULL
+   AND public.current_tenant_escola_id()=p_escola_id
+   AND EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND p.deleted_at IS NULL)
+   AND EXISTS(SELECT 1 FROM auth.users u WHERE u.id=auth.uid() AND (u.banned_until IS NULL OR u.banned_until<=now()))
+   AND EXISTS(SELECT 1 FROM auth.sessions s WHERE s.user_id=auth.uid()
+     AND s.id::text=auth.jwt()->>'session_id' AND (s.not_after IS NULL OR s.not_after>now()))
+   AND public.raa_has_exact_school_role(p_escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin','diretor','admin_secretaria','admin_secretario','secretaria_financeiro','admin_financeiro']::text[]),
+ false)
+$$;
+REVOKE ALL ON FUNCTION internal.student_private_access_v1(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION internal.student_private_access_v1(uuid) TO authenticated;
+
 -- Restrictive policies are ANDed with existing permissive policies. Preserve the
--- established operational admission group (including hybrid finance roles).
+-- established operational admission group (including existing hybrid operational roles; exclude finance-only).
 -- This does NOT certify the other existing student-table policies.
 CREATE POLICY candidaturas_new_intake_scope ON public.candidaturas AS RESTRICTIVE FOR ALL TO authenticated
  USING (NOT (coalesce(dados_candidato ? 'intake_context_v1',false) OR coalesce((dados_candidato->'campos_extras') ? 'student_record_v1',false))
- OR (auth.uid() IS NOT NULL AND coalesce(public.user_has_role_in_school(escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin','financeiro','diretor','admin_secretaria','admin_secretario']::text[]),false)))
+ OR internal.student_private_access_v1(escola_id))
  WITH CHECK (NOT (coalesce(dados_candidato ? 'intake_context_v1',false) OR coalesce((dados_candidato->'campos_extras') ? 'student_record_v1',false))
- OR (auth.uid() IS NOT NULL AND coalesce(public.user_has_role_in_school(escola_id,ARRAY['secretaria','admin','admin_escola','staff_admin','financeiro','diretor','admin_secretaria','admin_secretario']::text[]),false)));
+ OR internal.student_private_access_v1(escola_id));
 
 CREATE POLICY staging_alunos_new_intake_scope ON public.staging_alunos AS RESTRICTIVE FOR SELECT TO authenticated
  USING (NOT coalesce(raw_data ? 'intake_context_v1' OR raw_data ? 'student_record_v1',false)
- OR (auth.uid() IS NOT NULL AND coalesce(public.is_staff_escola(escola_id),false)));
+ OR internal.student_private_access_v1(escola_id));
 
 -- Shared source projection; never grant clients raw admission/staging access here.
 CREATE FUNCTION internal.student_intake_sources(p_escola_id uuid,p_year integer,p_aluno_id uuid DEFAULT NULL)
@@ -73,8 +90,7 @@ CREATE FUNCTION klasse_private.student_year_intake_get(p_escola_id uuid,p_aluno_
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE yr int; n int; variants int; source_types int; one_source text; declaration jsonb; record_fields jsonb;
 BEGIN
- IF auth.uid() IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
- OR NOT coalesce(public.can_manage_historico_transitado(p_escola_id),false)
+ IF NOT internal.student_private_access_v1(p_escola_id)
  THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
  -- The same authorized projection supplies the dossier and existing edit reads.
  -- Never return the complete campos_extras document.
@@ -121,8 +137,7 @@ CREATE FUNCTION klasse_private.raa_intake_dependencies(p_escola_id uuid,p_ano_le
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE yr integer; result jsonb;
 BEGIN
- IF auth.uid() IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
-  OR NOT coalesce(public.can_manage_historico_transitado(p_escola_id),false)
+ IF NOT internal.student_private_access_v1(p_escola_id)
  THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
  IF p_offset IS NULL OR p_offset<0 OR p_offset>1000000 THEN RAISE EXCEPTION 'INVALID_OFFSET' USING ERRCODE='22023'; END IF;
  IF p_ano_letivo_id IS NULL THEN
