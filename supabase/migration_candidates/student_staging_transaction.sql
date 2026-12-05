@@ -241,4 +241,42 @@ $;
 REVOKE ALL ON FUNCTION public.matricular_em_massa(uuid,uuid,text,integer,text,text,integer,uuid),public.matricular_em_massa_por_turma(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.matricular_em_massa(uuid,uuid,text,integer,text,text,integer,uuid),public.matricular_em_massa_por_turma(uuid,uuid,uuid) TO authenticated;
 
+
+-- Deleting a source must be atomic and must never remove a processed source.
+CREATE FUNCTION klasse_private.discard_student_import(p_import_id uuid,p_escola_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE m public.import_migrations%ROWTYPE;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin']::text[]),false)
+ THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ SELECT * INTO m FROM public.import_migrations WHERE id=p_import_id AND escola_id=p_escola_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'NOT_ALLOWED' USING ERRCODE='42501'; END IF;
+ IF m.crm_source_upload_id IS NOT NULL OR m.status NOT IN ('uploaded','validado') OR m.processed_at IS NOT NULL
+ OR EXISTS(SELECT 1 FROM public.alunos WHERE escola_id=p_escola_id AND import_id=p_import_id)
+ OR EXISTS(SELECT 1 FROM public.matriculas WHERE escola_id=p_escola_id AND import_id=p_import_id)
+ OR EXISTS(SELECT 1 FROM public.cursos WHERE escola_id=p_escola_id AND import_id=p_import_id)
+ OR EXISTS(SELECT 1 FROM public.turmas WHERE escola_id=p_escola_id AND import_id=p_import_id)
+ THEN RAISE EXCEPTION 'STAGING_CONFLICT' USING ERRCODE='40001'; END IF;
+ DELETE FROM public.import_errors WHERE import_id=p_import_id;
+ DELETE FROM public.staging_alunos WHERE import_id=p_import_id AND escola_id=p_escola_id;
+ DELETE FROM public.import_migrations WHERE id=p_import_id AND escola_id=p_escola_id;
+ RETURN jsonb_build_object('ok',true);
+END; $;
+REVOKE ALL ON FUNCTION klasse_private.discard_student_import(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION klasse_private.discard_student_import(uuid,uuid) TO authenticated;
+CREATE FUNCTION public.discard_student_import(p_import_id uuid,p_escola_id uuid)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $ SELECT klasse_private.discard_student_import(p_import_id,p_escola_id) $;
+REVOKE ALL ON FUNCTION public.discard_student_import(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.discard_student_import(uuid,uuid) TO authenticated;
+-- Table grants and RLS: clients cannot change state or fabricate error rows.
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON public.import_errors FROM PUBLIC,anon,authenticated;
+REVOKE DELETE,TRUNCATE ON public.import_migrations FROM PUBLIC,anon,authenticated;
+REVOKE TRUNCATE ON public.staging_alunos FROM PUBLIC,anon,authenticated;
+DROP POLICY IF EXISTS import_migrations_staff_write ON public.import_migrations;
+CREATE POLICY import_migrations_staff_write ON public.import_migrations FOR INSERT TO authenticated WITH CHECK (
+ auth.uid() IS NOT NULL AND created_by=auth.uid() AND status='uploaded' AND crm_source_upload_id IS NULL
+ AND staging_revision IS NULL AND processed_at IS NULL AND total_rows IS NULL AND imported_rows IS NULL AND error_rows IS NULL
+ AND coalesce(public.user_has_role_in_school(escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin']::text[]),false)
+);
+
 COMMIT;
