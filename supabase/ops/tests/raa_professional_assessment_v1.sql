@@ -39,6 +39,16 @@ BEGIN
  IF r#>>'{componentes,0,tipo}' IS DISTINCT FROM 'estagio' OR r#>>'{componentes,0,notas_registadas}' IS DISTINCT FROM '1'
  OR r->>'autoriza_conclusao' IS DISTINCT FROM 'false' OR r#>>'{componentes,1,estado}' IS DISTINCT FROM 'sem_vinculo'
  OR r->>'vinculos_por_reconciliar' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'curricular review mismatch %',r; END IF;
+ SET LOCAL ROLE authenticated;
+ r:=public.raa_professional_balcao_status_v1(e,m);
+ IF r#>>'{pap,estado}' IS DISTINCT FROM 'aguarda_activacao' OR r#>>'{pap,activacao_bloqueada}' IS DISTINCT FROM 'true'
+ OR r->>'vinculos_por_reconciliar' IS DISTINCT FROM '1'
+ THEN RAISE EXCEPTION 'professional summary mismatch %',r; END IF;
+ BEGIN
+ PERFORM public.raa_professional_balcao_status_v1('00000000-0000-4000-8000-000000000099',m);
+ RAISE EXCEPTION 'foreign professional summary accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ RESET ROLE;
  UPDATE public.notas SET is_isento=true;
  r:=internal.raa_professional_curricular_review_v1(e,m);
  IF r#>>'{componentes,0,estado}' IS DISTINCT FROM 'pendente_registos' THEN RAISE EXCEPTION 'exemption treated as evidence %',r; END IF;
