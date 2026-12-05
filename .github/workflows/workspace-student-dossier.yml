@@ -24,8 +24,12 @@ on:
       - "apps/web/src/lib/crm/student-intake.ts"
       - "supabase/migration_candidates/matricula_curricular_*.sql"
       - "supabase/ops/tests/matricula_curricular_selection_v1.sql"
+      - "supabase/ops/tests/matricula_curricular_concurrency.py"
+      - "apps/web/src/lib/pedagogico/pauta-*.ts"
+      - "apps/web/src/templates/pdf/ministerio/Pauta*V1.tsx"
       - "apps/web/src/lib/academico/matricula-curricular.ts"
       - "apps/web/tests/unit/matricula-curricular.spec.ts"
+      - "apps/web/tests/unit/curricular-pauta-render.spec.ts"
       - "supabase/migration_candidates/student_record_*.sql"
       - "supabase/migration_candidates/student_dossier_privacy_v1.sql"
       - "supabase/migration_candidates/student_year_intake_v1.sql"
@@ -59,7 +63,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Student switching, dossier parity and authorization guards
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts tests/unit/student-record-contract.spec.ts tests/unit/student-intake-context.spec.ts tests/unit/crm-student-intake.spec.ts tests/unit/matricula-curricular.spec.ts
+        run: node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts tests/unit/student-record-contract.spec.ts tests/unit/student-intake-context.spec.ts tests/unit/crm-student-intake.spec.ts tests/unit/matricula-curricular.spec.ts tests/unit/curricular-pauta-render.spec.ts
       - name: TypeScript
         # Full web typecheck needs more than the default Node ~2 GiB V8 heap.
         env:
@@ -115,3 +119,11 @@ jobs:
             psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated;'
           fi
           psql -h 127.0.0.1 -U postgres -d postgres -X -v ON_ERROR_STOP=1 -f "supabase/ops/tests/$FIXTURE.sql"
+      - name: Concurrent curricular selection and publication
+        if: matrix.fixture == 'matricula_curricular_selection_v1'
+        env:
+          PGPASSWORD: ${{ github.run_id }}
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: postgres
+        run: python3 supabase/ops/tests/matricula_curricular_concurrency.py

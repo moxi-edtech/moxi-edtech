@@ -11,6 +11,7 @@ import type { AlunoServicoFinanceiro } from "@/lib/financeiro/servicosPagamento"
 import type { DossierRole } from "@/components/aluno/DossierAcoes";
 import { DossierHistoricoTimelineSection } from "@/components/aluno/DossierHistoricoTimelineSection";
 import { DossierHistoricoTransitadoSection as DossierHistoricoTransitadoSectionClient } from "@/components/aluno/DossierHistoricoTransitadoSection";
+import { CurricularSelectionDialog } from "@/components/aluno/CurricularSelectionDialog";
 import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
 import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 import { QuickEditField } from "@/components/aluno/QuickEditField";
@@ -23,7 +24,7 @@ import {
   getEscolaParamFromPath,
 } from "@/lib/navigation";
 
-export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged, showComplementary = true }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void; showComplementary?: boolean }) {
+export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged, showComplementary = true, canEditCurricular = false }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void; showComplementary?: boolean; canEditCurricular?: boolean }) {
   const router = useRouter();
   const p = aluno.perfil;
   const matricula = aluno.matricula_atual;
@@ -45,9 +46,15 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
   return (
     <div className="space-y-4">
       <PushSettings escolaId={aluno.perfil.escola_id} />
-      {aluno.curriculo_matricula && (
+      {showComplementary && aluno.curriculo_matricula && (
         <section className="rounded-xl border border-border bg-card p-4">
-          <h3 className="mb-3 text-sm font-bold text-foreground">Disciplinas da matrícula</h3>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-foreground">Disciplinas da matrícula</h3>
+            {canEditCurricular && p.escola_id && matricula?.matricula_id && matricula.is_atual && (
+              <CurricularSelectionDialog key={matricula.matricula_id+":"+aluno.curriculo_matricula.revision} selection={aluno.curriculo_matricula} school={p.escola_id} student={aluno.id} enrollment={matricula.matricula_id}
+                onSaved={()=>{router.refresh();onNomeChanged?.();}} />
+            )}
+          </div>
           <div className="divide-y divide-border">
             {aluno.curriculo_matricula.items.map(item => (
               <div key={item.offering_id} className="flex items-center justify-between gap-3 py-2 text-sm">

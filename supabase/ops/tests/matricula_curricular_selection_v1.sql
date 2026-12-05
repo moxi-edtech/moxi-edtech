@@ -41,8 +41,89 @@ INSERT INTO public.curso_curriculos VALUES(public.fid(50),public.fid(10),public.
 INSERT INTO public.disciplinas_catalogo VALUES(public.fid(51),public.fid(10),'Matemática'),(public.fid(52),public.fid(10),'Inglês'),(public.fid(53),public.fid(10),'Francês');
 INSERT INTO public.curso_matriz SELECT public.fid(60+i),public.fid(10),public.fid(50),public.fid(50+i),public.fid(41),public.fid(42),i=1,true FROM generate_series(1,3)i;
 INSERT INTO public.turma_disciplinas SELECT public.fid(70+i),public.fid(10),public.fid(40),public.fid(60+i) FROM generate_series(1,3)i;
+CREATE TABLE IF NOT EXISTS internal.boletim_refresh_state (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  dirty_version bigint NOT NULL DEFAULT 1 CHECK (dirty_version >= 0),
+  refreshed_version bigint NOT NULL DEFAULT 0 CHECK (refreshed_version >= 0),
+  last_refreshed_at timestamptz,
+  CHECK (refreshed_version <= dirty_version)
+);
+
+REVOKE ALL ON TABLE internal.boletim_refresh_state FROM PUBLIC, anon, authenticated, service_role;
+
+INSERT INTO internal.boletim_refresh_state(singleton,dirty_version,refreshed_version)
+VALUES (true,1,0)
+ON CONFLICT (singleton) DO NOTHING;
+
+-- Changes are transactional: failed academic writes cannot invalidate the MV.
+-- A single low-cost UPDATE per SQL statement avoids per-student trigger overhead.
+CREATE OR REPLACE FUNCTION internal.mark_boletim_dirty()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+BEGIN
+  UPDATE internal.boletim_refresh_state
+  SET dirty_version = dirty_version + 1
+  WHERE singleton;
+  RETURN NULL;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION internal.mark_boletim_dirty() FROM PUBLIC, anon, authenticated, service_role;
+
+
 \ir ../../migration_candidates/matricula_curricular_selection_v1.sql
 \ir ../../migration_candidates/matricula_curricular_academic_boundary_v1.sql
+CREATE MATERIALIZED VIEW internal.mv_boletim_por_matricula AS SELECT m.id AS matricula_id,o.offering_id FROM public.matriculas m CROSS JOIN LATERAL internal.matricula_curricular_offers_v1(m.escola_id,m.id) o WHERE o.selected;
+CREATE UNIQUE INDEX fixture_boletim_idx ON internal.mv_boletim_por_matricula(matricula_id,offering_id);
+CREATE OR REPLACE FUNCTION internal.refresh_boletim_if_dirty(p_force boolean DEFAULT false)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_dirty bigint;
+  v_refreshed bigint;
+  v_last_at timestamptz;
+BEGIN
+  -- Avoid overlapping automatic/maintenance refreshes without locking writes
+  -- to academic source tables during the expensive MV operation.
+  IF p_force THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(184103, 91);
+  ELSIF NOT pg_catalog.pg_try_advisory_xact_lock(184103, 91) THEN
+    RETURN 'busy';
+  END IF;
+
+  SELECT dirty_version,refreshed_version,last_refreshed_at
+  INTO v_dirty,v_refreshed,v_last_at
+  FROM internal.boletim_refresh_state
+  WHERE singleton;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Boletim change tracking not initialized';
+  END IF;
+
+  -- 24h safety reconciliation catches rare operations bypassing normal triggers
+  -- (e.g. restore/replication), without hourly writes while the school is idle.
+  IF NOT p_force AND v_dirty = v_refreshed
+     AND v_last_at IS NOT NULL
+     AND v_last_at > pg_catalog.clock_timestamp() - interval '24 hours'
+  THEN
+    RETURN 'unchanged';
+  END IF;
+
+  REFRESH MATERIALIZED VIEW CONCURRENTLY internal.mv_boletim_por_matricula;
+
+  -- Snapshot was taken before REFRESH. If a concurrent academic transaction
+  -- committed meanwhile, its version remains higher and the next cron retries.
+  UPDATE internal.boletim_refresh_state
+  SET refreshed_version = GREATEST(refreshed_version, v_dirty),
+      last_refreshed_at = pg_catalog.clock_timestamp()
+  WHERE singleton;
+
+  RETURN 'refreshed';
+END;
+$fn$;
+REVOKE ALL ON FUNCTION internal.refresh_boletim_if_dirty(boolean)
+FROM PUBLIC,anon,authenticated,service_role;
+
+
 SET ROLE authenticated;
 SELECT set_config('request.test.actor',public.fid(1)::text,false);
 DO $$ BEGIN
@@ -104,3 +185,42 @@ DO $$ BEGIN
  IF has_table_privilege('authenticated','internal.matricula_curricular_opcoes','SELECT') OR has_table_privilege('authenticated','internal.matricula_curricular_opcoes','INSERT') THEN RAISE EXCEPTION 'DIRECT_ACCESS'; END IF;
 END $$;
 SELECT 'MATRICULA_CURRICULAR_SELECTION_FIXTURE_PASSED';
+
+-- Existing dirty version is advanced by option DML; refresh uses existing
+-- production function on a reduced eligibility-only fixture MV.
+DO $$ DECLARE dirty bigint; refreshed bigint; BEGIN
+ SELECT dirty_version,refreshed_version INTO dirty,refreshed FROM internal.boletim_refresh_state WHERE singleton;
+ IF dirty<=refreshed THEN RAISE EXCEPTION 'SELECTION_DID_NOT_INVALIDATE'; END IF;
+ IF (public.matricula_curricular_get_v1(public.fid(10),public.fid(20))->>'boletim_ready')::boolean THEN RAISE EXCEPTION 'STALE_VIEW_READY'; END IF;
+ IF internal.refresh_boletim_if_dirty() <> 'refreshed' THEN RAISE EXCEPTION 'REFRESH_FAILED'; END IF;
+ IF NOT (public.matricula_curricular_get_v1(public.fid(10),public.fid(20))->>'boletim_ready')::boolean THEN RAISE EXCEPTION 'FRESH_VIEW_NOT_READY'; END IF;
+ IF EXISTS(SELECT 1 FROM internal.mv_boletim_por_matricula WHERE matricula_id=public.fid(20) AND offering_id=public.fid(73)) THEN RAISE EXCEPTION 'STALE_UNSELECTED_OFFER'; END IF;
+ IF internal.refresh_boletim_if_dirty() <> 'unchanged' THEN RAISE EXCEPTION 'DUPLICATE_REFRESH'; END IF;
+END $$;
+SELECT 'CURRICULAR_REFRESH_FIXTURE_PASSED';
+
+-- Separate enrollment without academic evidence; remap exact matrix identities.
+INSERT INTO public.turmas VALUES(public.fid(44),public.fid(10),public.fid(30),public.fid(30),public.fid(41),public.fid(42),'ativo','ABERTO'),
+(public.fid(45),public.fid(10),public.fid(30),public.fid(30),public.fid(41),public.fid(42),'ativo','ABERTO');
+INSERT INTO public.turma_disciplinas SELECT public.fid(100+i),public.fid(10),public.fid(44),public.fid(60+i) FROM generate_series(1,3)i;
+INSERT INTO public.turma_disciplinas VALUES(public.fid(111),public.fid(10),public.fid(45),public.fid(61));
+INSERT INTO public.matriculas VALUES(public.fid(22),public.fid(10),public.fid(40),public.fid(30),true,'ativo');
+SELECT set_config('request.test.actor',public.fid(1)::text,false);
+DO $$ DECLARE r jsonb; v uuid; BEGIN
+ r:=public.matricula_curricular_set_v1(public.fid(10),public.fid(22),NULL,ARRAY[public.fid(72)]);
+ v:=(r->>'revision')::uuid;
+ BEGIN UPDATE public.matriculas SET turma_id=public.fid(45) WHERE id=public.fid(22); RAISE EXCEPTION 'INCOMPATIBLE_TRANSFER'; EXCEPTION WHEN check_violation THEN NULL; END;
+ IF (public.matricula_curricular_get_v1(public.fid(10),public.fid(22))->>'revision')::uuid<>v THEN RAISE EXCEPTION 'FAILED_MOVE_CHANGED_REVISION'; END IF;
+ UPDATE public.matriculas SET turma_id=public.fid(44) WHERE id=public.fid(22);
+ r:=public.matricula_curricular_get_v1(public.fid(10),public.fid(22));
+ IF (r->>'revision')::uuid=v OR NOT internal.matricula_curricular_eligible_v1(public.fid(10),public.fid(22),public.fid(102))
+ OR internal.matricula_curricular_eligible_v1(public.fid(10),public.fid(22),public.fid(103)) THEN RAISE EXCEPTION 'TRANSFER_SELECTION_LOST'; END IF;
+END $$;
+INSERT INTO public.periodos_letivos VALUES(public.fid(95),public.fid(10),public.fid(30));
+INSERT INTO public.pautas_oficiais VALUES(public.fid(10),public.fid(44),public.fid(95),'PROCESSING');
+DO $$ DECLARE v uuid; BEGIN
+ v:=(public.matricula_curricular_get_v1(public.fid(10),public.fid(22))->>'revision')::uuid;
+ BEGIN PERFORM public.matricula_curricular_set_v1(public.fid(10),public.fid(22),v,ARRAY[public.fid(103)]); RAISE EXCEPTION 'EDIT_DURING_PUBLICATION'; EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN UPDATE public.matriculas SET turma_id=public.fid(40) WHERE id=public.fid(22); RAISE EXCEPTION 'MOVE_DURING_PUBLICATION'; EXCEPTION WHEN check_violation THEN NULL; END;
+END $$;
+SELECT 'CURRICULAR_TRANSFER_AND_PUBLICATION_RESERVATION_PASSED';

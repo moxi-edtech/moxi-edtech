@@ -7,7 +7,7 @@ const itemSchema = z.object({
   obrigatoria: z.boolean(), selected: z.boolean(),
 });
 export const curricularSelectionSchema = z.object({
-  enabled: z.boolean(), revision: z.string().uuid().nullable(), items: z.array(itemSchema),
+  enabled: z.boolean(), boletim_ready: z.boolean().optional(), revision: z.string().uuid().nullable(), items: z.array(itemSchema),
 }).refine(value => value.items.every(item => !item.obrigatoria || item.selected), "Disciplina obrigatória excluída");
 export type CurricularSelection = z.infer<typeof curricularSelectionSchema>;
 export function curricularSelectionEnabled() {
@@ -38,4 +38,25 @@ export async function filterCurricularRoster(db: SupabaseClient<Database>, escol
   const allowed = new Set(z.array(z.string().uuid()).parse(data));
   if ([...allowed].some(id => !ids.includes(id))) throw new Error("CURRICULAR_ROSTER_SCOPE_MISMATCH");
   return allowed;
+}
+
+// Official documents reuse the authorized projection. Bounded concurrency;
+// no alternative curriculum resolver or local inference from missing grades.
+export async function loadDocumentCurricularSelections(db: SupabaseClient<Database>, school: string, ids: string[], requireFreshBoletim = false) {
+  const result = new Map<string, CurricularSelection>();
+  if (!curricularSelectionEnabled()) return result;
+  for (let offset=0; offset<ids.length; offset+=5) {
+    await Promise.all(ids.slice(offset,offset+5).map(async id=>{
+      const selection=await loadCurricularSelection(db,school,id);
+      if (!selection) throw new Error("Selecção curricular indisponível.");
+      if (requireFreshBoletim && selection.revision && selection.boletim_ready !== true)
+        throw new Error("Boletim em actualização. Tente emitir novamente após a actualização.");
+      result.set(id,selection);
+    }));
+  }
+  return result;
+}
+export function documentSubjectEligible(selections: Map<string,CurricularSelection>, enrollment:string, subject:string) {
+  const selection=selections.get(enrollment);
+  return !selection || selection.items.some(item=>item.selected&&item.disciplina_id===subject);
 }

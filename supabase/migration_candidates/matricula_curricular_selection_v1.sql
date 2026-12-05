@@ -13,6 +13,9 @@ CREATE TABLE internal.matricula_curricular_opcoes (
  selected boolean NOT NULL,
  PRIMARY KEY(matricula_id,turma_disciplina_id)
 );
+-- Reuse transactional, statement-level invalidation and existing cron.
+CREATE TRIGGER trg_klasse_boletim_dirty AFTER INSERT OR UPDATE OR DELETE ON internal.matricula_curricular_opcoes
+ FOR EACH STATEMENT EXECUTE FUNCTION internal.mark_boletim_dirty();
 CREATE INDEX matricula_curricular_opcoes_offer_idx ON internal.matricula_curricular_opcoes(turma_disciplina_id,matricula_id);
 ALTER TABLE internal.matricula_curricular_opcoes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON internal.matricula_curricular_opcoes FROM PUBLIC,anon,authenticated,service_role;
@@ -88,7 +91,10 @@ BEGIN
    'nome',d.nome,'obrigatoria',f.obrigatoria,'selected',f.selected) ORDER BY d.nome,f.offering_id),'[]'::jsonb)
  INTO items FROM internal.matricula_curricular_offers_v1(m.escola_id,m.id) f
  JOIN public.disciplinas_catalogo d ON d.id=f.disciplina_id AND d.escola_id=m.escola_id;
- RETURN jsonb_build_object('enabled',internal.matricula_curricular_enabled_v1(),'revision',rev,'items',items);
+ RETURN jsonb_build_object('enabled',internal.matricula_curricular_enabled_v1(),'revision',rev,'items',items)
+ || CASE WHEN internal.student_private_access_v1(p_escola_id)
+ THEN jsonb_build_object('boletim_ready',CASE WHEN n=0 THEN true ELSE coalesce((SELECT refreshed_version=dirty_version FROM internal.boletim_refresh_state WHERE singleton),false) END)
+ ELSE '{}'::jsonb END;
 END $$;
 REVOKE ALL ON FUNCTION klasse_private.matricula_curricular_get_v1(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION klasse_private.matricula_curricular_get_v1(uuid,uuid) TO authenticated;
@@ -111,11 +117,14 @@ BEGIN
  IF p_selected IS NULL OR cardinality(p_selected)>100 OR array_position(p_selected,NULL) IS NOT NULL OR
     cardinality(p_selected)<>(SELECT count(DISTINCT x) FROM unnest(p_selected) x)
  THEN RAISE EXCEPTION 'INVALID_SELECTION' USING ERRCODE='22023'; END IF;
- SELECT * INTO m FROM public.matriculas WHERE id=p_matricula_id AND escola_id=p_escola_id FOR UPDATE;
+ SELECT * INTO m FROM public.matriculas WHERE id=p_matricula_id AND escola_id=p_escola_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'ENROLLMENT_NOT_EDITABLE' USING ERRCODE='23514'; END IF;
+ SELECT * INTO t FROM public.turmas WHERE id=m.turma_id AND escola_id=m.escola_id FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'CURRICULAR_CONTEXT_NOT_EDITABLE' USING ERRCODE='23514'; END IF;
+ SELECT * INTO m FROM public.matriculas WHERE id=p_matricula_id AND escola_id=p_escola_id AND turma_id=t.id FOR UPDATE;
  IF NOT FOUND OR NOT coalesce(m.ativo,false) OR coalesce(m.status,'') NOT IN ('ativo','ativa','matriculado','active') OR m.session_id IS NULL
  THEN RAISE EXCEPTION 'ENROLLMENT_NOT_EDITABLE' USING ERRCODE='23514'; END IF;
- SELECT * INTO t FROM public.turmas WHERE id=m.turma_id AND escola_id=m.escola_id FOR SHARE;
- IF NOT FOUND OR t.session_id IS DISTINCT FROM m.session_id OR t.ano_letivo_id IS DISTINCT FROM m.session_id
+ IF t.session_id IS DISTINCT FROM m.session_id OR t.ano_letivo_id IS DISTINCT FROM m.session_id
  OR t.status_validacao IS DISTINCT FROM 'ativo' OR lower(coalesce(t.status_fecho,'')) NOT IN ('aberto','open')
  OR NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=m.session_id AND y.escola_id=m.escola_id AND y.ativo)
  THEN RAISE EXCEPTION 'CURRICULAR_CONTEXT_NOT_EDITABLE' USING ERRCODE='23514'; END IF;
@@ -153,7 +162,7 @@ BEGIN
  JOIN public.periodos_letivos pl ON pl.id=x.periodo_letivo_id AND pl.escola_id=x.escola_id
  WHERE x.escola_id=m.escola_id AND td.turma_id=m.turma_id AND pl.ano_letivo_id=m.session_id)
  OR EXISTS(SELECT 1 FROM public.pautas_oficiais x JOIN public.periodos_letivos pl ON pl.id=x.periodo_letivo_id AND pl.escola_id=x.escola_id
- WHERE x.escola_id=m.escola_id AND x.turma_id=m.turma_id AND pl.ano_letivo_id=m.session_id AND x.status='SUCCESS')
+ WHERE x.escola_id=m.escola_id AND x.turma_id=m.turma_id AND pl.ano_letivo_id=m.session_id AND x.status IN ('PROCESSING','SUCCESS'))
  THEN RAISE EXCEPTION 'CURRICULAR_EVIDENCE_EXISTS' USING ERRCODE='23514'; END IF;
  rev:=gen_random_uuid();
  DELETE FROM internal.matricula_curricular_opcoes WHERE matricula_id=m.id;
