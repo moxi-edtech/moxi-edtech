@@ -76,3 +76,33 @@ Evidências no Mac, PostgreSQL 17.7, instâncias descartáveis, dados sintético
 - Backfill só cria turmas com curso aprovado, classe oficial e currículo publicado com matriz. Não cria cursos fictícios nem chama backfill geral de ofertas. A interface sinaliza dependências e permite escolha explícita de apenas cadastro. A migração com matrícula exige contexto académico consistente no banco.
 - Descarte transaccional do ledger só de lotes sem efeitos derivados; limpeza do Storage ocorre depois, não antes. Falha de limpeza pode deixar objecto órfão, sinalizado na resposta; homologação Storage/cleanup ainda pendente.
 - SQL permanece candidato até a última execução integral e confirmação do CI. Não houve aplicação no Supabase de produção, merge ou deploy.
+
+
+## P1 — Student Records V2: primeira entrega cadastral
+
+### Contrato canónico
+Reutilizar alunos.campos_extras e candidaturas.dados_candidato.campos_extras, com namespace reservado student_record_v1. Não criar uma tabela genérica EAV nem replicar dados em profiles/Auth. A profissão é inicialmente um dado descritivo do encarregado registado na ficha, não uma nova entidade de encarregado; validar futura migração para encarregados/aluno_encarregados.
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| documento_data_emissao | data ISO YYYY-MM-DD ou null | data civil válida, >= 1900 |
+| documento_data_validade | data ISO YYYY-MM-DD ou null | não antecede a emissão; vencido é informação, não bloqueia a admissão |
+| documento_local_emissao | texto até 120 ou null | não confundir com a naturalidade/província já existente |
+| encarregado_profissao | texto até 120 ou null | opcional; não usar como regra de acesso ou financeira |
+
+- Biblioteca apps/web/src/lib/student-records/contract.ts e componente StudentRecordFields partilhado pela ficha rápida (AlunoProfilePanel), ficha integral de edição, admissão walk-in e confirmação/conversão (AdmissaoConversionSheet).
+- API PATCH aluno e POST draft aceitam student_record_patch tipado: chave omitida preserva; null limpa. Não fazer read-modify-write de JSON no browser.
+- Candidato supabase/migration_candidates/student_record_metadata_v1.sql acrescenta helpers JSON puros, validações de data e merge na operação existente student_integrity_edit sob lock de identidade e linha. Preserva namespace nas alterações genéricas de extras pelas RPCs modificadas; mudança de documento/encarregado no editor limpa dados associados salvo confirmação explícita no patch. O draft faz merge por chave no UPDATE da candidatura; conversão inicial copia os dados para aluno novo. Readmissão de aluno existente não sobrescreve automaticamente a ficha; conciliar divergências na ficha individual.
+- Não armazenar novos dados no cache local de rascunhos da admissão; edição integral de metadados exige ligação online. Rever restantes mecanismos de cache/offline, writers directos e alterações de identidade durante o draft antes do rollout. Não alterar autorização de escola nem sincronizar dados novos com Auth.
+- Teste apps/web/tests/unit/student-record-contract.spec.ts cobre diferenças, null, chaves não permitidas, datas e leitura legada. Teste SQL supabase/ops/tests/student_record_metadata_v1.sql: executado com sucesso em PostgreSQL 17.7 numa base descartável (helpers, sem aplicação das três funções de negócio). Falta validar RPCs efectivas ponta a ponta com roles/RLS, edição concorrente e conversão em PG17, CI da revisão final e promover migração em conjunto com web.
+
+### Entregas seguintes (não implementadas nesta primeira entrega)
+1. Proveniência/escola anterior, modalidade de ingresso, situação de confirmação e repetência: pertencem ao ingresso/matrícula/ano lectivo, não ao status operacional do aluno. Confrontar colunas e mecanismos de transição já existentes; não inventar matrículas históricas.
+2. Língua estrangeira e opcionais: mapear à matriz curricular e vincular por matrícula, respeitar currículo publicado; não transformar nomes livres em disciplinas canónicas.
+3. Dependências académicas: usar dependencias_academicas_transicao e evidências pedagógicas. A indicação da planilha é pendência curricular, não deficiência de saúde; exigir disciplina/ano de origem e revisão.
+4. Processo individual: separar presença do ficheiro em Storage de estado documental (entregue, em falta, em revisão, aceite) e requisitos por escola/ano; preservar uploads existentes. Observações com minimização de dados e acesso restrito.
+5. CRM e importação Excel: mapear campos tipados de identidade e encarregado, validar datas reais, preservar raw_data com acesso restrito, reconciliar o cabeçalho adicional e duplicados antes da promoção; garantir persistência de metadata no importador canónico sem sobrescrever alunos existentes.
+6. Paridade com cadastro manual, outros formulários de admissão pública e portais autorizados; integração e testes HTTP autenticados. Sem acesso professor/aluno/financeiro além do estritamente necessário; reavaliar permissões existentes de leitura.
+7. Homologar esquema efectivo e triggers, validação incremental, typecheck e CI integral. Não aplicar candidato em produção antes da aprovação.
+
+Decisão: entregar por fatias verificáveis; esta primeira entrega não conclui toda a ficha escolar nem os vínculos académicos. Nenhuma migração foi aplicada em produção.
