@@ -97,8 +97,8 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  const contacts=page.locator("details").filter({hasText:"Contactos dos responsáveis"});
  await contacts.locator("summary").click();
  await contacts.getByRole("button",{name:"Preparar correcção"}).click();
- await contacts.getByLabel("Telefone",{exact:true}).check();
  await contacts.getByLabel("Motivo da correcção").fill("Confirme o telefone");
+ await contacts.getByLabel("Telefone",{exact:true}).check();
  await contacts.getByRole("button",{name:"Pedir correcção"}).click();
  await contacts.getByText("Contactos dos responsáveis · A corrigir",{exact:true}).waitFor();
  await open();
