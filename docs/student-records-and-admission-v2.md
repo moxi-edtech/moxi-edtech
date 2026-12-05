@@ -45,3 +45,12 @@ P2: contacto alternativo/emergência, profissão opcional e morada se finalidade
 ## Decisões pendentes com a escola
 
 Confirmar se o número de aluno é número de processo; reconciliar as duplicidades e registo sem classe; identificar relação, profissão e contacto nas três colunas de encarregado; validar cursos/turnos/turmas, dependências e opções; confirmar preçário, bolsas e saldos de abertura separadamente. Só avançar para importação após revisão formal.
+
+## Progresso P0 — segunda etapa
+
+- Parser tradicional partilhado entre wizard e API, sem conversão XLSX → CSV → split. Preserva valores apresentados, datas tipadas e números das linhas da folha; CSV usa a interpretação de células do SheetJS. A coordenada de CSV corresponde à linha lógica da tabela, não à linha física de texto quando há campos multi-linha.
+- Duplicidade de títulos no importador tradicional é bloqueante: o CRM usa mapeamento posicional e permite revisão explícita. Não escolher automaticamente entre os dois Nº Aluno.
+- Validação de mapeamento e divergência de ano lectivo antes de qualquer limpeza de staging. Não descartar row_number nem ignorar erros de escrita; consultas de importação explicitamente delimitadas à escola.
+- Testes sintéticos para delimitadores, aspas, campos multi-linha, zeros à esquerda, datas inválidas e linhas vazias.
+- A substituição de staging ainda usa várias chamadas; requer RPC transaccional com autorização, bloqueio por importação e verificação de estados, incluindo concorrência com execução de importar_alunos_v4. Não afirmar que a importação já é atómica.
+- A paridade de atributos adicionais (filiação, naturalidade, proveniência etc.) ainda não está implementada; auditar o schema e os consumidores antes de migrar. CI da versão final e homologação autenticada ainda são gates.
