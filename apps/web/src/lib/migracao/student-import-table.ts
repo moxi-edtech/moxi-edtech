@@ -14,7 +14,7 @@ export function readStudentImportTable(input: ArrayBuffer | string, filename = "
     ? XLSX.read(input, { type: "string", raw: true, cellFormula: false })
     : XLSX.read(input, { type: "array", raw: true, cellFormula: false, cellDates: true, dateNF: "yyyy-mm-dd" });
   const name = workbook.SheetNames.find(n => n === "Importacao_Alunos" || n === "Lista_Professores") ?? workbook.SheetNames[0];
-  const sheet = name && workbook.Sheets[name];
+  const sheet = name ? workbook.Sheets[name] : undefined;
   if (!sheet?.["!ref"]) return { headers: [], rows: [] };
   const range = XLSX.utils.decode_range(sheet["!ref"]);
   if (range.e.c >= 120 || range.e.r >= 50005) throw new Error("Divida a lista em folhas de até 50.000 linhas e 120 colunas.");
