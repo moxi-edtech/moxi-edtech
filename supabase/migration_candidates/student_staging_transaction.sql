@@ -38,7 +38,7 @@ BEGIN
  DELETE FROM public.import_errors WHERE import_id=p_import_id;
  DELETE FROM public.staging_alunos WHERE import_id=p_import_id AND escola_id=p_escola_id;
  INSERT INTO public.staging_alunos(import_id,escola_id,row_number,nome,data_nascimento,telefone,bi,bi_numero,nif,email,encarregado_nome,encarregado_telefone,encarregado_email,sexo,numero_processo,curso_codigo,classe_numero,turno_codigo,turma_letra,turma_codigo,ano_letivo,numero_matricula,raw_data)
- SELECT p_import_id,p_escola_id,x.row_number,x.nome,x.data_nascimento,x.telefone,x.bi,x.bi_numero,x.nif,x.email,x.encarregado_nome,x.encarregado_telefone,x.encarregado_email,x.sexo,x.numero_processo,x.curso_codigo,x.classe_numero,x.turno_codigo,x.turma_letra,x.turma_codigo,p_ano_letivo,x.numero_matricula,x.raw_data
+ SELECT p_import_id,p_escola_id,x.row_number,x.nome,x.data_nascimento,x.telefone,x.bi,x.bi_numero,x.nif,x.email,x.encarregado_nome,x.encarregado_telefone,x.encarregado_email,x.sexo,x.numero_processo,coalesce(x.curso_codigo,split_part(x.turma_codigo,'-',1)),coalesce(x.classe_numero,CASE WHEN x.turma_codigo ~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3}$' THEN split_part(x.turma_codigo,'-',2)::int END),coalesce(x.turno_codigo,nullif(split_part(x.turma_codigo,'-',3),'')),coalesce(x.turma_letra,nullif(split_part(x.turma_codigo,'-',4),'')),x.turma_codigo,p_ano_letivo,x.numero_matricula,x.raw_data
  FROM jsonb_to_recordset(p_rows) AS x(row_number integer,nome text,data_nascimento date,telefone text,bi text,bi_numero text,nif text,email text,encarregado_nome text,encarregado_telefone text,encarregado_email text,sexo text,numero_processo text,curso_codigo text,classe_numero integer,turno_codigo text,turma_letra text,turma_codigo text,numero_matricula text,raw_data jsonb);
  GET DIAGNOSTICS inserted=ROW_COUNT;
  IF inserted<>n THEN RAISE EXCEPTION 'STAGING_COUNT_MISMATCH'; END IF;
@@ -73,6 +73,16 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'PLAN_NOT_CONFIRMED' USING ERRCODE='23514'; END IF;
  IF v_max IS NOT NULL AND (SELECT count(*) FROM public.alunos WHERE escola_id=p_escola_id AND deleted_at IS NULL)+m.total_rows>v_max
  THEN RAISE EXCEPTION 'PLAN_LIMIT' USING ERRCODE='23514'; END IF;
+ IF p_modo='migracao' AND EXISTS(
+ SELECT 1 FROM public.staging_alunos sa WHERE sa.import_id=p_import_id AND sa.escola_id=p_escola_id AND NOT EXISTS(
+ SELECT 1 FROM public.turmas t JOIN public.cursos c ON c.id=t.curso_id AND c.escola_id=t.escola_id
+ JOIN public.classes cl ON cl.id=t.classe_id AND cl.escola_id=t.escola_id AND cl.curso_id=c.id
+ JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=t.escola_id AND y.ano=t.ano_letivo
+ WHERE t.escola_id=p_escola_id AND t.ano_letivo=sa.ano_letivo AND t.turma_codigo=sa.turma_codigo AND t.ano_letivo_id=y.id
+ AND c.status_aprovacao='aprovado' AND c.course_code=sa.curso_codigo AND cl.numero=sa.classe_numero AND t.turno=sa.turno_codigo AND t.letra=sa.turma_letra
+ AND EXISTS(SELECT 1 FROM public.curso_curriculos cc JOIN public.curso_matriz cm ON cm.curso_curriculo_id=cc.id AND cm.escola_id=cc.escola_id AND cm.classe_id=cl.id
+ WHERE cc.escola_id=p_escola_id AND cc.curso_id=c.id AND cc.ano_letivo_id=y.id AND cc.status='published' AND (cc.classe_id IS NULL OR cc.classe_id=cl.id))
+ )) THEN RAISE EXCEPTION 'ACADEMIC_STRUCTURE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  SELECT * INTO STRICT r FROM public.importar_alunos_v4(p_import_id,p_escola_id,p_modo,p_data_inicio_financeiro);
  UPDATE public.import_migrations SET status=CASE WHEN r.ok AND r.errors=0 THEN 'imported' ELSE 'error' END,
  imported_rows=r.imported,error_rows=r.errors,processed_at=now() WHERE id=p_import_id AND escola_id=p_escola_id;
@@ -118,11 +128,12 @@ REVOKE ALL ON FUNCTION klasse_private.lock_student_import(uuid,uuid,uuid,boolean
 
 CREATE FUNCTION klasse_private.backfill_student_structure(p_import_id uuid,p_escola_id uuid,p_revision uuid,p_apply boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE m public.import_migrations%ROWTYPE; r record; c_id uuid; y_id uuid; c_count int; t_count int; n int; created_courses int:=0; created_turmas int:=0; invalid_count int; courses jsonb:='[]'; turmas jsonb:='[]'; missing_courses text[]:='{}';
+DECLARE m public.import_migrations%ROWTYPE; r record; c_id uuid; y_id uuid; cl_id uuid; curriculum_id uuid;
+ n int; t_count int; created_turmas int:=0; invalid_count int; courses jsonb:='[]'; turmas jsonb:='[]'; blocked jsonb:='[]'; missing_courses text[]:='{}'; reason text;
 BEGIN
  m:=klasse_private.lock_student_import(p_import_id,p_escola_id,p_revision,true);
  IF p_apply IS NULL THEN RAISE EXCEPTION 'INVALID_INPUT' USING ERRCODE='22023'; END IF;
- -- Do not return raw_data or student PII. No 1000-row cap.
+ -- Only structural identifiers are returned; no student PII or 1000-row cap.
  SELECT count(*) INTO invalid_count FROM public.staging_alunos s
  WHERE s.import_id=p_import_id AND s.escola_id=p_escola_id AND
  (s.turma_codigo IS NULL OR s.turma_codigo !~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3}$' OR s.ano_letivo IS NULL);
@@ -130,45 +141,54 @@ BEGIN
  FROM public.staging_alunos s WHERE s.import_id=p_import_id AND s.escola_id=p_escola_id
  AND s.turma_codigo ~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3}$' AND s.ano_letivo IS NOT NULL ORDER BY 1,2
  LOOP
+  reason:=NULL; c_id:=NULL; cl_id:=NULL; curriculum_id:=NULL;
   SELECT count(*),(array_agg(a.id))[1] INTO n,y_id FROM public.anos_letivos a WHERE a.escola_id=p_escola_id AND a.ano=r.ano;
   IF n<>1 THEN RAISE EXCEPTION 'ACADEMIC_YEAR_AMBIGUOUS' USING ERRCODE='23514'; END IF;
-  SELECT count(*),(array_agg(c.id))[1] INTO c_count,c_id FROM public.cursos c WHERE c.escola_id=p_escola_id AND (c.course_code=r.course OR c.codigo=r.course);
-  IF c_count>1 THEN RAISE EXCEPTION 'COURSE_AMBIGUOUS' USING ERRCODE='23514'; END IF;
-  IF c_count=0 THEN
+  SELECT count(*),(array_agg(c.id))[1] INTO n,c_id FROM public.cursos c WHERE c.escola_id=p_escola_id AND (c.course_code=r.course OR c.codigo=r.course);
+  IF n>1 THEN RAISE EXCEPTION 'COURSE_AMBIGUOUS' USING ERRCODE='23514'; END IF;
+  IF n=0 THEN
    IF NOT r.course=ANY(missing_courses) THEN
-    courses:=courses||jsonb_build_array(jsonb_build_object('codigo',r.course,'nome','Curso Importado '||r.course));
+    courses:=courses||jsonb_build_array(jsonb_build_object('codigo',r.course,'nome','Curso por configurar: '||r.course));
     missing_courses:=array_append(missing_courses,r.course);
    END IF;
-   IF p_apply THEN
-    INSERT INTO public.cursos(escola_id,codigo,course_code,nome,status_aprovacao,import_id)
-    VALUES(p_escola_id,r.course,r.course,'Curso Importado '||r.course,'rascunho',p_import_id)
-    ON CONFLICT DO NOTHING RETURNING id INTO c_id;
-    IF FOUND THEN created_courses:=created_courses+1;
-    ELSE
-     SELECT count(*),(array_agg(c.id))[1] INTO c_count,c_id FROM public.cursos c WHERE c.escola_id=p_escola_id AND (c.course_code=r.course OR c.codigo=r.course);
-     IF c_count<>1 THEN RAISE EXCEPTION 'COURSE_CONFLICT' USING ERRCODE='40001'; END IF;
-    END IF;
+   reason:='COURSE_NOT_CONFIGURED';
+  ELSIF NOT EXISTS(SELECT 1 FROM public.cursos c WHERE c.id=c_id AND c.status_aprovacao='aprovado') THEN
+   reason:='COURSE_NOT_APPROVED';
+  ELSE
+   SELECT count(*),(array_agg(c.id))[1] INTO n,cl_id FROM public.classes c WHERE c.escola_id=p_escola_id AND c.curso_id=c_id AND c.numero=split_part(r.code,'-',2)::int;
+   IF n<>1 THEN reason:='CLASS_NOT_CONFIGURED';
+   ELSE
+    SELECT cc.id INTO curriculum_id FROM public.curso_curriculos cc WHERE cc.escola_id=p_escola_id AND cc.curso_id=c_id AND cc.ano_letivo_id=y_id AND cc.status='published'
+    AND (cc.classe_id IS NULL OR cc.classe_id=cl_id) ORDER BY cc.created_at DESC LIMIT 1;
+    IF curriculum_id IS NULL OR NOT EXISTS(SELECT 1 FROM public.curso_matriz cm WHERE cm.escola_id=p_escola_id AND cm.curso_curriculo_id=curriculum_id AND cm.classe_id=cl_id)
+    THEN reason:='CURRICULUM_NOT_PUBLISHED'; END IF;
    END IF;
   END IF;
   SELECT count(*) INTO t_count FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND (t.turma_codigo=r.code OR t.turma_code=r.code);
-  IF t_count>1 OR EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND (t.turma_codigo=r.code OR t.turma_code=r.code) AND (c_id IS NULL OR t.curso_id IS DISTINCT FROM c_id OR t.ano_letivo_id IS DISTINCT FROM y_id))
-  THEN RAISE EXCEPTION 'TURMA_CONFLICT' USING ERRCODE='23514'; END IF;
+  IF t_count>1 THEN RAISE EXCEPTION 'TURMA_CONFLICT' USING ERRCODE='23514'; END IF;
+  IF t_count=1 AND NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND t.turma_codigo=r.code
+   AND t.curso_id=c_id AND t.classe_id=cl_id AND t.ano_letivo_id=y_id AND t.session_id=y_id AND t.classe_num=split_part(r.code,'-',2)::int AND t.turno=split_part(r.code,'-',3) AND t.letra=split_part(r.code,'-',4))
+  THEN reason:='TURMA_CONTEXT_REVIEW_REQUIRED'; END IF;
+  IF reason IS NOT NULL THEN
+   blocked:=blocked||jsonb_build_array(jsonb_build_object('turma_codigo',r.code,'ano_letivo',r.ano,'reason',reason));
+   CONTINUE;
+  END IF;
   IF t_count=0 THEN
    turmas:=turmas||jsonb_build_array(jsonb_build_object('nome',r.code,'turma_codigo',r.code,'ano_letivo',r.ano));
    IF p_apply THEN
-    INSERT INTO public.turmas(escola_id,nome,ano_letivo,ano_letivo_id,session_id,turno,curso_id,turma_codigo,turma_code,classe_num,letra,status_validacao,import_id,capacidade_maxima)
-    VALUES(p_escola_id,r.code,r.ano,y_id,y_id,split_part(r.code,'-',3),c_id,r.code,r.code,split_part(r.code,'-',2)::int,split_part(r.code,'-',4),'rascunho',p_import_id,70)
+    INSERT INTO public.turmas(escola_id,nome,ano_letivo,ano_letivo_id,session_id,turno,curso_id,classe_id,turma_codigo,turma_code,classe_num,letra,status_validacao,import_id,capacidade_maxima)
+    VALUES(p_escola_id,r.code,r.ano,y_id,y_id,split_part(r.code,'-',3),c_id,cl_id,r.code,r.code,split_part(r.code,'-',2)::int,split_part(r.code,'-',4),'rascunho',p_import_id,70)
     ON CONFLICT DO NOTHING;
     IF FOUND THEN created_turmas:=created_turmas+1;
     ELSE
-     IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND t.turma_codigo=r.code AND t.curso_id=c_id AND t.ano_letivo_id=y_id)
+     IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND t.turma_codigo=r.code AND t.curso_id=c_id AND t.classe_id=cl_id AND t.ano_letivo_id=y_id AND t.session_id=y_id)
      THEN RAISE EXCEPTION 'TURMA_CONFLICT' USING ERRCODE='40001'; END IF;
     END IF;
    END IF;
   END IF;
  END LOOP;
- RETURN jsonb_build_object('ok',true,'preview',jsonb_build_object('cursos',courses,'turmas',turmas,'ignored_count',invalid_count),
- 'created',jsonb_build_object('cursos',created_courses,'turmas',created_turmas,'ignored_rows',invalid_count));
+ RETURN jsonb_build_object('ok',true,'preview',jsonb_build_object('cursos',courses,'turmas',turmas,'blocked',blocked,'ignored_count',invalid_count),
+ 'created',jsonb_build_object('cursos',0,'turmas',created_turmas,'ignored_rows',invalid_count));
 END; $$;
 REVOKE ALL ON FUNCTION klasse_private.backfill_student_structure(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION klasse_private.backfill_student_structure(uuid,uuid,uuid,boolean) TO authenticated;
