@@ -504,6 +504,7 @@ export default function SuperAdminOnboardingPage() {
       }
 
       toast.success("Escola preparada com sucesso.");
+      if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
       workspace?.markChanged();
       loadData();
@@ -552,6 +553,7 @@ export default function SuperAdminOnboardingPage() {
       }
 
       toast.success("Escola criada e preparada com sucesso.");
+      if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
       workspace?.markChanged();
       loadData();

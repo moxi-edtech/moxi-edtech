@@ -1,3 +1,4 @@
+import {applyApprovedIntakeLogo} from "@/lib/crm/school-intake-logo";
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import type { DBWithRPC } from "@/types/supabase-augment";
@@ -86,6 +87,7 @@ export async function POST(
 
     const anoLetivoId = (payload?.provision as any)?.ano_letivo_id;
 
+    const logoProvisioning=await applyApprovedIntakeLogo(id,escolaId);
     let curriculumProvisioning: { ok: boolean; status: 'not_requested' | 'pending' | 'published'; message?: string } = { ok: true, status: 'not_requested' };
     const staffProvisioning: Array<Awaited<ReturnType<typeof provisionStaffContact>>> = [];
 
@@ -126,6 +128,7 @@ export async function POST(
       provision: payload?.provision ?? null,
       staffProvisioning,
       curriculumProvisioning,
+      logoProvisioning,
       ...effects,
     });
   } catch (err) {

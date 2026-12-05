@@ -1,3 +1,4 @@
+import {applyApprovedIntakeLogo} from "@/lib/crm/school-intake-logo";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
@@ -65,6 +66,7 @@ export async function POST(
     if (payload?.ok !== true) {
       return NextResponse.json({ ok: false, error: "Provisionamento não confirmado." }, { status: 409 });
     }
+    const logoProvisioning=await applyApprovedIntakeLogo(id,escola_id);
     let curriculumProvisioning: { ok: boolean; status: 'not_requested' | 'pending' | 'published'; message?: string } = { ok: true, status: 'not_requested' };
     const staffProvisioning: Array<Awaited<ReturnType<typeof provisionStaffContact>>> = [];
 
@@ -103,6 +105,7 @@ export async function POST(
       data,
       staffProvisioning,
       curriculumProvisioning,
+      logoProvisioning,
     });
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err.message || "Erro interno" }, { status: 500 });
