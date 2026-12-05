@@ -159,7 +159,7 @@ BEGIN
   END LOOP;
  END LOOP;
  v:=public.resolve_regime_academico_atributos('secundario',13,NULL,NULL,NULL,NULL,NULL);
- IF v->>'modalidade_tecnica' IS DISTINCT FROM 'por_confirmar' THEN RAISE EXCEPTION 'unclassified 13th accepted'; END IF;
+ IF v->>'modalidade_tecnica' IS DISTINCT FROM 'por_confirmar' OR v->>'subsistema' IS DISTINCT FROM 'por_confirmar' THEN RAISE EXCEPTION 'unclassified 13th accepted'; END IF;
  v:=public.resolve_regime_academico_atributos('eja',13,NULL,NULL,NULL,NULL,'tec_saude_analises');
  IF v->>'modalidade_tecnica' IS DISTINCT FROM 'por_confirmar' THEN RAISE EXCEPTION 'nonregular technical assumed'; END IF;
  v:=public.resolve_regime_academico_atributos('secundario',12,NULL,NULL,NULL,NULL,'tec_desconhecido');
