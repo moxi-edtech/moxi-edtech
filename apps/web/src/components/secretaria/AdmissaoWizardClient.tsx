@@ -120,11 +120,14 @@ function isJsonRecord(value: unknown): value is JsonRecord {
 
 import { readStudentRecord, studentRecordChanges, studentRecordPatchSchema, type StudentRecordForm } from "@/lib/student-records/contract";
 import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { readIntakeContext, intakeContextChanges, intakeContextSchema, type IntakeContextForm } from "@/lib/student-records/intake-context";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 
 type CandidaturaDraft = {
   nome_candidato?: string | null;
   dados_candidato?: {
     campos_extras?: unknown;
+    intake_context_v1?: unknown;
     telefone?: string | null;
     bi_numero?: string | null;
     tipo_documento?: string | null;
@@ -262,6 +265,7 @@ async function postJson<TResp>(
 
 type DraftIdentificacao = {
   studentRecord: StudentRecordForm;
+  intakeContext: IntakeContextForm;
   nome_candidato?: string;
   telefone?: string;
   bi_numero?: string;
@@ -300,6 +304,7 @@ function Step1Identificacao(props: {
 
   const [form, setForm] = useState<DraftIdentificacao>({
     studentRecord: readStudentRecord(null),
+    intakeContext: readIntakeContext(null),
     nome_candidato: "",
     telefone: "",
     bi_numero: "",
@@ -342,6 +347,7 @@ function Step1Identificacao(props: {
     if (!initialData) return;
     const hydratedForm: DraftIdentificacao = {
       studentRecord: readStudentRecord(initialData.dados_candidato?.campos_extras),
+      intakeContext: readIntakeContext(initialData.dados_candidato?.intake_context_v1),
       nome_candidato: initialData.nome_candidato ?? "",
       telefone: initialData.dados_candidato?.telefone ?? "",
       bi_numero: initialData.dados_candidato?.bi_numero ?? "",
@@ -405,7 +411,7 @@ function Step1Identificacao(props: {
     if (!hydrated || initialData || !isUuid(escolaId)) return;
     const cached = readLocalDraft(escolaId, draftScope);
     if (cached?.identificacao) {
-      setForm((prev) => ({ ...prev, ...cached.identificacao, studentRecord: prev.studentRecord }));
+      setForm((prev) => ({ ...prev, ...cached.identificacao, studentRecord: prev.studentRecord, intakeContext: prev.intakeContext }));
       const hasAny = Object.values(cached.identificacao).some(
         (value) =>
           (typeof value === "string" && value.trim() !== "") ||
@@ -501,7 +507,8 @@ function Step1Identificacao(props: {
         ? numeroDocumentoRaw
         : undefined;
 
-    const { studentRecord, ...baseForm } = form;
+    const { studentRecord, intakeContext, ...baseForm } = form;
+    const intakeChanges = intakeContextChanges(intakeContext, (persistedForm ?? initialFormSnapshot).intakeContext);
     const changes = studentRecordChanges(studentRecord, (persistedForm ?? initialFormSnapshot).studentRecord);
     // IMPORTANT: no nulls at root; null within the record patch clears a field.
     const clean = pickDefined({
@@ -517,6 +524,7 @@ function Step1Identificacao(props: {
       }),
       bi_numero: biNumero,
       student_record_patch: Object.keys(changes).length ? changes : undefined,
+      intake_context_patch: Object.keys(intakeChanges).length ? intakeChanges : undefined,
     });
 
     return clean;
@@ -527,7 +535,7 @@ function Step1Identificacao(props: {
     if (!isUuid(escolaId)) return false;
     if (!canEditDraft) return false;
     // only autosave if any field has content
-    const anyValue = Object.values(form.studentRecord).some(v => v.trim() !== "") || Object.values(form).some((v) => (typeof v === 'string' && v.trim() !== "") || (typeof v === 'boolean' && v !== false));
+    const anyValue = Object.values(form.intakeContext).some(v => v.trim() !== "") || Object.values(form.studentRecord).some(v => v.trim() !== "") || Object.values(form).some((v) => (typeof v === 'string' && v.trim() !== "") || (typeof v === 'boolean' && v !== false));
     return anyValue;
   }, [hydrated, escolaId, form, canEditDraft]);
 
@@ -547,6 +555,10 @@ function Step1Identificacao(props: {
 
       if (!studentRecordPatchSchema.safeParse(studentRecordChanges(form.studentRecord, (persistedForm ?? initialFormSnapshot).studentRecord)).success) {
         setError("Confira as datas e os dados complementares.");
+        return { ok: false as const };
+      }
+      if (!intakeContextSchema.safeParse(intakeContextChanges(form.intakeContext, (persistedForm ?? initialFormSnapshot).intakeContext)).success) {
+        setError("Confira os dados de ingresso.");
         return { ok: false as const };
       }
       const hash = JSON.stringify(payload);
@@ -594,7 +606,7 @@ function Step1Identificacao(props: {
     if (!hydrated || !isUuid(escolaId)) return;
     writeLocalDraft(escolaId, {
       candidaturaId,
-      identificacao: { ...debouncedForm, studentRecord: readStudentRecord(null) },
+      identificacao: { ...debouncedForm, studentRecord: readStudentRecord(null), intakeContext: readIntakeContext(null) },
     }, draftScope);
   }, [debouncedForm, hydrated, escolaId, draftScope, candidaturaId]);
 
@@ -979,6 +991,8 @@ function Step1Identificacao(props: {
         ) : null}
       </div>
 
+      <IntakeContextFields value={form.intakeContext} disabled={!canEditDraft}
+        onChange={(key, value) => setForm(prev => ({ ...prev, intakeContext: { ...prev.intakeContext, [key]: value } }))} />
       <div className="flex items-center justify-end gap-3">
         <button
           type="button"
