@@ -1,8 +1,8 @@
 "use client";
+import {useCrmVisibleRefresh} from "./useCrmVisibleRefresh";
 import {useEffect,useState,useRef} from "react";
 import {intakeLabels,type IntakeEntry} from "@/lib/crm/school-intake";
 import {contactRoles} from "@/lib/crm/school-contacts";
-import {useCrmVisibleRefresh} from "./useCrmVisibleRefresh";
 import {onboardingCoursesSchema} from "@/lib/crm/onboarding-courses";
 const labels:Record<string,string>={escola_nome:"Nome",escola_nif:"NIF",escola_provincia:"Província",escola_municipio:"Município",escola_morada:"Morada",escola_email:"E-mail",escola_tel:"Telefone",director_nome:"Director",director_tel:"Telefone do director"};
 function Details({entry}:{entry:IntakeEntry}){
