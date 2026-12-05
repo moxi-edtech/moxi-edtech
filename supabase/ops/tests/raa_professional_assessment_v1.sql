@@ -21,6 +21,10 @@ UPDATE public.classes SET numero=13,nome='13.ª Classe';
 UPDATE public.curso_curriculos SET ano_letivo_id='00000000-0000-4000-8000-000000000031';
 INSERT INTO public.curriculum_preset_subjects VALUES ('00000000-0000-4000-8000-000000000044','tec_construcao_civil','13ª Classe','estagio',true);
 UPDATE public.curso_matriz SET preset_subject_id='00000000-0000-4000-8000-000000000044';
+INSERT INTO public.curriculum_preset_subjects VALUES ('00000000-0000-4000-8000-000000000047','tec_construcao_civil','13ª Classe','projeto',true);
+INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,ativo,preset_subject_id)
+SELECT '00000000-0000-4000-8000-000000000048',escola_id,curso_id,classe_id,'00000000-0000-4000-8000-000000000049',curso_curriculo_id,true,'00000000-0000-4000-8000-000000000047'
+FROM public.curso_matriz WHERE id='00000000-0000-4000-8000-000000000043';
 INSERT INTO public.avaliacoes VALUES ('00000000-0000-4000-8000-000000000045','00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000082',2026,20);
 INSERT INTO public.notas VALUES ('00000000-0000-4000-8000-000000000046','00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000045','00000000-0000-4000-8000-000000000080',0,false);
 INSERT INTO storage.objects(id,bucket_id,name,version,metadata)
@@ -31,7 +35,8 @@ DECLARE e uuid:='00000000-0000-4000-8000-000000000010'; m uuid:='00000000-0000-4
 BEGIN
  r:=internal.raa_professional_curricular_review_v1(e,m);
  IF r#>>'{componentes,0,tipo}' IS DISTINCT FROM 'estagio' OR r#>>'{componentes,0,notas_registadas}' IS DISTINCT FROM '1'
- OR r->>'autoriza_conclusao' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'curricular review mismatch %',r; END IF;
+ OR r->>'autoriza_conclusao' IS DISTINCT FROM 'false' OR r#>>'{componentes,1,estado}' IS DISTINCT FROM 'sem_vinculo'
+ OR r->>'vinculos_por_reconciliar' IS DISTINCT FROM '1' THEN RAISE EXCEPTION 'curricular review mismatch %',r; END IF;
  UPDATE public.notas SET is_isento=true;
  r:=internal.raa_professional_curricular_review_v1(e,m);
  IF r#>>'{componentes,0,estado}' IS DISTINCT FROM 'pendente_registos' THEN RAISE EXCEPTION 'exemption treated as evidence %',r; END IF;
