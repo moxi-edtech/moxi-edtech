@@ -366,6 +366,9 @@ importers:
       resend:
         specifier: ^6.7.0
         version: 6.9.1(@react-email/render@2.0.4(react-dom@19.1.0(react@19.1.0))(react@19.1.0))
+      sharp:
+        specifier: 0.34.5
+        version: 0.34.5
       swr:
         specifier: ^2.4.1
         version: 2.4.1(react@19.1.0)

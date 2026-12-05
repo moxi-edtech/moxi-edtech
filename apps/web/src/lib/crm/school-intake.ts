@@ -17,6 +17,6 @@ export const schoolIntakeCommand=z.discriminatedUnion("section",[
  z.object({section:z.literal("estrutura"),revision,data:structureSchema}).strict(),
 ]);
 export type IntakeSection=z.infer<typeof intakeSection>;
-export type IntakeEntry={section:IntakeSection;revision:number;status:"pendente"|"aprovado"|"corrigir";data:unknown;reason:string|null;updated_at:string};
+export type IntakeEntry={section:IntakeSection;revision:number;status:"pendente"|"aprovado"|"corrigir";data:unknown;reason:string|null;updated_at:string;logo_preview?:string|null;has_logo?:boolean};
 export const intakeLabels={instituicao:"Dados institucionais",contactos:"Contactos dos responsáveis",estrutura:"Estrutura académica"} as const;
 export const intakeReviewSchema=z.object({section:intakeSection,revision:revision.min(1),decision:z.enum(["aprovado","corrigir"]),reason:z.string().trim().max(500),updated_at:z.string().datetime({offset:true}).nullable()}).strict().refine(v=>v.decision!=="corrigir"||v.reason.length>1);
