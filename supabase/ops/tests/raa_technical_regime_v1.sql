@@ -215,3 +215,30 @@ DO $$ DECLARE v jsonb; BEGIN
 END $$;
 RESET ROLE;
 SELECT 'RAA_TECHNICAL_REGIME_CONTRACT_FIXTURE_PASSED' AS marker;
+
+-- Catalog correction must not reclassify similar names, other grades, or
+-- nontechnical courses, and must not modify the original hours.
+CREATE TABLE public.curriculum_preset_subjects(
+ id integer PRIMARY KEY,preset_id text,grade_level text,name text,component text,subject_type text,weekly_hours integer,is_active boolean);
+CREATE TABLE public.curriculum_preset_subjects_expected(LIKE public.curriculum_preset_subjects);
+INSERT INTO public.curriculum_preset_subjects VALUES
+ (1,'tec_construcao_civil','13ª Classe','Estágio Curricular','TECNICA','projeto',20,true),
+ (2,'tec_construcao_civil','13ª Classe','Projecto Tecnológico','TECNICA','core',8,true),
+ (3,'tec_saude_analises','13ª Classe','Estágio Curricular','TECNICA','estagio',20,true),
+ (4,'tec_construcao_civil','12ª Classe','Estágio Curricular','TECNICA','core',4,true),
+ (5,'esg_puniv_cch','13ª Classe','Estágio Curricular','TECNICA','core',6,true),
+ (6,'tec_construcao_civil','13ª Classe','Desenho de Projecto','TECNICA','core',6,true),
+ (7,'tec_construcao_civil','13ª Classe','Estágio Curricular','TECNICA','core',20,false);
+INSERT INTO public.curriculum_preset_subjects_expected SELECT * FROM public.curriculum_preset_subjects WHERE is_active;
+\ir ../../migration_candidates/raa_technical_catalog_semantics_v1.sql
+\ir ../../migration_candidates/raa_technical_catalog_semantics_v1.sql
+DO $$ BEGIN
+ IF (SELECT array_agg(subject_type ORDER BY id) FROM public.curriculum_preset_subjects)
+ IS DISTINCT FROM ARRAY['estagio','projeto','estagio','core','core','core','core']::text[]
+ OR (SELECT array_agg(subject_type ORDER BY id) FROM public.curriculum_preset_subjects_expected)
+ IS DISTINCT FROM ARRAY['estagio','projeto','estagio','core','core','core']::text[]
+ OR (SELECT array_agg(weekly_hours ORDER BY id) FROM public.curriculum_preset_subjects)
+ IS DISTINCT FROM ARRAY[20,8,20,4,6,6,20]::integer[]
+ THEN RAISE EXCEPTION 'technical catalog correction scope regression'; END IF;
+END $$;
+SELECT 'RAA_TECHNICAL_CATALOG_SEMANTICS_FIXTURE_PASSED' AS marker;
