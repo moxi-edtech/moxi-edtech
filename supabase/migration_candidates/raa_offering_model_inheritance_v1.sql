@@ -4,11 +4,10 @@ BEGIN;
 ALTER TABLE public.turma_disciplinas ADD COLUMN avaliacao_modelo_snapshot jsonb;
 -- New offering contracts are immutable. NULL identifies a legacy offering;
 -- do not retroactively resolve it against a new model or a mutable preset.
-CREATE FUNCTION internal.raa_offering_model_contract_v1(p_school uuid,p_matrix uuid)
-RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path='' AS $$
+CREATE FUNCTION internal.raa_offering_assessment_type_v1(p_school uuid,p_matrix uuid)
+RETURNS text LANGUAGE plpgsql STABLE SET search_path='' AS $$
 DECLARE cm public.curso_matriz%ROWTYPE; cu public.cursos%ROWTYPE; ps public.curriculum_preset_subjects%ROWTYPE;
- chosen public.modelos_avaliacao%ROWTYPE; candidate_id uuid; source text; target text:='trimestral'; config public.configuracoes_escola%ROWTYPE;
- inherited_count integer; class_number integer; profile jsonb;
+ class_number integer; profile jsonb; target text:='trimestral';
 BEGIN
  SELECT * INTO cm FROM public.curso_matriz WHERE id=p_matrix AND escola_id=p_school;
  IF NOT FOUND THEN RAISE EXCEPTION 'RAA_MODEL_MATRIX_INVALID' USING ERRCODE='23514'; END IF;
@@ -23,11 +22,31 @@ BEGIN
  IF profile IS NOT NULL THEN
    IF profile->>'modalidade_tecnica' IS DISTINCT FROM 'formacao_media_tecnica_regular'
     OR ps.id IS NULL OR ps.is_active IS NOT TRUE OR ps.grade_level IS DISTINCT FROM class_number::text||'ª Classe' THEN
-     RETURN jsonb_build_object('version',1,'tipo','por_confirmar','estado','pendente_vinculo','modelo_id',NULL);
+     RETURN 'por_confirmar';
    ELSIF ps.subject_type='estagio' THEN target:='estagio';
    ELSIF ps.subject_type IS NULL OR ps.subject_type NOT IN ('core','projeto','eletivo') THEN
-     RETURN jsonb_build_object('version',1,'tipo','por_confirmar','estado','pendente_vinculo','modelo_id',NULL);
+     RETURN 'por_confirmar';
    END IF;
+ END IF;
+
+ RETURN target;
+END $$;
+REVOKE ALL ON FUNCTION internal.raa_offering_assessment_type_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.raa_offering_assessment_type_v1(uuid,uuid) TO authenticated,service_role;
+
+CREATE FUNCTION internal.raa_offering_model_contract_v1(p_school uuid,p_matrix uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path='' AS $$
+DECLARE cm public.curso_matriz%ROWTYPE; cu public.cursos%ROWTYPE;
+ chosen public.modelos_avaliacao%ROWTYPE; candidate_id uuid; source text; target text:='trimestral'; config public.configuracoes_escola%ROWTYPE;
+ inherited_count integer;
+BEGIN
+ SELECT * INTO cm FROM public.curso_matriz WHERE id=p_matrix AND escola_id=p_school;
+ IF NOT FOUND THEN RAISE EXCEPTION 'RAA_MODEL_MATRIX_INVALID' USING ERRCODE='23514'; END IF;
+ SELECT * INTO cu FROM public.cursos WHERE id=cm.curso_id AND escola_id=p_school;
+ IF NOT FOUND THEN RAISE EXCEPTION 'RAA_MODEL_COURSE_INVALID' USING ERRCODE='23514'; END IF;
+ target:=internal.raa_offering_assessment_type_v1(p_school,p_matrix);
+ IF target='por_confirmar' THEN
+   RETURN jsonb_build_object('version',1,'tipo','por_confirmar','estado','pendente_vinculo','modelo_id',NULL);
  END IF;
  IF cm.avaliacao_mode='custom' THEN
    candidate_id:=cm.avaliacao_modelo_id; source:='disciplina';
@@ -187,7 +206,7 @@ BEGIN
     WHERE td.escola_id=v_school AND t.curso_id=p_curso_id AND y.id=p_ano_letivo_id
       AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
       AND CASE WHEN td.avaliacao_modelo_snapshot IS NOT NULL THEN td.avaliacao_modelo_snapshot->>'tipo'='trimestral'
-        ELSE true END
+        ELSE internal.raa_offering_assessment_type_v1(v_school,cm.id)='trimestral' END
   ), periodos AS (
     SELECT id,numero FROM public.periodos_letivos WHERE escola_id=v_school AND ano_letivo_id=p_ano_letivo_id AND tipo='TRIMESTRE'
   ), tipos AS (SELECT unnest(ARRAY['MAC','NPP','NPT']) tipo)
