@@ -117,6 +117,9 @@ BEGIN
  IF NOT FOUND OR t.ano_letivo_id IS DISTINCT FROM m.session_id THEN RAISE EXCEPTION 'RAA_STAGE_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(p_escola::text||':'||t.curso_id::text||':'||t.ano_letivo_id::text,0));
  SELECT * INTO t FROM public.turmas WHERE id=m.turma_id AND escola_id=p_escola FOR UPDATE;
+ IF NOT FOUND OR NOT EXISTS(SELECT 1 FROM public.matriculas x WHERE x.id=m.id AND x.escola_id=p_escola AND x.turma_id=t.id
+ AND x.session_id=t.ano_letivo_id AND x.ativo AND x.status='ativo')
+ THEN RAISE EXCEPTION 'RAA_STAGE_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
  SELECT * INTO y FROM public.anos_letivos WHERE id=t.ano_letivo_id AND escola_id=p_escola FOR SHARE;
  IF NOT FOUND OR NOT coalesce(y.ativo,false) OR t.status_fecho IS DISTINCT FROM 'ABERTO'
  OR y.id IS DISTINCT FROM m.session_id OR y.ano IS DISTINCT FROM t.ano_letivo
@@ -148,7 +151,8 @@ BEGIN
  PERFORM count(*) FROM internal.raa_stage_instruments_v1(snap);
  -- Existing instruments/official evidence cannot be reinterpreted.
  IF snap IS DISTINCT FROM before_model AND (
- EXISTS(SELECT 1 FROM public.avaliacoes a WHERE a.escola_id=p_escola AND a.turma_disciplina_id=td.id)
+ EXISTS(SELECT 1 FROM public.exame_resultados er WHERE er.escola_id=p_escola AND er.turma_disciplina_id=td.id)
+ OR EXISTS(SELECT 1 FROM public.avaliacoes a WHERE a.escola_id=p_escola AND a.turma_disciplina_id=td.id)
  OR EXISTS(SELECT 1 FROM public.pauta_conclusoes pc WHERE pc.escola_id=p_escola AND pc.turma_disciplina_id=td.id)
  OR EXISTS(SELECT 1 FROM public.pautas_oficiais po WHERE po.escola_id=p_escola AND po.turma_id=t.id)
  OR EXISTS(SELECT 1 FROM public.historico_anos h WHERE h.escola_id=p_escola AND h.turma_id=t.id AND h.ano_letivo_id=y.id)
@@ -162,6 +166,7 @@ BEGIN
  AND (a.periodo_letivo_id<>p.id OR k.code IS NULL OR a.peso IS DISTINCT FROM k.peso OR a.nota_max IS DISTINCT FROM 20::numeric))
  THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
  IF EXISTS(SELECT 1 FROM public.pauta_conclusoes pc WHERE pc.escola_id=p_escola AND pc.turma_disciplina_id=td.id)
+ OR EXISTS(SELECT 1 FROM public.exame_resultados er WHERE er.escola_id=p_escola AND er.turma_disciplina_id=td.id)
  OR EXISTS(SELECT 1 FROM public.pautas_oficiais po WHERE po.escola_id=p_escola AND po.turma_id=t.id)
  OR EXISTS(SELECT 1 FROM public.historico_anos h WHERE h.escola_id=p_escola AND h.turma_id=t.id AND h.ano_letivo_id=y.id)
  THEN RAISE EXCEPTION 'RAA_STAGE_YEAR_LOCKED' USING ERRCODE='23514'; END IF;
@@ -191,7 +196,7 @@ BEGIN
    AND (OLD.avaliacao_modelo_snapshot IS NULL OR OLD.avaliacao_modelo_snapshot->>'estado' IN ('pendente_modelo','pendente_vinculo'))
    AND NEW.avaliacao_modelo_snapshot->>'tipo'='estagio' AND NEW.avaliacao_modelo_snapshot->>'estado'='resolvido'
    AND NEW.modelo_avaliacao_id::text=NEW.avaliacao_modelo_snapshot->>'modelo_id'
-   AND (NEW.escola_id,NEW.turma_id,NEW.curso_matriz_id) IS NOT DISTINCT FROM (OLD.escola_id,OLD.turma_id,OLD.curso_matriz_id)
+   AND (NEW.escola_id,NEW.turma_id,NEW.curso_matriz_id,NEW.id) IS NOT DISTINCT FROM (OLD.escola_id,OLD.turma_id,OLD.curso_matriz_id,OLD.id)
    AND NOT EXISTS(SELECT 1 FROM public.avaliacoes a WHERE a.escola_id=OLD.escola_id AND a.turma_disciplina_id=OLD.id)
   THEN RETURN NEW; END IF;
   RAISE EXCEPTION 'RAA_OFFERING_MODEL_IMMUTABLE' USING ERRCODE='23514';
