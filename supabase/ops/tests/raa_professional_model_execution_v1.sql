@@ -59,6 +59,19 @@ CREATE TABLE public.notas_avaliacoes(id uuid PRIMARY KEY DEFAULT gen_random_uuid
 \ir ../../migration_candidates/raa_professional_grade_writer_v1.sql
 -- Real import function with reduced ledger; seed legacy reference before guard.
 ALTER TABLE public.notas ADD UNIQUE(matricula_id,avaliacao_id);
+-- Reduced reference surfaces for the canonical legacy reconciliation.
+ALTER TABLE public.historico_anos ADD COLUMN id uuid DEFAULT gen_random_uuid();
+CREATE TABLE public._bk_20260924_notas(avaliacao_id uuid);
+CREATE TABLE public.calendario_avaliacoes_auditoria(avaliacao_id uuid);
+CREATE TABLE public.calendario_avaliacoes(escola_id uuid,turma_disciplina_id uuid);
+CREATE TABLE public.melhoria_nota_pedidos(escola_id uuid,turma_disciplina_id uuid);
+CREATE TABLE public.reapreciacao_pedidos(escola_id uuid,turma_disciplina_id uuid);
+CREATE TABLE public.documentos_emitidos(escola_id uuid,dados_snapshot jsonb);
+CREATE TABLE public.historico_disciplinas(historico_ano_id uuid,notas_detalhe jsonb);
+CREATE TABLE public.official_document_exports(school_id uuid,input_snapshot jsonb,output_metadata jsonb);
+CREATE TABLE public.outbox_events(escola_id uuid,payload jsonb,dedupe_key text);
+CREATE TABLE public.outbox_notificacoes(escola_id uuid,payload jsonb);
+CREATE TABLE public.communication_outbox(school_id uuid,source_entity_id uuid,metadata jsonb);
 CREATE TABLE public.virada_importacoes(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_origem int,status text,aplicado_em timestamptz,updated_at timestamptz);
 CREATE TABLE public.virada_importacao_linhas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),importacao_id uuid,escola_id uuid,linha int,status text,matricula_id uuid,aluno_id uuid,normalized_data jsonb,aplicado_em timestamptz);
 INSERT INTO public.virada_importacoes VALUES('00000000-0000-4000-8000-000000000099','00000000-0000-4000-8000-000000000010',2026,'APROVADO',NULL,NULL);
@@ -217,6 +230,46 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'componentes') j WHERE j->>'modelo_estado'='legado_com_instrumentos')
  OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'componentes') j WHERE j->>'modelo_estado'='resolvido')
  THEN RAISE EXCEPTION 'readiness failed %',r; END IF;
+ -- Existing staged reference kept the initial reconciliation blocked. Remove
+ -- only the synthetic reference now to exercise a truly unused assessment.
+ DELETE FROM public.virada_importacao_linhas WHERE importacao_id='00000000-0000-4000-8000-000000000099';
+ -- Prove an audit failure rolls back deletion, snapshot and replacement.
+ ALTER TABLE public.audit_logs ADD CONSTRAINT fixture_reject_reconciliation CHECK(action<>'RAA_STAGE_LEGACY_RECONCILED');
+ BEGIN
+  PERFORM public.raa_prepare_stage_v1(e,m,old_td,p);
+  RAISE EXCEPTION 'audit failure did not abort';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM NOT LIKE '%fixture_reject_reconciliation%' THEN RAISE; END IF;
+ END;
+ IF (SELECT count(*) FROM public.avaliacoes WHERE turma_disciplina_id=old_td AND tipo='MAC')<>1
+  OR (SELECT avaliacao_modelo_snapshot FROM public.turma_disciplinas WHERE id=old_td) IS NOT NULL
+ THEN RAISE EXCEPTION 'reconciliation rollback failed'; END IF;
+ ALTER TABLE public.audit_logs DROP CONSTRAINT fixture_reject_reconciliation;
+ -- A forged caller-owned temp scope must not authorize DML.
+ GRANT DELETE,SELECT ON public.avaliacoes TO authenticated;
+ SET LOCAL ROLE authenticated;
+ CREATE TEMP TABLE raa_stage_reconciliation_scope(escola_id uuid,offering_id uuid,assessment_id uuid);
+ INSERT INTO raa_stage_reconciliation_scope SELECT e,old_td,id FROM public.avaliacoes WHERE turma_disciplina_id=old_td;
+ BEGIN
+  DELETE FROM public.avaliacoes WHERE turma_disciplina_id=old_td;
+  RAISE EXCEPTION 'forged temp scope accepted';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM NOT LIKE '%RAA_STAGE_DELETE_REQUIRES_RECONCILIATION%' THEN RAISE; END IF;
+ END;
+ DROP TABLE raa_stage_reconciliation_scope;
+ r:=public.raa_prepare_stage_v1(e,m,old_td,p);
+ IF r->>'instrumentos_substituidos' IS DISTINCT FROM '1' OR r->>'instrumentos_criados' IS DISTINCT FROM '2'
+ THEN RAISE EXCEPTION 'legacy replacement failed %',r; END IF;
+ r:=public.raa_prepare_stage_v1(e,m,old_td,p);
+ IF r->>'instrumentos_substituidos' IS DISTINCT FROM '0' OR r->>'instrumentos_criados' IS DISTINCT FROM '0'
+ THEN RAISE EXCEPTION 'legacy retry not idempotent %',r; END IF;
+ RESET ROLE;
+ IF (SELECT count(*) FROM public.avaliacoes WHERE turma_disciplina_id=old_td)<>2
+  OR EXISTS(SELECT 1 FROM public.avaliacoes WHERE turma_disciplina_id=old_td AND tipo='MAC')
+  OR (SELECT count(*) FROM public.audit_logs WHERE action='RAA_STAGE_LEGACY_RECONCILED' AND entity_id=old_td::text
+   AND jsonb_array_length(details->'instrumentos_anteriores')=1 AND jsonb_array_length(details->'instrumentos_novos')=2
+   AND actor_id='00000000-0000-4000-8000-000000000011')<>1
+ THEN RAISE EXCEPTION 'legacy evidence missing or audit duplicated'; END IF;
  PERFORM public.raa_set_model_default_v1(e,NULL,'pap','00000000-0000-4000-8000-000000000032');
  pap:=public.raa_set_model_default_v1(e,c,'pap','00000000-0000-4000-8000-000000000032');
  UPDATE public.modelos_avaliacao SET formula='{"tipo":"jury-model-v1"}' WHERE id=pap;

@@ -542,9 +542,8 @@ $function$;
 REVOKE EXECUTE ON FUNCTION public.lancar_notas_batch(uuid,uuid,uuid,uuid,integer,text,jsonb,boolean) FROM PUBLIC,anon;
 
 -- Enforce the typed model at the data boundary, including legacy SECURITY
--- DEFINER writers and direct DML. Never authorize deletion of a legacy
--- instrument here: a reference-safe reconciliation must be a separate
--- coordinated extension of raa_prepare_stage_v1.
+-- DEFINER writers and direct DML. A legacy delete is allowed only for
+-- the exact server-owned reconciliation scope within raa_prepare_stage_v1.
 CREATE FUNCTION internal.raa_stage_offering_snapshot_for_write_v1(p_school uuid,p_offering uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE v_matrix uuid; v_snapshot jsonb; v_type text;
@@ -599,7 +598,18 @@ BEGIN
    old_snapshot:=internal.raa_stage_offering_snapshot_for_write_v1(OLD.escola_id,OLD.turma_disciplina_id);
    IF old_snapshot IS NOT NULL THEN
      IF TG_OP='DELETE' THEN
-       RAISE EXCEPTION 'RAA_STAGE_DELETE_REQUIRES_RECONCILIATION' USING ERRCODE='23514';
+       IF OLD.tipo NOT IN ('MAC','NPP','NPT') OR OLD.tipo IS NULL
+        OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class c
+         WHERE c.relnamespace=pg_my_temp_schema() AND c.relname='raa_stage_reconciliation_scope'
+         AND c.relpersistence='t' AND c.relkind='r'
+         AND c.relowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user))
+       THEN RAISE EXCEPTION 'RAA_STAGE_DELETE_REQUIRES_RECONCILIATION' USING ERRCODE='23514'; END IF;
+       IF NOT EXISTS(SELECT 1 FROM pg_temp.raa_stage_reconciliation_scope r
+        WHERE r.escola_id=OLD.escola_id AND r.offering_id=OLD.turma_disciplina_id AND r.assessment_id=OLD.id)
+        OR EXISTS(SELECT 1 FROM public.notas n WHERE n.avaliacao_id=OLD.id)
+       THEN RAISE EXCEPTION 'RAA_STAGE_DELETE_REQUIRES_RECONCILIATION' USING ERRCODE='23514'; END IF;
+       PERFORM internal.raa_documentary_require_actor_v1(OLD.escola_id);
+       RETURN OLD;
      END IF;
      IF to_jsonb(OLD) IS DISTINCT FROM to_jsonb(NEW) THEN
        RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_IMMUTABLE' USING ERRCODE='23514';

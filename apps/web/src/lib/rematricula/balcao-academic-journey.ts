@@ -6,6 +6,7 @@ export type ProfessionalReadiness = {
     modelo_estado?: "resolvido" | "legado_com_instrumentos" | "por_preparar";
     estado: "sem_vinculo" | "pendente_registos" | "registos_disponiveis" }>;
   vinculos_por_reconciliar: number;
+  estagio_activacao_bloqueada?: boolean;
   pap: { estado: "publicada" | "nao_aplicavel" | "politica_indisponivel" | "modelo_indisponivel" | "aguarda_activacao";
     nota: number | null; decisao: string | null; modelo_disponivel?: boolean; activacao_bloqueada: boolean };
 };

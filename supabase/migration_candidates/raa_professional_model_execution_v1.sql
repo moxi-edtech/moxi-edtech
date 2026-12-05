@@ -109,6 +109,8 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE actor uuid; m public.matriculas%ROWTYPE; t public.turmas%ROWTYPE; td public.turma_disciplinas%ROWTYPE;
  cm public.curso_matriz%ROWTYPE; y public.anos_letivos%ROWTYPE; p public.periodos_letivos%ROWTYPE;
  snap jsonb; n integer; before_model jsonb;
+ legacy_ids uuid[]; legacy_rows jsonb; new_rows jsonb; removed integer:=0;
+ permit_name constant text:='raa_stage_reconciliation_scope';
 BEGIN
  actor:=internal.raa_documentary_require_actor_v1(p_escola);
  IF EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid='public.modelos_avaliacao'::regclass
@@ -152,14 +154,88 @@ BEGIN
  END IF;
  -- Validate the entire model before any write.
  PERFORM count(*) FROM internal.raa_stage_instruments_v1(snap);
- -- Existing instruments/official evidence cannot be reinterpreted.
+ -- Never reinterpret a frozen model or official evidence. The only legacy
+ -- exception is an unbound/pending stage with exclusively empty quarterly
+ -- instruments in the current year.
+ IF snap IS DISTINCT FROM before_model AND EXISTS(
+  SELECT 1 FROM public.avaliacoes a WHERE a.escola_id=p_escola AND a.turma_disciplina_id=td.id
+ ) THEN
+  IF before_model IS NOT NULL AND before_model->>'estado' NOT IN ('pendente_modelo','pendente_vinculo')
+  THEN RETURN jsonb_build_object('ok',false,'code','RAA_STAGE_REVIEW_EXISTING_EVIDENCE'); END IF;
+  -- Publication/evidence writers use the same turma, offering, matricula
+  -- or assessment row locks. NOWAIT makes contention a safe retry.
+  PERFORM 1 FROM public.matriculas x WHERE x.escola_id=p_escola AND x.turma_id=t.id
+   ORDER BY x.id FOR UPDATE NOWAIT;
+  PERFORM 1 FROM public.avaliacoes a WHERE a.turma_disciplina_id=td.id
+   ORDER BY a.id FOR UPDATE NOWAIT;
+  IF EXISTS(SELECT 1 FROM public.avaliacoes a WHERE a.turma_disciplina_id=td.id AND
+    (a.escola_id IS DISTINCT FROM p_escola OR a.ano_letivo IS DISTINCT FROM y.ano
+     OR a.tipo IS NULL OR a.tipo NOT IN ('MAC','NPP','NPT')))
+  THEN RETURN jsonb_build_object('ok',false,'code','RAA_STAGE_REVIEW_EXISTING_EVIDENCE'); END IF;
+  SELECT array_agg(a.id ORDER BY a.id),jsonb_agg(to_jsonb(a) ORDER BY a.id)
+   INTO legacy_ids,legacy_rows FROM public.avaliacoes a
+   WHERE a.escola_id=p_escola AND a.turma_disciplina_id=td.id;
+  IF coalesce(cardinality(legacy_ids),0)=0 THEN
+   RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
+  -- Non-FK legacy JSON/document surfaces have no universal row-lock
+  -- contract. Conservative pilot-only cutover: fail fast if any writer is
+  -- active; normal preparation never takes these locks. Do not activate
+  -- broadly until incremental lock/latency tests confirm the impact.
+  LOCK TABLE public.virada_importacao_linhas,public.calendario_avaliacoes_auditoria,
+   public._bk_20260924_notas,public.documentos_emitidos,public.historico_disciplinas,
+   public.official_document_exports,public.outbox_events,public.outbox_notificacoes,
+   public.communication_outbox IN SHARE MODE NOWAIT;
+  IF EXISTS(SELECT 1 FROM public.notas n WHERE n.avaliacao_id=ANY(legacy_ids))
+   OR EXISTS(SELECT 1 FROM public.lancamentos n WHERE n.avaliacao_id=ANY(legacy_ids))
+   OR EXISTS(SELECT 1 FROM public.notas_avaliacoes n WHERE n.avaliacao_id=ANY(legacy_ids))
+   OR EXISTS(SELECT 1 FROM public._bk_20260924_notas n WHERE n.avaliacao_id=ANY(legacy_ids))
+   OR EXISTS(SELECT 1 FROM public.calendario_avaliacoes_auditoria n WHERE n.avaliacao_id=ANY(legacy_ids))
+   OR EXISTS(SELECT 1 FROM public.calendario_avaliacoes ca WHERE ca.escola_id=p_escola AND ca.turma_disciplina_id=td.id)
+   OR EXISTS(SELECT 1 FROM public.melhoria_nota_pedidos q WHERE q.escola_id=p_escola AND q.turma_disciplina_id=td.id)
+   OR EXISTS(SELECT 1 FROM public.reapreciacao_pedidos q WHERE q.escola_id=p_escola AND q.turma_disciplina_id=td.id)
+   OR EXISTS(SELECT 1 FROM public.exame_resultados er WHERE er.escola_id=p_escola AND er.turma_disciplina_id=td.id)
+   OR EXISTS(SELECT 1 FROM public.pauta_conclusoes pc WHERE pc.escola_id=p_escola AND pc.turma_disciplina_id=td.id)
+   OR EXISTS(SELECT 1 FROM public.pautas_oficiais po WHERE po.escola_id=p_escola AND po.turma_id=t.id)
+   OR EXISTS(SELECT 1 FROM public.historico_anos h WHERE h.escola_id=p_escola AND h.turma_id=t.id AND h.ano_letivo_id=y.id)
+   OR EXISTS(SELECT 1 FROM public.virada_importacao_linhas v WHERE v.escola_id=p_escola AND EXISTS(
+    SELECT 1 FROM unnest(legacy_ids) i WHERE strpos(coalesce(v.normalized_data::text,''),i::text)>0))
+   OR EXISTS(SELECT 1 FROM public.documentos_emitidos d WHERE d.escola_id=p_escola AND EXISTS(
+    SELECT 1 FROM unnest(legacy_ids) i WHERE strpos(coalesce(d.dados_snapshot::text,''),i::text)>0))
+   OR EXISTS(SELECT 1 FROM public.historico_disciplinas d JOIN public.historico_anos h ON h.id=d.historico_ano_id
+    WHERE h.escola_id=p_escola AND EXISTS(SELECT 1 FROM unnest(legacy_ids) i WHERE strpos(coalesce(d.notas_detalhe::text,''),i::text)>0))
+   OR EXISTS(SELECT 1 FROM public.official_document_exports d WHERE d.school_id=p_escola AND EXISTS(
+    SELECT 1 FROM unnest(legacy_ids) i WHERE strpos(coalesce(d.input_snapshot::text,''),i::text)>0
+     OR strpos(coalesce(d.output_metadata::text,''),i::text)>0))
+   OR EXISTS(SELECT 1 FROM public.outbox_events d WHERE d.escola_id=p_escola AND EXISTS(
+    SELECT 1 FROM unnest(legacy_ids) i WHERE strpos(d.payload::text,i::text)>0 OR strpos(coalesce(d.dedupe_key,''),i::text)>0))
+   OR EXISTS(SELECT 1 FROM public.outbox_notificacoes d WHERE d.escola_id=p_escola AND EXISTS(
+    SELECT 1 FROM unnest(legacy_ids) i WHERE strpos(coalesce(d.payload::text,''),i::text)>0))
+   OR EXISTS(SELECT 1 FROM public.communication_outbox d WHERE d.school_id=p_escola AND EXISTS(
+    SELECT 1 FROM unnest(legacy_ids) i WHERE d.source_entity_id=i OR strpos(coalesce(d.metadata::text,''),i::text)>0))
+  THEN RETURN jsonb_build_object('ok',false,'code','RAA_STAGE_REVIEW_EXISTING_EVIDENCE'); END IF;
+  -- The delete guard accepts only the exact scope created by this trusted
+  -- definer. A caller-created temp object cannot pass the owner check.
+  -- No session GUC, disabled trigger, persistent new table or new RPC.
+  IF EXISTS(SELECT 1 FROM pg_catalog.pg_class c WHERE c.relnamespace=pg_my_temp_schema() AND c.relname=permit_name)
+  THEN RAISE EXCEPTION 'RAA_STAGE_RECONCILIATION_SCOPE_CONFLICT' USING ERRCODE='23514'; END IF;
+  CREATE TEMP TABLE pg_temp.raa_stage_reconciliation_scope(escola_id uuid NOT NULL,offering_id uuid NOT NULL,
+   assessment_id uuid PRIMARY KEY) ON COMMIT DROP;
+  INSERT INTO pg_temp.raa_stage_reconciliation_scope SELECT p_escola,td.id,i FROM unnest(legacy_ids) i;
+  DELETE FROM public.avaliacoes a WHERE a.escola_id=p_escola AND a.turma_disciplina_id=td.id AND a.id=ANY(legacy_ids);
+  GET DIAGNOSTICS removed=ROW_COUNT;
+  DROP TABLE pg_temp.raa_stage_reconciliation_scope;
+  IF removed IS DISTINCT FROM cardinality(legacy_ids)
+  THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
+ END IF;
  IF snap IS DISTINCT FROM before_model AND (
  EXISTS(SELECT 1 FROM public.exame_resultados er WHERE er.escola_id=p_escola AND er.turma_disciplina_id=td.id)
- OR EXISTS(SELECT 1 FROM public.avaliacoes a WHERE a.escola_id=p_escola AND a.turma_disciplina_id=td.id)
  OR EXISTS(SELECT 1 FROM public.pauta_conclusoes pc WHERE pc.escola_id=p_escola AND pc.turma_disciplina_id=td.id)
  OR EXISTS(SELECT 1 FROM public.pautas_oficiais po WHERE po.escola_id=p_escola AND po.turma_id=t.id)
  OR EXISTS(SELECT 1 FROM public.historico_anos h WHERE h.escola_id=p_escola AND h.turma_id=t.id AND h.ano_letivo_id=y.id)
- ) THEN RETURN jsonb_build_object('ok',false,'code','RAA_STAGE_REVIEW_EXISTING_EVIDENCE'); END IF;
+ ) THEN
+  IF removed>0 THEN RAISE EXCEPTION 'RAA_STAGE_REVIEW_EXISTING_EVIDENCE' USING ERRCODE='23514'; END IF;
+  RETURN jsonb_build_object('ok',false,'code','RAA_STAGE_REVIEW_EXISTING_EVIDENCE');
+ END IF;
  IF snap IS DISTINCT FROM before_model THEN
   UPDATE public.turma_disciplinas SET avaliacao_modelo_snapshot=snap,modelo_avaliacao_id=(snap->>'modelo_id')::uuid WHERE id=td.id AND escola_id=p_escola;
  END IF;
@@ -183,7 +259,17 @@ BEGIN
    AND a.turma_disciplina_id=td.id AND a.ano_letivo=y.ano AND a.periodo_letivo_id=p.id
    AND a.trimestre=p.numero AND a.tipo=k.code AND a.peso=k.peso AND a.nota_max=20))
  THEN RAISE EXCEPTION 'RAA_STAGE_INSTRUMENT_CONFLICT' USING ERRCODE='23514'; END IF;
- RETURN jsonb_build_object('ok',true,'instrumentos_criados',n,'modelo_id',snap->>'modelo_id','vinculo_regularizado',snap IS DISTINCT FROM before_model);
+ IF removed>0 THEN
+  SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) INTO new_rows FROM public.avaliacoes a
+   WHERE a.escola_id=p_escola AND a.turma_disciplina_id=td.id AND a.ano_letivo=y.ano;
+  INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
+   VALUES(p_escola,actor,'RAA_STAGE_LEGACY_RECONCILED','turma_disciplinas',td.id::text,'secretaria',
+    jsonb_build_object('matricula_id',m.id,'periodo_id',p.id,'ano_letivo_id',y.id,
+     'modelo_anterior_id',td.modelo_avaliacao_id,'snapshot_anterior',before_model,'snapshot_novo',snap,
+     'instrumentos_anteriores',legacy_rows,'instrumentos_novos',new_rows,'removidos',removed,'criados',n));
+ END IF;
+ RETURN jsonb_build_object('ok',true,'instrumentos_criados',n,'instrumentos_substituidos',removed,
+  'modelo_id',snap->>'modelo_id','vinculo_regularizado',snap IS DISTINCT FROM before_model);
 END $$;
 REVOKE ALL ON FUNCTION internal.raa_prepare_stage_v1(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 -- Only the trusted owner writer may change a pending/unbound snapshot; the
@@ -244,7 +330,9 @@ BEGIN
  SELECT r.nota INTO grade FROM public.exame_resultados r WHERE r.escola_id=p_escola AND r.matricula_id=p_matricula
  AND r.exame_sessao_id=s.id AND r.alvo_pap AND r.estado='validado';
  END IF;
- RETURN review || jsonb_build_object('pap',jsonb_build_object(
+ RETURN review || jsonb_build_object('estagio_activacao_bloqueada',EXISTS(
+ SELECT 1 FROM pg_catalog.pg_constraint WHERE conrelid='public.modelos_avaliacao'::regclass
+ AND conname='raa_typed_model_default_activation_gate_v1'),'pap',jsonb_build_object(
  'estado',CASE WHEN s.id IS NOT NULL AND grade IS NOT NULL THEN 'publicada'
  WHEN review#>>'{regime,etapa_terminal}' IS DISTINCT FROM 'true' THEN 'nao_aplicavel'
  WHEN p_count<>1 THEN 'politica_indisponivel'

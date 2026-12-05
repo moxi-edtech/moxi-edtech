@@ -101,12 +101,15 @@ export async function POST(req: NextRequest) {
         p_escola: ctx.escolaId, p_matricula: ctx.source.id, p_td: parsed.data.turma_disciplina_id, p_periodo: parsed.data.periodo_id,
       });
       if (error || data?.ok !== true) {
-        const code = data?.code ?? error?.message?.match(/RAA_STAGE_[A-Z_]+/)?.[0] ?? "RAA_STAGE_PREPARE_FAILED";
+        const code = error?.code === "55P03" || error?.code === "40P01" ? "RAA_STAGE_RECONCILIATION_BUSY"
+          : data?.code ?? error?.message?.match(/RAA_STAGE_[A-Z_]+/)?.[0] ?? "RAA_STAGE_PREPARE_FAILED";
         return json({ ok: false, code, error: code === "RAA_STAGE_REVIEW_EXISTING_EVIDENCE"
           ? "Existem instrumentos ou documentos anteriores. A preparação não alterou esses registos."
           : code === "RAA_STAGE_MODEL_REQUIRED" || code === "RAA_STAGE_COMPONENTS_INVALID" || code === "RAA_STAGE_WEIGHTS_INVALID"
           ? "Confira o modelo de estágio nas configurações académicas."
           : code === "RAA_STAGE_PERIOD_INVALID" ? "Seleccione um período oficial disponível."
+          : code === "RAA_STAGE_RECONCILIATION_BUSY" ? "Existem operações académicas em curso. Tente novamente."
+          : code === "RAA_STAGE_ACTIVATION_PENDING" ? "A avaliação de estágio ainda não está disponível."
           : "Não foi possível preparar os instrumentos neste contexto." }, error?.code === "42501" ? 403 : 409);
       }
       return json(data);
