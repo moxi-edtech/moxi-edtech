@@ -20,7 +20,7 @@ import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields
 
 type AlunoDetails = {
   campos_extras?: unknown;
-  intake_context?: { ano_letivo: number; source?: string; declaration: unknown } | null;
+  intake_context?: { ano_letivo: number; source?: string; conflict?: boolean; source_count?: number; declaration: unknown } | null;
   id: string;
   escola_id: string | null;
   profile_id: string | null;
@@ -364,7 +364,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                 {form?.intake_context?.source && !offlineMeta.fromCache && (
                   <section className="space-y-3">
                     <h3 className="text-sm font-semibold text-foreground">Percurso declarado · {form.intake_context.ano_letivo}</h3>
-                    <IntakeContextFields value={readIntakeContext(form.intake_context.declaration)} />
+                    {form.intake_context.conflict ? <p className="text-sm text-muted-foreground">Declarações divergentes: consulte as fontes de origem.</p> : <IntakeContextFields value={readIntakeContext(form.intake_context.declaration)} />}
                   </section>
                 )}
               </TabsContent>
