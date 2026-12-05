@@ -275,7 +275,7 @@ REVOKE TRUNCATE ON public.staging_alunos FROM PUBLIC,anon,authenticated;
 DROP POLICY IF EXISTS import_migrations_staff_write ON public.import_migrations;
 CREATE POLICY import_migrations_staff_write ON public.import_migrations FOR INSERT TO authenticated WITH CHECK (
  auth.uid() IS NOT NULL AND created_by=auth.uid() AND status='uploaded' AND crm_source_upload_id IS NULL
- AND staging_revision IS NULL AND processed_at IS NULL AND total_rows IS NULL AND imported_rows IS NULL AND error_rows IS NULL
+ AND staging_revision IS NULL AND processed_at IS NULL AND coalesce(total_rows,0)=0 AND coalesce(imported_rows,0)=0 AND coalesce(error_rows,0)=0
  AND coalesce(public.user_has_role_in_school(escola_id,ARRAY['secretaria','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin']::text[]),false)
 );
 
