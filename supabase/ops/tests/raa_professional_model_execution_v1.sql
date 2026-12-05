@@ -56,7 +56,6 @@ CREATE FUNCTION public.resolve_regime_academico(uuid) RETURNS jsonb LANGUAGE sql
 -- triggers are verified separately in incremental homologation.
 CREATE TABLE public.lancamentos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),avaliacao_id uuid,matricula_id uuid,escola_id uuid);
 CREATE TABLE public.notas_avaliacoes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),avaliacao_id uuid,matricula_id uuid);
-CREATE TABLE public.virada_importacao_linhas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),normalized_data jsonb);
 \ir ../../migration_candidates/raa_professional_grade_writer_v1.sql
 -- Real import function with reduced ledger; seed legacy reference before guard.
 ALTER TABLE public.notas ADD UNIQUE(matricula_id,avaliacao_id);
@@ -174,10 +173,6 @@ BEGIN
  BEGIN INSERT INTO public.notas_avaliacoes(avaliacao_id,matricula_id)
  SELECT id,m FROM public.avaliacoes WHERE turma_disciplina_id=td AND tipo='RELATORIO';
  RAISE EXCEPTION 'legacy mirror accepted stage';
- EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_LEGACY_WRITER_FORBIDDEN%' THEN RAISE; END IF; END;
- BEGIN INSERT INTO public.virada_importacao_linhas(normalized_data)
- SELECT jsonb_build_object('avaliacao_id',id) FROM public.avaliacoes WHERE turma_disciplina_id=old_td;
- RAISE EXCEPTION 'legacy import accepted stage';
  EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_LEGACY_WRITER_FORBIDDEN%' THEN RAISE; END IF; END;
   -- General quarterly path retains creation and weight/scale.
  INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,periodos_ativos)
