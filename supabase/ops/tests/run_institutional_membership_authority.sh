@@ -24,9 +24,9 @@ def extract(name,start,end):
     s=(base/name).read_text()
     return s[s.index(start):s.index(end,s.index(start))]
 parts=[
- extract('20280125000000_k12_canonical_user_management.sql','CREATE TABLE internal.klasse_k12_revoked_memberships','-- This RPC'),
+ extract('20280125000400_k12_canonical_user_management.sql','CREATE TABLE internal.klasse_k12_revoked_memberships','-- This RPC'),
  extract('20280126000000_live_tenant_authorization.sql','CREATE OR REPLACE FUNCTION public.has_access_to_escola_fast','CREATE OR REPLACE FUNCTION public.has_access_to_escola('),
- extract('20280124000000_security_financial_read_boundaries.sql','CREATE FUNCTION internal.klasse_live_global_admin','-- A stale global claim'),
+ extract('20280125000300_security_financial_read_boundaries.sql','CREATE FUNCTION internal.klasse_live_global_admin','-- A stale global claim'),
 ]
 pathlib.Path(sys.argv[2]).write_text('\n'.join(parts))
 PY
