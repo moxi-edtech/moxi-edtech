@@ -42,7 +42,7 @@ export default function InternalCrm() {
 
   const requestVersion = useRef(0);
   const root=useRef<HTMLElement>(null);
-  const refreshing=useRef(false);
+  const refreshController=useRef<AbortController|null>(null);
   const load = useCallback(async (signal?: AbortSignal, silent = false) => {
     const version = ++requestVersion.current;
     const current = () => !signal?.aborted && version === requestVersion.current;
@@ -57,10 +57,15 @@ export default function InternalCrm() {
     finally { if (current()) setLoading(false); }
   }, [page,archived]);
   useEffect(() => { const ctrl = new AbortController(); void load(ctrl.signal); return () => ctrl.abort(); }, [load]);
+  useEffect(()=>()=>refreshController.current?.abort(),[load]);
   useCrmVisibleRefresh(root,()=>{
-    if(!data||busy||modal||loading||refreshing.current||tab!=="leads")return;
-    refreshing.current=true;
-    void load(undefined,true).finally(()=>{refreshing.current=false;});
+    if(!data||busy||modal||loading||tab!=="leads")return;
+    // A later visibility event may observe newer messages than an outstanding GET.
+    // Supersede that request, rather than silently losing the refresh.
+    refreshController.current?.abort();
+    const ctrl=new AbortController();
+    refreshController.current=ctrl;
+    void load(ctrl.signal,true).finally(()=>{if(refreshController.current===ctrl)refreshController.current=null;});
   }, data?.access.manageTeam?30_000:60_000);
 
   async function execute(body: Record<string, unknown>, fromModal: boolean) {

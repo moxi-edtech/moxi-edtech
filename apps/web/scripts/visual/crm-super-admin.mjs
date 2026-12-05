@@ -141,10 +141,23 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  await dialog.locator("textarea").fill("Reunião confirmada");
  await dialog.getByRole("button",{name:"Registar",exact:true}).click();
  await dialog.getByText("Reunião confirmada",{exact:true}).waitFor();
+ // Wait for the actual save completion, not just the history row. Escape is
+ // intentionally ignored while saving; verify that the modal is really closed.
+ await dialog.locator("textarea:not([disabled])").waitFor();
+ await page.waitForFunction(()=>document.querySelector("[role=dialog] textarea")?.value==="");
  await page.keyboard.press("Escape");
- replies.push({id:"90000000-0000-4000-8000-000000000002",sender_type:"escola",sender_name:"Director QA",message:"Mensagem nova da escola",created_at:stamp,unread:true});
+ await dialog.waitFor({state:"hidden"});
+ const operations=resp=>resp.url().includes("/api/super-admin/crm/operations?")&&resp.request().method()==="GET"&&resp.ok();
+ // Establish a fresh zero-unread snapshot. Then simulate a message arriving
+ // between two rapid focus events; the second must not be lost to throttling.
+ const firstRefresh=page.waitForResponse(operations);
  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
- await page.getByRole("button",{name:"1 mensagem não lida",exact:true}).click();
+ await firstRefresh;
+ replies.push({id:"90000000-0000-4000-8000-000000000002",sender_type:"escola",sender_name:"Director QA",message:"Mensagem nova da escola",created_at:stamp,unread:true});
+ const unreadResponse=page.waitForResponse(async resp=>operations(resp)&&(await resp.json()).leads.some(l=>l.unread_messages===1),{timeout:5000});
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await unreadResponse;
+ await page.getByRole("button",{name:"1 mensagem não lida",exact:true}).click({timeout:5000});
  dialog=page.getByRole("dialog");
  await dialog.getByText("Mensagem nova da escola",{exact:true}).waitFor();
  await dialog.getByRole("textbox",{name:"Responder"}).fill("Dados recebidos");
