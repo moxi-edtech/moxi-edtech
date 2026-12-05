@@ -7,6 +7,7 @@ import { resolveRegimeAcademico } from "@/lib/academico/regime-academico";
 import { readVerifiedAcademicTrimesters } from "@/lib/academico/read-verified-academic-trimesters";
 import { resolveAcademicYearContext, assertAcademicYearEntity } from "@/lib/academic-year/context";
 import { balcaoAcademicOperation, canManageBalcaoAcademic } from "@/lib/rematricula/balcao-academic-operation";
+import { documentaryBalcaoOperation } from "@/lib/rematricula/raa-documentary-operation";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -28,7 +29,7 @@ async function context(req: NextRequest, matriculaId: string) {
   ]);
   if (membershipError || sourceError) return { response: json({ ok: false, error: "Não foi possível confirmar o contexto." }, 503) };
   if (!source?.turma_id || !source.session_id) return { response: json({ ok: false, error: "Matrícula de origem indisponível." }, 404) };
-  return { db, escolaId, source, userId: auth.user.id, canManage: canManageBalcaoAcademic(member?.papel) };
+  return { db, escolaId, source, userId: auth.user.id, canManage: canManageBalcaoAcademic(member?.papel), role: member?.papel };
 }
 function failed(error: unknown) {
   const e = error as { code?: string; status?: number; message?: string };
@@ -80,7 +81,17 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const key = z.string().uuid().safeParse(req.headers.get("idempotency-key"));
-    const parsed = balcaoAcademicOperation.safeParse(await req.json().catch(() => null));
+    const raw = await req.json().catch(() => null);
+    const documentary = documentaryBalcaoOperation.safeParse(raw);
+    if (documentary.success) {
+      if (!key.success) return json({ ok: false, error: "Identificador da operação inválido." }, 400);
+      const ctx = await context(req, documentary.data.matricula_id);
+      if (ctx.response) return ctx.response;
+      const { handleDocumentaryBalcao } = await import("@/lib/rematricula/raa-documentary-balcao-server");
+      return handleDocumentaryBalcao({ db: ctx.db, escolaId: ctx.escolaId, alunoId: ctx.source.aluno_id,
+        role: ctx.role, body: documentary.data, key: key.data });
+    }
+    const parsed = balcaoAcademicOperation.safeParse(raw);
     if (!key.success || !parsed.success) return json({ ok: false, error: !parsed.success ? parsed.error.issues[0]?.message : "Identificador da operação inválido." }, 400);
     const body = parsed.data;
     const ctx = await context(req, body.matricula_id);
