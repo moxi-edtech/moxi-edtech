@@ -2,13 +2,15 @@
 -- Disposable PG17: deployed helpers plus deliberately reduced schema.
 CREATE SCHEMA auth; CREATE SCHEMA storage; CREATE SCHEMA internal;
 CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
+GRANT USAGE ON SCHEMA internal TO authenticated;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('fixture.actor',true),'')::uuid $$;
 CREATE FUNCTION public.safe_auth_uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT auth.uid() $$;
 CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('fixture.school',true),'')::uuid $$;
 CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text);
 CREATE FUNCTION public.raa_has_exact_school_role(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT EXISTS(SELECT 1 FROM public.escola_users WHERE escola_id=$1 AND user_id=auth.uid() AND papel=ANY($2)) $$;
 CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid);
-CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano integer,ativo boolean);
+CREATE TABLE public.candidaturas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,matricula_id uuid,status text,dados_candidato jsonb);
+CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano integer,ativo boolean,data_inicio date DEFAULT CURRENT_DATE-365,data_fim date DEFAULT CURRENT_DATE+365);
 CREATE TABLE public.cursos(id uuid PRIMARY KEY,escola_id uuid,curriculum_key text);
 CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,numero integer,nome text,nivel text);
 CREATE TABLE public.disciplinas_catalogo(id uuid PRIMARY KEY,escola_id uuid);
@@ -19,12 +21,12 @@ CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,
 CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,curso_matriz_id uuid,avaliacao_disciplina_id uuid);
 CREATE TABLE public.dependencias_academicas_transicao(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,aluno_id uuid,matricula_origem_id uuid NOT NULL,matricula_destino_id uuid,disciplina_id uuid,turma_disciplina_origem_id uuid,status text,raa_decision_origem text,raa_motivo_origem text,resultado_status text,resultado_nota numeric,resultado_motivo text,fonte_resolucao text,exame_sessao_id uuid,resultado_snapshot jsonb,resolvido_em timestamptz,ultima_sincronizacao_em timestamptz,updated_at timestamptz,updated_by uuid,UNIQUE(escola_id,matricula_origem_id,disciplina_id));
 CREATE TABLE public.dependencias_academicas_transicao_eventos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,dependencia_id uuid,status_anterior text,status_novo text,fonte text,actor_id uuid,resultado_snapshot jsonb);
-CREATE TABLE public.exame_sessoes(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,ano_letivo_id uuid,estado text,tipo text,updated_at timestamptz DEFAULT now(),updated_by uuid,data_inicio date NOT NULL DEFAULT CURRENT_DATE-1,modalidade text DEFAULT 'simples');
-CREATE TABLE public.exame_componentes(id uuid PRIMARY KEY,escola_id uuid,exame_sessao_id uuid,peso numeric,nota_max numeric,codigo text DEFAULT 'escrita');
-CREATE TABLE public.exame_resultados(id uuid PRIMARY KEY,escola_id uuid,exame_sessao_id uuid,exame_componente_id uuid,matricula_id uuid NOT NULL,aluno_id uuid,turma_disciplina_id uuid,estado text,nota numeric,lancado_por uuid,UNIQUE(exame_sessao_id,exame_componente_id,matricula_id,turma_disciplina_id));
+CREATE TABLE public.exame_sessoes(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,ano_letivo_id uuid,estado text,tipo text,updated_at timestamptz DEFAULT now(),updated_by uuid,data_inicio date NOT NULL DEFAULT CURRENT_DATE-1,modalidade text DEFAULT 'simples',data_fim date DEFAULT CURRENT_DATE+1,observacoes text,created_by uuid);
+CREATE TABLE public.exame_componentes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,exame_sessao_id uuid,peso numeric,nota_max numeric,codigo text DEFAULT 'escrita');
+CREATE TABLE public.exame_resultados(id uuid PRIMARY KEY,escola_id uuid,exame_sessao_id uuid,exame_componente_id uuid,matricula_id uuid NOT NULL,aluno_id uuid,turma_disciplina_id uuid,estado text,nota numeric,lancado_por uuid,UNIQUE(exame_sessao_id,exame_componente_id,matricula_id,turma_disciplina_id),observacao text,lancado_em timestamptz,updated_at timestamptz,updated_by uuid);
 CREATE TABLE storage.buckets(id text PRIMARY KEY, allowed_mime_types text[]);
 INSERT INTO storage.buckets VALUES ('archive-retention',ARRAY['application/pdf','application/zip','image/png','image/jpeg']);
-CREATE TABLE storage.objects(id uuid PRIMARY KEY,bucket_id text,name text,version text,metadata jsonb,is_delete_marker boolean DEFAULT false);
+CREATE TABLE storage.objects(id uuid PRIMARY KEY,bucket_id text,name text,version text,metadata jsonb,is_delete_marker boolean DEFAULT false,user_metadata jsonb);
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exame_sessoes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exame_componentes ENABLE ROW LEVEL SECURITY;
@@ -233,6 +235,14 @@ INSERT INTO public.matriculas VALUES ('00000000-0000-4000-8000-000000000080','00
 INSERT INTO public.turma_disciplinas VALUES ('00000000-0000-4000-8000-000000000082','00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000081','00000000-0000-4000-8000-000000000043',NULL);
 INSERT INTO public.fixture_percurso VALUES ('00000000-0000-4000-8000-000000000080','00000000-0000-4000-8000-000000000050',8);
 INSERT INTO storage.objects VALUES ('00000000-0000-4000-8000-000000000070','archive-retention','00000000-0000-4000-8000-000000000010/raa-evidence/v1/00000000-0000-4000-8000-000000000020/00000000-0000-4000-8000-000000000060/00000000-0000-4000-8000-000000000050/'||repeat('a',64),'v1','{"mimetype":"application/pdf"}',false);
+INSERT INTO public.candidaturas VALUES('00000000-0000-4000-8000-000000000071','00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000020','00000000-0000-4000-8000-000000000080','matriculado','{"documentos":{"notas":"00000000-0000-4000-8000-000000000010/00000000-0000-4000-8000-000000000071/certificado.pdf"}}');
+UPDATE storage.objects SET user_metadata=jsonb_build_object('raa_source_candidatura_id','00000000-0000-4000-8000-000000000071','raa_source_path','00000000-0000-4000-8000-000000000010/00000000-0000-4000-8000-000000000071/certificado.pdf','raa_sha256',repeat('a',64));
+DO $$ BEGIN
+ BEGIN
+ PERFORM public.raa_documentary_balcao_v1('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000080','conferir_documento_dependencia','{}',gen_random_uuid());
+ RAISE EXCEPTION 'gateway activated prematurely';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_DOCUMENTARY_NOT_ENABLED%' THEN RAISE; END IF; END;
+END $$;
 BEGIN;
 -- Only in this disposable, rolled-back transaction: remove the candidate gates.
 ALTER TABLE public.dependencias_academicas_transicao DROP CONSTRAINT raa_documentary_dependency_activation_gate_v1;
@@ -249,6 +259,7 @@ BEGIN
  BEGIN UPDATE public.dependencias_academicas_transicao SET origem_documental='{}' WHERE id=dep; RAISE EXCEPTION 'origin mutated'; EXCEPTION WHEN check_violation THEN NULL; END;
  INSERT INTO public.exame_sessoes(id,escola_id,turma_id,ano_letivo_id,estado,tipo,dependencia_id) VALUES(s,e,NULL,'00000000-0000-4000-8000-000000000031','aberta','extraordinario',dep);
  INSERT INTO public.exame_componentes(id,escola_id,exame_sessao_id,peso,nota_max) VALUES(c,e,s,1,20);
+ UPDATE public.dependencias_academicas_transicao SET exame_sessao_id=s,status='em_recurso' WHERE id=dep;
  BEGIN PERFORM internal.raa_commit_documentary_exam_v1(e,dep,s,'publicar'); RAISE EXCEPTION 'empty exam published'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%COMPONENTS_NOT_VALIDATED%' THEN RAISE; END IF; END;
  INSERT INTO public.exame_resultados(id,escola_id,exame_sessao_id,exame_componente_id,matricula_id,aluno_id,turma_disciplina_id,estado,nota,lancado_por,dependencia_id) VALUES(rs,e,s,c,m,a,NULL,'submetido',15,actor,dep);
  BEGIN PERFORM internal.raa_commit_documentary_exam_v1(e,dep,s,'publicar'); RAISE EXCEPTION 'unvalidated exam published'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%COMPONENTS_NOT_VALIDATED%' THEN RAISE; END IF; END;
@@ -264,9 +275,9 @@ BEGIN
  result:=internal.raa_commit_documentary_exam_v1(e,dep,s,'publicar');
  IF result->>'status'<>'aprovado' OR (result->>'nota')::numeric<>15 OR (SELECT status FROM public.dependencias_academicas_transicao WHERE id=dep)<>'resolvida_aprovada' THEN RAISE EXCEPTION 'publication mismatch %',result; END IF;
  IF (internal.klasse_raw_resolve_estado_resultado_academico_base(m,d)->>'nota')::numeric IS DISTINCT FROM 8 THEN RAISE EXCEPTION 'curricular grade contaminated'; END IF;
- IF (SELECT count(*) FROM public.dependencias_academicas_transicao_eventos WHERE dependencia_id=dep)<>2 THEN RAISE EXCEPTION 'missing audit events'; END IF;
+ IF (SELECT count(*) FROM public.dependencias_academicas_transicao_eventos WHERE dependencia_id=dep)<>3 THEN RAISE EXCEPTION 'missing audit events'; END IF;
  result:=internal.raa_commit_documentary_exam_v1(e,dep,s,'publicar');
- IF (SELECT count(*) FROM public.dependencias_academicas_transicao_eventos WHERE dependencia_id=dep)<>2 THEN RAISE EXCEPTION 'retry duplicated event'; END IF;
+ IF (SELECT count(*) FROM public.dependencias_academicas_transicao_eventos WHERE dependencia_id=dep)<>3 THEN RAISE EXCEPTION 'retry duplicated event'; END IF;
  -- Regular session on the same enrollment remains independent.
  INSERT INTO public.exame_sessoes(id,escola_id,turma_id,ano_letivo_id,estado,tipo)
  VALUES('00000000-0000-4000-8000-000000000093',e,'00000000-0000-4000-8000-000000000081','00000000-0000-4000-8000-000000000031','aberta','extraordinario');
@@ -289,3 +300,38 @@ END $$;
 RESET ROLE;
 ROLLBACK;
 SELECT 'RAA_DOCUMENTARY_RATIFICATION_PUBLICATION_FIXTURE_PASSED' AS marker;
+
+-- Exercise the authenticated gateway in a new rolled-back transaction.
+BEGIN;
+ALTER TABLE public.dependencias_academicas_transicao DROP CONSTRAINT raa_documentary_dependency_activation_gate_v1;
+ALTER TABLE public.exame_resultados DROP CONSTRAINT raa_external_exam_activation_gate_v1;
+DO $$
+DECLARE e uuid:='00000000-0000-4000-8000-000000000010'; m uuid:='00000000-0000-4000-8000-000000000080'; p jsonb; payload jsonb; r jsonb; dep uuid; s1 uuid:=gen_random_uuid(); s2 uuid:=gen_random_uuid(); c uuid; res uuid:=gen_random_uuid(); reason text:='Conferência formal do resultado académico'; k uuid:=gen_random_uuid();
+BEGIN
+ p:=jsonb_build_object('candidatura_id','00000000-0000-4000-8000-000000000071','historico_id','00000000-0000-4000-8000-000000000060','disciplina_id','00000000-0000-4000-8000-000000000050','expected_sha256',repeat('a',64),'escola_origem','Escola de origem','referencia_documental','Certificado 001','motivo',reason,'object_id','00000000-0000-4000-8000-000000000070','version','v1');
+ SET LOCAL ROLE authenticated;
+ r:=public.raa_documentary_balcao_v1(e,m,'conferir_documento_dependencia',p,k);
+ IF r->>'aluno_id' IS DISTINCT FROM '00000000-0000-4000-8000-000000000020' THEN RAISE EXCEPTION 'review scope mismatch'; END IF;
+ r:=public.raa_documentary_balcao_v1(e,m,'arquivo_dependencia_metadata',p,k);
+ IF r->>'version' IS DISTINCT FROM 'v1' THEN RAISE EXCEPTION 'archive metadata mismatch'; END IF;
+ r:=public.raa_documentary_balcao_v1(e,m,'ratificar_dependencia_documental',p,k); dep:=(r->>'dependencia_id')::uuid;
+ payload:=jsonb_build_object('dependencia_id',dep,'motivo',reason,'modalidade','simples','data_inicio',CURRENT_DATE-1,'data_fim',CURRENT_DATE,'componentes',jsonb_build_array(jsonb_build_object('codigo','escrita','peso',1)));
+ r:=public.raa_documentary_balcao_v1(e,m,'abrir_exame_dependencia',payload,s1);
+ r:=public.raa_documentary_balcao_v1(e,m,'abrir_exame_dependencia',payload,s1);
+ IF r->>'reused' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'session retry not idempotent'; END IF;
+ RESET ROLE;
+ SELECT id INTO c FROM public.exame_componentes WHERE exame_sessao_id=s1;
+ SET LOCAL ROLE authenticated;
+ r:=public.raa_documentary_balcao_v1(e,m,'lancar_exame_dependencia',jsonb_build_object('dependencia_id',dep,'motivo',reason,'sessao_id',s1,'componente_id',c,'nota',8),res);
+ r:=public.raa_documentary_balcao_v1(e,m,'validar_exame_dependencia',jsonb_build_object('dependencia_id',dep,'motivo',reason,'sessao_id',s1,'resultado_id',res),gen_random_uuid());
+ r:=public.raa_documentary_balcao_v1(e,m,'publicar_exame_dependencia',jsonb_build_object('dependencia_id',dep,'motivo',reason,'sessao_id',s1),gen_random_uuid());
+ IF r#>>'{resultado,status}' IS DISTINCT FROM 'reprovado' THEN RAISE EXCEPTION 'first negative not published %',r; END IF;
+ r:=public.raa_documentary_balcao_v1(e,m,'abrir_exame_dependencia',payload,s2);
+ BEGIN PERFORM public.raa_documentary_balcao_v1(e,m,'publicar_exame_dependencia',jsonb_build_object('dependencia_id',dep,'motivo',reason,'sessao_id',s1),gen_random_uuid()); RAISE EXCEPTION 'old attempt overwrote current'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%ATTEMPT_NOT_CURRENT%' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.raa_documentary_balcao_v1(e,m,'revogar_dependencia_documental',jsonb_build_object('dependencia_id',dep,'motivo',reason),gen_random_uuid()); RAISE EXCEPTION 'published history revoked'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%FORMAL_CORRECTION_REQUIRED%' THEN RAISE; END IF; END;
+ RESET ROLE;
+ IF (SELECT count(*) FROM public.exame_sessoes WHERE dependencia_id=dep)<>2 OR (SELECT nota FROM public.exame_resultados WHERE id=res) IS DISTINCT FROM 8 THEN RAISE EXCEPTION 'reexam destroyed previous attempt'; END IF;
+END $$;
+SET CONSTRAINTS ALL IMMEDIATE;
+ROLLBACK;
+SELECT 'RAA_DOCUMENTARY_BALCAO_GATEWAY_FIXTURE_PASSED' AS marker;
