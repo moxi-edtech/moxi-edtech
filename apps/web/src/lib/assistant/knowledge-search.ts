@@ -1,5 +1,4 @@
-import * as fs from "fs";
-import * as path from "path";
+import knowledgeBase from "./knowledge-base-data.json";
 import { KnowledgeChunk } from "./knowledge-types";
 
 interface KnowledgeBaseData {
@@ -9,36 +8,10 @@ interface KnowledgeBaseData {
   chunks: KnowledgeChunk[];
 }
 
-let kbCache: KnowledgeBaseData | null = null;
-
+// The generated, versioned knowledge base is bundled at build time. This
+// avoids filesystem assumptions in serverless and Workers runtimes.
 export function loadKnowledgeBase(): KnowledgeBaseData {
-  if (kbCache) return kbCache;
-
-  const pathsToTry = [
-    path.join(process.cwd(), "apps/web/src/lib/assistant/knowledge-base-data.json"),
-    path.join(process.cwd(), "src/lib/assistant/knowledge-base-data.json"),
-    path.join(__dirname, "knowledge-base-data.json"),
-  ];
-
-  for (const filePath of pathsToTry) {
-    try {
-      if (fs.existsSync(filePath)) {
-        const data = fs.readFileSync(filePath, "utf-8");
-        kbCache = JSON.parse(data);
-        return kbCache!;
-      }
-    } catch (e) {
-      console.error(`Falha ao ler base de conhecimento em ${filePath}:`, e);
-    }
-  }
-
-  console.warn("Base de dados de conhecimento do KLASSE Brain não encontrada. Retornando vazia.");
-  return {
-    buildTimestamp: new Date().toISOString(),
-    documentCount: 0,
-    chunkCount: 0,
-    chunks: [],
-  };
+  return knowledgeBase as KnowledgeBaseData;
 }
 
 export function searchKnowledge(

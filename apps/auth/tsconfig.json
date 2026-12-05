@@ -19,7 +19,8 @@
     "middleware.ts",
     "next-env.d.ts",
     "next.config.ts",
-    ".next/types/**/*.ts"
+    ".next/types/**/*.ts",
+    ".cloudflare/types/**/*.ts"
   ],
   "exclude": ["node_modules"]
 }

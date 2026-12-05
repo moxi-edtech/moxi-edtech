@@ -7,7 +7,10 @@
     "dev": "npm_config_registry=https://registry.npmjs.org/ npm_config_workspace= npm_config_workspaces= next dev",
     "build": "npm_config_registry=https://registry.npmjs.org/ npm_config_workspace= npm_config_workspaces= next build",
     "start": "npm_config_registry=https://registry.npmjs.org/ npm_config_workspace= npm_config_workspaces= next start",
-    "lint": "npm_config_registry=https://registry.npmjs.org/ npm_config_workspace= npm_config_workspaces= eslint . --max-warnings 10000"
+    "lint": "npm_config_registry=https://registry.npmjs.org/ npm_config_workspace= npm_config_workspaces= eslint . --max-warnings 10000",
+    "dev:vinext": "vite dev --port 3100",
+    "build:vinext": "vite build",
+    "start:vinext": "vite preview"
   },
   "dependencies": {
     "@moxi/design-tokens": "workspace:*",
@@ -15,11 +18,22 @@
     "framer-motion": "^12.38.0",
     "jspdf": "^4.2.1",
     "next": "15.5.7",
-    "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vinext": "1.4.7",
+    "react-server-dom-webpack": "19.3.1",
+    "@vinext/cloudflare": "1.5.0"
   },
   "devDependencies": {
     "@types/react": "^19.2.2",
-    "typescript": "5.9.3"
-  }
+    "typescript": "5.9.3",
+    "vite": "8.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-rsc": "0.5.41",
+    "@cloudflare/vite-plugin": "2.0.0-rc.0",
+    "cf": "1.0.0-rc.7",
+    "vite-css-modules": "1.16.1",
+    "postcss": "8.5.34"
+  },
+  "type": "module"
 }
