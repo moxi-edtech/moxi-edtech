@@ -499,7 +499,7 @@ function AlunoMigrationWizardContent() {
       case 4: // Estrutura (Backfill)
          return (
             <WizardShell title="Estrutura Acadêmica" subtitle="O sistema irá criar as turmas e cursos necessários automaticamente." icon={School}>
-               <BackfillStep importId={importId!} escolaId={escolaId!} onBack={() => setStep(3)} onNext={() => setStep(5)} />
+               <BackfillStep importId={importId!} escolaId={escolaId!} stagingRevision={stagingRevision} onBack={() => setStep(3)} onNext={() => setStep(5)} />
             </WizardShell>
          );
 
