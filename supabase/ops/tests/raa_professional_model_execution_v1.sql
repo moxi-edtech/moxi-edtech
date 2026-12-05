@@ -52,6 +52,11 @@ CREATE FUNCTION public.safe_auth_uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SE
 CREATE FUNCTION public.can_write_historical_grade(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 CREATE FUNCTION public.resolve_regime_academico(uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{"escala":"quantitativa_secundario"}'::jsonb $$;
 \ir ../../migration_candidates/raa_professional_model_execution_v1.sql
+-- Minimal legacy reference surfaces. Production partitioning and installed
+-- triggers are verified separately in incremental homologation.
+CREATE TABLE public.lancamentos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),avaliacao_id uuid,matricula_id uuid,escola_id uuid);
+CREATE TABLE public.notas_avaliacoes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),avaliacao_id uuid,matricula_id uuid);
+CREATE TABLE public.virada_importacao_linhas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),normalized_data jsonb);
 \ir ../../migration_candidates/raa_professional_grade_writer_v1.sql
 -- Real import function with reduced ledger; seed legacy reference before guard.
 ALTER TABLE public.notas ADD UNIQUE(matricula_id,avaliacao_id);
@@ -146,7 +151,35 @@ BEGIN
  VALUES('00000000-0000-4000-8000-000000000099',e,3,'VALIDA','{"avaliacao_id":"00000000-0000-4000-8000-000000000098","nota":10}');
  RAISE EXCEPTION 'orphan reference accepted'; EXCEPTION WHEN check_violation THEN
  IF SQLERRM NOT LIKE '%RAA_IMPORT_ASSESSMENT_REFERENCE_INVALID%' THEN RAISE; END IF; END;
- -- General quarterly path retains creation and weight/scale.
+ -- DML boundary: even the fixture owner cannot bypass the typed integrity
+ -- contract, and existing legacy assessments remain untouched.
+ BEGIN INSERT INTO public.avaliacoes(escola_id,turma_disciplina_id,periodo_letivo_id,ano_letivo,trimestre,nome,tipo,peso,nota_max)
+ VALUES(e,td,p,2026,1,'MAC','MAC',1,20);
+ RAISE EXCEPTION 'direct quarterly assessment accepted';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_INSTRUMENT_REQUIRED%' THEN RAISE; END IF; END;
+ BEGIN UPDATE public.avaliacoes SET peso=50 WHERE turma_disciplina_id=td AND tipo='RELATORIO';
+ RAISE EXCEPTION 'stage assessment mutable';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_INSTRUMENT_IMMUTABLE%' THEN RAISE; END IF; END;
+ BEGIN DELETE FROM public.avaliacoes WHERE turma_disciplina_id=old_td;
+ RAISE EXCEPTION 'legacy assessment deleted';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_DELETE_REQUIRES_RECONCILIATION%' THEN RAISE; END IF; END;
+ BEGIN INSERT INTO public.notas(escola_id,avaliacao_id,matricula_id,valor)
+ SELECT e,id,m,0 FROM public.avaliacoes WHERE turma_disciplina_id=old_td;
+ RAISE EXCEPTION 'legacy assessment grade accepted';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_MODEL_REQUIRED%' THEN RAISE; END IF; END;
+ BEGIN INSERT INTO public.lancamentos(escola_id,avaliacao_id,matricula_id)
+ SELECT e,id,m FROM public.avaliacoes WHERE turma_disciplina_id=td AND tipo='RELATORIO';
+ RAISE EXCEPTION 'legacy ledger accepted stage';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_LEGACY_WRITER_FORBIDDEN%' THEN RAISE; END IF; END;
+ BEGIN INSERT INTO public.notas_avaliacoes(avaliacao_id,matricula_id)
+ SELECT id,m FROM public.avaliacoes WHERE turma_disciplina_id=td AND tipo='RELATORIO';
+ RAISE EXCEPTION 'legacy mirror accepted stage';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_LEGACY_WRITER_FORBIDDEN%' THEN RAISE; END IF; END;
+ BEGIN INSERT INTO public.virada_importacao_linhas(normalized_data)
+ SELECT jsonb_build_object('avaliacao_id',id) FROM public.avaliacoes WHERE turma_disciplina_id=old_td;
+ RAISE EXCEPTION 'legacy import accepted stage';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%RAA_STAGE_LEGACY_WRITER_FORBIDDEN%' THEN RAISE; END IF; END;
+  -- General quarterly path retains creation and weight/scale.
  INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,periodos_ativos)
  VALUES(e,t,'00000000-0000-4000-8000-000000000070',ARRAY[1]) RETURNING id INTO pap;
  SET LOCAL ROLE authenticated;
