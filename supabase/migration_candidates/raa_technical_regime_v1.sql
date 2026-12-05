@@ -19,13 +19,16 @@ BEGIN
    AND p.class_min=10 AND p.class_max=13 AND p_nivel='secundario'
    AND p_classe BETWEEN p.class_min AND p.class_max,false);
  RETURN jsonb_build_object(
-  'subsistema','tecnico_profissional',
+  'subsistema',CASE WHEN coalesce(p.education_subsystem='TECNICO_PROFISSIONAL',false)
+    OR coalesce(p.category IN ('TECNICO','TECNICO_SAUDE'),false) OR left(k,4)='tec_'
+    THEN 'tecnico_profissional' ELSE 'por_confirmar' END,
   'modalidade_tecnica',CASE WHEN regular THEN 'formacao_media_tecnica_regular' ELSE 'por_confirmar' END,
   'curriculum_key',nullif(k,''),
   'codigo_regime',CASE WHEN regular THEN 'tecnico_medio_'||p_classe::text ELSE 'tecnico_regime_por_confirmar' END,
   'classe_terminal',CASE WHEN regular THEN 13 ELSE NULL END,
   'etapa_terminal',CASE WHEN regular THEN p_classe=13 ELSE NULL END,
   'politica_academica','pendente_homologacao_tecnica',
+  'politica_exames','pendente_homologacao_tecnica',
   'base_legal','DP 167/23, arts. 9, 14, 27, 30, 32, 33 e 54',
   'requisitos_conclusao',CASE WHEN regular THEN jsonb_build_array(
     'plano_curricular_integral','projecto_tecnologico','estagio_curricular_supervisionado','prova_aptidao_profissional')
