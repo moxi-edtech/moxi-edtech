@@ -155,6 +155,7 @@ test("both dossier surfaces reuse the same protected complementary record and re
   assert.match(dossierLoader, /student_record: studentRecordPatchSchema/);
   assert.doesNotMatch(dossierLoader, /\.select\([^\n]*campos_extras/);
   assert.match(sections, /aluno\.registo_complementar/);
+  assert.match(dossier, /showComplementary=\{!notConfirmed\}/);
   assert.match(sections, /<StudentRecordFields value=\{complementary\.studentRecord\} \/>/);
   assert.match(sections, /complementary\.intake\.conflict \? /);
   assert.match(sections, /<IntakeContextFields value=\{complementary\.intake\.declaration\} \/>/);
