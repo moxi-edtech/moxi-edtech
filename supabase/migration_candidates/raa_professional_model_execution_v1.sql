@@ -213,4 +213,39 @@ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.raa_prepare_stage_v1(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.raa_prepare_stage_v1(uuid,uuid,uuid,uuid) TO authenticated;
+CREATE OR REPLACE FUNCTION internal.raa_professional_balcao_status_v1(p_escola uuid,p_matricula uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE review jsonb; p_count integer; s public.exame_sessoes%ROWTYPE; grade numeric;
+ today date:=(now() AT TIME ZONE 'Africa/Luanda')::date; blocked boolean; course uuid; pap_model jsonb; items jsonb;
+BEGIN
+ review:=internal.raa_professional_curricular_review_v1(p_escola,p_matricula);
+ SELECT t.curso_id INTO course FROM public.matriculas m JOIN public.turmas t ON t.id=m.turma_id AND t.escola_id=m.escola_id
+ WHERE m.id=p_matricula AND m.escola_id=p_escola AND t.session_id=m.session_id;
+ pap_model:=internal.raa_professional_default_snapshot_v1(p_escola,course,'pap');
+ SELECT coalesce(jsonb_agg(c.value||CASE WHEN c.value->>'tipo'='estagio' AND td.id IS NOT NULL THEN jsonb_build_object(
+   'modelo_estado',CASE WHEN td.avaliacao_modelo_snapshot->>'tipo'='estagio' AND td.avaliacao_modelo_snapshot->>'estado'='resolvido'
+   THEN 'resolvido' WHEN (c.value->>'avaliacoes')::integer>0 THEN 'legado_com_instrumentos' ELSE 'por_preparar' END)
+   ELSE '{}'::jsonb END ORDER BY c.ord),'[]'::jsonb) INTO items
+ FROM jsonb_array_elements(review->'componentes') WITH ORDINALITY c(value,ord)
+ LEFT JOIN public.turma_disciplinas td ON td.id=(c.value->>'turma_disciplina_id')::uuid AND td.escola_id=p_escola;
+ review:=jsonb_set(review,'{componentes}',items);
+ SELECT count(*)::integer INTO p_count FROM internal.raa_pap_policy_candidates_v1(today);
+ SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE
+ (conrelid='public.exame_sessoes'::regclass AND conname='raa_pap_activation_gate_v1') OR
+ (conrelid='public.exame_resultados'::regclass AND conname='raa_pap_result_activation_gate_v1')) INTO blocked;
+ SELECT * INTO s FROM public.exame_sessoes WHERE escola_id=p_escola AND pap_matricula_id=p_matricula AND tipo='pap' AND estado='publicada';
+ IF FOUND THEN
+ SELECT r.nota INTO grade FROM public.exame_resultados r WHERE r.escola_id=p_escola AND r.matricula_id=p_matricula
+ AND r.exame_sessao_id=s.id AND r.alvo_pap AND r.estado='validado';
+ END IF;
+ RETURN review || jsonb_build_object('pap',jsonb_build_object(
+ 'estado',CASE WHEN s.id IS NOT NULL AND grade IS NOT NULL THEN 'publicada'
+ WHEN review#>>'{regime,etapa_terminal}' IS DISTINCT FROM 'true' THEN 'nao_aplicavel'
+ WHEN p_count<>1 THEN 'politica_indisponivel'
+ WHEN pap_model IS NULL THEN 'modelo_indisponivel'
+ ELSE 'aguarda_activacao' END,
+ 'nota',grade,'decisao',CASE WHEN grade IS NOT NULL THEN s.pap_acta->>'decisao_registada' ELSE NULL END,
+ 'modelo_disponivel',pap_model IS NOT NULL,
+ 'activacao_bloqueada',blocked));
+END $$;
 COMMIT;
