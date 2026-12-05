@@ -78,7 +78,8 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
         const { data: json, fromCache, updatedAt } = await fetchJsonWithOffline<{ ok: boolean; item?: AlunoDetails; error?: string }>(
           `/api/secretaria/alunos/${encodeURIComponent(alunoId)}`,
           undefined,
-          cacheKey
+          cacheKey,
+          value => value?.item ? { ...value, item: { ...value.item, campos_extras: undefined, intake_context: null } } : value
         );
         if (!json?.ok) throw new Error(json?.error || "Falha ao carregar aluno");
         if (active) {
