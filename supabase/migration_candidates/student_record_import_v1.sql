@@ -7,8 +7,12 @@ BEGIN;
 DO $student_record_privacy_gate$
 BEGIN
  IF has_column_privilege('authenticated','public.alunos','campos_extras','SELECT')
- OR has_column_privilege('anon','public.alunos','campos_extras','SELECT') THEN
-  RAISE EXCEPTION 'STUDENT_RECORD_PRIVACY_GATE: direct campos_extras read grants must be reviewed and replaced before enabling new metadata' USING ERRCODE='42501';
+ OR has_column_privilege('anon','public.alunos','campos_extras','SELECT')
+ OR has_column_privilege('authenticated','public.alunos','campos_extras','INSERT')
+ OR has_column_privilege('anon','public.alunos','campos_extras','INSERT')
+ OR has_column_privilege('authenticated','public.alunos','campos_extras','UPDATE')
+ OR has_column_privilege('anon','public.alunos','campos_extras','UPDATE') THEN
+  RAISE EXCEPTION 'STUDENT_RECORD_PRIVACY_GATE: direct campos_extras read/write grants must be reviewed and replaced before enabling new metadata' USING ERRCODE='42501';
  END IF;
 END
 $student_record_privacy_gate$;
@@ -164,10 +168,10 @@ begin
         if v_code is null and v_class_num is not null and v_shift is not null and v_section is not null then
           select
             count(*),
-            max(t.id),
+            (array_agg(t.id ORDER BY t.id))[1],
             max(t.status_validacao),
-            max(t.curso_id),
-            max(t.classe_id),
+            (array_agg(t.curso_id ORDER BY t.curso_id))[1],
+            (array_agg(t.classe_id ORDER BY t.classe_id))[1],
             max(t.turma_codigo)
           into
             v_existing_turmas_count,
@@ -197,8 +201,8 @@ begin
         if v_code is null and v_course_code is null and v_class_num is not null then
           select
             count(*),
-            max(cl.id),
-            max(cl.curso_id),
+            (array_agg(cl.id ORDER BY cl.id))[1],
+            (array_agg(cl.curso_id ORDER BY cl.curso_id))[1],
             max(coalesce(nullif(c.course_code, ''), nullif(c.codigo, '')))
           into
             v_existing_classes_count,

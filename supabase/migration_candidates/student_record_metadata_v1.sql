@@ -6,8 +6,12 @@ BEGIN;
 DO $student_record_privacy_gate$
 BEGIN
  IF has_column_privilege('authenticated','public.alunos','campos_extras','SELECT')
- OR has_column_privilege('anon','public.alunos','campos_extras','SELECT') THEN
-  RAISE EXCEPTION 'STUDENT_RECORD_PRIVACY_GATE: direct campos_extras read grants must be reviewed and replaced before enabling new metadata' USING ERRCODE='42501';
+ OR has_column_privilege('anon','public.alunos','campos_extras','SELECT')
+ OR has_column_privilege('authenticated','public.alunos','campos_extras','INSERT')
+ OR has_column_privilege('anon','public.alunos','campos_extras','INSERT')
+ OR has_column_privilege('authenticated','public.alunos','campos_extras','UPDATE')
+ OR has_column_privilege('anon','public.alunos','campos_extras','UPDATE') THEN
+  RAISE EXCEPTION 'STUDENT_RECORD_PRIVACY_GATE: direct campos_extras read/write grants must be reviewed and replaced before enabling new metadata' USING ERRCODE='42501';
  END IF;
 END
 $student_record_privacy_gate$;

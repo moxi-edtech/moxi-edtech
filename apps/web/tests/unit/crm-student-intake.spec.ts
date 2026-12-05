@@ -83,3 +83,13 @@ test("header autodetection preserves existing first-row mappings and rejects amb
  assert.equal(detectIntakeHeader([["Relatório"],[],header]),2);
  assert.equal(detectIntakeHeader([["Relatório"],["Nome","BI"]]),0);
 });
+
+test("Makuntima-style headers map civil data without guessing guardian or turma columns",()=>{
+ const headers=["Nome Completo","Nº Aluno","Classe","Curso","Turno","Natural de","Província de","Data da  Emissão BI","Data da Caducidade BI","Disciplina da Opção","Encarregado de Educação","Encarregado"];
+ const m=suggestIntakeMapping(headers);
+ assert.equal(m.naturalidade,5);assert.equal(m.provincia,6);assert.equal(m.documento_data_emissao,7);assert.equal(m.documento_data_validade,8);assert.equal(m.disciplina_opcional,9);
+ assert.equal(m.encarregado,undefined);assert.equal(m.turma,undefined);
+ const r=reviewIntakeRows([{line:6,cells:["Aluno Sintético","001","10ª DD","Curso A","Manhã","Benguela","Benguela","01/02/2024","01/02/2034","Opção A","A","B"]}],m,"alunos");
+ assert.ok(r[0].issues.includes("Confirmar classe e turma"));
+ assert.throws(()=>registrationRows(r));
+});

@@ -20,6 +20,16 @@ on:
       - "apps/web/src/app/api/secretaria/alunos/**/dossier/route.ts"
       - "apps/web/tests/unit/workspace-student-dossier.spec.tsx"
       - "apps/web/tests/unit/student-intake-context.spec.ts"
+      - "apps/web/tests/unit/crm-student-intake.spec.ts"
+      - "apps/web/src/lib/crm/student-intake.ts"
+      - "supabase/migration_candidates/student_record_*.sql"
+      - "supabase/migration_candidates/student_dossier_privacy_v1.sql"
+      - "supabase/migration_candidates/student_year_intake_v1.sql"
+      - "supabase/migration_candidates/student_staging_transaction.sql"
+      - "supabase/ops/tests/student_record_*.sql"
+      - "supabase/ops/tests/student_dossier_privacy_v1.sql"
+      - "supabase/ops/tests/student_year_intake_v1.sql"
+      - "supabase/ops/tests/student_staging_transaction.sql"
       - "apps/web/tests/unit/student-record-contract.spec.ts"
       - "apps/web/src/lib/student-records/**"
       - "apps/web/src/app/api/secretaria/alunos/**/route.ts"
@@ -45,7 +55,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Student switching, dossier parity and authorization guards
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts tests/unit/student-record-contract.spec.ts tests/unit/student-intake-context.spec.ts
+        run: node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts tests/unit/student-record-contract.spec.ts tests/unit/student-intake-context.spec.ts tests/unit/crm-student-intake.spec.ts
       - name: TypeScript
         # Full web typecheck needs more than the default Node ~2 GiB V8 heap.
         env:
@@ -67,3 +77,37 @@ jobs:
             'src/app/api/secretaria/alunos/[id]/dossier/route.ts' \
             tests/unit/workspace-student-dossier.spec.tsx \
             --max-warnings 10000
+
+  student-data-contract:
+    name: Student data contract — ${{ matrix.fixture }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [student_dossier_privacy_v1, student_record_column_boundary_v1, student_record_crm_import_v1, student_staging_transaction, student_year_intake_v1]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # Ephemeral CI-only service; avoid literal credential URLs.
+          POSTGRES_PASSWORD: ${{ github.run_id }}
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate candidate on isolated PostgreSQL 17
+        env:
+          PGPASSWORD: ${{ github.run_id }}
+          FIXTURE: ${{ matrix.fixture }}
+        run: |
+          if [ "$FIXTURE" = student_year_intake_v1 ]; then
+            psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated;'
+          fi
+          psql -h 127.0.0.1 -U postgres -d postgres -X -v ON_ERROR_STOP=1 -f "supabase/ops/tests/$FIXTURE.sql"
