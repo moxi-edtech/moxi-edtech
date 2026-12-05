@@ -5,7 +5,7 @@ CREATE ROLE anon;
 CREATE SCHEMA auth;
 CREATE SCHEMA klasse_private;
 CREATE SCHEMA internal;
-GRANT USAGE ON SCHEMA klasse_private TO authenticated;
+GRANT USAGE ON SCHEMA klasse_private,auth TO authenticated;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 CREATE FUNCTION public.user_has_role_in_school(uuid,text[]) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT auth.uid()='00000000-0000-0000-0000-000000000001' AND $1='00000000-0000-0000-0000-000000000010' $$;
 CREATE FUNCTION internal.archived_identity_fence(uuid) RETURNS void LANGUAGE sql AS $$ SELECT pg_advisory_xact_lock(hashtextextended($1::text,0)) $$;
@@ -17,14 +17,17 @@ CREATE TABLE public.matriculas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),esc
 CREATE TABLE public.cursos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,codigo text,course_code text,nome text,status_aprovacao text,import_id uuid,UNIQUE(escola_id,codigo));
 CREATE TABLE public.turmas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,nome text,ano_letivo int,ano_letivo_id uuid NOT NULL,session_id uuid,turno text,curso_id uuid,turma_codigo text,turma_code text,classe_num int,letra text,status_validacao text,status_fecho text DEFAULT 'ABERTO',import_id uuid,capacidade_maxima int,classe_id uuid,UNIQUE(escola_id,ano_letivo,turma_codigo));
 
-CREATE TABLE public.import_migrations(id uuid PRIMARY KEY,escola_id uuid NOT NULL,created_by uuid,crm_source_upload_id uuid,status text NOT NULL,processed_at timestamptz,total_rows int,column_map jsonb,imported_rows int,error_rows int,file_name text);
+CREATE TABLE public.classes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,curso_id uuid,numero int,nome text);
+CREATE TABLE public.curso_curriculos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,curso_id uuid,ano_letivo_id uuid,status text,classe_id uuid,created_at timestamptz DEFAULT now());
+CREATE TABLE public.curso_matriz(escola_id uuid,curso_curriculo_id uuid,classe_id uuid);
+CREATE TABLE public.import_migrations(id uuid PRIMARY KEY,escola_id uuid NOT NULL,created_by uuid,crm_source_upload_id uuid,status text NOT NULL,processed_at timestamptz,total_rows int DEFAULT 0,column_map jsonb,imported_rows int DEFAULT 0,error_rows int DEFAULT 0,file_name text);
 CREATE TABLE public.import_errors(id bigint GENERATED ALWAYS AS IDENTITY,import_id uuid REFERENCES public.import_migrations(id),message text);
 CREATE TABLE public.staging_alunos(id bigint GENERATED ALWAYS AS IDENTITY,import_id uuid REFERENCES public.import_migrations(id),escola_id uuid,row_number int,nome text,data_nascimento date,telefone text,bi text,bi_numero text,nif text,email text,encarregado_nome text,encarregado_telefone text,encarregado_email text,sexo text,numero_processo text,curso_codigo text,classe_numero int,turno_codigo text,turma_letra text,turma_codigo text,ano_letivo int,numero_matricula text,raw_data jsonb, CHECK (nome IS DISTINCT FROM 'REJECT_FIXTURE'));
 ALTER TABLE public.staging_alunos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.import_migrations ENABLE ROW LEVEL SECURITY;
 CREATE POLICY staging_alunos_staff_write ON public.staging_alunos FOR INSERT TO authenticated WITH CHECK(true);
 GRANT INSERT,UPDATE,DELETE ON public.staging_alunos TO authenticated;
-GRANT UPDATE ON public.import_migrations TO authenticated;
+GRANT INSERT,UPDATE ON public.import_migrations TO authenticated;
 -- Stub only the canonical importer: this fixture validates the new transaction boundary, not legacy academic logic.
 CREATE FUNCTION public.importar_alunos_v4(uuid,uuid,text,date) RETURNS TABLE(ok boolean,imported integer,turmas_created integer,matriculas_pendentes integer,errors integer)
 LANGUAGE sql AS $$ SELECT true, count(*)::int,0,0,0 FROM public.staging_alunos WHERE import_id=$1 AND escola_id=$2 $$;
@@ -72,19 +75,28 @@ RESET ROLE;
 -- stale revision and must wait for A then fail 40001. Repeat with A executing
 -- and B replacing; B must fail after A commits, and prior staging remains.
 
--- Backfill uses every row, is idempotent and never rewrites an existing draft.
+-- Backfill uses every row and only creates turmas with valid academic structure.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
 INSERT INTO public.import_migrations(id,escola_id,status) VALUES('00000000-0000-0000-0000-000000000040','00000000-0000-0000-0000-000000000010','uploaded');
 DO $$
-DECLARE i constant uuid:='00000000-0000-0000-0000-000000000040'; s constant uuid:='00000000-0000-0000-0000-000000000010'; rev uuid; p jsonb; result jsonb;
+DECLARE i constant uuid:='00000000-0000-0000-0000-000000000040'; s constant uuid:='00000000-0000-0000-0000-000000000010'; rev uuid; p jsonb; result jsonb; c_id uuid; y_id uuid; curriculum_id uuid;
 BEGIN
  SELECT jsonb_agg(jsonb_build_object('row_number',n+2,'nome','Fixture '||n,'ano_letivo',2026,'raw_data','{}'::jsonb,'turma_codigo',CASE WHEN n=1001 THEN 'ESG-8-M-B' ELSE 'ESG-7-M-A' END)) INTO p FROM generate_series(1,1001) n;
  rev:=(public.replace_student_staging(i,s,NULL,2026,'{}',p)->>'revision')::uuid;
  result:=public.backfill_student_structure(i,s,rev,false);
- IF jsonb_array_length(result->'preview'->'turmas')<>2 THEN RAISE EXCEPTION 'truncated backfill'; END IF;
+ IF jsonb_array_length(result->'preview'->'blocked')<>2 OR jsonb_array_length(result->'preview'->'turmas')<>0 THEN RAISE EXCEPTION 'missing course was not blocked'; END IF;
+ result:=public.backfill_student_structure(i,s,rev,true);
+ IF EXISTS(SELECT 1 FROM public.cursos WHERE escola_id=s) OR EXISTS(SELECT 1 FROM public.turmas WHERE escola_id=s) THEN RAISE EXCEPTION 'unpublished academic structure created'; END IF;
+ SELECT id INTO y_id FROM public.anos_letivos WHERE escola_id=s AND ano=2026;
+ INSERT INTO public.cursos(escola_id,codigo,course_code,nome,status_aprovacao) VALUES(s,'ESG','ESG','Configured course','aprovado') RETURNING id INTO c_id;
+ INSERT INTO public.classes(escola_id,curso_id,numero) VALUES(s,c_id,7),(s,c_id,8);
+ INSERT INTO public.curso_curriculos(escola_id,curso_id,ano_letivo_id,status) VALUES(s,c_id,y_id,'published') RETURNING id INTO curriculum_id;
+ INSERT INTO public.curso_matriz(escola_id,curso_curriculo_id,classe_id) SELECT s,curriculum_id,id FROM public.classes WHERE curso_id=c_id;
+ result:=public.backfill_student_structure(i,s,rev,false);
+ IF jsonb_array_length(result->'preview'->'turmas')<>2 OR jsonb_array_length(result->'preview'->'blocked')<>0 THEN RAISE EXCEPTION 'truncated or blocked valid backfill'; END IF;
  BEGIN PERFORM public.backfill_student_structure(i,s,gen_random_uuid(),true); RAISE EXCEPTION 'stale backfill accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
  result:=public.backfill_student_structure(i,s,rev,true);
- IF (result->'created'->>'turmas')::int<>2 OR (result->'created'->>'cursos')::int<>1 THEN RAISE EXCEPTION 'backfill incomplete'; END IF;
+ IF (result->'created'->>'turmas')::int<>2 OR (result->'created'->>'cursos')::int<>0 THEN RAISE EXCEPTION 'backfill incomplete'; END IF;
  UPDATE public.turmas SET nome='Preserved name' WHERE escola_id=s AND turma_codigo='ESG-7-M-A';
  result:=public.backfill_student_structure(i,s,rev,true);
  IF (result->'created'->>'turmas')::int<>0 OR NOT EXISTS(SELECT 1 FROM public.turmas WHERE escola_id=s AND nome='Preserved name') THEN RAISE EXCEPTION 'backfill overwrote existing turma'; END IF;
@@ -92,3 +104,13 @@ BEGIN
  BEGIN PERFORM public.discard_student_import(i,s); RAISE EXCEPTION 'discard after structure creation accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
  BEGIN PERFORM public.matricular_em_massa_por_turma(i,s,(SELECT id FROM public.turmas WHERE escola_id=s AND turma_codigo='ESG-7-M-A')); RAISE EXCEPTION 'unprocessed source enrolled'; EXCEPTION WHEN serialization_failure THEN NULL; END;
 END $$;
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+INSERT INTO public.import_migrations(id,escola_id,created_by,status) VALUES('00000000-0000-0000-0000-000000000070','00000000-0000-0000-0000-000000000010',auth.uid(),'uploaded');
+DO $$BEGIN
+ BEGIN INSERT INTO public.import_migrations(id,escola_id,created_by,status) VALUES(gen_random_uuid(),'00000000-0000-0000-0000-000000000011',auth.uid(),'uploaded'); RAISE EXCEPTION 'foreign upload accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN INSERT INTO public.import_migrations(id,escola_id,created_by,status) VALUES(gen_random_uuid(),'00000000-0000-0000-0000-000000000010',auth.uid(),'imported'); RAISE EXCEPTION 'forged imported state accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.discard_student_import('00000000-0000-0000-0000-000000000070','00000000-0000-0000-0000-000000000010');
+END $$;
+RESET ROLE;
+DO $$BEGIN IF EXISTS(SELECT 1 FROM public.import_migrations WHERE id='00000000-0000-0000-0000-000000000070') THEN RAISE EXCEPTION 'discard failed'; END IF; END $$;
