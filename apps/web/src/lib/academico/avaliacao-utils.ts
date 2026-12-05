@@ -115,6 +115,7 @@ const resolveModeloById = async (
     .select('componentes, tipo, regras, formula')
     .eq('escola_id', escolaId)
     .eq('id', modeloId)
+    .neq('tipo', 'pap')
     .maybeSingle()
 
   if (!data) return null
@@ -176,7 +177,6 @@ export const resolveModeloAvaliacao = async (args: {
       .from('curso_matriz')
       .select('avaliacao_modelo_id')
       .eq('escola_id', escolaId)
-      .eq('tipo', tipo)
       .eq('curso_id', cursoId)
       .eq('classe_id', classeId)
       .eq('disciplina_id', matriz.avaliacao_disciplina_id)
