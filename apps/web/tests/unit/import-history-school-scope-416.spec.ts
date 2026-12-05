@@ -48,9 +48,15 @@ test("read, rename, delete and error details fail closed for another school", ()
   const actions = source("app/api/migracao/[importId]/route.ts");
   const errors = source("app/api/migracao/[importId]/erros/route.ts");
   assert.match(actions, /resolveAuthorizedImportSchool/);
-  assert.ok((actions.match(/\.eq\("escola_id", scope\.escolaId\)/g) ?? []).length >= 4);
+  assert.ok((actions.match(/\.eq\("escola_id", scope\.escolaId\)/g) ?? []).length >= 3);
   assert.match(actions, /\.update\(\{ file_name: name \}\)/);
-  assert.match(actions, /\.delete\(\)/);
+  assert.match(actions, /rpc\("discard_student_import",\s*\{\s*p_import_id: scope\.importId,\s*p_escola_id: scope\.escolaId/);
+  assert.ok(actions.indexOf('rpc("discard_student_import"') < actions.indexOf('.remove([item.storage_path])'));
+  const sql = readFileSync(new URL("../../../../supabase/migration_candidates/student_staging_transaction.sql", import.meta.url), "utf8");
+  const discard = sql.slice(sql.indexOf("CREATE FUNCTION klasse_private.discard_student_import"), sql.indexOf("REVOKE ALL ON FUNCTION klasse_private.discard_student_import"));
+  assert.match(discard, /user_has_role_in_school\(p_escola_id/);
+  assert.match(discard, /WHERE id=p_import_id AND escola_id=p_escola_id FOR UPDATE/);
+  assert.match(discard, /DELETE FROM public\.import_migrations WHERE id=p_import_id AND escola_id=p_escola_id/);
   assert.match(errors, /\.eq\("escola_id", scope\.escolaId\)/);
   assert.match(errors, /status: 404/);
 });
