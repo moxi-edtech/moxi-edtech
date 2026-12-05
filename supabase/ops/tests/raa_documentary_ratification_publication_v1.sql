@@ -335,3 +335,30 @@ END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
 ROLLBACK;
 SELECT 'RAA_DOCUMENTARY_BALCAO_GATEWAY_FIXTURE_PASSED' AS marker;
+
+-- Revocation before any official outcome: preserve evidence and prohibit later writes.
+BEGIN;
+ALTER TABLE public.dependencias_academicas_transicao DROP CONSTRAINT raa_documentary_dependency_activation_gate_v1;
+ALTER TABLE public.exame_resultados DROP CONSTRAINT raa_external_exam_activation_gate_v1;
+DO $$
+DECLARE e uuid:='00000000-0000-4000-8000-000000000010'; m uuid:='00000000-0000-4000-8000-000000000080'; p jsonb; dep uuid; r jsonb; k uuid:=gen_random_uuid(); reason text:='Revogação por documento inconsistente';
+BEGIN
+ p:=jsonb_build_object('candidatura_id','00000000-0000-4000-8000-000000000071','historico_id','00000000-0000-4000-8000-000000000060','disciplina_id','00000000-0000-4000-8000-000000000050','expected_sha256',repeat('a',64),'escola_origem','Escola de origem','referencia_documental','Certificado 001','motivo','Conferência formal do resultado académico','object_id','00000000-0000-4000-8000-000000000070','version','v1');
+ -- Technical regime is deliberately blocked until its specific rules are proven.
+ UPDATE public.cursos SET curriculum_key='tec_saude_analises';
+ BEGIN PERFORM public.raa_documentary_balcao_v1(e,m,'ratificar_dependencia_documental',p,k); RAISE EXCEPTION 'unverified technical regime accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%REGIME_UNSUPPORTED%' THEN RAISE; END IF; END;
+ UPDATE public.cursos SET curriculum_key='esg_ciclo1';
+ SET LOCAL ROLE authenticated;
+ r:=public.raa_documentary_balcao_v1(e,m,'ratificar_dependencia_documental',p,k); dep:=(r->>'dependencia_id')::uuid;
+ r:=public.raa_documentary_balcao_v1(e,m,'revogar_dependencia_documental',jsonb_build_object('dependencia_id',dep,'motivo',reason),k);
+ r:=public.raa_documentary_balcao_v1(e,m,'revogar_dependencia_documental',jsonb_build_object('dependencia_id',dep,'motivo',reason),k);
+ IF r->>'status' IS DISTINCT FROM 'cancelada' THEN RAISE EXCEPTION 'revocation retry failed'; END IF;
+ BEGIN PERFORM public.raa_documentary_balcao_v1(e,m,'ratificar_dependencia_documental',p,k); RAISE EXCEPTION 'revoked evidence resurrected'; EXCEPTION WHEN check_violation THEN IF SQLERRM NOT LIKE '%CONFLICT_REVIEW%' THEN RAISE; END IF; END;
+ RESET ROLE;
+ IF (SELECT status FROM public.dependencias_academicas_transicao WHERE id=dep) IS DISTINCT FROM 'cancelada'
+ OR (SELECT origem_documental->>'sha256' FROM public.dependencias_academicas_transicao WHERE id=dep) IS DISTINCT FROM repeat('a',64)
+ THEN RAISE EXCEPTION 'revocation destroyed origin'; END IF;
+END $$;
+ROLLBACK;
+SELECT 'RAA_DOCUMENTARY_REVOCATION_AND_REGIME_GATE_PASSED' AS marker;
+
