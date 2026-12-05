@@ -219,6 +219,20 @@ export function BalcaoAcademicOperations({ matriculaId, preferredDisciplineId, p
       {documentUrl && <a href={documentUrl} target="_blank" rel="noopener noreferrer" className={inputClass}>Abrir pauta publicada</a>}
       {correction && allowParticipantResolution && <button type="button" disabled={saving} onClick={() => onLancarNota(correction.trimester, correction.discipline)} className={inputClass}>Corrigir notas agora</button>}
       {recheckPending && <button type="button" disabled={saving} onClick={() => void recheck()} className={inputClass}>Verificar rematrícula sem repetir a operação</button>}
+      {ctx?.professional && <div className="space-y-3 rounded-xl border border-border p-3">
+        <h5 className="text-sm font-semibold">Avaliação profissional</h5>
+        {ctx.professional.componentes.map((component) => <div key={component.matriz_id + (component.turma_disciplina_id ?? "")} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-sm">
+          <div><p className="font-medium">{component.tipo === "estagio" ? "Estágio curricular" : "Projecto tecnológico"}</p>
+            <p className="text-xs text-muted-foreground">{component.estado === "sem_vinculo" ? "Disciplina por vincular" : component.avaliacoes === 0 ? "Avaliações por elaborar" : component.notas_registadas + "/" + component.avaliacoes + " notas registadas"}</p></div>
+          {component.estado === "pendente_registos" && component.turma_disciplina_id && ctx.can_manage && ctx.ano_ativo && allowParticipantResolution && <button type="button" disabled={saving || loading} onClick={() => onLancarNota(null, ctx.turma_disciplinas.find(d => d.id === component.turma_disciplina_id)?.avaliacao_disciplina_id ?? component.disciplina_id)} className="min-h-10 rounded-xl border border-border px-3 py-2 text-sm font-medium">Conferir notas</button>}
+        </div>)}
+        {ctx.professional.vinculos_por_reconciliar > 0 && <p className="text-xs text-muted-foreground">{ctx.professional.vinculos_por_reconciliar} vínculo(s) curricular(es) por conferir.</p>}
+        {ctx.professional.pap.estado !== "nao_aplicavel" && <div className="flex items-center justify-between gap-2 text-sm">
+          <span className="font-medium">Prova de Aptidão Profissional</span>
+          <span className="text-muted-foreground">{ctx.professional.pap.estado === "publicada" ? ctx.professional.pap.nota + " valores · " + (ctx.professional.pap.decisao === "aprovado" ? "Aprovado" : "Não aprovado") : "Publicação ainda indisponível"}</span>
+        </div>}
+      </div>}
+      {ctx?.regime.modalidade_tecnica === "formacao_media_tecnica_regular" && !ctx.professional && <p className="text-sm text-muted-foreground">Resumo da avaliação profissional indisponível.</p>}
       {ctx && !ctx.can_manage && <p className="text-sm text-muted-foreground">A confirmação exige um perfil autorizado da secretaria ou direção.</p>}
       {ctx?.can_manage && !editable && <p className="text-sm text-muted-foreground">O fecho legal da matrícula ou do ano exige um processo de reabertura próprio. A autorização de período preserva esse fecho.</p>}
       {editable && ctx && !review && <>
