@@ -1,11 +1,11 @@
-import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read"
-import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters"
 import { NextResponse } from "next/server"
 import { z } from "zod"
-import { publishClassPauta } from "@/lib/pedagogico/balcao-pauta-publication"
+import { randomUUID } from "crypto"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
+import { applyKf2ListInvariants } from "@/lib/kf2"
 import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { buildPautaAnualPayload, renderPautaAnualBuffer } from "@/lib/pedagogico/pauta-anual"
 import { requireFeature } from "@/lib/plan/requireFeature"
 import { HttpError } from "@/lib/errors"
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context"
@@ -65,21 +65,114 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       throw err
     }
 
-    const verifiedPeriods = await readVerifiedAcademicTrimesters(supabase, {escolaId,anoLetivoId:academicContext.anoLetivoId,yearBase:Number(academicContext.anoLetivoLabel.split("/")[0])})
-    const verifiedPeriodo = requireVerifiedTrimester(verifiedPeriods,{id:parsed.data.periodoLetivoId})
     const mode = searchParams.get("mode") ?? ""
 
-    if (!verifiedPeriodo.numero) return NextResponse.json({ok:false,error:"Período letivo inválido"},{status:400})
-    const result = await publishClassPauta({db:supabase,escolaId,turmaId,sessionId:academicContext.anoLetivoId,periodId:parsed.data.periodoLetivoId,periodNumber:verifiedPeriodo.numero,type:"anual"} )
-    if (mode === "json") return NextResponse.json({...result,pdf_template:"PautaAnualV1",pdf_kind:"anual-oficial"})
-    return NextResponse.redirect(result.download_url)
+    const handleSuccess = async (pdfPath: string) => {
+      const { data: signed, error } = await supabase.storage
+        .from("pautas_oficiais_fechadas")
+        .createSignedUrl(pdfPath, 60 * 60)
+
+      if (error || !signed?.signedUrl) {
+        return NextResponse.json({ ok: false, error: error?.message || "Falha ao gerar URL" }, { status: 500 })
+      }
+
+      if (mode === "json") {
+        return NextResponse.json({
+          ok: true,
+          status: "SUCCESS",
+          download_url: signed.signedUrl,
+          pdf_template: "PautaAnualV1",
+          pdf_kind: "anual-oficial",
+        })
+      }
+      return NextResponse.redirect(signed.signedUrl)
+    }
+
+    let existingQuery = supabase
+      .from("pautas_oficiais")
+      .select("id, status, pdf_path")
+      .eq("escola_id", escolaId)
+      .eq("turma_id", turmaId)
+      .eq("periodo_letivo_id", parsed.data.periodoLetivoId)
+      .eq("tipo", "anual")
+
+    existingQuery = applyKf2ListInvariants(existingQuery, { defaultLimit: 1, order: [{ column: 'created_at', ascending: false }] })
+
+    const { data: existing } = await existingQuery.maybeSingle()
+
+    if (existing?.status === "PROCESSING") {
+      return NextResponse.json({ ok: false, status: "PROCESSING", error: "Pauta em processamento" }, { status: 409 })
+    }
+
+    if (existing?.status === "SUCCESS" && existing.pdf_path) {
+      return handleSuccess(existing.pdf_path)
+    }
+
+    let pautaId = existing?.id as string | undefined
+    if (!pautaId) {
+      const { data: inserted } = await supabase
+        .from("pautas_oficiais")
+        .insert({
+          escola_id: escolaId,
+          turma_id: turmaId,
+          periodo_letivo_id: parsed.data.periodoLetivoId,
+          tipo: "anual",
+          status: "PROCESSING",
+          hash: randomUUID(),
+          pdf_path: "",
+        })
+        .select("id")
+        .maybeSingle()
+      pautaId = inserted?.id as string | undefined
+    } else {
+      await supabase
+        .from("pautas_oficiais")
+        .update({ status: "PROCESSING", error_message: null })
+        .eq("id", pautaId)
+    }
+
+    if (!pautaId) {
+      return NextResponse.json({ ok: false, error: "Falha ao iniciar geração" }, { status: 500 })
+    }
+
+    try {
+      const payload = await buildPautaAnualPayload({ supabase, escolaId, turmaId })
+      const pdfBuffer = await renderPautaAnualBuffer(payload)
+      if (pdfBuffer.length < 800) {
+        throw new Error("PDF inválido gerado")
+      }
+      const pdfPath = `${escolaId}/${turmaId}/${parsed.data.periodoLetivoId}/pauta_anual.pdf`
+      const pdfBody = Buffer.from(pdfBuffer)
+      const { error: uploadError } = await supabase.storage
+        .from("pautas_oficiais_fechadas")
+        .upload(pdfPath, pdfBody, {
+          upsert: true,
+          contentType: "application/pdf",
+        })
+
+      if (uploadError) {
+        throw new Error(uploadError.message)
+      }
+
+      await supabase
+        .from("pautas_oficiais")
+        .update({ status: "SUCCESS", pdf_path: pdfPath, error_message: null })
+        .eq("id", pautaId)
+
+      return handleSuccess(pdfPath)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      await supabase
+        .from("pautas_oficiais")
+        .update({ status: "FAILED", error_message: message })
+        .eq("id", pautaId)
+      return NextResponse.json({ ok: false, status: "FAILED", error: message }, { status: 500 })
+    }
   } catch (e) {
-    if (e instanceof CanonicalPeriodReadError) return NextResponse.json({ok:false,error:e.message,code:e.code},{status:e.status})
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status })
     }
     const message = e instanceof Error ? e.message : String(e)
-    const status = typeof (e as {status?:unknown})?.status === "number" ? (e as {status:number}).status : 500
-    return NextResponse.json({ ok: false, error: message }, { status })
+    return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
 }

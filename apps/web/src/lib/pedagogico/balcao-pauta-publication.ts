@@ -1,8 +1,3 @@
-import "server-only";
-import { supabaseServerRole } from "@/lib/supabaseServerRole";
-import { z } from "zod";
-import { randomUUID } from "node:crypto";
-import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireFeature } from "@/lib/plan/requireFeature";
 import { resolveAcademicYearContext, assertAcademicYearEntity } from "@/lib/academic-year/context";
@@ -16,7 +11,7 @@ type PublicationInput = {
   source: { id: string; turma_id: string; session_id: string };
   body: Extract<BalcaoAcademicOperation, { acao: "publicar_pauta" }>;
 };
-export function publicationError(message: string, code = "PAUTA_NOT_PUBLISHED", status = 409) {
+function publicationError(message: string, code = "PAUTA_NOT_PUBLISHED", status = 409) {
   return Object.assign(new Error(message), { code, status });
 }
 export async function publishBalcaoPauta({ db, escolaId, source, body, key }: PublicationInput) {
@@ -31,50 +26,15 @@ export async function publishBalcaoPauta({ db, escolaId, source, body, key }: Pu
   if (periodNumber == null) throw publicationError("O trimestre precisa de configuração oficial.");
   const regime = await resolveRegimeAcademico(db, source.turma_id);
   if (regime.escala === "qualitativa" && body.tipo !== "anual") throw publicationError("A avaliação qualitativa oficial é anual. Selecione a pauta anual.");
-  return publishReservedPauta({db,escolaId,source,key,periodId:body.periodo_id,periodNumber,type:body.tipo,reason:body.motivo,reuseExisting:false});
-}
-
-// Class-facing routes select an actual active enrollment in the exact school,
-// class and year solely as the anchor required by the existing Balcão RPC.
-export async function publishClassPauta({db,escolaId,turmaId,sessionId,periodId,periodNumber,type}:{
- db:SupabaseClient;escolaId:string;turmaId:string;sessionId:string;periodId:string;periodNumber:number;type:"anual"|"trimestral";
-}) {
- await requireFeature("doc_qr_code");
- const {data:existing,error:readError}=await db.from("pautas_oficiais").select("id,status,pdf_path,generated_at,updated_at")
-  .eq("escola_id",escolaId).eq("turma_id",turmaId).eq("periodo_letivo_id",periodId).eq("tipo",type).maybeSingle();
- if(readError) throw publicationError("Não foi possível consultar a publicação.");
- if(existing && getOfficialRaaPublicationAt(existing)) {
-   const {data:signed,error}=await db.storage.from("pautas_oficiais_fechadas").createSignedUrl(existing.pdf_path,3600);
-   if(error||!signed?.signedUrl) throw publicationError("Pauta publicada. Não foi possível obter o acesso ao PDF.","PAUTA_LINK_PENDING",503);
-   return {ok:true,status:"SUCCESS",id:existing.id,download_url:signed.signedUrl};
- }
- const {data:anchor,error}=await db.from("matriculas").select("id,turma_id,session_id")
-   .eq("escola_id",escolaId).eq("turma_id",turmaId).eq("session_id",sessionId).eq("ativo",true).eq("status","ativo")
-   .order("id").limit(1).maybeSingle();
- if(error||!anchor?.id) throw publicationError("Não existe matrícula activa para emitir a pauta.");
- const regime=await resolveRegimeAcademico(db,turmaId);
- if(regime.escala==="qualitativa"&&type!=="anual") throw publicationError("A avaliação qualitativa oficial é anual.");
- return publishReservedPauta({db,escolaId,source:anchor,key:randomUUID(),periodId,periodNumber,type,reason:"Emissão oficial da pauta da turma",reuseExisting:true});
-}
-
-type ReservedInput={
- db:SupabaseClient;escolaId:string;source:{id:string;turma_id:string;session_id:string};key:string;
- periodId:string;periodNumber:number;type:"anual"|"trimestral";reason:string;reuseExisting:boolean;
-};
-export async function publishReservedPauta({db,escolaId,source,key,periodId,periodNumber,type,reason,reuseExisting}:ReservedInput) {
   const { data: claim, error: claimError } = await db.rpc("balcao_resolver_academico", {
     p_escola_id: escolaId, p_matricula_id: source.id, p_acao: "preparar_publicacao", p_chave: key,
-    p_payload: { motivo: reason, periodo_id: periodId, tipo: type, ...(reuseExisting ? {reuse_existing:true,expected_turma_id:source.turma_id,expected_session_id:source.session_id}: {}) },
+    p_payload: { motivo: body.motivo, periodo_id: body.periodo_id, tipo: body.tipo },
   });
   if (claimError || !claim?.id) throw publicationError("Existe uma publicação em curso ou o contexto mudou. Aguarde e tente novamente.");
   if (claim.busy) throw publicationError("A pauta está em processamento. Aguarde e confirme novamente.", "PAUTA_PROCESSING");
   if (claim.status !== "SUCCESS") {
     try {
-      if (curricularSelectionEnabled() && typeof claim.source_version !== "string") throw publicationError("Versão da fonte académica indisponível.");
-      if(!z.string().uuid().safeParse(claim.token).success || !z.string().uuid().safeParse(key).success
-        || claim.pdf_path !== [escolaId,source.turma_id,periodId,"balcao",key,claim.token+".pdf"].join("/"))
-        throw publicationError("Reserva documental inválida.");
-      const pdf = type === "anual" ? await (async () => {
+      const pdf = body.tipo === "anual" ? await (async () => {
         const { buildPautaAnualPayload, renderPautaAnualBuffer } = await import("./pauta-anual");
         return renderPautaAnualBuffer(await buildPautaAnualPayload({ supabase: db, escolaId, turmaId: source.turma_id }));
       })() : await (async () => {
@@ -82,15 +42,15 @@ export async function publishReservedPauta({db,escolaId,source,key,periodId,peri
         return renderPautaGeralBuffer(await buildPautaGeralPayload({ supabase: db, escolaId, turmaId: source.turma_id, periodoNumero: periodNumber }));
       })();
       if (pdf.length < 800) throw new Error("O documento gerado é inválido.");
-      const { error: uploadError } = await supabaseServerRole().storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path, Buffer.from(pdf), { upsert: false, contentType: "application/pdf" });
+      const { error: uploadError } = await db.storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path, Buffer.from(pdf), { upsert: true, contentType: "application/pdf" });
       if (uploadError) throw uploadError;
-      const { data: completion, error: completionError } = await db.rpc("balcao_concluir_publicacao", {
+      const { error: completionError } = await db.rpc("balcao_concluir_publicacao", {
         p_escola_id: escolaId, p_matricula_id: source.id, p_chave: key, p_token: claim.token, p_sucesso: true,
       });
-      if (completionError || completion?.status !== "SUCCESS") throw new Error("O PDF foi enviado, mas a publicação ainda não foi confirmada. Repita a confirmação.");
+      if (completionError) throw new Error("O PDF foi enviado, mas a publicação ainda não foi confirmada. Repita a confirmação.");
     } catch (error) {
       // Failure does not erase an earlier official PDF. The claimed path is
-      // unique to this attempt; a retry receives a new ownership token.
+      // unique to this operation; a retry retains the same ownership token.
       await db.rpc("balcao_concluir_publicacao", { p_escola_id: escolaId, p_matricula_id: source.id, p_chave: key, p_token: claim.token, p_sucesso: false });
       throw publicationError(error instanceof Error ? error.message : "A pauta não foi publicada.");
     }
