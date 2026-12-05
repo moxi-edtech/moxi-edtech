@@ -46,6 +46,8 @@ on:
       - "supabase/ops/tests/raa_assessment_model_defaults_v1.sql"
       - "supabase/migration_candidates/raa_offering_model_inheritance_v1.sql"
       - "supabase/ops/tests/raa_offering_model_inheritance_v1.sql"
+      - "supabase/migration_candidates/raa_professional_model_execution_v1.sql"
+      - "supabase/ops/tests/raa_professional_model_execution_v1.sql"
       - "apps/web/tests/unit/raa-assessment-model-defaults.spec.ts"
       - "apps/web/src/lib/academico/avaliacao-utils.ts"
       - "apps/web/src/components/escola/settings/CourseManager.tsx"
@@ -155,7 +157,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [raa_exam_target_isolation_v1, raa_documentary_evidence_boundary_v1, raa_documentary_ratification_publication_v1, raa_technical_regime_v1, raa_professional_assessment_v1, raa_assessment_model_defaults_v1, raa_offering_model_inheritance_v1]
+        fixture: [raa_exam_target_isolation_v1, raa_documentary_evidence_boundary_v1, raa_documentary_ratification_publication_v1, raa_technical_regime_v1, raa_professional_assessment_v1, raa_assessment_model_defaults_v1, raa_offering_model_inheritance_v1, raa_professional_model_execution_v1]
     services:
       postgres:
         image: postgres:17
