@@ -1,9 +1,18 @@
 import type { BalcaoAcademicOperation } from "./balcao-academic-operation";
 
+export type ProfessionalReadiness = {
+  componentes: Array<{ matriz_id: string; turma_disciplina_id: string | null; disciplina_id: string;
+    tipo: "projeto" | "estagio"; avaliacoes: number; notas_registadas: number;
+    estado: "sem_vinculo" | "pendente_registos" | "registos_disponiveis" }>;
+  vinculos_por_reconciliar: number;
+  pap: { estado: "publicada" | "nao_aplicavel" | "politica_indisponivel" | "aguarda_activacao";
+    nota: number | null; decisao: string | null; activacao_bloqueada: boolean };
+};
 export type BalcaoAcademicContext = {
+  professional?: ProfessionalReadiness | null;
   can_manage: boolean; ano_ativo: boolean; hoje_angola: string;
   source: { id: string; turma_id: string; status: string; ativo: boolean };
-  regime: { escala: string; eh_classe_exame: boolean; exames_aplicaveis: string[] };
+  regime: { escala: string; eh_classe_exame: boolean; exames_aplicaveis: string[]; modalidade_tecnica?: string; politica_academica?: string; etapa_terminal?: boolean | null };
   disciplinas: Array<{ id: string; nome: string }>;
   turma_disciplinas: Array<{ id: string; avaliacao_disciplina_id: string }>;
   periodos: Array<{ id: string; numero: number; data_inicio: string; data_fim: string }>;
