@@ -3,10 +3,11 @@ import type { BalcaoAcademicOperation } from "./balcao-academic-operation";
 export type ProfessionalReadiness = {
   componentes: Array<{ matriz_id: string; turma_disciplina_id: string | null; disciplina_id: string;
     tipo: "projeto" | "estagio"; avaliacoes: number; notas_registadas: number;
+    modelo_estado?: "resolvido" | "legado_com_instrumentos" | "por_preparar";
     estado: "sem_vinculo" | "pendente_registos" | "registos_disponiveis" }>;
   vinculos_por_reconciliar: number;
-  pap: { estado: "publicada" | "nao_aplicavel" | "politica_indisponivel" | "aguarda_activacao";
-    nota: number | null; decisao: string | null; activacao_bloqueada: boolean };
+  pap: { estado: "publicada" | "nao_aplicavel" | "politica_indisponivel" | "modelo_indisponivel" | "aguarda_activacao";
+    nota: number | null; decisao: string | null; modelo_disponivel?: boolean; activacao_bloqueada: boolean };
 };
 export type BalcaoAcademicContext = {
   professional?: ProfessionalReadiness | null;
