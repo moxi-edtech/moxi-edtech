@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { intakeStudentRecord } from "@/lib/crm/student-intake";
 import { readStudentImportTable } from "@/lib/migracao/student-import-table";
 
 import { buildTurmaCode, normalizeTurmaCode, resolveCourseCode } from "@/lib/turma";
@@ -190,6 +191,17 @@ export function mapAlunoFromCsv(
 
   // Helper para pegar valor cru de forma segura
   const getVal = (key?: string) => key && entry[key] ? String(entry[key]) : null;
+
+  const supplementary = Object.fromEntries([
+    "naturalidade","provincia","pai_nome","mae_nome","encarregado_relacao",
+    "encarregado_profissao","documento_data_emissao","documento_data_validade","documento_local_emissao",
+    "escola_proveniencia","modalidade_ingresso","situacao_classe","lingua_estrangeira",
+    "disciplina_opcional","dependencias_declaradas","processo_individual",
+  ].map(key => [key, getVal(columnMap[key])?.trim() ?? ""]));
+  const record = intakeStudentRecord(supplementary);
+  if (!record.success) throw new Error(`Linha ${rowNumber ?? "?"}: confira os dados complementares do documento/encarregado.`);
+  // Keep original source under its own key; only mapped fields can become cadastro.
+  mapped.raw_data = { ...entry, ...supplementary, student_record_v1: record.data } as AlunoStagingRecord["raw_data"];
 
   // --- DADOS PESSOAIS ---
   mapped.nome = cleanString(getVal(columnMap.nome));
