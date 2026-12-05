@@ -8,11 +8,11 @@ const model = (tipo: string, curso_id: string | null, escola_id = e, code = tipo
   tipo, curso_id, escola_id, id: code, nome: code, is_default: true,
   componentes: [{ code, peso: 100 }], regras: {}, formula: {}, updated_at: "2026-12-05",
 });
-function db(rows: ReturnType<typeof model>[]) {
+function db(rows: ReturnType<typeof model>[], offerings: Record<string, unknown>[] = []) {
   const queries: Array<{ table: string; filters: unknown[] }> = [];
   const client = {
     from(table: string) {
-      let candidates: Record<string, unknown>[] = table === "modelos_avaliacao" ? [...rows] : [];
+      let candidates: Record<string, unknown>[] = table === "modelos_avaliacao" ? [...rows] : table === "turma_disciplinas" ? [...offerings] : [];
       const filters: unknown[] = [];
       queries.push({ table, filters });
       const q = {
@@ -53,4 +53,23 @@ test("installed grade and materialized view reader candidates both constrain def
   assert.equal((executable.match(/ma_global\.curso_id IS NULL AND ma_global\.tipo = 'trimestral'/g) ?? []).length,2);
   assert.match(executable,/CREATE UNIQUE INDEX ux_mv_boletim_por_matricula/);
   assert.match(executable,/DROP MATERIALIZED VIEW internal\.mv_boletim_por_matricula_before_typed_defaults RESTRICT/);
+});
+
+test("exact offering uses frozen model ahead of a changed school/course default", async () => {
+  const f = db([model("trimestral",c,e,"new-course-model")], [{ id:"td-a", escola_id:e, curso_matriz_id:"matrix-a",
+    avaliacao_modelo_snapshot:{version:1,tipo:"trimestral",estado:"resolvido",componentes:[{code:"old-model",peso:100}],regras:{},formula:{}} }]);
+  const result = await resolveModeloAvaliacao({supabase:f.client,escolaId:e,cursoId:c,classeId:"class-a",matriz:{id:"matrix-a"},turmaDisciplinaId:"td-a"});
+  assert.equal(result.componentes[0]?.code,"old-model");
+  assert.equal(f.queries.length,1);
+});
+test("pending stage never falls back to quarterly; mismatched matrix fails closed", async () => {
+  const f = db([model("trimestral",c)], [{id:"td-a",escola_id:e,curso_matriz_id:"matrix-a",avaliacao_modelo_snapshot:{version:1,tipo:"estagio",estado:"pendente_modelo"}}]);
+  const args = {supabase:f.client,escolaId:e,cursoId:c,classeId:"class-a",turmaDisciplinaId:"td-a"};
+  await assert.rejects(resolveModeloAvaliacao({...args,matriz:{id:"matrix-a"}}),/OFFERING_PENDING/);
+  await assert.rejects(resolveModeloAvaliacao({...args,matriz:{id:"other"}}),/OFFERING_INVALID/);
+});
+test("legacy offering without snapshot retains the established reader path", async () => {
+  const f = db([model("trimestral",c)], [{id:"td-old",escola_id:e,curso_matriz_id:"matrix-a",avaliacao_modelo_snapshot:null}]);
+  const result=await resolveModeloAvaliacao({supabase:f.client,escolaId:e,cursoId:c,classeId:"class-a",matriz:{id:"matrix-a"},turmaDisciplinaId:"td-old"});
+  assert.equal(result.tipo,"trimestral");
 });
