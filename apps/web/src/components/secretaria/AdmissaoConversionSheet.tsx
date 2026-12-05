@@ -33,6 +33,8 @@ import {
 import { DocumentUpload } from '@/app/(publico)/admissoes/[escolaSlug]/DocumentUpload'
 import { AdmissionCalendarResolution, type AdmissionCalendarIssue } from './AdmissionCalendarResolution'
 import { AdmissionReceiptRecovery } from './AdmissionReceiptRecovery'
+import { readStudentRecord, studentRecordPatch, type StudentRecordForm } from '@/lib/student-records/contract'
+import { StudentRecordFields } from '@/components/secretaria/StudentRecordFields'
 type Props = {
   isOpen: boolean
   onClose: () => void
@@ -53,6 +55,7 @@ type CandidaturaDetail = {
   ano_letivo: number | null
   status: string
   dados_candidato: {
+    campos_extras?: unknown
     tipo_documento?: string
     numero_documento?: string
     bi_numero?: string
@@ -153,6 +156,8 @@ export function AdmissaoConversionSheet({
     email: '',
     relacao: ''
   })
+  const [studentRecord, setStudentRecord] = useState<StudentRecordForm>(readStudentRecord(null))
+  const [initialRecord, setInitialRecord] = useState<StudentRecordForm>(readStudentRecord(null))
   const [documentos, setDocumentos] = useState<Record<string, string>>({})
 
   const [academic, setAcademic] = useState({
@@ -258,6 +263,9 @@ export function AdmissaoConversionSheet({
           })
           
           setDocumentos(item.dados_candidato?.documentos || {})
+          const record = readStudentRecord(item.dados_candidato?.campos_extras)
+          setStudentRecord(record)
+          setInitialRecord(record)
 
           setAcademic({
             cursoId: item.curso_id || '',
@@ -340,6 +348,7 @@ export function AdmissaoConversionSheet({
           classe_id: academic.classeId,
           turma_preferencial_id: academic.turmaId,
           documentos: documentos,
+          student_record_patch: studentRecordPatch(studentRecord, initialRecord),
           ano_letivo: detail?.ano_letivo
         })
       })
@@ -401,6 +410,7 @@ export function AdmissaoConversionSheet({
           classe_id: academic.classeId,
           turma_preferencial_id: academic.turmaId,
           documentos: documentos,
+          student_record_patch: studentRecordPatch(studentRecord, initialRecord),
           ano_letivo: detail?.ano_letivo
         })
       })
@@ -892,6 +902,12 @@ export function AdmissaoConversionSheet({
                     </div>
                   </div>
                 </div>
+              </section>
+
+              <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+                <h3 className="text-sm font-bold text-foreground">Identificação civil e encarregado</h3>
+                <StudentRecordFields value={studentRecord} disabled={submitting}
+                  onChange={(key, value) => setStudentRecord(prev => ({ ...prev, [key]: value }))} />
               </section>
 
               {/* Seção 2: Dados do Responsável */}
