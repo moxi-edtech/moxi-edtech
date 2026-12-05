@@ -43,7 +43,7 @@ P0 = bloqueador de segurança/viabilidade ou integridade; P1 = requisito funcion
 | B01 | P0 | Credenciais, identidade, TLS e isolamento staging | Parcial | — |
 | B02 | P0 | Exportar/reconciliar estrutura Supabase | Concluído (preparação) | B01 |
 | B03 | P0 | Restauro transaccional e fingerprints antes do COMMIT | Concluído | B01, B02 |
-| B04 | P0 | Fixtures, buckets e materialized views de staging | Pendente | B03 |
+| B04 | P0 | Fixtures, buckets e materialized views de staging | Parcial | B03 |
 | B05 | P0 | Auth, RLS, Storage, Realtime e cache multi-tenant | Pendente | B04, B09 |
 | B06 | P0 | Integridade académica e financeira sob concorrência | Pendente | B04, B05, B09 |
 | B07 | P0 | Dependências nativas e contratos fiscais/documentais | Parcial | B01 |
@@ -103,6 +103,16 @@ Verificação read-only pós-COMMIT no Mac, processo 12865, exit 0: {"groups":63
 ### B04 — Dados de teste e serviços geridos
 **Aceitação:** duas escolas sintéticas independentes, perfis e vínculos realistas, calendários, matrículas, pagamentos e recibos fictícios; buckets vazios de allowlist com configuração/regras revistas; inicialização de matviews necessárias após fixtures; jobs/outbound e webhooks desactivados ou sandbox explícito. Nenhum envio a contactos reais ou seed de dados de produção.
 **Evidência exigida:** seed reproduzível/idempotente, inventário de buckets/matviews, testes e contagem de tenants isolados.
+
+#### B04 — Dois tenants sintéticos criados, 2026-12-05
+
+Escrita exclusivamente no projecto de homologação `hjmcxqchhqrjxdwrootk`, por transacção atómica com advisory lock e guardas de ambiente vazio, sem Auth users, Storage objects, cron.job ou Vault secrets. Criadas duas raízes tenant K12 sintéticas, ambas premium para isolar efeitos de diferenças de plano, sem NIF, sem contactos reais e sem finalizar onboarding. Identificadores:
+- KLASSE Homologação Alfa — slug klasse-homologacao-alfa, sigla KHA, ID 4089c237-b2f8-4317-b2d5-8a9db07284af.
+- KLASSE Homologação Beta — slug klasse-homologacao-beta, sigla KHB, ID bc4c3a28-d60d-43e7-b8f7-24604fe3dfce.
+
+Consulta independente após a escrita confirmou dois tenants, uma configuração pedagógica e um evento de auditoria de criação por escola. Criação via seed administrativo restrito a staging (não via fluxo de onboarding autenticado, que exige actor super_admin real). Nenhuma alteração de RLS, funções, triggers ou configuração produtiva. `needs_academic_setup=true`, `onboarding_finalizado=false`, portal aluno ainda desactivado. Zero alunos, profiles, anos lectivos, Auth users e Storage objects.
+
+Bloqueador académico identificado por inspeção das funções existentes `internal.guard_med_year_activation()` e `internal.bootstrap_new_school_med_terms()`: activar ano >=2026 exige calendário oficial MED publicado, versão e perfil canónicos consistentes e três trimestres completos. `calendarios_oficiais_anos` está vazia no staging. Instalar dados de referência por mecanismo canónico revisto (sem importar dados escolares e sem criar calendário supostamente oficial inventado); não desactivar guards. Criar identidades de teste pela API Auth autorizada e provisionar papéis pelos mecanismos existentes; não inserir manualmente auth.users, falsificar JWT ou contornar autorizações. A ligação de administração disponível permite SQL, mas ainda não demonstrou acesso suportado ao Auth Admin. Faltam turmas/disciplinas, alunos/matrículas, professores, utilizadores dos diferentes papéis, dados financeiros sintéticos, buckets e inicialização selectiva das 55 matviews. B04 parcial; B05/B06 não homologados.
 
 ### B05 — Segurança e Auth
 **Aceitação:** login/SSO, logout, recuperação, alteração de senha inicial/temporária, revogação de JWT antigo e refresh; validar cookies, CSRF, CORS, redirects, APIs, RLS e RPC em todos os papéis, incluindo negativos de leitura/escrita entre A/B e utilizadores da mesma escola. Storage upload/download/signed URL/upsert; Realtime subscribe/reauthorize e revogação; testar cache autenticada por utilizador/escola, sem cache de dados privados, signed URLs ou cookies. Verificar rate limits por múltiplos isolates, trusted IP, logs sem PII, Supabase advisors e superfície SECURITY DEFINER, grants e views. Não considerar paridade com eventuais falhas existentes como certificação de segurança.
