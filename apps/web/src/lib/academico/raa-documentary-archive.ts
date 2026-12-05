@@ -50,11 +50,24 @@ export function documentarySha256(bytes: Uint8Array) {
  * The hash is an optimistic review token, not proof of academic authenticity. */
 export async function archiveReviewedDocument(context: DocumentaryArchiveContext, io: DocumentaryArchiveIO) {
   const c = documentaryArchiveContext.parse(context);
+  return archiveVerifiedBytes(c.expectedSha256, sha => [c.escolaId, "raa-evidence", "v1", c.alunoId, c.historicoId, c.disciplinaId, sha].join("/"), io);
+}
+const papArchiveContext = z.object({
+  escolaId: uuid, matriculaId: uuid, sessaoId: uuid, expectedSha256: hash,
+}).strict();
+/** Trusted server adapters only. Reuse the exact-byte archive contract for
+ * an act of the jury; neither this hash nor a PDF header verifies a signature. */
+export async function archiveReviewedPapAct(context: z.input<typeof papArchiveContext>, io: DocumentaryArchiveIO) {
+  const c = papArchiveContext.parse(context);
+  return archiveVerifiedBytes(c.expectedSha256, sha => [c.escolaId, "raa-professional", "v1", c.matriculaId, c.sessaoId, "acta", sha].join("/"), io, "application/pdf");
+}
+async function archiveVerifiedBytes(expectedSha256: string, pathFor: (sha: string) => string, io: DocumentaryArchiveIO, requiredMime?: string) {
   const bytes = await readDocumentaryBytes(await io.readSource());
   const contentType = documentaryMime(bytes);
+  if (requiredMime && contentType !== requiredMime) throw new Error("RAA_DOCUMENT_FORMAT_INVALID");
   const sha256 = documentarySha256(bytes);
-  if (sha256 !== c.expectedSha256) throw new Error("RAA_DOCUMENT_CHANGED_REVIEW_REQUIRED");
-  const path = [c.escolaId, "raa-evidence", "v1", c.alunoId, c.historicoId, c.disciplinaId, sha256].join("/");
+  if (sha256 !== expectedSha256) throw new Error("RAA_DOCUMENT_CHANGED_REVIEW_REQUIRED");
+  const path = pathFor(sha256);
   // A failed upload may be an idempotent conflict or a lost response. The
   // immutable archive must independently pass read-back verification either way.
   try { await io.uploadOnce(path, bytes, contentType); } catch { /* verify below */ }
