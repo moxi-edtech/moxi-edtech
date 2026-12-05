@@ -502,10 +502,32 @@ BEGIN
   IF er.estado='submetido' THEN UPDATE public.exame_resultados SET estado='validado',updated_at=now(),updated_by=a WHERE id=er.id; END IF;
   RETURN jsonb_build_object('ok',true,'resultado_id',er.id,'estado','validado');
  ELSIF p_acao IN ('publicar_exame_dependencia','cancelar_exame_dependencia') THEN
-  result:=internal.raa_commit_documentary_exam_v1(p_escola_id,d,sid,CASE WHEN p_acao='publicar_exame_dependencia' THEN 'publicar' ELSE 'cancelar' END);
+  SELECT ev.resultado_snapshot INTO result
+   FROM public.dependencias_academicas_transicao_eventos ev
+   WHERE ev.escola_id=p_escola_id AND ev.dependencia_id=d
+     AND ev.resultado_snapshot->>'chave'=p_chave::text
+   LIMIT 1;
+  IF FOUND THEN
+   IF result->>'acao' IS DISTINCT FROM p_acao OR result->>'motivo' IS DISTINCT FROM reason
+      OR result->>'sessao_id' IS DISTINCT FROM sid::text THEN
+    RAISE EXCEPTION 'IDEMPOTENCY_CONFLICT' USING ERRCODE='23514'; END IF;
+   RETURN jsonb_build_object('ok',true,'resultado',result->'resultado','reused',true);
+  END IF;
+  IF p_acao='cancelar_exame_dependencia' THEN
+   -- Once a legal outcome has been published, cancellation must go through
+   -- formal academic correction: it may already feed certification.
+   IF s.estado IN ('publicada','encerrada') THEN
+    RAISE EXCEPTION 'RAA_DOCUMENTARY_FORMAL_CORRECTION_REQUIRED' USING ERRCODE='23514'; END IF;
+   IF s.estado NOT IN ('rascunho','aberta','cancelada') THEN
+    RAISE EXCEPTION 'RAA_DOCUMENTARY_SESSION_INVALID' USING ERRCODE='23514'; END IF;
+   IF s.estado<>'cancelada' THEN UPDATE public.exame_sessoes SET estado='cancelada',updated_at=now(),updated_by=a WHERE id=sid; END IF;
+   result:=internal.raa_commit_documentary_exam_v1(p_escola_id,d,sid,'cancelar');
+  ELSE
+   result:=internal.raa_commit_documentary_exam_v1(p_escola_id,d,sid,'publicar');
+  END IF;
   -- Record formal reason using the existing dependency event stream, not a generic audit log.
   INSERT INTO public.dependencias_academicas_transicao_eventos(escola_id,dependencia_id,status_anterior,status_novo,fonte,actor_id,resultado_snapshot)
-  SELECT p_escola_id,d,dep.status,current_dep.status,'extraordinario',a,jsonb_build_object('acao',p_acao,'motivo',reason,'chave',p_chave,'resultado',result)
+  SELECT p_escola_id,d,dep.status,current_dep.status,'extraordinario',a,jsonb_build_object('acao',p_acao,'motivo',reason,'chave',p_chave,'sessao_id',sid,'resultado',result)
   FROM public.dependencias_academicas_transicao current_dep WHERE current_dep.id=d
   AND NOT EXISTS(SELECT 1 FROM public.dependencias_academicas_transicao_eventos ev
     WHERE ev.escola_id=p_escola_id AND ev.dependencia_id=d AND ev.resultado_snapshot->>'chave'=p_chave::text);
