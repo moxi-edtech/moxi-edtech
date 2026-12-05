@@ -1,153 +1,30 @@
-import { NextResponse } from "next/server";
-import { z } from "zod";
-import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
-
-export const dynamic = "force-dynamic";
-
-const ReviewSchema = z.object({
-  status: z.enum(["aprovado", "rejeitado"]),
-  rejection_reason: z.string().trim().optional(),
-});
-
-async function requireSuperAdmin() {
-  const auth = await requireCrmRoute();
-  if (!auth.ok) return auth;
-  if (auth.area !== "admin") return {ok:false as const,response:NextResponse.json({ok:false,error:"Sem permissão."},{status:403})};
-  return auth;
-}
-
-export async function POST(
-  req: Request,
-  context: { params: Promise<{ uploadId: string }> }
-) {
-  const auth = await requireSuperAdmin();
-  if (!auth.ok) return auth.response;
-
-  try {
-    const { uploadId } = await context.params;
-
-    if (!uploadId) {
-      return NextResponse.json({ ok: false, error: "ID de upload inválido" }, { status: 400 });
-    }
-
-    const body = await req.json().catch(() => null);
-    const parsed = ReviewSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json({ ok: false, error: "Dados inválidos: " + parsed.error.issues[0]?.message }, { status: 400 });
-    }
-
-    const { status, rejection_reason } = parsed.data;
-
-    // Fetch the upload record to get onboarding_id and step_code
-    const { data: upload, error: uploadError } = await (auth.supabase
-      .from("onboarding_uploads" as any)
-      .select("*")
-      .eq("id", uploadId)
-      .single() as any);
-
-    if (uploadError || !upload) {
-      return NextResponse.json({ ok: false, error: "Upload não encontrado" }, { status: 404 });
-    }
-
-    // Update upload status
-    const { error: updateUploadError } = await auth.supabase
-      .from("onboarding_uploads" as any)
-      .update({
-        status,
-        rejection_reason: status === "rejeitado" ? rejection_reason : null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", uploadId);
-
-    if (updateUploadError) {
-      return NextResponse.json({ ok: false, error: "Erro ao atualizar upload: " + updateUploadError.message }, { status: 400 });
-    }
-
-    // Find the respective onboarding step
-    const { data: step, error: stepError } = await (auth.supabase
-      .from("onboarding_steps" as any)
-      .select("id, started_at")
-      .eq("onboarding_id", upload.onboarding_id)
-      .eq("step_code", upload.step_code)
-      .single() as any);
-
-    if (stepError || !step) {
-      return NextResponse.json({ ok: false, error: "Etapa de onboarding correspondente não encontrada" }, { status: 404 });
-    }
-
-    const { data: stepUploads, error: stepUploadsError } = await (auth.supabase
-      .from("onboarding_uploads" as any)
-      .select("id, status, updated_at, created_at")
-      .eq("onboarding_id", upload.onboarding_id)
-      .eq("step_code", upload.step_code) as any);
-
-    if (stepUploadsError) {
-      return NextResponse.json({ ok: false, error: "Erro ao recalcular uploads da etapa: " + stepUploadsError.message }, { status: 400 });
-    }
-
-    const uploadsForStep = (stepUploads || []) as Array<{
-      id: string;
-      status:
-        | "pendente"
-        | "processando"
-        | "em_revisao_parceiro"
-        | "pendencia_cliente"
-        | "pronto_para_klasse"
-        | "aprovado"
-        | "rejeitado";
-      updated_at?: string | null;
-      created_at?: string | null;
-    }>;
-
-    const approvedUploads = uploadsForStep.filter((item) => item.status === "aprovado");
-    const activeUploads = uploadsForStep.filter((item) =>
-      ["pendente", "processando", "em_revisao_parceiro", "pendencia_cliente", "pronto_para_klasse"].includes(item.status)
-    );
-
-    let stepStatus: "pendente" | "em_progresso" | "concluido" = "pendente";
-    let completedAt: string | null = null;
-
-    if (activeUploads.length > 0) {
-      stepStatus = "em_progresso";
-    } else if (approvedUploads.length > 0) {
-      stepStatus = "concluido";
-      const completionCandidates = approvedUploads
-        .map((item) => item.updated_at || item.created_at || null)
-        .filter((value): value is string => typeof value === "string")
-        .sort();
-      completedAt = completionCandidates[completionCandidates.length - 1] ?? new Date().toISOString();
-    }
-
-    const { error: updateStepError } = await auth.supabase
-      .from("onboarding_steps" as any)
-      .update({
-        status: stepStatus,
-        started_at: step.started_at ?? (stepStatus !== "pendente" ? (upload.created_at ?? new Date().toISOString()) : null),
-        completed_at: completedAt,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", step.id);
-
-    if (updateStepError) {
-      return NextResponse.json({ ok: false, error: "Erro ao atualizar etapa de onboarding: " + updateStepError.message }, { status: 400 });
-    }
-
-    const { error: syncError } = await (auth.supabase.rpc as any)("sync_onboarding_workflow_state", {
-      p_onboarding_id: upload.onboarding_id,
-    });
-
-    if (syncError) {
-      return NextResponse.json(
-        { ok: false, error: "Upload revisto, mas falhou a sincronização do workflow: " + syncError.message },
-        { status: 400 }
-      );
-    }
-
-    return NextResponse.json({
-      ok: true,
-      message: `Upload revisado com sucesso. Status da etapa: ${stepStatus}`,
-    });
-  } catch (err: any) {
-    return NextResponse.json({ ok: false, error: err.message || "Erro interno" }, { status: 500 });
-  }
+import {NextResponse} from "next/server";
+import {z} from "zod";
+import {requireCrmRoute} from "@/lib/auth/requireCrmRoute";
+export const dynamic="force-dynamic";
+const ReviewSchema=z.object({
+ status:z.enum(["aprovado","rejeitado"]),
+ rejection_reason:z.string().trim().max(500).optional(),
+ onboarding_id:z.string().uuid().optional(),
+ updated_at:z.string().datetime({offset:true}).nullable().optional(),
+}).strict().refine(v=>v.status!=="rejeitado"||(v.rejection_reason??"").length>=2);
+const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{"Cache-Control":"no-store"}});
+export async function POST(req:Request,{params}:{params:Promise<{uploadId:string}>}){
+ const auth=await requireCrmRoute();if(!auth.ok)return auth.response;if(auth.area!=="admin")return json({error:"Sem permissão."},403);
+ if(req.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")return json({error:"Pedido inválido."},415);
+ const {uploadId}=await params;const parsed=ReviewSchema.safeParse(await req.json().catch(()=>null));
+ if(!z.string().uuid().safeParse(uploadId).success||!parsed.success)return json({error:"Confira a decisão e o motivo da correcção."},400);
+ const db=auth.supabase as any;
+ // Older activation clients may omit the stamp; the canonical RPC still checks
+ // the exact snapshot and serializes the document, request and workflow writes.
+ const d=parsed.data;
+ let requestId=d.onboarding_id,expected=d.updated_at;
+ if(!requestId||expected===undefined){
+  const found=await db.from("onboarding_uploads").select("onboarding_id,updated_at").eq("id",uploadId).maybeSingle();
+  if(found.error||!found.data||requestId&&requestId!==found.data.onboarding_id)return json({error:"Documento indisponível."},404);
+  requestId=found.data.onboarding_id;expected=expected===undefined?found.data.updated_at:expected;
+ }
+ const {data,error}=await db.rpc("crm_review_school_document",{p_upload_id:uploadId,p_onboarding_id:requestId,p_expected:expected??null,p_status:d.status,p_reason:d.rejection_reason??null});
+ if(error)return json({error:error.code==="40001"?"O documento mudou ou já foi validado. Actualize a lista.":error.code==="P0002"?"Documento indisponível.":error.code==="42501"?"Sem permissão.":"Não foi possível guardar a revisão."},error.code==="40001"?409:error.code==="P0002"?404:error.code==="42501"?403:error.code==="22023"?400:500);
+ return json(data);
 }

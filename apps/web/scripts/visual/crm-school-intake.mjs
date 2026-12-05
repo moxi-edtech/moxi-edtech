@@ -31,7 +31,7 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
     const e={...body,revision:body.revision+1,status:"pendente",reason:null,updated_at:stamp,has_logo,logo_preview:has_logo?preview:null};
     entries=[...entries.filter(v=>v.section!==body.section),e];return json(r,{revision:e.revision,status:e.status});
   }
-  if(last==="upload"){assert.equal(parts.at(-2),a);uploads.push({id:"doc",step_code:"planilhas",status:"pendente",created_by:"escola",intake_category:"alunos",original_name:"alunos-qa.pdf",created_at:stamp});return json(r,{ok:true});}
+  if(last==="upload"){assert.equal(parts.at(-2),a);const ct=r.request().headers()["content-type"];const form=await new Response(r.request().postDataBuffer(),{headers:{"Content-Type":ct}}).formData();uploads.push({id:"doc-"+String(uploads.length+1),step_code:"planilhas",status:"pendente",created_by:"escola",intake_category:"alunos",original_name:form.get("file").name,created_at:new Date(Date.parse(stamp)+uploads.length*1000).toISOString()});return json(r,{ok:true});}
   if(last==="help"){assert.equal(parts.at(-2),a);const m=r.request().postDataJSON(),doubt={id:"message",sender_type:"escola",sender_name:m.sender_name,message:m.message,created_at:stamp};messages.push(doubt);return json(r,{ok:true,doubt});}
   const token=last;
   return json(r,{ok:true,request:{id,escola_nome:token===a?"Escola QA A":token===b?"Escola QA B":"Pedido encerrado",status:token===cancelled?"cancelado":"pendente",tracking_token:token},steps:token===cancelled?[]:[{id:"1",step_code:"diagnostico",title:"Informações iniciais",status:"concluido",owner_type:"escola"},{id:"2",step_code:"planilhas",title:"Documentos",status:"pendente",owner_type:"escola"}],uploads:token===a?uploads:[],messages:token===a?messages:[],condicoes:null});
@@ -129,6 +129,17 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await page.getByLabel("Escolher ficheiro").setInputFiles({name:"alunos-qa.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4 synthetic fixture")});
  await page.getByRole("button",{name:"Enviar ficheiro"}).click();
  await page.getByText("alunos-qa.pdf",{exact:true}).first().waitFor();
+ uploads[0].status="rejeitado";uploads[0].rejection_reason="Envie a lista actualizada";
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await page.getByText("Tem 1 documento por corrigir",{exact:true}).waitFor();
+ const docsPanel=page.locator("#documentos-implementacao");
+ await docsPanel.getByText("Envie a lista actualizada",{exact:true}).waitFor();
+ await docsPanel.getByRole("button",{name:"Corrigir",exact:true}).click();
+ await page.getByLabel("Escolher ficheiro").setInputFiles({name:"alunos-qa-corrigido.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4 corrected fixture")});
+ await page.getByRole("button",{name:"Enviar ficheiro"}).click();
+ await docsPanel.getByText("alunos-qa-corrigido.pdf",{exact:true}).waitFor();
+ assert.equal(await page.getByText("Tem 1 documento por corrigir",{exact:true}).count(),0);
+
  await page.getByRole("button",{name:"Ajuda",exact:true}).click();
  await page.getByLabel("Nome e cargo").fill("Director QA");
  await page.getByLabel("Mensagem",{exact:true}).fill("Dados para validação");

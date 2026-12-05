@@ -108,6 +108,7 @@ interface OnboardingUpload {
   created_by: "escola" | "parceiro";
   criado_por_membro_id?: string | null;
   created_at: string;
+  updated_at?: string | null;
   afiliado_membro?: {
     id: string;
     nome: string;
@@ -387,6 +388,8 @@ export default function SuperAdminOnboardingPage() {
         },
         body: JSON.stringify({
           status,
+          onboarding_id: uploads.find(u=>u.id===uploadId)?.onboarding_id,
+          updated_at: uploads.find(u=>u.id===uploadId)?.updated_at ?? null,
           rejection_reason: status === 'rejeitado' ? rejectionReason.trim() : undefined,
         }),
       });
@@ -396,7 +399,7 @@ export default function SuperAdminOnboardingPage() {
         throw new Error(payload.error || 'Não foi possível rever o documento.');
       }
 
-      toast.success(status === 'aprovado' ? 'Documento aprovado.' : 'Documento rejeitado.');
+      toast.success(status === 'aprovado' ? 'Documento aprovado.' : 'Correcção solicitada.');
       setRejectionReason('');
       await loadData();
     } catch (err: any) {
@@ -1404,7 +1407,8 @@ export default function SuperAdminOnboardingPage() {
                       <textarea
                         value={rejectionReason}
                         onChange={e => setRejectionReason(e.target.value)}
-                        placeholder="Descreva por que o documento foi rejeitado..."
+                        maxLength={500}
+                        placeholder="Indique o que a escola deve corrigir..."
                         className="min-h-[110px] w-full rounded-xl border border-border p-4 text-sm text-foreground outline-none transition-all focus:border-emerald/40 focus:ring-4 focus:ring-emerald/5"
                       />
                     </div>
@@ -1421,7 +1425,7 @@ export default function SuperAdminOnboardingPage() {
                       <div className="grid grid-cols-2 gap-2">
                         <Button
                           onClick={() => reviewUpload(selectedUpload.id, 'aprovado')}
-                          disabled={reviewingUpload || selectedUpload.status === 'aprovado'}
+                          disabled={reviewingUpload || ['aprovado','rejeitado'].includes(selectedUpload.status)}
                           className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-xs uppercase tracking-wider gap-2"
                         >
                           {reviewingUpload ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check size={14} />}
@@ -1430,7 +1434,7 @@ export default function SuperAdminOnboardingPage() {
                         <Button
                           variant="outline"
                           onClick={() => reviewUpload(selectedUpload.id, 'rejeitado')}
-                          disabled={reviewingUpload}
+                          disabled={reviewingUpload || ['aprovado','rejeitado'].includes(selectedUpload.status)}
                           className="rounded-xl text-xs font-bold border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 gap-2"
                         >
                           {reviewingUpload ? <Loader2 className="w-3 h-3 animate-spin" /> : <X size={14} />}
