@@ -4,6 +4,7 @@ import { useCallback,useEffect,useRef,useState,type FormEvent } from "react";
 import { FileText,Download,ArrowRight,Save,Plus } from "lucide-react";
 import CommercialPayments,{type CommercialPayment} from "./CommercialPayments";
 import { CommercialImplementation } from "./CommercialImplementation";
+import SchoolIntakeReview from "./SchoolIntakeReview";
 import SchoolPortalLinks from "./SchoolPortalLinks";
 import { angolaDateTimeInput,parseAngolaDateTimeInput,type SchoolImplementation } from "@/lib/crm/school-implementation";
 import SchoolMessages from "./SchoolMessages";
@@ -60,22 +61,28 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:st
  const [file,setFile]=useState<File|null>(null);
  const [tab,setTab]=useState<"ficha"|"propostas"|"historico"|"mensagens"|"implementacao"|"pagamentos">("ficha");
  const lock=useRef(false);
+ const generation=useRef(0);
+ const hasDraft=useRef(false);
+ hasDraft.current=dirty||followUp||!!file||!!note.trim();
  useWorkspaceGuard("commercial-fiche",busy,dirty||followUp||!!file||!!note.trim());
  const endpoint=`/api/super-admin/crm/leads/${encodeURIComponent(id)}`;
- const load=useCallback(async(signal?:AbortSignal)=>{
-   setLoading(true);
+ const load=useCallback(async(signal?:AbortSignal,silent=false)=>{
+   const g=++generation.current;
+   const current=()=>!signal?.aborted&&g===generation.current;
+   if(!silent)setLoading(true);
    try{
     const r=await fetch(endpoint,{cache:"no-store",signal});const p=await r.json();
-    if(signal?.aborted)return;
-    if(!r.ok){setLead(null);setError(p.error||"Não foi possível carregar.");return;}
-    setLead(p.lead);setHistory(p.history);setPayments(p.payments??[]);setProposals(p.proposals??[]);setImplementation(p.implementation??null);setImplementationUnavailable(p.implementationUnavailable===true);setDirty(false);
-   }catch{if(!signal?.aborted){setLead(null);setError("Não foi possível carregar a ficha.");}}
-   finally{if(!signal?.aborted)setLoading(false);}
+    if(!current())return;
+    if(!r.ok){if(!silent||r.status===401||r.status===403||r.status===404)setLead(null);setError(p.error||"Não foi possível carregar.");return;}
+    if(silent&&(hasDraft.current||lock.current))return;
+    setError("");setLead(p.lead);setHistory(p.history);setPayments(p.payments??[]);setProposals(p.proposals??[]);setImplementation(p.implementation??null);setImplementationUnavailable(p.implementationUnavailable===true);setDirty(false);
+   }catch{if(current()){if(!silent)setLead(null);setError("Não foi possível carregar a ficha.");}}
+   finally{if(current()&&!silent)setLoading(false);}
  },[endpoint]);
  useEffect(()=>{const ctrl=new AbortController();void load(ctrl.signal);return()=>ctrl.abort();},[load]);
  const run=async(url:string,options:RequestInit,after?:(p:{id?:string})=>void)=>{
   if(lock.current)return;
-  lock.current=true;setBusy(true);setError("");
+  lock.current=true;++generation.current;setBusy(true);setError("");
   try{
    const r=await fetch(url,{...options,cache:"no-store"});const p=await r.json();
    if(!r.ok){if(r.status===401||r.status===403)setLead(null);setError(p.error||"Não foi possível concluir.");return;}
@@ -136,9 +143,11 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:st
    {!lead.onboarding_request_id&&!lead.archived_at&&lead.etapa!=="perdido"&&<div className="mb-4"><button type="button" className={primary} disabled={busy||dirty||followUp||!!file||!!note.trim()} onClick={()=>void post("prepare_intake",{},()=>setTab("implementacao"))}><Plus size={16}/>Criar portal de acompanhamento</button></div>}
    <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["pagamentos","Pagamentos"],["implementacao","Implementação"],["historico","Histórico"],["mensagens","Mensagens"]] as const).filter(([k])=>k!=="mensagens"||!!implementation).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty||followUp} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
    {lead.archived_at&&<p className="mb-3 text-sm text-muted-foreground">Lead arquivado — restaure na lista para editar.</p>}
-   {!followUp&&tab==="ficha"&&<form key={lead.updated_at??lead.id} onChange={()=>setDirty(true)} onSubmit={save} className="space-y-5 text-sm">
+   {!followUp&&tab==="ficha"&&implementation&&<div className="mb-4"><SchoolIntakeReview key={implementation.id} id={implementation.id} expanded disabled={!!lead.archived_at||dirty||busy||!!file||!!note.trim()} onReviewed={()=>{if(!lock.current&&!hasDraft.current)void load(undefined,true);onChanged();}}/></div>}
+   {!followUp&&tab==="ficha"&&implementationUnavailable&&<p role="status" className="mb-3 text-sm text-muted-foreground">Não foi possível carregar as informações da escola. <button type="button" className={secondary} disabled={dirty||busy} onClick={()=>void load()}>Actualizar</button></p>}
+   {!followUp&&tab==="ficha"&&<form key={lead.updated_at??lead.id} onChange={()=>{hasDraft.current=true;setDirty(true);}} onSubmit={save} className="space-y-5 text-sm">
     <fieldset disabled={busy||readonly} className="grid gap-3 sm:grid-cols-2">
-     <legend className="mb-2 font-semibold text-klasse-green">Dados da escola</legend>
+     <legend className="mb-2 font-semibold text-klasse-green">Dados comerciais registados</legend>
      {input("nome_escola","Escola",lead.nome_escola,"text",true)}{input("nome_contacto","Responsável",lead.nome_contacto)}
      {input("telefone","Telefone",lead.telefone,"tel")}{input("email","E-mail",lead.email,"email")}
      {select("segmento","Tipo de escola",lead.segmento,{privada:"Privada",publica:"Pública",comparticipada:"Comparticipada"})}
@@ -177,7 +186,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners}:{id:st
      {history.map(h=><article key={h.id} className="rounded-xl border border-border bg-card p-3"><div className="flex flex-wrap justify-between gap-2"><strong>{labels[h.acao]||"Actividade comercial"}</strong><span className="text-xs text-muted-foreground">{h.created_at?new Date(h.created_at).toLocaleString("pt-AO"):""}</span></div><p className="text-xs text-muted-foreground">{h.actor}</p>{h.notes&&<p className="mt-2 whitespace-pre-wrap break-words">{h.notes}</p>}{h.file_name&&<p className="mt-2 break-all">{h.file_name}</p>}{h.stage&&<p>{commercialStatusLabel(h.stage)}</p>}{h.commercial_status&&<p>{proposalStatuses[h.commercial_status as keyof typeof proposalStatuses]||"Condições actualizadas"}</p>}</article>)}
    </section>}
    {!followUp&&tab==="pagamentos"&&<CommercialPayments payments={payments} busy={busy} archived={!!lead.archived_at} post={post}/>}
-   {!followUp&&tab==="implementacao"&&<CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} archived={!!lead.archived_at} onChanged={saved=>{setImplementation(current=>current?{...current,...saved}:current);onChanged();}} onReload={()=>void load()} onViewCommercial={()=>setTab("ficha")}/>}
+   {!followUp&&tab==="implementacao"&&<CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} archived={!!lead.archived_at} onChanged={saved=>{setImplementation(current=>current?{...current,...saved}:current);onChanged();}} onReload={()=>{void load();onChanged();}} onViewCommercial={()=>setTab("ficha")}/>}
    {!followUp&&tab==="mensagens"&&implementation&&<SchoolMessages key={implementation.id} id={implementation.id}/>}
   </>}
  </ModalShell>;

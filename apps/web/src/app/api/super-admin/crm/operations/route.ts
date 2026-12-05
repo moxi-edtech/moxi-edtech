@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { summarizeIntake,type IntakeLinkedRequest } from "@/lib/crm/intake-summary";
 import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +38,18 @@ export async function GET(request: Request) {
     db.from("crm_internal_members").select("user_id,nome,area,ativo").order("nome").order("user_id"),
   ]);
   if (leads.error || members.error) return json({ error: "Não foi possível carregar as escolas e a equipa. Tente novamente." }, 500);
-  return json({ leads: leads.data, total: leads.count, members: members.data, access: {area:"admin",manageTeam:true,editLeads:true,userId:auth.user.id} });
+  const rows=leads.data??[];
+  const requestIds=[...new Set<string>(rows.flatMap((lead:{onboarding_request_id:string|null})=>lead.onboarding_request_id?[lead.onboarding_request_id]:[]))];
+  // One bounded read for the current page (50 requests, at most 3 revisions per request).
+  // No submitted personal fields in the list payload; keep the existing admin RLS.
+  let intakeById=new Map<string,IntakeLinkedRequest>();
+  let intakeUnavailable=false;
+  if(!archived&&requestIds.length){
+    const intake=await db.from("onboarding_requests").select("id,crm_lead_id,status,crm_school_intake(section,status,updated_at)").in("id",requestIds);
+    if(intake.error)intakeUnavailable=true;
+    else intakeById=new Map((intake.data??[]).map((row:IntakeLinkedRequest)=>[row.id,row]));
+  }
+  return json({ leads: rows.map((lead:{id:string;onboarding_request_id:string|null;archived_at?:string|null})=>({...lead,intake_summary:summarizeIntake(lead,intakeById.get(lead.onboarding_request_id??""))})), intakeUnavailable, total: leads.count, members: members.data, access: {area:"admin",manageTeam:true,editLeads:true,userId:auth.user.id} });
 }
 
 export async function POST(request: Request) {

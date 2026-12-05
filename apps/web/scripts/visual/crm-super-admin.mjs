@@ -11,11 +11,11 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  const context=await browser.newContext({viewport,timezoneId:"America/Sao_Paulo",permissions:["clipboard-read","clipboard-write"]});
  const page=await context.newPage();
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
- let lead=null;let history=[];let replies=[];let commands=[];let payments=[];
+ let lead=null;let history=[];let replies=[];let commands=[];let payments=[];let entries=[];let reviewCalls=[];
  const json=(route,data,status=200)=>route.fulfill({status,json:data});
  await page.route("**/api/super-admin/crm/operations?**",async route=>{
    const archived=new URL(route.request().url()).searchParams.get("archived")==="true";
-   const rows=lead&&!!lead.archived_at===archived?[lead]:[];
+   const rows=lead&&!!lead.archived_at===archived?[{...lead,intake_summary:{pending:entries.filter(e=>e.status==="pendente").length,latestAt:stamp}}]:[];
    return json(route,{leads:rows,total:rows.length,members:[],access:{area:"admin",manageTeam:true,editLeads:true,userId:"fixture"}});
  });
  await page.route("**/api/super-admin/crm/operations",async route=>{
@@ -41,7 +41,8 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
    return json(route,{status:"pendente",messages:replies});
  });
  await page.route("**/api/super-admin/onboarding/"+requestId+"/informacoes",async route=>{
-   return json(route,{request:{id:requestId,status:"pendente",updated_at:stamp},entries:[]});
+   if(route.request().method()==="PATCH"){const b=route.request().postDataJSON();reviewCalls.push(b);const entry=entries.find(e=>e.section===b.section&&e.revision===b.revision);assert.ok(entry);entry.status=b.decision;return json(route,{ok:true});}
+   return json(route,{request:{id:requestId,status:"pendente",updated_at:stamp},entries});
  });
  await page.goto(origin+"/crm.html");
  await page.getByRole("button",{name:"Nova escola interessada"}).click();
@@ -66,6 +67,33 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  assert.equal(await dialog.getByRole("link",{name:"Gerir implementação"}).getAttribute("href"),"/super-admin/onboarding?request="+requestId);
  await dialog.getByRole("button",{name:"Copiar link",exact:true}).click();
  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),"https://app.klasse.ao/onboarding/acompanhar/AAAA-BBBB-CCCC");
+ // School submitted while the CRM was already open; no approval is required to see it.
+ await dialog.getByRole("button",{name:"Dados e condições"}).click();
+ await dialog.getByText("Ainda não há informações enviadas.").waitFor();
+ entries=[{section:"instituicao",revision:1,status:"pendente",data:{escola_nome:"Escola QA",escola_nif:"123456789",escola_morada:"Rua da Escola"},reason:null,updated_at:stamp}];
+ await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await dialog.getByText("123456789",{exact:true}).waitFor();
+ await dialog.getByText("Dados institucionais · Por validar",{exact:true}).waitFor();
+ assert.equal(reviewCalls.length,0);
+ assert.equal(await dialog.locator('input[name="nome_escola"]').inputValue(),"Escola QA");
+ await page.keyboard.press("Escape");
+ await page.getByText("Nova informação · Por validar",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Lista",exact:true}).click();
+ await page.getByText("Nova informação · Por validar",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Abrir ficha",exact:true}).click();
+ dialog=page.getByRole("dialog");
+ await dialog.getByText("123456789",{exact:true}).waitFor();
+ page.once("dialog",d=>d.accept());
+ await dialog.getByRole("button",{name:"Validar e aplicar"}).click();
+ await dialog.getByText("Dados institucionais · Validado",{exact:true}).waitFor();
+ assert.equal(reviewCalls.length,1);
+ assert.equal(reviewCalls[0].revision,1);
+ await page.keyboard.press("Escape");
+ await page.getByRole("button",{name:"Abrir ficha",exact:true}).waitFor();
+ assert.equal(await page.getByText("Nova informação · Por validar",{exact:true}).count(),0);
+ await page.getByRole("button",{name:"Abrir ficha",exact:true}).click();
+ dialog=page.getByRole("dialog");
+ await dialog.getByRole("button",{name:"Dados e condições"}).waitFor();
  await dialog.getByRole("button",{name:"Editar próximo passo"}).click();
  await dialog.locator('textarea[name="proxima_acao"]').fill("Recolher dados");
  await dialog.locator('input[name="proxima_acao_data"]').fill("2026-12-09T19:27");
