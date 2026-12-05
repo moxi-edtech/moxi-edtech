@@ -281,7 +281,7 @@ BEGIN
 END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
 SET LOCAL ROLE authenticated;
-DO $ BEGIN
+DO $$ BEGIN
  IF (SELECT count(*) FROM public.exame_sessoes)<>1 OR (SELECT count(*) FROM public.exame_componentes)<>1 OR (SELECT count(*) FROM public.exame_resultados)<>1 THEN RAISE EXCEPTION 'documentary exam leaked via regular reader'; END IF;
 END $$;
 RESET ROLE;
