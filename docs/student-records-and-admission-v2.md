@@ -54,3 +54,12 @@ Confirmar se o número de aluno é número de processo; reconciliar as duplicida
 - Testes sintéticos para delimitadores, aspas, campos multi-linha, zeros à esquerda, datas inválidas e linhas vazias.
 - A substituição de staging ainda usa várias chamadas; requer RPC transaccional com autorização, bloqueio por importação e verificação de estados, incluindo concorrência com execução de importar_alunos_v4. Não afirmar que a importação já é atómica.
 - A paridade de atributos adicionais (filiação, naturalidade, proveniência etc.) ainda não está implementada; auditar o schema e os consumidores antes de migrar. CI da versão final e homologação autenticada ainda são gates.
+
+## P0 — staging transaccional (candidato)
+
+- SQL em supabase/migration_candidates/student_staging_transaction.sql: funções privadas com wrappers públicos invoker, autorização por papel/escola, bloqueio FOR UPDATE no ledger, compare-and-swap por staging_revision, validação de lote, DELETE/INSERT/UPDATE na mesma transacção. IDs de tenant e importação vêm dos parâmetros autorizados; profile_id da planilha é rejeitado.
+- A execução usa o mesmo lock e revisão exibida no wizard, chama a RPC canónica existente, verifica limite do plano sob o identity fence e grava o resultado no ledger antes de libertar o lock. A RPC antiga passa a ser interna para authenticated; CRM permanece no caminho definer transaccional existente.
+- A revisão do lote não é um token de autorização. Revalidar imports antigos sem revisão; imports processados (inclusive erro parcial) ficam congelados, não reutilizar ledger; corrigir por novo lote reconciliado. O limite do plano mantém a estimativa conservadora de contagem de entrada.
+- Revogação de escrita directa em staging e UPDATE de ledger, com excepção de file_name. Requer validação de grants efectivos e dos consumidores legados, incluindo APIs de matrícula em massa, exclusão e backfill. Não aplicar isoladamente da versão web; planear rollout e rollback.
+- Teste sintético supabase/ops/tests/student_staging_transaction.sql força erro após DELETE, verifica rollback de staging/erros/revisão, conflito de revisão, tenant, estado final e grants. Usa stub do importador; execução PG17, concorrência real em duas sessões, integração CRM e fluxo de importação real ainda não comprovadas.
+- Candidato não é migração activa. Promover apenas após homologação incremental contra schema real e geração de migration via CLI, sem replay histórico. Nenhuma alteração no Supabase de produção nesta etapa.
