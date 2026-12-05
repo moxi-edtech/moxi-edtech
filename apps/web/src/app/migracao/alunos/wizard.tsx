@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState, useRef } from "react";
-import * as XLSX from "xlsx";
+import { readStudentImportFile } from "@/lib/migracao/student-import-table";
 import { useSearchParams } from 'next/navigation';
 import { createClient } from "@/lib/supabaseClient";
 import {
@@ -240,23 +240,6 @@ function AlunoMigrationWizardContent() {
   // --- HANDLERS (Upload, Validate, Import) ---
   // (Mantive a lógica original, focando na refatoração visual)
 
-  const extractHeaders = async () => {
-    if (!file) return;
-    try {
-      const isXlsx = file.name.toLowerCase().endsWith(".xlsx") || file.type.includes("sheet");
-      if (isXlsx) {
-        const buffer = await file.arrayBuffer();
-        const wb = XLSX.read(buffer, { type: "array" });
-        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 }) as any[][];
-        setHeaders(rows[0]?.map(String).filter(Boolean) || []);
-      } else {
-        const text = await file.text();
-        const delimiter = text.split('\n')[0].includes(';') ? ';' : ',';
-        setHeaders(text.split('\n')[0].split(delimiter).map(h => h.trim()));
-      }
-    } catch (e) { console.error(e); }
-  };
-
   const resetWizard = () => {
     setStep(1);
     setFile(null);
@@ -294,6 +277,8 @@ function AlunoMigrationWizardContent() {
     if (!file || !escolaId) return setApiErrors(["Selecione um arquivo e verifique sua conexão."]);
     setLoading(true); setApiErrors([]);
     try {
+      const table = await readStudentImportFile(file, file.name);
+      if (!table.headers.length || !table.rows.length) throw new Error("Nenhuma linha encontrada no ficheiro.");
       const formData = new FormData();
       formData.append("file", file);
       formData.append("escolaId", escolaId);
@@ -304,8 +289,9 @@ function AlunoMigrationWizardContent() {
       if (!res.ok) throw new Error(data.error);
       
       setImportId(data.importId);
+      setHeaders(table.headers);
+      setMapping({});
       setStep(2);
-      await extractHeaders();
     } catch (e: any) { setApiErrors([e.message]); } finally { setLoading(false); }
   };
 
