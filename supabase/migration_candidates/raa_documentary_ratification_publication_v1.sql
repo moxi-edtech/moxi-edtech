@@ -154,6 +154,10 @@ BEGIN
  -- Do not overwrite a result with an older or unrelated attempt.
  IF dep.exame_sessao_id IS NOT NULL AND dep.exame_sessao_id<>s.id THEN
   RAISE EXCEPTION 'RAA_DOCUMENTARY_ATTEMPT_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+ IF s.estado<>'cancelada' THEN
+  PERFORM internal.raa_documentary_evidence_snapshot_v1(p_escola,dep.aluno_id,dep.historico_transitado_origem_id,dep.disciplina_id,
+   (dep.origem_documental->>'archive_object_id')::uuid,dep.origem_documental->>'archive_object_version',dep.origem_documental->>'sha256');
+ END IF;
  IF s.estado='cancelada' THEN
   result:=jsonb_build_object('status','pendente_dados','motivo','sessao_cancelada');
  ELSE
@@ -188,4 +192,123 @@ REVOKE ALL ON FUNCTION internal.raa_documentary_require_actor_v1(uuid),
  internal.raa_ratify_documentary_dependency_v1(uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,text,text),
  internal.raa_documentary_origin_immutable_v1(),
  internal.raa_publish_documentary_dependency_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.raa_assert_exam_result_context_v2()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_m public.matriculas%ROWTYPE;
+  v_s public.exame_sessoes%ROWTYPE;
+  v_cd public.exame_componentes%ROWTYPE;
+  v_td public.turma_disciplinas%ROWTYPE;
+BEGIN
+  -- An external result must never use the regular guard's curricular target.
+  IF TG_OP='UPDATE' AND OLD.dependencia_id IS DISTINCT FROM NEW.dependencia_id THEN
+    RAISE EXCEPTION 'RAA_EXAM_TARGET_IMMUTABLE' USING ERRCODE='23514';
+  END IF;
+  IF NEW.dependencia_id IS NOT NULL THEN
+    PERFORM internal.raa_documentary_require_actor_v1(NEW.escola_id);
+    SELECT * INTO v_m FROM public.matriculas WHERE id=NEW.matricula_id AND escola_id=NEW.escola_id;
+    SELECT * INTO v_s FROM public.exame_sessoes WHERE id=NEW.exame_sessao_id AND escola_id=NEW.escola_id FOR SHARE;
+    SELECT * INTO v_cd FROM public.exame_componentes WHERE id=NEW.exame_componente_id AND escola_id=NEW.escola_id;
+    IF v_m.id IS NULL OR v_s.id IS NULL OR v_cd.id IS NULL
+      OR v_m.aluno_id IS DISTINCT FROM NEW.aluno_id
+      OR v_m.session_id IS DISTINCT FROM v_s.ano_letivo_id
+      OR v_s.dependencia_id IS DISTINCT FROM NEW.dependencia_id OR v_s.turma_id IS NOT NULL
+      OR v_s.tipo IS DISTINCT FROM 'extraordinario' OR NEW.turma_disciplina_id IS NOT NULL
+      OR v_cd.exame_sessao_id IS DISTINCT FROM v_s.id OR v_cd.nota_max<>20
+      OR NEW.nota IS NULL OR NEW.nota<0 OR NEW.nota>20
+      OR NOT EXISTS(SELECT 1 FROM public.dependencias_academicas_transicao d
+         WHERE d.id=NEW.dependencia_id AND d.escola_id=NEW.escola_id AND d.aluno_id=NEW.aluno_id
+           AND d.matricula_destino_id=NEW.matricula_id AND d.historico_transitado_origem_id IS NOT NULL
+           AND d.status<>'cancelada')
+    THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_EXAM_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
+    IF TG_OP='INSERT' THEN
+      IF v_m.status IS DISTINCT FROM 'ativo' OR NOT v_m.ativo OR v_s.estado<>'aberta'
+        OR v_s.data_inicio>(now() AT TIME ZONE 'Africa/Luanda')::date
+        OR NEW.estado<>'submetido' OR NEW.lancado_por IS DISTINCT FROM auth.uid()
+      THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_EXAM_SUBMISSION_INVALID' USING ERRCODE='23514'; END IF;
+    ELSE
+      IF v_s.estado<>'aberta' OR OLD.estado<>'submetido' OR NEW.estado NOT IN ('validado','anulado')
+        OR (NEW.id,NEW.escola_id,NEW.exame_sessao_id,NEW.exame_componente_id,NEW.matricula_id,NEW.aluno_id,NEW.turma_disciplina_id,NEW.nota,NEW.lancado_por)
+          IS DISTINCT FROM (OLD.id,OLD.escola_id,OLD.exame_sessao_id,OLD.exame_componente_id,OLD.matricula_id,OLD.aluno_id,OLD.turma_disciplina_id,OLD.nota,OLD.lancado_por)
+      THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_EXAM_RESULT_IMMUTABLE' USING ERRCODE='23514'; END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF EXISTS(SELECT 1 FROM public.exame_sessoes s WHERE s.id=NEW.exame_sessao_id AND s.dependencia_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'RAA_REGULAR_RESULT_IN_DOCUMENTARY_SESSION' USING ERRCODE='23514';
+  END IF;
+  IF coalesce(public.raa_lock_exam_session(NEW.escola_id,NEW.exame_sessao_id),'') NOT IN ('aberta','publicada') THEN
+    RAISE EXCEPTION 'EXAM_SESSION_LOCKED' USING ERRCODE='23514';
+  END IF;
+  IF TG_OP='INSERT' THEN
+    SELECT * INTO v_m FROM public.matriculas WHERE id=NEW.matricula_id AND escola_id=NEW.escola_id;
+    SELECT * INTO v_s FROM public.exame_sessoes WHERE id=NEW.exame_sessao_id AND escola_id=NEW.escola_id;
+    SELECT * INTO v_cd FROM public.exame_componentes WHERE id=NEW.exame_componente_id AND escola_id=NEW.escola_id;
+    SELECT * INTO v_td FROM public.turma_disciplinas WHERE id=NEW.turma_disciplina_id AND escola_id=NEW.escola_id;
+    IF v_m.id IS NULL OR v_s.id IS NULL OR v_cd.id IS NULL OR v_td.id IS NULL
+      OR v_m.aluno_id IS DISTINCT FROM NEW.aluno_id
+      OR v_m.turma_id IS DISTINCT FROM v_td.turma_id
+      OR v_m.session_id IS DISTINCT FROM v_s.ano_letivo_id
+      OR (v_s.turma_id IS NOT NULL AND v_s.turma_id IS DISTINCT FROM v_m.turma_id)
+      OR v_cd.exame_sessao_id IS DISTINCT FROM v_s.id
+      OR v_m.status <> 'ativo'
+      OR v_s.estado NOT IN ('aberta','publicada')
+      OR NEW.estado <> 'submetido'
+      OR NEW.nota IS NULL OR NEW.nota < 0 OR NEW.nota > v_cd.nota_max THEN
+      RAISE EXCEPTION 'Resultado de exame sem vínculo/estado/escala legal' USING ERRCODE='23514';
+    END IF;
+    IF (SELECT auth.uid()) IS NOT NULL AND NEW.lancado_por IS DISTINCT FROM (SELECT auth.uid()) THEN
+      RAISE EXCEPTION 'Executor do lançamento difere do utilizador autenticado' USING ERRCODE='42501';
+    END IF;
+  ELSIF TG_OP='UPDATE' THEN
+    IF OLD.estado <> 'submetido' OR NEW.estado NOT IN ('submetido','validado','anulado')
+      OR (NEW.id,NEW.escola_id,NEW.exame_sessao_id,NEW.exame_componente_id,
+          NEW.matricula_id,NEW.aluno_id,NEW.turma_disciplina_id,NEW.nota,NEW.lancado_por)
+      IS DISTINCT FROM
+         (OLD.id,OLD.escola_id,OLD.exame_sessao_id,OLD.exame_componente_id,
+          OLD.matricula_id,OLD.aluno_id,OLD.turma_disciplina_id,OLD.nota,OLD.lancado_por) THEN
+      RAISE EXCEPTION 'Resultado submetido é imutável: use a validação oficial' USING ERRCODE='23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$
+;
+-- Dedicated session publication is atomic with the existing dependency projection.
+-- No API grant yet; all calls must be integrated with a trusted authenticated writer.
+CREATE FUNCTION internal.raa_commit_documentary_exam_v1(p_escola uuid,p_dependencia uuid,p_sessao uuid,p_acao text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE a uuid; s public.exame_sessoes%ROWTYPE; dep public.dependencias_academicas_transicao%ROWTYPE; x record; r jsonb;
+BEGIN
+ a:=internal.raa_documentary_require_actor_v1(p_escola);
+ SELECT * INTO s FROM public.exame_sessoes WHERE id=p_sessao AND escola_id=p_escola
+  AND dependencia_id=p_dependencia AND turma_id IS NULL AND tipo='extraordinario' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SESSION_INVALID' USING ERRCODE='23514'; END IF;
+ SELECT * INTO dep FROM public.dependencias_academicas_transicao WHERE id=p_dependencia AND escola_id=p_escola
+  AND historico_transitado_origem_id IS NOT NULL AND status<>'cancelada' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_DEPENDENCY_INVALID' USING ERRCODE='23514'; END IF;
+ IF p_acao='publicar' THEN
+  IF s.estado NOT IN ('aberta','publicada') THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SESSION_INVALID' USING ERRCODE='23514'; END IF;
+  SELECT * INTO x FROM internal.raa_exam_component_summary_v1(p_escola,s.id,dep.matricula_destino_id,NULL,dep.id);
+  IF x.total_componentes=0 OR x.componentes_completos<>x.total_componentes OR x.nota IS NULL
+   OR EXISTS(SELECT 1 FROM public.exame_resultados er WHERE er.exame_sessao_id=s.id AND er.estado<>'validado')
+  THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_COMPONENTS_NOT_VALIDATED' USING ERRCODE='23514'; END IF;
+  IF s.estado='aberta' THEN UPDATE public.exame_sessoes SET estado='publicada',updated_at=now(),updated_by=a WHERE id=s.id; END IF;
+ ELSIF p_acao='cancelar' THEN
+  IF s.estado NOT IN ('publicada','cancelada') THEN RAISE EXCEPTION 'RAA_DOCUMENTARY_SESSION_INVALID' USING ERRCODE='23514'; END IF;
+  IF s.estado='publicada' THEN UPDATE public.exame_sessoes SET estado='cancelada',updated_at=now(),updated_by=a WHERE id=s.id; END IF;
+ ELSE RAISE EXCEPTION 'RAA_DOCUMENTARY_ACTION_INVALID' USING ERRCODE='22023';
+ END IF;
+ r:=internal.raa_publish_documentary_dependency_v1(p_escola,dep.id,s.id);
+ IF p_acao='publicar' AND r->>'status' NOT IN ('aprovado','reprovado') THEN
+  RAISE EXCEPTION 'RAA_DOCUMENTARY_PUBLICATION_INCOMPLETE' USING ERRCODE='23514';
+ END IF;
+ RETURN r;
+END $$;
+REVOKE ALL ON FUNCTION internal.raa_commit_documentary_exam_v1(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
 COMMIT;
