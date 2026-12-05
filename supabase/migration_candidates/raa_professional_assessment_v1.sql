@@ -457,4 +457,43 @@ END $$;
 REVOKE ALL ON FUNCTION internal.raa_publish_pap_act_v1(uuid,uuid,uuid,uuid,text,text,text,uuid,text,numeric),
  internal.raa_pap_component_guard_v1(),internal.raa_pap_session_guard_v1(),internal.raa_pap_result_delete_guard_v1()
  FROM PUBLIC,anon,authenticated,service_role;
+
+-- A single scoped read for the existing Balcao, no extra workflow or policy picker.
+-- Never expose act object keys, jury PII, or generic policy drafts.
+CREATE FUNCTION internal.raa_professional_balcao_status_v1(p_escola uuid,p_matricula uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE review jsonb; p_count integer; s public.exame_sessoes%ROWTYPE; grade numeric;
+ today date:=(now() AT TIME ZONE 'Africa/Luanda')::date; blocked boolean;
+BEGIN
+ review:=internal.raa_professional_curricular_review_v1(p_escola,p_matricula);
+ SELECT count(*)::integer INTO p_count FROM public.assessment_policy_versions p
+ WHERE p.key='raa.pap.formacao_media_tecnica' AND p.regulatory_profile='formacao_media_tecnica_regular'
+ AND p.education_level='secundario' AND p.status='approved' AND p.source_document_id IS NOT NULL
+ AND nullif(btrim(p.source_reference),'') IS NOT NULL
+ AND p.effective_from<=today AND (p.effective_until IS NULL OR p.effective_until>=today);
+ SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint WHERE
+ (conrelid='public.exame_sessoes'::regclass AND conname='raa_pap_activation_gate_v1') OR
+ (conrelid='public.exame_resultados'::regclass AND conname='raa_pap_result_activation_gate_v1')) INTO blocked;
+ SELECT * INTO s FROM public.exame_sessoes WHERE escola_id=p_escola AND pap_matricula_id=p_matricula AND tipo='pap' AND estado='publicada';
+ IF FOUND THEN
+ SELECT r.nota INTO grade FROM public.exame_resultados r WHERE r.escola_id=p_escola AND r.matricula_id=p_matricula
+ AND r.exame_sessao_id=s.id AND r.alvo_pap AND r.estado='validado';
+ END IF;
+ RETURN review || jsonb_build_object('pap',jsonb_build_object(
+ 'estado',CASE WHEN s.id IS NOT NULL AND grade IS NOT NULL THEN 'publicada'
+ WHEN review#>>'{regime,etapa_terminal}' IS DISTINCT FROM 'true' THEN 'nao_aplicavel'
+ WHEN p_count<>1 THEN 'politica_indisponivel'
+ ELSE 'aguarda_activacao' END,
+ 'nota',grade,'decisao',CASE WHEN grade IS NOT NULL THEN s.pap_acta->>'decisao_registada' ELSE NULL END,
+ 'activacao_bloqueada',blocked));
+END $$;
+REVOKE ALL ON FUNCTION internal.raa_professional_balcao_status_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.raa_professional_balcao_status_v1(uuid,uuid) TO authenticated;
+CREATE FUNCTION public.raa_professional_balcao_status_v1(p_escola uuid,p_matricula uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT internal.raa_professional_balcao_status_v1(p_escola,p_matricula)
+$$;
+REVOKE ALL ON FUNCTION public.raa_professional_balcao_status_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.raa_professional_balcao_status_v1(uuid,uuid) TO authenticated;
+
 COMMIT;
