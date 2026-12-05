@@ -15,9 +15,12 @@ import { OfflineBanner } from "@/components/system/OfflineBanner";
 import { toast } from "sonner";
 import { readStudentRecord, studentRecordPatch, type StudentRecordForm, type StudentRecordPatch } from "@/lib/student-records/contract";
 import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { readIntakeContext } from "@/lib/student-records/intake-context";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 
 type AlunoDetails = {
   campos_extras?: unknown;
+  intake_context?: { ano_letivo: number; source?: string; declaration: unknown } | null;
   id: string;
   escola_id: string | null;
   profile_id: string | null;
@@ -357,6 +360,12 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                     onChange={(e) => updateField('mae_nome', e.target.value)}
                   />
                 </div>
+                {form?.intake_context?.source && !offlineMeta.fromCache && (
+                  <section className="space-y-3">
+                    <h3 className="text-sm font-semibold text-foreground">Percurso declarado · {form.intake_context.ano_letivo}</h3>
+                    <IntakeContextFields value={readIntakeContext(form.intake_context.declaration)} />
+                  </section>
+                )}
               </TabsContent>
 
               {/* Tab 2: Documentação */}
