@@ -45,18 +45,23 @@ export async function GET(request: Request) {
   let intakeById=new Map<string,IntakeLinkedRequest>();
   let intakeUnavailable=false;
   let documentsUnavailable=false;
+  let messagesUnavailable=false;
+  const unreadByLead=new Map<string,number>();
   const pendingByLead=new Map<string,number>();
   if(!archived&&requestIds.length){
-    const [intake,documentCounts]=await Promise.all([
+    const [intake,documentCounts,messageCounts]=await Promise.all([
       db.from("onboarding_requests").select("id,crm_lead_id,status,crm_school_intake(section,status,updated_at)").in("id",requestIds),
       db.rpc("crm_pending_school_document_counts",{p_lead_ids:rows.map((row:{id:string})=>row.id)}),
+      db.rpc("crm_unread_school_message_counts",{p_lead_ids:rows.map((row:{id:string})=>row.id)}),
     ]);
+    if(messageCounts.error)messagesUnavailable=true;
+    else for(const row of messageCounts.data??[])unreadByLead.set(row.lead_id,Number(row.unread_messages));
     if(documentCounts.error)documentsUnavailable=true;
     else for(const row of documentCounts.data??[])pendingByLead.set(row.lead_id,Number(row.pending_documents));
     if(intake.error)intakeUnavailable=true;
     else intakeById=new Map((intake.data??[]).map((row:IntakeLinkedRequest)=>[row.id,row]));
   }
-  return json({ leads: rows.map((lead:{id:string;onboarding_request_id:string|null;archived_at?:string|null})=>({...lead,pending_documents:pendingByLead.get(lead.id)??0,intake_summary:summarizeIntake(lead,intakeById.get(lead.onboarding_request_id??""))})), intakeUnavailable, documentsUnavailable, total: leads.count, members: members.data, access: {area:"admin",manageTeam:true,editLeads:true,userId:auth.user.id} });
+  return json({ leads: rows.map((lead:{id:string;onboarding_request_id:string|null;archived_at?:string|null})=>({...lead,unread_messages:unreadByLead.get(lead.id)??0,pending_documents:pendingByLead.get(lead.id)??0,intake_summary:summarizeIntake(lead,intakeById.get(lead.onboarding_request_id??""))})), intakeUnavailable, documentsUnavailable, messagesUnavailable, total: leads.count, members: members.data, access: {area:"admin",manageTeam:true,editLeads:true,userId:auth.user.id} });
 }
 
 export async function POST(request: Request) {
