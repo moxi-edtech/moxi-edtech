@@ -29,6 +29,10 @@ export async function ensureEditableCurriculoForClass(
     throw new Error(classError.message || "Falha ao carregar classe.");
   }
 
+  if (!classRow?.id) {
+    throw new Error("Classe não encontrada no curso desta escola.");
+  }
+
   let anoLetivoId = args.anoLetivoId
     ? String(args.anoLetivoId)
     : classRow?.ano_letivo_id
@@ -52,6 +56,20 @@ export async function ensureEditableCurriculoForClass(
       throw new Error("Classe sem ano letivo associado e escola sem ano letivo ativo.");
     }
     anoLetivoId = String(activeYearRow.id);
+  }
+
+  const { data: yearRow, error: yearError } = await supabase
+    .from("anos_letivos")
+    .select("id")
+    .eq("escola_id", escolaId)
+    .eq("id", anoLetivoId)
+    .maybeSingle();
+
+  if (yearError || !yearRow?.id) {
+    throw new Error("Ano letivo não encontrado nesta escola.");
+  }
+  if (classRow.ano_letivo_id && classRow.ano_letivo_id !== anoLetivoId) {
+    throw new Error("A classe não pertence ao ano letivo seleccionado.");
   }
 
   const { data: draftCurriculo, error: draftError } = await supabase
@@ -144,9 +162,10 @@ export async function ensureEditableCurriculoForClass(
     const { data: publishedRows, error: publishedError } = await supabase
       .from("curso_matriz")
       .select(
-        "disciplina_id, classe_id, curso_id, obrigatoria, ordem, ativo, carga_horaria, carga_horaria_semanal, classificacao, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id, status_completude, conta_para_media_med"
+        "disciplina_id, classe_id, curso_id, obrigatoria, ordem, ativo, carga_horaria, carga_horaria_semanal, classificacao, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id, status_completude, status_horario, status_avaliacao, conta_para_media_med, preset_subject_id"
       )
       .eq("escola_id", escolaId)
+      .eq("curso_id", cursoId)
       .eq("curso_curriculo_id", latestCurriculo.id)
       .eq("classe_id", classeId);
 
