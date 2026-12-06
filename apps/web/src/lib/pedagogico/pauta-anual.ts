@@ -1,4 +1,4 @@
-import { loadDocumentCurricularSelections, documentSubjectEligible } from "@/lib/academico/matricula-curricular"
+import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import { renderToBuffer, renderToStream, type DocumentProps } from "@react-pdf/renderer"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
@@ -60,10 +60,12 @@ export async function buildPautaAnualPayload({
   supabase,
   escolaId,
   turmaId,
+  loadSelections,
 }: {
   supabase: Client
   escolaId: string
   turmaId: string
+  loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
 }): Promise<PautaAnualPayload> {
   const { metadata, disciplinas, cursoId, classeId, matrizSample } = await buildPautaAnualBase({
     supabase,
@@ -110,7 +112,7 @@ export async function buildPautaAnualPayload({
     if (offset >= 9950) throw new Error("Turma excede o limite de emissão síncrona. Solicite emissão em lote.")
   }
   const matriculaIds = matriculaRows.map((row: any) => row.id)
-  const curricularSelections = await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds, true)
+  const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds, true)
 
   const alunoInfo = new Map<
     string,

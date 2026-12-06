@@ -43,3 +43,10 @@ test("Secretaria and document builders reuse protected selection",()=>{
  assert.match(read("lib/pedagogico/pauta-geral.ts"),/mac:"NF"/);
  assert.match(read("lib/pedagogico/pauta-anual.ts"),/mfd:"NF"/);
 });
+
+test("professor grade sheet applies the same offering filter before loading grades",()=>{
+ const route=readFileSync("src/app/api/professor/pauta/route.ts","utf8");
+ assert.match(route,/filterCurricularRoster\(supabase, escolaId, turmaDisciplina\.id, candidates\.map\(row => row\.id\)\)/);
+ assert.match(route,/const matriculaRows = candidates\.filter\(row => eligible\.has\(row\.id\)\)/);
+ assert.ok(route.indexOf("const eligible = await filterCurricularRoster") < route.indexOf("const matriculaIds = matriculaRows.map"));
+});
