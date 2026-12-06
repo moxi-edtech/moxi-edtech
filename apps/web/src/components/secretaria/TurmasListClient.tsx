@@ -2023,7 +2023,7 @@ export default function TurmasListClient({
 
       {duplicateRows && escolaId && (
         <dialog ref={duplicateDialog} onCancel={e=>{e.preventDefault(); if(!duplicateLock.current)setDuplicateRows(null);}}
-          className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-slate-950/70">
+          className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-klasse-dark/70">
           <form className="space-y-4 p-4 sm:p-6" onSubmit={async e=>{
             e.preventDefault();
             if(duplicateLock.current || !canDuplicate) return;
