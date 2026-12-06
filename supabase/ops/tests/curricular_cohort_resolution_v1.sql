@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 -- Disposable PostgreSQL 17 only. Reuse existing publication/tenant fixture.
 \ir academic_integrity_pg17_fixture.sql
+ALTER TABLE public.turmas ADD COLUMN status_validacao text DEFAULT 'ativo', ADD COLUMN status_fecho text DEFAULT 'ABERTO';
 ALTER TABLE public.modelos_avaliacao ADD COLUMN tipo text DEFAULT 'trimestral', ADD COLUMN curso_id uuid;
 ALTER TABLE public.curso_curriculos ADD COLUMN created_at timestamptz DEFAULT now();
 ALTER TABLE public.turma_disciplinas ADD COLUMN created_at timestamptz DEFAULT now();
@@ -32,7 +33,12 @@ INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,session_
  VALUES (aid(740),aid(1),aid(701),aid(702),aid(10),aid(10),2026,jsonb_build_object('lingua_estrangeira',aid(710))),
         (aid(741),aid(1),aid(701),aid(702),aid(10),aid(10),2026,jsonb_build_object('lingua_estrangeira',aid(711)));
 
-DO $$
+-- Historical offering identities must survive republication, even when a
+-- turma was archived within the same academic year.
+INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,session_id,ano_letivo,opcoes_curriculares_turma)
+ VALUES(aid(745),aid(1),aid(701),aid(702),aid(10),aid(10),2026,jsonb_build_object('lingua_estrangeira',aid(710)));
+UPDATE public.turmas SET status_validacao='arquivado' WHERE id=aid(745);
+DO $
 DECLARE before_a uuid; before_b uuid; r jsonb; published record;
 BEGIN
  IF internal.curricular_cohort_matrix_ids_v1(aid(1),aid(740),NULL) IS DISTINCT FROM ARRAY[aid(720),aid(722)]
@@ -51,6 +57,11 @@ BEGIN
  OR (SELECT curso_matriz_id FROM public.turma_disciplinas WHERE id=before_a)<>aid(730)
  OR (SELECT curso_matriz_id FROM public.turma_disciplinas WHERE id=before_b)<>aid(731)
  THEN RAISE EXCEPTION 'REPUBLICATION_LOST_COHORT_OR_ID %',r; END IF;
+ IF (SELECT array_agg(curso_matriz_id ORDER BY curso_matriz_id) FROM public.turma_disciplinas WHERE turma_id=aid(745)) IS DISTINCT FROM ARRAY[aid(720),aid(722)] THEN RAISE EXCEPTION 'ARCHIVED_OFFERINGS_CHANGED'; END IF;
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),aid(745),aid(703),jsonb_build_object('lingua_estrangeira',aid(710)));
+  RAISE EXCEPTION 'ARCHIVED_CHOICE_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'CURRICULAR_TURMA_NOT_OPERATIONAL' THEN RAISE; END IF; END;
  r:=public.curriculo_sync_published_offerings(aid(1),aid(701),aid(10),aid(702));
  IF (r->>'updated')::int<>0 OR (r->>'inserted')::int<>0
  OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id IN(aid(740),aid(741)))<>4

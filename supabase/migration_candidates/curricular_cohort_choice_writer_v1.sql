@@ -60,6 +60,8 @@ BEGIN
   IF NOT FOUND OR (v_locked_curso,v_locked_classe,v_locked_ano)
       IS DISTINCT FROM (v_curso,v_classe,v_ano)
   THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.id=p_turma_id AND t.escola_id=p_escola_id AND t.status_validacao='ativo' AND t.status_fecho='ABERTO')
+  THEN RAISE EXCEPTION 'CURRICULAR_TURMA_NOT_OPERATIONAL' USING ERRCODE='23514'; END IF;
   -- The definer RPC must preserve the existing polo boundary as well as tenant and role.
   IF NOT coalesce(cc_security.allowed_turma(p_escola_id,p_turma_id,v_locked_ano_number),false)
   THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;

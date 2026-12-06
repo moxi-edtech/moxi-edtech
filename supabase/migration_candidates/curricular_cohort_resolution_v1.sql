@@ -73,7 +73,7 @@ BEGIN
     ORDER BY t.id FOR UPDATE;
   IF EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=v_school AND t.curso_id=p_curso_id
       AND t.ano_letivo_id=p_ano_letivo_id AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
-      AND (t.session_id IS DISTINCT FROM p_ano_letivo_id OR t.classe_id IS NULL))
+      AND t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND (t.session_id IS DISTINCT FROM p_ano_letivo_id OR t.classe_id IS NULL))
   THEN RAISE EXCEPTION 'CURRICULUM_CLASS_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
 
   PERFORM 1 FROM public.curso_curriculos cc WHERE cc.escola_id=v_school AND cc.curso_id=p_curso_id
@@ -90,7 +90,7 @@ BEGIN
   -- conflicts with a group needs an explicit, evidence-aware review; never
   -- silently delete it or let a second alternative be introduced.
   PERFORM internal.curricular_cohort_matrix_ids_v1(t.escola_id,t.id,NULL)
-    FROM public.turmas t WHERE t.escola_id=v_school AND t.curso_id=p_curso_id
+    FROM public.turmas t WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.escola_id=v_school AND t.curso_id=p_curso_id
       AND t.ano_letivo_id=p_ano_letivo_id AND (p_classe_id IS NULL OR t.classe_id=p_classe_id);
   IF EXISTS(
     SELECT 1 FROM public.turmas t
@@ -102,7 +102,7 @@ BEGIN
     JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=t.escola_id
       AND cc.curso_id=t.curso_id AND cc.ano_letivo_id=t.ano_letivo_id AND cc.status='published'
       AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id)
-    WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+    WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
       AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
       AND cm.disciplina_id::text IS DISTINCT FROM t.opcoes_curriculares_turma->>cm.grupo_opcao_turma
   ) THEN RAISE EXCEPTION 'CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
@@ -130,7 +130,7 @@ BEGIN
         AND cm.id=ANY(internal.curricular_cohort_matrix_ids_v1(t.escola_id,t.id,NULL))
       JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
         AND cc.ano_letivo_id=t.ano_letivo_id AND cc.curso_id=t.curso_id AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id)
-      WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+      WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
         AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
     )
     SELECT 1 FROM desired d JOIN public.turma_disciplinas td ON td.escola_id=v_school AND td.turma_id=d.turma_id
@@ -152,7 +152,7 @@ BEGIN
         AND cm.id=ANY(internal.curricular_cohort_matrix_ids_v1(t.escola_id,t.id,NULL))
     JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
       AND cc.ano_letivo_id=t.ano_letivo_id AND cc.curso_id=t.curso_id AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id)
-    WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+    WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
       AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
   ), candidates AS (
     SELECT td.id,d.matriz_id FROM desired d JOIN public.turma_disciplinas td ON td.escola_id=v_school AND td.turma_id=d.turma_id
@@ -176,7 +176,7 @@ BEGIN
         AND cm.id=ANY(internal.curricular_cohort_matrix_ids_v1(t.escola_id,t.id,NULL))
   JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
     AND cc.ano_letivo_id=t.ano_letivo_id AND cc.curso_id=t.curso_id AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id)
-  WHERE t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+  WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
     AND (p_classe_id IS NULL OR t.classe_id=p_classe_id)
   ON CONFLICT(escola_id,turma_id,curso_matriz_id) DO NOTHING;
   GET DIAGNOSTICS v_inserted=ROW_COUNT;
@@ -184,7 +184,7 @@ BEGIN
     JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
     JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
     JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id
-    WHERE td.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
+    WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND td.escola_id=v_school AND t.curso_id=p_curso_id AND t.ano_letivo_id=p_ano_letivo_id
       AND (p_classe_id IS NULL OR t.classe_id=p_classe_id) AND (cc.status<>'published' OR NOT cm.ativo);
   RETURN jsonb_build_object('updated',v_updated,'inserted',v_inserted,'archived_retained',v_obsolete);
 END $function$
@@ -277,7 +277,7 @@ BEGIN
  IF NOT pg_try_advisory_xact_lock(hashtextextended(v_school::text||':'||v_course::text||':'||v_year::text,0))
  THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
  PERFORM internal.curricular_cohort_matrix_ids_v1(t.escola_id,t.id,NULL)
-   FROM public.turmas t WHERE t.escola_id=v_school AND t.curso_id=v_course AND t.ano_letivo_id=v_year
+   FROM public.turmas t WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.escola_id=v_school AND t.curso_id=v_course AND t.ano_letivo_id=v_year
    AND (v_class IS NULL OR t.classe_id=v_class);
  IF EXISTS (
    SELECT 1 FROM public.turmas t
@@ -289,7 +289,7 @@ BEGIN
    JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=t.escola_id
       AND cc.curso_id=t.curso_id AND cc.ano_letivo_id=t.ano_letivo_id AND cc.status='published'
       AND (cc.classe_id IS NULL OR cc.classe_id=t.classe_id)
-   WHERE t.escola_id=v_school AND t.curso_id=v_course AND t.ano_letivo_id=v_year
+   WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.escola_id=v_school AND t.curso_id=v_course AND t.ano_letivo_id=v_year
      AND (v_class IS NULL OR t.classe_id=v_class)
      AND cm.disciplina_id::text IS DISTINCT FROM t.opcoes_curriculares_turma->>cm.grupo_opcao_turma
  ) THEN RAISE EXCEPTION 'CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
@@ -308,7 +308,7 @@ BEGIN
    JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id
      AND cc.curso_id=t.curso_id AND cc.ano_letivo_id=t.ano_letivo_id AND cc.status='published'
      AND (cc.classe_id=t.classe_id OR cc.classe_id IS NULL)
-   WHERE t.escola_id=v_school AND t.curso_id=v_course AND t.ano_letivo_id=v_year
+   WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.escola_id=v_school AND t.curso_id=v_course AND t.ano_letivo_id=v_year
      AND (v_class IS NULL OR t.classe_id=v_class)
      AND cm.id=ANY(internal.curricular_cohort_matrix_ids_v1(t.escola_id,t.id,NULL))
      AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td
@@ -325,7 +325,7 @@ BEGIN
    ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.status='published'
    JOIN public.turmas t ON t.escola_id=cm.escola_id AND t.curso_id=cm.curso_id AND t.classe_id=cm.classe_id
      AND t.ano_letivo_id=cc.ano_letivo_id
-   WHERE cm.id=NEW.id AND cm.escola_id=NEW.escola_id AND cm.ativo
+   WHERE t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND cm.id=NEW.id AND cm.escola_id=NEW.escola_id AND cm.ativo
      AND cm.id=ANY(internal.curricular_cohort_matrix_ids_v1(t.escola_id,t.id,NULL))
      AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.escola_id=t.escola_id AND td.turma_id=t.id AND td.curso_matriz_id=cm.id))
  THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;

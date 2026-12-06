@@ -11,7 +11,7 @@ ALTER TABLE public.curso_matriz ALTER COLUMN id SET DEFAULT gen_random_uuid(), A
  ADD UNIQUE(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id);
 ALTER TABLE public.turmas ALTER COLUMN id SET DEFAULT gen_random_uuid(),
  ADD COLUMN nome text, ADD COLUMN turno text, ADD COLUMN capacidade_maxima integer,
- ADD COLUMN status_validacao text, ADD UNIQUE(escola_id,curso_id,classe_id,ano_letivo,nome,turno);
+ ADD UNIQUE(escola_id,curso_id,classe_id,ano_letivo,nome,turno);
 CREATE FUNCTION public.fixture_turma_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.session_id:=NEW.ano_letivo_id; RETURN NEW; END $$;
 CREATE TRIGGER fixture_turma_session BEFORE INSERT ON public.turmas FOR EACH ROW EXECUTE FUNCTION public.fixture_turma_session();
 CREATE TABLE public.cursos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,nome text,tipo text,codigo text,course_code text,curriculum_key text,status_aprovacao text,is_custom boolean,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),UNIQUE(escola_id,codigo));
