@@ -12,3 +12,9 @@ O calendário é o MED publicado; escolas com ano activo diferente ou ano arquiv
 - Validar isolamento do âmbito reservado, concorrência de operação/email/NIF, atomicidade e falhas em cada fronteira Auth/DB. Primeira sessão e rotação de palavra-passe reais; não simular sucesso HTTP.
 - Testar selecção por curso, versão publicada, grupos exclusivos, cursos personalizados e calendário. Homologar a UI de retoma, inclusive reabertura do navegador e CRM activo.
 - Antes de produção, formalizar migração incremental e confirmar paridade; sem replay histórico. Não regularizar Curtume por inferência.
+
+## Homologation update
+
+- The hosted homologation database (PostgreSQL 17.12) has no active global test administrator and the candidate is not installed. Latest candidate definitions were checked within a rolled-back transaction; no functional Auth test is claimed.
+- `school_provisioning_integrity_561_http.py` is an explicit incremental runner for a disposable local copy of the effective schema, with an existing synthetic Super Admin. No historical replay. It exercises real GoTrue + PostgREST, concurrent operation/admin retries, commercial terms, reserved scope RLS, mandatory rotation status and MED profile linkage. It requires the candidate and the official presets/calendar. It has not been executed on a live local stack yet.
+- The new catalog course overload calls the existing `ensure_k12_course_offering` and verifies the annual profile. Official course-specific events still use the existing school finalization (`prepareCanonicalMedCalendar`); the legacy single-preset path and real web password-rotation completion require separate verification.
