@@ -1,0 +1,428 @@
+{
+  "head": "a273cf72599de76cc85c61f777b930273daf138a",
+  "base": "1523ea319c4bd97c9c3bb0623bec1ff0cc080c67",
+  "functions": [
+    {
+      "sig": "internal.assert_published_curriculum_materialized()",
+      "hash": "86126cc7c9eaae25da70c5a9a7abbde5",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "internal.guard_curriculum_matrix_materialized()",
+      "hash": "5f4ed81f6ee75a34ce8b8fff44fed050",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "internal.matricula_curricular_eligible_v1(uuid, uuid, uuid)",
+      "hash": "a97bfef2f2d0931ab0f405106dd91e59",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "internal.matricula_curricular_move_guard_v1()",
+      "hash": "9774eb7dff307048d56bd761d0916ff1",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "internal.matricula_curricular_offers_v1(uuid, uuid)",
+      "hash": "1aa89158179c28ad8d9bfe41b3e50187",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "klasse_private.backfill_student_structure(uuid, uuid, uuid, boolean)",
+      "hash": "de2cf8d94d744cf213ee145e5c676ed7",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "klasse_private.execute_student_staging(uuid, uuid, uuid, text, date)",
+      "hash": "f8de81a2f9444211485ee8740b03777a",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "klasse_private.matricula_curricular_set_v1(uuid, uuid, uuid, uuid[])",
+      "hash": "b4eab4d0c0d3e9075a7c6aede7601b76",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.admissao_finalizar_matricula(uuid, uuid, uuid, jsonb, text, text, boolean, text)",
+      "hash": "6848d07dba06edfae368590ecf6ae5da",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.aprovar_turmas(uuid, uuid[])",
+      "hash": "e86ce690216825d1e4a7edb19006654a",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.aprovar_turmas(uuid[], uuid)",
+      "hash": "dedb4a48dfda732b19a2f476581497d1",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.curriculo_install_orchestrated(uuid, text, uuid, boolean, boolean, jsonb, jsonb, text)",
+      "hash": "16c271f557dde2ab9bd9d03207865cbc",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.curriculo_sync_published_offerings(uuid, uuid, uuid, uuid)",
+      "hash": "d72f3842dfa1a2fffa20407e3437f3e4",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.gerar_turmas_from_curriculo(uuid, uuid, integer, jsonb)",
+      "hash": "172d9fd340db393917b62f51ee16c184",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.gerar_turmas_from_curriculo(uuid, uuid, integer, jsonb, text)",
+      "hash": "915f9d34fc7101404fb8c5f82050a3f9",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.importar_alunos_v4(uuid, uuid, text, date)",
+      "hash": "507723f8eb54365bd3c4fae9237e41ab",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.klasse_guard_matricula_turma_context_v1()",
+      "hash": "4ef08c66b05f30f1ab88d4927226f0b2",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.prepare_curricula_for_academic_year(uuid, uuid, uuid)",
+      "hash": "e7c18560ecaae0f2d840bf8086e41232",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.curriculo_create_avaliacoes_for_turmas(uuid, uuid, uuid, uuid)",
+      "hash": "514e65e171c55d2f60061b2ce9b26c36",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "PUBLIC",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "anon",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.super_admin_install_onboarding_curriculum(uuid, uuid, uuid)",
+      "hash": "ce740e37773279a3c21086f753f168a4",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.tg_fill_turma_disciplinas()",
+      "hash": "52c81ae826991af8543293ae2019a647",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    },
+    {
+      "sig": "public.update_import_configuration(uuid, jsonb, jsonb)",
+      "hash": "9dc3d372807074cbde953aa080dc4dbc",
+      "owner": "postgres",
+      "acl": [
+        {
+          "role": "postgres",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "authenticated",
+          "grantor": "postgres",
+          "grantable": false
+        },
+        {
+          "role": "service_role",
+          "grantor": "postgres",
+          "grantable": false
+        }
+      ]
+    }
+  ],
+  "newFunctions": [
+    "internal.curricular_cohort_matrix_ids_v1(uuid,uuid,uuid)",
+    "public.curriculo_set_turma_cohort_choice(uuid,uuid,uuid,jsonb)",
+    "internal.guard_turma_cohort_choice_write_v1()",
+    "public.duplicar_turmas_selectivas_v1(uuid,uuid,jsonb)",
+    "public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid)",
+    "internal.guard_curricular_cohort_draft_edit()",
+    "public.curriculo_assign_cohort_group(uuid,uuid,uuid,uuid,uuid,text,uuid[])",
+    "internal.guard_turma_editor_identity_v1()"
+  ],
+  "turmaACL": "{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}",
+  "columnACL": null,
+  "rls": true,
+  "forceRls": true,
+  "policies": [
+    "cc_polo_turmas_all",
+    "tenant_or_super_admin_select"
+  ]
+}
