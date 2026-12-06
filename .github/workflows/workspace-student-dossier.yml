@@ -23,6 +23,8 @@ on:
       - "apps/web/tests/unit/crm-student-intake.spec.ts"
       - "apps/web/src/lib/crm/student-intake.ts"
       - "supabase/migration_candidates/pauta_publication_source_fence_v1.sql"
+      - "supabase/migration_candidates/pauta_publication_cutover_v1.sql"
+      - "supabase/migration_candidates/pauta_lote_job_authority_v1.sql"
       - "supabase/ops/tests/pauta_publication_source_*"
       - "apps/web/tests/unit/pauta-publication-source-fence.spec.ts"
       - "apps/web/src/lib/pedagogico/balcao-pauta-publication.ts"
