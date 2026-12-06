@@ -32,6 +32,7 @@ export type DisciplinaForm = {
   periodo_mode: "ano" | "custom";
   carga_horaria_semanal: number;
   classificacao: "core" | "complementar" | "optativa";
+  grupo_opcao_turma?: string | null;
   entra_no_horario: boolean;
   is_avaliavel: boolean;
   conta_para_media_med: boolean;
@@ -184,12 +185,14 @@ export function DisciplinaModal({
       : emptyDisciplina.periodos_ativos,
     periodo_mode: initial?.periodo_mode ?? emptyDisciplina.periodo_mode,
   }));
+  const [groupTouched, setGroupTouched] = useState(false);
   const [applyScope, setApplyScope] = useState<"all" | "selected">("all");
   const [classIds, setClassIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) return;
     setSaving(false);
+    setGroupTouched(false);
     setDeleting(false);
     setAutoFillFeedback(null);
     setForm(
@@ -239,6 +242,9 @@ export function DisciplinaModal({
     if (codeCollides) nextErrors.codigo = "Este código já existe no curso.";
     if (nameCollides) nextErrors.nome = "Esta disciplina já existe no curso.";
 
+    if (groupTouched && form.grupo_opcao_turma != null && !/^[a-z][a-z0-9_-]{0,63}$/.test(form.grupo_opcao_turma)) {
+      nextErrors.grupo_opcao_turma = "Use um nome de grupo válido.";
+    }
     if (form.periodo_mode === "custom" && form.periodos_ativos.length === 0) {
       nextErrors.periodos_ativos = "Selecione ao menos um período.";
     }
@@ -260,7 +266,7 @@ export function DisciplinaModal({
     }
 
     return nextErrors;
-  }, [applyScope, classIds, classOptions.length, existingCodes, existingDisciplines, existingNames, form, initial?.codigo, initial?.id, initial?.nome, mode]);
+  }, [applyScope, classIds, classOptions.length, existingCodes, existingDisciplines, existingNames, form, groupTouched, initial?.codigo, initial?.id, initial?.nome, mode]);
 
   const canSave = Object.keys(errors).length === 0;
   const blockingMessages = useMemo(() => Array.from(new Set(Object.values(errors))), [errors]);
@@ -324,6 +330,7 @@ export function DisciplinaModal({
     const scopedClassIds = applyScope === "all" ? allClassIds : classIds;
     const payload: DisciplinaForm = {
       ...form,
+      grupo_opcao_turma: groupTouched ? form.grupo_opcao_turma ?? null : undefined,
       nome: normalizeName(form.nome),
       codigo: normalizeCode(form.codigo),
       area: form.area?.trim() ? form.area.trim() : null,
@@ -348,6 +355,7 @@ export function DisciplinaModal({
     const scopedClassIds = applyScope === "all" ? allClassIds : classIds;
     const payload: DisciplinaForm = {
       ...form,
+      grupo_opcao_turma: undefined,
       nome: normalizeName(initial?.nome ?? form.nome),
       codigo: normalizeCode(initial?.codigo ?? form.codigo),
       area: initial?.area ?? form.area ?? null,
@@ -786,17 +794,19 @@ export function DisciplinaModal({
               {[
                 { id: "core", label: "Nuclear", icon: Shield, desc: "Obrigatória p/ média" },
                 { id: "complementar", label: "Complementar", icon: Award, desc: "Enriquecimento" },
-                { id: "optativa", label: "Opção", icon: LayoutGrid, desc: "Extra-curricular" },
+                { id: "optativa", label: "Optativa", icon: LayoutGrid, desc: "Individual ou por turma" },
               ].map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    if (opt.id !== "optativa" && form.grupo_opcao_turma) setGroupTouched(true);
                     setForm((prev) => ({
                       ...prev,
                       classificacao: opt.id as DisciplinaForm["classificacao"],
-                    }))
-                  }
+                      ...(opt.id !== "optativa" ? { grupo_opcao_turma: null } : {}),
+                    }));
+                  }}
                   className={`p-3 rounded-xl border text-left transition-all hover:shadow-md ${
                     form.classificacao === opt.id
                       ? "bg-klasse-gold/10 border-klasse-gold ring-1 ring-klasse-gold/40"
@@ -823,6 +833,26 @@ export function DisciplinaModal({
                 </button>
               ))}
             </div>
+            {form.classificacao === "optativa" && (
+              <div className="mt-4 space-y-2">
+                <label className="block text-sm font-medium text-foreground">Participação</label>
+                <select value={form.grupo_opcao_turma != null ? "turma" : "individual"}
+                  onChange={(event) => { setGroupTouched(true); setForm(prev => ({ ...prev, grupo_opcao_turma: event.target.value === "turma" ? "" : null })); }}
+                  className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20">
+                  <option value="individual">Facultativa individual</option>
+                  <option value="turma">Alternativa exclusiva por turma</option>
+                </select>
+                {form.grupo_opcao_turma != null && (
+                  <label className="block text-sm text-foreground">
+                    Grupo de alternativas
+                    <input value={form.grupo_opcao_turma}
+                      placeholder="Ex.: lingua_estrangeira"
+                      onChange={event => { setGroupTouched(true); setForm(prev => ({ ...prev, grupo_opcao_turma: event.target.value.toLowerCase().replace(/\s+/g, "_") })); }}
+                      className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20" />
+                  </label>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="bg-card p-5 rounded-xl border border-border shadow-sm">

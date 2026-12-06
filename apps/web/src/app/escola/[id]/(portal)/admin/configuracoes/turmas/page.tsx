@@ -68,6 +68,7 @@ type DisciplinaItem = {
   avaliacao_mode: "herdar_escola" | "personalizada";
   area?: string | null;
   classificacao?: "core" | "complementar" | "optativa" | null;
+  grupo_opcao_turma?: string | null;
   periodos_ativos?: number[] | null;
   entra_no_horario?: boolean | null;
   avaliacao_mode_key?: "inherit_school" | "custom" | "inherit_disciplina" | null;
@@ -298,6 +299,8 @@ export default function TurmasConfiguracoesPage() {
           avaliacao_mode: item.avaliacao_mode === "custom" ? "personalizada" : "herdar_escola",
           area: item.area ?? null,
           classificacao: item.classificacao ?? null,
+
+          grupo_opcao_turma: item.grupo_opcao_turma ?? null,
           periodos_ativos: item.periodos_ativos ?? null,
           entra_no_horario: item.entra_no_horario ?? null,
           avaliacao_mode_key: item.avaliacao_mode ?? null,
@@ -675,6 +678,8 @@ export default function TurmasConfiguracoesPage() {
       periodo_mode: disciplina.periodos_ativos?.length ? "custom" : "ano",
       carga_horaria_semanal: disciplina.carga_horaria_semanal,
       classificacao: disciplina.classificacao ?? (disciplina.is_core ? "core" : "complementar"),
+
+      grupo_opcao_turma: disciplina.grupo_opcao_turma ?? null,
       entra_no_horario: disciplina.entra_no_horario ?? disciplina.participa_horario,
       is_avaliavel: disciplina.is_avaliavel ?? true,
       conta_para_media_med: disciplina.conta_para_media_med ?? true,
@@ -720,6 +725,7 @@ export default function TurmasConfiguracoesPage() {
                 carga_horaria_semanal: payload.carga_horaria_semanal,
                 carga_horaria: payload.carga_horaria_semanal,
                 classificacao: payload.classificacao,
+                grupo_opcao_turma: payload.grupo_opcao_turma,
                 is_avaliavel: payload.is_avaliavel ?? true,
                 conta_para_media_med: payload.conta_para_media_med ?? true,
                 area: payload.area ?? null,
@@ -764,6 +770,7 @@ export default function TurmasConfiguracoesPage() {
                 carga_horaria_semanal: payload.carga_horaria_semanal,
                 carga_horaria: payload.carga_horaria_semanal,
                 classificacao: payload.classificacao,
+                grupo_opcao_turma: payload.grupo_opcao_turma,
                 is_avaliavel: payload.is_avaliavel ?? true,
                 conta_para_media_med: payload.conta_para_media_med ?? true,
                 area: payload.area ?? null,
