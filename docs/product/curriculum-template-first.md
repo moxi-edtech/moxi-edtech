@@ -173,3 +173,18 @@ Faltam uma entrada de aplicação para adicionar/marcar a oferta, validação do
 outros consumidores, testes com RLS e sessões reais e homologação integral.
 Os testes usam identidade e partes do modelo sintéticas. Os candidatos não foram
 aplicados em homologação.
+
+### Escolha por turma no editor da classe — candidato local
+
+O editor de currículo da classe já mostra os grupos exclusivos
+(`curso_matriz.grupo_opcao_turma`), permite criar a escolha com
+`curriculo_assign_cohort_group` e guardar uma alternativa por turma em
+`turmas.opcoes_curriculares_turma` através do writer candidato
+`curriculo_set_turma_cohort_choice`. A composição comum continua a ser a
+mesma para todas as turmas da classe; só a alternativa do grupo varia.
+A aplicação é bloqueada até todas as turmas terem escolha válida e
+guardada, e uma escolha divergente de oferta já materializada fica
+sinalizada para revisão em vez de ser trocada automaticamente. O writer
+não está instalado em homologação; sem ele, o editor mantém a leitura e
+recusa a escrita com 503. Continua a faltar a regularização automática de
+classes legadas com as duas alternativas materializadas.

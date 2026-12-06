@@ -56,7 +56,7 @@ SELECT set_config('app.school',aid(1)::text,true),set_config('app.uid',aid(1000)
 SET LOCAL ROLE authenticated;
 DO $test$
 DECLARE
- r jsonb; c uuid; cl uuid; en uuid; fr uuid; math uuid; elective uuid; a uuid; b uuid; draft uuid; p record;
+ r jsonb; c uuid; cl uuid; en uuid; fr uuid; math uuid; elective uuid; a uuid; b uuid; draft uuid; pub uuid; p record;
  options jsonb:=jsonb_build_object('subjectOptionsByPresetId',jsonb_build_object(
  aid(810)::text,jsonb_build_object('classification','optativa','group','lingua'),
  aid(811)::text,jsonb_build_object('classification','optativa','group','lingua'),
@@ -89,6 +89,28 @@ BEGIN
  WHERE (td.turma_id=a AND cm.disciplina_id=fr) OR (td.turma_id=b AND cm.disciplina_id=en))
  THEN RAISE EXCEPTION 'GENERATOR_MIXED_COHORT'; END IF;
  IF public.gerar_turmas_from_curriculo(aid(1),c,2026,options,'fixture-valid') IS DISTINCT FROM r THEN RAISE EXCEPTION 'GENERATOR_RETRY_CHANGED'; END IF;
+
+ -- Published identity: a changed choice is stored as intent and flagged, the
+ -- sync refuses to silently swap the materialised offering, and restoring the
+ -- original choice leaves the class idempotent.
+ SELECT id INTO pub FROM public.curso_curriculos
+  WHERE escola_id=aid(1) AND curso_id=c AND ano_letivo_id=aid(10)
+    AND status='published' AND (classe_id IS NULL OR classe_id=cl);
+ r:=public.curriculo_set_turma_cohort_choice(aid(1),a,pub,jsonb_build_object('lingua',fr));
+ IF (r->>'curriculum_id')::uuid<>pub OR (r->>'requires_review')::boolean IS NOT TRUE
+ THEN RAISE EXCEPTION 'PUBLISHED_CHOICE_NOT_FLAGGED %',r; END IF;
+ BEGIN
+  PERFORM public.curriculo_sync_published_offerings(aid(1),c,aid(10),cl);
+  RAISE EXCEPTION 'SYNC_ACCEPTED_DIVERGENT_CHOICE';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED' THEN RAISE; END IF;
+ END;
+ r:=public.curriculo_set_turma_cohort_choice(aid(1),a,pub,jsonb_build_object('lingua',en));
+ IF (r->>'requires_review')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'PUBLISHED_RESTORE_FLAGGED %',r; END IF;
+ r:=public.curriculo_sync_published_offerings(aid(1),c,aid(10),cl);
+ IF (r->>'updated')::int<>0 OR (r->>'inserted')::int<>0
+   OR (SELECT opcoes_curriculares_turma->>'lingua' FROM public.turmas WHERE id=a)<>en::text
+ THEN RAISE EXCEPTION 'PUBLISHED_RESTORE_NOT_IDEMPOTENT %',r; END IF;
 
  -- Copy both alternatives, check exact offerings and no teacher assignments.
  -- Roll back this subtransaction so the existing concurrency fixture stays unchanged.
@@ -257,6 +279,16 @@ BEGIN
  IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua')<>2
  OR EXISTS(SELECT 1 FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='other')
  THEN RAISE EXCEPTION 'INVALID_BATCH_PARTIAL_WRITE'; END IF;
+ -- Once a draft exists the writer prefers it, validates against the draft
+ -- identity, and still records divergent intent without materialising it.
+ r:=public.curriculo_set_turma_cohort_choice(aid(1),a,draft,jsonb_build_object('lingua',fr));
+ IF (r->>'curriculum_id')::uuid<>draft OR (r->>'requires_review')::boolean IS NOT TRUE
+ THEN RAISE EXCEPTION 'DRAFT_CHOICE_NOT_FLAGGED %',r; END IF;
+ IF (SELECT count(*) FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
+     WHERE td.turma_id=a AND cm.disciplina_id=fr)<>0
+ THEN RAISE EXCEPTION 'DRAFT_CHOICE_MATERIALISED'; END IF;
+ r:=public.curriculo_set_turma_cohort_choice(aid(1),a,draft,jsonb_build_object('lingua',en));
+ IF (r->>'requires_review')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'DRAFT_RESTORE_FLAGGED %',r; END IF;
  BEGIN
   PERFORM public.curriculo_assign_cohort_group(aid(2),c,cl,aid(10),draft,'lingua',ARRAY[en,fr]);
   RAISE EXCEPTION 'CROSS_TENANT_BATCH_ACCEPTED';

@@ -8,6 +8,7 @@ GRANT USAGE ON SCHEMA internal TO authenticated,service_role;
 \ir ../../migration_drafts/academic_assessment_context_guard.sql
 \ir ../../migration_drafts/curriculum_publication_integrity.sql
 \ir ../../migration_candidates/curricular_cohort_resolution_v1.sql
+\ir ../../migration_candidates/curricular_cohort_choice_writer_v1.sql
 CREATE TRIGGER fill_turma_disciplinas_on_turma_insert AFTER INSERT ON public.turmas
 FOR EACH ROW EXECUTE FUNCTION public.tg_fill_turma_disciplinas();
 
@@ -50,6 +51,68 @@ BEGIN
  IF (r->>'updated')::int<>0 OR (r->>'inserted')::int<>0
  OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id IN(aid(740),aid(741)))<>4
  THEN RAISE EXCEPTION 'REPUBLICATION_NOT_IDEMPOTENT %',r; END IF;
+ -- Choice writer: intent-only write, explicit review when the materialised
+ -- offering differs, and no operational row is touched.
+ r:=public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
+   jsonb_build_object('lingua_estrangeira',aid(711)));
+ IF r->>'ok'<>'true' OR (r->>'curriculum_id')::uuid<>aid(703)
+   OR (r->>'requires_review')::boolean IS NOT TRUE
+   OR (SELECT opcoes_curriculares_turma->>'lingua_estrangeira' FROM public.turmas WHERE id=aid(740))<>aid(711)::text
+   OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id=aid(740))<>2
+ THEN RAISE EXCEPTION 'WRITER_DIVERGENT_CHOICE_WRONG %',r; END IF;
+ r:=public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
+   jsonb_build_object('lingua_estrangeira',aid(710)));
+ IF (r->>'requires_review')::boolean IS NOT FALSE
+   OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id=aid(740))<>2
+ THEN RAISE EXCEPTION 'WRITER_MATCHING_CHOICE_WRONG %',r; END IF;
+ r:=public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
+   jsonb_build_object('lingua_estrangeira',aid(710)));
+ IF r->>'ok'<>'true' OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id=aid(740))<>2
+ THEN RAISE EXCEPTION 'WRITER_NOT_IDEMPOTENT %',r; END IF;
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),'{}'::jsonb);
+  RAISE EXCEPTION 'WRITER_EMPTY_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
+    jsonb_build_object('lingua_estrangeira',aid(712)));
+  RAISE EXCEPTION 'WRITER_OUTSIDE_GROUP_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
+    jsonb_build_object('grupo_inexistente',aid(710)));
+  RAISE EXCEPTION 'WRITER_UNKNOWN_GROUP_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
+    jsonb_build_object('lingua_estrangeira','not-a-uuid'));
+  RAISE EXCEPTION 'WRITER_BAD_UUID_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(2),aid(740),aid(703),
+    jsonb_build_object('lingua_estrangeira',aid(710)));
+  RAISE EXCEPTION 'WRITER_CROSS_TENANT_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM<>'CURRICULO_FORBIDDEN' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(700),
+    jsonb_build_object('lingua_estrangeira',aid(710)));
+  RAISE EXCEPTION 'WRITER_STALE_CURRICULUM_ACCEPTED';
+ EXCEPTION WHEN serialization_failure THEN
+  IF SQLERRM<>'CURRICULO_CHANGED' THEN RAISE; END IF;
+ END;
+ IF (SELECT opcoes_curriculares_turma->>'lingua_estrangeira' FROM public.turmas WHERE id=aid(740))<>aid(710)::text
+   OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id=aid(740))<>2
+ THEN RAISE EXCEPTION 'WRITER_PARTIAL_WRITE'; END IF;
  -- Missing selection, unknown discipline or unknown group must not hydrate.
  BEGIN
   INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,session_id,ano_letivo)

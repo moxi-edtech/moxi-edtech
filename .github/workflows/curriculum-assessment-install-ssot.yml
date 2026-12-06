@@ -7,6 +7,10 @@ on:
       - "apps/web/tests/unit/curriculum-template-first.spec.ts"
       - "apps/web/tests/unit/academic-course-class-linkage.spec.ts"
       - "supabase/migration_candidates/curriculum_template_first_atomic.sql"
+      - "supabase/migration_candidates/curricular_cohort_choice_writer_v1.sql"
+      - "apps/web/src/app/api/escolas/**/turmas/**/curriculo/classe/route.ts"
+      - "apps/web/src/components/secretaria/TurmaCurriculoModal.tsx"
+      - "apps/web/tests/unit/curriculum-class-option-groups.spec.ts"
       - "supabase/ops/tests/curriculum_template_first_atomic_*"
       - "apps/web/src/app/api/escola/**/admin/curriculo/**"
       - "apps/web/src/app/api/escolas/**/onboarding/core/finalize/route.ts"
@@ -60,7 +64,7 @@ jobs:
       - run: node --test --import tsx apps/web/tests/unit/curriculum-assessment-install-root-cause.spec.ts
       - name: Template-first curriculum contracts
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/curriculum-template-first.spec.ts tests/unit/academic-course-class-linkage.spec.ts
+        run: node --test --import tsx tests/unit/curriculum-template-first.spec.ts tests/unit/academic-course-class-linkage.spec.ts tests/unit/curriculum-class-option-groups.spec.ts
       - run: pnpm -C apps/web typecheck
 
   template-first-postgres:

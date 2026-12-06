@@ -4,12 +4,34 @@ import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
 import { ensureEditableCurriculoForClass } from "@/lib/curriculo/ensureEditableCurriculoForClass";
+import { cohortGroupsForClass, parseCohortChoices, validCohortChoices } from "@/lib/admission/curricular-cohort";
 import { POST as publishCurriculum } from "@/app/api/escola/[id]/admin/curriculo/publish/route";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 type Ctx = { params: Promise<{ id: string; turmaId: string }> };
+
+const MATRIX_SELECT = "id, disciplina_id, carga_horaria, carga_horaria_semanal, obrigatoria, classificacao, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id, conta_para_media_med, ordem";
+
+function isMissingColumn(error: any, column: string) {
+  const message = String(error?.message ?? "");
+  return error?.code === "42703" || new RegExp(`column .*${column}.* does not exist`, "i").test(message);
+}
+
+function cohortErrorResponse(error: any) {
+  const code = error?.code;
+  const message = String(error?.message ?? "");
+  if (code === "42501") return NextResponse.json({ ok: false, error: "Sem permissão.", code: "CURRICULO_FORBIDDEN" }, { status: 403 });
+  if (code === "40001") return NextResponse.json({ ok: false, error: "O currículo mudou. Actualize e tente novamente.", code: "CURRICULO_CHANGED" }, { status: 409 });
+  if (code === "42883" || code === "PGRST202") {
+    return NextResponse.json({ ok: false, error: "A configuração de escolhas por turma ainda não está disponível neste ambiente.", code: "CURRICULAR_COHORT_SCHEMA_UNAVAILABLE" }, { status: 503 });
+  }
+  if (code === "23514") {
+    return NextResponse.json({ ok: false, error: "Escolha inválida para esta classe. Actualize e tente novamente.", code: message || "CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID" }, { status: 422 });
+  }
+  return NextResponse.json({ ok: false, error: "Não foi possível guardar a escolha." }, { status: 500 });
+}
 
 async function auth(req: Request, ctx: Ctx) {
   const supabase = await createRouteClient();
@@ -45,19 +67,85 @@ async function getCurriculum(supabase: any, escolaId: string, scope: { turma: an
     .in("status", ["draft", "published"]).order("version", { ascending: false });
   if (error) throw new Error(error.message);
   const current = curriculos?.find((row: any) => row.status === "draft") ?? curriculos?.find((row: any) => row.status === "published");
-  if (!current) return { current: null, rows: [], available: [], catalogCount: 0, availableCount: 0 };
-  const { data: rows, error: rowsError } = await supabase.from("curso_matriz")
-    .select("id, disciplina_id, carga_horaria, carga_horaria_semanal, obrigatoria, classificacao, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id, conta_para_media_med, ordem")
+  if (!current) return { current: null, rows: [], available: [], catalogCount: 0, availableCount: 0, groupsSupported: true };
+  let groupsSupported = true;
+  let rowsResponse = await supabase.from("curso_matriz")
+    .select(`${MATRIX_SELECT}, grupo_opcao_turma`)
     .eq("escola_id", escolaId).eq("curso_curriculo_id", current.id).eq("classe_id", scope.turma.classe_id).eq("ativo", true).order("ordem", { ascending: true });
-  if (rowsError) throw new Error(rowsError.message);
+  if (rowsResponse.error && isMissingColumn(rowsResponse.error, "grupo_opcao_turma")) {
+    groupsSupported = false;
+    rowsResponse = await supabase.from("curso_matriz")
+      .select(MATRIX_SELECT)
+      .eq("escola_id", escolaId).eq("curso_curriculo_id", current.id).eq("classe_id", scope.turma.classe_id).eq("ativo", true).order("ordem", { ascending: true });
+  }
+  if (rowsResponse.error) throw new Error(rowsResponse.error.message);
+  const rows = rowsResponse.data;
   const ids = (rows ?? []).map((row: any) => row.disciplina_id).filter(Boolean);
   const { data: catalog, error: catalogError } = await supabase.from("disciplinas_catalogo").select("id, nome, sigla").eq("escola_id", escolaId).order("nome", { ascending: true });
   if (catalogError) throw new Error(catalogError.message);
   const catalogById = new Map<string, any>((catalog ?? []).map((row: any) => [String(row.id), row]));
-  const currentItems = (rows ?? []).map((row: any) => ({ ...row, nome: catalogById.get(row.disciplina_id)?.nome ?? "Disciplina sem nome", sigla: catalogById.get(row.disciplina_id)?.sigla ?? null }));
+  const currentItems = (rows ?? []).map((row: any) => ({
+    ...row,
+    curso_matriz_id: row.id,
+    grupo_opcao_turma: row.grupo_opcao_turma ?? null,
+    nome: catalogById.get(row.disciplina_id)?.nome ?? "Disciplina sem nome",
+    sigla: catalogById.get(row.disciplina_id)?.sigla ?? null,
+  }));
   const currentIds = new Set(ids);
   const available = (catalog ?? []).filter((row: any) => !currentIds.has(row.id)).map((row: any) => ({ id: row.id, disciplina_id: row.id, nome: row.nome, sigla: row.sigla ?? null }));
-  return { current, rows: currentItems, available, catalogCount: catalog?.length ?? 0, availableCount: available.length };
+  return { current, rows: currentItems, available, catalogCount: catalog?.length ?? 0, availableCount: available.length, groupsSupported };
+}
+
+async function getClassCohortState(
+  supabase: any,
+  escolaId: string,
+  scope: { turma: any; anoLetivoId: string },
+  items: any[],
+) {
+  const turmasResponse = await supabase.from("turmas")
+    .select("id, nome, turno, opcoes_curriculares_turma")
+    .eq("escola_id", escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id)
+    .eq("ano_letivo_id", scope.anoLetivoId).order("nome", { ascending: true });
+  if (turmasResponse.error && isMissingColumn(turmasResponse.error, "opcoes_curriculares_turma")) {
+    return { supported: false, turmas: [] as any[] };
+  }
+  if (turmasResponse.error) throw new Error(turmasResponse.error.message);
+  const turmas = turmasResponse.data ?? [];
+  const turmaIds = turmas.map((turma: any) => turma.id);
+  const groupByDisciplina = new Map<string, string>();
+  for (const item of items) {
+    if (item.grupo_opcao_turma && item.disciplina_id) groupByDisciplina.set(String(item.disciplina_id), String(item.grupo_opcao_turma));
+  }
+  const offeringsByTurma = new Map<string, Record<string, string[]>>();
+  if (turmaIds.length) {
+    const { data: tdRows, error: tdError } = await supabase.from("turma_disciplinas")
+      .select("turma_id, curso_matriz_id").eq("escola_id", escolaId).in("turma_id", turmaIds);
+    if (tdError) throw new Error(tdError.message);
+    const matrixIds = [...new Set((tdRows ?? []).map((row: any) => String(row.curso_matriz_id)).filter(Boolean))];
+    const matricesResponse = matrixIds.length
+      ? await supabase.from("curso_matriz").select("id, disciplina_id").eq("escola_id", escolaId).in("id", matrixIds)
+      : { data: [] as any[], error: null };
+    if (matricesResponse.error) throw new Error(matricesResponse.error.message);
+    const disciplinaByMatrix = new Map<string, string>((matricesResponse.data ?? []).map((row: any) => [String(row.id), String(row.disciplina_id)]));
+    for (const row of tdRows ?? []) {
+      const disciplinaId = disciplinaByMatrix.get(String(row.curso_matriz_id));
+      const group = disciplinaId ? groupByDisciplina.get(disciplinaId) : null;
+      if (!group || !disciplinaId) continue;
+      const perTurma = offeringsByTurma.get(row.turma_id) ?? {};
+      perTurma[group] = [...(perTurma[group] ?? []), disciplinaId];
+      offeringsByTurma.set(row.turma_id, perTurma);
+    }
+  }
+  return {
+    supported: true,
+    turmas: turmas.map((turma: any) => ({
+      id: turma.id,
+      nome: turma.nome ?? null,
+      turno: turma.turno ?? null,
+      opcoes_curriculares_turma: parseCohortChoices(turma.opcoes_curriculares_turma ?? {}) ?? {},
+      group_offerings: offeringsByTurma.get(turma.id) ?? {},
+    })),
+  };
 }
 
 async function resolveDefaultWeeklyHours({
@@ -115,7 +203,9 @@ export async function GET(req: Request, ctx: Ctx) {
     const c = await auth(req, ctx); if (c.error) return c.error;
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const curriculum = await getCurriculum(c.supabase, c.escolaId, scope);
-    return NextResponse.json({ ok: true, turma: scope.turma, classe_id: scope.turma.classe_id, ano_letivo_id: scope.anoLetivoId, curriculum: curriculum.current, items: curriculum.rows, available: curriculum.available, catalog_count: curriculum.catalogCount, available_count: curriculum.availableCount, is_draft: curriculum.current?.status === "draft" });
+    const cohort = await getClassCohortState(c.supabase, c.escolaId, scope, curriculum.rows);
+    const cohortSupported = curriculum.groupsSupported && cohort.supported;
+    return NextResponse.json({ ok: true, turma: scope.turma, classe_id: scope.turma.classe_id, ano_letivo_id: scope.anoLetivoId, curriculum: curriculum.current, items: curriculum.rows, available: curriculum.available, catalog_count: curriculum.catalogCount, available_count: curriculum.availableCount, is_draft: curriculum.current?.status === "draft", cohort_supported: cohortSupported, turmas: cohortSupported ? cohort.turmas : [] });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Falha ao carregar currículo da classe" }, { status: 500 });
   }
@@ -124,6 +214,13 @@ export async function GET(req: Request, ctx: Ctx) {
 const addSchema = z.object({ action: z.literal("add"), disciplina_id: z.string().uuid() });
 const removeSchema = z.object({ action: z.literal("remove"), curso_matriz_id: z.string().uuid() });
 const applySchema = z.object({ action: z.literal("apply") });
+const syncChoicesSchema = z.object({ action: z.literal("sync_choices") });
+const setChoiceSchema = z.object({
+  action: z.literal("set_turma_choice"),
+  turma_id: z.string().uuid(),
+  curriculum_id: z.string().uuid().nullable().optional(),
+  choices: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), z.string().uuid()),
+});
 
 export async function POST(req: Request, ctx: Ctx) {
   try {
@@ -133,6 +230,26 @@ export async function POST(req: Request, ctx: Ctx) {
     if (applySchema.safeParse(body).success) {
       const { data: draft } = await c.supabase.from("curso_curriculos").select("id, version").eq("escola_id", c.escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id).eq("ano_letivo_id", scope.anoLetivoId).eq("status", "draft").order("version", { ascending: false }).limit(1).maybeSingle();
       if (!draft) return NextResponse.json({ ok: false, error: "Não há alterações de currículo para aplicar." }, { status: 409 });
+      const curriculum = await getCurriculum(c.supabase, c.escolaId, scope);
+      const groups = cohortGroupsForClass(curriculum.rows, scope.turma.classe_id);
+      if (groups.length > 0) {
+        const cohort = await getClassCohortState(c.supabase, c.escolaId, scope, curriculum.rows);
+        if (!cohort.supported) {
+          return NextResponse.json({ ok: false, error: "A configuração de escolhas por turma ainda não está disponível neste ambiente.", code: "CURRICULAR_COHORT_SCHEMA_UNAVAILABLE" }, { status: 503 });
+        }
+        const pending = cohort.turmas.filter((turma: any) => {
+          const choices = parseCohortChoices(turma.opcoes_curriculares_turma ?? {});
+          return choices === null || !validCohortChoices(groups, choices);
+        }).map((turma: any) => turma.nome ?? "Turma sem nome");
+        if (pending.length > 0) {
+          return NextResponse.json({
+            ok: false,
+            code: "CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID",
+            error: `Defina a escolha de todas as turmas antes de aplicar: ${pending.join(", ")}.`,
+            details: { turmas: pending },
+          }, { status: 409 });
+        }
+      }
       const publishHeaders = new Headers(req.headers);
       publishHeaders.delete("content-length");
       publishHeaders.set("content-type", "application/json");
@@ -162,6 +279,49 @@ export async function POST(req: Request, ctx: Ctx) {
         pending: publishJson.pending ?? { archived_offerings: retained },
         sync: publishJson.sync_existing_turmas ?? null });
     }
+    const setChoice = setChoiceSchema.safeParse(body);
+    if (setChoice.success) {
+      const targetResponse = await c.supabase.from("turmas")
+        .select("id, curso_id, classe_id, ano_letivo_id")
+        .eq("escola_id", c.escolaId).eq("id", setChoice.data.turma_id).maybeSingle();
+      if (targetResponse.error) throw new Error(targetResponse.error.message);
+      const target = targetResponse.data;
+      if (!target || target.curso_id !== scope.turma.curso_id || target.classe_id !== scope.turma.classe_id
+        || String(target.ano_letivo_id ?? "") !== scope.anoLetivoId) {
+        return NextResponse.json({ ok: false, error: "A turma indicada não pertence a esta classe." }, { status: 404 });
+      }
+      const { data, error } = await (c.supabase as any).rpc("curriculo_set_turma_cohort_choice", {
+        p_escola_id: c.escolaId,
+        p_turma_id: setChoice.data.turma_id,
+        p_expected_curriculo_id: setChoice.data.curriculum_id ?? null,
+        p_choices: setChoice.data.choices,
+      });
+      if (error) return cohortErrorResponse(error);
+      return NextResponse.json({ ok: true, turma_id: setChoice.data.turma_id, requires_review: Boolean(data?.requires_review) });
+    }
+
+    if (syncChoicesSchema.safeParse(body).success) {
+      const { data: draft, error: draftError } = await c.supabase.from("curso_curriculos")
+        .select("id").eq("escola_id", c.escolaId).eq("curso_id", scope.turma.curso_id)
+        .eq("classe_id", scope.turma.classe_id).eq("ano_letivo_id", scope.anoLetivoId)
+        .eq("status", "draft").limit(1).maybeSingle();
+      if (draftError) throw new Error(draftError.message);
+      if (draft) return NextResponse.json({ ok: false, code: "CURRICULO_DRAFT_PENDING", error: "Existe um rascunho por aplicar." }, { status: 409 });
+      const { data, error } = await (c.supabase as any).rpc("curriculo_sync_published_offerings", {
+        p_escola_id: c.escolaId,
+        p_curso_id: scope.turma.curso_id,
+        p_ano_letivo_id: scope.anoLetivoId,
+        p_classe_id: scope.turma.classe_id,
+      });
+      if (error) {
+        if (String(error.message ?? "").includes("CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED")) {
+          return NextResponse.json({ ok: false, code: "CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED", error: "A escolha foi guardada, mas a turma já tem ofertas de outra alternativa. É necessária revisão antes de sincronizar." }, { status: 409 });
+        }
+        return cohortErrorResponse(error);
+      }
+      return NextResponse.json({ ok: true, sync: data ?? null });
+    }
+
     const parsed = addSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ ok: false, error: "Disciplina inválida" }, { status: 400 });
     const editable = await ensureEditableCurriculoForClass({ supabase: c.supabase, escolaId: c.escolaId, cursoId: scope.turma.curso_id, classeId: scope.turma.classe_id, anoLetivoId: scope.anoLetivoId });

@@ -33,8 +33,9 @@ Não implementar gate paralelo nem activar novas regras globais antes de homolog
 
 ## Incremento SQL — 06-12-2026
 
-Candidatos não instalados: `curricular_cohort_resolution_v1.sql` e
-`curricular_cohort_enrollment_v1.sql`. Não modificar as migrações já aplicadas.
+Candidatos não instalados: `curricular_cohort_resolution_v1.sql`,
+`curricular_cohort_enrollment_v1.sql` e `curricular_cohort_choice_writer_v1.sql`.
+Não modificar as migrações já aplicadas.
 A distinção explícita usa `curso_matriz.grupo_opcao_turma` (chave estável
 por contexto curricular) e `turmas.opcoes_curriculares_turma` (mapa da
 intenção da turma, por ID de disciplina do catálogo). A oferta efectiva
@@ -119,3 +120,37 @@ RLS e identidade escola/curso/classe/ano/currículo publicado.
   consumidores antigos da API de vagas mantêm o contrato anterior;
   escritores que não enviam escolha de grupo precisam reconciliação antes
   da activação. Nenhuma migração aplicada, nenhum deploy/merge.
+
+## Editor de currículo da classe — 06-12-2026
+
+- O editor `TurmaCurriculoModal` passou a organizar a matriz da classe em
+  “Disciplinas comuns”, secções por `grupo_opcao_turma`
+  (“Língua estrangeira · Escolha da turma”) e “Optativas individuais”.
+  Criar ou atribuir um grupo reutiliza `PATCH /api/escolas/[id]/disciplinas`
+  e `curriculo_assign_cohort_group`; não há segundo editor nem nova tabela.
+- Cada turma da classe tem um cartão com um rádio por grupo e um botão
+  “Guardar escolha”. O writer candidato
+  `curriculo_set_turma_cohort_choice` grava apenas
+  `turmas.opcoes_curriculares_turma` (intenção), valida tenant, papel,
+  ano activo, rascunho preferido e pertença da disciplina ao grupo, e
+  devolve `requires_review` quando já existe oferta materializada de outra
+  alternativa. Nenhuma oferta é trocada silenciosamente.
+- “Aplicar a todas as turmas” fica bloqueado enquanto houver turma sem
+  escolha válida, escolha por guardar ou revisão necessária. Com matriz
+  publicada e sem rascunho, guardar a escolha chama
+  `curriculo_sync_published_offerings`; com rascunho, a escolha materializa
+  no “Aplicar”. A rota devolve 409
+  `CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID` com o contexto da classe e
+  mapeia `CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED`.
+- Classes antigas com as duas alternativas já materializadas continuam
+  sinalizadas para revisão; a regularização permanece fora deste incremento.
+  O writer é candidato e não foi instalado em homologação: sem ele, a leitura
+  do editor funciona com `cohort_supported:false` e o guardar devolve 503
+  `CURRICULAR_COHORT_SCHEMA_UNAVAILABLE`.
+- Verificação local: fixtures PG17
+  `CURRICULAR_COHORT_RESOLUTION_FIXTURE_PASSED` (writer válido, `{}`, grupo
+  inexistente, disciplina fora do grupo, UUID inválido, cross-tenant,
+  currículo obsoleto, idempotência e revisão após materialização) e
+  `CURRICULAR_COHORT_TEMPLATE_INTEGRATION_PASSED` (A=EN/B=FR, alteração
+  divergente bloqueada no sync, restauro idempotente e escritor a preferir
+  o rascunho). Teste local, não é evidência de HTTP autenticado ou CI.

@@ -93,6 +93,16 @@ export function groupsByClass(rows: readonly PublishedDisciplineRow[]): Record<s
   return Object.fromEntries([...result].map(([id,groups])=>[id,[...groups].map(([key,options])=>({key,options:[...options].map(([id,nome])=>({id,nome})).sort((a,b)=>a.nome.localeCompare(b.nome,"pt"))})).sort((a,b)=>cohortGroupLabel(a.key).localeCompare(cohortGroupLabel(b.key),"pt"))]));
 }
 
+/** Groups for a single class, reusing the canonical multi-class projection. */
+export function cohortGroupsForClass(
+  rows: readonly { disciplina_id?: string | null; nome: string; grupo_opcao_turma?: string | null }[],
+  classeId: string,
+): CohortGroup[] {
+  return groupsByClass(rows.flatMap((row) => row.disciplina_id
+    ? [{ classe_id: classeId, disciplina_id: row.disciplina_id, nome: row.nome, grupo_opcao_turma: row.grupo_opcao_turma }]
+    : []))[classeId] ?? [];
+}
+
 /** Read the existing school matrix projection, never infer from a name or a draft. */
 export async function loadPublishedCohortGroups(escolaId: string, cursoId: string, yearId: string): Promise<Record<string,CohortGroup[]>> {
   const rows: PublishedDisciplineRow[] = [];
