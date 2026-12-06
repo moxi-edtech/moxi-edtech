@@ -148,7 +148,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
   );
 
   const isDraft = useMemo(
-    () => !initialData || initialData.status_validacao === "rascunho" || !initialData.status_validacao,
+    () => !initialData,
     [initialData]
   );
 
@@ -589,7 +589,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
 
       await saveAndValidateTurma(payload);
 
-      success("Turma validada e ativada com sucesso.");
+      success(isNew ? "Turma criada com sucesso." : "Turma actualizada com sucesso.");
       onSuccess();
     } catch (e: unknown) {
       console.error(e);
@@ -962,7 +962,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
         </button>
         <button
           type="submit"
-          disabled={loading || !cohortReady}
+          disabled={loading || !cohortReady || (!isNew && initialData?.status_validacao !== "ativo")}
           className="px-6 py-2 bg-amber text-white rounded-xl text-sm font-bold hover:brightness-95 disabled:opacity-70 flex items-center gap-2 shadow-sm transition-all active:scale-95"
         >
           {loading ? (
@@ -971,7 +971,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
             </>
           ) : (
             <>
-              <Save className="w-4 h-4" /> {isNew ? "Criar turma" : isDraft ? "Aprovar e Ativar" : "Guardar turma"}
+              <Save className="w-4 h-4" /> {isNew ? "Criar turma" : "Guardar turma"}
             </>
           )}
         </button>

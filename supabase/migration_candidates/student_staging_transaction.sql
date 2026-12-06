@@ -79,6 +79,7 @@ BEGIN
  JOIN public.classes cl ON cl.id=t.classe_id AND cl.escola_id=t.escola_id AND cl.curso_id=c.id
  JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=t.escola_id AND y.ano=t.ano_letivo
  WHERE t.escola_id=p_escola_id AND t.ano_letivo=sa.ano_letivo AND t.turma_codigo=sa.turma_codigo AND t.ano_letivo_id=y.id
+ AND t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND y.ativo
  AND c.status_aprovacao='aprovado' AND c.course_code=sa.curso_codigo AND cl.numero=sa.classe_numero AND t.turno=sa.turno_codigo AND t.letra=sa.turma_letra
  AND EXISTS(SELECT 1 FROM public.curso_curriculos cc JOIN public.curso_matriz cm ON cm.curso_curriculo_id=cc.id AND cm.escola_id=cc.escola_id AND cm.classe_id=cl.id
  WHERE cc.escola_id=p_escola_id AND cc.curso_id=c.id AND cc.ano_letivo_id=y.id AND cc.status='published' AND (cc.classe_id IS NULL OR cc.classe_id=cl.id))
@@ -142,7 +143,7 @@ BEGIN
  AND s.turma_codigo ~ '^[A-Z0-9]{2,8}-(1[0-3]|[1-9])-(M|T|N)-[A-Z0-9]{1,3}$' AND s.ano_letivo IS NOT NULL ORDER BY 1,2
  LOOP
   reason:=NULL; c_id:=NULL; cl_id:=NULL; curriculum_id:=NULL;
-  SELECT count(*),(array_agg(a.id))[1] INTO n,y_id FROM public.anos_letivos a WHERE a.escola_id=p_escola_id AND a.ano=r.ano;
+  SELECT count(*),(array_agg(a.id))[1] INTO n,y_id FROM public.anos_letivos a WHERE a.escola_id=p_escola_id AND a.ano=r.ano AND a.ativo;
   IF n<>1 THEN RAISE EXCEPTION 'ACADEMIC_YEAR_AMBIGUOUS' USING ERRCODE='23514'; END IF;
   SELECT count(*),(array_agg(c.id))[1] INTO n,c_id FROM public.cursos c WHERE c.escola_id=p_escola_id AND (c.course_code=r.course OR c.codigo=r.course);
   IF n>1 THEN RAISE EXCEPTION 'COURSE_AMBIGUOUS' USING ERRCODE='23514'; END IF;
@@ -159,8 +160,8 @@ BEGIN
    IF n<>1 THEN reason:='CLASS_NOT_CONFIGURED';
    ELSE
     SELECT cc.id INTO curriculum_id FROM public.curso_curriculos cc WHERE cc.escola_id=p_escola_id AND cc.curso_id=c_id AND cc.ano_letivo_id=y_id AND cc.status='published'
-    AND (cc.classe_id IS NULL OR cc.classe_id=cl_id) ORDER BY cc.created_at DESC LIMIT 1;
-    IF curriculum_id IS NULL OR NOT EXISTS(SELECT 1 FROM public.curso_matriz cm WHERE cm.escola_id=p_escola_id AND cm.curso_curriculo_id=curriculum_id AND cm.classe_id=cl_id)
+    AND cc.classe_id=cl_id ORDER BY cc.created_at DESC LIMIT 1;
+    IF curriculum_id IS NULL OR NOT EXISTS(SELECT 1 FROM public.curso_matriz cm WHERE cm.escola_id=p_escola_id AND cm.curso_curriculo_id=curriculum_id AND cm.classe_id=cl_id AND cm.ativo IS TRUE)
     THEN reason:='CURRICULUM_NOT_PUBLISHED'; END IF;
    END IF;
   END IF;
@@ -168,6 +169,13 @@ BEGIN
   IF t_count>1 THEN RAISE EXCEPTION 'TURMA_CONFLICT' USING ERRCODE='23514'; END IF;
   IF t_count=1 AND NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND t.turma_codigo=r.code
    AND t.curso_id=c_id AND t.classe_id=cl_id AND t.ano_letivo_id=y_id AND t.session_id=y_id AND t.classe_num=split_part(r.code,'-',2)::int AND t.turno=split_part(r.code,'-',3) AND t.letra=split_part(r.code,'-',4))
+  THEN reason:='TURMA_CONTEXT_REVIEW_REQUIRED'; END IF;
+  IF t_count=0 AND reason IS NULL AND EXISTS(SELECT 1 FROM public.curso_matriz cm
+    WHERE cm.escola_id=p_escola_id AND cm.curso_curriculo_id=curriculum_id
+      AND cm.classe_id=cl_id AND cm.ativo IS TRUE AND cm.grupo_opcao_turma IS NOT NULL)
+  THEN reason:='CURRICULAR_COHORT_CHOICE_REQUIRED'; END IF;
+  IF t_count=1 AND NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano
+    AND t.turma_codigo=r.code AND t.status_validacao='ativo' AND t.status_fecho='ABERTO')
   THEN reason:='TURMA_CONTEXT_REVIEW_REQUIRED'; END IF;
   IF reason IS NOT NULL THEN
    blocked:=blocked||jsonb_build_array(jsonb_build_object('turma_codigo',r.code,'ano_letivo',r.ano,'reason',reason));
@@ -177,11 +185,11 @@ BEGIN
    turmas:=turmas||jsonb_build_array(jsonb_build_object('nome',r.code,'turma_codigo',r.code,'ano_letivo',r.ano));
    IF p_apply THEN
     INSERT INTO public.turmas(escola_id,nome,ano_letivo,ano_letivo_id,session_id,turno,curso_id,classe_id,turma_codigo,turma_code,classe_num,letra,status_validacao,import_id,capacidade_maxima)
-    VALUES(p_escola_id,r.code,r.ano,y_id,y_id,split_part(r.code,'-',3),c_id,cl_id,r.code,r.code,split_part(r.code,'-',2)::int,split_part(r.code,'-',4),'rascunho',p_import_id,70)
+    VALUES(p_escola_id,r.code,r.ano,y_id,y_id,split_part(r.code,'-',3),c_id,cl_id,r.code,r.code,split_part(r.code,'-',2)::int,split_part(r.code,'-',4),'ativo',p_import_id,70)
     ON CONFLICT DO NOTHING;
     IF FOUND THEN created_turmas:=created_turmas+1;
     ELSE
-     IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND t.turma_codigo=r.code AND t.curso_id=c_id AND t.classe_id=cl_id AND t.ano_letivo_id=y_id AND t.session_id=y_id)
+     IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.ano_letivo=r.ano AND t.turma_codigo=r.code AND t.curso_id=c_id AND t.classe_id=cl_id AND t.ano_letivo_id=y_id AND t.session_id=y_id AND t.status_validacao='ativo' AND t.status_fecho='ABERTO')
      THEN RAISE EXCEPTION 'TURMA_CONFLICT' USING ERRCODE='40001'; END IF;
     END IF;
    END IF;

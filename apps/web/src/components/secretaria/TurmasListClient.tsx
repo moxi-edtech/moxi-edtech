@@ -1378,14 +1378,6 @@ export default function TurmasListClient({
 
   const filteredIds = useMemo(() => filteredItems.map(t => t.id), [filteredItems]);
 
-  const rascunhos    = useMemo(() => items.filter((t) => t.status_validacao === "rascunho").length, [items]);
-  const pendingItems = useMemo(() =>
-    adminMode && filters.status === "rascunho"
-      ? filteredItems.filter((t) => t.status_validacao === "rascunho")
-      : [],
-    [adminMode, filters.status, filteredItems]
-  );
-
   // ── Cursos for filter dropdown ────────────────────────────────────────────
   const cursos = useMemo(() => {
     const map = new Map<string, string>();
@@ -1416,24 +1408,6 @@ export default function TurmasListClient({
     estimateSize:     (i) => (displayRows[i]?.type === "expanded" ? 220 : 96),
     overscan:         6,
   });
-
-  // ── Approve pending ───────────────────────────────────────────────────────
-  const handleApproveConfirmed = useCallback(async () => {
-    if (!escolaId) return;
-    try {
-      const res  = await fetch(buildEscolaUrl(escolaId, "/admin/turmas/aprovar"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ turma_ids: pendingItems.map((t) => t.id) }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao aprovar turmas");
-      success("Turmas aprovadas", `${pendingItems.length} turma(s) aprovada(s)`);
-      await fetchData();
-    } catch (err: any) {
-      error("Falha na aprovação", err?.message || "Falha ao aprovar turmas");
-    }
-  }, [escolaId, pendingItems, fetchData]);
 
   const detailHrefBase = adminMode && escolaParam
     ? `/escola/${escolaParam}/admin/turmas`

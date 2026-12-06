@@ -291,32 +291,23 @@ begin
             join public.anos_letivos al on al.id = cc.ano_letivo_id
             where cc.escola_id = p_escola_id
               and cc.curso_id = v_curso_id
+              and cc.classe_id = v_classe_id
+              and al.escola_id = p_escola_id and al.ativo
               and al.ano = v_ano_letivo
               and cc.status = 'published'
           ) into v_curriculo_publicado;
         end if;
 
-        if v_turma_id is null then
-          insert into public.turmas (
-            escola_id, ano_letivo, turma_code, curso_id, classe_id, classe_num, turno, letra,
-            turma_codigo, nome, status_validacao, import_id
-          )
-          values (
-            p_escola_id, v_ano_letivo, v_code, v_curso_id, v_classe_id, v_class_num, v_shift, v_section,
-            v_code, v_code || ' (Auto)',
-            case when v_curriculo_publicado then 'ativo' else 'rascunho' end,
-            p_import_id
-          )
-          on conflict (escola_id, ano_letivo, turma_codigo)
-          do update set
-            curso_id = excluded.curso_id,
-            classe_id = coalesce(public.turmas.classe_id, excluded.classe_id),
-            classe_num = excluded.classe_num,
-            turno = excluded.turno,
-            letra = excluded.letra
-          returning id, status_validacao into v_turma_id, v_turma_status;
-
-          v_turmas_created := v_turmas_created + 1;
+        -- The staging backfill is the only structural preparation path.
+        -- Never create a placeholder or change an existing turma during enrollment.
+        if v_turma_id is null or v_turma_status is distinct from 'ativo' or not v_curriculo_publicado
+          or not exists(select 1 from public.turmas t join public.anos_letivos y on y.id=t.ano_letivo_id and y.escola_id=t.escola_id
+            where t.id=v_turma_id and t.escola_id=p_escola_id and t.status_fecho='ABERTO'
+              and t.session_id=y.id and y.ativo and y.ano=v_ano_letivo
+              and t.curso_id=v_curso_id and t.classe_id=v_classe_id
+              and t.classe_num=v_class_num and t.turno=v_shift and t.letra=v_section)
+        then
+          raise exception 'ACADEMIC_STRUCTURE_REVIEW_REQUIRED' using errcode='23514';
         end if;
 
         if v_turma_id is not null then

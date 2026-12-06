@@ -85,9 +85,8 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
   const letraNormalizada = (payload.letra || "A").toString().trim() || "A";
 
   try {
-    // New classes use the configured school structure. Keep the legacy
-    // scaffolding path only for explicit reconciliation of imported drafts.
-    if (!payload.id && !finalClasseId) {
+    // Creation and ordinary edits both require an existing class.
+    if (!finalClasseId) {
       throw new Error("Seleccione uma classe existente.");
     }
     if (finalClasseId) {
@@ -103,6 +102,15 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
         throw new Error("Seleccione uma classe válida para este curso e ano letivo.");
       }
       finalCursoId = classe.curso_id;
+    }
+    if (payload.id) {
+      const { data: existing, error } = await supabase.from("turmas")
+        .select("id, status_validacao, curso_id, classe_id, ano_letivo")
+        .eq("escola_id", payload.escola_id).eq("id", payload.id).maybeSingle();
+      if (error) throw error;
+      if (!existing || existing.status_validacao !== 'ativo' || existing.curso_id !== finalCursoId || existing.classe_id !== finalClasseId || existing.ano_letivo !== Number(payload.ano_letivo)) {
+        throw new Error("Seleccione uma turma activa da estrutura académica existente.");
+      }
     }
     let newAcademicYearId: string | undefined;
     if (!payload.id) {

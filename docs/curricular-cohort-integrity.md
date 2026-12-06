@@ -320,3 +320,7 @@ matrículas reais, aprovação de rascunhos legados ou todos os perfis. CI anter
 (documental `d396dec`) 20/20, novo CI de `e61856a` pendente de conclusão no
 momento da alteração. HTTP autenticado real continua dispensado como gate,
 não executado. Sem merge ou deploy e sem alteração persistente de dados escolares.
+
+## P0 — retirada da aprovação operacional de turmas
+
+Decisão: novas turmas nascem activas; não criar novos rascunhos de importação. A consulta de produção encontrou 130 turmas activas, 9 arquivadas e zero rascunhos. O backfill existente prepara exclusivamente turmas com classe e currículo publicados, ano activo e sem grupo de escolha por resolver; alternativas exigem criação pela estrutura académica. O importador v4 não cria nem altera turmas; mantém o onboarding de alunos sem matrícula e exige turma activa para migração. O configurador deixa de escrever turmas; as duas assinaturas de aprovação são retiradas da execução pelos papéis de aplicação no candidato incremental. Preservados os estados e dados históricos, sem nova RPC de aprovação. O candidato incremental deriva das definições efectivas de homologação, sem replay de metadados. Validação funcional/CI ainda necessária; não instalado nesta revisão.
