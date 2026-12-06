@@ -1,4 +1,5 @@
 import {applyApprovedIntakeLogo} from "@/lib/crm/school-intake-logo";
+import { installOnboardingCurriculum } from "@/lib/escolas/onboarding-curriculum";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
@@ -67,38 +68,8 @@ export async function POST(
       return NextResponse.json({ ok: false, error: "Provisionamento não confirmado." }, { status: 409 });
     }
     const logoProvisioning=await applyApprovedIntakeLogo(id,escola_id);
-    let curriculumProvisioning: { ok: boolean; status: 'not_requested' | 'pending' | 'published'; message?: string } = { ok: true, status: 'not_requested' };
     const staffProvisioning: Array<Awaited<ReturnType<typeof provisionStaffContact>>> = [];
-
-    // Apply curriculum preset automatically if defined in the onboarding request
-    if (payload?.ok && payload.ano_letivo_id) {
-      curriculumProvisioning = { ok: false, status: 'pending', message: 'Instalação curricular por confirmar.' };
-      try {
-        const { error: requestError } = await (auth.supabase
-          .from("onboarding_requests")
-          .select("curriculum_preset, financeiro")
-          .eq("id", id) as any)
-          .maybeSingle();
-
-        if (requestError) throw requestError;
-
-        // Additional contacts require explicit review and provisioning in school user management.
-        const { data: scoped, error: scopeError } = await (auth.supabase as any).rpc("super_admin_install_onboarding_curriculum", {
-          p_request_id: id,
-          p_escola_id: escola_id,
-          p_ano_letivo_id: payload.ano_letivo_id,
-        });
-        if (scopeError || scoped?.ok !== true) {
-          curriculumProvisioning = { ok: false, status: 'pending', message: scopeError?.message ?? scoped?.message ?? 'Instalação curricular não confirmada.' };
-          console.error("[onboarding.provision] Falha na instalação curricular", { escolaId: escola_id, code: scopeError?.code });
-        } else {
-          curriculumProvisioning = { ok: true, status: ['published', 'already_published'].includes(scoped.status) ? 'published' : 'not_requested' };
-        }
-      } catch (err) {
-        if (curriculumProvisioning.status === 'pending') curriculumProvisioning = { ok: false, status: 'pending', message: 'Instalação curricular não concluída; retome a configuração da escola.' };
-        console.error("[onboarding.provision] Erro ao auto-instalar preset curricular:", err);
-      }
-    }
+    const curriculumProvisioning = await installOnboardingCurriculum(auth.supabase as any, id, escola_id, payload.ano_letivo_id);
 
     return NextResponse.json({
       ok: true,

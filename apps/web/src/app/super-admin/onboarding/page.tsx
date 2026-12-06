@@ -506,7 +506,9 @@ export default function SuperAdminOnboardingPage() {
         throw new Error(resData.error || "Não foi possível preparar a escola.");
       }
 
-      toast.success("Escola preparada com sucesso.");
+      if (resData.curriculumProvisioning?.ok === false || resData.data?.academic_setup_pending) {
+        toast.warning("Escola registada. Configuração académica pendente.");
+      } else toast.success("Escola preparada com sucesso.");
       if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
       workspace?.markChanged();
@@ -555,7 +557,9 @@ export default function SuperAdminOnboardingPage() {
         throw new Error(resData.error || "Não foi possível criar e preparar a escola.");
       }
 
-      toast.success("Escola criada e preparada com sucesso.");
+      if (!resData.adminProvisioned) toast.warning("Escola registada. Acesso do administrador pendente.");
+      else if (resData.curriculumProvisioning?.ok === false || resData.provision?.academic_setup_pending) toast.warning("Escola registada. Configuração académica pendente.");
+      else toast.success("Escola criada e preparada com sucesso.");
       if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
       workspace?.markChanged();
