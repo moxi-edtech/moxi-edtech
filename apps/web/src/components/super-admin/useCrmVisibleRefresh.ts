@@ -5,7 +5,8 @@ import {useEffect,useRef,type RefObject} from "react";
 // focus alone misses internal back navigation, so observe that panel as well.
 export function useCrmVisibleRefresh(root:RefObject<HTMLElement|null>,refresh:()=>void,intervalMs=30_000){
  const callback=useRef(refresh);
- callback.current=refresh;
+ // Update only after commit; keep the interval and visibility listeners stable.
+ useEffect(()=>{callback.current=refresh;},[refresh]);
  useEffect(()=>{
   const element=root.current;
   if(!element)return;

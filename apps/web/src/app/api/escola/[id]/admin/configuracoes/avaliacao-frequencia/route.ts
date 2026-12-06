@@ -78,6 +78,8 @@ const resolveDefaultModel = async (supabase: SupabaseClient<Database>, resolvedE
     .from('modelos_avaliacao')
     .select('id, escola_id, componentes')
     .eq('is_default', true)
+    .eq('tipo', 'trimestral')
+    .is('curso_id', null)
     .or(`escola_id.eq.${resolvedEscolaId},escola_id.is.null`);
 
   defaultConfigQuery = applyKf2ListInvariants(defaultConfigQuery, {
@@ -86,19 +88,7 @@ const resolveDefaultModel = async (supabase: SupabaseClient<Database>, resolvedE
   });
 
   const { data, error } = await defaultConfigQuery;
-  let rows = (!error && Array.isArray(data) ? (data as unknown as ModeloAvaliacaoRow[]) : []);
-  if (rows.length === 0) {
-    let fallbackQuery = supabase
-      .from('modelos_avaliacao')
-      .select('id, escola_id, componentes')
-      .eq('is_default', true);
-    fallbackQuery = applyKf2ListInvariants(fallbackQuery, {
-      defaultLimit: 50,
-      order: [{ column: 'updated_at', ascending: false }],
-    });
-    const { data: fallbackData, error: fallbackError } = await fallbackQuery;
-    rows = (!fallbackError && Array.isArray(fallbackData) ? (fallbackData as unknown as ModeloAvaliacaoRow[]) : []);
-  }
+  const rows = (!error && Array.isArray(data) ? (data as unknown as ModeloAvaliacaoRow[]) : []);
   const chosen = pickCandidate(rows);
   if (!chosen) return null;
 
@@ -251,6 +241,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const payload = parseResult.data;
     const defaultModel = await resolveDefaultModel(supabase, effectiveEscolaId);
     const requestedModelRef = payload.modelo_avaliacao?.trim() ?? '';
+    if (isUuid(requestedModelRef)) {
+      const { data: requested, error: requestedError } = await supabase.from('modelos_avaliacao').select('id')
+        .eq('id', requestedModelRef).eq('escola_id', effectiveEscolaId).eq('tipo', 'trimestral').is('curso_id', null).maybeSingle();
+      if (requestedError || !requested) return withNoStore(NextResponse.json({ ok: false, error: 'Seleccione um modelo trimestral da escola.' }, { status: 400 }), start);
+    }
     const modeloAvaliacao = normalizeModeloAvaliacaoCode(
       isUuid(requestedModelRef) ? null : requestedModelRef
     );
@@ -330,7 +325,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           formula: formulaAvaliacao,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', requestedModelRef);
+        .eq('id', requestedModelRef).eq('escola_id', effectiveEscolaId).eq('tipo', 'trimestral').is('curso_id', null);
 
       if (updateModeloError) {
         console.error('Error updating modelos_avaliacao formula:', updateModeloError);

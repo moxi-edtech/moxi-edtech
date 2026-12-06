@@ -20,6 +20,7 @@ export async function GET(
   const { id: escolaId } = await context.params;
   try {
     const url = new URL(req.url);
+    const tipo = url.searchParams.get("tipo");
     const limitParam = url.searchParams.get("limit");
     const limit = limitParam ? Number(limitParam) : undefined;
     const supabase = await createRouteClient();
@@ -45,6 +46,10 @@ export async function GET(
       .select("id, nome, curso_id, componentes, tipo, regras, formula, is_default, created_at, updated_at")
       .eq("escola_id", access.escolaId);
 
+    if (tipo) {
+      if (!['trimestral','estagio','pap','isencao','final_unica'].includes(tipo)) return NextResponse.json({ ok: false, error: 'Tipo inválido.' }, { status: 400 });
+      query = query.eq('tipo', tipo);
+    }
     query = applyKf2ListInvariants(query, {
       limit,
       defaultLimit: limit ? undefined : 50,
@@ -94,28 +99,12 @@ export async function POST(
       return NextResponse.json({ ok: false, error: msg }, { status: 400 });
     }
 
-    const { data, error } = await (supabase as any)
-      .from("modelos_avaliacao")
-      .insert({
-        escola_id: access.escolaId,
-        nome: parsed.data.nome,
-        componentes: parsed.data.componentes,
-        tipo: parsed.data.tipo ?? 'trimestral',
-        regras: parsed.data.regras,
-        formula: parsed.data.formula,
-        is_default: parsed.data.is_default,
-      })
-      .select("id, nome, curso_id, componentes, tipo, regras, formula, is_default, created_at, updated_at")
-      .single();
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-
-    if (parsed.data.is_default) {
-      await (supabase as any)
-        .from("modelos_avaliacao")
-        .update({ is_default: false })
-        .eq("escola_id", access.escolaId)
-        .neq("id", data.id);
-    }
+    const { data, error } = await (supabase as any).rpc("raa_create_model_v1", {
+      p_escola: access.escolaId, p_nome: parsed.data.nome, p_tipo: parsed.data.tipo ?? 'trimestral',
+      p_componentes: parsed.data.componentes, p_regras: parsed.data.regras,
+      p_formula: parsed.data.formula, p_default: parsed.data.is_default,
+    });
+    if (error) return NextResponse.json({ ok: false, error: "Não foi possível criar o modelo de avaliação." }, { status: error.code === '42501' ? 403 : 409 });
 
     return NextResponse.json({ ok: true, data });
   } catch (e) {

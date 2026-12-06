@@ -81,7 +81,7 @@ export default function AvaliacaoUnificadaClient() {
       try {
         const [configRes, modelosRes] = await Promise.all([
           fetch(`/api/escola/${escolaParam}/admin/configuracoes/avaliacao-frequencia`, { cache: "no-store" }),
-          fetch(`/api/escolas/${escolaId}/modelos-avaliacao?limit=50`, { cache: "no-store" }),
+          fetch(`/api/escolas/${escolaId}/modelos-avaliacao?tipo=trimestral&limit=50`, { cache: "no-store" }),
         ]);
         const json = await configRes.json().catch(() => null);
         const modelosJson = await modelosRes.json().catch(() => null);

@@ -63,7 +63,7 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
 type LocalDraftCache = {
   updatedAt: number;
   candidaturaId?: string | null;
-  identificacao?: DraftIdentificacao;
+  identificacao?: LocalDraftIdentificacao;
   fit?: { 
     cursoId?: string; 
     classeId?: string; 
@@ -118,41 +118,12 @@ function isJsonRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null;
 }
 
-type CandidaturaDraft = {
-  nome_candidato?: string | null;
-  dados_candidato?: {
-    telefone?: string | null;
-    bi_numero?: string | null;
-    tipo_documento?: string | null;
-    numero_documento?: string | null;
-    email?: string | null;
-    data_nascimento?: string | null;
-    sexo?: string | null;
-    nif?: string | null;
-    endereco?: string | null;
-    naturalidade?: string | null;
-    provincia?: string | null;
-    pai_nome?: string | null;
-    mae_nome?: string | null;
-    encarregado_relacao?: string | null;
-    responsavel_nome?: string | null;
-    responsavel_contato?: string | null;
-    encarregado_email?: string | null;
-    responsavel_financeiro_nome?: string | null;
-    responsavel_financeiro_nif?: string | null;
-    mesmo_que_encarregado?: boolean | null;
-    agregado_familiar_id?: string | null;
-  } | null;
-  curso_id?: string | null;
-  classe_id?: string | null;
-  turma_preferencial_id?: string | null;
-  percentagem_desconto?: number | null;
-  motivo_desconto?: string | null;
-  ano_letivo?: number | null;
-  status?: string | null;
-  cursos?: { nome?: string | null } | null;
-  classes?: { nome?: string | null } | null;
-};
+import { studentRecordChanges, studentRecordPatchSchema } from "@/lib/student-records/contract";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { intakeContextChanges, intakeContextSchema } from "@/lib/student-records/intake-context";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
+import { createDraftIdentificacao, toLocalDraftIdentificacao, restoreLocalDraftIdentificacao, type CandidaturaDraft, type DraftIdentificacao, type LocalDraftIdentificacao } from "@/lib/admission/draft-identification";
+
 
 type SimpleResult = {
   ok: boolean;
@@ -256,30 +227,6 @@ async function postJson<TResp>(
  * Step 1: Identificação
  * ========================= */
 
-type DraftIdentificacao = {
-  nome_candidato?: string;
-  telefone?: string;
-  bi_numero?: string;
-  tipo_documento?: string;
-  numero_documento?: string;
-  email?: string;
-  data_nascimento?: string;
-  sexo?: string;
-  nif?: string;
-  endereco?: string;
-  naturalidade?: string;
-  provincia?: string;
-  pai_nome?: string;
-  mae_nome?: string;
-  encarregado_relacao?: string;
-  responsavel_nome?: string;
-  responsavel_contato?: string;
-  encarregado_email?: string;
-  responsavel_financeiro_nome?: string;
-  responsavel_financeiro_nif?: string;
-  mesmo_que_encarregado?: boolean;
-  agregado_familiar_id?: string;
-};
 
 function Step1Identificacao(props: {
   onNext: () => void;
@@ -293,29 +240,7 @@ function Step1Identificacao(props: {
 }) {
   const { draftScope, onNext, escolaId, candidaturaId, setCandidaturaId, initialData, hydrated, canEditDraft } = props;
 
-  const [form, setForm] = useState<DraftIdentificacao>({
-    nome_candidato: "",
-    telefone: "",
-    bi_numero: "",
-    tipo_documento: "",
-    numero_documento: "",
-    email: "",
-    data_nascimento: "",
-    sexo: "",
-    nif: "",
-    endereco: "",
-    naturalidade: "",
-    provincia: "",
-    pai_nome: "",
-    mae_nome: "",
-    encarregado_relacao: "",
-    responsavel_nome: "",
-    responsavel_contato: "",
-    encarregado_email: "",
-    responsavel_financeiro_nome: "",
-    responsavel_financeiro_nif: "",
-    mesmo_que_encarregado: false,
-  });
+  const [form, setForm] = useState<DraftIdentificacao>(() => createDraftIdentificacao());
 
   const initialFormSnapshot = useRef(form).current;
   const [persistedForm, setPersistedForm] = useState<DraftIdentificacao | null>(null);
@@ -334,35 +259,7 @@ function Step1Identificacao(props: {
   // hydrate initial
   useEffect(() => {
     if (!initialData) return;
-    const hydratedForm: DraftIdentificacao = {
-      nome_candidato: initialData.nome_candidato ?? "",
-      telefone: initialData.dados_candidato?.telefone ?? "",
-      bi_numero: initialData.dados_candidato?.bi_numero ?? "",
-      tipo_documento:
-        initialData.dados_candidato?.tipo_documento ??
-        (initialData.dados_candidato?.bi_numero ? "BI" : ""),
-      numero_documento:
-        initialData.dados_candidato?.numero_documento ??
-        initialData.dados_candidato?.bi_numero ??
-        "",
-      email: initialData.dados_candidato?.email ?? "",
-      data_nascimento: initialData.dados_candidato?.data_nascimento ?? "",
-      sexo: initialData.dados_candidato?.sexo ?? "",
-      nif: initialData.dados_candidato?.nif ?? "",
-      endereco: initialData.dados_candidato?.endereco ?? "",
-      naturalidade: initialData.dados_candidato?.naturalidade ?? "",
-      provincia: initialData.dados_candidato?.provincia ?? "",
-      pai_nome: initialData.dados_candidato?.pai_nome ?? "",
-      mae_nome: initialData.dados_candidato?.mae_nome ?? "",
-      encarregado_relacao: initialData.dados_candidato?.encarregado_relacao ?? "",
-      responsavel_nome: initialData.dados_candidato?.responsavel_nome ?? "",
-      responsavel_contato: initialData.dados_candidato?.responsavel_contato ?? "",
-      encarregado_email: initialData.dados_candidato?.encarregado_email ?? "",
-      responsavel_financeiro_nome: initialData.dados_candidato?.responsavel_financeiro_nome ?? "",
-      responsavel_financeiro_nif: initialData.dados_candidato?.responsavel_financeiro_nif ?? "",
-      mesmo_que_encarregado: Boolean(initialData.dados_candidato?.mesmo_que_encarregado),
-      agregado_familiar_id: initialData.dados_candidato?.agregado_familiar_id ?? "",
-    };
+    const hydratedForm = createDraftIdentificacao(initialData);
     setForm(hydratedForm);
     setPersistedForm(hydratedForm);
   }, [initialData]);
@@ -398,7 +295,8 @@ function Step1Identificacao(props: {
     if (!hydrated || initialData || !isUuid(escolaId)) return;
     const cached = readLocalDraft(escolaId, draftScope);
     if (cached?.identificacao) {
-      setForm((prev) => ({ ...prev, ...cached.identificacao }));
+      const localIdentification = cached.identificacao;
+      setForm((prev) => restoreLocalDraftIdentificacao(prev, localIdentification));
       const hasAny = Object.values(cached.identificacao).some(
         (value) =>
           (typeof value === "string" && value.trim() !== "") ||
@@ -418,6 +316,7 @@ function Step1Identificacao(props: {
 
   const extraHasData = useMemo(() => {
     return [
+      ...Object.values(form.studentRecord),
       form.data_nascimento,
       form.sexo,
       form.nif,
@@ -432,6 +331,7 @@ function Step1Identificacao(props: {
       form.encarregado_email,
     ].some((v) => (v ?? "").trim() !== "");
   }, [
+    form.studentRecord,
     form.data_nascimento,
     form.sexo,
     form.nif,
@@ -492,30 +392,35 @@ function Step1Identificacao(props: {
         ? numeroDocumentoRaw
         : undefined;
 
-    // IMPORTANT: no nulls; no empty strings
+    const { studentRecord, intakeContext, ...baseForm } = form;
+    const intakeChanges = intakeContextChanges(intakeContext, (persistedForm ?? initialFormSnapshot).intakeContext);
+    const changes = studentRecordChanges(studentRecord, (persistedForm ?? initialFormSnapshot).studentRecord);
+    // IMPORTANT: no nulls at root; null within the record patch clears a field.
     const clean = pickDefined({
       escolaId: safeUuid(escolaId), // must be uuid
       candidaturaId: safeUuid(candidaturaId),
       source: "walkin",
       ...pickDefined({
-        ...form,
+        ...baseForm,
         telefone,
         responsavel_contato: responsavelContato,
         email,
         numero_documento: numeroDocumento,
       }),
       bi_numero: biNumero,
+      student_record_patch: Object.keys(changes).length ? changes : undefined,
+      intake_context_patch: Object.keys(intakeChanges).length ? intakeChanges : undefined,
     });
 
     return clean;
-  }, [escolaId, candidaturaId, form]);
+  }, [escolaId, candidaturaId, form, persistedForm, initialFormSnapshot]);
 
   const canAutosave = useMemo(() => {
     if (!hydrated) return false;
     if (!isUuid(escolaId)) return false;
     if (!canEditDraft) return false;
     // only autosave if any field has content
-    const anyValue = Object.values(form).some((v) => (typeof v === 'string' && v.trim() !== "") || (typeof v === 'boolean' && v !== false));
+    const anyValue = Object.values(form.intakeContext).some(v => v.trim() !== "") || Object.values(form.studentRecord).some(v => v.trim() !== "") || Object.values(form).some((v) => (typeof v === 'string' && v.trim() !== "") || (typeof v === 'boolean' && v !== false));
     return anyValue;
   }, [hydrated, escolaId, form, canEditDraft]);
 
@@ -533,6 +438,14 @@ function Step1Identificacao(props: {
       // If it's auto and nothing meaningful, skip
       if (mode === "auto" && !canAutosave) return { ok: true as const, skipped: true as const };
 
+      if (!studentRecordPatchSchema.safeParse(studentRecordChanges(form.studentRecord, (persistedForm ?? initialFormSnapshot).studentRecord)).success) {
+        setError("Confira as datas e os dados complementares.");
+        return { ok: false as const };
+      }
+      if (!intakeContextSchema.safeParse(intakeContextChanges(form.intakeContext, (persistedForm ?? initialFormSnapshot).intakeContext)).success) {
+        setError("Confira os dados de ingresso.");
+        return { ok: false as const };
+      }
       const hash = JSON.stringify(payload);
       if (mode === "auto" && hash === lastHashRef.current) {
         return { ok: true as const, skipped: true as const };
@@ -550,6 +463,7 @@ function Step1Identificacao(props: {
       setSaving(false);
 
       if (!resp.ok) {
+        lastHashRef.current = "";
         // Keep candidaturaId (don’t nuke it) — nuking causes loops and UX pain
         setError(resp.error);
         return { ok: false as const };
@@ -563,7 +477,7 @@ function Step1Identificacao(props: {
       setLastSavedAt(Date.now());
       return { ok: true as const };
     },
-    [canAutosave, canEditDraft, escolaId, payload, form, setCandidaturaId]
+    [canAutosave, canEditDraft, escolaId, payload, form, persistedForm, initialFormSnapshot, setCandidaturaId]
   );
 
   // autosave on debounced form change
@@ -577,7 +491,7 @@ function Step1Identificacao(props: {
     if (!hydrated || !isUuid(escolaId)) return;
     writeLocalDraft(escolaId, {
       candidaturaId,
-      identificacao: debouncedForm,
+      identificacao: toLocalDraftIdentificacao(debouncedForm),
     }, draftScope);
   }, [debouncedForm, hydrated, escolaId, draftScope, candidaturaId]);
 
@@ -954,10 +868,16 @@ function Step1Identificacao(props: {
               disabled={!canEditDraft || Boolean(form.mesmo_que_encarregado)}
               className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
+            <div className="md:col-span-2">
+              <StudentRecordFields value={form.studentRecord} disabled={!canEditDraft}
+                onChange={(field, value) => setForm(prev => ({ ...prev, studentRecord: { ...prev.studentRecord, [field]: value } }))} />
+            </div>
           </div>
         ) : null}
       </div>
 
+      <IntakeContextFields value={form.intakeContext} disabled={!canEditDraft}
+        onChange={(key, value) => setForm(prev => ({ ...prev, intakeContext: { ...prev.intakeContext, [key]: value } }))} />
       <div className="flex items-center justify-end gap-3">
         <button
           type="button"
@@ -2823,7 +2743,7 @@ export default function AdmissaoWizardClient({
       setDraftItems((prev) => prev.filter((item) => item.id !== id));
       const cached = readLocalDraft(escolaId, draftScope);
       if (cached?.candidaturaId === id) {
-        writeLocalDraft(escolaId, { candidaturaId: null, identificacao: {}, fit: {} }, draftScope);
+        writeLocalDraft(escolaId, { candidaturaId: null, identificacao: toLocalDraftIdentificacao(createDraftIdentificacao()), fit: {} }, draftScope);
       }
       success("Rascunho excluído", "O registo foi removido com sucesso.");
     } catch (err: any) {
@@ -2851,7 +2771,7 @@ export default function AdmissaoWizardClient({
         throw new Error(json?.error ?? "Falha ao excluir rascunhos.");
       }
       setDraftItems([]);
-      writeLocalDraft(escolaId, { candidaturaId: null, identificacao: {}, fit: {} }, draftScope);
+      writeLocalDraft(escolaId, { candidaturaId: null, identificacao: toLocalDraftIdentificacao(createDraftIdentificacao()), fit: {} }, draftScope);
       success("Rascunhos limpos", "Todos os rascunhos foram removidos com sucesso.");
     } catch (err: any) {
       setDraftsError(err.message || "Falha ao excluir rascunhos.");
