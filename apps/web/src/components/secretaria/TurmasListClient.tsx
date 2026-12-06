@@ -1450,7 +1450,7 @@ export default function TurmasListClient({
       {canManagePedagogy && (
         <div className="flex justify-end">
           <button type="button" onClick={()=>{setEditingTurma(null);setShowForm(true);}}
-            className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95">
+            className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 hover:brightness-95">
             <Plus size={16}/> Nova turma
           </button>
         </div>
@@ -2065,7 +2065,7 @@ export default function TurmasListClient({
             {duplicateError && <p role="alert" className="text-sm text-red-600">{duplicateError}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" disabled={duplicateBusy} onClick={()=>setDuplicateRows(null)} className="rounded-xl border border-border px-4 py-2 text-sm font-semibold">Cancelar</button>
-              <button type="submit" disabled={duplicateBusy} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{duplicateBusy?"A duplicar...":`Duplicar ${duplicateRows.length} turma(s)`}</button>
+              <button type="submit" disabled={duplicateBusy} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-60">{duplicateBusy?"A duplicar...":`Duplicar ${duplicateRows.length} turma(s)`}</button>
             </div>
           </form>
         </dialog>
