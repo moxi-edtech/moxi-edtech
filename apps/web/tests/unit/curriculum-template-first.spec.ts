@@ -3,102 +3,63 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ensureEditableCurriculoForClass } from "../../src/lib/curriculo/ensureEditableCurriculoForClass";
 
-type Reply = { data: any; error?: { message: string; code?: string } | null };
-type Call = { table: string; method: string; args: any[] };
-
-function mockSupabase(replies: Reply[]) {
-  const calls: Call[] = [];
-  const queue = [...replies];
-  const supabase = {
-    from(table: string) {
-      const query: any = {};
-      for (const method of ["select", "eq", "order", "limit", "insert"]) {
-        query[method] = (...args: any[]) => {
-          calls.push({ table, method, args });
-          return query;
-        };
-      }
-      function resolve() {
-        const reply = queue.shift();
-        assert.ok(reply, "unexpected query: " + table);
-        return Promise.resolve({ error: null, ...reply });
-      }
-      query.maybeSingle = resolve;
-      query.single = resolve;
-      query.then = (accept: any, reject: any) => resolve().then(accept, reject);
-      return query;
-    },
-  };
-  return { supabase, calls, queue };
-}
-
 const scope = { escolaId: "school", cursoId: "course", classeId: "class", anoLetivoId: "year" };
+const candidate = () => readFileSync("../../supabase/migration_candidates/curriculum_template_first_atomic.sql", "utf8");
 
-test("unknown class is rejected before any curriculum mutation", async () => {
-  const { supabase, calls } = mockSupabase([{ data: null }]);
-  await assert.rejects(ensureEditableCurriculoForClass({ ...scope, supabase }), /Classe não encontrada/);
-  assert.equal(calls.some(c => c.method === "insert"), false);
-});
-
-test("another school's year is rejected before any curriculum mutation", async () => {
-  const { supabase, calls } = mockSupabase([
-    { data: { id: "class", ano_letivo_id: null } },
-    { data: null },
-  ]);
-  await assert.rejects(ensureEditableCurriculoForClass({ ...scope, supabase }), /Ano letivo não encontrado/);
-  assert.equal(calls.some(c => c.method === "insert"), false);
-  assert.ok(calls.some(c => c.table === "anos_letivos" && c.method === "eq" && c.args[0] === "escola_id" && c.args[1] === "school"));
-});
-
-test("year-bound class cannot be edited for a different year", async () => {
-  const { supabase, calls } = mockSupabase([
-    { data: { id: "class", ano_letivo_id: "other-year" } },
-    { data: { id: "year" } },
-  ]);
-  await assert.rejects(ensureEditableCurriculoForClass({ ...scope, supabase }), /não pertence ao ano/);
-  assert.equal(calls.some(c => c.method === "insert"), false);
-});
-
-test("editing a published school matrix keeps its template origin and academic metadata", async () => {
-  const source = {
-    disciplina_id: "subject", classe_id: "class", curso_id: "course",
-    preset_subject_id: "preset-subject", obrigatoria: false, classificacao: "optativa",
-    carga_horaria_semanal: 3, modelo_excecao_id: "exception",
-    conta_para_media_med: false, status_horario: "completo", status_avaliacao: "completo",
-  };
-  const { supabase, calls, queue } = mockSupabase([
-    { data: { id: "class", ano_letivo_id: "year" } },
-    { data: { id: "year" } },
-    { data: null },
-    { data: { id: "published", version: 1, status: "published" } },
-    { data: { id: "draft" } },
-    { data: [source] },
-    { data: null },
-  ]);
-  const result = await ensureEditableCurriculoForClass({ ...scope, supabase });
-  assert.deepEqual(result, { draftCurriculoId: "draft", anoLetivoId: "year", createdDraft: true });
-  const read = calls.find(c => c.table === "curso_matriz" && c.method === "select");
-  for (const key of Object.keys(source)) assert.ok(read?.args[0].split(", ").includes(key), key);
-  const write = calls.find(c => c.table === "curso_matriz" && c.method === "insert");
-  assert.deepEqual(write?.args[0], [{ ...source, escola_id: "school", curso_curriculo_id: "draft" }]);
-  assert.equal(queue.length, 0);
-});
-
-test("an existing school draft is reused without reinstalling the template", async () => {
-  const { supabase, calls } = mockSupabase([
-    { data: { id: "class", ano_letivo_id: "year" } },
-    { data: { id: "year" } },
-    { data: { id: "draft", version: 2 } },
-  ]);
+test("all editor paths delegate draft materialization to one RPC", async () => {
+  let calls = 0;
+  const supabase = { rpc: async (name: string, args: unknown) => {
+    calls++;
+    assert.equal(name, "curriculo_ensure_editable_class");
+    assert.deepEqual(args, { p_escola_id: "school", p_curso_id: "course", p_classe_id: "class", p_ano_letivo_id: "year" });
+    return { data: { draftCurriculoId: "draft", anoLetivoId: "year", createdDraft: true }, error: null };
+  }};
   assert.deepEqual(await ensureEditableCurriculoForClass({ ...scope, supabase }),
-    { draftCurriculoId: "draft", anoLetivoId: "year", createdDraft: false });
-  assert.equal(calls.some(c => c.method === "insert"), false);
+    { draftCurriculoId: "draft", anoLetivoId: "year", createdDraft: true });
+  assert.equal(calls, 1);
 });
 
-test("legacy template installer filters inactive subjects and copies template provenance", () => {
+test("failed atomic operation never falls back to REST writes", async () => {
+  const supabase = { rpc: async () => ({ data: null, error: { message: "CURRICULO_FORBIDDEN" } }) };
+  await assert.rejects(ensureEditableCurriculoForClass({ ...scope, supabase }), /CURRICULO_FORBIDDEN/);
+});
+
+test("missing or malformed atomic response fails closed", async () => {
+  const supabase = { rpc: async () => ({ data: { draftCurriculoId: "draft" }, error: null }) };
+  await assert.rejects(ensureEditableCurriculoForClass({ ...scope, supabase }), /Resultado inválido/);
+});
+
+test("candidate restricts edit scope, locks course and rejects ambiguous drafts", () => {
+  const sql = candidate().split("CREATE OR REPLACE FUNCTION public.curriculo_ensure_editable_class")[1];
+  assert.match(sql, /SECURITY INVOKER/);
+  assert.match(sql, /current_tenant_escola_id\(\) IS DISTINCT FROM p_escola_id/);
+  assert.match(sql, /c\.id=p_curso_id AND c\.escola_id=p_escola_id FOR UPDATE/);
+  assert.match(sql, /CURRICULO_RASCUNHOS_AMBIGUOS/);
+  assert.match(sql, /CURRICULO_RASCUNHO_VAZIO_REQUER_RECONCILIACAO/);
+  assert.match(sql, /REVOKE ALL.*FROM PUBLIC,anon/);
+});
+
+test("candidate clones published metadata and fails instead of committing an empty draft", () => {
+  const sql = candidate().split("CREATE OR REPLACE FUNCTION public.curriculo_ensure_editable_class")[1];
+  assert.match(sql, /cc\.status='published' FOR SHARE/);
+  for (const field of ["preset_subject_id","modelo_excecao_id","conta_para_media_med","ativo","carga_horaria_semanal","avaliacao_disciplina_id"])
+    assert.ok(sql.includes("cm." + field), field);
+  assert.ok(sql.indexOf("INSERT INTO public.curso_curriculos") < sql.indexOf("INSERT INTO public.curso_matriz"));
+  assert.match(sql, /IF v_rows=0 THEN RAISE EXCEPTION 'CURRICULO_BASE_VAZIO'/);
+});
+
+test("candidate installer does not rename existing courses and rejects existing drafts before writing subjects", () => {
+  const sql = candidate().split("CREATE OR REPLACE FUNCTION public.curriculo_ensure_editable_class")[0];
+  assert.match(sql, /ON CONFLICT \(escola_id, codigo\) DO NOTHING/);
+  assert.match(sql, /CURRICULO_JA_CONFIGURADO/);
+  assert.match(sql, /cm\.curso_curriculo_id IS NULL/);
+  assert.ok(sql.indexOf("CURRICULO_JA_CONFIGURADO") < sql.indexOf("CREATE TEMP TABLE tmp_selected_subjects"));
+});
+
+test("legacy installer filters inactive subjects and checks existing school curriculum before writing", () => {
   const source = readFileSync("src/lib/academico/curriculum-apply.ts", "utf8");
   const loader = source.slice(source.indexOf("async function loadPresetSubjects"), source.indexOf("function buildDefaultAdvancedConfig"));
   assert.match(loader, /\.eq\("is_active", true\)/);
-  const clone = source.slice(source.indexOf("async function createCurriculoDraft"), source.indexOf("function buildCargaByClassFromPreset"));
-  for (const field of ["preset_subject_id", "modelo_excecao_id", "conta_para_media_med"]) assert.ok(clone.includes(field), field);
+  const apply = source.slice(source.indexOf("export async function applyCurriculumPreset"));
+  assert.ok(apply.indexOf("CURRICULO_JA_CONFIGURADO") < apply.indexOf("await findOrCreateCursoEscolaSSOT"));
 });
