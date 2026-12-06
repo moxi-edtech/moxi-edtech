@@ -393,18 +393,16 @@ CREATE POLICY school_provisioning_reserved_scope ON public.idempotency_keys
 CREATE OR REPLACE FUNCTION public.school_provisioning_begin(
  p_operation_id uuid, p_request_id uuid, p_nome text, p_nif text, p_endereco text,
  p_plano text, p_email text, p_admin_nome text, p_telefone text, p_papel text
-) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $provisioning$
 DECLARE v_existing public.idempotency_keys%ROWTYPE; v_core jsonb; v_school uuid;
  v_email text := lower(btrim(p_email)); v_input jsonb; v_plan text; v_request public.onboarding_requests%ROWTYPE;
 BEGIN
  IF NOT coalesce(klasse_private.crm_admin(),false) THEN RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF p_operation_id IS NULL OR (p_request_id IS NOT NULL AND p_operation_id<>p_request_id)
   OR coalesce(btrim(p_nome),'')='' OR coalesce(btrim(p_admin_nome),'')=''
-  OR coalesce(v_email,'') !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+
- OR length(v_email)>254
+  OR coalesce(v_email,'') !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' OR length(v_email)>254
   OR coalesce(p_papel,'') NOT IN ('admin','admin_escola','staff_admin','admin_financeiro')
-  OR (p_request_id IS NULL AND (coalesce(p_nif,'') !~ '^[0-9]{9}
- OR coalesce(p_plano,'') NOT IN ('essencial','profissional','premium')))
+  OR (p_request_id IS NULL AND (coalesce(p_nif,'') !~ '^[0-9]{9}$' OR coalesce(p_plano,'') NOT IN ('essencial','profissional','premium')))
  THEN RAISE EXCEPTION 'Dados de provisionamento inválidos.' USING ERRCODE='22023'; END IF;
  v_input:=jsonb_build_object('request_id',p_request_id,'nome',btrim(p_nome),'nif',nullif(btrim(p_nif),''),
  'endereco',nullif(btrim(p_endereco),''),'plano',CASE WHEN p_request_id IS NULL THEN p_plano ELSE NULL END,
@@ -445,14 +443,14 @@ BEGIN
  VALUES(v_school,'school_provisioning_v1',p_operation_id::text,
  jsonb_build_object('input',v_input,'actor_id',auth.uid(),'core',v_core,'status','pending'));
  RETURN v_core;
-END $;
+END $provisioning$;
 REVOKE ALL ON FUNCTION public.school_provisioning_begin(uuid,uuid,text,text,text,text,text,text,text,text) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.school_provisioning_begin(uuid,uuid,text,text,text,text,text,text,text,text) TO authenticated;
 
 -- Bind the exact account created for this operation, not an arbitrary user
 -- selected by the browser. All PostgreSQL membership writes commit together.
 CREATE OR REPLACE FUNCTION public.school_provisioning_admin_step(p_operation_id uuid,p_finalize boolean)
- RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $provisioning$
 DECLARE op public.idempotency_keys%ROWTYPE; v_input jsonb; v_user auth.users%ROWTYPE;
  v_profile public.profiles%ROWTYPE; v_role public.user_role; v_email text; v_papel text; v_count integer; v_complete boolean;
 BEGIN
@@ -503,7 +501,7 @@ BEGIN
  UPDATE public.idempotency_keys SET result=result||jsonb_build_object('status','complete','user_id',v_user.id,'completed_at',now())
  WHERE escola_id=op.escola_id AND scope=op.scope AND key=op.key;
  RETURN jsonb_build_object('complete',true,'userId',v_user.id,'escolaId',op.escola_id);
-END $;
+END $provisioning$;
 REVOKE ALL ON FUNCTION public.school_provisioning_admin_step(uuid,boolean) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.school_provisioning_admin_step(uuid,boolean) TO authenticated;
 
