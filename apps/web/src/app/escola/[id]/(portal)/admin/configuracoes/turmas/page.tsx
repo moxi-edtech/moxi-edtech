@@ -59,6 +59,7 @@ type ReadinessBlocker = { code?: string; title?: string; detail?: string; severi
 
 type DisciplinaItem = {
   id: string;
+  catalogId: string;
   nome: string;
   codigo: string;
   carga_horaria_semanal: number;
@@ -185,6 +186,7 @@ export default function TurmasConfiguracoesPage() {
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
   const [disciplineClassId,setDisciplineClassId] = useState<string | null>(null);
   const autoOpen = useRef(false);
+  const modalRequest = useRef(0);
 
   const [disciplinaModalOpen, setDisciplinaModalOpen] = useState(false);
   const [disciplinaModalMode, setDisciplinaModalMode] = useState<"create" | "edit">("create");
@@ -294,7 +296,14 @@ export default function TurmasConfiguracoesPage() {
         if (cursor && (seen.has(cursor)||seen.size>=99)) throw new Error("Não foi possível carregar todas as disciplinas.");
         if(cursor) seen.add(cursor);
       } while(cursor);
-      const draftClasses = new Set(rows.filter(row=>row.curriculo_status==="draft").map(row=>row.classe_id));
+      const draftVersions = new Map<string,Set<string>>();
+      for (const row of rows.filter(row=>row.curriculo_status==="draft")) {
+        const versions = draftVersions.get(row.classe_id) ?? new Set<string>();
+        versions.add(row.curriculo_id);
+        draftVersions.set(row.classe_id,versions);
+      }
+      if ([...draftVersions.values()].some(versions=>versions.size>1)) throw new Error("Existe mais de um rascunho para uma classe. Reveja o currículo.");
+      const draftClasses = new Set(draftVersions.keys());
       const effectiveRows = rows.filter(row=>draftClasses.has(row.classe_id)?row.curriculo_status==="draft":row.curriculo_status==="published");
       const map = new Map<string, DisciplinaItem>();
       effectiveRows.forEach((item: any) => {
@@ -303,6 +312,7 @@ export default function TurmasConfiguracoesPage() {
         const incomingStatus = item.curriculo_status ?? null;
         const base = existing ?? {
           id: key,
+          catalogId: item.disciplina_id,
           nome: item.nome,
           codigo: item.sigla ?? item.codigo ?? item.nome?.slice(0, 6)?.toUpperCase() ?? "",
           carga_horaria_semanal: Number(item.carga_horaria_semanal ?? item.carga_horaria ?? 0),
@@ -370,6 +380,7 @@ export default function TurmasConfiguracoesPage() {
     setPublishExistingTurmasCount(0);
     setPublishIdempotencyKey(null);
     setClassesDrafts([]);
+    modalRequest.current += 1;
     setGenerateRows([]);
     setDisciplineClassId(null);
     setDisciplinaModalOpen(false);
@@ -377,6 +388,7 @@ export default function TurmasConfiguracoesPage() {
 
   const openModal = async (cursoId: string, key: ModalKey) => {
     if (!escolaId) return;
+    const request = ++modalRequest.current;
     setSelectedCursoId(cursoId);
     setModal(key);
     setModalLoading(true);
@@ -401,6 +413,7 @@ export default function TurmasConfiguracoesPage() {
       if (key === "generate" && (!publishedGroups || classesBase?.some(c => !Object.prototype.hasOwnProperty.call(publishedGroups,c.id)))) {
         throw new Error("Publique o currículo das classes antes de criar turmas.");
       }
+      if (request !== modalRequest.current) return;
       setCtx({ cursoId, classesBase, disciplinas });
       setDisciplineClassId(classesBase?.[0]?.id ?? null);
 
@@ -425,10 +438,11 @@ export default function TurmasConfiguracoesPage() {
         );
       }
     } catch (e: any) {
+      if (request !== modalRequest.current) return;
       error(e?.message || "Falha ao carregar dados do curso.");
       setModal(null);
     } finally {
-      setModalLoading(false);
+      if (request === modalRequest.current) setModalLoading(false);
     }
   };
 
@@ -830,6 +844,7 @@ export default function TurmasConfiguracoesPage() {
       success("Disciplina salva.");
     } catch (e: any) {
       error(e?.message || "Falha ao salvar disciplina.");
+      throw e;
     }
   };
 
@@ -1729,7 +1744,7 @@ export default function TurmasConfiguracoesPage() {
         initial={disciplinaEditing}
         existingCodes={visibleDisciplines.map((d) => d.codigo)}
         existingNames={visibleDisciplines.map((d) => d.nome)}
-        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
+        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
         classOptions={disciplineClassOptions}
         onClose={() => setDisciplinaModalOpen(false)}
         onSave={handleSaveDisciplina}

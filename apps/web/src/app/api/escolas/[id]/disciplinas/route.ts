@@ -143,6 +143,7 @@ export async function GET(
       is_avaliavel: r.disciplina?.is_avaliavel ?? undefined,
       area: r.disciplina?.area ?? undefined,
       curriculo_status: r.curriculo?.status ?? undefined,
+      curriculo_id: r.curso_curriculo_id,
     }));
 
     const pageLimit = limit ?? 500;

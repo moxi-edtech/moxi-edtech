@@ -176,7 +176,11 @@ export async function PUT(
       if (parsed.data.conta_para_media_med !== undefined) {
         matrizUpdates.conta_para_media_med = parsed.data.conta_para_media_med;
       }
-      if (parsed.data.classificacao !== undefined) matrizUpdates.classificacao = parsed.data.classificacao;
+      if (parsed.data.classificacao !== undefined) {
+        matrizUpdates.classificacao = parsed.data.classificacao;
+        if (parsed.data.classificacao === 'core') matrizUpdates.obrigatoria = true;
+        if (parsed.data.classificacao === 'optativa') matrizUpdates.obrigatoria = false;
+      }
       if (parsed.data.grupo_opcao_turma !== undefined) matrizUpdates.grupo_opcao_turma = parsed.data.grupo_opcao_turma;
       if (parsed.data.grupo_opcao_turma) {
         matrizUpdates.classificacao = 'optativa';

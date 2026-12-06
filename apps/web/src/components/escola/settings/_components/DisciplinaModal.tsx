@@ -52,6 +52,7 @@ type DisciplineOption = {
   id: string;
   nome: string;
   codigo?: string;
+  catalogId?: string;
   grupo_opcao_turma?: string | null;
 };
 
@@ -357,6 +358,8 @@ export function DisciplinaModal({
     try {
       await onSave(payload);
       onClose();
+    } catch {
+      // The caller displays the error; keep edits open for correction.
     } finally {
       setSaving(false);
     }
@@ -958,7 +961,7 @@ export function DisciplinaModal({
                 >
                   <option value="">Selecione uma disciplina</option>
                   {existingDisciplines.map((disc) => (
-                    <option key={disc.id} value={disc.id}>
+                    <option key={disc.id} value={disc.catalogId ?? disc.id}>
                       {disc.nome}
                     </option>
                   ))}
