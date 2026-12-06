@@ -22,6 +22,8 @@ export interface MatrixRow {
   cursoKey: CurriculumKey;
   cursoTipo?: CourseType; // NOVO: tipo do curso
   cursoNome?: string; // NOVO: nome do curso
+  subjectOptionsByPresetId?: Record<string,{classification:'core'|'complementar'|'optativa';group?:string|null}>;
+  turmaChoices?: Partial<Record<'manha'|'tarde'|'noite',Record<string,string>[]>>;
 }
 
 export interface TurnosState {
@@ -147,4 +149,18 @@ export interface AcademicStep2Props {
   anoLetivo: number;
   curriculumOverrides: Record<string, number>;
   onCurriculumOverridesChange: Dispatch<SetStateAction<Record<string, number>>>;
+}
+
+export function onboardingChoicesComplete(matrix:readonly MatrixRow[],turnos:TurnosState):boolean {
+ return matrix.every(row=>{
+ const options=row.subjectOptionsByPresetId??{};
+ const groups=[...new Set(Object.values(options).map(o=>o.group).filter((g):g is string=>Boolean(g)))];
+ return groups.every(group=>Object.values(options).filter(o=>o.group===group).length>=2)&&
+ (["manha","tarde","noite"] as const).every(shift=>{
+ const label=shift==="manha"?"Manhã":shift==="tarde"?"Tarde":"Noite";
+ if(!turnos[label])return true;
+ const count=row[shift];if(!Number.isInteger(count)||count<0||count>26)return false;
+ return !groups.length||Array.from({length:count},(_,i)=>row.turmaChoices?.[shift]?.[i]).every(choice=>choice&&groups.every(group=>options[choice[group]]?.group===group));
+ });
+ });
 }

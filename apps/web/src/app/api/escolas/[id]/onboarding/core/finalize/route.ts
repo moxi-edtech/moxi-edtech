@@ -391,6 +391,8 @@ export async function POST(
       cursoKey: z.string().trim().min(1),
       cursoNome: z.string().trim().min(1).optional(),
       opcoes_curriculares_turma: z.record(z.string().uuid()).optional(),
+      subjectOptionsByPresetId: z.record(z.object({classification:z.enum(['core','complementar','optativa']),group:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).nullable().optional()}).strict()).optional(),
+      turmaChoices:z.object({manha:z.array(z.record(z.string().uuid())).max(26).optional(),tarde:z.array(z.record(z.string().uuid())).max(26).optional(),noite:z.array(z.record(z.string().uuid())).max(26).optional()}).strict().optional(),
     })
 
     const TurnosSchema = z.object({
@@ -412,6 +414,7 @@ export async function POST(
       anoLetivo: z.number().optional(),
       pricingRules: z.array(PricingRuleSchema).optional(),
       matrix: z.array(MatrixRowSchema).optional(),
+      curriculumOverrides:z.record(z.number().int().min(0).max(100)).optional(),
       turnos: TurnosSchema.optional(),
 
       // 🔹 Campos antigos (modo “onboarding geral”)
@@ -467,12 +470,24 @@ export async function POST(
         nome: row.nome.trim(),
         cursoKey: row.cursoKey.trim(),
         cursoNome: row.cursoNome?.trim() || row.cursoKey.trim(),
-        manha: Number(row.manha ?? 0),
-        tarde: Number(row.tarde ?? 0),
-        noite: Number(row.noite ?? 0),
+        manha: turnos?.['Manhã']===false?0:Number(row.manha ?? 0),
+        tarde: turnos?.['Tarde']===false?0:Number(row.tarde ?? 0),
+        noite: turnos?.['Noite']===false?0:Number(row.noite ?? 0),
         opcoes_curriculares_turma: row.opcoes_curriculares_turma,
+        subjectOptionsByPresetId:row.subjectOptionsByPresetId,
+        turmaChoices:row.turmaChoices,
       }))
       .filter((row) => row.nome && row.cursoKey)
+    // Validate the complete plan before any provisioning writes.
+    for (const row of normalizedMatrix) {
+      const options=row.subjectOptionsByPresetId??{};
+      const groups=[...new Set(Object.values(options).map(o=>o.group).filter((g):g is string=>Boolean(g)))];
+      if(groups.some(group=>Object.values(options).filter(o=>o.group===group&&o.classification==='optativa').length<2)) return NextResponse.json({ok:false,error:'Escolha pelo menos duas disciplinas por alternativa.'},{status:422});
+      for(const shift of ['manha','tarde','noite'] as const){
+        if(row[shift]>26) return NextResponse.json({ok:false,error:'Quantidade de turmas inválida.'},{status:422});
+        if(groups.length&&Array.from({length:row[shift]},(_,i)=>row.turmaChoices?.[shift]?.[i]).some(choice=>!choice||groups.some(group=>options[choice[group]]?.group!==group))) return NextResponse.json({ok:false,error:'Seleccione as disciplinas de cada turma.'},{status:422});
+      }
+    }
     let finalizeSummary: FinalizeSummary | null = null
     let nextPathResolved = nextPath ?? `/escola/${escolaParam}/admin/dashboard`
 
@@ -589,7 +604,11 @@ export async function POST(
         const cursoNome = courseRows[0]?.cursoNome || cursoKey
         // Resolve and install the course only inside the canonical RPC.
         // Never rewrite an existing school course by name or by preset.
+        const subjectOptionsByPresetId=Object.assign({},...courseRows.map(row=>row.subjectOptionsByPresetId??{}));
+        const cargaByClass=Object.fromEntries(Object.entries(payload.curriculumOverrides??{}).filter(([key])=>key.startsWith(cursoKey+'::')).map(([key,value])=>{const [grade,...name]=key.slice(cursoKey.length+2).split('::');return [name.join('::')+'::'+grade,value];}));
         const advancedConfig = {
+          subjectOptionsByPresetId,
+          cargaByClass,
           classes: Array.from(new Set(courseRows.map((row) => row.nome))),
           turnos: {
             manha: courseRows.some((row) => row.manha > 0) || Boolean(turnos?.["Manhã"]),
@@ -665,18 +684,35 @@ export async function POST(
           resolvedClassIds.set(pricingClassKey(cursoNome, className), classId)
         }
 
-        const turmasPayload = courseRows.flatMap((row) => {
-          const classeId = classIdByName.get(row.nome)
-          if (!classeId) {
-            throw new Error(`Classe ${row.nome} não encontrada para o curso ${cursoNome}.`)
-          }
-
-          const payload: Array<{ classeId: string; nome: string; turno: 'M' | 'T' | 'N'; quantidade: number; opcoes_curriculares_turma?: Record<string,string> }> = []
-          if (row.manha > 0) payload.push({ classeId, nome: row.nome, turno: 'M', quantidade: row.manha, opcoes_curriculares_turma: row.opcoes_curriculares_turma })
-          if (row.tarde > 0) payload.push({ classeId, nome: row.nome, turno: 'T', quantidade: row.tarde, opcoes_curriculares_turma: row.opcoes_curriculares_turma })
-          if (row.noite > 0) payload.push({ classeId, nome: row.nome, turno: 'N', quantidade: row.noite, opcoes_curriculares_turma: row.opcoes_curriculares_turma })
-          return payload
-        })
+        // Translate preset identities to the school catalog through the published matrix.
+        const {data:published,error:publishedError}=await (sserver as any).from('curso_curriculos').select('id').eq('escola_id',escolaIdResolved).eq('curso_id',cursoId).eq('ano_letivo_id',anoLetivoRow.id).eq('status','published');
+        if(publishedError||!published?.length)throw new Error('Currículo publicado indisponível.');
+        const {data:groupRows,error:groupError}=await (sserver as any).from('curso_matriz').select('classe_id,preset_subject_id,disciplina_id,grupo_opcao_turma').eq('escola_id',escolaIdResolved).eq('curso_id',cursoId).eq('ativo',true).in('curso_curriculo_id',published.map((c:any)=>c.id)).not('grupo_opcao_turma','is',null).limit(1001);
+        if(groupError||groupRows?.length>1000)throw new Error('Não foi possível carregar as escolhas curriculares.');
+        const turmasPayload=courseRows.flatMap(row=>{
+          const classeId=classIdByName.get(row.nome);
+          if(!classeId)throw new Error('Classe não encontrada.');
+          const entries=(groupRows??[]).filter((g:any)=>g.classe_id===classeId);
+          const groups=[...new Set<string>(entries.map((g:any)=>g.grupo_opcao_turma))];
+          return (['manha','tarde','noite'] as const).flatMap(shift=>{
+            const turno=shift==='manha'?'M':shift==='tarde'?'T':'N';
+            if(!row[shift])return [];
+            if(!groups.length){
+              if(Object.values(row.subjectOptionsByPresetId??{}).some(o=>o.group))throw new Error('O currículo já existente tem escolhas diferentes. Reveja o currículo da escola.');
+              return [{classeId,nome:row.nome,turno,quantidade:row[shift],opcoes_curriculares_turma:row.opcoes_curriculares_turma}];
+            }
+            return Array.from({length:row[shift]},(_,i)=>{
+              const input=row.turmaChoices?.[shift]?.[i];
+              const choices:Record<string,string>={};
+              for(const group of groups){
+                const matching=entries.filter((g:any)=>g.grupo_opcao_turma===group&&(input?g.preset_subject_id===input[group]:g.disciplina_id===row.opcoes_curriculares_turma?.[group]));
+                if(matching.length!==1)throw new Error('Seleccione as disciplinas do currículo publicado de '+row.nome+'.');
+                choices[group]=matching[0].disciplina_id;
+              }
+              return {classeId,nome:row.nome,turno,quantidade:1,opcoes_curriculares_turma:choices};
+            });
+          });
+        });
 
         if (turmasPayload.length === 0) {
           continue
