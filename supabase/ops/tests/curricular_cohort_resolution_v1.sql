@@ -38,7 +38,7 @@ INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,session_
 INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,session_id,ano_letivo,opcoes_curriculares_turma)
  VALUES(aid(745),aid(1),aid(701),aid(702),aid(10),aid(10),2026,jsonb_build_object('lingua_estrangeira',aid(710)));
 UPDATE public.turmas SET status_validacao='arquivado' WHERE id=aid(745);
-DO $
+DO $$
 DECLARE before_a uuid; before_b uuid; r jsonb; published record;
 BEGIN
  IF internal.curricular_cohort_matrix_ids_v1(aid(1),aid(740),NULL) IS DISTINCT FROM ARRAY[aid(720),aid(722)]
