@@ -4,6 +4,8 @@ BEGIN;
 ALTER TABLE public.assinaturas ADD COLUMN IF NOT EXISTS billing_first_due_on date;
 ALTER TABLE public.assinaturas ADD COLUMN IF NOT EXISTS billing_issued_count integer NOT NULL DEFAULT 0 CHECK (billing_issued_count>=0);
 ALTER TABLE public.pagamentos_saas ADD COLUMN IF NOT EXISTS billing_proof_path text;
+ALTER TABLE public.pagamentos_saas ADD COLUMN IF NOT EXISTS billing_paid_on date;
+ALTER TABLE public.pagamentos_saas ADD COLUMN IF NOT EXISTS billing_reject_reason text;
 ALTER TABLE public.pagamentos_saas ADD COLUMN IF NOT EXISTS crm_payment_confirmation_id uuid REFERENCES public.crm_payment_confirmations(id) ON DELETE RESTRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS saas_billing_proof_unique ON public.pagamentos_saas(billing_proof_path) WHERE billing_proof_path IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS saas_billing_crm_confirmation_unique ON public.pagamentos_saas(crm_payment_confirmation_id) WHERE crm_payment_confirmation_id IS NOT NULL;
@@ -48,6 +50,9 @@ $$;
 REVOKE ALL ON FUNCTION klasse_private.saas_billing_unmanaged(uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION klasse_private.saas_billing_unmanaged(uuid) TO authenticated;
 -- No old direct payment writer may bypass allocation semantics.
+DROP POLICY IF EXISTS saas_managed_payment_select ON public.pagamentos_saas;
+CREATE POLICY saas_managed_payment_select ON public.pagamentos_saas AS RESTRICTIVE FOR SELECT TO authenticated
+ USING(klasse_private.saas_billing_unmanaged(assinatura_id) OR klasse_private.crm_admin() OR klasse_private.saas_school_billing_access(escola_id));
 DROP POLICY IF EXISTS saas_managed_no_direct_insert ON public.pagamentos_saas;
 CREATE POLICY saas_managed_no_direct_insert ON public.pagamentos_saas AS RESTRICTIVE FOR INSERT TO authenticated
  WITH CHECK(klasse_private.saas_billing_unmanaged(assinatura_id) AND billing_proof_path IS NULL AND crm_payment_confirmation_id IS NULL);
@@ -61,19 +66,53 @@ CREATE POLICY saas_managed_no_direct_delete ON public.pagamentos_saas AS RESTRIC
 DROP POLICY IF EXISTS saas_proofs_read_guard ON storage.objects;
 CREATE POLICY saas_proofs_read_guard ON storage.objects AS RESTRICTIVE FOR SELECT TO authenticated
  USING(bucket_id<>'billing-proofs' OR coalesce((storage.foldername(name))[2],'')<>'saas'
- OR klasse_private.crm_admin() OR CASE WHEN (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
+ OR klasse_private.crm_admin() OR CASE WHEN (storage.foldername(name))[1] ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
  THEN klasse_private.saas_school_billing_access(((storage.foldername(name))[1])::uuid) ELSE false END);
 DROP POLICY IF EXISTS saas_proofs_insert_guard ON storage.objects;
 CREATE POLICY saas_proofs_insert_guard ON storage.objects AS RESTRICTIVE FOR INSERT TO authenticated
  WITH CHECK(bucket_id<>'billing-proofs' OR coalesce((storage.foldername(name))[2],'')<>'saas'
- OR CASE WHEN (storage.foldername(name))[1] ~ '^[0-9a-fA-F-]{36}$'
+ OR CASE WHEN (storage.foldername(name))[1] ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
  THEN klasse_private.saas_school_billing_access(((storage.foldername(name))[1])::uuid) ELSE false END);
+-- Proofs in the new namespace are immutable through the application roles.
+DROP POLICY IF EXISTS saas_proofs_immutable_update ON storage.objects;
+CREATE POLICY saas_proofs_immutable_update ON storage.objects AS RESTRICTIVE FOR UPDATE TO authenticated
+ USING(bucket_id<>'billing-proofs' OR coalesce((storage.foldername(name))[2],'')<>'saas')
+ WITH CHECK(bucket_id<>'billing-proofs' OR coalesce((storage.foldername(name))[2],'')<>'saas');
+DROP POLICY IF EXISTS saas_proofs_immutable_delete ON storage.objects;
+CREATE POLICY saas_proofs_immutable_delete ON storage.objects AS RESTRICTIVE FOR DELETE TO authenticated
+ USING(bucket_id<>'billing-proofs' OR coalesce((storage.foldername(name))[2],'')<>'saas');
+CREATE OR REPLACE FUNCTION klasse_private.saas_billing_payment_guard()
+RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE managed boolean;
+BEGIN
+ IF current_user IN ('authenticated','anon','service_role') THEN
+   IF TG_OP<>'INSERT' THEN
+     SELECT (billing_first_due_on IS NOT NULL) INTO managed FROM public.assinaturas WHERE id=OLD.assinatura_id FOR UPDATE;
+     IF managed THEN RAISE EXCEPTION 'SAAS_BILLING_USE_REVIEW' USING ERRCODE='42501'; END IF;
+   END IF;
+   IF TG_OP<>'DELETE' THEN
+     SELECT (billing_first_due_on IS NOT NULL) INTO managed FROM public.assinaturas WHERE id=NEW.assinatura_id FOR UPDATE;
+     IF managed OR NEW.billing_proof_path IS NOT NULL OR NEW.crm_payment_confirmation_id IS NOT NULL
+       OR NEW.billing_paid_on IS NOT NULL OR NEW.billing_reject_reason IS NOT NULL THEN
+       RAISE EXCEPTION 'SAAS_BILLING_USE_SUBMIT' USING ERRCODE='42501';
+     END IF;
+   END IF;
+ END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS saas_billing_payment_guard ON public.pagamentos_saas;
+CREATE TRIGGER saas_billing_payment_guard BEFORE INSERT OR UPDATE OR DELETE ON public.pagamentos_saas FOR EACH ROW EXECUTE FUNCTION klasse_private.saas_billing_payment_guard();
 -- Prevent even the old school/Stripe/SA writers from changing an issued contract
 -- or its cursor. Contract amendments need their own effective-date operation.
 CREATE OR REPLACE FUNCTION klasse_private.saas_billing_contract_guard()
 RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
+   PERFORM 1 FROM public.escolas WHERE id=NEW.escola_id FOR UPDATE;
+   IF NEW.status<>'cancelada' AND EXISTS(SELECT 1 FROM public.assinaturas WHERE escola_id=NEW.escola_id AND billing_first_due_on IS NOT NULL AND status<>'cancelada') THEN
+     RAISE EXCEPTION 'SAAS_BILLING_CURRENT_CONTRACT_EXISTS' USING ERRCODE='23514';
+   END IF;
    IF NEW.billing_first_due_on IS NOT NULL OR NEW.billing_issued_count<>0 THEN
      RAISE EXCEPTION 'SAAS_BILLING_USE_START' USING ERRCODE='42501';
    END IF;
@@ -133,6 +172,8 @@ DECLARE a public.assinaturas%ROWTYPE; r public.crm_payment_confirmations%ROWTYPE
  n integer; pid uuid; v_commission jsonb; v_count integer;
 BEGIN
  IF NOT klasse_private.crm_admin() THEN RAISE EXCEPTION 'SAAS_BILLING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription;
+ PERFORM 1 FROM public.escolas WHERE id=a.escola_id FOR UPDATE;
  SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription FOR UPDATE;
  IF NOT EXISTS(SELECT 1 FROM public.escolas e WHERE e.id=a.escola_id AND e.tenant_type='k12')
  OR a.status NOT IN ('activa','pendente') OR a.metodo_pagamento<>'transferencia' OR a.valor_kz<=0
@@ -145,7 +186,7 @@ BEGIN
    THEN RAISE EXCEPTION 'SAAS_BILLING_START_CONFLICT' USING ERRCODE='23514'; END IF;
    RETURN jsonb_build_object('ok',true,'already_started',true);
  END IF;
- PERFORM 1 FROM public.escolas WHERE id=a.escola_id FOR UPDATE;
+ PERFORM 1 FROM public.crm_leads l WHERE EXISTS(SELECT 1 FROM public.onboarding_requests o WHERE o.escola_id=a.escola_id AND o.crm_lead_id=l.id) ORDER BY l.id FOR UPDATE;
  SELECT count(*) INTO n FROM public.assinaturas WHERE escola_id=a.escola_id AND status<>'cancelada';
  IF n<>1 OR EXISTS(SELECT 1 FROM public.pagamentos_saas WHERE escola_id=a.escola_id) THEN
    RAISE EXCEPTION 'SAAS_BILLING_LEGACY_RECONCILIATION_REQUIRED' USING ERRCODE='23514';
@@ -159,14 +200,14 @@ BEGIN
  IF p_crm_payment_id IS NOT NULL THEN
    SELECT x.* INTO r FROM public.crm_payment_confirmations x WHERE x.id=p_crm_payment_id AND x.kind='mensalidade'
    AND x.voided_at IS NULL AND EXISTS(SELECT 1 FROM public.onboarding_requests o WHERE o.escola_id=a.escola_id AND o.crm_lead_id=x.crm_lead_id) FOR UPDATE;
-   IF NOT FOUND OR r.amount_kz<>a.valor_kz THEN RAISE EXCEPTION 'SAAS_BILLING_CRM_AMOUNT_OR_OWNER_MISMATCH' USING ERRCODE='23514'; END IF;
+   IF NOT FOUND OR r.amount_kz<>a.valor_kz OR EXISTS(SELECT 1 FROM public.partner_commissions pc WHERE pc.crm_lead_id=r.crm_lead_id AND pc.tipo='recorrente' AND pc.pagamento_saas_id IS NULL) THEN RAISE EXCEPTION 'SAAS_BILLING_CRM_AMOUNT_OR_OWNER_MISMATCH' USING ERRCODE='23514'; END IF;
  END IF;
  UPDATE public.assinaturas SET billing_first_due_on=p_first_due WHERE id=a.id;
  PERFORM klasse_private.saas_billing_issue(a.id);
  IF p_crm_payment_id IS NOT NULL THEN
    SELECT * INTO STRICT c FROM public.saas_billing_charges WHERE assinatura_id=a.id AND sequence_no=0;
-   INSERT INTO public.pagamentos_saas(assinatura_id,escola_id,valor_kz,metodo,status,referencia_ext,confirmado_por,confirmado_em,periodo_inicio,periodo_fim,crm_payment_confirmation_id)
-   VALUES(a.id,a.escola_id,c.amount_kz,'transferencia','confirmado',r.reference,r.confirmed_by,r.confirmed_at,c.due_on,c.period_end,r.id) RETURNING id INTO pid;
+   INSERT INTO public.pagamentos_saas(assinatura_id,escola_id,valor_kz,metodo,status,referencia_ext,confirmado_por,confirmado_em,periodo_inicio,periodo_fim,crm_payment_confirmation_id,billing_paid_on)
+   VALUES(a.id,a.escola_id,c.amount_kz,'transferencia','confirmado',r.reference,r.confirmed_by,r.confirmed_at,c.due_on,c.period_end,r.id,r.paid_on) RETURNING id INTO pid;
    INSERT INTO public.saas_billing_allocations VALUES(pid,c.id);
    -- Partner commission remains the existing canonical ledger.
    v_commission:=public.generate_partner_commission_for_saas_payment(pid,auth.uid());
@@ -183,6 +224,13 @@ GRANT EXECUTE ON FUNCTION public.saas_billing_start(uuid,date,uuid) TO authentic
 CREATE OR REPLACE FUNCTION klasse_private.saas_billing_crm_guard()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
+ IF TG_OP='INSERT' THEN
+   IF NEW.kind='mensalidade' AND EXISTS(SELECT 1 FROM public.onboarding_requests o JOIN public.assinaturas a ON a.escola_id=o.escola_id
+     WHERE o.crm_lead_id=NEW.crm_lead_id AND a.billing_first_due_on IS NOT NULL AND a.status<>'cancelada') THEN
+     RAISE EXCEPTION 'SAAS_BILLING_RECORD_PAYMENT_IN_SUBSCRIPTION' USING ERRCODE='23514';
+   END IF;
+   RETURN NEW;
+ END IF;
  IF EXISTS(SELECT 1 FROM public.pagamentos_saas WHERE crm_payment_confirmation_id=OLD.id) THEN
    RAISE EXCEPTION 'SAAS_BILLING_CRM_REVERSAL_REQUIRED' USING ERRCODE='23514';
  END IF;
@@ -190,7 +238,7 @@ BEGIN
  RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS saas_billing_crm_guard ON public.crm_payment_confirmations;
-CREATE TRIGGER saas_billing_crm_guard BEFORE UPDATE OR DELETE ON public.crm_payment_confirmations FOR EACH ROW EXECUTE FUNCTION klasse_private.saas_billing_crm_guard();
+CREATE TRIGGER saas_billing_crm_guard BEFORE INSERT OR UPDATE OR DELETE ON public.crm_payment_confirmations FOR EACH ROW EXECUTE FUNCTION klasse_private.saas_billing_crm_guard();
 CREATE OR REPLACE FUNCTION public.saas_billing_issue_due()
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE item record; n integer:=0;
@@ -202,7 +250,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.saas_billing_issue_due() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.saas_billing_issue_due() TO service_role;
-CREATE OR REPLACE FUNCTION public.saas_billing_submit(p_subscription uuid,p_payment uuid,p_charges uuid[],p_proof_path text)
+CREATE OR REPLACE FUNCTION public.saas_billing_submit(p_subscription uuid,p_payment uuid,p_charges uuid[],p_proof_path text,p_paid_on date)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a public.assinaturas%ROWTYPE; existing public.pagamentos_saas%ROWTYPE; n integer; total bigint; start_on date; end_on date; previous uuid[];
 BEGIN
@@ -211,6 +259,7 @@ BEGIN
  SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription FOR UPDATE;
  IF a.billing_first_due_on IS NULL OR a.status='cancelada' OR a.metodo_pagamento<>'transferencia'
  OR p_payment IS NULL OR p_charges IS NULL OR cardinality(p_charges) NOT BETWEEN 1 AND 24
+ OR p_paid_on IS NULL OR p_paid_on>(now() AT TIME ZONE 'Africa/Luanda')::date
  OR p_proof_path IS NULL OR p_proof_path NOT IN (
  a.escola_id::text||'/saas/'||p_payment::text||'/proof.pdf',
  a.escola_id::text||'/saas/'||p_payment::text||'/proof.png',
@@ -220,7 +269,7 @@ BEGIN
  IF FOUND THEN
    SELECT array_agg(charge_id ORDER BY charge_id) INTO previous FROM public.saas_billing_allocations WHERE payment_id=p_payment;
    IF existing.assinatura_id IS DISTINCT FROM a.id OR existing.escola_id IS DISTINCT FROM a.escola_id
-   OR existing.billing_proof_path IS DISTINCT FROM p_proof_path OR previous IS DISTINCT FROM ARRAY(SELECT x FROM unnest(p_charges) x ORDER BY x)
+   OR existing.billing_proof_path IS DISTINCT FROM p_proof_path OR existing.billing_paid_on IS DISTINCT FROM p_paid_on OR previous IS DISTINCT FROM ARRAY(SELECT x FROM unnest(p_charges) x ORDER BY x)
    THEN RAISE EXCEPTION 'SAAS_BILLING_RETRY_CONFLICT' USING ERRCODE='23514'; END IF;
    RETURN jsonb_build_object('ok',true,'payment_id',p_payment,'status',existing.status);
  END IF;
@@ -233,18 +282,20 @@ BEGIN
  AND NOT EXISTS(SELECT 1 FROM public.saas_billing_allocations al JOIN public.pagamentos_saas p ON p.id=al.payment_id
  WHERE al.charge_id=c.id AND p.status IN ('pendente','confirmado'));
  IF n<>cardinality(p_charges) OR total IS NULL OR total>2147483647 THEN RAISE EXCEPTION 'SAAS_BILLING_CHARGE_UNAVAILABLE' USING ERRCODE='23514'; END IF;
- INSERT INTO public.pagamentos_saas(id,assinatura_id,escola_id,valor_kz,metodo,status,billing_proof_path,periodo_inicio,periodo_fim)
- VALUES(p_payment,a.id,a.escola_id,total::integer,'transferencia','pendente',p_proof_path,start_on,end_on);
+ INSERT INTO public.pagamentos_saas(id,assinatura_id,escola_id,valor_kz,metodo,status,billing_proof_path,billing_paid_on,periodo_inicio,periodo_fim)
+ VALUES(p_payment,a.id,a.escola_id,total::integer,'transferencia','pendente',p_proof_path,p_paid_on,start_on,end_on);
  INSERT INTO public.saas_billing_allocations SELECT p_payment,x FROM unnest(p_charges) x;
  RETURN jsonb_build_object('ok',true,'payment_id',p_payment,'status','pendente');
 END $$;
-REVOKE ALL ON FUNCTION public.saas_billing_submit(uuid,uuid,uuid[],text) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION public.saas_billing_submit(uuid,uuid,uuid[],text) TO authenticated;
-CREATE OR REPLACE FUNCTION public.saas_billing_review(p_subscription uuid,p_payment uuid,p_confirm boolean)
+REVOKE ALL ON FUNCTION public.saas_billing_submit(uuid,uuid,uuid[],text,date) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.saas_billing_submit(uuid,uuid,uuid[],text,date) TO authenticated;
+CREATE OR REPLACE FUNCTION public.saas_billing_review(p_subscription uuid,p_payment uuid,p_confirm boolean,p_reason text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a public.assinaturas%ROWTYPE; p public.pagamentos_saas%ROWTYPE; target text; commission jsonb;
 BEGIN
  IF NOT klasse_private.crm_admin() OR p_confirm IS NULL THEN RAISE EXCEPTION 'SAAS_BILLING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription;
+ PERFORM 1 FROM public.escolas WHERE id=a.escola_id FOR UPDATE;
  SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription FOR UPDATE;
  SELECT * INTO p FROM public.pagamentos_saas WHERE id=p_payment AND assinatura_id=a.id AND escola_id=a.escola_id FOR UPDATE;
  IF NOT FOUND OR a.billing_first_due_on IS NULL OR p.billing_proof_path IS NULL OR
@@ -252,7 +303,8 @@ BEGIN
  target:=CASE WHEN p_confirm THEN 'confirmado' ELSE 'falhado' END;
  IF p.status=target THEN RETURN jsonb_build_object('ok',true,'already_reviewed',true); END IF;
  IF p.status<>'pendente' THEN RAISE EXCEPTION 'SAAS_BILLING_PAYMENT_ALREADY_REVIEWED' USING ERRCODE='23514'; END IF;
- UPDATE public.pagamentos_saas SET status=target,confirmado_por=auth.uid(),confirmado_em=now() WHERE id=p.id;
+ IF NOT p_confirm AND (nullif(btrim(p_reason),'') IS NULL OR length(p_reason)>500) THEN RAISE EXCEPTION 'SAAS_BILLING_REJECTION_REASON_REQUIRED' USING ERRCODE='22023'; END IF;
+ UPDATE public.pagamentos_saas SET status=target,confirmado_por=auth.uid(),confirmado_em=now(),billing_reject_reason=CASE WHEN p_confirm THEN NULL ELSE btrim(p_reason) END WHERE id=p.id;
  IF p_confirm THEN
    IF a.status='pendente' THEN UPDATE public.assinaturas SET status='activa' WHERE id=a.id; END IF;
    commission:=public.generate_partner_commission_for_saas_payment(p.id,auth.uid());
@@ -264,13 +316,14 @@ BEGIN
  VALUES(a.escola_id,auth.uid(),CASE WHEN p_confirm THEN 'BILLING_RECEIPT_CONFIRMED' ELSE 'BILLING_RECEIPT_REJECTED' END,'pagamentos_saas',p.id::text,jsonb_build_object('assinatura_id',a.id,'status',target,'amount_kz',p.valor_kz));
  RETURN jsonb_build_object('ok',true,'status',target,'partner_commission',commission);
 END $$;
-REVOKE ALL ON FUNCTION public.saas_billing_review(uuid,uuid,boolean) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION public.saas_billing_review(uuid,uuid,boolean) TO authenticated;
+REVOKE ALL ON FUNCTION public.saas_billing_review(uuid,uuid,boolean,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.saas_billing_review(uuid,uuid,boolean,text) TO authenticated;
 CREATE OR REPLACE FUNCTION public.saas_billing_workspace(p_school uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
-DECLARE a public.assinaturas%ROWTYPE; n integer; charges jsonb; payments jsonb; bank jsonb; today date:=(now() AT TIME ZONE 'Africa/Luanda')::date;
+DECLARE a public.assinaturas%ROWTYPE; n integer; charges jsonb; payments jsonb; bank jsonb; crm jsonb:='[]'::jsonb; today date:=(now() AT TIME ZONE 'Africa/Luanda')::date;
 BEGIN
  IF NOT klasse_private.crm_admin() AND NOT klasse_private.saas_school_billing_access(p_school) THEN RAISE EXCEPTION 'SAAS_BILLING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.escolas e WHERE e.id=p_school AND e.tenant_type='k12') THEN RETURN jsonb_build_object('state','not_applicable'); END IF;
  SELECT count(*) INTO n FROM public.assinaturas WHERE escola_id=p_school AND status<>'cancelada';
  IF n>1 THEN RETURN jsonb_build_object('state','reconciliation_required'); END IF;
  SELECT * INTO a FROM public.assinaturas WHERE escola_id=p_school AND status<>'cancelada';
@@ -280,12 +333,16 @@ BEGIN
  WHEN EXISTS(SELECT 1 FROM public.saas_billing_allocations al JOIN public.pagamentos_saas p ON p.id=al.payment_id WHERE al.charge_id=c.id AND p.status='pendente') THEN 'pending'
  WHEN c.due_on<today THEN 'overdue' ELSE 'open' END) ORDER BY c.due_on),'[]'::jsonb) INTO charges
  FROM public.saas_billing_charges c WHERE c.assinatura_id=a.id;
- SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'status',p.status,'valor_kz',p.valor_kz,'created_at',p.created_at,'periodo_inicio',p.periodo_inicio,'periodo_fim',p.periodo_fim,'proof_path',p.billing_proof_path,'from_crm',p.crm_payment_confirmation_id IS NOT NULL) ORDER BY p.created_at DESC),'[]'::jsonb) INTO payments
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'status',p.status,'valor_kz',p.valor_kz,'created_at',p.created_at,'periodo_inicio',p.periodo_inicio,'periodo_fim',p.periodo_fim,'proof_path',p.billing_proof_path,'from_crm',p.crm_payment_confirmation_id IS NOT NULL,'paid_on',p.billing_paid_on,'reject_reason',p.billing_reject_reason,'charge_ids',coalesce((SELECT jsonb_agg(al.charge_id) FROM public.saas_billing_allocations al WHERE al.payment_id=p.id),'[]'::jsonb)) ORDER BY p.created_at DESC),'[]'::jsonb) INTO payments
  FROM public.pagamentos_saas p WHERE p.assinatura_id=a.id AND p.escola_id=a.escola_id;
  SELECT jsonb_build_object('banco',s.banco,'titular',s.titular_conta,'iban',s.iban,'conta',s.numero_conta,'kwik',s.kwik_chave) INTO bank FROM public.super_admin_commercial_settings s ORDER BY s.updated_at DESC NULLS LAST LIMIT 1;
+ IF klasse_private.crm_admin() AND a.billing_first_due_on IS NULL THEN
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',x.id,'amount_kz',x.amount_kz,'paid_on',x.paid_on,'reference',x.reference) ORDER BY x.paid_on),'[]'::jsonb) INTO crm
+ FROM public.crm_payment_confirmations x WHERE x.kind='mensalidade' AND x.voided_at IS NULL AND EXISTS(SELECT 1 FROM public.onboarding_requests o WHERE o.escola_id=p_school AND o.crm_lead_id=x.crm_lead_id);
+ END IF;
  RETURN jsonb_build_object('state',CASE WHEN a.billing_first_due_on IS NULL THEN 'not_started' ELSE 'ready' END,
  'subscription',jsonb_build_object('id',a.id,'plano',a.plano,'ciclo',a.ciclo,'status',a.status,'valor_kz',a.valor_kz,'metodo_pagamento',a.metodo_pagamento,'data_renovacao',a.data_renovacao),
- 'charges',charges,'payments',payments,'bank',bank);
+ 'charges',charges,'payments',payments,'bank',bank,'crm_confirmations',crm);
 END $$;
 REVOKE ALL ON FUNCTION public.saas_billing_workspace(uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.saas_billing_workspace(uuid) TO authenticated;
