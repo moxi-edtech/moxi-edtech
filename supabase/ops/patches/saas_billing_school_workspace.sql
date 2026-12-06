@@ -167,6 +167,9 @@ BEGIN
    END IF;
    RETURN NEW;
  END IF;
+ IF OLD.billing_first_due_on IS NOT NULL AND NEW.status='cancelada' AND OLD.status IS DISTINCT FROM NEW.status AND current_user IN ('authenticated','anon','service_role') THEN
+   RAISE EXCEPTION 'SAAS_BILLING_USE_RENEW_OR_TERMINATION' USING ERRCODE='42501';
+ END IF;
  IF EXISTS(SELECT 1 FROM public.assinaturas WHERE billing_previous_contract_id=OLD.id) AND NEW.status IS DISTINCT FROM OLD.status THEN
    RAISE EXCEPTION 'SAAS_BILLING_RENEWED_CONTRACT_IMMUTABLE' USING ERRCODE='23514';
  END IF;
@@ -228,7 +231,7 @@ REVOKE ALL ON FUNCTION klasse_private.saas_billing_refresh_renewal(uuid) FROM PU
 -- Explicit first due and CRM payment mapping; no inference from date of receipt.
 CREATE OR REPLACE FUNCTION public.saas_billing_start(p_subscription uuid,p_first_due date,p_contract_start date,p_contract_months integer,p_crm_allocations jsonb DEFAULT '[]'::jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE a public.assinaturas%ROWTYPE; r public.crm_payment_confirmations%ROWTYPE; c public.saas_billing_charges%ROWTYPE;
+DECLARE a public.assinaturas%ROWTYPE; r public.crm_payment_confirmations%ROWTYPE;
  n integer; pid uuid; v_commission jsonb; v_count integer; v_end date; v_request public.onboarding_requests%ROWTYPE; v_terms jsonb; v_calendar jsonb; entry record; mapping jsonb; expected jsonb; actual jsonb; ids uuid[]:='{}'; imported integer:=0; v_start date; v_finish date;
 BEGIN
  IF NOT klasse_private.crm_admin() THEN RAISE EXCEPTION 'SAAS_BILLING_FORBIDDEN' USING ERRCODE='42501'; END IF;
@@ -447,37 +450,38 @@ GRANT EXECUTE ON FUNCTION public.saas_billing_review(uuid,uuid,boolean,text) TO 
 -- Explicit renewal after expiry. Preserve the old contract and its evidence.
 -- Outstanding obligations are not discarded; this conservative first version
 -- requires a settled previous term and no pending transfers.
-CREATE OR REPLACE FUNCTION public.saas_billing_renew(p_subscription uuid,p_months integer,p_plan public.app_plan_tier,p_amount integer,p_reference text)
+CREATE OR REPLACE FUNCTION public.saas_billing_renew(p_subscription uuid,p_months integer,p_plan public.app_plan_tier,p_amount integer,p_reference text,p_start_on date,p_first_due date)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a public.assinaturas%ROWTYPE; successor public.assinaturas%ROWTYPE; nid uuid; start_on date; end_on date;
 BEGIN
  IF NOT klasse_private.crm_admin() THEN RAISE EXCEPTION 'SAAS_BILLING_FORBIDDEN' USING ERRCODE='42501'; END IF;
- IF p_months IS NULL OR p_months NOT BETWEEN 1 AND 60 OR p_plan IS NULL OR p_amount IS NULL OR p_amount NOT BETWEEN 1 AND 100000000 OR nullif(btrim(p_reference),'') IS NULL OR length(p_reference)>200 THEN RAISE EXCEPTION 'SAAS_BILLING_RENEWAL_INVALID' USING ERRCODE='22023'; END IF;
+ IF p_start_on IS NULL OR p_first_due IS NULL OR p_months IS NULL OR p_months NOT BETWEEN 1 AND 60 OR p_plan IS NULL OR p_amount IS NULL OR p_amount NOT BETWEEN 1 AND 100000000 OR nullif(btrim(p_reference),'') IS NULL OR length(p_reference)>200 THEN RAISE EXCEPTION 'SAAS_BILLING_RENEWAL_INVALID' USING ERRCODE='22023'; END IF;
  SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription;
  PERFORM 1 FROM public.escolas WHERE id=a.escola_id FOR UPDATE;
  SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription FOR UPDATE;
  SELECT * INTO successor FROM public.assinaturas WHERE billing_previous_contract_id=a.id;
  IF FOUND THEN
-   IF successor.billing_contract_months IS DISTINCT FROM p_months OR successor.plano IS DISTINCT FROM p_plan OR successor.valor_kz IS DISTINCT FROM p_amount OR successor.billing_renewal_reference IS DISTINCT FROM btrim(p_reference) THEN RAISE EXCEPTION 'SAAS_BILLING_RENEWAL_CONFLICT' USING ERRCODE='23514'; END IF;
+   IF successor.billing_contract_months IS DISTINCT FROM p_months OR successor.plano IS DISTINCT FROM p_plan OR successor.valor_kz IS DISTINCT FROM p_amount OR successor.billing_renewal_reference IS DISTINCT FROM btrim(p_reference) OR successor.billing_contract_start_on IS DISTINCT FROM p_start_on OR successor.billing_first_due_on IS DISTINCT FROM p_first_due THEN RAISE EXCEPTION 'SAAS_BILLING_RENEWAL_CONFLICT' USING ERRCODE='23514'; END IF;
    RETURN jsonb_build_object('ok',true,'subscription_id',successor.id,'already_renewed',true);
  END IF;
  IF a.billing_contract_end_on IS NULL OR a.billing_contract_end_on>(now() AT TIME ZONE 'Africa/Luanda')::date OR a.status NOT IN ('activa','pendente') OR a.ciclo<>'mensal' OR a.metodo_pagamento<>'transferencia'
  OR NOT EXISTS(SELECT 1 FROM public.escolas e WHERE e.id=a.escola_id AND e.tenant_type='k12') OR (SELECT count(*) FROM public.assinaturas WHERE escola_id=a.escola_id AND status<>'cancelada')<>1
  THEN RAISE EXCEPTION 'SAAS_BILLING_RENEWAL_NOT_DUE' USING ERRCODE='23514'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.saas_billing_charges WHERE assinatura_id=a.id) OR EXISTS(SELECT 1 FROM public.saas_billing_charges c WHERE c.assinatura_id=a.id AND (SELECT b.confirmed FROM klasse_private.saas_billing_balance(c.id)b)<c.amount_kz) OR EXISTS(SELECT 1 FROM public.pagamentos_saas WHERE assinatura_id=a.id AND status='pendente') THEN RAISE EXCEPTION 'SAAS_BILLING_RENEWAL_UNSETTLED' USING ERRCODE='23514'; END IF;
- start_on:=(now() AT TIME ZONE 'Africa/Luanda')::date;
+ start_on:=p_start_on;
  end_on:=(start_on+make_interval(months=>p_months))::date;
+ IF start_on<a.billing_contract_end_on OR start_on>(now() AT TIME ZONE 'Africa/Luanda')::date OR p_first_due<start_on OR p_first_due>=end_on THEN RAISE EXCEPTION 'SAAS_BILLING_RENEWAL_INVALID' USING ERRCODE='22023'; END IF;
  UPDATE public.assinaturas SET status='cancelada' WHERE id=a.id;
  INSERT INTO public.assinaturas(escola_id,plano,ciclo,status,metodo_pagamento,data_inicio,data_renovacao,valor_kz,origem_registo,motivo_origem,billing_previous_contract_id,billing_renewal_reference)
  VALUES(a.escola_id,p_plan,'mensal','activa','transferencia',start_on::timestamp AT TIME ZONE 'Africa/Luanda',start_on::timestamp AT TIME ZONE 'Africa/Luanda',p_amount,'manual','Renovação contratual',a.id,btrim(p_reference)) RETURNING id INTO nid;
- UPDATE public.assinaturas SET billing_first_due_on=start_on,billing_contract_start_on=start_on,billing_contract_months=p_months,billing_contract_end_on=end_on WHERE id=nid;
+ UPDATE public.assinaturas SET billing_first_due_on=p_first_due,billing_contract_start_on=start_on,billing_contract_months=p_months,billing_contract_end_on=end_on WHERE id=nid;
  PERFORM klasse_private.saas_billing_issue(nid);
  PERFORM klasse_private.saas_billing_refresh_renewal(nid);
  INSERT INTO public.audit_logs(escola_id,user_id,acao,entity,entity_id,details) VALUES(a.escola_id,auth.uid(),'BILLING_CONTRACT_RENEWED','assinaturas',nid::text,jsonb_build_object('previous_contract_id',a.id,'start',start_on,'end',end_on,'amount_kz',p_amount,'reference',btrim(p_reference)));
  RETURN jsonb_build_object('ok',true,'subscription_id',nid);
 END $$;
-REVOKE ALL ON FUNCTION public.saas_billing_renew(uuid,integer,public.app_plan_tier,integer,text) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION public.saas_billing_renew(uuid,integer,public.app_plan_tier,integer,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.saas_billing_renew(uuid,integer,public.app_plan_tier,integer,text,date,date) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.saas_billing_renew(uuid,integer,public.app_plan_tier,integer,text,date,date) TO authenticated;
 CREATE OR REPLACE FUNCTION public.saas_billing_workspace(p_school uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE a public.assinaturas%ROWTYPE; n integer; charges jsonb; payments jsonb; bank jsonb; crm jsonb:='[]'::jsonb; v_calendar jsonb; contracts jsonb; today date:=(now() AT TIME ZONE 'Africa/Luanda')::date;
@@ -493,7 +497,7 @@ BEGIN
  WHEN b.reserved>0 THEN 'pending'
  WHEN c.due_on<today THEN 'overdue' WHEN c.due_on>today THEN 'future' ELSE 'open' END) ORDER BY c.due_on),'[]'::jsonb) INTO charges
  FROM public.saas_billing_charges c CROSS JOIN LATERAL klasse_private.saas_billing_balance(c.id)b WHERE c.escola_id=p_school AND (c.assinatura_id=a.id OR EXISTS(SELECT 1 FROM public.assinaturas z WHERE z.id=c.assinatura_id AND z.billing_contract_end_on IS NOT NULL AND z.status='cancelada'));
- SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'status',p.status,'valor_kz',p.valor_kz,'created_at',p.created_at,'periodo_inicio',p.periodo_inicio,'periodo_fim',p.periodo_fim,'proof_path',coalesce(p.billing_proof_path,CASE WHEN split_part(p.comprovativo_url,'/storage/v1/object/public/billing-proofs/',2) LIKE p.escola_id::text||'/%' THEN split_part(p.comprovativo_url,'/storage/v1/object/public/billing-proofs/',2) END),'from_crm',p.crm_payment_confirmation_id IS NOT NULL,'paid_on',p.billing_paid_on,'reject_reason',p.billing_reject_reason,'charge_ids',coalesce((SELECT jsonb_agg(al.charge_id) FROM public.saas_billing_allocations al WHERE al.payment_id=p.id),'[]'::jsonb)) ORDER BY p.created_at DESC),'[]'::jsonb) INTO payments
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'status',p.status,'valor_kz',p.valor_kz,'created_at',p.created_at,'periodo_inicio',p.periodo_inicio,'periodo_fim',p.periodo_fim,'proof_path',coalesce(p.billing_proof_path,CASE WHEN split_part(p.comprovativo_url,'/storage/v1/object/public/billing-proofs/',2) LIKE p.escola_id::text||'/%' THEN split_part(p.comprovativo_url,'/storage/v1/object/public/billing-proofs/',2) END),'from_crm',p.crm_payment_confirmation_id IS NOT NULL,'paid_on',p.billing_paid_on,'reject_reason',p.billing_reject_reason,'charge_ids',coalesce((SELECT jsonb_agg(al.charge_id) FROM public.saas_billing_allocations al WHERE al.payment_id=p.id),'[]'::jsonb),'allocations',coalesce((SELECT jsonb_agg(jsonb_build_object('charge_id',al.charge_id,'amount_kz',al.amount_kz)) FROM public.saas_billing_allocations al WHERE al.payment_id=p.id),'[]'::jsonb)) ORDER BY p.created_at DESC),'[]'::jsonb) INTO payments
  FROM public.pagamentos_saas p WHERE p.escola_id=a.escola_id AND (p.assinatura_id=a.id OR EXISTS(SELECT 1 FROM public.assinaturas z WHERE z.id=p.assinatura_id AND z.billing_contract_end_on IS NOT NULL AND z.status='cancelada'));
  SELECT coalesce(jsonb_agg(jsonb_build_object('id',z.id,'plano',z.plano,'valor_kz',z.valor_kz,'inicio',z.billing_contract_start_on,'fim',z.billing_contract_end_on) ORDER BY z.billing_contract_start_on DESC),'[]'::jsonb) INTO contracts FROM public.assinaturas z WHERE z.escola_id=p_school AND z.billing_contract_end_on IS NOT NULL AND z.status='cancelada';
  SELECT jsonb_build_object('banco',s.banco,'titular',s.titular_conta,'iban',s.iban,'conta',s.numero_conta,'kwik',s.kwik_chave) INTO bank FROM public.super_admin_commercial_settings s WHERE s.id=true;
