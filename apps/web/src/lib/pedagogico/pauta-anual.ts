@@ -1,4 +1,3 @@
-import { loadDocumentCurricularSelections, documentSubjectEligible } from "@/lib/academico/matricula-curricular"
 import { renderToBuffer, renderToStream, type DocumentProps } from "@react-pdf/renderer"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
@@ -110,7 +109,6 @@ export async function buildPautaAnualPayload({
     if (offset >= 9950) throw new Error("Turma excede o limite de emissão síncrona. Solicite emissão em lote.")
   }
   const matriculaIds = matriculaRows.map((row: any) => row.id)
-  const curricularSelections = await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds, true)
 
   const alunoInfo = new Map<
     string,
@@ -130,7 +128,6 @@ export async function buildPautaAnualPayload({
 
   const regime = await resolveRegimeAcademico(supabase, turmaId)
   if (regime.nivel_ensino === "eja" && regime.escala === "qualitativa") {
-    if ([...curricularSelections.values()].some(s=>s.revision)) throw new Error("Selecção curricular EJA ainda indisponível para emissão oficial.")
     const alunos: PautaAnualAlunoRow[] = []
     // Bounded concurrency: this is an official class document, not a dashboard.
     for (let offset = 0; offset < matriculaRows.length; offset += 5) {
@@ -186,10 +183,6 @@ export async function buildPautaAnualPayload({
     const mfds: Array<number | "-"> = []
 
     disciplinas.forEach((disciplina) => {
-      if (!documentSubjectEligible(curricularSelections,row.id,disciplina.id)) {
-        disciplinasNotas[disciplina.id]={mt1:"NF",mt2:"NF",mt3:"NF",mfd:"NF"}
-        return
-      }
       const key = `${row.id}:${disciplina.id}`
       const notas = boletimByAlunoDisc.get(key) ?? { t1: null, t2: null, t3: null }
       const mt1 = typeof notas.t1 === "number" ? Number(notas.t1.toFixed(2)) : "-"

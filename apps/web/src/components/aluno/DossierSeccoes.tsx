@@ -11,9 +11,6 @@ import type { AlunoServicoFinanceiro } from "@/lib/financeiro/servicosPagamento"
 import type { DossierRole } from "@/components/aluno/DossierAcoes";
 import { DossierHistoricoTimelineSection } from "@/components/aluno/DossierHistoricoTimelineSection";
 import { DossierHistoricoTransitadoSection as DossierHistoricoTransitadoSectionClient } from "@/components/aluno/DossierHistoricoTransitadoSection";
-import { CurricularSelectionDialog } from "@/components/aluno/CurricularSelectionDialog";
-import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
-import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 import { QuickEditField } from "@/components/aluno/QuickEditField";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { PushSettings } from "@/components/aluno/PushSettings";
@@ -24,11 +21,10 @@ import {
   getEscolaParamFromPath,
 } from "@/lib/navigation";
 
-export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged, showComplementary = true, canEditCurricular = false }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void; showComplementary?: boolean; canEditCurricular?: boolean }) {
+export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void }) {
   const router = useRouter();
   const p = aluno.perfil;
   const matricula = aluno.matricula_atual;
-  const complementary = showComplementary ? aluno.registo_complementar : undefined;
 
   const renderValue = (value?: string | null) =>
     value ? (
@@ -46,25 +42,6 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
   return (
     <div className="space-y-4">
       <PushSettings escolaId={aluno.perfil.escola_id} />
-      {showComplementary && aluno.curriculo_matricula && (
-        <section className="rounded-xl border border-border bg-card p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-foreground">Disciplinas da matrícula</h3>
-            {canEditCurricular && p.escola_id && matricula?.matricula_id && matricula.is_atual && (
-              <CurricularSelectionDialog key={matricula.matricula_id+":"+aluno.curriculo_matricula.revision} selection={aluno.curriculo_matricula} school={p.escola_id} student={aluno.id} enrollment={matricula.matricula_id}
-                onSaved={()=>{router.refresh();onNomeChanged?.();}} />
-            )}
-          </div>
-          <div className="divide-y divide-border">
-            {aluno.curriculo_matricula.items.map(item => (
-              <div key={item.offering_id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span className="text-foreground">{item.nome}</span>
-                <span className="text-xs text-muted-foreground">{item.obrigatoria ? "Obrigatória" : item.selected ? "Optativa · Seleccionada" : "Optativa · Não seleccionada"}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
       
       <div className="rounded-2xl border border-border bg-card p-4">
         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
@@ -135,12 +112,6 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
         </div>
       </div>
 
-      {complementary && (
-        <section className="rounded-xl border border-border bg-card p-4">
-          <h3 className="mb-3 text-sm font-semibold text-foreground">Dados complementares</h3>
-          <StudentRecordFields value={complementary.studentRecord} />
-        </section>
-      )}
       <div className="rounded-2xl border border-border bg-card p-4">
         <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Académico
@@ -160,19 +131,6 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
           </div>
         </div>
       </div>
-      {complementary?.intake.source && (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <h3 className="text-sm font-semibold text-foreground">Percurso declarado · {complementary.intake.ano_letivo}</h3>
-          {complementary.intake.conflict ? (
-            <p className="text-sm text-muted-foreground">Declarações divergentes. Consulte as fontes de origem.</p>
-          ) : (
-            <>
-              <p className="text-xs text-muted-foreground">{complementary.intake.source === "multiplas" ? "Admissão e importação" : complementary.intake.source === "importacao" ? "Importação" : "Admissão"}</p>
-              <IntakeContextFields value={complementary.intake.declaration} />
-            </>
-          )}
-        </section>
-      )}
     </div>
   );
 }

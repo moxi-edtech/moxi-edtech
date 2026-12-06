@@ -335,7 +335,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 6, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_informatica_gestao: [
@@ -372,7 +372,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 2, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_recursos_humanos: [
@@ -413,7 +413,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 4, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_secretariado: [
@@ -452,7 +452,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 6, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_financas: [
@@ -491,7 +491,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 2, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_comercio: [
@@ -531,7 +531,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 2, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   // ==========================================
@@ -570,7 +570,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 4, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_energia_eletrica: [
@@ -605,7 +605,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 4, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_mecanica_manut: [
@@ -639,7 +639,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 4, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_informatica_sistemas: [
@@ -673,7 +673,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Projecto Tecnológico", "12ª Classe", 4, "TECNICA", { tipo: "projeto" }),
 
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   // ==========================================
@@ -782,8 +782,8 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Tecnologias de Comando", "12ª Classe", 4, "TECNICA"),
     d("Projecto Tecnológico", "12ª Classe", 4, "TECNICA", { tipo: "projeto" }),
 
-    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA"),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA"),
   ],
 
   tec_energias_renovaveis: [
@@ -808,8 +808,8 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Eficiência Energética", "12ª Classe", 2, "TECNICA"),
     d("Projecto Tecnológico", "12ª Classe", 4, "TECNICA", { tipo: "projeto" }),
 
-    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA"),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA"),
   ],
 
   tec_geologia_petroleo: [
@@ -835,8 +835,8 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Geofísica", "12ª Classe", 3, "TECNICA"),
 
     d("Trabalhos de Campo", "13ª Classe", 8, "TECNICA"),
-    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA"),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA"),
   ],
 
   tec_perfuracao_producao: [
@@ -859,8 +859,8 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Inglês Técnico", "12ª Classe", 3, "TECNICA"),
 
     d("Trabalhos de Campo", "13ª Classe", 8, "TECNICA"),
-    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA"),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA"),
   ],
 
   tec_minas: [
@@ -882,8 +882,8 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Instrumentação e Controlo", "12ª Classe", 4, "TECNICA"),
 
     d("Trabalhos de Campo", "13ª Classe", 4, "TECNICA"),
-    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 16, "TECNICA", { tipo: "estagio" }),
+    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA"),
+    d("Estágio Curricular", "13ª Classe", 16, "TECNICA"),
   ],
 
   tec_producao_metalomecanica: [
@@ -904,8 +904,8 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Controlo da Qualidade", "12ª Classe", 3, "TECNICA"),
     d("Práticas Oficinais", "12ª Classe", 4, "TECNICA"),
 
-    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA"),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA"),
   ],
 
   // ==========================================
@@ -1033,7 +1033,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
 
     d("Gestão em Análises Clínicas", "13ª Classe", 4, "TECNICA"),
     d("Projecto Tecnológico", "13ª Classe", 4, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_saude_enfermagem: [
@@ -1075,7 +1075,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
 
     d("Gestão em Enfermagem", "13ª Classe", 4, "TECNICA"),
     d("Projecto Tecnológico", "13ª Classe", 4, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_saude_estomatologia: [
@@ -1115,7 +1115,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
 
     d("Gestão em Estomatologia", "13ª Classe", 4, "TECNICA"),
     d("Projecto Tecnológico", "13ª Classe", 4, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_saude_farmacia: [
@@ -1158,7 +1158,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
 
     d("Gestão em Farmácia", "13ª Classe", 4, "TECNICA"),
     d("Projecto Tecnológico", "13ª Classe", 4, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_saude_fisioterapia: [
@@ -1200,7 +1200,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
 
     d("Gestão em Fisioterapia", "13ª Classe", 4, "TECNICA"),
     d("Projecto Tecnológico", "13ª Classe", 4, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_saude_nutricao: [
@@ -1241,7 +1241,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
 
     d("Gestão em Nutrição", "13ª Classe", 4, "TECNICA"),
     d("Projecto Tecnológico", "13ª Classe", 4, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 
   tec_saude_radiologia: [
@@ -1281,7 +1281,7 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
 
     d("Gestão em Radiologia", "13ª Classe", 4, "TECNICA"),
     d("Projecto Tecnológico", "13ª Classe", 4, "TECNICA", { tipo: "projeto" }),
-    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "projeto" }),
   ],
 };
 

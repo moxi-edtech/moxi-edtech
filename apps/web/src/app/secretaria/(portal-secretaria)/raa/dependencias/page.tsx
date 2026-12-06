@@ -12,17 +12,6 @@ import {
 import Link from "next/link";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 
-type IntakeItem = {
-  aluno_id: string;
-  nome: string | null;
-  numero_processo: string | null;
-  declarations: string[];
-  sources: string[];
-  conflict: boolean;
-  official_count: number;
-};
-type IntakePage = { ano_letivo: number | null; total: number; items: IntakeItem[] };
-
 type Status = "pendente" | "em_recurso" | "resolvida_aprovada" | "resolvida_reprovada" | "cancelada";
 
 type Item = {
@@ -71,32 +60,19 @@ function StatusIcon({ status }: { status: Status }) {
 
 export default function DependenciasAcademicasPage() {
   const [items, setItems] = useState<Item[]>([]);
-  const [intake, setIntake] = useState<IntakePage | null>(null);
-  const [intakeUnavailable, setIntakeUnavailable] = useState(false);
-  const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState<"abertas" | "todas" | Status>("abertas");
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
 
-  const load = async (pageOffset = 0) => {
+  const load = async () => {
     setLoading(true);
     setMessage(null);
     try {
-      const query = new URLSearchParams({ include_intake: "1", intake_offset: String(pageOffset) });
-      const context = new URLSearchParams(window.location.search);
-      for (const key of ["aluno_id", "ano_letivo_id"]) {
-        const value = context.get(key);
-        if (value) query.set(key, value);
-      }
-      const response = await fetch(`/api/academico/raa/dependencias?${query.toString()}`, { cache: "no-store" });
+      const response = await fetch("/api/academico/raa/dependencias", { cache: "no-store" });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível carregar a fila.");
       setItems(Array.isArray(json.items) ? json.items : []);
-      setIntake(json.intake && Array.isArray(json.intake.items) ? json.intake : null);
-      setIntakeUnavailable(json.intake_unavailable === true);
-      setOffset(pageOffset);
     } catch (error) {
-      setIntake(null);
       setMessage(error instanceof Error ? error.message : "Não foi possível carregar a fila.");
     } finally {
       setLoading(false);
@@ -150,45 +126,6 @@ export default function DependenciasAcademicasPage() {
         </div>
       </section>
 
-      {intakeUnavailable && (
-        <p className="text-xs text-muted-foreground">Declarações de ingresso indisponíveis para este acesso.</p>
-      )}
-      {intake && (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-semibold text-foreground">Dependências declaradas{intake.ano_letivo ? ` · ${intake.ano_letivo}` : ""}</h2>
-              <p className="text-xs text-muted-foreground">Informações de ingresso por conferir no percurso académico.</p>
-            </div>
-            <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold">{intake.total} alunos</span>
-          </div>
-          {!intake.items.length && <p className="text-sm text-muted-foreground">Nenhuma declaração de dependência encontrada.</p>}
-          {intake.items.map((item) => (
-            <article key={item.aluno_id} className="space-y-2 rounded-xl border border-border p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-semibold text-foreground">{item.nome || "Aluno"}</p>
-                  {item.numero_processo && <p className="text-xs text-muted-foreground">Processo {item.numero_processo}</p>}
-                </div>
-                <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">{item.conflict ? "Declarações divergentes" : "Por conferir"}</span>
-              </div>
-              <p className="break-words text-sm text-foreground">{item.declarations.join(" · ")}</p>
-              <p className="text-xs text-muted-foreground">{item.sources.map((source) => source === "admissao" ? "Admissão" : "Importação").join(" / ")} · {item.official_count} registos oficiais do RAA neste ano</p>
-              <Link href={`/secretaria/alunos/${item.aluno_id}/editar`} className="inline-flex rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted">Consultar percurso do aluno</Link>
-            </article>
-          ))}
-          {intake.total > 50 && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">{offset + 1}–{offset + intake.items.length} de {intake.total}</span>
-              <div className="flex gap-2">
-                <button type="button" disabled={loading || offset === 0} onClick={() => void load(Math.max(0, offset - 50))} className="rounded-xl border border-border px-3 py-2 text-xs font-semibold disabled:opacity-50">Anterior</button>
-                <button type="button" disabled={loading || offset + 50 >= intake.total} onClick={() => void load(offset + 50)} className="rounded-xl border border-border px-3 py-2 text-xs font-semibold disabled:opacity-50">Seguinte</button>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
       <section className="rounded-xl border border-border bg-card p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -212,7 +149,7 @@ export default function DependenciasAcademicasPage() {
             </select>
             <button
               type="button"
-              onClick={() => void load(offset)}
+              onClick={() => void load()}
               className="rounded-lg border border-border p-2 text-muted-foreground"
               aria-label="Atualizar dependências"
             >

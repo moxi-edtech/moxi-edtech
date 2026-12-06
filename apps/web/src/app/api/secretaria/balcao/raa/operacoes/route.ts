@@ -7,7 +7,6 @@ import { resolveRegimeAcademico } from "@/lib/academico/regime-academico";
 import { readVerifiedAcademicTrimesters } from "@/lib/academico/read-verified-academic-trimesters";
 import { resolveAcademicYearContext, assertAcademicYearEntity } from "@/lib/academic-year/context";
 import { balcaoAcademicOperation, canManageBalcaoAcademic } from "@/lib/rematricula/balcao-academic-operation";
-import { isDocumentaryBalcaoRole, documentaryBalcaoOperation } from "@/lib/rematricula/raa-documentary-operation";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -29,7 +28,7 @@ async function context(req: NextRequest, matriculaId: string) {
   ]);
   if (membershipError || sourceError) return { response: json({ ok: false, error: "Não foi possível confirmar o contexto." }, 503) };
   if (!source?.turma_id || !source.session_id) return { response: json({ ok: false, error: "Matrícula de origem indisponível." }, 404) };
-  return { db, escolaId, source, userId: auth.user.id, canManage: canManageBalcaoAcademic(member?.papel), role: member?.papel };
+  return { db, escolaId, source, userId: auth.user.id, canManage: canManageBalcaoAcademic(member?.papel) };
 }
 function failed(error: unknown) {
   const e = error as { code?: string; status?: number; message?: string };
@@ -69,15 +68,7 @@ export async function GET(req: NextRequest) {
     const frequencies = canManage && regime.escala === "qualitativa"
       ? await db.rpc("balcao_eja_frequencias", { p_escola_id: escolaId, p_matricula_id: source.id }) : { data: [], error: null };
     if (frequencies.error) throw frequencies.error;
-    let professional = null;
-    if (regime.modalidade_tecnica === "formacao_media_tecnica_regular" && isDocumentaryBalcaoRole(ctx.role)) {
-      const { data, error } = await db.rpc("raa_professional_balcao_status_v1", { p_escola: escolaId, p_matricula: source.id });
-      if (error) {
-        // Readiness is additive: do not break the existing student dossier.
-        console.warn("[balcao/raa/professional]", { code: error.code });
-      } else professional = data;
-    }
-    return json({ ok: true, professional, hoje_angola: new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Luanda" }),
+    return json({ ok: true, hoje_angola: new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Luanda" }),
       frequencias: frequencies.data ?? [], turma_disciplinas: links.data ?? [], can_manage: canManage, source, regime, ano_ativo: year.status === "ACTIVE",
       periodos: periods, disciplinas: names.data ?? [], resultados: (results.data ?? []).map((r: { turma_disciplina_id: string }) => {
         const link = (links.data ?? []).find((d: { id: string }) => d.id === r.turma_disciplina_id);
@@ -89,41 +80,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const key = z.string().uuid().safeParse(req.headers.get("idempotency-key"));
-    const raw = await req.json().catch(() => null);
-    if (raw?.acao === "preparar_estagio") {
-      const parsed = z.object({ acao: z.literal("preparar_estagio"), matricula_id: z.string().uuid(),
-        turma_disciplina_id: z.string().uuid(), periodo_id: z.string().uuid() }).strict().safeParse(raw);
-      if (!key.success || !parsed.success) return json({ ok: false, error: "Confira o estágio e o período." }, 400);
-      const ctx = await context(req, parsed.data.matricula_id);
-      if (ctx.response) return ctx.response;
-      if (!isDocumentaryBalcaoRole(ctx.role)) return json({ ok: false, error: "Operação reservada à direção ou secretaria autorizada." }, 403);
-      const { data, error } = await (ctx.db as any).rpc("raa_prepare_stage_v1", {
-        p_escola: ctx.escolaId, p_matricula: ctx.source.id, p_td: parsed.data.turma_disciplina_id, p_periodo: parsed.data.periodo_id,
-      });
-      if (error || data?.ok !== true) {
-        const code = error?.code === "55P03" || error?.code === "40P01" ? "RAA_STAGE_RECONCILIATION_BUSY"
-          : data?.code ?? error?.message?.match(/RAA_STAGE_[A-Z_]+/)?.[0] ?? "RAA_STAGE_PREPARE_FAILED";
-        return json({ ok: false, code, error: code === "RAA_STAGE_REVIEW_EXISTING_EVIDENCE"
-          ? "Existem instrumentos ou documentos anteriores. A preparação não alterou esses registos."
-          : code === "RAA_STAGE_MODEL_REQUIRED" || code === "RAA_STAGE_COMPONENTS_INVALID" || code === "RAA_STAGE_WEIGHTS_INVALID"
-          ? "Confira o modelo de estágio nas configurações académicas."
-          : code === "RAA_STAGE_PERIOD_INVALID" ? "Seleccione um período oficial disponível."
-          : code === "RAA_STAGE_RECONCILIATION_BUSY" ? "Existem operações académicas em curso. Tente novamente."
-          : code === "RAA_STAGE_ACTIVATION_PENDING" ? "A avaliação de estágio ainda não está disponível."
-          : "Não foi possível preparar os instrumentos neste contexto." }, error?.code === "42501" ? 403 : 409);
-      }
-      return json(data);
-    }
-    const documentary = documentaryBalcaoOperation.safeParse(raw);
-    if (documentary.success) {
-      if (!key.success) return json({ ok: false, error: "Identificador da operação inválido." }, 400);
-      const ctx = await context(req, documentary.data.matricula_id);
-      if (ctx.response) return ctx.response;
-      const { handleDocumentaryBalcao } = await import("@/lib/rematricula/raa-documentary-balcao-server");
-      return handleDocumentaryBalcao({ db: ctx.db, escolaId: ctx.escolaId, alunoId: ctx.source.aluno_id,
-        role: ctx.role, body: documentary.data, key: key.data });
-    }
-    const parsed = balcaoAcademicOperation.safeParse(raw);
+    const parsed = balcaoAcademicOperation.safeParse(await req.json().catch(() => null));
     if (!key.success || !parsed.success) return json({ ok: false, error: !parsed.success ? parsed.error.issues[0]?.message : "Identificador da operação inválido." }, 400);
     const body = parsed.data;
     const ctx = await context(req, body.matricula_id);

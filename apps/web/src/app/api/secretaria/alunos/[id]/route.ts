@@ -10,11 +10,7 @@ import { applyKf2ListInvariants } from '@/lib/kf2'
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 import { AcademicYearContextError, resolveAcademicYearContext, type AcademicWorkspaceMode } from '@/lib/academic-year/context'
 
-import { studentRecordPatchSchema } from '@/lib/student-records/contract'
-import { studentIntakeProjectionSchema } from '@/lib/student-records/intake-context'
-
 const UpdateSchema = z.object({
-  student_record_patch: studentRecordPatchSchema.optional(),
   nome: z.string().trim().min(2, 'Informe o nome completo').max(160, 'Nome demasiado longo').optional(),
   nome_anterior: z.string().nullable().optional(),
   email: z.string().email('Email inválido').nullable().or(z.string().length(0)).optional(),
@@ -90,7 +86,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     let alunoQuery = s
       .from('alunos')
-      .select('id, nome, numero_processo, email, telefone, data_nascimento, sexo, bi_numero, tipo_documento, numero_documento, naturalidade, provincia, pai_nome, mae_nome, nif, endereco, responsavel, responsavel_nome, responsavel_contato, encarregado_nome, encarregado_telefone, encarregado_email, encarregado_relacao, telefone_responsavel, responsavel_financeiro_nome, responsavel_financeiro_nif, mesmo_que_encarregado, documentos, status, created_at, profile_id, escola_id, profiles:profiles!alunos_profile_id_fkey(user_id, email_real, email_auth, nome, telefone, data_nascimento, sexo, bi_numero, naturalidade, provincia, nif, encarregado_relacao, numero_processo_login)')
+      .select('id, nome, numero_processo, email, telefone, data_nascimento, sexo, bi_numero, tipo_documento, numero_documento, naturalidade, provincia, pai_nome, mae_nome, nif, endereco, responsavel, responsavel_nome, responsavel_contato, encarregado_nome, encarregado_telefone, encarregado_email, encarregado_relacao, telefone_responsavel, responsavel_financeiro_nome, responsavel_financeiro_nif, mesmo_que_encarregado, documentos, campos_extras, status, created_at, profile_id, escola_id, profiles:profiles!alunos_profile_id_fkey(user_id, email_real, email_auth, nome, telefone, data_nascimento, sexo, bi_numero, naturalidade, provincia, nif, encarregado_relacao, numero_processo_login)')
       .eq('id', alunoId)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -161,27 +157,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       (aluno as any).encarregado_telefone ||
       null
 
-    // Source declarations are private, scoped to the chosen year (or the current
-    // active calendar). Never expose another school's registration context.
-    let projection: z.infer<typeof studentIntakeProjectionSchema> | null = null
-    if (String((aluno as any).escola_id) === String(escolaFromProfile)) {
-      // NULL delegates active-year resolution to the authorized RPC. It can also
-      // supply civil metadata when no active calendar exists.
-      const { data: intake, error: intakeError } = await (s as any).rpc('student_year_intake_get', {
-        p_escola_id: escolaFromProfile, p_aluno_id: alunoId, p_ano_letivo_id: requestedAcademicYearId ?? null,
-      })
-      if (!intakeError) {
-        const parsed = studentIntakeProjectionSchema.safeParse(intake)
-        if (parsed.success) projection = parsed.data
-      }
-    }
-    const intakeContext = projection ? {
-      ano_letivo: projection.ano_letivo,
-      source: projection.source,
-      conflict: projection.conflict,
-      declaration: projection.declaration,
-    } : null
-
     return NextResponse.json({
       ok: true,
       item: {
@@ -213,15 +188,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         responsavel_financeiro_nif: (aluno as any).responsavel_financeiro_nif ?? dadosCandidato?.responsavel_financeiro_nif ?? null,
         mesmo_que_encarregado: (aluno as any).mesmo_que_encarregado ?? dadosCandidato?.mesmo_que_encarregado ?? null,
         documentos: (aluno as any).documentos ?? dadosCandidato?.documentos ?? {},
-        student_record: projection?.student_record ?? null,
-        intake_context: intakeContext,
+        campos_extras: (aluno as any).campos_extras ?? dadosCandidato?.campos_extras ?? {},
         turma_id: (matricula as any)?.turma_id ?? null,
         turma_nome: (turma as any)?.nome ?? null,
         turma_codigo: (turma as any)?.turma_codigo ?? null,
         classe_nome: (classe as any)?.nome ?? null,
         turma_curso: (curso as any)?.nome ?? null,
       }
-    }, { headers: { 'Cache-Control': 'private, no-store' } })
+    })
   } catch (e) {
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status })

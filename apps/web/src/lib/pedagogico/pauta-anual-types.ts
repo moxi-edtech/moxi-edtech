@@ -5,10 +5,10 @@ export type PautaAnualDisciplina = {
 }
 
 export type PautaAnualDisciplinaNotas = {
-  mt1: number | "-" | "NF"
-  mt2: number | "-" | "NF"
-  mt3: number | "-" | "NF"
-  mfd: number | "-" | "NF" | "S" | "NS"
+  mt1: number | "-"
+  mt2: number | "-"
+  mt3: number | "-"
+  mfd: number | "-" | "S" | "NS"
 }
 
 export type PautaAnualAlunoRow = {

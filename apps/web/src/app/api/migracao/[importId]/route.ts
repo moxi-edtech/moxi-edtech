@@ -69,23 +69,26 @@ export async function DELETE(request: Request, params: Params) {
   if (lookupError) return NextResponse.json({ error: "Não foi possível consultar a importação." }, { status: 500 });
   if (!item) return NextResponse.json({ error: "Importação não encontrada nesta escola." }, { status: 404 });
 
-  const { error: discardError } = await (scope.client as any).rpc("discard_student_import", {
-    p_import_id: scope.importId,
-    p_escola_id: scope.escolaId,
-  });
-  if (discardError) {
-    const status = discardError.code === "42501" ? 403 : ["40001", "40P01"].includes(discardError.code) ? 409 : 500;
-    return NextResponse.json({ error: status === 409 ? "Esta importação já tem dados associados e não pode ser eliminada." : "Não foi possível eliminar a importação." }, { status });
-  }
+  // Existing lifecycle: delete staging/errors before the parent. The import
+  // was already verified to belong to the requested, authorized school.
+  try {
+    await scope.client.from("import_errors").delete().eq("import_id", scope.importId);
+  } catch {}
+  try {
+    await scope.client.from("staging_alunos").delete().eq("import_id", scope.importId);
+  } catch {}
+  try {
+    if (item.storage_path) await scope.client.storage.from("migracoes").remove([item.storage_path]);
+  } catch {}
 
-  // Storage is not part of the PostgreSQL transaction. Never remove the file
-  // before committing the discard; a failed cleanup leaves only an orphan.
-  let storageCleanupPending = false;
-  if (item.storage_path) {
-    try {
-      const { error } = await scope.client.storage.from("migracoes").remove([item.storage_path]);
-      storageCleanupPending = Boolean(error);
-    } catch { storageCleanupPending = true; }
-  }
-  return NextResponse.json({ ok: true, storageCleanupPending });
+  const { data: deleted, error } = await scope.client
+    .from("import_migrations")
+    .delete()
+    .eq("id", scope.importId)
+    .eq("escola_id", scope.escolaId)
+    .select("id")
+    .maybeSingle();
+  if (error) return NextResponse.json({ error: "Não foi possível eliminar a importação." }, { status: 400 });
+  if (!deleted) return NextResponse.json({ error: "A importação já não está disponível." }, { status: 409 });
+  return NextResponse.json({ ok: true });
 }

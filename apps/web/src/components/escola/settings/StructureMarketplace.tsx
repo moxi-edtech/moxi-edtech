@@ -1183,7 +1183,7 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
   }, [openEditDisciplina, pendingDisciplines]);
 
   const handleUpdateAvaliacao = useCallback(
-    async (payload: { override: boolean; modeloId?: string | null; tipo?: 'trimestral' | 'estagio' | 'pap' }) => {
+    async (payload: { override: boolean; modeloId?: string | null }) => {
       if (!apiEscolaId) {
         error("Escola não identificada.");
         return;
@@ -1193,7 +1193,7 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
         const res = await fetch(`/api/escolas/${apiEscolaId}/cursos/${selectedCourseId}/avaliacao`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ override: payload.override, modelo_id: payload.modeloId ?? null, tipo: payload.tipo ?? 'trimestral' }),
+          body: JSON.stringify({ override: payload.override, modelo_id: payload.modeloId ?? null }),
         });
         const json = await res.json().catch(() => null);
         if (!res.ok || json?.ok === false) {

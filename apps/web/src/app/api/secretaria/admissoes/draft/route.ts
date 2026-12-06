@@ -6,9 +6,6 @@ import { requireRoleInSchool } from "@/lib/authz";
 import { recordAuditServer } from "@/lib/audit";
 import type { Json } from "~types/supabase";
 
-import { studentRecordPatchSchema } from '@/lib/student-records/contract';
-import { intakeContextSchema } from '@/lib/student-records/intake-context';
-
 const uuid = z.string().uuid();
 const emptyStringToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
@@ -73,8 +70,6 @@ const draftPayloadSchema = z
 
     documentos: z.record(z.string()).optional(),
     campos_extras: z.record(z.unknown()).optional(),
-    student_record_patch: studentRecordPatchSchema.optional(),
-    intake_context_patch: intakeContextSchema.optional(),
     ano_letivo: optionalNumber(z.coerce.number().int()),
 
     percentagem_desconto: optionalNumber(z.number().min(0).max(100)),

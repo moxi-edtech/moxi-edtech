@@ -31,7 +31,6 @@ export function BalcaoAcademicOperations({ matriculaId, preferredDisciplineId, p
   const [action, setAction] = useState<Action>("reabrir_periodo");
   const [discipline, setDiscipline] = useState("");
   const [period, setPeriod] = useState("");
-  const [stagePreparation, setStagePreparation] = useState<{ td: string; period: string; legacy: boolean } | null>(null);
   const [resultId, setResultId] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [componentId, setComponentId] = useState("");
@@ -166,22 +165,6 @@ export function BalcaoAcademicOperations({ matriculaId, preferredDisciplineId, p
     return { ...base, acao: "abrir_exame", tipo: examType, modalidade: mode, data_inicio: start, data_fim: end,
       componentes: codes.map((codigo) => ({ codigo: codigo as "escrita" | "oral" | "pratica", peso: 1 })) };
   }
-  async function prepareStage() {
-    if (saving || loading || !stagePreparation?.period || !ctx?.can_manage || !ctx.ano_ativo || !ctx.source.ativo) return;
-    const body = { acao: "preparar_estagio", matricula_id: ctx.source.id,
-      turma_disciplina_id: stagePreparation.td, periodo_id: stagePreparation.period };
-    setSaving(true); setError(""); setNotice("");
-    try {
-      const result = await request("/api/secretaria/balcao/raa/operacoes", { method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) });
-      if (!alive.current) return;
-      setStagePreparation(null);
-      setNotice(result.instrumentos_substituidos > 0 ? "Instrumentos de estágio regularizados." :
-        result.instrumentos_criados > 0 ? "Instrumentos de estágio preparados." : "Instrumentos de estágio já preparados.");
-      await load();
-    } catch (e) { if (alive.current) setError((e as Error).message); }
-    finally { if (alive.current) setSaving(false); }
-  }
   async function save() {
     if (saving || loading || !review || !ctx?.can_manage) return;
     const body = payload();
@@ -236,34 +219,6 @@ export function BalcaoAcademicOperations({ matriculaId, preferredDisciplineId, p
       {documentUrl && <a href={documentUrl} target="_blank" rel="noopener noreferrer" className={inputClass}>Abrir pauta publicada</a>}
       {correction && allowParticipantResolution && <button type="button" disabled={saving} onClick={() => onLancarNota(correction.trimester, correction.discipline)} className={inputClass}>Corrigir notas agora</button>}
       {recheckPending && <button type="button" disabled={saving} onClick={() => void recheck()} className={inputClass}>Verificar rematrícula sem repetir a operação</button>}
-      {ctx?.professional && <div className="space-y-3 rounded-xl border border-border p-3">
-        <h5 className="text-sm font-semibold">Avaliação profissional</h5>
-        {ctx.professional.componentes.map((component) => <div key={component.matriz_id + (component.turma_disciplina_id ?? "")} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-sm">
-          <div><p className="font-medium">{component.tipo === "estagio" ? "Estágio curricular" : "Projecto tecnológico"}</p>
-            <p className="text-xs text-muted-foreground">{component.estado === "sem_vinculo" ? "Disciplina por vincular" : component.modelo_estado === "legado_com_instrumentos" ? "Instrumentos anteriores por conferir" : component.avaliacoes === 0 ? "Avaliações por elaborar" : component.notas_registadas + "/" + component.avaliacoes + " notas registadas"}</p></div>
-          {component.tipo === "estagio" && component.turma_disciplina_id && ctx.can_manage && ctx.ano_ativo && ctx.source.ativo && ctx.source.status === "ativo" && ctx.professional?.estagio_activacao_bloqueada !== true && (component.avaliacoes === 0 || component.modelo_estado === "legado_com_instrumentos") && allowParticipantResolution && <button type="button" disabled={saving || loading} onClick={() => setStagePreparation({ td: component.turma_disciplina_id!, period: "", legacy: component.modelo_estado === "legado_com_instrumentos" })} className="min-h-10 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-klasse-gold-900 disabled:opacity-50">{component.modelo_estado === "legado_com_instrumentos" ? "Regularizar estágio" : "Preparar estágio"}</button>}
-          {component.estado === "pendente_registos" && component.modelo_estado !== "legado_com_instrumentos" && component.avaliacoes > 0 && ctx.turma_disciplinas.some(d => d.id === component.turma_disciplina_id && d.avaliacao_disciplina_id) && ctx.can_manage && ctx.ano_ativo && ctx.source.ativo && ctx.source.status === "ativo" && allowParticipantResolution && <button type="button" disabled={saving || loading} onClick={() => { const id = ctx.turma_disciplinas.find(d => d.id === component.turma_disciplina_id)?.avaliacao_disciplina_id; if (id) onLancarNota(null, id); }} className="min-h-10 rounded-xl border border-border px-3 py-2 text-sm font-medium">Conferir notas</button>}
-        </div>)}
-        {stagePreparation && <div className="space-y-2 rounded-xl border border-border p-3">
-          {stagePreparation.legacy && <p className="text-sm text-muted-foreground">Só serão substituídos instrumentos sem registos ou documentos associados.</p>}
-          <label className="block text-sm font-medium">Período de avaliação do estágio
-            <select className={inputClass + " mt-1 w-full"} value={stagePreparation.period} onChange={e => setStagePreparation(current => current ? { ...current, period: e.target.value } : null)}>
-              <option value="">Seleccionar período</option>
-              {ctx.periodos.map(p => <option key={p.id} value={p.id}>{p.numero}.º trimestre · {p.data_inicio} a {p.data_fim}</option>)}
-            </select>
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={saving || loading || !stagePreparation.period} onClick={() => void prepareStage()} className="min-h-10 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-klasse-gold-900 disabled:opacity-50">{stagePreparation.legacy ? "Regularizar instrumentos" : "Preparar instrumentos"}</button>
-            <button type="button" disabled={saving} onClick={() => setStagePreparation(null)} className={inputClass}>Cancelar</button>
-          </div>
-        </div>}
-        {ctx.professional.vinculos_por_reconciliar > 0 && <p className="text-xs text-muted-foreground">{ctx.professional.vinculos_por_reconciliar} vínculo(s) curricular(es) por conferir.</p>}
-        {ctx.professional.pap.estado !== "nao_aplicavel" && <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="font-medium">Prova de Aptidão Profissional</span>
-          <span className="text-muted-foreground">{ctx.professional.pap.estado === "publicada" ? ctx.professional.pap.nota + " valores · " + (ctx.professional.pap.decisao === "aprovado" ? "Aprovado" : "Não aprovado") : ctx.professional.pap.estado === "modelo_indisponivel" ? "Modelo PAP por configurar" : "Publicação ainda indisponível"}</span>
-        </div>}
-      </div>}
-      {ctx?.regime.modalidade_tecnica === "formacao_media_tecnica_regular" && !ctx.professional && <p className="text-sm text-muted-foreground">Resumo da avaliação profissional indisponível.</p>}
       {ctx && !ctx.can_manage && <p className="text-sm text-muted-foreground">A confirmação exige um perfil autorizado da secretaria ou direção.</p>}
       {ctx?.can_manage && !editable && <p className="text-sm text-muted-foreground">O fecho legal da matrícula ou do ano exige um processo de reabertura próprio. A autorização de período preserva esse fecho.</p>}
       {editable && ctx && !review && <>

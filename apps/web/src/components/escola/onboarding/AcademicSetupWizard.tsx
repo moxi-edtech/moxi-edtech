@@ -546,7 +546,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
         const [configRes, modelosRes] = await Promise.all([
           fetch(`/api/escola/${escolaParam}/admin/configuracoes/avaliacao-frequencia`, { cache: "no-store" }),
-          fetch(`/api/escolas/${escolaContextId}/modelos-avaliacao?tipo=trimestral&limit=50`, { cache: "no-store" }),
+          fetch(`/api/escolas/${escolaContextId}/modelos-avaliacao?limit=50`, { cache: "no-store" }),
         ]);
 
         const configJson = await configRes.json().catch(() => null);

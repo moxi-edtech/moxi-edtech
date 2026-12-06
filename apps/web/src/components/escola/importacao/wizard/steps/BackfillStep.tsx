@@ -22,8 +22,6 @@ type BackfillPreviewAPI = {
     cursos?: Array<{ codigo?: string; nome?: string }>;
     classes?: Array<{ numero?: number; nome?: string }>;
     turmas?: Array<{ nome: string }>;
-    blocked?: Array<{ turma_codigo: string; reason: string }>;
-    ignored_count?: number;
   };
   create?: { sessions?: number; courses?: number; classes?: number; turmas?: number };
 };
@@ -46,12 +44,11 @@ type BackfillPreview = {
 interface BackfillStepProps {
   importId: string;
   escolaId: string;
-  stagingRevision: string | null;
-  onNext: (registrationOnly?: boolean) => void;
+  onNext: () => void;
   onBack: () => void;
 }
 
-export default function BackfillStep({ importId, escolaId, stagingRevision, onNext, onBack }: BackfillStepProps) {
+export default function BackfillStep({ importId, escolaId, onNext, onBack }: BackfillStepProps) {
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [rawPreview, setRawPreview] = useState<BackfillPreviewAPI | null>(null);
@@ -89,7 +86,7 @@ export default function BackfillStep({ importId, escolaId, stagingRevision, onNe
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(`/api/migracao/${encodeURIComponent(importId)}/academico/backfill?escola_id=${encodeURIComponent(escolaId)}&staging_revision=${encodeURIComponent(stagingRevision ?? "")}`, { cache: "no-store" });
+      const res = await fetch(`/api/migracao/${encodeURIComponent(importId)}/academico/backfill?escola_id=${encodeURIComponent(escolaId)}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Falha ao analisar estrutura acadêmica.");
       const json = (await res.json()) as any;
       // Nosso endpoint retorna { ok, preview, create }
@@ -105,16 +102,17 @@ export default function BackfillStep({ importId, escolaId, stagingRevision, onNe
     try {
       setProcessing(true);
       setError(null);
-      const resStruct = await fetch(`/api/migracao/${encodeURIComponent(importId)}/academico/backfill?escola_id=${encodeURIComponent(escolaId)}&staging_revision=${encodeURIComponent(stagingRevision ?? "")}`, { method: "POST" });
+      const resStruct = await fetch(`/api/migracao/${encodeURIComponent(importId)}/academico/backfill?escola_id=${encodeURIComponent(escolaId)}`, { method: "POST" });
       if (!resStruct.ok) {
         const j = await resStruct.json().catch(() => ({}));
         throw new Error(j?.error || "Erro ao criar estrutura acadêmica.");
       }
-      // Curriculum offers belong to the official academic configuration flow; no separate unscoped write here.
-      const applied = await resStruct.json() as BackfillPreviewAPI;
-      const remaining = (applied.preview?.blocked?.length ?? 0) + (applied.preview?.ignored_count ?? 0);
-      if (!remaining) toastSuccess("Estrutura criada com sucesso.");
-      setSuccess(remaining === 0);
+      // Ofertas (opcional) — não falha o fluxo se der erro
+      try {
+        await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/academico/offers/backfill`, { method: "POST" });
+      } catch (_) {}
+      toastSuccess("Estrutura criada com sucesso.");
+      setSuccess(true);
       // Recarrega preview para refletir estado atual (opcional)
       fetchPreview();
     } catch (err: any) {
@@ -150,10 +148,7 @@ export default function BackfillStep({ importId, escolaId, stagingRevision, onNe
   }
 
   const counts = normalized?.counts || { sessions: 0, courses: 0, classes: 0, turmas: 0 };
-  const blocked = rawPreview?.preview?.blocked ?? [];
-  const ignoredCount = rawPreview?.preview?.ignored_count ?? 0;
-  const hasPending = blocked.length > 0 || ignoredCount > 0;
-  const nothingToCreate = counts.turmas === 0 && !hasPending;
+  const nothingToCreate = Object.values(counts).reduce((a, b) => a + b, 0) === 0;
 
   if (nothingToCreate && !success) {
     return (
@@ -166,7 +161,7 @@ export default function BackfillStep({ importId, escolaId, stagingRevision, onNe
           A estrutura acadêmica no ficheiro já existe na escola. Pode avançar diretamente para a matrícula.
         </p>
         <div className="mt-8">
-          <button onClick={() => onNext()} className="bg-klasse-gold text-klasse-gold-900 px-8 py-3 rounded-xl font-bold hover:brightness-95 transition shadow-lg">
+          <button onClick={onNext} className="bg-klasse-gold text-klasse-gold-900 px-8 py-3 rounded-xl font-bold hover:brightness-95 transition shadow-lg">
             Avançar para Matrículas <ArrowRight className="inline w-4 h-4 ml-2" />
           </button>
         </div>
@@ -182,7 +177,7 @@ export default function BackfillStep({ importId, escolaId, stagingRevision, onNe
         </div>
         <h2 className="text-2xl font-bold text-foreground">Análise Estrutural</h2>
         <p className="text-muted-foreground text-sm mt-2 max-w-xl mx-auto">
-          Identificámos as turmas que podem ser criadas e as que dependem da configuração académica.
+          Detetámos elementos no seu ficheiro Excel que ainda não existem na escola. Podemos criá-los automaticamente para si antes de matricular os alunos.
         </p>
       </div>
 
@@ -193,29 +188,15 @@ export default function BackfillStep({ importId, escolaId, stagingRevision, onNe
         <PreviewCard icon={School} label="Turmas" count={counts.turmas} items={normalized?.missing.turmas || []} color="teal" isSuccess={success} />
       </div>
 
-      {hasPending && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-semibold">Estrutura por configurar</p>
-          {ignoredCount > 0 && <p>{ignoredCount} linhas sem código de turma válido.</p>}
-          {blocked.length > 0 && <p className="mt-2">{blocked.length} turmas precisam de curso, classe e currículo publicados ou de revisão dos vínculos.</p>}
-          <ul className="mt-2 max-h-40 overflow-y-auto space-y-1">
-            {blocked.map(item => <li key={item.turma_codigo}>{item.turma_codigo}</li>)}
-          </ul>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button onClick={fetchPreview} className="rounded-xl border border-amber-300 px-3 py-2">Actualizar análise</button>
-            <button onClick={() => onNext(true)} className="rounded-xl bg-card border border-amber-300 px-3 py-2">Continuar apenas cadastro</button>
-          </div>
-        </div>
-      )}
       <div className="flex flex-col items-center justify-center pt-6 border-t border-border">
         {!success ? (
           <>
-            <p className="text-xs text-muted-foreground mb-4">Ao confirmar, apenas as turmas com estrutura pedagógica válida serão criadas.</p>
+            <p className="text-xs text-muted-foreground mb-4">Ao confirmar, vamos criar estes registos no banco de dados.</p>
             <div className="flex gap-4">
               <button onClick={onBack} className="px-6 py-3 rounded-xl border border-border text-muted-foreground font-bold text-sm hover:bg-muted transition">
                 Voltar
               </button>
-              <button onClick={handleExecute} disabled={processing || counts.turmas === 0} className="group bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-xl font-bold text-sm shadow-lg shadow-indigo-200 transition-all flex items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed">
+              <button onClick={handleExecute} disabled={processing} className="group bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-xl font-bold text-sm shadow-lg shadow-indigo-200 transition-all flex items-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed">
                 {processing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" /> A Criar Estrutura...
@@ -233,7 +214,7 @@ export default function BackfillStep({ importId, escolaId, stagingRevision, onNe
             <div className="flex items-center gap-2 text-emerald-600 font-bold mb-6 bg-emerald-50 px-4 py-2 rounded-lg border border-emerald-100">
               <CheckCircle2 className="w-5 h-5" /> Estrutura criada com sucesso!
             </div>
-            <button onClick={() => onNext()} className="bg-klasse-gold hover:brightness-95 text-klasse-gold-900 px-10 py-4 rounded-xl font-bold text-base shadow-xl hover:-translate-y-1 transition-all flex items-center gap-2">
+            <button onClick={onNext} className="bg-klasse-gold hover:brightness-95 text-klasse-gold-900 px-10 py-4 rounded-xl font-bold text-base shadow-xl hover:-translate-y-1 transition-all flex items-center gap-2">
               Prosseguir para Matrícula <ArrowRight className="w-5 h-5" />
             </button>
           </div>

@@ -1,12 +1,3 @@
-import type { CurricularSelection } from "@/lib/academico/matricula-curricular";
-import type { StudentRecordForm } from "@/lib/student-records/contract";
-import type { IntakeContextForm } from "@/lib/student-records/intake-context";
-
-export type DossierComplementaryRecord = {
-  studentRecord: StudentRecordForm;
-  intake: { ano_letivo: number | null; source?: "admissao" | "importacao" | "multiplas" | "conflito"; conflict: boolean; declaration: IntakeContextForm };
-};
-
 export type RawDossierPerfil = {
   nome_completo?: string | null;
   nome?: string | null;
@@ -143,8 +134,6 @@ export type DossierPendencia = {
 export type AlunoNormalizado = {
   id: string;
   perfil: DossierPerfil;
-  registo_complementar?: DossierComplementaryRecord;
-  curriculo_matricula?: CurricularSelection;
   historico: DossierMatricula[];
   financeiro: DossierFinanceiro;
   matricula_atual: DossierMatricula | null;

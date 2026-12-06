@@ -11,9 +11,6 @@ export const revalidate = 0;
 
 const querySchema = z.object({
   aluno_id: z.string().uuid().optional(),
-  ano_letivo_id: z.string().uuid().optional(),
-  intake_offset: z.coerce.number().int().min(0).max(1000000).optional(),
-  include_intake: z.literal("1").optional(),
   status: z.enum([
     "pendente",
     "em_recurso",
@@ -54,30 +51,6 @@ export async function GET(request: Request) {
       limit: 200,
     });
 
-    // Intake declarations are optional and never enter the official items/summary.
-    // Preserve the existing endpoint during the incremental database rollout.
-    let intake: unknown = null;
-    let intakeUnavailable = false;
-    if (parsed.data.include_intake === "1") {
-      const { data, error } = await supabase.rpc("raa_intake_dependencies", {
-        p_escola_id: escolaId,
-        p_ano_letivo_id: parsed.data.ano_letivo_id ?? null,
-        p_aluno_id: parsed.data.aluno_id ?? null,
-        p_offset: parsed.data.intake_offset ?? 0,
-      });
-      if (error) {
-        if (error.code === "PGRST202" || error.code === "42883" || error.code === "42501") {
-          intakeUnavailable = true;
-        } else {
-          // Do not fail the official RAA queue because of a source-read failure.
-          console.error("[raa-intake] projection unavailable", { code: error.code });
-          intakeUnavailable = true;
-        }
-      } else {
-        intake = data;
-      }
-    }
-
     const alunoIds = [...new Set(items.map((item) => item.aluno_id))];
     const { data: alunos } = alunoIds.length
       ? await supabase
@@ -90,7 +63,6 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       ok: true,
-      ...(parsed.data.include_intake === "1" ? { intake, intake_unavailable: intakeUnavailable } : {}),
       summary: {
         total: items.length,
         abertas: items.filter((item) =>

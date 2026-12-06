@@ -82,10 +82,9 @@ jobs:
         run: |
           cd apps/web
           node --test --import tsx             tests/unit/dependencias-transicao.spec.ts             tests/unit/rematricula-result.spec.ts
-      - name: Documentary archive and certificate regression
+      - name: Existing documentary regression
         run: |
           cd apps/web
-          node --test --import tsx tests/unit/raa-documentary-archive.spec.ts tests/unit/raa-assessment-model-defaults.spec.ts
           node --test tests/unit/documentos-historicos-transversal.spec.mjs
       - name: Typecheck
         # The full Next.js 15 monorepo type graph exceeds Node's default

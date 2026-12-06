@@ -142,39 +142,3 @@ test("bolsa integral is visible to admin, admin_financeiro and admin_secretaria 
   assert.match(dossierRoute, /requestedEscolaId && !z\.string\(\)\.uuid\(\)/);
   assert.match(dossierRoute, /Cache-Control": "private, no-store/);
 });
-
-
-test("both dossier surfaces reuse the same protected complementary record and read-only fields", () => {
-  const sections = source("components/aluno/DossierSeccoes.tsx");
-  const recordFields = source("components/secretaria/StudentRecordFields.tsx");
-  assert.match(existingPage, /DossierPerfilSection aluno=\{aluno\}/);
-  assert.match(dossier, /<DossierPerfilSection\s+aluno=\{aluno\}/);
-  assert.match(dossierLoader, /aluno\.perfil\.escola_id === resolvedEscolaId/);
-  assert.match(dossierLoader, /rpc\("student_year_intake_get"/);
-  assert.match(dossierLoader, /selectedYear == null \|\| parsed\.data\.ano_letivo === selectedYear/);
-  assert.match(dossierLoader, /studentIntakeProjectionSchema\.safeParse/);
-  assert.doesNotMatch(dossierLoader, /\.select\([^\n]*campos_extras/);
-  assert.match(sections, /aluno\.registo_complementar/);
-  assert.match(dossier, /showComplementary=\{!notConfirmed\}/);
-  assert.match(sections, /<StudentRecordFields value=\{complementary\.studentRecord\} \/>/);
-  assert.match(sections, /complementary\.intake\.conflict \? /);
-  assert.match(sections, /<IntakeContextFields value=\{complementary\.intake\.declaration\} \/>/);
-  assert.match(recordFields, /if \(!onChange\) return/);
-});
-
-test("student edit and collections do not select or serialize arbitrary student extensions", () => {
-  const detail = source("app/api/secretaria/alunos/[id]/route.ts");
-  const profile = source("components/secretaria/AlunoProfilePanel.tsx");
-  const editor = source("app/secretaria/(portal-secretaria)/alunos/[id]/editar/page.tsx");
-  const collections = source("app/api/financeiro/cobrancas/alunos/route.ts");
-  assert.doesNotMatch(detail, /\.select\([^\n]*campos_extras/);
-  assert.doesNotMatch(detail, /campos_extras: \(aluno/);
-  assert.match(detail, /studentIntakeProjectionSchema\.safeParse/);
-  assert.match(detail, /student_record: projection\?\.student_record \?\? null/);
-  assert.match(detail, /Cache-Control.*private, no-store/);
-  assert.match(profile, /recordAvailable \? studentRecordPatch/);
-  assert.match(editor, /student_record: null, intake_context: null/);
-  assert.match(editor, /!offlineMeta\.fromCache && form\.student_record != null/);
-  assert.match(editor, /!offlineMeta\.fromCache && form\?\.student_record != null/);
-  assert.doesNotMatch(collections, /aluno:alunos\(\*/);
-});

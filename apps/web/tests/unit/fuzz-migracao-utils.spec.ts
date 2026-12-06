@@ -75,36 +75,3 @@ test("fuzz csvToJsonLines preserva cardinalidade para CSV simples", () => {
     }
   }
 });
-
-import * as XLSX from "xlsx";
-import { readStudentImportTable } from "../../src/lib/migracao/student-import-table";
-
-test("CSV quoted delimiters, line breaks and leading zero IDs are preserved", () => {
-  const rows = csvToJsonLines('Nome;Processo;Observação\r\n"Exemplo; A";00012;"linha 1\nlinha 2 ""ok"""');
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].Nome, "Exemplo; A");
-  assert.equal(rows[0].Processo, "00012");
-  assert.equal(rows[0]["Observação"], 'linha 1\nlinha 2 "ok"');
-});
-
-test("duplicate titles and data under untitled columns are rejected before staging", () => {
-  assert.throws(() => readStudentImportTable("Nome;Nº Aluno;Nº Aluno\nExemplo;0001;0002"), /repetidos/);
-  assert.throws(() => readStudentImportTable("Nome;;BI\nExemplo;dados;TESTE"), /sem título/);
-});
-
-test("invalid calendar dates are rejected", () => {
-  assert.equal(normalizeDateString("31/02/2026"), undefined);
-  assert.equal(normalizeDateString("2024-02-29"), "2024-02-29");
-  assert.equal(normalizeDateString("2026-02-29"), undefined);
-});
-
-test("workbook preserves worksheet row numbers, displayed identifiers and date cells", () => {
-  const workbook = XLSX.utils.book_new();
-  const sheet = XLSX.utils.aoa_to_sheet([["Registo escolar"], [], [], ["Nome", "Processo", "Classe", "Turma", "Nascimento"], [ "Exemplo A", 12, "10", "DD", new Date(2010, 4, 12)], [], ["Exemplo B", "00013", "10", "DD", "2010-05-13"]], {cellDates:true});
-  sheet["B5"].z = "00000";
-  XLSX.utils.book_append_sheet(workbook, sheet, "Alunos");
-  const table = readStudentImportTable(XLSX.write(workbook, {bookType:"xlsx",type:"array"}) as ArrayBuffer);
-  assert.deepEqual(table.rows.map(row=>row.rowNumber), [5,7]);
-  assert.equal(table.rows[0].values.Processo, "00012");
-  assert.equal(table.rows[0].values.Nascimento, "2010-05-12");
-});

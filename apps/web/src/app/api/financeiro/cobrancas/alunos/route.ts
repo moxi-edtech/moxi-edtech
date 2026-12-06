@@ -39,7 +39,7 @@ export async function GET(request: Request) {
 
     let mensalidadesQuery = supabase
       .from('mensalidades')
-      .select('aluno_id, valor, data_vencimento, aluno:alunos(nome, telefone_responsavel, telefone, email, responsavel_nome, matriculas!inner(turma:turmas(nome)))')
+      .select('*, aluno:alunos(*, matriculas!inner(turma:turmas(nome)))')
       .eq('escola_id', escolaId)
       .in('status', ['pendente', 'pago_parcial'])
       .lte('data_vencimento', today)

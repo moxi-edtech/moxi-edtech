@@ -154,7 +154,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       cursoId: turma.curso_id,
       classeId: turma.classe_id,
       matriz,
-      turmaDisciplinaId: turmaDisciplina.id,
     })
 
     const componentesAtivos = buildComponentesAtivos(modelo.componentes)
