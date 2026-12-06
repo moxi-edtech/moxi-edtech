@@ -1,4 +1,4 @@
-# Aprovação necessária — Agent 3
+# Aprovação recebida — Agent 3
 run_id: 7fd56000-2d26-4c86-9c11-a273cf72599d
 timestamp: 2026-12-06
 
@@ -47,3 +47,6 @@ Commit com mensagem `APPROVE: 7fd56000-2d26-4c86-9c11-a273cf72599d`.
 
 ## Como rejeitar
 Commit com mensagem `REJECT: 7fd56000-2d26-4c86-9c11-a273cf72599d [motivo]`.
+
+## Autorização
+Aprovação explícita do utilizador na conversa de 06-12-2026: `APPROVE: 7fd56000-2d26-4c86-9c11-a273cf72599d`. Registada pelo executor; limitada ao lote forward.sql e respectivo rollback da revisão indicada. Não dispensa os gates de produção.
