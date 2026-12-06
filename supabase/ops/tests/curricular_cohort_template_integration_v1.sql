@@ -35,6 +35,7 @@ GRANT SELECT,UPDATE ON public.cursos,public.classes TO authenticated;
 ALTER TABLE public.turmas ADD COLUMN turma_codigo text, ADD COLUMN letra text,
  ADD COLUMN is_classe_exame boolean DEFAULT false, ADD COLUMN regime_docencia text DEFAULT 'pluridocencia',
  ADD COLUMN tempo_lectivo_minutos integer;
+\ir ../../migration_candidates/curricular_turma_personalizada_v1.sql
 \ir ../../migration_candidates/curricular_cohort_duplication_v1.sql
 
 INSERT INTO public.curriculum_presets VALUES('fixture_cohort','TST','Synthetic model','ESG_PUNIV');
@@ -76,6 +77,8 @@ BEGIN
  r:=public.gerar_turmas_from_curriculo(aid(1),c,2026,options,'fixture-valid');
  IF (r->>'turmas_criadas')::int<>2 OR (r->>'turma_disciplinas_criadas')::int<>6 THEN RAISE EXCEPTION 'GENERATION_FAILED %',r; END IF;
  a:=(r->'turmas'->0->>'id')::uuid; b:=(r->'turmas'->1->>'id')::uuid;
+ IF EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE turma_id IN(a,b) AND personalizada_turma IS DISTINCT FROM false)
+ THEN RAISE EXCEPTION 'EXISTING_OFFERS_MISCLASSIFIED_AS_CUSTOM'; END IF;
  IF EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
  WHERE (td.turma_id=a AND cm.disciplina_id=fr) OR (td.turma_id=b AND cm.disciplina_id=en))
  THEN RAISE EXCEPTION 'GENERATOR_MIXED_COHORT'; END IF;

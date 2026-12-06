@@ -119,3 +119,13 @@ ajustes, versão alterada rejeitada, alternativa incompatível e rollback. O tes
 de concorrência matrícula/publicação também passou; é um fixture sintético e não
 substitui teste autenticado ou validação de permissões reais. Esta revisão do
 candidato de duplicação não foi instalada em homologação.
+
+### Identidade de oferta personalizada
+
+O candidato `curricular_turma_personalizada_v1.sql`, aprovado no run
+`DFCF8A67-DEED-44FF-9B73-D755DCD95DEE`, adiciona um indicador que inicia em
+`false`. O fixture PostgreSQL 17 passou e verificou que as ofertas existentes
+não são automaticamente classificadas como personalizadas. O candidato ainda
+não foi instalado. Nenhuma oferta é copiada por causa deste indicador: faltam
+escrita autorizada e auditada, validação contra alternativas rejeitadas e
+integração dos leitores que exigem matriz publicada antes de ativar o fluxo.
