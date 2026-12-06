@@ -48,3 +48,21 @@ test("database protects all paths including SECURITY DEFINER onboarding installe
   assert.match(sql, /MATRIX_CURRICULUM_BINDING_MISMATCH/);
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.klasse_guard_class_identity_v1/);
 });
+
+
+const turmaRoute = readFileSync(resolve(root, "src/app/api/escolas/[id]/turmas/route.ts"), "utf8");
+
+test("individual turma creation derives course from the existing tenant class", () => {
+  assert.match(turmaRoute, /let resolvedCursoId = curso_id/);
+  assert.match(turmaRoute, /\.from\('classes'\)[\s\S]*?\.eq\('escola_id', userEscolaId\)[\s\S]*?\.eq\('id', classe_id\)/);
+  assert.match(turmaRoute, /curso_id && curso_id !== classe\.curso_id/);
+  assert.match(turmaRoute, /resolvedCursoId = classe\.curso_id/);
+  assert.match(turmaRoute, /curso_id: String\(resolvedCursoId\)/);
+  assert.match(turmaRoute, /curso_id: resolvedCursoId,/);
+});
+
+test("individual turma creation rejects mismatched academic contexts", () => {
+  assert.match(turmaRoute, /classe\.ano_letivo_id !== writeContext\.anoLetivoId/);
+  assert.match(turmaRoute, /\.eq\('id', writeContext\.anoLetivoId\)\s*\.eq\('ano', Number\(ano_letivo\)\)/);
+  assert.match(turmaRoute, /if \(anoError\) throw anoError/);
+});
