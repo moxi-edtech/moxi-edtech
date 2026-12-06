@@ -64,7 +64,39 @@ CREATE TABLE public.candidaturas(id uuid);
 CREATE TABLE public.staging_alunos(id uuid);
 CREATE TABLE public.import_migrations(id uuid);
 CREATE TABLE public.profiles(user_id uuid);
-CREATE TABLE public.audit_logs(user_id uuid);
+CREATE TABLE public.audit_logs(user_id uuid,entity text,before jsonb,after jsonb);
+CREATE OR REPLACE FUNCTION public.audit_redact_jsonb(p_entity text, p_payload jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'pg_catalog', 'public', 'extensions'
+AS $function$
+DECLARE
+  redacted jsonb := p_payload;
+BEGIN
+  IF redacted IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  redacted := redacted
+    - 'bi_numero'
+    - 'nif'
+    - 'email'
+    - 'telefone'
+    - 'telefone_responsavel'
+    - 'encarregado_telefone'
+    - 'responsavel_contato'
+    - 'encarregado_email'
+    - 'numero_processo'
+    - 'numero_processo_legado'
+    - 'codigo_ativacao'
+    - 'usuario_auth_id'
+    - 'dados_candidato';
+
+  RETURN redacted;
+END;
+$function$;
+
 CREATE TABLE public.escola_usuarios(user_id uuid);
 CREATE TABLE public.professores(profile_id uuid);
 CREATE OR REPLACE FUNCTION public.get_user_export_json(p_user_id uuid)
@@ -112,4 +144,13 @@ DO $$ BEGIN
  IF (SELECT campos_extras FROM public.alunos WHERE id='00000000-0000-0000-0000-000000000020') IS DISTINCT FROM '{"operation_key":"preserve","student_record_v1":{"encarregado_profissao":"Docente"}}'::jsonb THEN RAISE EXCEPTION 'LEGACY_MUTATED'; END IF;
  IF NOT has_column_privilege('service_role','public.alunos','campos_extras','SELECT') OR NOT has_function_privilege('service_role','public.get_user_export_json(uuid)','EXECUTE') THEN RAISE EXCEPTION 'SERVICE_CONTRACT_LOST'; END IF;
 END $$;
+DO $DECLARE r jsonb; BEGIN
+ r:=public.audit_redact_jsonb('alunos','{"nome":"Synthetic","email":"hidden","campos_extras":{"operation_key":"preserve","student_record_v1":{"encarregado_profissao":"PRIVATE_SENTINEL"}}}');
+ IF r::text LIKE '%PRIVATE_SENTINEL%' OR (r->'campos_extras') ? 'student_record_v1' OR r?'email'
+ OR r#>>'{campos_extras,operation_key}' IS DISTINCT FROM 'preserve' OR r->>'nome' IS DISTINCT FROM 'Synthetic'
+ THEN RAISE EXCEPTION 'AUDIT_PRIVATE_NAMESPACE_EXPOSED_OR_LEGACY_LOST'; END IF;
+ IF public.audit_redact_jsonb('alunos',NULL) IS NOT NULL THEN RAISE EXCEPTION 'AUDIT_NULL_REGRESSION'; END IF;
+ IF public.audit_redact_jsonb('alunos','{"campos_extras":null}') IS DISTINCT FROM '{"campos_extras":null}'::jsonb THEN RAISE EXCEPTION 'AUDIT_NULL_EXTRAS_REGRESSION'; END IF;
+ IF public.audit_redact_jsonb('other','{"campos_extras":{"student_record_v1":"legacy"}}') IS DISTINCT FROM '{"campos_extras":{"student_record_v1":"legacy"}}'::jsonb THEN RAISE EXCEPTION 'AUDIT_UNRELATED_ENTITY_CHANGED'; END IF;
+END $;
 SELECT 'STUDENT_COLUMN_BOUNDARY_FIXTURE_PASSED';

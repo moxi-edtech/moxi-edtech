@@ -51,4 +51,22 @@ DO $$ DECLARE r text; t text; BEGIN
   IF has_function_privilege(r,'public.get_user_export_json(uuid)','EXECUTE') THEN RAISE EXCEPTION 'STUDENT_EXPORT_BOUNDARY_FAILED' USING ERRCODE='42501'; END IF;
  END LOOP;
 END $$;
+-- The same-school audit reader must not bypass the private column boundary.
+-- Preserve the existing audit event and legacy redaction; remove only the new
+-- supplementary namespace from before/after snapshots before persistence.
+DO $audit_boundary$
+DECLARE ddl text;
+BEGIN
+ IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.audit_redact_jsonb(text,jsonb)')) IS DISTINCT FROM '6d06416e6a82b4a1eb96b85d0a9ba8da'
+ THEN RAISE EXCEPTION 'STUDENT_AUDIT_REDACTION_BASELINE_CHANGED' USING ERRCODE='42501'; END IF;
+ IF EXISTS(SELECT 1 FROM public.audit_logs
+  WHERE entity='alunos' AND ((before->'campos_extras') ? 'student_record_v1' OR (after->'campos_extras') ? 'student_record_v1'))
+ THEN RAISE EXCEPTION 'STUDENT_PRIVATE_AUDIT_HISTORY_REVIEW_REQUIRED' USING ERRCODE='42501'; END IF;
+ SELECT pg_get_functiondef('public.audit_redact_jsonb(text,jsonb)'::regprocedure) INTO ddl;
+ IF strpos(ddl,'  RETURN redacted;')=0 THEN RAISE EXCEPTION 'STUDENT_AUDIT_REDACTION_ANCHOR_MISSING'; END IF;
+ EXECUTE replace(ddl,'  RETURN redacted;',$redact$  IF p_entity='alunos' AND jsonb_typeof(redacted->'campos_extras')='object' THEN
+    redacted := redacted #- '{campos_extras,student_record_v1}';
+  END IF;
+  RETURN redacted;$redact$);
+END $audit_boundary$;
 COMMIT;
