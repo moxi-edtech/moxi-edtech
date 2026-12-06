@@ -90,3 +90,16 @@ permanecem no backlog apresentado na PR até serem revistos com evidência próp
   Copiar uma oferta de outra alternativa como extra pode contradizer a escolha
   curricular e os validadores de matrícula; distinguir essa divergência de uma
   personalização legítima antes de permitir a cópia automática.
+
+### Aplicação incremental em homologação — 2026-12-06
+
+- Aprovação `FA3C7DE3-765F-47AA-8B29-E74941A0B434`: candidato
+  `curricular_cohort_resolution_v1.sql`, SHA-256
+  `c205958b44d654b4c5126b87538300866af4b18f4074f199b2a00a590d42cd50`.
+- Aplicado ao projeto `klasse-homologacao`, migration
+  `20261206191205_curricular_cohort_resolution_homologacao_v1`. Consulta posterior
+  confirmou as duas colunas, a função de resolução e EXECUTE para `authenticated`,
+  sem EXECUTE para `anon`.
+- Duplicação ainda não instalada. Essas verificações não provam permissões RLS
+  efectivas, sessões reais, percurso HTTP, nem preservação de ofertas adicionais.
+  Outros candidatos e homologação completa continuam pendentes.
