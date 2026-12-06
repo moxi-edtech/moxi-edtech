@@ -3,6 +3,8 @@
 import { createClient } from "@/utils/supabase/server";
 import { revalidatePath } from "next/cache";
 import { parseTurmaCode } from "@/lib/turma";
+import { validarCurriculoParaTurma } from "@/lib/academico/turma-gate";
+import { parseCohortChoices, type CohortChoices } from "@/lib/admission/curricular-cohort";
 
 // Tipos do Payload que vem do Formulário
 interface ValidateTurmaPayload {
@@ -22,6 +24,8 @@ interface ValidateTurmaPayload {
   sala?: string;
   capacidade: number;
   ano_letivo: string;
+  ano_letivo_id?: string;
+  opcoes_curriculares_turma?: CohortChoices;
 
   turma_codigo: string; // "TEC_GEST-10-M-A"
   is_classe_exame?: boolean;
@@ -81,6 +85,60 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
   const letraNormalizada = (payload.letra || "A").toString().trim() || "A";
 
   try {
+    // Creation and ordinary edits both require an existing class.
+    if (!finalClasseId) {
+      throw new Error("Seleccione uma classe existente.");
+    }
+    if (finalClasseId) {
+      const { data: classe, error: classeError } = await supabase
+        .from("classes")
+        .select("id, curso_id, ano_letivo_id")
+        .eq("escola_id", payload.escola_id)
+        .eq("id", finalClasseId)
+        .maybeSingle();
+      if (classeError) throw classeError;
+      if (!classe?.curso_id || (finalCursoId && finalCursoId !== classe.curso_id) ||
+          (payload.ano_letivo_id && classe.ano_letivo_id && classe.ano_letivo_id !== payload.ano_letivo_id)) {
+        throw new Error("Seleccione uma classe válida para este curso e ano letivo.");
+      }
+      finalCursoId = classe.curso_id;
+    }
+    if (payload.id) {
+      const { data: existing, error } = await supabase.from("turmas")
+        .select("id, status_validacao, curso_id, classe_id, ano_letivo")
+        .eq("escola_id", payload.escola_id).eq("id", payload.id).maybeSingle();
+      if (error) throw error;
+      if (!existing || existing.status_validacao !== 'ativo' || existing.curso_id !== finalCursoId || existing.classe_id !== finalClasseId || existing.ano_letivo !== Number(payload.ano_letivo)) {
+        throw new Error("Seleccione uma turma activa da estrutura académica existente.");
+      }
+    }
+    let newAcademicYearId: string | undefined;
+    if (!payload.id) {
+      if (!payload.ano_letivo_id || !finalCursoId || !finalClasseId) {
+        throw new Error("Seleccione a classe e o ano letivo.");
+      }
+      const { data: year, error: yearError } = await supabase
+        .from("anos_letivos")
+        .select("id")
+        .eq("escola_id", payload.escola_id)
+        .eq("id", payload.ano_letivo_id)
+        .eq("ano", Number(payload.ano_letivo))
+        .eq("ativo", true)
+        .maybeSingle();
+      if (yearError) throw yearError;
+      if (!year) throw new Error("Seleccione um ano letivo activo.");
+      newAcademicYearId = year.id;
+      const gate = await validarCurriculoParaTurma(supabase as any, {
+        escola_id: payload.escola_id,
+        curso_id: finalCursoId,
+        classe_id: finalClasseId,
+        ano_letivo: payload.ano_letivo,
+      });
+      if (!gate.ok) throw new Error(gate.error);
+      if (parseCohortChoices(payload.opcoes_curriculares_turma ?? {}) === null) {
+        throw new Error("Escolha as disciplinas da turma.");
+      }
+    }
     if (!finalCursoId && !cursoCodigoHint && !cursoNomeHint) {
       throw new Error("Informe ou sugira um curso para a turma (curso_id é obrigatório).");
     }
@@ -225,6 +283,7 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
     capacidade_maxima: payload.capacidade,
     is_classe_exame: payload.is_classe_exame ?? false,
     ano_letivo: Number(payload.ano_letivo),
+    ...(newAcademicYearId ? { ano_letivo_id: newAcademicYearId, session_id: newAcademicYearId, opcoes_curriculares_turma: payload.opcoes_curriculares_turma ?? {} } : {}),
     turma_codigo: payload.turma_codigo,
     status_validacao: 'ativo', // APROVAÇÃO!
     updated_at: new Date().toISOString()
@@ -238,6 +297,7 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
         .from("turmas")
         .update(turmaData)
         .eq("id", payload.id)
+        .eq("escola_id", payload.escola_id)
         .select()
         .single();
     } else {

@@ -8,20 +8,18 @@ const root = existsSync(resolve(process.cwd(), 'apps/web'))
   : resolve(process.cwd(), '../..');
 const source = (file: string) => readFileSync(resolve(root, file), 'utf8');
 
-test('instalação de disciplinas filtra escola, ano UUID, curso, classe e matriz publicada', () => {
+test('instalação delega ao orquestrador e não escreve vínculos a partir do cliente', () => {
   const src = source('apps/web/src/lib/academico/curriculum-apply.ts');
-  const sync = src.slice(src.indexOf('async function syncTurmaDisciplinasFromMatriz('),
-    src.indexOf('async function createCurriculoDraft('));
-  assert.match(sync, /\.eq\("escola_id", escolaId\)/);
-  assert.match(sync, /\.eq\("ano_letivo_id", anoLetivoId\)/);
-  assert.match(sync, /\.eq\("curso_id", cursoId\)/);
-  assert.match(sync, /\.eq\("status", "published"\)/);
-  assert.match(sync, /\.in\("classe_id", classeIds\)/);
-  assert.match(sync, /\.in\("curso_curriculo_id", \[\.\.\.curriculoPorClasse\.values\(\)\]\)/);
-  assert.match(sync, /curriculoPorClasse\.get\(m\.classe_id\) !== m\.curso_curriculo_id/);
-  assert.match(sync, /m\.avaliacao_disciplina_id \?\? m\.disciplina_id/);
-  assert.match(sync, /avaliacao_disciplina_id: item\.avaliacaoDisciplinaId/);
-  assert.doesNotMatch(sync, /ignoreDuplicates: false/);
+  const sql = source('supabase/migration_candidates/curriculum_template_first_atomic.sql');
+  assert.match(src, /\.rpc\("curriculo_install_orchestrated"/);
+  assert.match(src, /p_escola_id: escolaId/);
+  assert.match(src, /p_ano_letivo_id: anoLetivoId/);
+  assert.match(src, /p_generate_turmas: false/);
+  assert.doesNotMatch(src, /\.(insert|upsert|update|delete)\(/);
+  assert.match(sql, /cc\.ano_letivo_id = p_ano_letivo_id/);
+  assert.match(sql, /c\.escola_id = v_escola_id/);
+  assert.match(sql, /public\.gerar_turmas_from_curriculo\(/);
+  assert.match(sql, /public\.curriculo_publish\(/);
 });
 
 test('onboarding não usa o ano civil para criar turmas ou matrizes sem ano canónico', () => {

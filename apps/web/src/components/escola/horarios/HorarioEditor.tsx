@@ -36,6 +36,7 @@ type CurriculoDisciplinaItem = {
   carga_horaria_semanal: number;
   base_weekly_hours?: number | null;
   classificacao?: "core" | "complementar" | "optativa" | null;
+  grupo_opcao_turma?: string | null;
   periodos_ativos?: number[] | null;
   entra_no_horario?: boolean | null;
   is_avaliavel?: boolean | null;
@@ -392,6 +393,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         carga_horaria_semanal: primary.carga_horaria_semanal ?? 0,
         base_weekly_hours: baseWeeklyHours,
         classificacao: primary.classificacao ?? null,
+
+        grupo_opcao_turma: primary.grupo_opcao_turma ?? null,
         periodos_ativos: primary.periodos_ativos ?? null,
         entra_no_horario: primary.entra_no_horario ?? true,
         is_avaliavel: primary.is_avaliavel ?? true,
@@ -1345,6 +1348,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               carga_horaria_semanal: payload.carga_horaria_semanal,
               carga_horaria: payload.carga_horaria_semanal,
               classificacao: payload.classificacao,
+                grupo_opcao_turma: payload.grupo_opcao_turma,
               is_avaliavel: true,
               area: payload.area ?? null,
               periodos_ativos: payload.periodos_ativos,
@@ -1461,6 +1465,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       codigo: target.codigo,
       carga_horaria_semanal: suggestedHours,
       classificacao: target.classificacao ?? (target.is_core ? "core" : "complementar"),
+
+      grupo_opcao_turma: target.grupo_opcao_turma ?? null,
       entra_no_horario: target.entra_no_horario ?? true,
       is_avaliavel: target.is_avaliavel ?? true,
       conta_para_media_med: target.conta_para_media_med ?? true,
@@ -1887,6 +1893,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               periodo_mode: disciplina.periodos_ativos?.length ? "custom" : "ano",
               carga_horaria_semanal: disciplina.carga_horaria_semanal,
               classificacao: disciplina.classificacao ?? (disciplina.is_core ? "core" : "complementar"),
+
+              grupo_opcao_turma: disciplina.grupo_opcao_turma ?? null,
               entra_no_horario: disciplina.entra_no_horario ?? true,
               is_avaliavel: disciplina.is_avaliavel ?? true,
               conta_para_media_med: disciplina.conta_para_media_med ?? true,
@@ -1901,7 +1909,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           })()}
           existingCodes={curriculoDisciplinas.map((d) => d.codigo)}
           existingNames={curriculoDisciplinas.map((d) => d.nome)}
-          existingDisciplines={curriculoDisciplinas.map((d) => ({ id: d.id, nome: d.nome, codigo: d.codigo }))}
+          existingDisciplines={curriculoDisciplinas.map((d) => ({ id: d.id, nome: d.nome, codigo: d.codigo, grupo_opcao_turma: d.grupo_opcao_turma }))}
           classOptions={curriculoClasses}
           disciplineSelector={{
             label: "Disciplina do currículo",

@@ -1,6 +1,7 @@
 // academicSetupTypes.ts (ou lib/onboarding/types.ts)
 
 import type { Dispatch, SetStateAction } from "react";
+import {validPresetCohortPlan} from "@/lib/admission/curricular-cohort";
 import type { CurriculumKey, CurriculumDisciplineBlueprint } from "@/lib/onboarding";
 import type { CourseType } from "@/lib/courseTypes";
 import type {
@@ -22,6 +23,8 @@ export interface MatrixRow {
   cursoKey: CurriculumKey;
   cursoTipo?: CourseType; // NOVO: tipo do curso
   cursoNome?: string; // NOVO: nome do curso
+  subjectOptionsByPresetId?: Record<string,{classification:'core'|'complementar'|'optativa';group?:string|null}>;
+  turmaChoices?: Partial<Record<'manha'|'tarde'|'noite',Record<string,string>[]>>;
 }
 
 export interface TurnosState {
@@ -147,4 +150,11 @@ export interface AcademicStep2Props {
   anoLetivo: number;
   curriculumOverrides: Record<string, number>;
   onCurriculumOverridesChange: Dispatch<SetStateAction<Record<string, number>>>;
+}
+
+export function onboardingChoicesComplete(matrix:readonly MatrixRow[],turnos:TurnosState):boolean {
+ return matrix.every(row=>(["manha","tarde","noite"] as const).every(shift=>{
+  const label=shift==="manha"?"Manhã":shift==="tarde"?"Tarde":"Noite";
+  return validPresetCohortPlan(row.subjectOptionsByPresetId??{},row.turmaChoices?.[shift],turnos[label]?row[shift]:0);
+ }));
 }

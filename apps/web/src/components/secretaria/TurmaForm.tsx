@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, AlertCircle, Wand2, Check, Save } from "lucide-react";
 import { parseTurmaCode, findCursoIdByFuzzy as findCursoBySigla, findClasseByNum, normalizeTurmaCode } from "@/lib/turma";
 import { saveAndValidateTurma } from "@/features/turmas/actions";
+import { cohortGroupLabel, initialCohortChoices, loadPublishedCohortGroups, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 
 import { TurmaItem } from "~/types/turmas";
@@ -18,6 +19,10 @@ interface ItemSelect {
   codigo?: string;
   status?: string;
   curriculum_key?: string;
+  curso_id?: string | null;
+  numero?: number | null;
+  ano_letivo_id?: string | null;
+  ano_letivo?: number;
 }
 
 interface TurmaFormProps {
@@ -110,6 +115,26 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
   const [sessions, setSessions] = useState<ItemSelect[]>([]);
   const [cursos, setCursos] = useState<ItemSelect[]>([]);
   const [classes, setClasses] = useState<ItemSelect[]>([]);
+  const isNew = !initialData?.id;
+  const selectedClass = classes.find(c => c.id === classeId);
+  const inheritedCourse = selectedClass?.curso_id ?? "";
+  const cohortKey = isNew && inheritedCourse && classeId && sessionId ? [inheritedCourse, classeId, sessionId].join(":") : "";
+  const [cohort, setCohort] = useState<{key: string; groups: CohortGroup[]; choices: CohortChoices; error?: string} | null>(null);
+  useEffect(() => {
+    if (!cohortKey) { setCohort(null); return; }
+    let current = true;
+    setCohort(null);
+    loadPublishedCohortGroups(escolaId, inheritedCourse, sessionId).then(byClass => {
+      if (!current) return;
+      const groups = byClass[classeId];
+      if (!groups) throw new Error("Publique o currículo desta classe antes de criar a turma.");
+      setCohort({key: cohortKey, groups, choices: initialCohortChoices(groups)});
+    }).catch(err => {
+      if (current) setCohort({key: cohortKey, groups: [], choices: {}, error: err instanceof Error ? err.message : "Não foi possível carregar as disciplinas."});
+    });
+    return () => { current = false; };
+  }, [cohortKey, escolaId, inheritedCourse, classeId, sessionId]);
+  const cohortReady = !isNew || Boolean(cohortKey && cohort?.key === cohortKey && !cohort.error && validCohortChoices(cohort.groups, cohort.choices));
 
   // evita spam de auto-fill repetido no mesmo código
   const lastAutofillCodigoRef = useRef<string>("");
@@ -123,7 +148,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
   );
 
   const isDraft = useMemo(
-    () => !initialData || initialData.status_validacao === "rascunho" || !initialData.status_validacao,
+    () => !initialData,
     [initialData]
   );
 
@@ -344,7 +369,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
     let nextIsClasseExame = isClasseExame;
 
     // 1) Curso
-    if (!nextCursoId || force) {
+    if (!isNew && (!nextCursoId || force)) {
       const foundId = findCursoBySigla(info, cursos);
       if (foundId && foundId !== nextCursoId) {
         nextCursoId = foundId;
@@ -353,7 +378,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
     }
 
     // 2) Classe
-    if (!nextClasseId || force) {
+    if (!isNew && (!nextClasseId || force)) {
       const foundId = findClasseByNum(info.classeNum, classes);
       if (foundId && foundId !== nextClasseId) {
         nextClasseId = foundId;
@@ -479,13 +504,14 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
       if (!turno) throw new Error("Selecione um turno.");
 
       const info = parserInfo || parseTurmaCode(codigoNorm);
-      const cursoSelecionado = cursos.find((c) => c.id === cursoId);
+      const cursoSelecionado = cursos.find((c) => c.id === (isNew ? inheritedCourse : cursoId));
       const cursoCodigoSugerido = info?.siglaCurso || codigoNorm.split("-")[0] || "";
       const cursoNomeSugerido = cursoSelecionado?.nome || info?.cursoSugeridoNome || "";
       const curriculumKey = cursoSelecionado?.curriculum_key || info?.curriculumKey || null;
       const classeNumeroSugerido = info?.classeNum ? Number(info.classeNum) : undefined;
 
-      let resolvedCursoId = cursoId;
+      if (isNew && (!selectedClass || !inheritedCourse || !cohortReady)) throw new Error("Seleccione a classe e as disciplinas da turma.");
+      let resolvedCursoId = isNew ? inheritedCourse : cursoId;
       if (!resolvedCursoId) {
         const foundId = findCursoBySigla(info, cursos);
         if (foundId) {
@@ -499,7 +525,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
       }
 
       const sessionObj = sessions.find((s) => s.id === sessionId);
-      const anoLetivoStr = extractAnoLetivoFromSessionName(sessionObj?.nome);
+      const anoLetivoStr = sessionObj?.ano_letivo ? String(sessionObj.ano_letivo) : extractAnoLetivoFromSessionName(sessionObj?.nome);
 
       // Scaffolding: se não tem classeId, cria pelo código ou nome
       let nomeClasseParaCriar: string | undefined = undefined;
@@ -531,7 +557,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
         curriculum_key: curriculumKey || undefined,
         classe_id: classeId || undefined,
         classe_nome: nomeClasseParaCriar,
-        classe_num: classeNumeroParaCriar ?? classeNumeroSugerido,
+        classe_num: isNew ? selectedClass?.numero ?? null : classeNumeroParaCriar ?? classeNumeroSugerido,
 
         nome_turma: nome,
         letra,
@@ -539,6 +565,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
         sala,
         capacidade: Number(capacidade),
         ano_letivo: anoLetivoStr,
+        ...(isNew ? { ano_letivo_id: sessionId, opcoes_curriculares_turma: cohort?.choices ?? {} } : {}),
 
         turma_codigo: codigoNorm,
         is_classe_exame: isClasseExame,
@@ -562,7 +589,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
 
       await saveAndValidateTurma(payload);
 
-      success("Turma validada e ativada com sucesso.");
+      success(isNew ? "Turma criada com sucesso." : "Turma actualizada com sucesso.");
       onSuccess();
     } catch (e: unknown) {
       console.error(e);
@@ -585,7 +612,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* Banner */}
-      {isDraft && (
+      {isDraft && !isNew && (
         <div
           className={[
             "p-4 rounded-xl border flex gap-3 transition-colors",
@@ -709,23 +736,28 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label htmlFor="classeId" className="block text-xs font-bold text-foreground mb-1">
-            Classe (Ano)
+            Classe
           </label>
           <select
             id="classeId"
             name="classeId"
             value={classeId}
-            onChange={(e) => setClasseId(e.target.value)}
+            required={isNew}
+            onChange={(e) => {
+              const id = e.target.value;
+              setClasseId(id);
+              if (isNew) setCursoId(classes.find(c => c.id === id)?.curso_id ?? "");
+            }}
             className="w-full px-3 py-2 border border-border rounded-xl text-sm bg-card focus:ring-4 focus:ring-amber/20 focus:border-amber outline-none"
           >
             <option value="">Selecione...</option>
-            {classes.map((c) => (
+            {classes.filter(c => !isNew || (c.curso_id && (!c.ano_letivo_id || !sessionId || c.ano_letivo_id === sessionId))).map((c) => (
               <option key={c.id} value={c.id}>
-                {c.nome}
+                {c.nome}{isNew ? ` — ${cursos.find(course => course.id === c.curso_id)?.nome ?? ""}` : ""}
               </option>
             ))}
           </select>
-          {!classeId && isDraft && (
+          {!isNew && !classeId && isDraft && (
             <p className="text-[10px] text-amber-700 mt-1">
               ⚠️ Se deixar vazio, o sistema criará a classe automaticamente baseada no código (ex: &quot;10&quot;).
             </p>
@@ -754,6 +786,12 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
         </div>
 
         <div className="md:col-span-2">
+          {isNew ? (
+            <div className="rounded-xl border border-border bg-muted/30 p-3 text-sm">
+              <span className="block text-xs font-medium text-muted-foreground">Curso</span>
+              {cursos.find(c => c.id === inheritedCourse)?.nome ?? "Seleccione a classe"}
+            </div>
+          ) : <>
           <label htmlFor="cursoId" className="block text-xs font-bold text-foreground mb-1">
             Curso Associado *
           </label>
@@ -780,7 +818,27 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
               <Check className="w-3 h-3" /> Curso detectado via código: {normalizeCodigo(turmaCodigo).split("-")[0] || ""}.
             </p>
           )}
+          </>}
         </div>
+        {isNew && cohortKey && (
+          <div className="md:col-span-2 space-y-3">
+            {cohort?.key !== cohortKey ? <p className="text-sm text-muted-foreground">A carregar disciplinas...</p> : cohort.error ? <p role="alert" className="text-sm text-red-600">{cohort.error}</p> : <>
+              <p className="text-sm text-muted-foreground">Disciplinas herdadas do currículo da classe.</p>
+              {cohort.groups.map(group => (
+                <label key={group.key} className="block text-sm font-medium">
+                  {cohortGroupLabel(group.key)}
+                  <select required value={cohort.choices[group.key] ?? ""} onChange={e => {
+                    const value = e.target.value;
+                    setCohort(prev => prev?.key === cohortKey ? {...prev, choices: {...prev.choices, [group.key]: value}} : prev);
+                  }} className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:ring-4 focus:ring-klasse-gold/20">
+                    <option value="">Seleccione...</option>
+                    {group.options.map(option => <option key={option.id} value={option.id}>{option.nome}</option>)}
+                  </select>
+                </label>
+              ))}
+            </>}
+          </div>
+        )}
       </div>
 
       {error && (
@@ -904,7 +962,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
         </button>
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || !cohortReady || (!isNew && initialData?.status_validacao !== "ativo")}
           className="px-6 py-2 bg-amber text-white rounded-xl text-sm font-bold hover:brightness-95 disabled:opacity-70 flex items-center gap-2 shadow-sm transition-all active:scale-95"
         >
           {loading ? (
@@ -913,7 +971,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
             </>
           ) : (
             <>
-              <Save className="w-4 h-4" /> {isDraft ? "Aprovar e Ativar" : "Salvar Turma"}
+              <Save className="w-4 h-4" /> {isNew ? "Criar turma" : "Guardar turma"}
             </>
           )}
         </button>
