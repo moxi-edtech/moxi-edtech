@@ -14,6 +14,11 @@ type YearCount = {
 
 export type CutoverHealthStatus = "OK" | "WARN" | "BLOCKED";
 
+export type CutoverHealthContext = {
+  from_session_id: string;
+  to_session_id: string;
+};
+
 export type CutoverHealthReport = {
   status: CutoverHealthStatus;
   can_cutover: boolean;
@@ -21,6 +26,9 @@ export type CutoverHealthReport = {
   generated_at: string;
   active_year: ActiveAno;
   previous_year: ActiveAno;
+  source_year: ActiveAno;
+  target_year: ActiveAno;
+  context_valid: boolean;
   metrics: {
     turmas_session_id_null: number;
     matriculas_session_id_null: number;
@@ -196,7 +204,8 @@ async function countSpecificYear(
 
 export async function buildCutoverHealthReport(
   supabase: SupabaseClient<Database>,
-  escolaId: string
+  escolaId: string,
+  context?: CutoverHealthContext
 ): Promise<CutoverHealthReport> {
   const technicalErrors: string[] = [];
   let activeAnoRes: QueryResult = {};
@@ -218,7 +227,7 @@ export async function buildCutoverHealthReport(
         .maybeSingle(),
       supabase
         .from("anos_letivos")
-        .select("id,ano,data_inicio,data_fim", { count: "exact" })
+        .select("id,ano,ativo,data_inicio,data_fim", { count: "exact" })
         .eq("escola_id", escolaId)
         .order("ano", { ascending: true }),
       supabase
@@ -283,6 +292,17 @@ export async function buildCutoverHealthReport(
     ? { id: String(previousYearRow.id), ano: Number(previousYearRow.ano), ativo: Boolean(previousYearRow.ativo) }
     : null;
 
+  const toYear = (row: typeof anosLetivosList[number] | undefined): ActiveAno =>
+    row ? { id: row.id, ano: Number(row.ano), ativo: Boolean(row.ativo) } : null;
+  const sourceYear = context
+    ? toYear(anosLetivosList.find((row) => row.id === context.from_session_id))
+    : activeYearRow;
+  const targetYear = context
+    ? toYear(anosLetivosList.find((row) => row.id === context.to_session_id))
+    : null;
+  const contextValid = Boolean(sourceYear && (!context ||
+    (targetYear && targetYear.id !== sourceYear.id && targetYear.ano > sourceYear.ano)));
+
   const knownYears = normalizeYearCounts(
     anosLetivosList.map((row) => ({ ano_letivo: row.ano, total: 0 }))
   ).map((row) => row.ano);
@@ -317,6 +337,9 @@ export async function buildCutoverHealthReport(
   if (!activeYearRow) {
     blockers.push("Nenhum ano letivo ativo encontrado.");
   }
+  if (context && !contextValid) {
+    blockers.push("Os anos de origem e destino não correspondem a uma transição válida desta escola.");
+  }
 
   const turmasSessionNull = turmasNullRes.count ?? 0;
   const matriculasSessionNull = matriculasNullRes.count ?? 0;
@@ -328,9 +351,9 @@ export async function buildCutoverHealthReport(
     blockers.push(`${matriculasSessionNull} matrícula(s) sem session_id.`);
   }
 
-  if (activeYearRow) {
-    const activeYear = activeYearRow.ano;
-    const activeAnoDetail = anosLetivosList.find((row) => row.id === activeYearRow.id);
+  if (sourceYear && contextValid) {
+    const activeYear = sourceYear.ano;
+    const activeAnoDetail = anosLetivosList.find((row) => row.id === sourceYear.id);
     const rawDataInicio = activeAnoDetail?.data_inicio;
     const rawDataFim = activeAnoDetail?.data_fim;
 
@@ -345,22 +368,22 @@ export async function buildCutoverHealthReport(
           .from("curso_curriculos")
           .select("curso_id,classe_id,status", { count: "exact" })
           .eq("escola_id", escolaId)
-          .eq("ano_letivo_id", activeYearRow.id),
+          .eq("ano_letivo_id", sourceYear.id),
         supabase
           .from("turmas")
           .select("id,status_validacao", { count: "exact" })
           .eq("escola_id", escolaId)
-          .eq("session_id", activeYearRow.id),
+          .eq("session_id", sourceYear.id),
         supabase
           .from("matriculas")
           .select("id,status", { count: "exact" })
           .eq("escola_id", escolaId)
-          .eq("session_id", activeYearRow.id),
+          .eq("session_id", sourceYear.id),
         supabase
           .from("periodos_letivos")
           .select("id", { count: "exact" })
           .eq("escola_id", escolaId)
-          .eq("ano_letivo_id", activeYearRow.id),
+          .eq("ano_letivo_id", sourceYear.id),
       ]);
 
       recordQueryError("classes para currículo", classesRes, technicalErrors);
@@ -376,7 +399,7 @@ export async function buildCutoverHealthReport(
       const periodoIds = ((periodosAtivosRes.data ?? []) as IdRow[]).map((row) => row.id);
 
       if (periodoIds.length === 0) {
-        blockers.push("Ano letivo ativo sem períodos letivos configurados.");
+        blockers.push("Ano letivo de origem sem períodos letivos configurados.");
       }
 
       const publishedByCurso = new Map<string, Set<string>>();
@@ -402,7 +425,7 @@ export async function buildCutoverHealthReport(
             .eq("tipo", "anual")
             .eq("status", "SUCCESS")
             .in("turma_id", turmaIds)
-            .in("periodo_letivo_id", periodoIds.length > 0 ? periodoIds : [activeYearRow.id]),
+            .in("periodo_letivo_id", periodoIds.length > 0 ? periodoIds : [sourceYear.id]),
           supabase
             .from("turma_disciplinas")
             .select("turma_id", { count: "exact" })
@@ -434,7 +457,7 @@ export async function buildCutoverHealthReport(
           .from("historico_snapshot_locks")
           .select("matricula_id,status", { count: "exact" })
           .eq("escola_id", escolaId)
-          .eq("ano_letivo_id", activeYearRow.id)
+          .eq("ano_letivo_id", sourceYear.id)
           .in("matricula_id", matriculaIds);
 
         recordQueryError("snapshot locks por matrícula ativa", locksAtivosRes, technicalErrors);
@@ -505,7 +528,7 @@ export async function buildCutoverHealthReport(
 
       if (mensalidadesCompetenciaForaJanela > 0) {
         blockers.push(
-          `Mensalidades fora da janela do ano letivo ativo: ${mensalidadesCompetenciaForaJanela}.`
+          `Mensalidades fora da janela do ano letivo de origem: ${mensalidadesCompetenciaForaJanela}.`
         );
       }
 
@@ -516,7 +539,7 @@ export async function buildCutoverHealthReport(
       }
 
       if (curriculosClassesPendentes > 0) {
-        blockers.push(`Classes sem currículo publicado no ano ativo: ${curriculosClassesPendentes}.`);
+        blockers.push(`Classes sem currículo publicado no ano de origem: ${curriculosClassesPendentes}.`);
       }
 
       if (pautasAnuaisPendentes > 0) {
@@ -559,6 +582,9 @@ export async function buildCutoverHealthReport(
     generated_at: new Date().toISOString(),
     active_year: activeYearRow,
     previous_year: previousYear,
+    source_year: sourceYear,
+    target_year: targetYear,
+    context_valid: contextValid,
     metrics: {
       turmas_session_id_null: turmasSessionNull,
       matriculas_session_id_null: matriculasSessionNull,
