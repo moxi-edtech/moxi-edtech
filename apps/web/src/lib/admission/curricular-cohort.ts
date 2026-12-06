@@ -115,3 +115,26 @@ export async function loadPublishedCohortGroups(escolaId: string, cursoId: strin
 export function resizeCohortChoices(groups: readonly CohortGroup[], previous: readonly CohortChoices[], count: number): CohortChoices[] {
   return Array.from({length:Math.min(10,Math.max(1,Math.trunc(count)||1))},(_,index)=>initialCohortChoices(groups,previous[index]));
 }
+
+export type PresetSubjectOption = { classification: "core" | "complementar" | "optativa"; group?: string | null };
+
+/** Same choice validation for onboarding UI and server, before any installation. */
+export function validPresetCohortPlan(options: Record<string,PresetSubjectOption>, choices: readonly CohortChoices[] | undefined, count: number): boolean {
+  if (!Number.isInteger(count) || count < 0 || count > 26) return false;
+  const groups = new Map<string,CohortGroup>();
+  for (const [id,option] of Object.entries(options)) {
+    if (!UUID.test(id)) return false;
+    if (option.group == null) continue;
+    if (!GROUP.test(option.group) || option.classification !== "optativa") return false;
+    const group=groups.get(option.group)??{key:option.group,options:[]};
+    group.options.push({id,nome:""});
+    groups.set(option.group,group);
+  }
+  const list=[...groups.values()];
+  if (list.some(group=>group.options.length<2)) return false;
+  if (!list.length) return true;
+  return Array.from({length:count},(_,index)=>choices?.[index]).every(choice=>{
+    const parsed=parseCohortChoices(choice);
+    return parsed!==null&&validCohortChoices(list,parsed);
+  });
+}

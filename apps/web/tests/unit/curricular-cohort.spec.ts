@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compatibleCohortTurmas, initialCohortChoices, validCohortChoices, parseCohortChoices, choicesMatch, validEffectiveCohort, newCohortGroupKey, cohortGroupsFromDisciplines, groupsByClass, resizeCohortChoices } from "../../src/lib/admission/curricular-cohort";
+import { compatibleCohortTurmas, initialCohortChoices, validCohortChoices, parseCohortChoices, choicesMatch, validEffectiveCohort, newCohortGroupKey, cohortGroupsFromDisciplines, groupsByClass, resizeCohortChoices, validPresetCohortPlan } from "../../src/lib/admission/curricular-cohort";
 const en = "00000000-0000-4000-8000-000000000001";
 const fr = "00000000-0000-4000-8000-000000000002";
 const extra = "00000000-0000-4000-8000-000000000003";
@@ -60,4 +60,16 @@ test("class-specific choices never mix classes or individual facultatives",()=>{
   assert.deepEqual(resizeCohortChoices(data["10"],[{lingua_estrangeira:en}],2),[{lingua_estrangeira:en},{}]);
   assert.deepEqual(resizeCohortChoices(data["11"],[],2),[{lingua_estrangeira:en},{lingua_estrangeira:en}]);
   assert.deepEqual(resizeCohortChoices(data["12"],[],1),[{}]);
+});
+
+test("onboarding plan requires an explicit choice for every classroom and rejects invalid groups",()=>{
+ const options={ [en]:{classification:"optativa" as const,group:"lingua"},[fr]:{classification:"optativa" as const,group:"lingua"} };
+ assert.equal(validPresetCohortPlan(options,[{lingua:en},{lingua:fr}],2),true);
+ assert.equal(validPresetCohortPlan(options,[{lingua:en}],2),false);
+ assert.equal(validPresetCohortPlan(options,[{lingua:en,other:extra}],1),false);
+ assert.equal(validPresetCohortPlan(options,[{lingua:extra}],1),false);
+ assert.equal(validPresetCohortPlan({[en]:options[en]},[{lingua:en}],1),false);
+ assert.equal(validPresetCohortPlan({},undefined,1),true);
+ assert.equal(validPresetCohortPlan({},undefined,27),false);
+ assert.equal(validPresetCohortPlan({[en]:{classification:"core",group:"lingua"}},undefined,0),false);
 });

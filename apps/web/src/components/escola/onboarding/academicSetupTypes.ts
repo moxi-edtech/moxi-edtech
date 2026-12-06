@@ -1,6 +1,7 @@
 // academicSetupTypes.ts (ou lib/onboarding/types.ts)
 
 import type { Dispatch, SetStateAction } from "react";
+import {validPresetCohortPlan} from "@/lib/admission/curricular-cohort";
 import type { CurriculumKey, CurriculumDisciplineBlueprint } from "@/lib/onboarding";
 import type { CourseType } from "@/lib/courseTypes";
 import type {
@@ -152,15 +153,8 @@ export interface AcademicStep2Props {
 }
 
 export function onboardingChoicesComplete(matrix:readonly MatrixRow[],turnos:TurnosState):boolean {
- return matrix.every(row=>{
- const options=row.subjectOptionsByPresetId??{};
- const groups=[...new Set(Object.values(options).map(o=>o.group).filter((g):g is string=>Boolean(g)))];
- return groups.every(group=>Object.values(options).filter(o=>o.group===group).length>=2)&&
- (["manha","tarde","noite"] as const).every(shift=>{
- const label=shift==="manha"?"Manhã":shift==="tarde"?"Tarde":"Noite";
- if(!turnos[label])return true;
- const count=row[shift];if(!Number.isInteger(count)||count<0||count>26)return false;
- return !groups.length||Array.from({length:count},(_,i)=>row.turmaChoices?.[shift]?.[i]).every(choice=>choice&&groups.every(group=>options[choice[group]]?.group===group));
- });
- });
+ return matrix.every(row=>(["manha","tarde","noite"] as const).every(shift=>{
+  const label=shift==="manha"?"Manhã":shift==="tarde"?"Tarde":"Noite";
+  return validPresetCohortPlan(row.subjectOptionsByPresetId??{},row.turmaChoices?.[shift],turnos[label]?row[shift]:0);
+ }));
 }

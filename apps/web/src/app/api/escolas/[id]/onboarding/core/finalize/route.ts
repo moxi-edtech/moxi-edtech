@@ -14,6 +14,7 @@ import { supabaseServerRole } from "@/lib/supabaseServerRole"
 import { buildBaseHorarioAssignments } from "@/lib/horarios/buildBaseHorarioAssignments"
 import { resolveUniversalLoginUrl } from "@/middleware"
 import { ensureCurriculumCourseOffering } from "@/lib/academico/curriculo-operacao"
+import { validPresetCohortPlan } from "@/lib/admission/curricular-cohort"
 import { prepareCanonicalMedCalendar } from "@/lib/academico/prepare-canonical-calendar"
 
 type FinalizePendingAction = {
@@ -478,14 +479,30 @@ export async function POST(
         turmaChoices:row.turmaChoices,
       }))
       .filter((row) => row.nome && row.cursoKey)
-    // Validate the complete plan before any provisioning writes.
-    for (const row of normalizedMatrix) {
-      const options=row.subjectOptionsByPresetId??{};
-      const groups=[...new Set(Object.values(options).map(o=>o.group).filter((g):g is string=>Boolean(g)))];
-      if(groups.some(group=>Object.values(options).filter(o=>o.group===group&&o.classification==='optativa').length<2)) return NextResponse.json({ok:false,error:'Escolha pelo menos duas disciplinas por alternativa.'},{status:422});
-      for(const shift of ['manha','tarde','noite'] as const){
-        if(row[shift]>26) return NextResponse.json({ok:false,error:'Quantidade de turmas inválida.'},{status:422});
-        if(groups.length&&Array.from({length:row[shift]},(_,i)=>row.turmaChoices?.[shift]?.[i]).some(choice=>!choice||groups.some(group=>options[choice[group]]?.group!==group))) return NextResponse.json({ok:false,error:'Seleccione as disciplinas de cada turma.'},{status:422});
+    // Validate the complete plan and stable model identities before provisioning.
+    const requestedSubjects=new Map<string,{course:string;grade:string}>();
+    const requestedClasses=new Set<string>();
+    for(const row of normalizedMatrix){
+      const rowKey=row.cursoKey+"::"+row.nome;
+      if(requestedClasses.has(rowKey))return NextResponse.json({ok:false,error:'Classe repetida na preparação.'},{status:422});
+      requestedClasses.add(rowKey);
+      for(const shift of ['manha','tarde','noite'] as const) {
+        if(!validPresetCohortPlan(row.subjectOptionsByPresetId??{},row.turmaChoices?.[shift],row[shift]))return NextResponse.json({ok:false,error:'Seleccione as disciplinas de cada turma.'},{status:422});
+      }
+      for(const id of Object.keys(row.subjectOptionsByPresetId??{})){
+        if(requestedSubjects.has(id))return NextResponse.json({ok:false,error:'Disciplina repetida na preparação.'},{status:422});
+        requestedSubjects.set(id,{course:row.cursoKey,grade:row.nome});
+      }
+    }
+    if(requestedSubjects.size>0){
+      if(requestedSubjects.size>1000)return NextResponse.json({ok:false,error:'Demasiadas disciplinas na preparação.'},{status:422});
+      const ids=[...requestedSubjects.keys()];
+      // Bounded batches avoid oversized PostgREST URLs.
+      for(let i=0;i<ids.length;i+=100){
+        const batch=ids.slice(i,i+100);
+        const {data:subjects,error:subjectsError}=await (sserver as any).from('curriculum_preset_subjects').select('id,preset_id,grade_level,is_active').in('id',batch);
+        if(subjectsError||subjects?.length!==batch.length||subjects.some((subject:any)=>{const expected=requestedSubjects.get(subject.id);return !expected||subject.is_active!==true||subject.preset_id!==expected.course||String(subject.grade_level).trim()!==expected.grade;}))
+          return NextResponse.json({ok:false,error:'As disciplinas do modelo mudaram. Reveja a classe.'},{status:422});
       }
     }
     let finalizeSummary: FinalizeSummary | null = null
