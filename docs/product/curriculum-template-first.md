@@ -49,3 +49,24 @@ requer modelo central validado. O catálogo global não é alterado pela escola.
 
 Este incremento não certifica sincronização automática nem SSOT integral. Sem
 migração aplicada, merge ou alteração de dados de produção.
+
+## Acompanhamento do Sprint 3 — revisão da branch
+
+Referência examinada: `fe8c138d3198d41fc0d90b8ceb2fb7cee67c323a`.
+O inventário abaixo descreve código existente; não é homologação nem certificação
+de que os candidatos SQL estão instalados num ambiente partilhado.
+
+| Item | Estado observado | Evidência e pendência |
+|---|---|---|
+| Criação em massa | Implementação consolidada, por homologar | Commit `03a2818db` converge os caminhos legado e explícito. Validar os fluxos autenticados. |
+| Duplicação individual e seleccionada | Implementada, por homologar | `TurmasListClient.tsx` reutiliza a selecção e chama `/api/escolas/[id]/turmas/duplicar`. Validar administração e secretaria. |
+| Nomes, códigos e designações | Implementados, por homologar | O diálogo e `curricular_cohort_duplication_v1.sql` recebem e validam os dados de cada cópia. |
+| Herança de disciplinas e ajustes | Implementação parcial, por homologar | O candidato exige correspondência com a matriz publicada e copia carga, classificação, períodos, horário e média. Turmas com ofertas divergentes são bloqueadas; personalizações fora desse conjunto exigem análise. |
+| Dados operacionais | Implementação para não copiar, por homologar | O candidato cria nova turma e não copia atribuições docentes nem identidades de avaliação; verificar os demais consumidores no ambiente de teste. |
+| Atomicidade e isolamento | Testes existentes, resultado actual por confirmar | `curricular_cohort_template_integration_v1.sql` contém cenários de rollback e tenant; executar no PostgreSQL 17 e validar permissões efectivas. |
+| Editor de disciplinas | Existente, por homologar | Confirmar preservação de ajustes e comportamento na republicação com dados académicos relacionados. |
+
+Os candidatos SQL permanecem sujeitos a validação incremental, permissões e RLS,
+homologação autenticada e aos gates de merge. A existência dos testes não comprova
+que foram executados neste levantamento. Os restantes itens dos Sprints 0–10
+permanecem no backlog apresentado na PR até serem revistos com evidência própria.
