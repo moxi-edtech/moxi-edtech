@@ -324,3 +324,15 @@ não executado. Sem merge ou deploy e sem alteração persistente de dados escol
 ## P0 — retirada da aprovação operacional de turmas
 
 Decisão: novas turmas nascem activas; não criar novos rascunhos de importação. A consulta de produção encontrou 130 turmas activas, 9 arquivadas e zero rascunhos. O backfill existente prepara exclusivamente turmas com classe e currículo publicados, ano activo e sem grupo de escolha por resolver; alternativas exigem criação pela estrutura académica. O importador v4 não cria nem altera turmas; mantém o onboarding de alunos sem matrícula e exige turma activa para migração. O configurador deixa de escrever turmas; as duas assinaturas de aprovação são retiradas da execução pelos papéis de aplicação no candidato incremental. Preservados os estados e dados históricos, sem nova RPC de aprovação. O candidato incremental deriva das definições efectivas de homologação, sem replay de metadados. Validação funcional/CI ainda necessária; não instalado nesta revisão.
+
+### Evidência de homologação — importadores sem rascunhos (06-12-2026)
+
+Candidato `curricular_cohort_import_no_drafts_v1.sql` da revisão `f93b4af` instalado incrementalmente em `klasse-homologacao`, PostgreSQL 17.12, migração registada `20261206222649_curricular_cohort_import_no_drafts_homologacao_v1`. Substitui o estado anterior de instalação pendente. Sem replay histórico.
+
+Testes transaccionais contra as funções efectivas, sem mocks das RPCs, com identidades sintéticas e rollback:
+
+- Antes da instalação: `EFFECTIVE_IMPORT_PASSED` (currículo não publicado bloqueado; backfill cria uma turma activa com ofertas; retry cria zero; migração importa um aluno e uma matrícula activa, zero erros e zero turmas criadas pelo importador; configurador antigo recusado).
+- Antes da instalação: `EFFECTIVE_COHORT_IMPORT_PASSED` (grupo de língua por resolver impede criação e execução; sem alunos/turmas parciais; turma criada pelo fluxo académico com Francês é reutilizada; uma matrícula activa, zero erros, nenhuma oferta da alternativa rejeitada).
+- Depois da instalação: `EFFECTIVE_IMPORT_POST_INSTALL_PASSED` (currículo por publicar e escolha ausente bloqueados; execução sem turma recusada; mesma revisão de staging reutilizada após preparar turma; migração matricula um aluno; onboarding regista outro aluno sem criar matrícula ou turma; zero erros; configurador recusado).
+
+Catálogo posterior confirma ambas as assinaturas de `aprovar_turmas` sem EXECUTE para authenticated, configurador sem EXECUTE anónimo, importador v4 sem EXECUTE directo para authenticated e sem INSERT de turmas. As identidades e dados dos testes foram revertidos. CI da revisão funcional no momento desta consulta: {"in_progress":1,"success":19}. Nenhum merge, deploy ou alteração em produção. Não equivale a teste HTTP real nem a homologação integral de todos os caminhos CRM e fluxos financeiros; não declarar paridade de todos os escritores/consumidores a partir destes cenários.
