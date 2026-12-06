@@ -564,7 +564,7 @@ async function createCurriculoDraft(args: {
           const { data: matrizRows } = await (supabase as any)
             .from("curso_matriz")
             .select(
-              "escola_id, curso_id, classe_id, disciplina_id, carga_horaria, obrigatoria, ordem, ativo, carga_horaria_semanal, classificacao, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, status_completude, status_horario, status_avaliacao"
+              "escola_id, curso_id, classe_id, disciplina_id, carga_horaria, obrigatoria, ordem, ativo, carga_horaria_semanal, classificacao, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, status_completude, status_horario, status_avaliacao, preset_subject_id, modelo_excecao_id, conta_para_media_med"
             )
             .eq("escola_id", escolaId)
             .eq("curso_curriculo_id", publishedRow.id)
@@ -653,7 +653,11 @@ async function loadPresetSubjects(args: {
   const { data: presetRows, error: presetErr } = await (supabase as any)
     .from("curriculum_preset_subjects")
     .select("id, name, grade_level, weekly_hours")
-    .eq("preset_id", presetKey);
+    .eq("preset_id", presetKey)
+    .eq("is_active", true)
+    .order("grade_level")
+    .order("name")
+    .order("id");
 
   if (presetErr) throw new Error(presetErr.message || "Falha ao carregar presets.");
 
