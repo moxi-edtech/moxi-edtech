@@ -70,3 +70,52 @@ RLS e identidade escola/curso/classe/ano/currículo publicado.
   de turmas legadas, todos os escritores de transferência/importação/
   rematrícula, desempenho e concorrência real, cobertura HTTP e RLS
   integral. Não activar apenas estes candidatos em produção.
+
+## Integração do wizard — 06-12-2026
+
+- A etapa existente de turma/condições (AdmissaoWizardClient) pede curso
+  e classe, obtém os grupos e nomes reais do catálogo pela API de vagas,
+  apresenta um rádio por opção, pré-selecciona alternativa única e só
+  depois apresenta turmas compatíveis. Sem grupos, não apresenta campos
+  adicionais. Mudanças de contexto/opção limpam a turma; fetches abortados
+  ou antigos não restauram resultados. Mantém o rascunho existente, a
+  opção de capacidade já existente e o checkout. Não há texto de compliance
+  novo na UI nem persistência redundante por matrícula.
+- A API existente de vagas recebe curricular=1 no escopo exacto de
+  escola/curso/classe/ano. Consulta matriz publicada, catálogo, escolha da
+  turma e ofertas efectivas em lotes, com cliente autenticado/RLS. Turmas
+  com grupo ausente, opção inválida ou oferta incompatível são excluídas.
+  O filtro da escolha do operador é local, sem nova chamada a cada rádio.
+  O limite de 50 turmas herdado da API permanece: paginação/medição de
+  latência para classes com muitas turmas ainda precisa homologação.
+  Ausência de esquema/currículo esperado não é interpretada como ausência
+  de grupo: erro, sem fallback silencioso.
+- A confirmação existente envia o mapa seleccionado pelo operador à
+  API convert. Comparação HTTP para feedback imediato; candidato
+  curricular_cohort_admission_v1.sql reforça o mesmo contrato no escritor
+  admissao_finalizar_matricula existente sob seu FOR UPDATE de turma,
+  antes dos efeitos. Reutiliza o envelope JSON já aceito pela RPC
+  (sem alterar a assinatura) apenas como transporte, remove o campo
+  antes do processamento financeiro. Patch valida âncora e lock do
+  escritor instalado, falha caso baseline diverja. Não há nova RPC.
+  Fluxo sem grupos pode omitir o mapa; grupo configurado exige escolha.
+- Testes locais: 5/5 unitários (compatibilidade, alternativa única,
+  múltiplos grupos, oferta efectiva e legado), transpile de quatro
+  arquivos, fixture PG17 CURRICULAR_COHORT_ADMISSION_PATCH_FIXTURE_PASSED.
+  Esta última usa a forma/âncora do escritor numa função sintética;
+  verifica rejeição da escolha omissa/divergente e remoção do campo
+  do envelope, não executa a transacção financeira real. O marcador
+  de resolução também voltou a passar por essa fixture.
+- Reutilizado workflow Workspace Student Dossier para os testes unitários
+  e as três fixtures PG17. Typecheck integral e CI remoto são gates,
+  além da homologação HTTP autenticada e visual desktop/mobile.
+- Ainda não promover: os três candidatos SQL não estão instalados;
+  coordenar schema e app, proteger alterações directas da turma/oferta,
+  editor/publicação/cópia de grupos, conversão fora do wizard, aprovação
+  e retomada de candidaturas, transferência/importação/rematrícula e
+  reconciliação de dados. O wizard restaura a turma preferencial existente
+  a partir da sua composição actual; imutabilidade/histórico da intenção
+  entre sessões ainda depende da protecção da escolha da turma. Outros
+  consumidores antigos da API de vagas mantêm o contrato anterior;
+  escritores que não enviam escolha de grupo precisam reconciliação antes
+  da activação. Nenhuma migração aplicada, nenhum deploy/merge.
