@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "apps/web/src/lib/academico/curriculum-apply.ts"
+      - "apps/web/src/lib/curriculo/ensureEditableCurriculoForClass.ts"
+      - "apps/web/tests/unit/curriculum-template-first.spec.ts"
       - "apps/web/src/app/api/escolas/**/onboarding/curriculum/apply/route.ts"
       - "apps/web/tests/unit/curriculum-assessment-install-root-cause.spec.ts"
       - "supabase/migrations/20271118120000_guard_turma_assessment_identity_install.sql"
@@ -51,4 +53,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node --test --import tsx apps/web/tests/unit/curriculum-assessment-install-root-cause.spec.ts
+      - name: Template-first curriculum contracts
+        working-directory: apps/web
+        run: node --test --import tsx tests/unit/curriculum-template-first.spec.ts
       - run: pnpm -C apps/web typecheck
