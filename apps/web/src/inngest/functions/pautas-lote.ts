@@ -46,6 +46,7 @@ export const pautasLote = inngest.createFunction(
     const { job_id, escola_id, turma_ids, tipo, periodo_letivo_id } = event.data as PautasLoteEventData
 
     const documentoTipo = resolveDocumentoTipoForLote(tipo)
+    const officialBatch = tipo === "trimestral" || tipo === "anual"
 
     try {
       const { data: currentJob } = await supabase
@@ -77,6 +78,8 @@ export const pautasLote = inngest.createFunction(
       }
 
       if (currentJob.status !== "PROCESSING") {
+        // Official reprocessing is dispatched only after the existing API starts the job.
+        if (officialBatch) return { ok: false, skipped: true }
         await supabase.from("pautas_lote_jobs").update({ status: "PROCESSING", error_message: null }).eq("id", job_id)
       }
 
@@ -211,6 +214,10 @@ export const pautasLote = inngest.createFunction(
               await supabase.rpc("increment_pautas_lote_job", { p_job_id: job_id, p_success: true, p_failed: false })
               return { turmaId, ok: true, pdfPath, checksum, nominalRows }
             } catch (err) {
+              // Another execution owns this exact item. Do not mark its
+              // claim or the job failed; its owner will reconcile the ZIP.
+              if (officialBatch && err && typeof err === "object" && "message" in err &&
+                err.message === "DOCUMENT_BATCH_ITEM_IN_PROGRESS") return { turmaId, ok: false, deferred: true as const }
               const message = err instanceof Error && err.message.startsWith("DOCUMENT_BATCH_") ? "Emissão incompleta: regularize documentos pendentes da turma e reprocesse o lote." : "Falha ao gerar o documento desta turma"
               await supabase.from("pautas_lote_itens").update({
                 status: "FAILED",
@@ -268,6 +275,12 @@ export const pautasLote = inngest.createFunction(
         .select("turma_id,status,pdf_path,checksum_sha256")
         .eq("job_id", job_id)
       if (stateError || !allItems) throw new Error("Falha ao reconciliar o lote")
+      if (officialBatch && results.some(item => "deferred" in item && item.deferred)) {
+        return { ok: false, processing: true }
+      }
+      if (officialBatch && allItems.some(item => item.status === "PROCESSING" || item.status === "QUEUED")) {
+        return { ok: false, processing: true }
+      }
       const metrics = progressoLote(allItems)
       const successItems = allItems.filter(
         item => item.status === "SUCCESS" && Boolean(item.pdf_path) && Boolean(item.checksum_sha256)
@@ -276,6 +289,24 @@ export const pautasLote = inngest.createFunction(
         pdfPath: String(item.pdf_path), checksum: String(item.checksum_sha256),
       }))
       const failedItems = allItems.filter(item => item.status === "FAILED")
+
+      // Client-writable item metadata is not an authority for service-role
+      // downloads. Official batch files must resolve to the canonical row.
+      if (officialBatch && successItems.length) {
+        if (!pautaPeriodoLetivoId) throw new Error("DOCUMENT_BATCH_PERIOD_SCOPE")
+        const officialPaths = new Map<string,string>()
+        for (let offset=0;offset<successItems.length;offset+=200) {
+          const group=successItems.slice(offset,offset+200)
+          const {data,error}=await supabase.from("pautas_oficiais")
+            .select("turma_id,pdf_path").eq("escola_id",escola_id).eq("tipo",tipo)
+            .eq("periodo_letivo_id",pautaPeriodoLetivoId).eq("status","SUCCESS")
+            .in("turma_id",group.map(item=>item.turmaId))
+          if(error||data?.length!==group.length) throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
+          for(const row of data) officialPaths.set(row.turma_id,row.pdf_path)
+        }
+        if(successItems.some(item=>!item.pdfPath.startsWith(escola_id+"/")||officialPaths.get(item.turmaId)!==item.pdfPath))
+          throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
+      }
 
       if (successItems.length === 0) {
         await supabase.from("pautas_lote_jobs").update({
@@ -335,6 +366,8 @@ export const pautasLote = inngest.createFunction(
         const { data, error } = await supabase.storage.from("pautas_oficiais_fechadas").download(item.pdfPath)
         if (error) throw new Error(error.message)
         const buffer = Buffer.from(await data.arrayBuffer())
+        if (officialBatch && createHash("sha256").update(buffer).digest("hex") !== item.checksum)
+          throw new Error("DOCUMENT_BATCH_ARTIFACT_CHECKSUM")
         const turma = turmaMap.get(item.turmaId)
         const ano = turma?.ano_letivo
         const filename = tipo === "lista_nominal"

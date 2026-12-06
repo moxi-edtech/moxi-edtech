@@ -38,3 +38,11 @@ test("publication candidate fences source changes, direct DML and client PDF inj
  assert.match(batch,/publication\("confirm",token\)/);
  assert.doesNotMatch(batch,/signInWithPassword|setSession/);
 });
+
+test("official batch ZIP only uses canonical tenant-scoped paths and verified bytes",()=>{
+ const worker=read("src/inngest/functions/pautas-lote.ts");
+ assert.match(worker,/officialPaths\.get\(item\.turmaId\)!==item\.pdfPath/);
+ assert.match(worker,/\.eq\("escola_id",escola_id\)\.eq\("tipo",tipo\)/);
+ assert.match(worker,/DOCUMENT_BATCH_ARTIFACT_CHECKSUM/);
+ assert.match(worker,/DOCUMENT_BATCH_ITEM_IN_PROGRESS/);
+});
