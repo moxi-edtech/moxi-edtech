@@ -1,3 +1,4 @@
+import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import { createClient } from "@supabase/supabase-js"
 import { createHash } from "crypto"
 import archiver from "archiver"
@@ -46,7 +47,7 @@ export const pautasLote = inngest.createFunction(
     const { job_id, escola_id, turma_ids, tipo, periodo_letivo_id } = event.data as PautasLoteEventData
 
     const documentoTipo = resolveDocumentoTipoForLote(tipo)
-    const officialBatch = tipo === "trimestral" || tipo === "anual"
+    const officialBatch = curricularSelectionEnabled() && (tipo === "trimestral" || tipo === "anual")
 
     try {
       const { data: currentJob } = await supabase
@@ -160,7 +161,12 @@ export const pautasLote = inngest.createFunction(
               let pdfBuffer: Buffer
               let filePrefix = "pauta"
                let nominalRows: number | null = null
-              if (tipo === "trimestral" || tipo === "anual") {
+              if ((tipo === "trimestral" || tipo === "anual") && !officialBatch) {
+                const { publishLegacyBatchPauta } = await import("@/lib/pedagogico/legacy-pauta-publication")
+                const legacy = await publishLegacyBatchPauta({supabase, escola_id, job_id, turmaId, pautaPeriodoLetivoId, periodoNumero, tipo})
+                pdfBuffer = legacy.pdf
+                pdfPath = legacy.path
+              } else if (tipo === "trimestral" || tipo === "anual") {
                 if (!pautaPeriodoLetivoId || !event.data.actor_id || (tipo === "trimestral" && !periodoNumero)) {
                   throw new Error("DOCUMENT_BATCH_AUTHORIZED_DISPATCH_REQUIRED")
                 }

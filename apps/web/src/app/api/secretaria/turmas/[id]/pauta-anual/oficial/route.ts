@@ -1,3 +1,4 @@
+import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read"
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters"
 import { NextResponse } from "next/server"
@@ -63,6 +64,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status: err.status })
       }
       throw err
+    }
+
+    if (!curricularSelectionEnabled()) {
+      const { publishLegacyPautaAnual } = await import("@/lib/pedagogico/legacy-pauta-publication");
+      return await publishLegacyPautaAnual({supabase, escolaId, turmaId, periodoLetivoId: parsed.data.periodoLetivoId, mode: searchParams.get("mode") ?? ""});
     }
 
     const verifiedPeriods = await readVerifiedAcademicTrimesters(supabase, {escolaId,anoLetivoId:academicContext.anoLetivoId,yearBase:Number(academicContext.anoLetivoLabel.split("/")[0])})

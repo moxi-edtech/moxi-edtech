@@ -1,3 +1,4 @@
+import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { supabaseServerTyped } from '@/lib/supabaseServer';
@@ -246,7 +247,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     let pdfGenerated = false;
     let pdfError: string | null = null;
-    if (hasAdminRole) {
+    if (!curricularSelectionEnabled()) {
+      const { publishLegacyPautaOnAttendanceClose } = await import("@/lib/pedagogico/legacy-pauta-publication");
+      ({pdfGenerated, pdfError} = await publishLegacyPautaOnAttendanceClose({supabase, effectiveEscolaId, turma_id, periodo_letivo_id}));
+    } else if (hasAdminRole) {
       try {
         const {data:periodo,error:periodError}=await supabase.from('periodos_letivos').select('numero').eq('escola_id',effectiveEscolaId).eq('id',periodo_letivo_id).maybeSingle();
         if(periodError||!periodo?.numero) throw new Error('Período letivo inválido para pauta oficial.');

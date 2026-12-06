@@ -85,3 +85,21 @@ test("official batch ZIP only uses canonical tenant-scoped paths and verified by
  assert.match(worker,/DOCUMENT_BATCH_ARTIFACT_CHECKSUM/);
  assert.match(worker,/DOCUMENT_BATCH_ITEM_IN_PROGRESS/);
 });
+
+test("closed curricular gate keeps installed-schema publication paths; no error fallback",()=>{
+ const legacy=read("src/lib/pedagogico/legacy-pauta-publication.ts");
+ assert.match(legacy,/if \(curricularSelectionEnabled\(\)\) throw new Error\("LEGACY_PAUTA_PUBLICATION_DISABLED"\)/);
+ for(const name of ["publishLegacyPautaGeral","publishLegacyPautaAnual","publishLegacyPautaOnAttendanceClose","publishLegacyBatchPauta"]){
+  assert.match(legacy,new RegExp("export async function "+name+"\\([\\s\\S]*?\\n  requireLegacyPublication\\(\\);"));
+ }
+ for(const path of ["src/app/api/secretaria/turmas/[id]/pauta-geral/oficial/route.ts","src/app/api/secretaria/turmas/[id]/pauta-anual/oficial/route.ts","src/app/api/escola/[id]/admin/frequencias/fechar-periodo/route.ts"]){
+  const route=read(path);
+  assert.match(route,/if \(!curricularSelectionEnabled\(\)\) \{\s+const \{ publishLegacyPauta/);
+  assert.ok(route.indexOf("if (!curricularSelectionEnabled())")<route.indexOf("await publishClassPauta("));
+ }
+ const worker=read("src/inngest/functions/pautas-lote.ts");
+ assert.match(worker,/const officialBatch = curricularSelectionEnabled\(\) && \(tipo === "trimestral" \|\| tipo === "anual"\)/);
+ assert.match(worker,/if \(\(tipo === "trimestral" \|\| tipo === "anual"\) && !officialBatch\) \{\s+const \{ publishLegacyBatchPauta \}/);
+ assert.ok(worker.indexOf("await publishLegacyBatchPauta(")<worker.indexOf("await publishBatchPauta("));
+ assert.doesNotMatch(legacy,/pauta_lote_publicacao_v1|pauta_lote_curricular_v1|signInWithPassword|setSession/);
+});

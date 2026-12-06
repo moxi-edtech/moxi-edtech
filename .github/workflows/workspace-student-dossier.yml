@@ -26,6 +26,8 @@ on:
       - "supabase/ops/tests/pauta_publication_source_*"
       - "apps/web/tests/unit/pauta-publication-source-fence.spec.ts"
       - "apps/web/src/lib/pedagogico/balcao-pauta-publication.ts"
+      - "apps/web/src/lib/pedagogico/legacy-pauta-publication.ts"
+      - "apps/web/src/lib/pedagogico/pauta-lote-publication.ts"
       - "apps/web/src/app/api/secretaria/turmas/**/oficial/route.ts"
       - "apps/web/src/app/api/escola/**/frequencias/fechar-periodo/route.ts"
       - "apps/web/src/inngest/functions/pautas-lote.ts"

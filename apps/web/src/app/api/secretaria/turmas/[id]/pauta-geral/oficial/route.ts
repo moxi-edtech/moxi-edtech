@@ -1,3 +1,4 @@
+import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { publishClassPauta } from "@/lib/pedagogico/balcao-pauta-publication"
@@ -75,6 +76,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     })
 
     const mode = searchParams.get("mode") ?? ""
+
+    if (!curricularSelectionEnabled()) {
+      const { publishLegacyPautaGeral } = await import("@/lib/pedagogico/legacy-pauta-publication");
+      return await publishLegacyPautaGeral({supabase, escolaId, turmaId, periodoLetivoId: parsed.data.periodoLetivoId, mode, periodoNumero: verifiedPeriodo.numero});
+    }
 
     if (!verifiedPeriodo.numero) return NextResponse.json({ok:false,error:"Período letivo inválido"},{status:400})
     const result = await publishClassPauta({db:supabase,escolaId,turmaId,sessionId:academicContext.anoLetivoId,periodId:parsed.data.periodoLetivoId,periodNumber:verifiedPeriodo.numero,type:"trimestral"} )
