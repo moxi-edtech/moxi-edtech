@@ -22,6 +22,10 @@ DECLARE
   v_ano_letivo integer;
   v_course_code text;
   v_course_name text;
+  v_course_type text;
+  v_class_count integer;
+  v_subject_count integer;
+  v_matrix_count integer;
   v_label text;
   v_curso_id uuid;
 
@@ -73,8 +77,21 @@ BEGIN
     RAISE EXCEPTION 'DATA: Ano letivo não encontrado para a escola.';
   END IF;
 
-  SELECT trim(upper(coalesce(cp.course_code, ''))), cp.name
-    INTO v_course_code, v_course_name
+  SELECT trim(upper(coalesce(cp.course_code, ''))), cp.name,
+    CASE cp.category::text
+      WHEN 'PRIMARIO' THEN 'primario'
+      WHEN 'ESG_CICLO1' THEN 'ciclo1'
+      WHEN 'ESG_PUNIV' THEN 'puniv'
+      WHEN 'TECNICO_SAUDE' THEN 'tecnico_saude'
+      WHEN 'TECNICO' THEN CASE WHEN cp.id IN (
+        'tec_construcao_civil','tec_energia_eletrica','tec_mecanica_manut','tec_informatica_sistemas',
+        'tec_desenhador_projectista','tec_energias_renovaveis','tec_electronica_telecom',
+        'tec_electronica_automacao','tec_geologia_petroleo','tec_perfuracao_producao',
+        'tec_minas','tec_producao_metalomecanica','tec_informatica'
+      ) THEN 'tecnico_ind' ELSE 'tecnico' END
+      ELSE 'geral'
+    END
+    INTO v_course_code, v_course_name, v_course_type
     FROM public.curriculum_presets cp
    WHERE cp.id = p_preset_key
    LIMIT 1;
@@ -111,7 +128,7 @@ BEGIN
   ) VALUES (
     v_escola_id,
     v_label,
-    'geral',
+    v_course_type,
     v_course_code,
     v_course_code,
     p_preset_key,
@@ -180,7 +197,7 @@ BEGIN
       trim(coalesce(nullif(ss.custom_name, ''), cps.name)) AS subject_name,
       coalesce(ss.custom_weekly_hours, cps.weekly_hours, 0) AS weekly_hours,
       coalesce(ss.conta_para_media_med, cps.conta_para_media_med, true) AS conta_para_media_med,
-      coalesce(ss.is_active, cps.is_active, true) AS is_active
+      (cps.is_active IS TRUE AND coalesce(ss.is_active, true)) AS is_active
     FROM public.curriculum_preset_subjects cps
     LEFT JOIN public.school_subjects ss
       ON ss.escola_id = v_escola_id
@@ -191,7 +208,10 @@ BEGIN
     b.preset_subject_id,
     b.grade_level,
     b.subject_name,
-    b.weekly_hours,
+    coalesce(
+      (p_advanced_config->'cargaByClass'->>(b.subject_name || '::' || b.grade_level))::numeric,
+      b.weekly_hours
+    ),
     b.conta_para_media_med
   FROM base b
   WHERE b.is_active = true
@@ -221,11 +241,418 @@ BEGIN
     RAISE EXCEPTION 'DATA: Nenhuma disciplina/classe ativa para aplicar.';
   END IF;
 
-  INSERT INTO public.classes (escola_id, curso_id, nome)
+  IF EXISTS (SELECT 1 FROM tmp_selected_subjects
+    WHERE weekly_hours IS NULL OR weekly_hours < 0 OR weekly_hours <> trunc(weekly_hours))
+  THEN RAISE EXCEPTION 'DATA: Carga horária inválida.'; END IF;
+  IF p_advanced_config ? 'classes' AND EXISTS (
+    SELECT 1 FROM jsonb_array_elements_text(p_advanced_config->'classes') g(name)
+    WHERE NOT EXISTS (SELECT 1 FROM tmp_selected_subjects s WHERE s.grade_level=g.name)
+  ) THEN RAISE EXCEPTION 'DATA: Classe seleccionada sem disciplinas activas.'; END IF;
+
+  INSERT INTO public.classes (escola_id, curso_id, nome, numero, ordem)
   SELECT DISTINCT
     v_escola_id,
     v_curso_id,
-    t.grade_level
+    t.grade_level,
+    public.klasse_class_number_from_name_v1(t.grade_level),
+    CASE WHEN t.grade_level ~* '^pré[-[:space:]]*escolar
+  FROM tmp_selected_subjects t
+  ON CONFLICT (escola_id, curso_id, nome) DO NOTHING;
+
+  SELECT coalesce(max(cc.version), 0) + 1
+    INTO v_new_version
+    FROM public.curso_curriculos cc
+   WHERE cc.escola_id = v_escola_id
+     AND cc.curso_id = v_curso_id
+     AND cc.ano_letivo_id = p_ano_letivo_id;
+
+  CREATE TEMP TABLE tmp_curriculos (
+    classe_id uuid PRIMARY KEY,
+    curriculo_id uuid NOT NULL
+  ) ON COMMIT DROP;
+
+  WITH inserted_curriculos AS (
+    INSERT INTO public.curso_curriculos (
+      escola_id,
+      curso_id,
+      ano_letivo_id,
+      status,
+      version,
+      classe_id,
+      created_by
+    )
+    SELECT
+      v_escola_id,
+      v_curso_id,
+      p_ano_letivo_id,
+      'draft',
+      v_new_version,
+      c.id,
+      v_actor_id
+    FROM public.classes c
+    JOIN (
+      SELECT DISTINCT grade_level FROM tmp_selected_subjects
+    ) g ON g.grade_level = c.nome
+    WHERE c.escola_id = v_escola_id
+      AND c.curso_id = v_curso_id
+    RETURNING classe_id, id
+  )
+  INSERT INTO tmp_curriculos (classe_id, curriculo_id)
+  SELECT classe_id, id
+  FROM inserted_curriculos;
+
+  SELECT tc.curriculo_id
+    INTO v_new_curriculo_id
+    FROM tmp_curriculos tc
+   ORDER BY tc.classe_id LIMIT 1;
+
+  IF v_new_curriculo_id IS NULL THEN
+    RAISE EXCEPTION 'DATA: Falha ao criar rascunho de currículo.';
+  END IF;
+
+  CREATE TEMP TABLE tmp_disciplinas (
+    nome text PRIMARY KEY,
+    disciplina_id uuid NOT NULL
+  ) ON COMMIT DROP;
+
+  FOR v_subject_name IN
+    SELECT DISTINCT subject_name
+      FROM tmp_selected_subjects
+  LOOP
+    SELECT dc.id
+      INTO v_disciplina_id
+      FROM public.disciplinas_catalogo dc
+     WHERE dc.escola_id = v_escola_id
+       AND lower(trim(dc.nome)) = lower(trim(v_subject_name))
+     LIMIT 1;
+
+    IF v_disciplina_id IS NULL THEN
+      INSERT INTO public.disciplinas_catalogo (escola_id, nome)
+      VALUES (v_escola_id, v_subject_name)
+      RETURNING id INTO v_disciplina_id;
+    END IF;
+
+    INSERT INTO tmp_disciplinas (nome, disciplina_id)
+    VALUES (v_subject_name, v_disciplina_id)
+    ON CONFLICT (nome) DO UPDATE SET disciplina_id = EXCLUDED.disciplina_id;
+  END LOOP;
+
+  INSERT INTO public.curso_matriz (
+    escola_id,
+    curso_id,
+    classe_id,
+    disciplina_id,
+    curso_curriculo_id,
+    preset_subject_id,
+    carga_horaria,
+    carga_horaria_semanal,
+    obrigatoria,
+    classificacao,
+    ordem,
+    ativo,
+    periodos_ativos,
+    entra_no_horario,
+    avaliacao_mode,
+    status_completude,
+    conta_para_media_med
+  )
+  SELECT
+    v_escola_id,
+    v_curso_id,
+    c.id,
+    d.disciplina_id,
+    tc.curriculo_id,
+    t.preset_subject_id,
+    NULL,
+    NULLIF(t.weekly_hours,0),
+    true,
+    'core',
+    row_number() OVER (PARTITION BY c.id ORDER BY t.subject_name),
+    true,
+    ARRAY[1,2,3],
+    true,
+    'inherit_school',
+    'incompleto',
+    coalesce(t.conta_para_media_med, true)
+  FROM tmp_selected_subjects t
+  JOIN public.classes c
+    ON c.escola_id = v_escola_id
+   AND c.curso_id = v_curso_id
+   AND c.nome = t.grade_level
+  JOIN tmp_curriculos tc
+    ON tc.classe_id = c.id
+  JOIN tmp_disciplinas d
+    ON d.nome = t.subject_name
+  ON CONFLICT (escola_id, curso_id, classe_id, disciplina_id, curso_curriculo_id)
+  DO UPDATE SET
+    carga_horaria_semanal = EXCLUDED.carga_horaria_semanal,
+    preset_subject_id = EXCLUDED.preset_subject_id,
+    conta_para_media_med = EXCLUDED.conta_para_media_med,
+    ativo = true,
+    entra_no_horario = true,
+    periodos_ativos = EXCLUDED.periodos_ativos,
+    avaliacao_mode = EXCLUDED.avaliacao_mode,
+    status_completude = EXCLUDED.status_completude;
+
+  GET DIAGNOSTICS v_apply_rows = ROW_COUNT;
+  IF v_apply_rows = 0 THEN
+    RAISE EXCEPTION 'DATA: Falha ao aplicar matriz do currículo.';
+  END IF;
+
+  v_matrix_count := v_apply_rows;
+  SELECT count(*) INTO v_class_count FROM tmp_curriculos;
+  SELECT count(DISTINCT disciplina_id) INTO v_subject_count FROM tmp_disciplinas;
+  v_step_apply := jsonb_build_object('stage', 'apply', 'status', 'success');
+
+  IF p_auto_publish THEN
+    SELECT *
+      INTO v_publish
+      FROM public.curriculo_publish(
+        v_escola_id,
+        v_curso_id,
+        p_ano_letivo_id,
+        v_new_version,
+        false,
+        NULL
+      )
+     LIMIT 1;
+
+    IF coalesce(v_publish.ok, false) IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'PUBLISH: %', coalesce(v_publish.message, 'Falha ao publicar currículo.');
+    END IF;
+
+    v_publish_payload := jsonb_build_object(
+      'ok', v_publish.ok,
+      'message', v_publish.message,
+      'published_curriculo_id', v_publish.published_curriculo_id,
+      'previous_published_curriculo_id', v_publish.previous_published_curriculo_id,
+      'pendencias', v_publish.pendencias,
+      'pendencias_count', v_publish.pendencias_count
+    );
+    v_step_publish := jsonb_build_object('stage', 'publish', 'status', 'success');
+  ELSE
+    v_step_publish := jsonb_build_object('stage', 'publish', 'status', 'skipped');
+  END IF;
+
+  SELECT count(*)
+    INTO v_apply_rows
+    FROM public.curso_matriz cm
+   WHERE cm.escola_id = v_escola_id
+     AND cm.curso_id = v_curso_id;
+
+  IF v_apply_rows = 0 THEN
+    v_backfill_inserted := public.curriculo_backfill_matriz_from_preset(v_escola_id, v_curso_id);
+    IF coalesce(v_backfill_inserted, 0) <= 0 THEN
+      RAISE EXCEPTION 'BACKFILL: Nenhuma disciplina gerada para o currículo.';
+    END IF;
+    v_matriz_payload := jsonb_build_object('ok', true, 'inserted', v_backfill_inserted);
+    v_step_backfill := jsonb_build_object('stage', 'backfill_matriz', 'status', 'success');
+  ELSE
+    v_matriz_payload := NULL;
+    v_step_backfill := jsonb_build_object('stage', 'backfill_matriz', 'status', 'skipped');
+  END IF;
+
+  IF p_generate_turmas THEN
+    IF NOT p_auto_publish THEN
+      v_turmas_payload := jsonb_build_object(
+        'ok', true,
+        'skipped', true,
+        'message', 'Geração de turmas depende de currículo publicado (autoPublish=false).'
+      );
+      v_step_generate := jsonb_build_object('stage', 'generate_turmas', 'status', 'skipped');
+    ELSE
+      SELECT count(*)
+        INTO v_turmas_existing
+        FROM public.turmas t
+       WHERE t.escola_id = v_escola_id
+         AND t.curso_id = v_curso_id
+         AND t.ano_letivo = v_ano_letivo;
+
+      IF v_turmas_existing > 0 THEN
+        v_turmas_payload := jsonb_build_object(
+          'ok', true,
+          'skipped', true,
+          'message', 'Turmas já existentes.'
+        );
+        v_step_generate := jsonb_build_object('stage', 'generate_turmas', 'status', 'skipped');
+      ELSE
+        IF p_advanced_config IS NOT NULL AND (p_advanced_config ? 'turnos') THEN
+          SELECT coalesce(jsonb_agg(x.turno), '["M"]'::jsonb)
+            INTO v_turnos
+            FROM (
+              SELECT 'M'::text AS turno WHERE coalesce((p_advanced_config->'turnos'->>'manha')::boolean, false)
+              UNION ALL
+              SELECT 'T'::text AS turno WHERE coalesce((p_advanced_config->'turnos'->>'tarde')::boolean, false)
+              UNION ALL
+              SELECT 'N'::text AS turno WHERE coalesce((p_advanced_config->'turnos'->>'noite')::boolean, false)
+            ) x;
+          IF jsonb_array_length(v_turnos) = 0 THEN
+            v_turnos := '["M"]'::jsonb;
+          END IF;
+        END IF;
+
+        SELECT coalesce(
+          jsonb_agg(
+            jsonb_build_object(
+              'classeId', c.id,
+              'nome', c.nome,
+              'quantidade', 1
+            )
+          ),
+          '[]'::jsonb
+        )
+          INTO v_classes_payload
+          FROM public.classes c
+          JOIN (
+            SELECT DISTINCT grade_level FROM tmp_selected_subjects
+          ) g ON g.grade_level = c.nome
+         WHERE c.escola_id = v_escola_id
+           AND c.curso_id = v_curso_id;
+
+        IF jsonb_array_length(v_classes_payload) = 0 THEN
+          RAISE EXCEPTION 'GENERATE_TURMAS: Sem classes elegíveis para geração.';
+        END IF;
+
+        v_generation_params := jsonb_build_object(
+          'cursoId', v_curso_id,
+          'anoLetivo', v_ano_letivo,
+          'classes', v_classes_payload,
+          'turnos', v_turnos
+        );
+
+        v_turmas_payload := public.gerar_turmas_from_curriculo(
+          v_escola_id,
+          v_curso_id,
+          v_ano_letivo,
+          v_generation_params,
+          coalesce(nullif(p_idempotency_key, ''), gen_random_uuid()::text)
+        );
+
+        IF coalesce((v_turmas_payload->>'ok')::boolean, false) IS DISTINCT FROM true THEN
+          RAISE EXCEPTION 'GENERATE_TURMAS: %', coalesce(v_turmas_payload->>'message', 'Falha ao gerar turmas.');
+        END IF;
+
+        v_step_generate := jsonb_build_object('stage', 'generate_turmas', 'status', 'success');
+      END IF;
+    END IF;
+  ELSE
+    v_step_generate := jsonb_build_object('stage', 'generate_turmas', 'status', 'skipped');
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'status', 'success',
+    'partial_failed', false,
+    'presetKey', p_preset_key,
+    'ano_letivo_id', p_ano_letivo_id,
+    'applied', jsonb_build_object(
+      'curso_id', v_curso_id,
+      'curso_curriculo_id', v_new_curriculo_id,
+      'version', v_new_version,
+      'status', CASE WHEN p_auto_publish THEN 'published' ELSE 'draft' END,
+      'curso_nome', (SELECT c.nome FROM public.cursos c WHERE c.id=v_curso_id AND c.escola_id=v_escola_id),
+      'course_code', (SELECT c.course_code FROM public.cursos c WHERE c.id=v_curso_id AND c.escola_id=v_escola_id),
+      'classes_count', v_class_count,
+      'subjects_count', v_subject_count,
+      'matrix_count', v_matrix_count
+    ),
+    'publish', v_publish_payload,
+    'turmas', v_turmas_payload,
+    'matriz', v_matriz_payload,
+    'operation_status', jsonb_build_object(
+      'apply', v_step_apply,
+      'publish', v_step_publish,
+      'backfill_matriz', v_step_backfill,
+      'generate_turmas', v_step_generate
+    ),
+    'message', 'Instalação concluída com sucesso.'
+  );
+EXCEPTION
+  WHEN OTHERS THEN
+    RAISE EXCEPTION 'CURRICULO_INSTALL: %', SQLERRM;
+END;
+$function$;
+
+-- Single transaction; no REST gap between creating a draft and copying its matrix.
+CREATE OR REPLACE FUNCTION public.curriculo_ensure_editable_class(
+  p_escola_id uuid, p_curso_id uuid, p_classe_id uuid, p_ano_letivo_id uuid DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $draft$
+DECLARE
+  v_year uuid;
+  v_bound_year uuid;
+  v_draft uuid;
+  v_source uuid;
+  v_version integer;
+  v_rows integer;
+BEGIN
+  IF auth.uid() IS NULL OR p_escola_id IS NULL
+    OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+    OR NOT COALESCE(public.user_has_role_in_school(p_escola_id,
+      ARRAY['admin_escola','admin','admin_financeiro','admin_secretaria','diretor','super_admin','global_admin']),false)
+  THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
+
+  PERFORM 1 FROM public.cursos c WHERE c.id=p_curso_id AND c.escola_id=p_escola_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'CURSO_NAO_ENCONTRADO'; END IF;
+  SELECT c.ano_letivo_id INTO v_bound_year FROM public.classes c
+    WHERE c.id=p_classe_id AND c.escola_id=p_escola_id AND c.curso_id=p_curso_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'CLASSE_NAO_ENCONTRADA'; END IF;
+  v_year:=COALESCE(p_ano_letivo_id,v_bound_year);
+  IF v_year IS NULL THEN
+    SELECT y.id INTO v_year FROM public.anos_letivos y
+    WHERE y.escola_id=p_escola_id AND y.ativo
+    ORDER BY y.ano DESC,y.created_at DESC,y.id LIMIT 1;
+  END IF;
+  IF v_year IS NULL OR (v_bound_year IS NOT NULL AND v_bound_year<>v_year)
+    OR NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_year AND y.escola_id=p_escola_id)
+  THEN RAISE EXCEPTION 'ANO_LECTIVO_INVALIDO'; END IF;
+
+  IF (SELECT count(*) FROM public.curso_curriculos cc
+    WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
+      AND cc.ano_letivo_id=v_year AND cc.status='draft') > 1
+  THEN RAISE EXCEPTION 'CURRICULO_RASCUNHOS_AMBIGUOS'; END IF;
+
+  SELECT cc.id INTO v_draft FROM public.curso_curriculos cc
+    WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
+      AND cc.ano_letivo_id=v_year AND cc.status='draft'
+    ORDER BY cc.version DESC,cc.id LIMIT 1;
+  IF v_draft IS NOT NULL THEN
+    IF NOT EXISTS(SELECT 1 FROM public.curso_matriz cm WHERE cm.escola_id=p_escola_id
+      AND cm.curso_id=p_curso_id AND cm.classe_id=p_classe_id AND cm.curso_curriculo_id=v_draft)
+    THEN RAISE EXCEPTION 'CURRICULO_RASCUNHO_VAZIO_REQUER_RECONCILIACAO'; END IF;
+    RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',false);
+  END IF;
+
+  SELECT cc.id INTO v_source FROM public.curso_curriculos cc
+    WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
+      AND cc.ano_letivo_id=v_year AND cc.status='published' FOR SHARE;
+  IF v_source IS NULL THEN RAISE EXCEPTION 'CURRICULO_BASE_NAO_INSTALADO'; END IF;
+  SELECT COALESCE(max(cc.version),0)+1 INTO v_version FROM public.curso_curriculos cc
+    WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id AND cc.ano_letivo_id=v_year;
+  INSERT INTO public.curso_curriculos(escola_id,curso_id,classe_id,ano_letivo_id,version,status,created_by)
+    VALUES(p_escola_id,p_curso_id,p_classe_id,v_year,v_version,'draft',auth.uid()) RETURNING id INTO v_draft;
+  INSERT INTO public.curso_matriz(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,
+    carga_horaria,obrigatoria,ordem,ativo,carga_horaria_semanal,classificacao,periodos_ativos,
+    entra_no_horario,avaliacao_mode,avaliacao_modelo_id,avaliacao_disciplina_id,status_completude,
+    status_horario,status_avaliacao,conta_para_media_med,preset_subject_id,modelo_excecao_id)
+  SELECT cm.escola_id,cm.curso_id,cm.classe_id,cm.disciplina_id,v_draft,
+    cm.carga_horaria,cm.obrigatoria,cm.ordem,cm.ativo,cm.carga_horaria_semanal,cm.classificacao,cm.periodos_ativos,
+    cm.entra_no_horario,cm.avaliacao_mode,cm.avaliacao_modelo_id,cm.avaliacao_disciplina_id,cm.status_completude,
+    cm.status_horario,cm.status_avaliacao,cm.conta_para_media_med,cm.preset_subject_id,cm.modelo_excecao_id
+  FROM public.curso_matriz cm WHERE cm.escola_id=p_escola_id AND cm.curso_id=p_curso_id
+    AND cm.classe_id=p_classe_id AND cm.curso_curriculo_id=v_source;
+  GET DIAGNOSTICS v_rows=ROW_COUNT;
+  IF v_rows=0 THEN RAISE EXCEPTION 'CURRICULO_BASE_VAZIO'; END IF;
+  RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',true);
+END;
+$draft$;
+REVOKE ALL ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid) TO authenticated;
+
+COMMIT;
+ THEN 0
+         ELSE public.klasse_class_number_from_name_v1(t.grade_level) END
   FROM tmp_selected_subjects t
   ON CONFLICT (escola_id, curso_id, nome) DO NOTHING;
 
