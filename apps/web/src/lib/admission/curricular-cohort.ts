@@ -57,3 +57,22 @@ export function cohortGroupLabel(key: string): string {
   if (key === "lingua_estrangeira") return "Língua estrangeira";
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
+
+/** Only for creating a new group. Existing group identities are never renamed. */
+export function newCohortGroupKey(name: string): string | null {
+  const key = name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return GROUP.test(key) ? key : null;
+}
+
+export function cohortGroupsFromDisciplines(rows: readonly { nome: string; grupo_opcao_turma?: string | null }[]) {
+  const groups = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (!row.grupo_opcao_turma) continue;
+    const names = groups.get(row.grupo_opcao_turma) ?? new Set<string>();
+    names.add(row.nome);
+    groups.set(row.grupo_opcao_turma, names);
+  }
+  return Array.from(groups, ([key, names]) => ({ key, label: cohortGroupLabel(key), names: [...names].sort((a,b) => a.localeCompare(b, "pt")) }))
+    .sort((a,b) => a.label.localeCompare(b.label, "pt"));
+}

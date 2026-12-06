@@ -1412,7 +1412,7 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
             initial={disciplinaEditing}
             existingCodes={details.disciplinas.map((d) => d.codigo)}
             existingNames={details.disciplinas.map((d) => d.nome)}
-            existingDisciplines={details.disciplinas.map((d) => ({ id: d.id, nome: d.nome }))}
+            existingDisciplines={details.disciplinas.map((d) => ({ id: d.id, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
             avaliacaoModelos={courseAvaliacao?.modelos?.map((modelo) => ({ id: modelo.id, nome: modelo.nome })) ?? []}
             classOptions={details.classes}
             pendingDisciplines={resolvePendencias ? pendingDisciplines.map((d) => ({ id: d.id, nome: d.nome })) : []}

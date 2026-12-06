@@ -1698,7 +1698,7 @@ export default function TurmasConfiguracoesPage() {
         initial={disciplinaEditing}
         existingCodes={(ctx?.disciplinas ?? []).map((d) => d.codigo)}
         existingNames={(ctx?.disciplinas ?? []).map((d) => d.nome)}
-        existingDisciplines={(ctx?.disciplinas ?? []).map((d) => ({ id: d.id, nome: d.nome }))}
+        existingDisciplines={(ctx?.disciplinas ?? []).map((d) => ({ id: d.id, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
         classOptions={ctx?.classesBase ?? []}
         onClose={() => setDisciplinaModalOpen(false)}
         onSave={handleSaveDisciplina}

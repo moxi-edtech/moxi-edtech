@@ -1909,7 +1909,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           })()}
           existingCodes={curriculoDisciplinas.map((d) => d.codigo)}
           existingNames={curriculoDisciplinas.map((d) => d.nome)}
-          existingDisciplines={curriculoDisciplinas.map((d) => ({ id: d.id, nome: d.nome, codigo: d.codigo }))}
+          existingDisciplines={curriculoDisciplinas.map((d) => ({ id: d.id, nome: d.nome, codigo: d.codigo, grupo_opcao_turma: d.grupo_opcao_turma }))}
           classOptions={curriculoClasses}
           disciplineSelector={{
             label: "Disciplina do currículo",
