@@ -221,3 +221,13 @@ O writer de escolha recusa divergência antes da persistência, mesmo perante ra
 ### P0 — escrita directa e polo
 
 A protecção da escolha passa a ser instalada junto da RPC existente: trigger invoker, sem revogar as edições legítimas de outros campos e sem parâmetro de sessão que possa ser forjado. A RPC aplica a autorização de polo já existente. Testes sintéticos de escrita directa e polo adicionados; validar CI e homologação efectiva.
+
+### Estado consolidado — 06-12-2026
+
+O [estado consolidado do P0](../curricular-cohort-integrity.md#estado-consolidado-do-p0--06-12-2026)
+é a fonte actual para a PR #560, substituindo as indicações históricas de
+candidatos não instalados e de personalização por turma. Regista a instalação
+incremental em homologação (20261206212951), a evidência de CI em `b16e666`,
+a decisão de não bloquear exclusivamente pela ausência de utilizador Auth
+real, os riscos residuais e os critérios de integração. Não houve deploy ou
+merge de produção.

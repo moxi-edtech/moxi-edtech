@@ -174,3 +174,100 @@ Substitui a anterior gravação de intenção divergente. A RPC verifica o conte
 ## P0 — protecção do writer contra escrita directa
 
 A RPC definer preserva o controlo existente por polo (`cc_security.allowed_turma`). O trigger invoker impede alterar o mapa de escolhas por UPDATE directo com papéis de aplicação; apenas o proprietário de confiança da RPC pode efectuar essa escrita. INSERT continua a usar a hidratação canónica e as edições que não alteram a escolha permanecem permitidas. Não há GUC de bypass nem alteração de grants da tabela. O fixture cobre recusa do UPDATE directo e polo negado. Não equivale à certificação de todos os escritores de ofertas ou de contas autenticadas reais.
+
+## Estado consolidado do P0 — 06-12-2026
+
+Esta secção é a referência actual e prevalece sobre os estados históricos acima.
+PR [#560](https://github.com/moxi-edtech/moxi-edtech/pull/560), branch
+`feat/curriculum-template-first`, revisão funcional `afe3d4b`, revisão de testes
+`b16e666`. PR aberta em draft, mergeable; sem merge ou deploy de produção.
+
+### Contrato definitivo
+
+Uma matriz curricular por escola, curso, classe e ano lectivo. A turma herda
+as disciplinas comuns e resolve uma alternativa de cada grupo (por exemplo,
+Inglês ou Francês). Edição curricular transversal à classe; optativas
+individuais legítimas mantêm o mecanismo de matrícula existente. Criação e
+duplicação usam a matriz publicada, sem copiar docentes, avaliações,
+resultados ou ajustes curriculares divergentes. Não há oferta arbitrária
+exclusiva por turma. Os três candidatos de personalização foram retirados.
+
+A escolha incompatível é recusada antes de gravar. A API devolve 409 e o
+editor mantém o valor anterior. A RPC verifica tenant, papel, polo e contexto
+curricular sob lock. O trigger invoker `trg_zz_guard_turma_cohort_choice_write_v1`
+protege o UPDATE do mapa de escolhas contra papéis de aplicação, sem GUC de
+bypass nem revogar as edições legítimas de outros campos. A autorização
+por proprietário de confiança não equivale a certificação de todos os outros
+writers privilegiados ou da escrita directa de ofertas.
+
+### Estado efectivo do Supabase isolado
+
+Projecto `klasse-homologacao`, PostgreSQL 17.12. Resolução instalada em
+`20261206191205_curricular_cohort_resolution_homologacao_v1`.
+A migração `20261206212951_curricular_cohort_integration_homologacao_v1`
+foi aplicada com sucesso em transacção única a partir de `afe3d4b`, após
+validação DDL com rollback. Incluiu exactamente os sete candidatos:
+
+- `curricular_cohort_choice_writer_v1.sql`
+- `curricular_cohort_duplication_v1.sql`
+- `curricular_cohort_generation_v1.sql`
+- `curricular_cohort_admission_v1.sql`
+- `curricular_cohort_enrollment_v1.sql`
+- `curricular_cohort_rollover_v1.sql`
+- `curriculum_template_first_atomic.sql`
+
+Consulta posterior confirmou registo da migração, RPCs de escolha e duplicação,
+trigger activo, EXECUTE autenticado para a escolha e ausência de EXECUTE
+anónimo nas RPCs de escolha e duplicação. Não repetir os candidatos já
+instalados nem executar replay histórico. Nenhum dado escolar ou esquema de
+produção foi alterado nesta frente. A homologação contém zero turmas e zero
+utilizadores Auth; isto não prova ausência de divergências em produção.
+
+### Evidência de CI
+
+Snapshot da revisão `b16e666f7227668bf8050070055b43527c153988`: **20/20 workflows aprovados,
+0 falhas, 0 em execução**.
+O erro de delimitador dollar-quote no fixture de polo foi corrigido em
+`b16e666`, sem mudar a implementação SQL instalada.
+
+Workflow [Workspace Student Dossier](https://github.com/moxi-edtech/moxi-edtech/actions/runs/47705276342)
+aprovado. Marcadores confirmados nos logs dos jobs PostgreSQL 17:
+
+| Contrato | Evidência |
+|---|---|
+| Resolução, escolha, UPDATE directo e polo sintético | CURRICULAR_COHORT_RESOLUTION_FIXTURE_PASSED |
+| Matrícula e selecção curricular | CURRICULAR_COHORT_ENROLLMENT_FIXTURE_PASSED |
+| Admissão e transporte de escolha | CURRICULAR_COHORT_ADMISSION_PATCH_FIXTURE_PASSED |
+| Instalação, geração, duplicação e republicação | CURRICULAR_COHORT_TEMPLATE_INTEGRATION_PASSED |
+| Concorrência matrícula/publicação | Script curricular_cohort_template_concurrency.py executado no job integrado aprovado |
+
+São fixtures descartáveis, com identidades e partes do contrato sintéticas;
+não representam uma sessão Auth real, a transacção financeira integral, ou
+homologação HTTP ponta a ponta no ambiente isolado. O job de compatibilidade
+com esquema instalado (preparation only) foi skipped; a validação de catálogo
+acima é uma verificação separada.
+
+### Critério de encerramento acordado e risco residual
+
+Decisão do responsável pelo produto: não exigir teste HTTP com utilizador
+real autenticado como gate isolado, dado que esse cenário não estará disponível.
+Registar explicitamente como não executado; não simular uma sessão real nem
+activar permissões para contornar a limitação. O critério continua a exigir CI
+verde, fixtures PG17 com RLS/identidades sintéticas, validação incremental do
+esquema efectivo, concorrência, rollback, idempotência e contratos da aplicação.
+
+- [x] Simplificação e protecção do mapa de escolhas implementadas.
+- [x] Sete candidatos instalados e catálogo/permissões verificadas em homologação.
+- [x] Fixtures curriculares e regressão de concorrência no CI aprovadas.
+- [x] CI integral da revisão funcional/testes.
+- [ ] Confirmar paridade de todos os writers/consumidores e reconciliação de
+  turmas legadas com evidência antes de activar em escolas com dados existentes;
+  não eliminar ofertas históricas ou propagar incompatibilidades.
+- [ ] Validar o percurso funcional contra dados sintéticos no esquema efectivo
+  de homologação, além da verificação estrutural; sem afirmar que foi executado.
+- [ ] Coordenar integração na main, migração incremental de produção e deploy
+  em intervenção autorizada, com verificação pós-deploy e plano de rollback.
+
+HTTP autenticado real: **não executado, limitação aceite; não é teste aprovado**.
+Nenhuma nova funcionalidade, tabela ou personalização individual será acrescentada
+à PR para encerrar este P0. Não declarar produção pronta apenas pelo CI verde.
