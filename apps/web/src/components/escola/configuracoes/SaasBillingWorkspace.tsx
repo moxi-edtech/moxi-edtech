@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, ChevronRight, Clock3, FileText, Landmark, RefreshCw, Upload } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock3, FileText, Landmark, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabaseClient";
 import { PLAN_NAMES, type PlanTier } from "@/config/plans";
@@ -18,7 +18,10 @@ type Tab = "open" | "pending" | "paid" | "history";
 
 const money = (value: number) => value.toLocaleString("pt-AO") + " Kz";
 const date = (value: string | null | undefined) => value ? new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(value.length === 10 ? value + "T12:00:00+01:00" : value)) : "—";
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const today = () => {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Luanda", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  return ["year", "month", "day"].map(type => parts.find(p => p.type === type)?.value ?? "").join("-");
+};
 const states: Record<Charge["status"], string> = { open: "Por pagar", overdue: "Vencida", pending: "Em validação", paid: "Liquidada" };
 const payStates: Record<Payment["status"], string> = { pendente: "Em validação", confirmado: "Confirmado", falhado: "Rejeitado" };
 const contractStates: Record<string,string> = { activa: "Activa", pendente: "Pendente", suspensa: "Suspensa", cancelada: "Cancelada" };
@@ -116,6 +119,7 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
 
   async function review(payment: Payment, approve: boolean) {
     if (!data?.subscription) return;
+    if (approve && !window.confirm("Confirmar a transferência de " + money(payment.valor_kz) + "?")) return;
     await run(async () => {
       await command("saas_billing_review", { p_subscription: data.subscription!.id, p_payment: payment.id, p_confirm: approve, p_reason: approve ? null : rejection?.reason.trim() });
       setRejection(null); toast.success(approve ? "Pagamento confirmado." : "Comprovativo rejeitado."); await refresh(); onUpdated?.();
@@ -123,11 +127,14 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
   }
 
   async function viewProof(path: string) {
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
     try {
       const result = await supabase.storage.from("billing-proofs").createSignedUrl(path, 120);
       if (result.error || !result.data?.signedUrl) throw new Error("Comprovativo indisponível.");
-      window.open(result.data.signedUrl, "_blank", "noopener,noreferrer");
-    } catch { toast.error("Não foi possível abrir o comprovativo."); }
+      if (tab) tab.location.href = result.data.signedUrl;
+      else window.location.assign(result.data.signedUrl);
+    } catch { tab?.close(); toast.error("Não foi possível abrir o comprovativo."); }
   }
 
   if (loading && !data) return <div className="flex justify-center py-12"><Spinner size={28} /></div>;
@@ -156,6 +163,7 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
         {crm.length > 1 && <p className="text-muted-foreground">Existem vários pagamentos anteriores. É necessária reconciliação individual.</p>}
         <Button tone="gold" disabled={busy || !firstDue || crm.length > 1 || (crm.length === 1 && !crmId)} onClick={start}>Inicializar mensalidades</Button>
       </div>}
+    {payments.length > 0 && <div className="space-y-2"><h3 className="font-medium">Histórico anterior</h3>{payments.map(p => <div key={p.id} className="rounded-xl border border-border p-3 space-y-1"><div className="flex justify-between gap-2"><span>{date(p.paid_on ?? p.created_at)}</span><strong>{money(p.valor_kz)}</strong></div><p className="text-xs text-muted-foreground">{payStates[p.status]}</p>{p.proof_path && <Button size="sm" variant="outline" onClick={() => viewProof(p.proof_path!)}>Ver comprovativo</Button>}</div>)}</div>}
     </CardContent></Card> : <>
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
       {[{ label: "Por pagar", value: sum(open), detail: open.length + " cobranças" }, { label: "Em validação", value: sum(pending), detail: pending.length + " cobranças" }, { label: "Total liquidado", value: sum(paid), detail: paid.length + " cobranças" }].map(item => <Card key={item.label} className="rounded-xl shadow-sm"><CardContent className="p-4"><p className="text-xs text-muted-foreground">{item.label}</p><p className="mt-2 break-words text-base sm:text-xl font-mono font-semibold">{money(item.value)}</p><p className="text-xs text-muted-foreground">{item.detail}</p></CardContent></Card>)}

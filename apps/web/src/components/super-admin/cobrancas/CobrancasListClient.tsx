@@ -406,6 +406,7 @@ export default function CobrancasListClient() {
                     ) : (
                       <span className="text-xs text-muted-foreground uppercase italic">Sem prova</span>
                     )}
+                    {item.pagamento_status === "pendente" && <p className="mt-1 text-xs font-medium text-amber">Em validação</p>}
                     {item.referencia_ext && (
                       <p className="text-xs text-muted-foreground mt-1 font-mono">Ref: {item.referencia_ext}</p>
                     )}

@@ -6,7 +6,7 @@ Stacked on #561; do not merge until the two SQL contracts are installed and veri
 - `assinaturas` stores the contracted plan and price. `pagamentos_saas` remains the only payment ledger. Do not reuse pupil tuition or Formação invoices.
 - `saas_billing_charges` is the missing contractual period obligation. `saas_billing_allocations` links each real payment to one or more obligations. Rejected attempts remain; charge state is derived from confirmed/pending allocations.
 - The existing private `billing-proofs` bucket is reused in a distinct tenant/saas/payment namespace. Use signed URLs, no public links. Bank coordinates come from `super_admin_commercial_settings`, never sample bank accounts.
-- Existing renewal job issues the next obligations; the explicit start command is required. First due date is a negotiated calendar date, not inferred from a receipt or school creation date. No retrospective bulk initialization.
+- Existing scheduled Vercel job `/api/jobs/subscriptions/reminders` issues the next obligations (independent of email preference); the unscheduled legacy renewal route is not a second issuer; the explicit start command is required. First due date is a negotiated calendar date, not inferred from a receipt or school creation date. No retrospective bulk initialization.
 
 ## Activation / reconciliation
 - K12 bank transfer only in this candidate; Formação and external gateway operations are not migrated.
@@ -18,3 +18,7 @@ Stacked on #561; do not merge until the two SQL contracts are installed and veri
 
 ## Homologation
 Apply the two incremental candidates only on isolated schema first. Check role isolation, actual private storage upload, confirmation/rejection retry, concurrent submissions, CRM ownership and amount, end-of-month, ledger and commission rollback. No historical migration replay and no production writes. The hosted homologation currently lacks a real synthetic Super Admin; SQL DDL rollback alone is not E2E evidence.
+
+### Verified in PostgreSQL 17.12
+
+Candidate DDL and disposable transaction fixture passed: generated month-end cycles (31 Oct → 30 Nov → 31 Dec), repeat without duplicate, renewal pointer to oldest open charge, immutable contracted price, duplicate-current-subscription denial and no authenticated direct writes to allocations. Entire transaction rolled back. This is not yet a real Auth/Storage acceptance result.
