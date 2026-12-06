@@ -30,11 +30,14 @@ function assertNoDirectPautaWrites(source:string) {
  assert.deepEqual(violations,[],"Direct official publication writes are forbidden");
 }
 test("publication write guard distinguishes independent query chains",()=>{
- assert.doesNotThrow(()=>assertNoDirectPautaWrites('await db.from("pautas_oficiais").select("id"); await db.from("jobs").update({status:"ok"})'));
+ // A standalone await (...) is parsed as a call to an identifier in a script.
+ // Model the async route/worker context rather than testing an ambiguous fragment.
+ const check=(snippet:string)=>assertNoDirectPautaWrites("async function fixture(){\n"+snippet+"\n}");
+ assert.doesNotThrow(()=>check('await db.from("pautas_oficiais").select("id"); await db.from("jobs").update({status:"ok"})'));
  for(const method of ["insert","update","upsert","delete"]) {
-  assert.throws(()=>assertNoDirectPautaWrites('await db.from("pautas_oficiais").'+method+'({})'),/Direct official publication writes/);
+  assert.throws(()=>check('await db.from("pautas_oficiais").'+method+'({})'),/Direct official publication writes/);
+  assert.throws(()=>check('await (db.from("pautas_oficiais")).'+method+'({}).eq("id",id)'),/Direct official publication writes/);
  }
- assert.throws(()=>assertNoDirectPautaWrites('await (db.from("pautas_oficiais")).update({}).eq("id",id)'),/Direct official publication writes/);
 });
 
 
