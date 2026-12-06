@@ -76,3 +76,42 @@ export function cohortGroupsFromDisciplines(rows: readonly { nome: string; grupo
   return Array.from(groups, ([key, names]) => ({ key, label: cohortGroupLabel(key), names: [...names].sort((a,b) => a.localeCompare(b, "pt")) }))
     .sort((a,b) => a.label.localeCompare(b.label, "pt"));
 }
+
+export type PublishedDisciplineRow = { classe_id: string; disciplina_id: string; nome: string; grupo_opcao_turma?: string | null };
+
+export function groupsByClass(rows: readonly PublishedDisciplineRow[]): Record<string, CohortGroup[]> {
+  const result = new Map<string, Map<string, Map<string,string>>>();
+  for (const row of rows) {
+    const groups = result.get(row.classe_id) ?? new Map<string, Map<string,string>>();
+    result.set(row.classe_id, groups);
+    if (!row.grupo_opcao_turma) continue;
+    const options = groups.get(row.grupo_opcao_turma) ?? new Map<string,string>();
+    if (options.has(row.disciplina_id)) throw new Error("Currículo com disciplinas duplicadas.");
+    options.set(row.disciplina_id, row.nome);
+    groups.set(row.grupo_opcao_turma, options);
+  }
+  return Object.fromEntries([...result].map(([id,groups])=>[id,[...groups].map(([key,options])=>({key,options:[...options].map(([id,nome])=>({id,nome})).sort((a,b)=>a.nome.localeCompare(b.nome,"pt"))})).sort((a,b)=>cohortGroupLabel(a.key).localeCompare(cohortGroupLabel(b.key),"pt"))]));
+}
+
+/** Read the existing school matrix projection, never infer from a name or a draft. */
+export async function loadPublishedCohortGroups(escolaId: string, cursoId: string, yearId: string): Promise<Record<string,CohortGroup[]>> {
+  const rows: PublishedDisciplineRow[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const params = new URLSearchParams({curso_id:cursoId,published_year_id:yearId,limit:"200"});
+    if (cursor) params.set("cursor",cursor);
+    const response = await fetch(`/api/escolas/${escolaId}/disciplinas?${params}`,{cache:"no-store"});
+    const body = await response.json();
+    if (!response.ok || body.ok !== true || !Array.isArray(body.data)) throw new Error("Não foi possível carregar as disciplinas das turmas.");
+    rows.push(...body.data);
+    cursor = body.next_cursor ?? null;
+    if (cursor && (seen.has(cursor) || seen.size >= 99)) throw new Error("Não foi possível carregar todas as disciplinas.");
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return groupsByClass(rows);
+}
+
+export function resizeCohortChoices(groups: readonly CohortGroup[], previous: readonly CohortChoices[], count: number): CohortChoices[] {
+  return Array.from({length:Math.min(10,Math.max(1,Math.trunc(count)||1))},(_,index)=>initialCohortChoices(groups,previous[index]));
+}

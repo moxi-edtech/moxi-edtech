@@ -23,6 +23,7 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
+import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
 type Curso = { id: string; nome: string };
 type Classe = { id: string; curso_id?: string; nome: string; turno?: string | null };
@@ -100,6 +101,8 @@ type GenerateRow = {
   turno: "M" | "T" | "N";
   quantidade: number;
   enabled: boolean;
+  groups: CohortGroup[];
+  choices: CohortChoices[];
 };
 
 const getDefaultTurno = (turno?: string | null): "M" | "T" | "N" => {
@@ -382,6 +385,10 @@ export default function TurmasConfiguracoesPage() {
         disciplinas = await fetchCourseDisciplinas(cursoId);
       }
 
+      const publishedGroups = key === "generate" && anoLetivo?.id ? await loadPublishedCohortGroups(escolaId,cursoId,anoLetivo.id) : null;
+      if (key === "generate" && (!publishedGroups || classesBase?.some(c => !Object.prototype.hasOwnProperty.call(publishedGroups,c.id)))) {
+        throw new Error("Publique o currículo das classes antes de criar turmas.");
+      }
       setCtx({ cursoId, classesBase, disciplinas });
 
       if (classesBase) {
@@ -399,6 +406,8 @@ export default function TurmasConfiguracoesPage() {
             turno: getDefaultTurno(c.turno),
             quantidade: 1,
             enabled: true,
+            groups: publishedGroups?.[c.id] ?? [],
+            choices: resizeCohortChoices(publishedGroups?.[c.id] ?? [],[],1),
           }))
         );
       }
@@ -621,13 +630,15 @@ export default function TurmasConfiguracoesPage() {
       return;
     }
 
+    if (generateRows.some(row=>row.enabled && (row.choices.length !== row.quantidade || row.choices.some(choice=>!validCohortChoices(row.groups,choice))))) {
+      error("Seleccione as disciplinas de cada turma.");
+      return;
+    }
     const payload = generateRows
-      .filter((row) => row.enabled)
-      .map((row) => ({
-        classeId: row.classId,
-        turno: row.turno,
-        quantidade: row.quantidade,
-      }));
+      .filter(row=>row.enabled)
+      .flatMap(row=>row.groups.length ? row.choices.map(choice=>({
+        classeId:row.classId,turno:row.turno,quantidade:1,opcoes_curriculares_turma:choice,
+      })) : [{classeId:row.classId,turno:row.turno,quantidade:row.quantidade}]);
 
     if (!payload.length) {
       error("Selecione ao menos uma classe.");
@@ -1551,22 +1562,22 @@ export default function TurmasConfiguracoesPage() {
 
       {modal === "generate" && (
         <ModalShell
-          title="Gerar turmas"
-          subtitle="Configure quantidades por classe."
+          title="Criar turmas"
+          subtitle="Indique quantas turmas tem cada classe e as disciplinas que frequentam."
           onClose={closeModal}
           footer={
             <div className="flex items-center justify-between">
               <div className="text-xs text-muted-foreground">
-                Estimativa: {totalGeneratePreview} turmas
+                {totalGeneratePreview} turmas
               </div>
               <button
                 type="button"
                 onClick={handleGenerateTurmas}
-                disabled={modalActionLoading}
+                disabled={modalActionLoading || modalLoading || !generateRows.some(row=>row.enabled) || generateRows.some(row=>row.enabled && row.choices.some(choice=>!validCohortChoices(row.groups,choice)))}
                 className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-60"
               >
                 {modalActionLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-                Gerar turmas
+                Criar turmas
               </button>
             </div>
           }
@@ -1578,7 +1589,8 @@ export default function TurmasConfiguracoesPage() {
           ) : (
             <div className="space-y-3">
               {generateRows.map((row) => (
-                <div key={row.classId} className="flex flex-wrap items-center gap-2">
+                <div key={row.classId} className="rounded-xl border border-border bg-card p-3 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <input
                       type="checkbox"
@@ -1600,19 +1612,33 @@ export default function TurmasConfiguracoesPage() {
                   </span>
                   <input
                     type="number"
+                    aria-label={`Quantidade de turmas de ${row.nome}`}
                     min={1}
+                    max={10}
                     value={row.quantidade}
                     onChange={(e) =>
                       setGenerateRows((prev) =>
                         prev.map((item) =>
                           item.classId === row.classId
-                            ? { ...item, quantidade: Number(e.target.value || 1) }
+                            ? { ...item, quantidade: Math.min(10,Math.max(1,Math.trunc(Number(e.target.value)) || 1)), choices: resizeCohortChoices(item.groups,item.choices,Number(e.target.value)) }
                             : item
                         )
                       )
                     }
                     className="w-24 rounded-xl border border-border px-3 py-2 text-sm"
                   />
+                  </div>
+                  {row.enabled && row.groups.length > 0 && row.choices.map((choices,index)=>(
+                    <div key={index} className="rounded-xl border border-border p-3 space-y-3">
+                      <p className="font-semibold text-sm text-foreground">Turma {String.fromCharCode(65+index)}</p>
+                      {row.groups.map(group=>(<fieldset key={group.key} className="space-y-2">
+                        <legend className="text-sm font-medium">{cohortGroupLabel(group.key)}</legend>
+                        <div className="grid gap-2 sm:grid-cols-2">{group.options.map(option=>(<label key={option.id} className={`flex items-center gap-2 rounded-xl border p-3 text-sm cursor-pointer ${choices[group.key]===option.id ? "border-klasse-gold bg-klasse-gold/10" : "border-border"}`}>
+                          <input type="radio" name={`${row.classId}-${index}-${group.key}`} checked={choices[group.key]===option.id} onChange={()=>setGenerateRows(prev=>prev.map(item=>item.classId===row.classId?{...item,choices:item.choices.map((choice,i)=>i===index?{...choice,[group.key]:option.id}:choice)}:item))} className="accent-klasse-gold" />{option.nome}
+                        </label>))}</div>
+                      </fieldset>))}
+                    </div>
+                  ))}
                 </div>
               ))}
               {generateRows.length === 0 && (
