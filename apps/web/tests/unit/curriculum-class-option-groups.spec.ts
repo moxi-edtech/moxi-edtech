@@ -73,6 +73,11 @@ test("choice writer is intent-only, locked and never materialises offerings", ()
   assert.ok(sql.indexOf("IF v_review THEN") < sql.indexOf("UPDATE public.turmas SET opcoes_curriculares_turma"));
   assert.match(sql, /IF v_review THEN\s+RAISE EXCEPTION 'CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED'/);
   assert.match(sql, /opcoes_curriculares_turma IS DISTINCT FROM p_choices/);
+  assert.match(sql, /cc_security\.allowed_turma\(p_escola_id,p_turma_id,v_locked_ano_number\)/);
+  assert.match(sql, /guard_turma_cohort_choice_write_v1\(\)/);
+  assert.match(sql, /current_user IS DISTINCT FROM v_writer_owner/);
+  assert.match(sql, /CURRICULAR_COHORT_USE_CANONICAL_WRITER/);
+  assert.doesNotMatch(sql, /set_config\(/);
   assert.doesNotMatch(sql, /INSERT INTO public\.turma_disciplinas/);
   assert.doesNotMatch(sql, /personalizada_turma/);
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.curriculo_set_turma_cohort_choice\(uuid,uuid,uuid,jsonb\) FROM PUBLIC, anon, authenticated, service_role/);

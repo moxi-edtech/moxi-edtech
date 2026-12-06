@@ -217,3 +217,7 @@ novo commit e homologação autenticada permanecem obrigatórios.
 ### P0 — escolha incompatível
 
 O writer de escolha recusa divergência antes da persistência, mesmo perante rascunho; API/UX devolvem conflito e mantêm escolha existente. Os fixtures passaram a exigir rollback, não apenas sinalização. A regularização de turmas históricas e a homologação real permanecem gates.
+
+### P0 — escrita directa e polo
+
+A protecção da escolha passa a ser instalada junto da RPC existente: trigger invoker, sem revogar as edições legítimas de outros campos e sem parâmetro de sessão que possa ser forjado. A RPC aplica a autorização de polo já existente. Testes sintéticos de escrita directa e polo adicionados; validar CI e homologação efectiva.

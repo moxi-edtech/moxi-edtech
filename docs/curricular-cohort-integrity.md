@@ -170,3 +170,7 @@ com a resolução existente; homologar RLS e HTTP antes de promover.
 ## P0 — escolha incompatível não persiste
 
 Substitui a anterior gravação de intenção divergente. A RPC verifica o contexto após obter o lock, recusa a alteração quando já existem ofertas de outra alternativa ou quando um rascunho alteraria uma escolha publicada, e não reescreve escolhas idênticas. API devolve 409 e UI preserva o valor anterior. Regularização de ofertas legadas com evidência continua pendente. O teste de integração passa a exigir ausência de escrita parcial. Candidato, sem migração aplicada.
+
+## P0 — protecção do writer contra escrita directa
+
+A RPC definer preserva o controlo existente por polo (`cc_security.allowed_turma`). O trigger invoker impede alterar o mapa de escolhas por UPDATE directo com papéis de aplicação; apenas o proprietário de confiança da RPC pode efectuar essa escrita. INSERT continua a usar a hidratação canónica e as edições que não alteram a escolha permanecem permitidas. Não há GUC de bypass nem alteração de grants da tabela. O fixture cobre recusa do UPDATE directo e polo negado. Não equivale à certificação de todos os escritores de ofertas ou de contas autenticadas reais.

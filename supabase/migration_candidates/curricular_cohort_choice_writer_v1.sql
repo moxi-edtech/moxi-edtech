@@ -24,6 +24,7 @@ DECLARE
   v_locked_curso uuid;
   v_locked_classe uuid;
   v_locked_ano uuid;
+  v_locked_ano_number integer;
 BEGIN
   IF v_actor IS NULL OR p_escola_id IS NULL OR p_turma_id IS NULL
     OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
@@ -52,13 +53,16 @@ BEGIN
 
   -- Same order as publication/sync: advisory lock first, then the turma row.
   PERFORM pg_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||v_curso::text||':'||v_ano::text,0));
-  SELECT t.curso_id,t.classe_id,t.ano_letivo_id,t.opcoes_curriculares_turma
-    INTO v_locked_curso,v_locked_classe,v_locked_ano,v_old_choices
+  SELECT t.curso_id,t.classe_id,t.ano_letivo_id,t.opcoes_curriculares_turma,t.ano_letivo
+    INTO v_locked_curso,v_locked_classe,v_locked_ano,v_old_choices,v_locked_ano_number
   FROM public.turmas t
     WHERE t.id = p_turma_id AND t.escola_id = p_escola_id FOR UPDATE;
   IF NOT FOUND OR (v_locked_curso,v_locked_classe,v_locked_ano)
       IS DISTINCT FROM (v_curso,v_classe,v_ano)
   THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
+  -- The definer RPC must preserve the existing polo boundary as well as tenant and role.
+  IF NOT coalesce(cc_security.allowed_turma(p_escola_id,p_turma_id,v_locked_ano_number),false)
+  THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
   PERFORM 1 FROM public.anos_letivos y
     WHERE y.escola_id=p_escola_id AND y.id=v_ano AND y.ativo FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'CURRICULO_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;
@@ -143,4 +147,27 @@ END;
 $choice$;
 REVOKE ALL ON FUNCTION public.curriculo_set_turma_cohort_choice(uuid,uuid,uuid,jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.curriculo_set_turma_cohort_choice(uuid,uuid,uuid,jsonb) TO authenticated;
+-- Keep the existing table grants for unrelated legitimate turma edits.
+-- INVOKER is essential: only a trusted database owner executing the canonical
+-- SECURITY DEFINER writer can change the stored choice. No user-settable GUC.
+CREATE FUNCTION internal.guard_turma_cohort_choice_write_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $guard$
+DECLARE v_writer_owner name;
+BEGIN
+  IF NEW.opcoes_curriculares_turma IS NOT DISTINCT FROM OLD.opcoes_curriculares_turma
+  THEN RETURN NEW; END IF;
+  SELECT pg_get_userbyid(p.proowner) INTO v_writer_owner
+    FROM pg_catalog.pg_proc p
+    WHERE p.oid=pg_catalog.to_regprocedure('public.curriculo_set_turma_cohort_choice(uuid,uuid,uuid,jsonb)')
+      AND p.prosecdef;
+  IF v_writer_owner IS NULL OR current_user IS DISTINCT FROM v_writer_owner
+  THEN RAISE EXCEPTION 'CURRICULAR_COHORT_USE_CANONICAL_WRITER' USING ERRCODE='42501'; END IF;
+  RETURN NEW;
+END;
+$guard$;
+REVOKE ALL ON FUNCTION internal.guard_turma_cohort_choice_write_v1() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER trg_zz_guard_turma_cohort_choice_write_v1
+  BEFORE UPDATE ON public.turmas FOR EACH ROW
+  WHEN (OLD.opcoes_curriculares_turma IS DISTINCT FROM NEW.opcoes_curriculares_turma)
+  EXECUTE FUNCTION internal.guard_turma_cohort_choice_write_v1();
 COMMIT;

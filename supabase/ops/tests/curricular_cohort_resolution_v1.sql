@@ -8,6 +8,10 @@ GRANT USAGE ON SCHEMA internal TO authenticated,service_role;
 \ir ../../migration_drafts/academic_assessment_context_guard.sql
 \ir ../../migration_drafts/curriculum_publication_integrity.sql
 \ir ../../migration_candidates/curricular_cohort_resolution_v1.sql
+-- Synthetic polo boundary, deliberately deny the configured turma.
+CREATE SCHEMA IF NOT EXISTS cc_security;
+CREATE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean
+LANGUAGE sql STABLE AS $ SELECT $2::text IS DISTINCT FROM nullif(current_setting('app.denied_turma',true),'') $;
 \ir ../../migration_candidates/curricular_cohort_choice_writer_v1.sql
 CREATE TRIGGER fill_turma_disciplinas_on_turma_insert AFTER INSERT ON public.turmas
 FOR EACH ROW EXECUTE FUNCTION public.tg_fill_turma_disciplinas();
@@ -51,6 +55,26 @@ BEGIN
  IF (r->>'updated')::int<>0 OR (r->>'inserted')::int<>0
  OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id IN(aid(740),aid(741)))<>4
  THEN RAISE EXCEPTION 'REPUBLICATION_NOT_IDEMPOTENT %',r; END IF;
+ -- Direct table UPDATE must fail even with a valid authenticated tenant.
+ BEGIN
+  UPDATE public.turmas SET opcoes_curriculares_turma=jsonb_build_object('lingua_estrangeira',aid(711))
+   WHERE id=aid(740) AND escola_id=aid(1);
+  RAISE EXCEPTION 'DIRECT_CHOICE_BYPASS_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_USE_CANONICAL_WRITER' THEN RAISE; END IF;
+ END;
+ -- Unchanged choices must not block ordinary updates.
+ UPDATE public.turmas SET opcoes_curriculares_turma=opcoes_curriculares_turma
+   WHERE id=aid(740) AND escola_id=aid(1);
+ PERFORM set_config('app.denied_turma',aid(740)::text,true);
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
+    jsonb_build_object('lingua_estrangeira',aid(710)));
+  RAISE EXCEPTION 'WRITER_POLO_BYPASS_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM<>'CURRICULO_FORBIDDEN' THEN RAISE; END IF;
+ END;
+ PERFORM set_config('app.denied_turma','',true);
  -- Divergent choice is refused without altering the stored intent or offering.
  BEGIN
   PERFORM public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
