@@ -2044,7 +2044,7 @@ export default function TurmasListClient({
             </div>
             <p className="text-sm text-muted-foreground">As novas turmas herdam as disciplinas e escolhas das turmas seleccionadas.</p>
             {duplicateRows.map((row,index)=>(
-              <fieldset key={row.origem_id} className="space-y-2 rounded-xl border border-border p-3">
+              <fieldset key={row.origem_id} disabled={duplicateBusy} className="space-y-2 rounded-xl border border-border p-3 disabled:opacity-60">
                 <legend className="px-1 text-sm font-semibold">{row.origem}</legend>
                 <label className="block text-xs font-medium">Novo nome
                   <input required maxLength={120} value={row.nome} onChange={e=>setDuplicateRows(prev=>prev?.map((r,i)=>i===index?{...r,nome:e.target.value}:r)??null)}
