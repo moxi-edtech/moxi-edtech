@@ -414,9 +414,12 @@ export async function buildLifecycleReminderEmail(args: {
   actionLabel?: string | null
   contactEmail?: string | null
   contactWhatsapp?: string | null
+  omitAction?: boolean
+  logoUrl?: string
 }) {
-  const safeActionUrl = sanitizeEmailUrl(args.actionUrl ?? null, resolveEmailLoginUrl())
+  const safeActionUrl = args.omitAction ? null : sanitizeEmailUrl(args.actionUrl ?? null, resolveEmailLoginUrl())
   const element = createElement(KlasseLifecycleReminderEmail, {
+    logoUrl: sanitizeEmailUrl(args.logoUrl, null) ?? undefined,
     title: args.title,
     previewText: args.previewText,
     centroNome: args.centroNome,
