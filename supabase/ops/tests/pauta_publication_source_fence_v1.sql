@@ -24,7 +24,7 @@ CREATE FUNCTION internal.mark_boletim_dirty() RETURNS trigger LANGUAGE plpgsql S
 CREATE FUNCTION internal.klasse_grade_portal_owner(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 CREATE FUNCTION internal.klasse_grade_teacher(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
 \ir ../../migration_candidates/matricula_curricular_selection_v1.sql
-CREATE OR REPLACE FUNCTION internal.matricula_curricular_enabled_v1() RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT true $$;
+CREATE OR REPLACE FUNCTION internal.matricula_curricular_enabled_v1() RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT false $$;
 -- Simulated authenticated identity; actual live-auth helper tested separately.
 CREATE FUNCTION internal.student_private_access_v1(p_school uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_school AND eu.user_id=auth.uid() AND eu.papel IN('admin','admin_escola','diretor','secretaria')) $$;
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
@@ -33,6 +33,19 @@ GRANT ALL ON storage.objects TO authenticated;
 CREATE POLICY fixture_storage_all ON storage.objects FOR ALL TO authenticated USING(true) WITH CHECK(true);
 GRANT ALL ON public.pautas_oficiais TO authenticated,service_role;
 \ir ../../migration_candidates/pauta_publication_source_fence_v1.sql
+CREATE TABLE public.pautas_lote_jobs(id uuid PRIMARY KEY,escola_id uuid,tipo text,periodo_letivo_id uuid,status text,cancel_requested_at timestamptz);
+CREATE TABLE public.pautas_lote_itens(id uuid PRIMARY KEY,job_id uuid,turma_id uuid,status text,UNIQUE(job_id,turma_id));
+\ir ../../migration_candidates/pauta_lote_job_authority_v1.sql
+DO $compat$
+BEGIN
+ IF NOT has_table_privilege('authenticated','public.pautas_oficiais','INSERT') OR NOT has_table_privilege('service_role','public.pautas_oficiais','INSERT') THEN RAISE EXCEPTION 'LEGACY_WRITER_BLOCKED'; END IF;
+ IF NOT internal.pauta_artifact_mutable_v1('legacy/path.pdf') THEN RAISE EXCEPTION 'LEGACY_STORAGE_BLOCKED'; END IF;
+ BEGIN PERFORM public.pauta_lote_publicacao_v1(NULL,NULL,NULL,NULL,'anual',NULL,'reserve');
+ RAISE EXCEPTION 'GATE_BYPASS'; EXCEPTION WHEN object_not_in_prerequisite_state THEN IF SQLERRM<>'DOCUMENT_BATCH_CUTOVER_REQUIRED' THEN RAISE; END IF; END;
+END $compat$;
+\ir ../../migration_candidates/pauta_publication_cutover_v1.sql
+CREATE OR REPLACE FUNCTION internal.matricula_curricular_enabled_v1() RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT true $$;
+SELECT 'PAUTA_GATE_OFF_COMPATIBILITY_PASSED';
 INSERT INTO auth.users VALUES('10000000-0000-4000-8000-000000000001'),('10000000-0000-4000-8000-000000000002');
 INSERT INTO public.escolas VALUES('20000000-0000-4000-8000-000000000001'),('20000000-0000-4000-8000-000000000002');
 INSERT INTO public.escola_users VALUES('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','diretor'),('20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','diretor');
@@ -94,9 +107,7 @@ SELECT 'PAUTA_PUBLICATION_SOURCE_FENCE_FIXTURE_PASSED';
 
 -- Job-native path: real candidate and canonical eligibility, synthetic rows.
 -- Storage object INSERT represents metadata only, not a Storage HTTP request.
-CREATE TABLE public.pautas_lote_jobs(id uuid PRIMARY KEY,escola_id uuid,tipo text,periodo_letivo_id uuid,status text,cancel_requested_at timestamptz);
-CREATE TABLE public.pautas_lote_itens(id uuid PRIMARY KEY,job_id uuid,turma_id uuid,status text,UNIQUE(job_id,turma_id));
-\ir ../../migration_candidates/pauta_lote_job_authority_v1.sql
+-- Job tables and authority were installed with the gate closed above.
 UPDATE public.turmas SET session_id='30000000-0000-4000-8000-000000000001' WHERE id='40000000-0000-4000-8000-000000000001';
 INSERT INTO public.profiles(id,user_id) VALUES(gen_random_uuid(),'10000000-0000-4000-8000-000000000001');
 INSERT INTO public.periodos_letivos VALUES('90000000-0000-4000-8000-000000000003','20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','TRIMESTRE',3,'2026-09-01','2026-12-01');
