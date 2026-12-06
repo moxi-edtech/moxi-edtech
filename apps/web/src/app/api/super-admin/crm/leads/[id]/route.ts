@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
 import { schoolTrackingUrl } from "@/lib/crm/school-links";
 import { createSchoolIntakeAccess } from "@/lib/crm/school-intake-access";
+import { readSchoolContacts } from "@/lib/crm/school-contacts";
 import { crmCommercialSchema } from "@/lib/crm/commercial-fiche";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +42,7 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
   if(lead.data.onboarding_request_id){
     const requestId=lead.data.onboarding_request_id;
     // Validate the reciprocal binding before reading any request-scoped data.
-    const link=await db.from("onboarding_requests").select("id,status,crm_intake_only,updated_at,ano_letivo,estrutura_conferida_em,tracking_token,financeiro,condicoes_publicadas,cursos_curriculares,curso_personalizado,crm_lead_id").eq("id",requestId).eq("crm_lead_id",id).maybeSingle();
+    const link=await db.from("onboarding_requests").select("id,status,crm_intake_only,updated_at,ano_letivo,estrutura_conferida_em,tracking_token,financeiro,condicoes_publicadas,cursos_curriculares,curso_personalizado,crm_lead_id,utilizadores").eq("id",requestId).eq("crm_lead_id",id).maybeSingle();
     if(link.error||!link.data) implementationUnavailable=true;
     else {
       const [steps,documents]=await Promise.all([
@@ -50,11 +51,11 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
       ]);
       if(steps.error||documents.error) implementationUnavailable=true;
       else {
-        const {tracking_token,crm_lead_id,financeiro,...row}=link.data;
+        const {tracking_token,crm_lead_id,financeiro,utilizadores,...row}=link.data;
         const finance=financeiro&&typeof financeiro==="object"?financeiro:{};
         const publicUrl=schoolTrackingUrl(tracking_token,row.status);
         const access=publicUrl&&!lead.data.archived_at?createSchoolIntakeAccess(tracking_token):null;
-        implementation={...row,financeiro:{plano_interesse:finance.plano_interesse,taxa_ativacao:finance.taxa_ativacao,taxa_ativacao_original:finance.taxa_ativacao_original,mensalidade_kz:finance.mensalidade_kz,trial_days:finance.trial_days},public_url:publicUrl&&access?publicUrl+"#acesso="+encodeURIComponent(access):null,steps:steps.data??[],documents:(documents.data??[]).map((d:any)=>({id:d.id,name:d.original_name,status:d.status,category:d.intake_category}))};
+        implementation={...row,contactos:readSchoolContacts(utilizadores),financeiro:{plano_interesse:finance.plano_interesse,taxa_ativacao:finance.taxa_ativacao,taxa_ativacao_original:finance.taxa_ativacao_original,mensalidade_kz:finance.mensalidade_kz,trial_days:finance.trial_days},public_url:publicUrl&&access?publicUrl+"#acesso="+encodeURIComponent(access):null,steps:steps.data??[],documents:(documents.data??[]).map((d:any)=>({id:d.id,name:d.original_name,status:d.status,category:d.intake_category}))};
       }
     }
   }
