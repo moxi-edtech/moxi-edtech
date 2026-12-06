@@ -118,7 +118,7 @@ BEGIN
   SELECT c.id INTO v_curso_id FROM public.cursos c
     WHERE c.escola_id=v_escola_id AND
       (c.curriculum_key=p_preset_key OR c.codigo=v_course_code OR c.course_code=v_course_code)
-    FOR UPDATE;
+    ;
   IF v_curso_id IS NULL THEN
   INSERT INTO public.cursos (
     escola_id,
@@ -147,7 +147,7 @@ BEGIN
   RETURNING id INTO v_curso_id;
 
     SELECT c.id INTO v_curso_id FROM public.cursos c
-      WHERE c.escola_id=v_escola_id AND c.codigo=v_course_code FOR UPDATE;
+      WHERE c.escola_id=v_escola_id AND c.codigo=v_course_code;
   END IF;
   IF EXISTS(SELECT 1 FROM public.cursos c WHERE c.id=v_curso_id
     AND c.curriculum_key IS NOT NULL AND c.curriculum_key<>p_preset_key)
@@ -155,6 +155,9 @@ BEGIN
   IF v_curso_id IS NULL THEN RAISE EXCEPTION 'DATA: Curso não encontrado.'; END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended(v_escola_id::text||':'||v_curso_id::text||':'||p_ano_letivo_id::text,0));
+
+  PERFORM 1 FROM public.cursos c WHERE c.id=v_curso_id AND c.escola_id=v_escola_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'DATA: Curso não encontrado.'; END IF;
 
   SELECT EXISTS (
     SELECT 1 FROM public.curso_curriculos cc
@@ -658,8 +661,6 @@ BEGIN
       ARRAY['admin_escola','admin','admin_financeiro','admin_secretaria','diretor','super_admin','global_admin']),false)
   THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
 
-  PERFORM 1 FROM public.cursos c WHERE c.id=p_curso_id AND c.escola_id=p_escola_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'CURSO_NAO_ENCONTRADO'; END IF;
   SELECT c.ano_letivo_id INTO v_bound_year FROM public.classes c
     WHERE c.id=p_classe_id AND c.escola_id=p_escola_id AND c.curso_id=p_curso_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'CLASSE_NAO_ENCONTRADA'; END IF;
@@ -672,6 +673,10 @@ BEGIN
   IF v_year IS NULL OR (v_bound_year IS NOT NULL AND v_bound_year<>v_year)
     OR NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_year AND y.escola_id=p_escola_id)
   THEN RAISE EXCEPTION 'ANO_LECTIVO_INVALIDO'; END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||p_curso_id::text||':'||v_year::text,0));
+  PERFORM 1 FROM public.cursos c WHERE c.id=p_curso_id AND c.escola_id=p_escola_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'CURSO_NAO_ENCONTRADO'; END IF;
 
   IF (SELECT count(*) FROM public.curso_curriculos cc
     WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
