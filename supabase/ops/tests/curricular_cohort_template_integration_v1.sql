@@ -42,7 +42,7 @@ SELECT set_config('app.school',aid(1)::text,true),set_config('app.uid',aid(1000)
 SET LOCAL ROLE authenticated;
 DO $test$
 DECLARE
- r jsonb; c uuid; cl uuid; en uuid; fr uuid; a uuid; b uuid; draft uuid; p record;
+ r jsonb; c uuid; cl uuid; en uuid; fr uuid; math uuid; elective uuid; a uuid; b uuid; draft uuid; p record;
  options jsonb:=jsonb_build_object('subjectOptionsByPresetId',jsonb_build_object(
  aid(810)::text,jsonb_build_object('classification','optativa','group','lingua'),
  aid(811)::text,jsonb_build_object('classification','optativa','group','lingua'),
@@ -75,6 +75,18 @@ BEGIN
  IF public.gerar_turmas_from_curriculo(aid(1),c,2026,options,'fixture-valid') IS DISTINCT FROM r THEN RAISE EXCEPTION 'GENERATOR_RETRY_CHANGED'; END IF;
  r:=public.curriculo_ensure_editable_class(aid(1),c,cl,aid(10)); draft:=(r->>'draftCurriculoId')::uuid;
  IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua')<>2 THEN RAISE EXCEPTION 'CLONE_GROUP_LOST'; END IF;
+ -- Exercise a genuine bulk creation, then roll it back before publishing.
+ SELECT disciplina_id INTO math FROM public.curso_matriz WHERE curso_curriculo_id=draft AND preset_subject_id=aid(812);
+ SELECT disciplina_id INTO elective FROM public.curso_matriz WHERE curso_curriculo_id=draft AND preset_subject_id=aid(813);
+ BEGIN
+  r:=public.curriculo_assign_cohort_group(aid(1),c,cl,aid(10),draft,'outra_escolha',ARRAY[math,elective]);
+  IF (r->>'updated')::int<>2 OR (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='outra_escolha' AND classificacao='optativa' AND obrigatoria IS FALSE)<>2
+  THEN RAISE EXCEPTION 'BULK_CREATION_FAILED'; END IF;
+  RAISE EXCEPTION 'FIXTURE_ROLLBACK' USING ERRCODE='P0C03';
+ EXCEPTION WHEN SQLSTATE 'P0C03' THEN NULL;
+ END;
+ IF EXISTS(SELECT 1 FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='outra_escolha')
+ THEN RAISE EXCEPTION 'BULK_CREATION_ROLLBACK_FAILED'; END IF;
  -- Bulk assignment is idempotent within the same draft and rejects a missing
  -- discipline without leaving partial changes. Publication still uses the original group.
  r:=public.curriculo_assign_cohort_group(aid(1),c,cl,aid(10),draft,'lingua',ARRAY[en,fr]);
