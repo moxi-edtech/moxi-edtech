@@ -1104,4 +1104,52 @@ $draft$;
 REVOKE ALL ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.super_admin_install_onboarding_curriculum(p_request_id uuid, p_escola_id uuid, p_ano_letivo_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE v_request record; v_claims text; v_result jsonb; v_preset text;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.check_super_admin_role(),false) THEN
+   RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ -- The global actor must pass the actual provisioned request and explicit
+ -- school; the preset and calendar are derived from that request.
+ SELECT r.escola_id,r.status,r.ano_letivo,r.curriculum_preset,r.financeiro INTO v_request
+ FROM public.onboarding_requests r WHERE r.id=p_request_id FOR UPDATE;
+ IF NOT FOUND OR v_request.status<>'activo' OR v_request.escola_id IS DISTINCT FROM p_escola_id OR p_escola_id IS NULL THEN
+   RAISE EXCEPTION 'ONBOARDING_SCHOOL_MISMATCH' USING ERRCODE='42501'; END IF;
+ v_preset:=coalesce(nullif(trim(v_request.curriculum_preset),''),nullif(trim(v_request.financeiro->>'curriculum_preset'),''));
+ v_claims:=current_setting('request.jwt.claims',true);
+ BEGIN
+   PERFORM set_config('request.jwt.claims',jsonb_set(coalesce(nullif(v_claims,'')::jsonb,'{}'::jsonb),'{escola_id}',to_jsonb(p_escola_id),true)::text,true);
+   IF public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id OR NOT EXISTS(
+     SELECT 1 FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.id=p_ano_letivo_id
+       AND y.ano::text=v_request.ano_letivo AND y.ativo
+   ) THEN RAISE EXCEPTION 'ONBOARDING_YEAR_MISMATCH' USING ERRCODE='23514'; END IF;
+   IF v_preset IS NULL THEN
+     PERFORM set_config('request.jwt.claims',coalesce(v_claims,''),true);
+     RETURN jsonb_build_object('ok',true,'status','not_requested');
+   END IF;
+   v_result:=public.curriculo_install_orchestrated(p_escola_id,v_preset,p_ano_letivo_id,true,false,NULL,NULL,'onboarding:'||p_request_id::text);
+   IF v_result->>'step'='already_published' THEN
+     PERFORM set_config('request.jwt.claims',coalesce(v_claims,''),true);
+     RETURN jsonb_build_object('ok',true,'status','already_published');
+   END IF;
+   IF coalesce((v_result->>'ok')::boolean,false) IS NOT TRUE THEN
+     -- Roll back any partial writes on a logical failure, including a course
+     -- upsert performed before the installer's already-published check.
+     RAISE EXCEPTION USING ERRCODE='P0C02',MESSAGE=coalesce(v_result->>'code','ONBOARDING_CURRICULUM_PENDING');
+   END IF;
+   IF v_result->'operation_status'->'publish'->>'status' IS DISTINCT FROM 'success' THEN
+     RAISE EXCEPTION 'ONBOARDING_PUBLICATION_NOT_CONFIRMED' USING ERRCODE='23514'; END IF;
+   PERFORM set_config('request.jwt.claims',coalesce(v_claims,''),true);
+   RETURN jsonb_build_object('ok',true,'status','published','result',v_result);
+ EXCEPTION WHEN SQLSTATE 'P0C02' THEN
+   -- The subtransaction restores claims and all writes automatically.
+   RETURN jsonb_build_object('ok',false,'status','pending','message',SQLERRM);
+ END;
+END $function$;
+REVOKE ALL ON FUNCTION public.super_admin_install_onboarding_curriculum(uuid,uuid,uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.super_admin_install_onboarding_curriculum(uuid,uuid,uuid) TO authenticated;
 COMMIT;
