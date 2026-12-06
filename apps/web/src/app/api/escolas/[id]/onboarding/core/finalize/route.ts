@@ -390,6 +390,7 @@ export async function POST(
       noite: z.number().int().min(0).optional().default(0),
       cursoKey: z.string().trim().min(1),
       cursoNome: z.string().trim().min(1).optional(),
+      opcoes_curriculares_turma: z.record(z.string().uuid()).optional(),
     })
 
     const TurnosSchema = z.object({
@@ -469,6 +470,7 @@ export async function POST(
         manha: Number(row.manha ?? 0),
         tarde: Number(row.tarde ?? 0),
         noite: Number(row.noite ?? 0),
+        opcoes_curriculares_turma: row.opcoes_curriculares_turma,
       }))
       .filter((row) => row.nome && row.cursoKey)
     let finalizeSummary: FinalizeSummary | null = null
@@ -669,10 +671,10 @@ export async function POST(
             throw new Error(`Classe ${row.nome} não encontrada para o curso ${cursoNome}.`)
           }
 
-          const payload: Array<{ classeId: string; nome: string; turno: 'M' | 'T' | 'N'; quantidade: number }> = []
-          if (row.manha > 0) payload.push({ classeId, nome: row.nome, turno: 'M', quantidade: row.manha })
-          if (row.tarde > 0) payload.push({ classeId, nome: row.nome, turno: 'T', quantidade: row.tarde })
-          if (row.noite > 0) payload.push({ classeId, nome: row.nome, turno: 'N', quantidade: row.noite })
+          const payload: Array<{ classeId: string; nome: string; turno: 'M' | 'T' | 'N'; quantidade: number; opcoes_curriculares_turma?: Record<string,string> }> = []
+          if (row.manha > 0) payload.push({ classeId, nome: row.nome, turno: 'M', quantidade: row.manha, opcoes_curriculares_turma: row.opcoes_curriculares_turma })
+          if (row.tarde > 0) payload.push({ classeId, nome: row.nome, turno: 'T', quantidade: row.tarde, opcoes_curriculares_turma: row.opcoes_curriculares_turma })
+          if (row.noite > 0) payload.push({ classeId, nome: row.nome, turno: 'N', quantidade: row.noite, opcoes_curriculares_turma: row.opcoes_curriculares_turma })
           return payload
         })
 
