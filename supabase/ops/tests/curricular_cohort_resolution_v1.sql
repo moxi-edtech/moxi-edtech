@@ -11,7 +11,7 @@ GRANT USAGE ON SCHEMA internal TO authenticated,service_role;
 -- Synthetic polo boundary, deliberately deny the configured turma.
 CREATE SCHEMA IF NOT EXISTS cc_security;
 CREATE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean
-LANGUAGE sql STABLE AS $ SELECT $2::text IS DISTINCT FROM nullif(current_setting('app.denied_turma',true),'') $;
+LANGUAGE sql STABLE AS $polo$ SELECT $2::text IS DISTINCT FROM nullif(current_setting('app.denied_turma',true),'') $polo$;
 \ir ../../migration_candidates/curricular_cohort_choice_writer_v1.sql
 CREATE TRIGGER fill_turma_disciplinas_on_turma_insert AFTER INSERT ON public.turmas
 FOR EACH ROW EXECUTE FUNCTION public.tg_fill_turma_disciplinas();
