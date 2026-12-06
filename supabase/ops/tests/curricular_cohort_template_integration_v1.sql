@@ -86,6 +86,9 @@ BEGIN
  BEGIN
   DECLARE dup jsonb; ta uuid; tb uuid;
   BEGIN
+   UPDATE public.turma_disciplinas SET carga_horaria_semanal=7, entra_no_horario=false
+     WHERE escola_id=aid(1) AND turma_id=a AND curso_matriz_id IN
+     (SELECT id FROM public.curso_matriz WHERE escola_id=aid(1) AND disciplina_id=en);
    dup:=public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
       jsonb_build_object('origem_id',a,'nome','Copy A','codigo','COPY-A','letra','C'),
       jsonb_build_object('origem_id',b,'nome','Copy B','codigo','COPY-B','letra','D')));
@@ -97,6 +100,9 @@ BEGIN
        WHERE (td.turma_id=ta AND cm.disciplina_id=fr) OR (td.turma_id=tb AND cm.disciplina_id=en)
          OR (td.turma_id IN(ta,tb) AND td.professor_id IS NOT NULL))
    THEN RAISE EXCEPTION 'DUPLICATION_OFFERINGS_WRONG'; END IF;
+   IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
+       WHERE td.escola_id=aid(1) AND td.turma_id=ta AND cm.disciplina_id=en AND td.carga_horaria_semanal=7 AND td.entra_no_horario=false)
+   THEN RAISE EXCEPTION 'DUPLICATION_PERSONALIZATION_LOST'; END IF;
    BEGIN
     PERFORM public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
       jsonb_build_object('origem_id',a,'nome','Copy E','codigo','COPY-E','letra','E'),
