@@ -1,6 +1,7 @@
 // apps/web/src/components/secretaria/AdmissaoWizardClient.tsx
 "use client";
 
+import { cohortGroupLabel, compatibleCohortTurmas, initialCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -898,6 +899,7 @@ function Step1Identificacao(props: {
 
 type RefItem = { id: string; nome: string; curso_id?: string | null };
 type TurmaVaga = {
+  opcoes_curriculares_turma?: CohortChoices;
   id: string;
   nome: string;
   turma_codigo?: string | null;
@@ -915,7 +917,12 @@ function Step2FitAcademico(props: {
   onNext: () => void;
   escolaId: string;
   candidaturaId: string | null;
-  setTurmaId: (id: string) => void;
+  setTurmaId: (id: string | null) => void;
+  setCohortChoices: (choices: CohortChoices | null) => void;
+  confirmedCohortChoices: CohortChoices | null;
+  confirmedTurmaId: string | null;
+  confirmedCursoId: string | null;
+  confirmedClasseId: string | null;
   setCursoId: (id: string | null) => void;
   setClasseId: (id: string | null) => void;
   initialData: CandidaturaDraft | null;
@@ -930,6 +937,11 @@ function Step2FitAcademico(props: {
     escolaId,
     candidaturaId,
     setTurmaId,
+    setCohortChoices,
+    confirmedCohortChoices,
+    confirmedTurmaId,
+    confirmedCursoId,
+    confirmedClasseId,
     setCursoId,
     setClasseId,
     initialData,
@@ -940,12 +952,19 @@ function Step2FitAcademico(props: {
   const [cursos, setCursos] = useState<RefItem[]>([]);
   const [classes, setClasses] = useState<RefItem[]>([]);
   const [turmas, setTurmas] = useState<TurmaVaga[]>([]);
+  const [cohortGroups, setCohortGroups] = useState<CohortGroup[]>([]);
+  const [cohortChoices, setLocalCohortChoices] = useState<CohortChoices>({});
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
+  const requestScopeRef = useRef(0);
+  const restoredTurmaRef = useRef(confirmedTurmaId);
+  const restoredCursoRef = useRef(confirmedCursoId);
+  const restoredClasseRef = useRef(confirmedClasseId);
   const [classesComPreco, setClassesComPreco] = useState<string[]>([]);
 
   const [sel, setSel] = useState({
-    cursoId: "",
-    classeId: "",
-    turmaId: "",
+    cursoId: confirmedCursoId ?? "",
+    classeId: confirmedClasseId ?? "",
+    turmaId: confirmedTurmaId ?? "",
     percentagemDesconto: 0,
     motivoDesconto: "",
   });
@@ -964,19 +983,17 @@ function Step2FitAcademico(props: {
   useEffect(() => {
     if (!initialData) return;
     const hydratedFit = {
-      cursoId: initialData.curso_id ?? "",
-      classeId: initialData.classe_id ?? "",
-      turmaId: initialData.turma_preferencial_id ?? "",
+      cursoId: restoredCursoRef.current ?? initialData.curso_id ?? "",
+      classeId: restoredClasseRef.current ?? initialData.classe_id ?? "",
+      turmaId: restoredTurmaRef.current ?? initialData.turma_preferencial_id ?? "",
       percentagemDesconto: initialData.percentagem_desconto ?? 0,
       motivoDesconto: initialData.motivo_desconto ?? "",
     };
     setSel(hydratedFit);
     setPersistedFit(hydratedFit);
-    setCursoId(initialData.curso_id ?? null);
-    setClasseId(initialData.classe_id ?? null);
-    if (initialData.turma_preferencial_id) {
-      setTurmaId(initialData.turma_preferencial_id);
-    }
+    setCursoId(hydratedFit.cursoId || null);
+    setClasseId(hydratedFit.classeId || null);
+    if (hydratedFit.turmaId) setTurmaId(hydratedFit.turmaId);
   }, [initialData, setClasseId, setCursoId, setTurmaId]);
 
   useEffect(() => {
@@ -985,17 +1002,17 @@ function Step2FitAcademico(props: {
     if (cached?.fit) {
       setSel((prev) => ({
         ...prev,
-        cursoId: cached.fit?.cursoId ?? prev.cursoId,
-        classeId: cached.fit?.classeId ?? prev.classeId,
-        turmaId: cached.fit?.turmaId ?? prev.turmaId,
+        cursoId: restoredCursoRef.current ?? cached.fit?.cursoId ?? prev.cursoId,
+        classeId: restoredClasseRef.current ?? cached.fit?.classeId ?? prev.classeId,
+        turmaId: restoredTurmaRef.current ?? cached.fit?.turmaId ?? prev.turmaId,
         percentagemDesconto: cached.fit?.percentagemDesconto ?? prev.percentagemDesconto,
         motivoDesconto: cached.fit?.motivoDesconto ?? prev.motivoDesconto,
       }));
       const hasAny = Boolean(cached.fit?.cursoId || cached.fit?.classeId || cached.fit?.turmaId);
       if (hasAny) setLocalRestored(true);
-      if (cached.fit?.cursoId) setCursoId(cached.fit.cursoId);
-      if (cached.fit?.classeId) setClasseId(cached.fit.classeId);
-      if (cached.fit?.turmaId) setTurmaId(cached.fit.turmaId);
+      if (restoredCursoRef.current ?? cached.fit?.cursoId) setCursoId(restoredCursoRef.current ?? cached.fit?.cursoId ?? null);
+      if (restoredClasseRef.current ?? cached.fit?.classeId) setClasseId(restoredClasseRef.current ?? cached.fit?.classeId ?? null);
+      if (restoredTurmaRef.current ?? cached.fit?.turmaId) setTurmaId(restoredTurmaRef.current ?? cached.fit?.turmaId ?? null);
     }
   }, [hydrated, initialData, escolaId, draftScope, setClasseId, setCursoId, setTurmaId]);
 
@@ -1023,51 +1040,65 @@ function Step2FitAcademico(props: {
     })();
   }, [escolaId]);
 
-  // load turmas/vagas
+  // load turmas/vagas (scope-bound; stale responses cannot restore a turma).
+  const requestedScope = [escolaId, initialData?.ano_letivo ?? "", sel.cursoId, sel.classeId].join(":");
+  const scopeReady = loadedScope === requestedScope && !loadingVagas;
   useEffect(() => {
-    if (!isUuid(escolaId)) {
-      setError("Contexto inválido: escolaId não é UUID.");
-      return;
-    }
-
-    if (!safeUuid(sel.cursoId)) {
-      setTurmas([]);
-      return;
-    }
-
-    (async () => {
-      setLoadingVagas(true);
-      setError(null);
-      const params = new URLSearchParams({ escolaId });
-      if (initialData?.ano_letivo) {
-        params.set("ano", String(initialData.ano_letivo));
-      }
-      params.set("cursoId", sel.cursoId);
-      if (safeUuid(sel.classeId)) {
-        params.set("classeId", sel.classeId);
-      }
-      const res = await fetch(`/api/secretaria/admissoes/vagas?${params.toString()}`);
-      const json = await res.json().catch(() => ({}));
+    const requestId = ++requestScopeRef.current;
+    const controller = new AbortController();
+    setLoadedScope(null);
+    setTurmas([]);
+    setCohortGroups([]);
+    setLocalCohortChoices({});
+    if (!isUuid(escolaId) || !safeUuid(sel.cursoId)) {
       setLoadingVagas(false);
-
-      if (!res.ok) {
-        setError(json?.error ?? "Falha ao carregar turmas.");
-        return;
-      }
-
-      const rows = Array.isArray(json?.items) ? json.items : Array.isArray(json) ? json : [];
-      const metaClasses = Array.isArray(json?.meta?.classesComPreco)
-        ? json.meta.classesComPreco
-        : [];
-      setTurmas(rows);
-      setClassesComPreco(metaClasses);
-      if (initialData?.turma_preferencial_id) {
-        const turma = rows.find((row) => row.id === initialData.turma_preferencial_id);
-        if (turma?.curso_id) setCursoId(turma.curso_id);
-        if (turma?.classe_id) setClasseId(turma.classe_id);
+      return () => controller.abort();
+    }
+    setLoadingVagas(true);
+    setError(null);
+    (async () => {
+      try {
+        const params = new URLSearchParams({ escolaId, cursoId: sel.cursoId });
+        if (initialData?.ano_letivo) params.set("ano", String(initialData.ano_letivo));
+        if (safeUuid(sel.classeId)) {
+          params.set("classeId", sel.classeId);
+          params.set("curricular", "1");
+        }
+        const res = await fetch("/api/secretaria/admissoes/vagas?" + params.toString(), {
+          cache: "no-store", signal: controller.signal,
+        });
+        const json = await res.json().catch(() => ({}));
+        if (controller.signal.aborted || requestId !== requestScopeRef.current) return;
+        if (!res.ok) throw new Error("Não foi possível carregar as turmas.");
+        const rows: TurmaVaga[] = Array.isArray(json?.items) ? json.items : [];
+        const groups = json?.meta?.grupos_curriculares;
+        if (safeUuid(sel.classeId) && !Array.isArray(groups)) throw new Error("Não foi possível carregar as opções curriculares.");
+        const resolvedGroups: CohortGroup[] = Array.isArray(groups) ? groups : [];
+        const preferred = rows.find(row => row.id === sel.turmaId);
+        const restored = confirmedCohortChoices ?? preferred?.opcoes_curriculares_turma;
+        setCohortGroups(resolvedGroups);
+        setLocalCohortChoices(initialCohortChoices(resolvedGroups, restored));
+        setTurmas(rows);
+        setClassesComPreco(Array.isArray(json?.meta?.classesComPreco) ? json.meta.classesComPreco : []);
+        setLoadedScope(requestedScope);
+      } catch (cause) {
+        if (!controller.signal.aborted && requestId === requestScopeRef.current) {
+          setError(cause instanceof Error ? cause.message : "Não foi possível carregar as turmas.");
+        }
+      } finally {
+        if (!controller.signal.aborted && requestId === requestScopeRef.current) setLoadingVagas(false);
       }
     })();
-  }, [escolaId, initialData?.ano_letivo, initialData?.turma_preferencial_id, sel.cursoId, sel.classeId, setClasseId, setCursoId]);
+    return () => controller.abort();
+    // The selected turma is a restoration hint, not a fetch dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedScope]);
+
+  const cohortComplete = validCohortChoices(cohortGroups, cohortChoices);
+  const compatibleTurmas = useMemo(() => scopeReady && safeUuid(sel.classeId)
+    ? compatibleCohortTurmas(turmas, cohortGroups, cohortChoices) : [],
+    [scopeReady, sel.classeId, turmas, cohortGroups, cohortChoices]);
+  const selectedCompatibleTurma = compatibleTurmas.find(row => row.id === sel.turmaId);
 
   const updateDraft = useCallback(
     async (patch: { 
@@ -1125,17 +1156,36 @@ function Step2FitAcademico(props: {
   );
 
   const onSelectCurso = (cursoId: string) => {
-    setSel((p) => ({ ...p, cursoId, turmaId: "" }));
+    setSel((p) => ({ ...p, cursoId, classeId: "", turmaId: "" }));
+    setTurmaId(null);
+    setCursoId(cursoId || null);
+    setClasseId(null);
+    setCohortChoices(null);
+    setLocalCohortChoices({});
   };
 
   const onSelectClasse = (classeId: string) => {
     setSel((p) => ({ ...p, classeId, turmaId: "" }));
+    setTurmaId(null);
+    setClasseId(classeId || null);
+    setCohortChoices(null);
+    setLocalCohortChoices({});
+  };
+
+  const onSelectCohort = (key: string, id: string) => {
+    setLocalCohortChoices(prev => ({ ...prev, [key]: id }));
+    setSel(prev => ({ ...prev, turmaId: "" }));
+    setTurmaId(null);
+    setCohortChoices(null);
   };
 
   const onSelectTurma = async (turmaId: string) => {
+    const candidate = compatibleTurmas.find(row => row.id === turmaId);
+    if (!candidate || saving || !canEditDraft) return;
+    setCohortChoices({ ...cohortChoices });
     setSel((p) => ({ ...p, turmaId }));
     setTurmaId(turmaId);
-    const turma = turmas.find((row) => row.id === turmaId);
+    const turma = candidate;
     const cursoId = turma?.curso_id || null;
     const classeId = turma?.classe_id || null;
     setCursoId(cursoId);
@@ -1163,7 +1213,7 @@ function Step2FitAcademico(props: {
     });
   };
 
-  const canAdvance = safeUuid(sel.turmaId) && safeUuid(candidaturaId) && !saving && !error;
+  const canAdvance = Boolean(safeUuid(sel.turmaId) && safeUuid(candidaturaId) && selectedCompatibleTurma && cohortComplete && !saving && !error && scopeReady);
 
   useEffect(() => {
     if (!hydrated || !isUuid(escolaId)) return;
@@ -1212,7 +1262,6 @@ function Step2FitAcademico(props: {
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">2 de 3</p>
           <h2 className="mt-1 text-base font-black text-foreground">Turma e condições</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Escolha o curso, a classe e a turma de destino.</p>
         </div>
 
         <div className="flex items-center gap-2 text-sm">
@@ -1275,9 +1324,29 @@ function Step2FitAcademico(props: {
         </select>
       </div>
 
+      {scopeReady && safeUuid(sel.classeId) && cohortGroups.map(group => (
+        <fieldset key={group.key} disabled={!canEditDraft || saving} className="space-y-2">
+          <legend className="text-sm font-semibold text-foreground">{cohortGroupLabel(group.key)}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {group.options.map(option => {
+              const active = cohortChoices[group.key] === option.id;
+              return (
+                <label key={option.id} className={["flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 text-sm font-medium transition",
+                  active ? "border-amber/60 bg-amber/10 ring-1 ring-amber/25" : "border-border bg-card hover:border-amber/40"].join(" ")}>
+                  <input type="radio" name={"cohort-" + group.key} checked={active}
+                    onChange={() => onSelectCohort(group.key, option.id)} className="h-4 w-4 accent-klasse-gold" />
+                  <span>{option.nome}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
+
+      {safeUuid(sel.classeId) && (loadingVagas || (scopeReady && cohortComplete)) && (
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-foreground">Turmas disponíveis</h3>
+          <h3 className="text-sm font-semibold text-foreground">{cohortGroups.length ? "Turmas compatíveis" : "Turmas disponíveis"}</h3>
           {loadingVagas ? (
             <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -1287,14 +1356,14 @@ function Step2FitAcademico(props: {
         </div>
 
         <div className="space-y-2">
-          {turmas.map((t) => {
+          {compatibleTurmas.map((t) => {
             const active = sel.turmaId === t.id;
             return (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => void onSelectTurma(t.id)}
-                disabled={!canEditDraft}
+                disabled={!canEditDraft || saving}
                 className={[
                   "w-full rounded-xl border p-3 text-left text-sm transition",
                   active
@@ -1321,19 +1390,14 @@ function Step2FitAcademico(props: {
               </button>
             );
           })}
-      {!loadingVagas && turmas.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {sel.cursoId
-            ? sel.classeId
-              ? "Preço de matrícula não configurado — peça ao administrador."
-              : classesComPreco.length === 0
-                ? "Preço de matrícula não configurado para este curso — peça ao administrador."
-                : "Selecione a classe para ver turmas disponíveis."
-            : "Selecione um curso para ver turmas disponíveis."}
-        </p>
-      ) : null}
+          {!loadingVagas && compatibleTurmas.length === 0 && !error ? (
+            <p className="text-sm text-muted-foreground">
+              {cohortGroups.length ? "Sem turmas compatíveis." : "Sem turmas disponíveis."}
+            </p>
+          ) : null}
         </div>
       </div>
+      )}
 
       <div className="space-y-4 rounded-xl border border-border bg-muted/60 p-5">
         <div>
@@ -1409,7 +1473,12 @@ function Step2FitAcademico(props: {
 
         <button
           type="button"
-          onClick={onNext}
+          onClick={() => {
+            if (!canAdvance || !selectedCompatibleTurma) return;
+            setTurmaId(selectedCompatibleTurma.id);
+            setCohortChoices({ ...cohortChoices });
+            onNext();
+          }}
           disabled={!canAdvance}
           className="rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-amber-950 shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
         >
@@ -1577,6 +1646,7 @@ function Step3Pagamento(props: {
   onReset: () => void;
   candidaturaId: string | null;
   turmaId: string | null;
+  cohortChoices: CohortChoices | null;
   escolaId: string;
   secretariaBase: string;
   cursoId: string | null;
@@ -1599,6 +1669,7 @@ function Step3Pagamento(props: {
     onReset,
     candidaturaId,
     turmaId,
+    cohortChoices,
     escolaId,
     secretariaBase,
     cursoId,
@@ -1911,6 +1982,7 @@ function Step3Pagamento(props: {
     const convertPayload = pickDefined({
       candidatura_id: candidaturaId,
       turma_id: turmaId,
+      opcoes_curriculares_turma: cohortChoices ?? undefined,
       metodo_pagamento: payment.metodo_pagamento,
       comprovativo_url: payment.comprovativo_url,
       referencia: payment.referencia,
@@ -1929,6 +2001,10 @@ function Step3Pagamento(props: {
     setLoading(false);
     if (!convertResp.ok) {
       const responseCode = typeof convertResp.raw?.code === "string" ? convertResp.raw.code : null;
+      if (responseCode === "CURRICULAR_COHORT_CHOICE_MISMATCH") {
+        setResult({ ok: false, error: "Reveja a disciplina optativa e a turma.", code: responseCode });
+        return;
+      }
       if (responseCode === "ADMISSION_ALREADY_MATRICULATED" || responseCode === "ADMISSION_EXISTING_DRAFT") {
         const existingMatricula = isJsonRecord(convertResp.raw?.existing_matricula)
           ? (convertResp.raw.existing_matricula as ExistingMatriculaConflict)
@@ -2191,10 +2267,16 @@ function Step3Pagamento(props: {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setResult(null)}
+            onClick={() => {
+              setResult(null);
+              if (result.code === "CURRICULAR_COHORT_CHOICE_MISMATCH") {
+                if (resumeMode) void onEditDados();
+                else onBack();
+              }
+            }}
             className="rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-amber-950 hover:brightness-95"
           >
-            Tentar novamente
+            {result.code === "CURRICULAR_COHORT_CHOICE_MISMATCH" ? "Rever turma" : "Tentar novamente"}
           </button>
           {result.action?.id === "review_admission" && (
             <button
@@ -2558,6 +2640,7 @@ export default function AdmissaoWizardClient({
   const [step, setStep] = useState(1);
   const [candidaturaId, setCandidaturaId] = useState<string | null>(newCandidateOnly ? null : (initialCandidaturaId || null));
   const [turmaId, setTurmaId] = useState<string | null>(null);
+  const [cohortChoices, setCohortChoices] = useState<CohortChoices | null>(null);
   const [cursoId, setCursoId] = useState<string | null>(null);
   const [classeId, setClasseId] = useState<string | null>(null);
   const [initialData, setInitialData] = useState<CandidaturaDraft | null>(null);
@@ -2624,6 +2707,7 @@ export default function AdmissaoWizardClient({
             setCursoId(json.item?.curso_id ?? null);
             setClasseId(json.item?.classe_id ?? null);
             setTurmaId(json.item?.turma_preferencial_id ?? null);
+            setCohortChoices(null);
             const status = String(json.item?.status ?? '').toLowerCase();
             const canEdit = status === 'rascunho' || status === '';
             const resumeStatuses = ['matriculado', 'aprovada', 'aguardando_pagamento'];
@@ -2646,6 +2730,7 @@ export default function AdmissaoWizardClient({
       setCursoId(null);
       setClasseId(null);
       setTurmaId(null);
+      setCohortChoices(null);
       setBaseCanEditDraft(true);
       setResumeMode(false);
       setEditOverride(false);
@@ -2782,6 +2867,7 @@ export default function AdmissaoWizardClient({
     setStep(1);
     setCandidaturaId(null);
     setTurmaId(null);
+    setCohortChoices(null);
     setCursoId(null);
     setClasseId(null);
     setInitialData(null);
@@ -3020,6 +3106,11 @@ export default function AdmissaoWizardClient({
             escolaId={escolaId}
             candidaturaId={candidaturaId}
             setTurmaId={setTurmaId}
+            setCohortChoices={setCohortChoices}
+            confirmedCohortChoices={cohortChoices}
+            confirmedTurmaId={turmaId}
+            confirmedCursoId={cursoId}
+            confirmedClasseId={classeId}
             setCursoId={setCursoId}
             setClasseId={setClasseId}
             initialData={initialData}
@@ -3032,6 +3123,7 @@ export default function AdmissaoWizardClient({
             onReset={handleReset}
             candidaturaId={candidaturaId}
             turmaId={turmaId}
+            cohortChoices={cohortChoices}
             escolaId={escolaId}
             secretariaBase={secretariaBase}
             cursoId={cursoId}
