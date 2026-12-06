@@ -19,6 +19,15 @@ export type CutoverHealthContext = {
   to_session_id: string;
 };
 
+export type CutoverDiagnosticIssue = {
+  code: string;
+  domain: "context" | "technical" | "academic" | "financial";
+  severity: "blocker" | "warning";
+  scope: "school" | "source" | "target";
+  message: string;
+  count?: number;
+};
+
 export type CutoverHealthReport = {
   status: CutoverHealthStatus;
   can_cutover: boolean;
@@ -46,6 +55,7 @@ export type CutoverHealthReport = {
   };
   blockers: string[];
   warnings: string[];
+  issues: CutoverDiagnosticIssue[];
   technical_errors: string[];
   /** Data completeness, not an execution or authorization grant. */
   data_complete: boolean;
@@ -366,22 +376,27 @@ export async function buildCutoverHealthReport(
 
   const blockers: string[] = [];
   const warnings: string[] = [];
+  const issues: CutoverDiagnosticIssue[] = [];
+  function addIssue(issue: CutoverDiagnosticIssue) {
+    issues.push(issue);
+    (issue.severity === "blocker" ? blockers : warnings).push(issue.message);
+  }
 
   if (!activeYearRow) {
-    blockers.push("Nenhum ano letivo ativo encontrado.");
+    addIssue({ code: "ACTIVE_YEAR_MISSING", domain: "context", severity: "blocker", scope: "school", message: "Nenhum ano letivo ativo encontrado." });
   }
   if (context && !contextValid) {
-    blockers.push("Os anos de origem e destino não correspondem a uma transição válida desta escola.");
+    addIssue({ code: "CUTOVER_CONTEXT_INVALID", domain: "context", severity: "blocker", scope: "school", message: "Os anos de origem e destino não correspondem a uma transição válida desta escola." });
   }
 
   const turmasSessionNull = turmasNullRes.count ?? 0;
   const matriculasSessionNull = matriculasNullRes.count ?? 0;
 
   if (turmasSessionNull > 0) {
-    blockers.push(`${turmasSessionNull} turma(s) sem session_id.`);
+    addIssue({ code: "TURMA_SESSION_MISSING", domain: "technical", severity: "blocker", scope: "school", count: turmasSessionNull, message: `${turmasSessionNull} turma(s) sem session_id.` });
   }
   if (matriculasSessionNull > 0) {
-    blockers.push(`${matriculasSessionNull} matrícula(s) sem session_id.`);
+    addIssue({ code: "MATRICULA_SESSION_MISSING", domain: "technical", severity: "blocker", scope: "school", count: matriculasSessionNull, message: `${matriculasSessionNull} matrícula(s) sem session_id.` });
   }
 
   if (sourceYear && contextValid) {
@@ -437,7 +452,7 @@ export async function buildCutoverHealthReport(
       const periodoIds = ((periodosAtivosRes.data ?? []) as IdRow[]).map((row) => row.id);
 
       if (periodoIds.length === 0) {
-        blockers.push("Ano letivo de origem sem períodos letivos configurados.");
+        addIssue({ code: "SOURCE_PERIODS_MISSING", domain: "academic", severity: "blocker", scope: "source", message: "Ano letivo de origem sem períodos letivos configurados." });
       }
 
       const publishedByCurso = new Map<string, Set<string>>();
@@ -491,7 +506,7 @@ export async function buildCutoverHealthReport(
 
         const turmasSemDisciplinas = turmaIds.filter((id) => !turmaDisciplinaSet.has(id)).length;
         if (turmasSemDisciplinas > 0) {
-          blockers.push(`Turmas sem disciplinas vinculadas na sessão ativa: ${turmasSemDisciplinas}.`);
+          addIssue({ code: "TURMA_DISCIPLINAS_MISSING", domain: "academic", severity: "blocker", scope: "source", count: turmasSemDisciplinas, message: `Turmas sem disciplinas vinculadas na sessão de origem: ${turmasSemDisciplinas}.` });
         }
       }
 
@@ -528,13 +543,13 @@ export async function buildCutoverHealthReport(
           const nulls = await countRows(`${table}.null`, supabase.from(table).select("id", {head: true, count: 'exact'}).eq("escola_id", escolaId).is("ano_letivo", null), technicalErrors);
 
           if (past > 0) {
-              blockers.push(`Detectados registros de anos PASSADOS vinculados à escola (${table}: ${past}). Realize o arquivamento primeiro.`);
+              addIssue({ code: `LEGACY_PAST_RECORDS_${table.toUpperCase()}`, domain: "technical", severity: "blocker", scope: "school", count: past, message: `Detectados registros de anos PASSADOS vinculados à escola (${table}: ${past}). Realize o arquivamento primeiro.` });
           }
           if (nulls > 0) {
-              blockers.push(`Detectados registros com ano_letivo NULO (${table}: ${nulls}).`);
+              addIssue({ code: `YEAR_MISSING_${table.toUpperCase()}`, domain: "technical", severity: "blocker", scope: "school", count: nulls, message: `Detectados registros com ano_letivo NULO (${table}: ${nulls}).` });
           }
           if (future > 0) {
-              warnings.push(`Detectados registros de anos FUTUROS (${table}: ${future}). Isto é normal se estiver a preparar a virada.`);
+              addIssue({ code: `FUTURE_RECORDS_${table.toUpperCase()}`, domain: "context", severity: "warning", scope: "school", count: future, message: `Detectados registros de anos FUTUROS (${table}: ${future}). Isto é normal se estiver a preparar a virada.` });
           }
       }
 
@@ -581,31 +596,27 @@ export async function buildCutoverHealthReport(
       }
 
       if (mensalidadesCompetenciaForaJanela > 0) {
-        blockers.push(
-          `Mensalidades fora da janela do ano letivo de origem: ${mensalidadesCompetenciaForaJanela}.`
-        );
+        addIssue({ code: "MONTHLY_COMPETENCE_REVIEW", domain: "financial", severity: "blocker", scope: "school", count: mensalidadesCompetenciaForaJanela, message: `Mensalidades fora da janela do ano letivo de origem: ${mensalidadesCompetenciaForaJanela}.` });
       }
 
       if (mensalidadesSemMatriculaId > 0) {
-        blockers.push(
-          `Mensalidades sem matrícula vinculada: ${mensalidadesSemMatriculaId}.`
-        );
+        addIssue({ code: "MONTHLY_ENROLLMENT_MISSING", domain: "financial", severity: "blocker", scope: "school", count: mensalidadesSemMatriculaId, message: `Mensalidades sem matrícula vinculada: ${mensalidadesSemMatriculaId}.` });
       }
 
       if (curriculosClassesPendentes > 0) {
-        blockers.push(`Classes sem currículo publicado no ano de origem: ${curriculosClassesPendentes}.`);
+        addIssue({ code: "SOURCE_CURRICULUM_PENDING", domain: "academic", severity: "blocker", scope: "source", count: curriculosClassesPendentes, message: `Classes sem currículo publicado no ano de origem: ${curriculosClassesPendentes}.` });
       }
 
       if (pautasAnuaisPendentes > 0) {
-        blockers.push(`Turmas sem pauta anual oficial gerada: ${pautasAnuaisPendentes}.`);
+        addIssue({ code: "ANNUAL_PAUTA_PENDING", domain: "academic", severity: "blocker", scope: "source", count: pautasAnuaisPendentes, message: `Turmas sem pauta anual oficial gerada: ${pautasAnuaisPendentes}.` });
       }
 
       if (matriculasStatusFinalPendente > 0) {
-        blockers.push(`Matrículas ainda sem estado final para promoção: ${matriculasStatusFinalPendente}.`);
+        addIssue({ code: "FINAL_RESULT_PENDING", domain: "academic", severity: "blocker", scope: "source", count: matriculasStatusFinalPendente, message: `Matrículas ainda sem estado final para promoção: ${matriculasStatusFinalPendente}.` });
       }
 
       if (snapshotLocksPendentes > 0) {
-        blockers.push(`Matrículas sem snapshot histórico fechado: ${snapshotLocksPendentes}.`);
+        addIssue({ code: "HISTORY_PENDING", domain: "academic", severity: "blocker", scope: "source", count: snapshotLocksPendentes, message: `Matrículas sem snapshot histórico fechado: ${snapshotLocksPendentes}.` });
       }
     } catch (err) {
       technicalErrors.push(`verificações ativas: ${err instanceof Error ? err.message : String(err)}`);
@@ -616,15 +627,16 @@ export async function buildCutoverHealthReport(
   const locksTotal = locksRes.count ?? 0;
 
   if (historicoTotal === 0) {
-    warnings.push("Sem registros em historico_anos.");
+    addIssue({ code: "NO_HISTORY_RECORDS", domain: "academic", severity: "warning", scope: "school", message: "Sem registros em historico_anos." });
   }
   if (locksTotal === 0) {
-    warnings.push("Sem registros em historico_snapshot_locks.");
+    addIssue({ code: "NO_HISTORY_LOCKS", domain: "academic", severity: "warning", scope: "school", message: "Sem registros em historico_snapshot_locks." });
   }
 
   if (technicalErrors.length > 0) {
-    const sample = technicalErrors.slice(0, 3).join(" | ");
-    blockers.unshift(`Falha técnica ao calcular saúde da virada: ${technicalErrors.length} consulta(s) com erro. ${sample}`);
+    const message = "Falha técnica ao calcular saúde da virada. Tente novamente.";
+    blockers.unshift(message);
+    issues.unshift({ code: "DIAGNOSTIC_INCOMPLETE", domain: "technical", severity: "blocker", scope: "school", count: technicalErrors.length, message });
   }
 
   const status: CutoverHealthStatus = blockers.length > 0 ? "BLOCKED" : warnings.length > 0 ? "WARN" : "OK";
@@ -656,6 +668,7 @@ export async function buildCutoverHealthReport(
     },
     blockers,
     warnings,
+    issues,
     technical_errors: technicalErrors,
     data_complete: technicalErrors.length === 0,
   };
