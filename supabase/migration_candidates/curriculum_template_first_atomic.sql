@@ -30,6 +30,9 @@ DECLARE
   v_curso_id uuid;
 
   v_published_exists boolean := false;
+  v_resume record;
+  v_resumed_count integer := 0;
+  v_last_published uuid;
   v_new_version integer;
   v_new_curriculo_id uuid;
 
@@ -55,15 +58,18 @@ DECLARE
   v_step_generate jsonb := jsonb_build_object('stage', 'generate_turmas', 'status', 'skipped');
 BEGIN
   IF v_actor_id IS NULL OR v_escola_id IS NULL OR p_escola_id IS DISTINCT FROM v_escola_id THEN
-    RAISE EXCEPTION 'AUTH: escola_id inválido.';
+    RAISE EXCEPTION 'AUTH: escola_id inválido.' USING ERRCODE='42501';
   END IF;
 
   SELECT public.user_has_role_in_school(v_escola_id, ARRAY['admin_escola', 'secretaria', 'admin'])
     INTO v_has_permission;
   IF v_has_permission IS DISTINCT FROM true THEN
-    RAISE EXCEPTION 'AUTH: Permissão negada.';
+    RAISE EXCEPTION 'AUTH: Permissão negada.' USING ERRCODE='42501';
   END IF;
 
+  IF p_auto_publish AND NOT coalesce(public.user_has_role_in_school(v_escola_id,
+      ARRAY['admin_escola','admin','admin_financeiro','admin_secretaria','diretor','super_admin','global_admin']),false)
+  THEN RAISE EXCEPTION 'AUTH: Publicação não autorizada.' USING ERRCODE='42501'; END IF;
   PERFORM public.lock_curriculo_install(v_escola_id, p_preset_key, p_ano_letivo_id);
 
   SELECT al.ano
@@ -148,11 +154,73 @@ BEGIN
   THEN RAISE EXCEPTION 'DATA: Curso associado a outro modelo.'; END IF;
   IF v_curso_id IS NULL THEN RAISE EXCEPTION 'DATA: Curso não encontrado.'; END IF;
 
+  PERFORM pg_advisory_xact_lock(hashtextextended(v_escola_id::text||':'||v_curso_id::text||':'||p_ano_letivo_id::text,0));
+
   SELECT EXISTS (
     SELECT 1 FROM public.curso_curriculos cc
     WHERE cc.escola_id = v_escola_id AND cc.curso_id = v_curso_id
       AND cc.ano_letivo_id = p_ano_letivo_id AND cc.status = 'published'
   ) INTO v_published_exists;
+
+  -- Onboarding requests publication without generation: use saved matrices.
+  IF p_auto_publish AND NOT p_generate_turmas AND EXISTS (
+    SELECT 1 FROM public.curso_curriculos cc WHERE cc.escola_id=v_escola_id
+      AND cc.curso_id=v_curso_id AND cc.ano_letivo_id=p_ano_letivo_id
+  ) THEN
+    IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=p_ano_letivo_id AND y.escola_id=v_escola_id AND y.ativo)
+    THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE'; END IF;
+    IF EXISTS(SELECT 1 FROM public.curso_curriculos cc WHERE cc.escola_id=v_escola_id AND cc.curso_id=v_curso_id
+      AND cc.ano_letivo_id=p_ano_letivo_id AND cc.classe_id IS NULL AND cc.status IN ('draft','published'))
+    THEN RAISE EXCEPTION 'CURRICULO_LEGADO_REQUER_RECONCILIACAO'; END IF;
+    IF p_advanced_config ? 'classes' AND EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(p_advanced_config->'classes') g(name)
+      WHERE NOT EXISTS(SELECT 1 FROM public.classes c JOIN public.curso_curriculos cc
+        ON cc.escola_id=c.escola_id AND cc.curso_id=c.curso_id AND cc.classe_id=c.id
+        WHERE c.escola_id=v_escola_id AND c.curso_id=v_curso_id AND c.nome=g.name
+          AND cc.ano_letivo_id=p_ano_letivo_id AND cc.status IN ('draft','published'))
+    ) THEN RAISE EXCEPTION 'CURRICULO_CLASSES_PENDENTES'; END IF;
+    FOR v_resume IN
+      SELECT cc.classe_id, count(*) FILTER (WHERE cc.status='draft') AS draft_count,
+        count(*) FILTER (WHERE cc.status='published') AS published_count,
+        max(cc.version) FILTER (WHERE cc.status='draft') AS draft_version
+      FROM public.curso_curriculos cc JOIN public.classes c ON c.id=cc.classe_id
+        AND c.escola_id=cc.escola_id AND c.curso_id=cc.curso_id
+      WHERE cc.escola_id=v_escola_id AND cc.curso_id=v_curso_id AND cc.ano_letivo_id=p_ano_letivo_id
+        AND cc.status IN ('draft','published')
+        AND (NOT coalesce(p_advanced_config ? 'classes',false)
+          OR c.nome IN (SELECT jsonb_array_elements_text(p_advanced_config->'classes')))
+      GROUP BY cc.classe_id ORDER BY cc.classe_id
+    LOOP
+      IF v_resume.published_count>1 OR v_resume.draft_count>1
+      THEN RAISE EXCEPTION 'CURRICULO_VERSOES_AMBIGUAS'; END IF;
+      -- Retry must not publish later edits to a class already published.
+      IF v_resume.published_count=1 THEN CONTINUE; END IF;
+      IF NOT EXISTS (SELECT 1 FROM public.curso_curriculos cc JOIN public.curso_matriz cm
+        ON cm.curso_curriculo_id=cc.id AND cm.escola_id=cc.escola_id
+          AND cm.curso_id=cc.curso_id AND cm.classe_id=cc.classe_id
+        WHERE cc.escola_id=v_escola_id AND cc.curso_id=v_curso_id AND cc.ano_letivo_id=p_ano_letivo_id
+          AND cc.classe_id=v_resume.classe_id AND cc.version=v_resume.draft_version AND cc.status='draft' AND cm.ativo)
+      THEN RAISE EXCEPTION 'CURRICULO_RASCUNHO_VAZIO_REQUER_RECONCILIACAO'; END IF;
+      SELECT * INTO STRICT v_publish FROM public.curriculo_publish(
+        v_escola_id,v_curso_id,p_ano_letivo_id,v_resume.draft_version,false,v_resume.classe_id);
+      IF v_publish.ok IS DISTINCT FROM true THEN
+        RAISE EXCEPTION 'PUBLISH: %',coalesce(v_publish.message,'Falha ao publicar rascunho escolar.');
+      END IF;
+      v_last_published:=v_publish.published_curriculo_id;
+      v_resumed_count:=v_resumed_count+1;
+    END LOOP;
+    IF v_resumed_count>0 THEN
+      RETURN jsonb_build_object('ok',true,'status','success','partial_failed',false,
+        'applied',jsonb_build_object('curso_id',v_curso_id,'skipped',true,'status','published',
+          'curso_curriculo_id',v_last_published,'reason','existing_school_draft'),
+        'publish',jsonb_build_object('ok',true,'published_curriculo_id',v_last_published,'classes_published',v_resumed_count),
+        'operation_status',jsonb_build_object('apply',jsonb_build_object('stage','apply','status','skipped'),
+          'publish',jsonb_build_object('stage','publish','status','success'),
+          'backfill_matriz',jsonb_build_object('stage','backfill_matriz','status','skipped'),
+          'generate_turmas',jsonb_build_object('stage','generate_turmas','status','skipped')),
+        'message','Currículo escolar publicado sem reinstalar o modelo.');
+    END IF;
+  END IF;
 
   IF v_published_exists OR EXISTS (
     SELECT 1 FROM public.curso_curriculos cc
@@ -567,9 +635,6 @@ BEGIN
     ),
     'message', 'Instalação concluída com sucesso.'
   );
-EXCEPTION
-  WHEN OTHERS THEN
-    RAISE EXCEPTION 'CURRICULO_INSTALL: %', SQLERRM;
 END;
 $function$;
 
