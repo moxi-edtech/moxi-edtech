@@ -785,6 +785,36 @@ export async function applyCurriculumPreset(
     throw new Error("Preset sem course_code");
   }
 
+  // Protect existing school matrices on legacy callers until their installation
+  // is migrated to the transactional orchestrator. This preflight alone does
+  // not serialize the legacy REST writer.
+  if (createCurriculo) {
+    if (!anoLetivoId) throw new Error("Ano letivo é obrigatório para currículo.");
+    const { data: existingCourses, error: existingError } = await supabase
+      .from("cursos")
+      .select("id,codigo,course_code,curriculum_key")
+      .eq("escola_id", escolaId);
+    if (existingError) throw new Error(existingError.message);
+    const existingIds = (existingCourses ?? [])
+      .filter(c => c.curriculum_key === presetKey || c.codigo === courseCode || c.course_code === courseCode)
+      .map(c => c.id);
+    if (existingIds.length) {
+      const { data: existingCurricula, error: curriculaError } = await supabase
+        .from("curso_curriculos").select("id")
+        .eq("escola_id", escolaId).eq("ano_letivo_id", anoLetivoId)
+        .in("curso_id", existingIds).limit(1);
+      if (curriculaError) throw new Error(curriculaError.message);
+      const { data: legacyMatrix, error: legacyError } = await supabase
+        .from("curso_matriz").select("id")
+        .eq("escola_id", escolaId).in("curso_id", existingIds)
+        .is("curso_curriculo_id", null).limit(1);
+      if (legacyError) throw new Error(legacyError.message);
+      if (existingCurricula?.length || legacyMatrix?.length) {
+        throw new Error("CURRICULO_JA_CONFIGURADO: Abra o editor curricular para continuar.");
+      }
+    }
+  }
+
   const presetSubjects = await loadPresetSubjects({ supabase, escolaId, presetKey });
   const presetSubjectIdByKey = new Map<string, string>();
 
