@@ -166,3 +166,7 @@ herda a matriz e opções da turma, sem propagar ajustes curriculares divergente
 Os candidatos de ofertas adicionais foram retirados da linha activa. Manter
 criação, editor de classe, matrícula, publicação, duplicação e virada integrados
 com a resolução existente; homologar RLS e HTTP antes de promover.
+
+## P0 — escolha incompatível não persiste
+
+Substitui a anterior gravação de intenção divergente. A RPC verifica o contexto após obter o lock, recusa a alteração quando já existem ofertas de outra alternativa ou quando um rascunho alteraria uma escolha publicada, e não reescreve escolhas idênticas. API devolve 409 e UI preserva o valor anterior. Regularização de ofertas legadas com evidência continua pendente. O teste de integração passa a exigir ausência de escrita parcial. Candidato, sem migração aplicada.

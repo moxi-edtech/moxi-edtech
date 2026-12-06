@@ -301,16 +301,17 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
       if (!response.ok || !json?.ok) {
         if (json?.code === "CURRICULAR_COHORT_SCHEMA_UNAVAILABLE") throw new Error("A configuração de escolhas por turma ainda não está disponível neste ambiente.");
         if (json?.code === "CURRICULO_CHANGED") throw new Error("O currículo mudou. Actualize e tente novamente.");
+        if (json?.code === "CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED") {
+          setChoiceReview((prev) => ({ ...prev, [row.id]: true }));
+          throw new Error("A escolha não foi alterada. Reveja as disciplinas já existentes nesta turma.");
+        }
         throw new Error(json?.error || "Não foi possível guardar a escolha.");
       }
       const requiresReview = Boolean(json.requires_review);
+      if (requiresReview) throw new Error("A escolha exige revisão. Actualize as disciplinas antes de continuar.");
       setClassTurmas((prev) => prev.map((entry) => entry.id === row.id ? { ...entry, opcoes_curriculares_turma: choices } : entry));
-      setChoiceReview((prev) => ({ ...prev, [row.id]: requiresReview }));
+      setChoiceReview((prev) => ({ ...prev, [row.id]: false }));
       onUpdated?.();
-      if (requiresReview) {
-        toastError("Revisão necessária", "A escolha foi guardada, mas esta turma já tem ofertas de outra alternativa.");
-        return;
-      }
       success("Escolha guardada", "A alternativa desta turma foi actualizada.");
       if (!isDraft) await syncChoices();
     } catch (err) {

@@ -51,15 +51,17 @@ BEGIN
  IF (r->>'updated')::int<>0 OR (r->>'inserted')::int<>0
  OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id IN(aid(740),aid(741)))<>4
  THEN RAISE EXCEPTION 'REPUBLICATION_NOT_IDEMPOTENT %',r; END IF;
- -- Choice writer: intent-only write, explicit review when the materialised
- -- offering differs, and no operational row is touched.
- r:=public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
-   jsonb_build_object('lingua_estrangeira',aid(711)));
- IF r->>'ok'<>'true' OR (r->>'curriculum_id')::uuid<>aid(703)
-   OR (r->>'requires_review')::boolean IS NOT TRUE
-   OR (SELECT opcoes_curriculares_turma->>'lingua_estrangeira' FROM public.turmas WHERE id=aid(740))<>aid(711)::text
+ -- Divergent choice is refused without altering the stored intent or offering.
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
+    jsonb_build_object('lingua_estrangeira',aid(711)));
+  RAISE EXCEPTION 'WRITER_DIVERGENT_CHOICE_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED' THEN RAISE; END IF;
+ END;
+ IF (SELECT opcoes_curriculares_turma->>'lingua_estrangeira' FROM public.turmas WHERE id=aid(740))<>aid(710)::text
    OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id=aid(740))<>2
- THEN RAISE EXCEPTION 'WRITER_DIVERGENT_CHOICE_WRONG %',r; END IF;
+ THEN RAISE EXCEPTION 'WRITER_DIVERGENT_CHOICE_PARTIAL'; END IF;
  r:=public.curriculo_set_turma_cohort_choice(aid(1),aid(740),aid(703),
    jsonb_build_object('lingua_estrangeira',aid(710)));
  IF (r->>'requires_review')::boolean IS NOT FALSE

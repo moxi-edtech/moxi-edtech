@@ -82,21 +82,18 @@ BEGIN
  THEN RAISE EXCEPTION 'GENERATOR_MIXED_COHORT'; END IF;
  IF public.gerar_turmas_from_curriculo(aid(1),c,2026,options,'fixture-valid') IS DISTINCT FROM r THEN RAISE EXCEPTION 'GENERATOR_RETRY_CHANGED'; END IF;
 
- -- Published identity: a changed choice is stored as intent and flagged, the
- -- sync refuses to silently swap the materialised offering, and restoring the
- -- original choice leaves the class idempotent.
+ -- Published identity: refusal is atomic; no conflicting live intent persists.
  SELECT id INTO pub FROM public.curso_curriculos
   WHERE escola_id=aid(1) AND curso_id=c AND ano_letivo_id=aid(10)
     AND status='published' AND (classe_id IS NULL OR classe_id=cl);
- r:=public.curriculo_set_turma_cohort_choice(aid(1),a,pub,jsonb_build_object('lingua',fr));
- IF (r->>'curriculum_id')::uuid<>pub OR (r->>'requires_review')::boolean IS NOT TRUE
- THEN RAISE EXCEPTION 'PUBLISHED_CHOICE_NOT_FLAGGED %',r; END IF;
  BEGIN
-  PERFORM public.curriculo_sync_published_offerings(aid(1),c,aid(10),cl);
-  RAISE EXCEPTION 'SYNC_ACCEPTED_DIVERGENT_CHOICE';
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),a,pub,jsonb_build_object('lingua',fr));
+  RAISE EXCEPTION 'PUBLISHED_DIVERGENT_CHOICE_ACCEPTED';
  EXCEPTION WHEN check_violation THEN
   IF SQLERRM<>'CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED' THEN RAISE; END IF;
  END;
+ IF (SELECT opcoes_curriculares_turma->>'lingua' FROM public.turmas WHERE id=a)<>en::text
+ THEN RAISE EXCEPTION 'PUBLISHED_DIVERGENT_CHOICE_PARTIAL'; END IF;
  r:=public.curriculo_set_turma_cohort_choice(aid(1),a,pub,jsonb_build_object('lingua',en));
  IF (r->>'requires_review')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'PUBLISHED_RESTORE_FLAGGED %',r; END IF;
  r:=public.curriculo_sync_published_offerings(aid(1),c,aid(10),cl);
@@ -254,14 +251,17 @@ BEGIN
  IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua')<>2
  OR EXISTS(SELECT 1 FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='other')
  THEN RAISE EXCEPTION 'INVALID_BATCH_PARTIAL_WRITE'; END IF;
- -- Once a draft exists the writer prefers it, validates against the draft
- -- identity, and still records divergent intent without materialising it.
- r:=public.curriculo_set_turma_cohort_choice(aid(1),a,draft,jsonb_build_object('lingua',fr));
- IF (r->>'curriculum_id')::uuid<>draft OR (r->>'requires_review')::boolean IS NOT TRUE
- THEN RAISE EXCEPTION 'DRAFT_CHOICE_NOT_FLAGGED %',r; END IF;
- IF (SELECT count(*) FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
-     WHERE td.turma_id=a AND cm.disciplina_id=fr)<>0
- THEN RAISE EXCEPTION 'DRAFT_CHOICE_MATERIALISED'; END IF;
+ -- A draft cannot change a published choice or materialise another alternative.
+ BEGIN
+  PERFORM public.curriculo_set_turma_cohort_choice(aid(1),a,draft,jsonb_build_object('lingua',fr));
+  RAISE EXCEPTION 'DRAFT_DIVERGENT_CHOICE_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED' THEN RAISE; END IF;
+ END;
+ IF (SELECT opcoes_curriculares_turma->>'lingua' FROM public.turmas WHERE id=a)<>en::text
+ OR (SELECT count(*) FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
+      WHERE td.turma_id=a AND cm.disciplina_id=fr)<>0
+ THEN RAISE EXCEPTION 'DRAFT_DIVERGENT_CHOICE_PARTIAL'; END IF;
  r:=public.curriculo_set_turma_cohort_choice(aid(1),a,draft,jsonb_build_object('lingua',en));
  IF (r->>'requires_review')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'DRAFT_RESTORE_FLAGGED %',r; END IF;
  BEGIN

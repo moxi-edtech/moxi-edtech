@@ -213,3 +213,7 @@ A escola mantém a personalização do currículo comum face ao catálogo.
 
 Este incremento altera candidatos e fixtures, não o esquema instalado. CI do
 novo commit e homologação autenticada permanecem obrigatórios.
+
+### P0 — escolha incompatível
+
+O writer de escolha recusa divergência antes da persistência, mesmo perante rascunho; API/UX devolvem conflito e mantêm escolha existente. Os fixtures passaram a exigir rollback, não apenas sinalização. A regularização de turmas históricas e a homologação real permanecem gates.

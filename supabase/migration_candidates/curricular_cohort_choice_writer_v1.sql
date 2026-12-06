@@ -19,6 +19,11 @@ DECLARE
   v_groups integer;
   v_keys integer;
   v_review boolean := false;
+  v_published uuid;
+  v_old_choices jsonb;
+  v_locked_curso uuid;
+  v_locked_classe uuid;
+  v_locked_ano uuid;
 BEGIN
   IF v_actor IS NULL OR p_escola_id IS NULL OR p_turma_id IS NULL
     OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
@@ -32,6 +37,7 @@ BEGIN
   IF v_keys > 64 OR EXISTS (
     SELECT 1 FROM jsonb_each_text(p_choices) e
     WHERE e.key !~ '^[a-z][a-z0-9_-]{0,63}$'
+      OR e.value IS NULL
       OR e.value !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   ) THEN RAISE EXCEPTION 'CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID' USING ERRCODE='23514'; END IF;
 
@@ -46,10 +52,16 @@ BEGIN
 
   -- Same order as publication/sync: advisory lock first, then the turma row.
   PERFORM pg_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||v_curso::text||':'||v_ano::text,0));
-  PERFORM 1 FROM public.turmas t
+  SELECT t.curso_id,t.classe_id,t.ano_letivo_id,t.opcoes_curriculares_turma
+    INTO v_locked_curso,v_locked_classe,v_locked_ano,v_old_choices
+  FROM public.turmas t
     WHERE t.id = p_turma_id AND t.escola_id = p_escola_id FOR UPDATE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'CURRICULAR_COHORT_CONTEXT_INVALID' USING ERRCODE='23514'; END IF;
+  IF NOT FOUND OR (v_locked_curso,v_locked_classe,v_locked_ano)
+      IS DISTINCT FROM (v_curso,v_classe,v_ano)
+  THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
+  PERFORM 1 FROM public.anos_letivos y
+    WHERE y.escola_id=p_escola_id AND y.id=v_ano AND y.ativo FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'CURRICULO_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;
 
   IF (SELECT count(*) FROM public.curso_curriculos cc
       WHERE cc.escola_id = p_escola_id AND cc.curso_id = v_curso AND cc.classe_id = v_classe
@@ -80,7 +92,25 @@ BEGIN
        AND cm.grupo_opcao_turma = e.key AND cm.disciplina_id = e.value::uuid) <> v_keys THEN
     RAISE EXCEPTION 'CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID' USING ERRCODE='23514'; END IF;
 
-  -- Intent only: flag a materialised offering of a different alternative for review.
+  -- Never persist a choice that disagrees with an existing materialised offering.
+  -- A separate evidence-aware regularisation must resolve legacy conflicts.
+  -- The same course lock protects publication; the turma lock protects enrolment.
+  PERFORM 1 FROM public.turma_disciplinas td
+    WHERE td.escola_id=p_escola_id AND td.turma_id=p_turma_id ORDER BY td.id FOR SHARE;
+  -- Inspect the current published groups too: a draft must not overwrite an
+  -- existing live choice with an incompatible group definition.
+  SELECT cc.id INTO v_published FROM public.curso_curriculos cc
+    WHERE cc.escola_id=p_escola_id AND cc.curso_id=v_curso
+      AND cc.ano_letivo_id=v_ano AND (cc.classe_id IS NULL OR cc.classe_id=v_classe)
+      AND cc.status='published' ORDER BY cc.version DESC,cc.id LIMIT 1;
+  IF v_published IS NOT NULL AND v_published IS DISTINCT FROM v_cc
+    AND EXISTS (
+      SELECT 1 FROM public.curso_matriz cm
+      WHERE cm.escola_id=p_escola_id AND cm.curso_id=v_curso AND cm.classe_id=v_classe
+        AND cm.curso_curriculo_id=v_published AND cm.ativo IS TRUE AND cm.grupo_opcao_turma IS NOT NULL
+        AND (v_old_choices->>cm.grupo_opcao_turma) IS DISTINCT FROM (p_choices->>cm.grupo_opcao_turma)
+    )
+  THEN RAISE EXCEPTION 'CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
   SELECT EXISTS (
     SELECT 1
     FROM public.turma_disciplinas td
@@ -95,8 +125,13 @@ BEGIN
       AND current.disciplina_id::text IS DISTINCT FROM p_choices->>current.grupo_opcao_turma
   ) INTO v_review;
 
+  IF v_review THEN
+    RAISE EXCEPTION 'CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED' USING ERRCODE='23514';
+  END IF;
+
   UPDATE public.turmas SET opcoes_curriculares_turma = p_choices
-  WHERE id = p_turma_id AND escola_id = p_escola_id;
+  WHERE id = p_turma_id AND escola_id = p_escola_id
+    AND opcoes_curriculares_turma IS DISTINCT FROM p_choices;
 
   RETURN jsonb_build_object(
     'ok', true,

@@ -27,6 +27,9 @@ function cohortErrorResponse(error: any) {
   if (code === "42883" || code === "PGRST202") {
     return NextResponse.json({ ok: false, error: "A configuração de escolhas por turma ainda não está disponível neste ambiente.", code: "CURRICULAR_COHORT_SCHEMA_UNAVAILABLE" }, { status: 503 });
   }
+  if (code === "23514" && message.includes("CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED")) {
+    return NextResponse.json({ ok: false, error: "Esta turma já tem disciplinas incompatíveis com a escolha. A escolha anterior foi preservada.", code: "CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED" }, { status: 409 });
+  }
   if (code === "23514") {
     return NextResponse.json({ ok: false, error: "Escolha inválida para esta classe. Actualize e tente novamente.", code: message || "CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID" }, { status: 422 });
   }
@@ -315,7 +318,7 @@ export async function POST(req: Request, ctx: Ctx) {
       });
       if (error) {
         if (String(error.message ?? "").includes("CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED")) {
-          return NextResponse.json({ ok: false, code: "CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED", error: "A escolha foi guardada, mas a turma já tem ofertas de outra alternativa. É necessária revisão antes de sincronizar." }, { status: 409 });
+          return NextResponse.json({ ok: false, code: "CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED", error: "A turma já tem disciplinas de outra alternativa. Reveja as disciplinas antes de sincronizar." }, { status: 409 });
         }
         return cohortErrorResponse(error);
       }
