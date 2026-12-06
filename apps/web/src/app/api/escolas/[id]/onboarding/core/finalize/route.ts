@@ -585,70 +585,8 @@ export async function POST(
 
       for (const [cursoKey, courseRows] of rowsByCourse.entries()) {
         const cursoNome = courseRows[0]?.cursoNome || cursoKey
-        const { data: presetRow, error: presetError } = await admin
-          .from('curriculum_presets')
-          .select('course_code, name')
-          .eq('id', cursoKey)
-          .maybeSingle()
-
-        if (presetError || !presetRow?.course_code) {
-          throw new Error(`Preset curricular inválido para ${cursoNome}.`)
-        }
-
-        const presetCourseCode = String(presetRow.course_code).trim().toUpperCase()
-        const { data: existingByKey } = await admin
-          .from('cursos')
-          .select('id, nome, codigo, course_code, curriculum_key')
-          .eq('escola_id', escolaIdResolved)
-          .eq('curriculum_key', cursoKey)
-          .maybeSingle()
-
-        const existingCourse =
-          existingByKey ??
-          (
-            await admin
-              .from('cursos')
-              .select('id, nome, codigo, course_code, curriculum_key')
-              .eq('escola_id', escolaIdResolved)
-              .eq('nome', cursoNome)
-              .maybeSingle()
-          ).data ??
-          null
-
-        if (existingCourse) {
-          const { data: conflictingCodeCourse } = await admin
-            .from('cursos')
-            .select('id, nome')
-            .eq('escola_id', escolaIdResolved)
-            .eq('course_code', presetCourseCode)
-            .neq('id', String((existingCourse as any).id))
-            .maybeSingle()
-
-          if (conflictingCodeCourse) {
-            throw new Error(
-              `Já existe outro curso com o código ${presetCourseCode} (${String((conflictingCodeCourse as any).nome)}).`,
-            )
-          }
-
-          const { error: existingCourseUpdateError } = await admin
-            .from('cursos')
-            .update({
-              nome: cursoNome,
-              codigo: presetCourseCode,
-              course_code: presetCourseCode,
-              curriculum_key: cursoKey,
-              status_aprovacao: 'aprovado',
-            })
-            .eq('id', String((existingCourse as any).id))
-            .eq('escola_id', escolaIdResolved)
-
-          if (existingCourseUpdateError) {
-            throw new Error(
-              `Erro ao alinhar curso existente ${cursoNome}: ${existingCourseUpdateError.message}`,
-            )
-          }
-        }
-
+        // Resolve and install the course only inside the canonical RPC.
+        // Never rewrite an existing school course by name or by preset.
         const advancedConfig = {
           classes: Array.from(new Set(courseRows.map((row) => row.nome))),
           turnos: {
@@ -656,15 +594,6 @@ export async function POST(
             tarde: courseRows.some((row) => row.tarde > 0) || Boolean(turnos?.["Tarde"]),
             noite: courseRows.some((row) => row.noite > 0) || Boolean(turnos?.["Noite"]),
           },
-        }
-
-        const { error: installLockError } = await (sserver as any).rpc('lock_curriculo_install', {
-          p_escola_id: escolaIdResolved,
-          p_preset_key: cursoKey,
-          p_ano_letivo_id: anoLetivoRow.id,
-        })
-        if (installLockError) {
-          throw new Error(`Erro ao iniciar instalação do currículo de ${cursoNome}: ${installLockError.message}`)
         }
 
         const { data: installRaw, error: installError } = await (sserver as any).rpc(
@@ -686,7 +615,7 @@ export async function POST(
         }
 
         const installResult = Array.isArray(installRaw) ? installRaw[0] : installRaw
-        if (installResult?.ok === false && installResult?.step !== 'already_published') {
+        if (installResult?.ok !== true && installResult?.step !== 'already_published') {
           throw new Error(
             installResult?.error ||
               installResult?.message ||
