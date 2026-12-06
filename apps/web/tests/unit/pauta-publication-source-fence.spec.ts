@@ -1,6 +1,42 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import ts from "typescript";
+// Parse the actual TypeScript call chains. A SELECT on pautas_oficiais followed
+// by an UPDATE on a different table is not a direct write.
+function assertNoDirectPautaWrites(source:string) {
+ const ast=ts.createSourceFile("publication.ts",source,ts.ScriptTarget.Latest,true);
+ const violations:string[]=[];
+ function unwrap(node:ts.Expression):ts.Expression {
+  while(ts.isParenthesizedExpression(node)||ts.isAsExpression(node)||ts.isNonNullExpression(node)||ts.isTypeAssertionExpression(node)) node=node.expression;
+  return node;
+ }
+ function tableOf(node:ts.Expression):string|undefined {
+  node=unwrap(node);
+  if(!ts.isCallExpression(node)||!ts.isPropertyAccessExpression(node.expression)) return;
+  if(node.expression.name.text==="from") {
+   const table=node.arguments[0];
+   return table&&ts.isStringLiteralLike(table)?table.text:undefined;
+  }
+  return tableOf(node.expression.expression);
+ }
+ function visit(node:ts.Node) {
+  if(ts.isCallExpression(node)&&ts.isPropertyAccessExpression(node.expression)&&
+     ["insert","update","upsert","delete"].includes(node.expression.name.text)&&
+     tableOf(node.expression.expression)==="pautas_oficiais") violations.push(node.getText(ast));
+  ts.forEachChild(node,visit);
+ }
+ visit(ast);
+ assert.deepEqual(violations,[],"Direct official publication writes are forbidden");
+}
+test("publication write guard distinguishes independent query chains",()=>{
+ assert.doesNotThrow(()=>assertNoDirectPautaWrites('await db.from("pautas_oficiais").select("id"); await db.from("jobs").update({status:"ok"})'));
+ for(const method of ["insert","update","upsert","delete"]) {
+  assert.throws(()=>assertNoDirectPautaWrites('await db.from("pautas_oficiais").'+method+'({})'),/Direct official publication writes/);
+ }
+ assert.throws(()=>assertNoDirectPautaWrites('await (db.from("pautas_oficiais")).update({}).eq("id",id)'),/Direct official publication writes/);
+});
+
 
 const read=(path:string)=>readFileSync(path,"utf8");
 test("human publication entrypoints use one canonical reservation and completion",()=>{
@@ -8,7 +44,7 @@ test("human publication entrypoints use one canonical reservation and completion
  for(const path of ["src/app/api/secretaria/turmas/[id]/pauta-geral/oficial/route.ts","src/app/api/secretaria/turmas/[id]/pauta-anual/oficial/route.ts","src/app/api/escola/[id]/admin/frequencias/fechar-periodo/route.ts"]){
   const route=read(path);
   assert.match(route,/await publishClassPauta\(/);
-  assert.doesNotMatch(route,/\.from\(["']pautas_oficiais["']\)[\s\S]*?\.(?:insert|update|upsert)\(/);
+  assertNoDirectPautaWrites(route);
   assert.doesNotMatch(route,/\.upload\(/);
  }
  assert.match(helper,/balcao_resolver_academico/);
@@ -30,7 +66,7 @@ test("publication candidate fences source changes, direct DML and client PDF inj
  assert.match(sql,/AS RESTRICTIVE FOR DELETE TO authenticated/);
  const worker=read("src/inngest/functions/pautas-lote.ts");
  assert.match(worker,/await publishBatchPauta\(/);
- assert.doesNotMatch(worker,/\.from\(["']pautas_oficiais["']\)[\s\S]*?\.(?:insert|update|upsert)\(/);
+ assertNoDirectPautaWrites(worker);
  const batch=read("src/lib/pedagogico/pauta-lote-publication.ts");
  assert.match(batch,/pauta_lote_publicacao_v1/);
  assert.match(batch,/pauta_lote_curricular_v1/);
