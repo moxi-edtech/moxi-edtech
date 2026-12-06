@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -16,7 +17,7 @@ export const revalidate = 0;
  * chosen profiles for every school course and the records actually applied
  * to each target session. It performs no mutations.
  */
-export async function POST() {
+export async function POST(request: Request) {
   const supabase = await supabaseServerTyped<Database>();
   const { data: auth } = await supabase.auth.getUser();
   const user = auth?.user;
@@ -32,8 +33,25 @@ export async function POST() {
     return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
   }
 
-  const report = await buildCutoverHealthReport(supabase, escolaId);
-  const activeYear = report.active_year?.ano ?? null;
+  const body = await request.text();
+  let input: unknown = {};
+  try {
+    if (body.trim()) input = JSON.parse(body);
+  } catch {
+    return NextResponse.json({ ok: false, code: "CUTOVER_CONTEXT_INVALID", error: "Dados inválidos." }, { status: 400 });
+  }
+  const parsed = z.object({
+    from_session_id: z.string().uuid().optional(),
+    to_session_id: z.string().uuid().optional(),
+  }).safeParse(input);
+  if (!parsed.success || Boolean(parsed.data.from_session_id) !== Boolean(parsed.data.to_session_id)) {
+    return NextResponse.json({ ok: false, code: "CUTOVER_CONTEXT_INVALID", error: "Seleccione o ano de origem e de destino." }, { status: 400 });
+  }
+  const selection = parsed.data.from_session_id && parsed.data.to_session_id
+    ? { from_session_id: parsed.data.from_session_id, to_session_id: parsed.data.to_session_id }
+    : undefined;
+  const report = await buildCutoverHealthReport(supabase, escolaId, selection);
+  const activeYear = report.source_year?.ano ?? null;
   const db = supabase as any;
   const noActiveYear = { data: [], error: null };
   const [targetsResult, calendarResult, profilesResult, offeringsResult, pendingImportsResult] = await Promise.all([
@@ -65,10 +83,11 @@ export async function POST() {
   ].filter(Boolean).map((error: { message?: string }) => error.message || "Falha na verificação operacional");
   const blockers: string[] = [...report.blockers];
   if (activeYear === null) blockers.push("Nenhum ano letivo ativo foi encontrado.");
-  const targets = (targetsResult.data ?? []) as Array<{
+  const allTargets = (targetsResult.data ?? []) as Array<{
     id: string; ano: number; ativo: boolean;
     data_inicio: string; data_fim: string;
   }>;
+  const targets = selection ? allTargets.filter((target) => target.id === selection.to_session_id) : allTargets;
   if (targets.length === 0) {
     blockers.push("Crie e confirme o ano letivo de destino antes de executar a virada.");
   }
@@ -151,7 +170,7 @@ export async function POST() {
   if (pendingImports > 0) {
     warnings.push(`${pendingImports} lote(s) de notas aprovado(s) aguardam aplicação.`);
   }
-  const canExecute = report.can_cutover && blockers.length === 0 && readyCount > 0;
+  const canExecute = report.context_valid && report.data_complete && report.can_cutover && blockers.length === 0 && readyCount > 0;
 
   return NextResponse.json({
     ok: true, dry_run: true,
