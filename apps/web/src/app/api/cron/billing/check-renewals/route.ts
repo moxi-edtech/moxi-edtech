@@ -15,12 +15,15 @@ import { dispatchAdminNotificacao } from '@/lib/notificacoes/dispatchAdminNotifi
 
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get('authorization');
-  if (process.env.CRON_SECRET && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ ok: false, error: 'Não autorizado' }, { status: 401 });
   }
 
   try {
     const s = supabaseServerRole();
+    // Use the existing renewal job, not a second scheduler.
+    const issued = await (s as any).rpc('saas_billing_issue_due');
+    if (issued.error) throw issued.error;
     const hoje = new Date();
     hoje.setHours(0, 0, 0, 0);
 
@@ -47,6 +50,7 @@ export async function GET(req: NextRequest) {
     if (assError) throw assError;
 
     const resultados = {
+      cobrancasEmitidas: Number(issued.data ?? 0),
       processados: 0,
       emailsEnviados: 0,
       erros: [] as string[]

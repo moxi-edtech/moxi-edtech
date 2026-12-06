@@ -1,0 +1,20 @@
+# Billing KLASSE — school subscription workspace
+
+Stacked on #561; do not merge until the two SQL contracts are installed and verified together.
+
+## Existing authorities
+- `assinaturas` stores the contracted plan and price. `pagamentos_saas` remains the only payment ledger. Do not reuse pupil tuition or Formação invoices.
+- `saas_billing_charges` is the missing contractual period obligation. `saas_billing_allocations` links each real payment to one or more obligations. Rejected attempts remain; charge state is derived from confirmed/pending allocations.
+- The existing private `billing-proofs` bucket is reused in a distinct tenant/saas/payment namespace. Use signed URLs, no public links. Bank coordinates come from `super_admin_commercial_settings`, never sample bank accounts.
+- Existing renewal job issues the next obligations; the explicit start command is required. First due date is a negotiated calendar date, not inferred from a receipt or school creation date. No retrospective bulk initialization.
+
+## Activation / reconciliation
+- K12 bank transfer only in this candidate; Formação and external gateway operations are not migrated.
+- A subscription with an existing legacy payment, multiple current subscriptions, or more than one CRM monthly receipt fails closed. Review those records before enabling. One equal-amount CRM monthly receipt can be mapped explicitly to the first charge and imported atomically, with the existing commission writer. No inference from payment dates; activation fees are not yet billed here.
+- Monthly and annual due dates are anchored to the original date (month-end clamped by PostgreSQL). Generation is bounded; duplicate retries are serialized on the subscription.
+- Selection is one or more full charge amounts, maximum 24. Partial amounts, several proof files per transfer, fiscal receipts, contract amendments, reversals and automatic CRM enrollment are separate follow-up work; do not display them as implemented.
+- School reads only explicit fields, verified membership and rotation state; admins use canonical CRM admin authority. New financial writes use RPCs. Legacy writers must not mutate managed payments or overwrite contracted price.
+- Review is atomic with the commission and renewal pointer; rejection keeps existing subscription status and reopens charge. Reason is required. UI uses the existing school subscription page and Super Admin details; non-transfer and legacy flows need explicit compatibility homologation before release.
+
+## Homologation
+Apply the two incremental candidates only on isolated schema first. Check role isolation, actual private storage upload, confirmation/rejection retry, concurrent submissions, CRM ownership and amount, end-of-month, ledger and commission rollback. No historical migration replay and no production writes. The hosted homologation currently lacks a real synthetic Super Admin; SQL DDL rollback alone is not E2E evidence.
