@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compatibleCohortTurmas, initialCohortChoices, validCohortChoices, parseCohortChoices, choicesMatch, validEffectiveCohort } from "../../src/lib/admission/curricular-cohort";
+import { compatibleCohortTurmas, initialCohortChoices, validCohortChoices, parseCohortChoices, choicesMatch, validEffectiveCohort, newCohortGroupKey, cohortGroupsFromDisciplines, groupsByClass, resizeCohortChoices } from "../../src/lib/admission/curricular-cohort";
 const en = "00000000-0000-4000-8000-000000000001";
 const fr = "00000000-0000-4000-8000-000000000002";
 const extra = "00000000-0000-4000-8000-000000000003";
@@ -45,4 +45,19 @@ test("API excludes classes with missing, wrong or duplicate effective offers", (
   ]), false);
   assert.equal(validEffectiveCohort(groups, choices, [{ key: "lingua_estrangeira", id: en }]), true);
   assert.equal(validEffectiveCohort([], {}, []), true);
+});
+
+test("school enters a normal label; existing group selection keeps identity",()=>{
+  assert.equal(newCohortGroupKey("Língua estrangeira"),"lingua_estrangeira");
+  assert.equal(newCohortGroupKey(""),null);
+  assert.equal(newCohortGroupKey("1 grupo"),null);
+  assert.deepEqual(cohortGroupsFromDisciplines([{nome:"Inglês",grupo_opcao_turma:"lingua_estrangeira"},{nome:"Francês",grupo_opcao_turma:"lingua_estrangeira"}]),[{key:"lingua_estrangeira",label:"Língua estrangeira",names:["Francês","Inglês"]}]);
+});
+test("class-specific choices never mix classes or individual facultatives",()=>{
+  const data=groupsByClass([{classe_id:"10",disciplina_id:en,nome:"Inglês",grupo_opcao_turma:"lingua_estrangeira"},{classe_id:"10",disciplina_id:fr,nome:"Francês",grupo_opcao_turma:"lingua_estrangeira"},{classe_id:"11",disciplina_id:en,nome:"Inglês",grupo_opcao_turma:"lingua_estrangeira"},{classe_id:"12",disciplina_id:extra,nome:"Facultativa"}]);
+  assert.equal(data["10"][0].options.length,2);
+  assert.deepEqual(data["12"],[]);
+  assert.deepEqual(resizeCohortChoices(data["10"],[{lingua_estrangeira:en}],2),[{lingua_estrangeira:en},{}]);
+  assert.deepEqual(resizeCohortChoices(data["11"],[],2),[{lingua_estrangeira:en},{lingua_estrangeira:en}]);
+  assert.deepEqual(resizeCohortChoices(data["12"],[],1),[{}]);
 });

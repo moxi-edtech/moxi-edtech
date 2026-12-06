@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import {
@@ -183,6 +183,8 @@ export default function TurmasConfiguracoesPage() {
 
   const [classesDrafts, setClassesDrafts] = useState<ClassDraft[]>([]);
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
+  const [disciplineClassId,setDisciplineClassId] = useState<string | null>(null);
+  const autoOpen = useRef(false);
 
   const [disciplinaModalOpen, setDisciplinaModalOpen] = useState(false);
   const [disciplinaModalMode, setDisciplinaModalMode] = useState<"create" | "edit">("create");
@@ -277,17 +279,26 @@ export default function TurmasConfiguracoesPage() {
 
   const fetchCourseDisciplinas = useCallback(
     async (cursoId: string): Promise<DisciplinaItem[]> => {
-      const res = await fetch(`/api/escolas/${escolaId}/disciplinas?curso_id=${cursoId}&limit=200`, {
-        cache: "no-store",
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Falha ao carregar disciplinas.");
-      }
-
+      if (!anoLetivo?.id) throw new Error("Seleccione o ano lectivo.");
+      const rows: any[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const query = new URLSearchParams({curso_id:cursoId,curriculum_year_id:anoLetivo.id,limit:"200"});
+        if (cursor) query.set("cursor",cursor);
+        const res = await fetch(`/api/escolas/${escolaId}/disciplinas?${query}`,{cache:"no-store"});
+        const json = await res.json();
+        if (!res.ok || json?.ok !== true || !Array.isArray(json.data)) throw new Error("Falha ao carregar disciplinas.");
+        rows.push(...json.data);
+        cursor = json.next_cursor ?? null;
+        if (cursor && (seen.has(cursor)||seen.size>=99)) throw new Error("Não foi possível carregar todas as disciplinas.");
+        if(cursor) seen.add(cursor);
+      } while(cursor);
+      const draftClasses = new Set(rows.filter(row=>row.curriculo_status==="draft").map(row=>row.classe_id));
+      const effectiveRows = rows.filter(row=>draftClasses.has(row.classe_id)?row.curriculo_status==="draft":row.curriculo_status==="published");
       const map = new Map<string, DisciplinaItem>();
-      (json?.data ?? []).forEach((item: any) => {
-        const key = item.disciplina_id ?? item.nome ?? item.id;
+      effectiveRows.forEach((item: any) => {
+        const key = item.id;
         const existing = map.get(key);
         const incomingStatus = item.curriculo_status ?? null;
         const base = existing ?? {
@@ -346,7 +357,7 @@ export default function TurmasConfiguracoesPage() {
 
       return Array.from(map.values());
     },
-    [escolaId]
+    [escolaId,anoLetivo?.id]
   );
 
   const closeModal = () => {
@@ -360,6 +371,7 @@ export default function TurmasConfiguracoesPage() {
     setPublishIdempotencyKey(null);
     setClassesDrafts([]);
     setGenerateRows([]);
+    setDisciplineClassId(null);
     setDisciplinaModalOpen(false);
   };
 
@@ -390,6 +402,7 @@ export default function TurmasConfiguracoesPage() {
         throw new Error("Publique o currículo das classes antes de criar turmas.");
       }
       setCtx({ cursoId, classesBase, disciplinas });
+      setDisciplineClassId(classesBase?.[0]?.id ?? null);
 
       if (classesBase) {
         setClassesDrafts(
@@ -418,6 +431,15 @@ export default function TurmasConfiguracoesPage() {
       setModalLoading(false);
     }
   };
+
+  useEffect(()=>{
+    if (autoOpen.current || loading || !anoLetivo?.id) return;
+    const query = new URLSearchParams(window.location.search);
+    const requested = query.get("criarTurmas");
+    if (!requested || !cursos.some(c=>c.id===requested)) return;
+    autoOpen.current=true;
+    void openModal(requested,"generate");
+  },[loading,anoLetivo?.id,cursos]);
 
   const selectedCurso = useMemo(
     () => cursos.find((curso) => curso.id === selectedCursoId) ?? null,
@@ -935,6 +957,8 @@ export default function TurmasConfiguracoesPage() {
     }
   };
 
+  const visibleDisciplines = useMemo(()=> (ctx?.disciplinas ?? []).filter(d=>d.class_ids?.includes(disciplineClassId ?? "")),[ctx?.disciplinas,disciplineClassId]);
+  const disciplineClassOptions = useMemo(()=> (ctx?.classesBase ?? []).filter(c=>c.id===disciplineClassId),[ctx?.classesBase,disciplineClassId]);
   const totalGeneratePreview = generateRows
     .filter((row) => row.enabled)
     .reduce((acc, row) => acc + row.quantidade, 0);
@@ -1651,14 +1675,15 @@ export default function TurmasConfiguracoesPage() {
 
       {modal === "disciplinas" && (
         <ModalShell
-          title="Disciplinas do currículo"
-          subtitle="Edite disciplinas e requisitos do currículo publicado ou rascunho."
+          title="Personalizar currículo"
+          subtitle={selectedCurso?.nome ?? "Disciplinas do curso"}
           onClose={closeModal}
           footer={
             <div className="flex justify-end">
               <button
                 type="button"
                 onClick={openCreateDisciplina}
+                disabled={!disciplineClassId}
                 className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900"
               >
                 <Plus className="h-4 w-4" /> Nova disciplina
@@ -1672,47 +1697,27 @@ export default function TurmasConfiguracoesPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              {(ctx?.disciplinas ?? []).map((disc) => (
-                <div key={disc.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
-                  <div>
-                    <div className="font-semibold text-foreground flex items-center gap-2">
-                      {disc.nome}
-                      {disc.is_core && (
-                        <span className="rounded-full bg-klasse-green text-white px-2 py-0.5 text-[10px] font-semibold">
-                          Core
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-muted-foreground font-mono">
-                      {disc.codigo} · {disc.carga_horaria_semanal} aulas/sem ·{" "}
-                      {disc.is_avaliavel
-                        ? disc.avaliacao_mode === "herdar_escola"
-                          ? "Aval: escola"
-                          : "Aval: custom"
-                        : "Sem nota"}
-                    </div>
+              <div className="flex flex-wrap gap-2" aria-label="Classes">
+                {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>setDisciplineClassId(cls.id)} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
+              </div>
+              {[
+                {title:"Disciplinas obrigatórias e complementares",rows:visibleDisciplines.filter(d=>d.classificacao!=="optativa"&&!d.grupo_opcao_turma)},
+                ...Array.from(new Set(visibleDisciplines.map(d=>d.grupo_opcao_turma).filter((key):key is string=>Boolean(key)))).map(key=>({title:cohortGroupLabel(key)+" · Escolha da turma",rows:visibleDisciplines.filter(d=>d.grupo_opcao_turma===key)})),
+                {title:"Disciplinas facultativas",rows:visibleDisciplines.filter(d=>d.classificacao==="optativa"&&!d.grupo_opcao_turma)},
+              ].filter(group=>group.rows.length).map(group=><section key={group.title} className="space-y-2">
+                <h3 className="text-sm font-semibold text-klasse-green dark:text-klasse-green-300">{group.title}</h3>
+                {group.rows.map(disc=><div key={disc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm text-foreground">{disc.nome}</div>
+                    <div className="text-xs text-muted-foreground">{disc.carga_horaria_semanal} aulas por semana</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openEditDisciplina(disc)}
-                      className="rounded-xl border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteDisciplina(disc.id)}
-                      className="rounded-xl border border-border px-3 py-2 text-xs text-foreground hover:text-red-600"
-                    >
-                      Remover
-                    </button>
+                    <button type="button" onClick={()=>openEditDisciplina(disc)} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Editar</button>
+                    <button type="button" onClick={()=>handleDeleteDisciplina(disc.id)} className="rounded-xl border border-border px-3 py-2 text-xs text-red-600">Remover</button>
                   </div>
-                </div>
-              ))}
-              {(ctx?.disciplinas ?? []).length === 0 && (
-                <div className="text-sm text-muted-foreground">Nenhuma disciplina cadastrada.</div>
-              )}
+                </div>)}
+              </section>)}
+              {!visibleDisciplines.length && <p className="text-sm text-muted-foreground">Ainda não há disciplinas nesta classe.</p>}
             </div>
           )}
         </ModalShell>
@@ -1722,10 +1727,10 @@ export default function TurmasConfiguracoesPage() {
         open={disciplinaModalOpen}
         mode={disciplinaModalMode}
         initial={disciplinaEditing}
-        existingCodes={(ctx?.disciplinas ?? []).map((d) => d.codigo)}
-        existingNames={(ctx?.disciplinas ?? []).map((d) => d.nome)}
-        existingDisciplines={(ctx?.disciplinas ?? []).map((d) => ({ id: d.id, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
-        classOptions={ctx?.classesBase ?? []}
+        existingCodes={visibleDisciplines.map((d) => d.codigo)}
+        existingNames={visibleDisciplines.map((d) => d.nome)}
+        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
+        classOptions={disciplineClassOptions}
         onClose={() => setDisciplinaModalOpen(false)}
         onSave={handleSaveDisciplina}
         onQuickSave={handleQuickSaveDisciplina}

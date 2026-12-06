@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter, usePathname } from "next/navigation";
+import { buildContextualPortalHref } from "@/lib/navigation";
 import { BookOpen, Trash2, Check, Settings, Plus, Info, Eraser, Users, X } from "lucide-react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 
@@ -171,6 +172,8 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
   const supabase = useMemo(() => createClient(), []);
   const { success, error, warning } = useToast();
   const searchParams = useSearchParams();
+  const router=useRouter();
+  const pathname=usePathname();
   const resolvePendenciasRequested = searchParams?.get("resolvePendencias") === "1";
   const courseIdFromQuery = searchParams?.get("cursoId") || searchParams?.get("curso_id");
   const focusDisciplinaRequested = searchParams?.get("focusDisciplina") === "1";
@@ -572,79 +575,9 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
   );
 
   // -------- CRUD (UI-safe stubs, sem prompt/confirm) --------
-  const generateTurmasForCourse = useCallback(
-    async (cursoId: string) => {
-      const curriculos = curriculoStatusByCurso[cursoId] ?? [];
-      const hasPublished = curriculos.length > 0 && curriculos.every((c) => c.status === "published");
-      if (!hasPublished) {
-        error("Publique o currículo antes de gerar turmas.");
-        return false;
-      }
-      if (!curriculoAnoLetivo?.ano) {
-        error("Ano letivo ativo não encontrado.");
-        return false;
-      }
-
-      setPreparingCourseId(cursoId);
-      try {
-        const res = await fetch(`/api/escola/${escolaParam}/admin/turmas/generate`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Idempotency-Key": crypto.randomUUID(),
-          },
-          body: JSON.stringify({
-            cursoId,
-            anoLetivo: curriculoAnoLetivo.ano,
-          }),
-        });
-        const json = await res.json().catch(() => null);
-        if (!res.ok || json?.ok === false) {
-          throw new Error(json?.error || "Falha ao gerar turmas.");
-        }
-        const nextDetails = await fetchCourseDetails(cursoId);
-        if (selectedCourseId === cursoId) {
-          setDetails(nextDetails);
-        }
-        await fetchCourses();
-        await loadCurriculoStatus();
-        success("Turmas preparadas.");
-        return true;
-      } catch (e: any) {
-        error(e?.message || "Falha ao gerar turmas.");
-        return false;
-      } finally {
-        setPreparingCourseId(null);
-      }
-    },
-    [
-      curriculoAnoLetivo,
-      curriculoStatusByCurso,
-      escolaParam,
-      error,
-      fetchCourseDetails,
-      fetchCourses,
-      loadCurriculoStatus,
-      selectedCourseId,
-      success,
-    ]
-  );
-
-  const handleAddTurma = useCallback(
-    async (cursoId: string) => {
-      setConfirmState({
-        open: true,
-        title: "Preparar turmas",
-        desc: "Será criada a primeira turma de cada classe e as disciplinas serão vinculadas automaticamente.",
-        confirmLabel: "Preparar",
-        onConfirm: async () => {
-          closeConfirm();
-          await generateTurmasForCourse(cursoId);
-        },
-      });
-    },
-    [generateTurmasForCourse]
-  );
+  const handleAddTurma = useCallback(async (cursoId:string) => {
+    router.push(buildContextualPortalHref(escolaParam,"/admin/configuracoes/turmas",pathname)+"?criarTurmas="+encodeURIComponent(cursoId));
+  },[router,escolaParam,pathname]);
 
   // -------- Presets helpers --------
   const extractSubjectsFromPreset = useCallback(

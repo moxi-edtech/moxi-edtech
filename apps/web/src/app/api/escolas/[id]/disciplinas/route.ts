@@ -45,7 +45,8 @@ export async function GET(
     const classeId = url.searchParams.get('classe_id');
     const statusCompletude = url.searchParams.get('status_completude');
     const publishedYear = url.searchParams.get('published_year_id');
-    if (publishedYear && (!cursoId || !z.string().uuid().safeParse(publishedYear).success)) {
+    const curriculumYear = url.searchParams.get('curriculum_year_id');
+    if ((publishedYear || curriculumYear) && (!cursoId || !z.string().uuid().safeParse(publishedYear ?? curriculumYear).success || (publishedYear && curriculumYear))) {
       return NextResponse.json({ok:false,error:'Seleccione o curso e ano lectivo.'},{status:400});
     }
     const limitParam = url.searchParams.get('limit');
@@ -75,13 +76,14 @@ export async function GET(
            disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome, sigla, is_avaliavel, area),
            classe:classes(id, nome, turno, ano_letivo_id, carga_horaria_semanal, min_disciplinas_core),
            curso:cursos(id, nome),
-           curriculo:curso_curriculos${publishedYear ? '!inner' : ''}(status,ano_letivo_id)
+           curriculo:curso_curriculos${publishedYear || curriculumYear ? '!inner' : ''}(status,ano_letivo_id)
           `
         )
         .eq("escola_id", userEscolaId);
 
       if (cursoId) query = query.eq('curso_id', cursoId);
       if (publishedYear) query = query.eq('curriculo.ano_letivo_id',publishedYear).eq('curriculo.status','published').eq('ativo',true);
+      if (curriculumYear) query = query.eq('curriculo.ano_letivo_id',curriculumYear).in('curriculo.status',['draft','published']);
       if (classeId) query = query.eq('classe_id', classeId);
       if (statusCompletude) query = query.eq('status_completude', statusCompletude);
 
