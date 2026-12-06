@@ -80,6 +80,39 @@ type QueryResult = {
   error?: { message?: string; code?: string; details?: string } | null;
 };
 
+/**
+ * Read an ordered result without trusting the API row cap. The caller must
+ * order by a unique key and include that key in each row.
+ * This is a completeness check, not a transactional snapshot.
+ */
+export async function readCompleteCutoverRows(
+  fetchPage: (from: number, to: number) => PromiseLike<QueryResult>,
+): Promise<QueryResult> {
+  const pageSize = 500;
+  const rows: unknown[] = [];
+  const seen = new Set<string>();
+  let expected: number | null = null;
+  const incomplete = (): QueryResult => ({
+    data: null, count: null, error: { message: "consulta incompleta ou alterada durante a verificação" },
+  });
+  do {
+    const page = await fetchPage(rows.length, rows.length + pageSize - 1);
+    if (page.error) return { data: null, count: null, error: page.error };
+    if (!Array.isArray(page.data) || page.count == null ||
+        !Number.isSafeInteger(page.count) || page.count < 0) return incomplete();
+    if (expected === null) expected = page.count;
+    if (expected !== page.count || rows.length + page.data.length > expected) return incomplete();
+    if (page.data.length === 0 && rows.length < expected) return incomplete();
+    for (const row of page.data) {
+      const id = row?.id;
+      if (typeof id !== "string" || seen.has(id)) return incomplete();
+      seen.add(id);
+      rows.push(row);
+    }
+  } while (rows.length < expected);
+  return { data: rows, count: expected };
+}
+
 type ClasseCursoRow = {
   id: string;
   curso_id: string | null;
@@ -225,11 +258,11 @@ export async function buildCutoverHealthReport(
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle(),
-      supabase
+      readCompleteCutoverRows((from, to) => supabase
         .from("anos_letivos")
         .select("id,ano,ativo,data_inicio,data_fim", { count: "exact" })
         .eq("escola_id", escolaId)
-        .order("ano", { ascending: true }),
+        .order("id", { ascending: true }).range(from, to)),
       supabase
         .from("turmas")
         .select("id", { head: true, count: "exact" })
@@ -360,30 +393,35 @@ export async function buildCutoverHealthReport(
 
     try {
       const [classesRes, curriculosRes, turmasAtivasRes, matriculasAtivasRes, periodosAtivosRes] = await Promise.all([
-        supabase
+        readCompleteCutoverRows((from, to) => supabase
           .from("classes")
           .select("id,curso_id", { count: "exact" })
-          .eq("escola_id", escolaId),
-        supabase
-          .from("curso_curriculos")
-          .select("curso_id,classe_id,status", { count: "exact" })
           .eq("escola_id", escolaId)
-          .eq("ano_letivo_id", sourceYear.id),
-        supabase
+          .order("id", { ascending: true }).range(from, to)),
+        readCompleteCutoverRows((from, to) => supabase
+          .from("curso_curriculos")
+          .select("id,curso_id,classe_id,status", { count: "exact" })
+          .eq("escola_id", escolaId)
+          .eq("ano_letivo_id", sourceYear.id)
+          .order("id", { ascending: true }).range(from, to)),
+        readCompleteCutoverRows((from, to) => supabase
           .from("turmas")
           .select("id,status_validacao", { count: "exact" })
           .eq("escola_id", escolaId)
-          .eq("session_id", sourceYear.id),
-        supabase
+          .eq("session_id", sourceYear.id)
+          .order("id", { ascending: true }).range(from, to)),
+        readCompleteCutoverRows((from, to) => supabase
           .from("matriculas")
           .select("id,status", { count: "exact" })
           .eq("escola_id", escolaId)
-          .eq("session_id", sourceYear.id),
-        supabase
+          .eq("session_id", sourceYear.id)
+          .order("id", { ascending: true }).range(from, to)),
+        readCompleteCutoverRows((from, to) => supabase
           .from("periodos_letivos")
           .select("id", { count: "exact" })
           .eq("escola_id", escolaId)
-          .eq("ano_letivo_id", sourceYear.id),
+          .eq("ano_letivo_id", sourceYear.id)
+          .order("id", { ascending: true }).range(from, to)),
       ]);
 
       recordQueryError("classes para currículo", classesRes, technicalErrors);
@@ -417,27 +455,38 @@ export async function buildCutoverHealthReport(
 
       const turmaIds = turmasAtivas.map((row) => row.id).filter(Boolean);
       if (turmaIds.length > 0) {
-        const [pautasRes, turmaDisciplinasRes] = await Promise.all([
-          supabase
-            .from("pautas_oficiais")
-            .select("turma_id", { count: "exact" })
-            .eq("escola_id", escolaId)
-            .eq("tipo", "anual")
-            .eq("status", "SUCCESS")
-            .in("turma_id", turmaIds)
-            .in("periodo_letivo_id", periodoIds.length > 0 ? periodoIds : [sourceYear.id]),
-          supabase
-            .from("turma_disciplinas")
-            .select("turma_id", { count: "exact" })
-            .eq("escola_id", escolaId)
-            .in("turma_id", turmaIds),
-        ]);
-
-        recordQueryError("pautas anuais oficiais", pautasRes, technicalErrors);
-        recordQueryError("turma_disciplinas da sessão ativa", turmaDisciplinasRes, technicalErrors);
-
-        const pautaSet = new Set(((pautasRes.data ?? []) as PautaRow[]).map((row) => row.turma_id).filter(Boolean));
-        const turmaDisciplinaSet = new Set(((turmaDisciplinasRes.data ?? []) as TurmaDisciplinaRow[]).map((row) => row.turma_id).filter(Boolean));
+        const pautaSet = new Set<string>();
+        const turmaDisciplinaSet = new Set<string>();
+        // Bound IN-list sizes so larger schools do not exceed URL limits.
+        for (let offset = 0; offset < turmaIds.length; offset += 100) {
+          const turmaBatch = turmaIds.slice(offset, offset + 100);
+          const [pautasRes, turmaDisciplinasRes] = await Promise.all([
+            periodoIds.length === 0 ? Promise.resolve({ data: [], count: 0 } as QueryResult) :
+              readCompleteCutoverRows((from, to) => supabase
+                .from("pautas_oficiais")
+                .select("id,turma_id", { count: "exact" })
+                .eq("escola_id", escolaId)
+                .eq("tipo", "anual")
+                .eq("status", "SUCCESS")
+                .in("turma_id", turmaBatch)
+                .in("periodo_letivo_id", periodoIds)
+                .order("id", { ascending: true }).range(from, to)),
+            readCompleteCutoverRows((from, to) => supabase
+              .from("turma_disciplinas")
+              .select("id,turma_id", { count: "exact" })
+              .eq("escola_id", escolaId)
+              .in("turma_id", turmaBatch)
+              .order("id", { ascending: true }).range(from, to)),
+          ]);
+          recordQueryError("pautas anuais oficiais", pautasRes, technicalErrors);
+          recordQueryError("turma_disciplinas da sessão de origem", turmaDisciplinasRes, technicalErrors);
+          for (const row of (pautasRes.data ?? []) as PautaRow[]) {
+            if (row.turma_id) pautaSet.add(row.turma_id);
+          }
+          for (const row of (turmaDisciplinasRes.data ?? []) as TurmaDisciplinaRow[]) {
+            if (row.turma_id) turmaDisciplinaSet.add(row.turma_id);
+          }
+        }
         pautasAnuaisPendentes = turmaIds.filter((id) => !pautaSet.has(id)).length;
 
         const turmasSemDisciplinas = turmaIds.filter((id) => !turmaDisciplinaSet.has(id)).length;
@@ -453,12 +502,12 @@ export async function buildCutoverHealthReport(
       }).length;
 
       if (matriculaIds.length > 0) {
-        const locksAtivosRes = await supabase
+        const locksAtivosRes = await readCompleteCutoverRows((from, to) => supabase
           .from("historico_snapshot_locks")
-          .select("matricula_id,status", { count: "exact" })
+          .select("id,matricula_id,status", { count: "exact" })
           .eq("escola_id", escolaId)
           .eq("ano_letivo_id", sourceYear.id)
-          .in("matricula_id", matriculaIds);
+          .order("id", { ascending: true }).range(from, to));
 
         recordQueryError("snapshot locks por matrícula ativa", locksAtivosRes, technicalErrors);
 
@@ -500,10 +549,15 @@ export async function buildCutoverHealthReport(
       );
 
       if (rawDataInicio && rawDataFim) {
-        const { data: mensalidadesRaw, error: mensalidadesError, count: mensalidadesCount } = await supabase
+        const mensalidadesRes = await readCompleteCutoverRows((from, to) => supabase
           .from("mensalidades")
           .select("id,ano_referencia,mes_referencia", { count: "exact" })
-          .eq("escola_id", escolaId);
+          .eq("escola_id", escolaId)
+          .order("id", { ascending: true }).range(from, to));
+        const { error: mensalidadesError, count: mensalidadesCount } = mensalidadesRes;
+        const mensalidadesRaw = mensalidadesRes.data as Array<{
+          ano_referencia: number | null; mes_referencia: number | null;
+        }> | null;
 
         if (mensalidadesError) {
           technicalErrors.push(`mensalidades.competencia_janela: ${mensalidadesError.message}`);
