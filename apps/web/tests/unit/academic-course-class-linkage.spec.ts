@@ -6,7 +6,7 @@ import { classIdentityFromName, parseAcademicClassNumber, isPreschoolAcademicCla
 
 const root = process.cwd().endsWith("/apps/web") ? process.cwd() : resolve(process.cwd(), "apps/web");
 const sql = readFileSync(resolve(root, "../../supabase/migrations/20271029140000_global_academic_class_metadata_contract.sql"), "utf8");
-const install = readFileSync(resolve(root, "src/lib/academico/curriculum-apply.ts"), "utf8");
+const install = readFileSync(resolve(root, "../../supabase/migration_candidates/curriculum_template_first_atomic.sql"), "utf8");
 const admin = readFileSync(resolve(root, "src/app/api/escolas/[id]/classes/route.ts"), "utf8");
 
 test("all canonical numbered grades map to their actual level, not a display order", () => {
@@ -34,9 +34,9 @@ test("admin class creation uses the shared canonical parser", () => {
   assert.match(admin, /numero: r\.numero \?\? null/);
 });
 test("curriculum preset installer supplies numeric metadata to class inserts", () => {
-  assert.match(install, /classIdentityFromName\(nome\)/);
-  assert.match(install, /identity\.numero !== null \? \{ numero: identity\.numero \} : \{\}/);
-  assert.match(install, /curso_id: cursoId/);
+  assert.match(install, /public\.klasse_class_number_from_name_v1\(t\.grade_level\)/);
+  assert.match(install, /INSERT INTO public\.classes \(escola_id, curso_id, nome, numero, ordem\)/);
+  assert.match(install, /v_curso_id,/);
 });
 test("database protects all paths including SECURITY DEFINER onboarding installers", () => {
   assert.match(sql, /trg_klasse_guard_class_identity/);
