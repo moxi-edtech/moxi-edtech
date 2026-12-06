@@ -85,7 +85,12 @@ test("pré-visualização recebe exclusivamente atribuições; notas protegidas 
   assert.match(grid,/subjectsInTrimester\(safeSubjects, term\)/);
   assert.match(grid,/trimesterClassification\(subject, term\)/);
   assert.match(grid,/periodAssessments\(subject, selectedTerm\)/);
-  assert.match(curriculum,/\.select\("periodos_ativos, curso_matriz:curso_matriz_id\(periodos_ativos,/);
+  // The canonical offering id is required to apply the student's selections;
+  // the preview remains a projection of assignments, not grades.
+  assert.match(curriculum,/\.select\("id, periodos_ativos, curso_matriz:curso_matriz_id\(periodos_ativos, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey\(id, nome\)\)"\)/);
+  assert.match(curriculum,/loadCurricularSelection\(supabase, ctx\.escolaId, matricula\.id\)/);
+  assert.match(curriculum,/if \(selected && !selected\.has\(row\.id\)\) return;/);
+  assert.match(curriculum,/\.eq\("escola_id", ctx\.escolaId\)\s*\.eq\("turma_id", matricula\.turma_id\)/);
   assert.match(curriculum,/resolveBoletimMatricula\(/);
   assert.doesNotMatch(curriculum,/\.from\("notas"\)/);
   assert.match(grades,/checkBoletimAccess\(/);

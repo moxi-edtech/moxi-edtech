@@ -55,6 +55,31 @@ permissions:
   contents: read
 
 jobs:
+  dormant-integration:
+    name: Installed-schema compatibility (preparation only)
+    if: github.event.pull_request.number == 554
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify preparation changes no deployed runtime or migration
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --exit-code "$BASE_SHA" HEAD -- apps supabase/migrations
+          python3 - <<'PY'
+          import os, subprocess
+          base = os.environ["BASE_SHA"]
+          paths = subprocess.check_output(["git", "diff", "--name-only", "-z", base, "HEAD"]).decode().split("\0")
+          allowed = ( "docs/", "supabase/migration_candidates/", "supabase/ops/tests/" )
+          workflows = {".github/workflows/workspace-student-dossier.yml", ".github/workflows/gracefulness-academic-carryovers.yml"}
+          unexpected = [p for p in paths if p and p not in workflows and not p.startswith(allowed)]
+          if unexpected:
+              raise SystemExit("Unexpected runtime/release paths: " + ", ".join(unexpected))
+          print("DORMANT_PREPARATION_RUNTIME_UNCHANGED")
+          PY
+
   student-context-and-dossier:
     runs-on: ubuntu-latest
     timeout-minutes: 20
