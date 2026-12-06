@@ -129,11 +129,20 @@ async function resumeSchoolAdmin(req: Request, supabase: RouteSupabase, core: Cr
     password = generateStrongPassword(16);
     // Trusted metadata binds the new, initially unprivileged identity to
     // the durable operation. No password is stored in PostgreSQL or logs.
-    await callAuthAdminJob(req, "createUser", {
-      email: core.adminEmail, password, email_confirm: true,
-      user_metadata: { nome: core.adminNome || undefined, must_change_password: true },
-      app_metadata: { role: "encarregado", escola_id: core.escolaId, school_provisioning_id: operationId },
-    });
+    try {
+      await callAuthAdminJob(req, "createUser", {
+        email: core.adminEmail, password, email_confirm: true,
+        user_metadata: { nome: core.adminNome || undefined, must_change_password: true },
+        app_metadata: { role: "encarregado", school_provisioning_school_id: core.escolaId, school_provisioning_id: operationId },
+      });
+    } catch (error) {
+      // An ambiguous response or a competing worker may have created the
+      // account. Recover only the identity verified by the reserved operation.
+      const recovered = await step(false);
+      if (!recovered.userId) throw error;
+      password = null;
+      if (recovered.complete) return { userId: recovered.userId, createdNew: false, password: null, alreadyCompleted: true };
+    }
   }
   const after = await step(true);
   if (!after.complete || !after.userId) throw new Error("Vínculo do administrador não confirmado.");

@@ -472,12 +472,13 @@ BEGIN
   RETURN jsonb_build_object('complete',false,'userId',NULL,'escolaId',op.escola_id);
  END IF;
  IF v_user.raw_app_meta_data->>'school_provisioning_id' IS DISTINCT FROM p_operation_id::text
- OR v_user.raw_app_meta_data->>'escola_id' IS DISTINCT FROM op.escola_id::text
+ OR v_user.raw_app_meta_data->>'school_provisioning_school_id' IS DISTINCT FROM op.escola_id::text
  OR v_user.email_confirmed_at IS NULL OR (v_user.banned_until IS NOT NULL AND v_user.banned_until>now())
  THEN RAISE EXCEPTION 'Conta não pertence a esta operação.' USING ERRCODE='23514'; END IF;
  SELECT * INTO STRICT v_profile FROM public.profiles WHERE user_id=v_user.id FOR UPDATE;
  IF v_complete THEN
   IF op.result->>'user_id' IS DISTINCT FROM v_user.id::text OR v_profile.deleted_at IS NOT NULL
+  OR v_user.raw_app_meta_data->>'escola_id' IS DISTINCT FROM op.escola_id::text
   OR v_profile.role IS DISTINCT FROM v_role OR v_profile.escola_id IS DISTINCT FROM op.escola_id
   OR v_user.raw_app_meta_data->>'role' IS DISTINCT FROM v_role::text
   OR NOT EXISTS(SELECT 1 FROM public.escola_users WHERE escola_id=op.escola_id AND user_id=v_user.id AND papel=v_papel)
@@ -486,11 +487,16 @@ BEGIN
   RETURN jsonb_build_object('complete',true,'userId',v_user.id,'escolaId',op.escola_id);
  END IF;
  IF v_profile.deleted_at IS NOT NULL OR v_profile.role::text NOT IN ('encarregado')
+ OR v_user.raw_app_meta_data->>'escola_id' IS NOT NULL
+ OR v_user.raw_app_meta_data->>'role' IS DISTINCT FROM 'encarregado'
+ OR NOT EXISTS(SELECT 1 FROM klasse_auth_security.password_rotations r
+   WHERE r.user_id=v_user.id AND r.completed_at IS NULL
+   AND r.generation::text=v_user.raw_app_meta_data->>'password_rotation_id')
  OR v_profile.escola_id IS NOT NULL OR v_profile.current_escola_id IS NOT NULL
  OR EXISTS(SELECT 1 FROM public.escola_users WHERE user_id=v_user.id)
  OR EXISTS(SELECT 1 FROM public.escola_administradores WHERE user_id=v_user.id)
  THEN RAISE EXCEPTION 'Conta já possui vínculos; regularização explícita necessária.' USING ERRCODE='23514'; END IF;
- IF NOT p_finalize THEN RETURN jsonb_build_object('complete',false,'userId',v_user.id,'escolaId',op.escola_id); END IF;
+ IF p_finalize IS DISTINCT FROM true THEN RETURN jsonb_build_object('complete',false,'userId',v_user.id,'escolaId',op.escola_id); END IF;
  UPDATE public.profiles SET email=v_email,nome=v_input->>'admin_nome',telefone=v_input->>'telefone',
  role=v_role,escola_id=op.escola_id,current_escola_id=op.escola_id WHERE user_id=v_user.id;
  -- Existing profile trigger synchronizes the role into trusted Auth metadata.
@@ -498,6 +504,8 @@ BEGIN
  THEN RAISE EXCEPTION 'Papel Auth não confirmado.' USING ERRCODE='23514'; END IF;
  INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES(op.escola_id,v_user.id,v_papel);
  INSERT INTO public.escola_administradores(escola_id,user_id,cargo) VALUES(op.escola_id,v_user.id,'administrador_principal');
+ -- Publish tenant context only after all memberships have been written, in the same transaction.
+ UPDATE auth.users SET raw_app_meta_data=coalesce(raw_app_meta_data,'{}'::jsonb)||jsonb_build_object('escola_id',op.escola_id) WHERE id=v_user.id;
  UPDATE public.idempotency_keys SET result=result||jsonb_build_object('status','complete','user_id',v_user.id,'completed_at',now())
  WHERE escola_id=op.escola_id AND scope=op.scope AND key=op.key;
  RETURN jsonb_build_object('complete',true,'userId',v_user.id,'escolaId',op.escola_id);
@@ -515,7 +523,7 @@ CREATE OR REPLACE FUNCTION public.super_admin_install_onboarding_curriculum(
 DECLARE r public.onboarding_requests%ROWTYPE; v_course jsonb; v_grade jsonb;
  v_subject text; v_count integer; v_matrix jsonb:='{}'; v_classes jsonb:='[]';
  v_requested uuid[]:=ARRAY[]::uuid[]; v_id uuid; v_claims text; v_result jsonb;
- v_course_id uuid; v_existing uuid[];
+ v_course_id uuid; v_existing uuid[]; v_offering_id uuid;
 BEGIN
  IF NOT coalesce(klasse_private.crm_admin(),false) THEN
    RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
@@ -570,6 +578,24 @@ BEGIN
        SELECT 1 FROM public.curso_curriculos c JOIN public.curso_matriz m ON m.curso_curriculo_id=c.id AND m.escola_id=c.escola_id
         WHERE c.escola_id=p_escola_id AND c.curso_id=v_course_id AND c.ano_letivo_id=p_ano_letivo_id AND c.status='published' AND m.ativo AND m.preset_subject_id IS NULL
      ) THEN RAISE EXCEPTION 'Currículo existente requer revisão; nenhuma personalização foi alterada.' USING ERRCODE='P0C02'; END IF;
+
+   -- Reuse the installed MED course-offering authority. Existing bindings are
+   -- verified, not rewritten. The school's normal finalization applies events.
+   SELECT o.id INTO v_offering_id FROM public.school_education_offerings o
+     WHERE o.escola_id=p_escola_id AND o.course_id=v_course_id AND o.status='active';
+   IF v_offering_id IS NULL THEN
+     v_offering_id:=public.ensure_k12_course_offering(p_escola_id,v_course_id,p_preset_id);
+   END IF;
+   IF NOT EXISTS(SELECT 1 FROM public.school_education_offerings o
+     JOIN public.school_offering_med_year_profiles y ON y.escola_id=o.escola_id AND y.offering_id=o.id AND y.ano_letivo_id=p_ano_letivo_id
+     JOIN public.calendario_templates t ON t.id=y.calendar_profile_id
+     JOIN public.curriculum_preset_calendar_contract c ON c.preset_id=p_preset_id
+     WHERE o.id=v_offering_id AND o.escola_id=p_escola_id AND o.course_id=v_course_id
+       AND o.status='active' AND o.curriculum_preset_id=p_preset_id
+       AND o.education_subsystem=c.education_subsystem AND t.subsistema=c.education_subsystem
+       AND t.ano_base::text=r.ano_letivo AND t.calendario_canonico_ano=t.ano_base AND t.estado='PUBLICADO' AND t.is_oficial)
+   THEN RAISE EXCEPTION 'Perfil MED anual não confirmado.' USING ERRCODE='P0C02'; END IF;
+
      PERFORM set_config('request.jwt.claims',coalesce(v_claims,''),true);
      RETURN jsonb_build_object('ok',true,'status','already_published');
    END IF;
@@ -585,6 +611,24 @@ BEGIN
       WHERE c.escola_id=p_escola_id AND c.curso_id=v_course_id AND c.ano_letivo_id=p_ano_letivo_id AND c.status='published' AND m.ativo;
    IF NOT (v_existing @> v_requested AND v_requested @> v_existing) THEN
       RAISE EXCEPTION 'Selecção publicada diverge do pedido.' USING ERRCODE='P0C02'; END IF;
+
+   -- Reuse the installed MED course-offering authority. Existing bindings are
+   -- verified, not rewritten. The school's normal finalization applies events.
+   SELECT o.id INTO v_offering_id FROM public.school_education_offerings o
+     WHERE o.escola_id=p_escola_id AND o.course_id=v_course_id AND o.status='active';
+   IF v_offering_id IS NULL THEN
+     v_offering_id:=public.ensure_k12_course_offering(p_escola_id,v_course_id,p_preset_id);
+   END IF;
+   IF NOT EXISTS(SELECT 1 FROM public.school_education_offerings o
+     JOIN public.school_offering_med_year_profiles y ON y.escola_id=o.escola_id AND y.offering_id=o.id AND y.ano_letivo_id=p_ano_letivo_id
+     JOIN public.calendario_templates t ON t.id=y.calendar_profile_id
+     JOIN public.curriculum_preset_calendar_contract c ON c.preset_id=p_preset_id
+     WHERE o.id=v_offering_id AND o.escola_id=p_escola_id AND o.course_id=v_course_id
+       AND o.status='active' AND o.curriculum_preset_id=p_preset_id
+       AND o.education_subsystem=c.education_subsystem AND t.subsistema=c.education_subsystem
+       AND t.ano_base::text=r.ano_letivo AND t.calendario_canonico_ano=t.ano_base AND t.estado='PUBLICADO' AND t.is_oficial)
+   THEN RAISE EXCEPTION 'Perfil MED anual não confirmado.' USING ERRCODE='P0C02'; END IF;
+
    PERFORM set_config('request.jwt.claims',coalesce(v_claims,''),true);
    RETURN jsonb_build_object('ok',true,'status','published');
  EXCEPTION WHEN SQLSTATE 'P0C02' THEN
