@@ -10,10 +10,10 @@ trap 'rm -rf "$tmp"' EXIT
 actor='{"sub":"00000000-0000-4000-8000-000000000051","escola_id":"00000000-0000-4000-8000-000000000001"}'
 install="SELECT public.curriculo_install_orchestrated('00000000-0000-4000-8000-000000000001','esg_puniv_cej','00000000-0000-4000-8000-000000000031',true,false,NULL,NULL,NULL);"
 # Hold the first transaction briefly after publication; the second must wait and re-read.
-psql "$PGURL" -XAt -v ON_ERROR_STOP=1 -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims','$actor',true); $install SELECT pg_sleep(2); COMMIT;" > "$tmp/a" &
+printf '%s\n' 'BEGIN;' 'SET LOCAL ROLE authenticated;' "SELECT set_config('request.jwt.claims','$actor',true);" "$install" 'SELECT pg_sleep(2);' 'COMMIT;' | psql "$PGURL" -XAt -v ON_ERROR_STOP=1 > "$tmp/a" &
 a=$!
 sleep 0.3
-psql "$PGURL" -XAt -v ON_ERROR_STOP=1 -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims','$actor',true); $install COMMIT;" > "$tmp/b" &
+printf '%s\n' 'BEGIN;' 'SET LOCAL ROLE authenticated;' "SELECT set_config('request.jwt.claims','$actor',true);" "$install" 'COMMIT;' | psql "$PGURL" -XAt -v ON_ERROR_STOP=1 > "$tmp/b" &
 b=$!
 wait "$a"; wait "$b"
 cat "$tmp/a" "$tmp/b"
@@ -28,10 +28,10 @@ DO $$ BEGIN
 END $$;
 SQL
 draft="SELECT public.curriculo_ensure_editable_class('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011','00000000-0000-4000-8000-000000000021','00000000-0000-4000-8000-000000000031');"
-psql "$PGURL" -XAt -v ON_ERROR_STOP=1 -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims','$actor',true); $draft SELECT pg_sleep(2); COMMIT;" > "$tmp/c" &
+printf '%s\n' 'BEGIN;' 'SET LOCAL ROLE authenticated;' "SELECT set_config('request.jwt.claims','$actor',true);" "$draft" 'SELECT pg_sleep(2);' 'COMMIT;' | psql "$PGURL" -XAt -v ON_ERROR_STOP=1 > "$tmp/c" &
 c=$!
 sleep 0.3
-psql "$PGURL" -XAt -v ON_ERROR_STOP=1 -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims','$actor',true); $draft COMMIT;" > "$tmp/d" &
+printf '%s\n' 'BEGIN;' 'SET LOCAL ROLE authenticated;' "SELECT set_config('request.jwt.claims','$actor',true);" "$draft" 'COMMIT;' | psql "$PGURL" -XAt -v ON_ERROR_STOP=1 > "$tmp/d" &
 d=$!
 wait "$c"; wait "$d"
 cat "$tmp/c" "$tmp/d"
