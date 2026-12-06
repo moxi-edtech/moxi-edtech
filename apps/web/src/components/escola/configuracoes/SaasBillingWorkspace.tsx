@@ -28,7 +28,12 @@ const states: Record<Charge["status"], string> = { open: "Por pagar", overdue: "
 const payStates: Record<Payment["status"], string> = { pendente: "Em validação", confirmado: "Confirmado", falhado: "Rejeitado" };
 const contractStates: Record<string,string> = { activa: "Activa", pendente: "Pendente", suspensa: "Suspensa", cancelada: "Cancelada" };
 const isOpen = (c: Charge) => c.status === "open" || c.status === "overdue";
-const isPayable = (c: Charge) => (isOpen(c) || c.status === "future") && c.available_kz > 0;
+const isPayable = (c: Charge) => (isOpen(c) || c.status === "future") && c.available_kz === c.amount_kz;
+function paymentPrefix(charges: Charge[], subscriptionId: string) {
+  const unpaid = charges.filter(c=>c.subscription_id===subscriptionId&&c.status!=="paid").sort((a,b)=>a.due_on.localeCompare(b.due_on));
+  const blockedAt = unpaid.findIndex(c=>!isPayable(c));
+  return blockedAt<0?unpaid:unpaid.slice(0,blockedAt);
+}
 function addMonthsISO(value: string, months: number) {
   const [year, month, day] = value.split("-").map(Number);
   if (!year || !month || !day) return "";
@@ -52,7 +57,6 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
   const [contractStart, setContractStart] = useState("");
   const [contractMonths, setContractMonths] = useState(12);
   const [crmMapping, setCrmMapping] = useState<Record<string, CrmAllocation[]>>({});
-  const [amounts, setAmounts] = useState<Record<string,string>>({});
   const [renewal, setRenewal] = useState<{months:number;plan:PlanTier;amount:string;reference:string;start:string;due:string}|null>(null);
   const [renewed,setRenewed]=useState(false);
   const [rejection, setRejection] = useState<{ id: string; reason: string } | null>(null);
@@ -71,8 +75,11 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
       if (next.contract_calendar) {
         setContractStart(next.contract_calendar.inicio); setContractMonths(next.contract_calendar.meses); setFirstDue(next.contract_calendar.primeiro_vencimento);
       }
-      setSelected(ids => ids.filter(id => next.charges?.some(c => c.id === id && c.subscription_id===next.subscription?.id && isPayable(c))));
-      setAmounts(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>next.charges?.some(c=>c.id===id&&c.subscription_id===next.subscription?.id&&isPayable(c)))));
+      setSelected(ids => {
+        const prefix=paymentPrefix(next.charges??[],next.subscription?.id??"");
+        const firstMissing=prefix.findIndex(c=>!ids.includes(c.id));
+        return prefix.slice(0,firstMissing<0?prefix.length:firstMissing).map(c=>c.id);
+      });
     } catch {
       if (seq === generation.current) { setData(null); setError(true); }
     } finally { if (seq === generation.current) setLoading(false); }
@@ -88,7 +95,9 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
     const result = await (supabase as any).rpc(name, args);
     if (result.error || result.data?.ok !== true) {
       const messages: Record<string, string> = {
-        SAAS_BILLING_ALLOCATION_TOTAL_MISMATCH: "Distribua exactamente o valor do pagamento.",
+        SAAS_BILLING_FULL_AMOUNT_REQUIRED: "Cada mensalidade deve ser paga na totalidade.",
+        SAAS_BILLING_OLDEST_FIRST: "Pague primeiro as mensalidades anteriores. Aguarde a validação dos comprovativos pendentes.",
+        SAAS_BILLING_ALLOCATION_TOTAL_MISMATCH: "O valor da transferência deve corresponder ao total das mensalidades.",
         SAAS_BILLING_INVALID_ALLOCATION: "Confirme os valores e as mensalidades seleccionadas.",
         SAAS_BILLING_RENEWAL_UNSETTLED: "Liquide as mensalidades e analise os comprovativos pendentes antes de renovar.",
         SAAS_BILLING_RENEWAL_NOT_DUE: "A renovação só pode ser efectiva após o fim do contrato.",
@@ -130,8 +139,9 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
         if (upload.error && !/already exists|duplicate/i.test(upload.error.message)) throw new Error("Não foi possível carregar o comprovativo.");
         current.uploaded = true;
       }
-      const allocations = selected.map(charge_id=>({charge_id, amount_kz:Number(amounts[charge_id] ?? data.charges?.find(c=>c.id===charge_id)?.available_kz ?? 0)}));
-      if (allocations.some(x=>!Number.isSafeInteger(x.amount_kz)||x.amount_kz<1||x.amount_kz>(data.charges?.find(c=>c.id===x.charge_id)?.available_kz??0))) throw new Error("Confirme os valores a pagar.");
+      const prefix=paymentPrefix(data.charges??[],data.subscription!.id).slice(0,selected.length);
+      if(prefix.length!==selected.length||prefix.some(c=>!selected.includes(c.id))) throw new Error("Seleccione as mensalidades mais antigas primeiro.");
+      const allocations = prefix.map(c=>({charge_id:c.id,amount_kz:c.amount_kz}));
       await command("saas_billing_submit", { p_subscription: data.subscription!.id, p_payment: id, p_allocations: allocations, p_proof_path: current.path, p_paid_on: paidOn });
       toast.success("Comprovativo enviado."); setSelected([]); setFile(null); clearAttempt(); setTab("pending"); await refresh();
     });
@@ -185,16 +195,17 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
   const currentCharges=charges.filter(c=>c.subscription_id===contract.id);
   const open = currentCharges.filter(isOpen), future = currentCharges.filter(c => c.status === "future"), pending = currentCharges.filter(c => c.status === "pending"), paid = charges.filter(c => c.status === "paid");
   const sum = (items: Charge[]) => items.reduce((total, c) => total + c.remaining_kz, 0);
-  const selectedAmount=selected.reduce((n,id)=>n+Number(amounts[id]??currentCharges.find(c=>c.id===id)?.available_kz??0),0);
-  const validSelection=selected.length>0&&selected.every(id=>{const c=currentCharges.find(x=>x.id===id);const v=Number(amounts[id]??c?.available_kz??0);return !!c&&isPayable(c)&&Number.isSafeInteger(v)&&v>0&&v<=c.available_kz;});
+  const payablePrefix=paymentPrefix(currentCharges,contract.id);
+  const selectedAmount=currentCharges.filter(c=>selected.includes(c.id)).reduce((n,c)=>n+c.amount_kz,0);
+  const validSelection=selected.length>0&&selected.length<=payablePrefix.length&&payablePrefix.slice(0,selected.length).every(c=>selected.includes(c.id));
   const termEnd=contractStart&&contractMonths>=1&&contractMonths<=60?addMonthsISO(contractStart,contractMonths):"";
   const schedule=firstDue&&termEnd?Array.from({length:60},(_,sequence_no)=>({sequence_no,due:addMonthsISO(firstDue,sequence_no*(contract.ciclo==="anual"?12:1))})).filter(c=>c.due&&c.due<termEnd):[];
   const mappedTotals=new Map<number,number>();
   for(const p of crm) for(const al of crmMapping[p.id]??[]) mappedTotals.set(al.sequence_no,(mappedTotals.get(al.sequence_no)??0)+al.amount_kz);
   const validCrm=crm.every(p=>{
     const rows=crmMapping[p.id]??[];
-    return rows.length>0&&new Set(rows.map(x=>x.sequence_no)).size===rows.length&&rows.every(x=>Number.isSafeInteger(x.amount_kz)&&x.amount_kz>0&&schedule.some(c=>c.sequence_no===x.sequence_no))&&rows.reduce((n,x)=>n+x.amount_kz,0)===p.amount_kz;
-  })&&Array.from(mappedTotals.values()).every(v=>v<=contract.valor_kz);
+    return rows.length>0&&new Set(rows.map(x=>x.sequence_no)).size===rows.length&&rows.every(x=>x.amount_kz===contract.valor_kz&&schedule.some(c=>c.sequence_no===x.sequence_no))&&rows.reduce((n,x)=>n+x.amount_kz,0)===p.amount_kz;
+  })&&Array.from(mappedTotals.values()).every(v=>v===contract.valor_kz)&&Array.from(mappedTotals.keys()).sort((a,b)=>a-b).every((v,i)=>v===i)&&crm.every(p=>{const seq=(crmMapping[p.id]??[]).map(x=>x.sequence_no).sort((a,b)=>a-b);return seq.every((v,i)=>v===seq[0]+i);});
   const settled=currentCharges.length>0&&currentCharges.every(c=>c.remaining_kz===0&&c.pending_kz===0);
   const tabs = [{ id: "open", label: "Por pagar", n: open.length }, { id: "future", label: "Futuras", n: future.length }, { id: "pending", label: "Em validação", n: pending.length }, { id: "paid", label: "Pagas", n: paid.length }, { id: "history", label: "Histórico", n: payments.length }] as const;
   const list = tab === "open" ? open : tab === "future" ? future : tab === "pending" ? pending : paid;
@@ -220,15 +231,15 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
         <label className="block space-y-1"><span>Início do contrato</span><input type="date" className="block w-full rounded-xl border border-border bg-card p-2.5" value={contractStart} onChange={e=>{setContractStart(e.target.value); if(!firstDue)setFirstDue(e.target.value)}} disabled={busy || !!data.contract_calendar} /></label>
         <label className="block space-y-1"><span>Duração (meses)</span><input type="number" min={1} max={60} className="block w-full rounded-xl border border-border bg-card p-2.5" value={contractMonths} onChange={e=>setContractMonths(Number(e.target.value))} disabled={busy || !!data.contract_calendar} /></label>
         <label className="block space-y-1"><span>Vencimento da primeira mensalidade</span><input className="block w-full rounded-xl border border-border bg-card p-2.5" type="date" value={firstDue} onChange={e => setFirstDue(e.target.value)} disabled={busy || !!data.contract_calendar} /></label>
-        {crm.length>0 && <div className="space-y-3"><p className="font-medium">Pagamentos confirmados no CRM</p><p className="text-muted-foreground">Indique a mensalidade e o valor correspondente a cada transferência.</p>
+        {crm.length>0 && <div className="space-y-3"><p className="font-medium">Pagamentos confirmados no CRM</p><p className="text-muted-foreground">Associe cada transferência às mensalidades completas, começando pela mais antiga.</p>
           {crm.map(p=><div key={p.id} className="space-y-2 rounded-xl border border-border p-3">
             <p className="font-medium">{money(p.amount_kz)} · {date(p.paid_on)}</p><p className="text-xs text-muted-foreground break-all">{p.reference}</p>
             {(crmMapping[p.id]??[]).map((row,index)=><div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
               <select aria-label="Mensalidade" className="min-w-0 rounded-xl border border-border bg-card p-2" value={row.sequence_no} onChange={e=>setCrmMapping(prev=>({...prev,[p.id]:prev[p.id].map((x,i)=>i===index?{...x,sequence_no:Number(e.target.value)}:x)}))}><option value={-1}>Seleccionar</option>{schedule.map(c=><option key={c.sequence_no} value={c.sequence_no}>{date(c.due)}</option>)}</select>
-              <input aria-label="Valor (Kz)" type="number" min={1} step={1} max={p.amount_kz} className="min-w-0 rounded-xl border border-border bg-card p-2" value={row.amount_kz||""} onChange={e=>setCrmMapping(prev=>({...prev,[p.id]:prev[p.id].map((x,i)=>i===index?{...x,amount_kz:Number(e.target.value)}:x)}))}/>
+              <span className="font-mono text-xs">{money(contract.valor_kz)}</span>
               <Button size="sm" variant="outline" disabled={busy} onClick={()=>setCrmMapping(prev=>({...prev,[p.id]:prev[p.id].filter((_,i)=>i!==index)}))}>Remover</Button>
             </div>)}
-            <Button size="sm" variant="outline" disabled={busy||!schedule.length||(crmMapping[p.id]?.length??0)>=schedule.length} onClick={()=>setCrmMapping(prev=>({...prev,[p.id]:[...(prev[p.id]??[]),{sequence_no:-1,amount_kz:Math.max(0,p.amount_kz-(prev[p.id]??[]).reduce((n,x)=>n+x.amount_kz,0))}]}))}>Associar mensalidade</Button>
+            <Button size="sm" variant="outline" disabled={busy||!schedule.length||(crmMapping[p.id]?.length??0)>=schedule.length||(crmMapping[p.id]??[]).length*contract.valor_kz+contract.valor_kz>p.amount_kz} onClick={()=>setCrmMapping(prev=>({...prev,[p.id]:[...(prev[p.id]??[]),{sequence_no:-1,amount_kz:contract.valor_kz}]}))}>Associar mensalidade</Button>
             <p className="text-xs text-muted-foreground">Por distribuir: {money(p.amount_kz-(crmMapping[p.id]??[]).reduce((n,x)=>n+x.amount_kz,0))}</p>
           </div>)}
         </div>}
@@ -241,12 +252,12 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
     </div>
     <Card className="rounded-xl shadow-sm"><CardHeader className="flex flex-row items-center justify-between gap-2"><CardTitle className="text-base">Mensalidades</CardTitle><Button size="sm" variant="outline" disabled={busy || loading} onClick={refresh}><RefreshCw className="h-4 w-4 mr-2" /> Actualizar</Button></CardHeader><CardContent className="space-y-4">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Estado das mensalidades">{tabs.map(t => <button key={t.id} type="button" aria-pressed={tab===t.id} disabled={busy} onClick={() => setTab(t.id)} className={"rounded-xl border px-3 py-2 text-xs font-medium " + (tab===t.id ? "border-klasse-gold text-foreground bg-muted" : "border-border text-muted-foreground")}>{t.label} ({t.n})</button>)}</div>
+      {!admin && (tab==="open"||tab==="future") && <p className="text-xs text-muted-foreground">Seleccione as mensalidades mais antigas primeiro.</p>}
       {tab !== "history" && <div className="divide-y divide-border rounded-xl border border-border">
         {list.length === 0 ? <p className="p-5 text-center text-muted-foreground">Nenhuma mensalidade nesta lista.</p> : list.map(c => <div key={c.id} className="flex flex-wrap items-center gap-3 p-3 sm:p-4">
-          {!admin && (tab === "open" || tab === "future") && <input aria-label={"Seleccionar mensalidade de " + date(c.due_on)} type="checkbox" checked={selected.includes(c.id)} disabled={busy || (!selected.includes(c.id) && selected.length>=60)} onChange={e => { clearAttempt(); setSelected(ids => e.target.checked ? [...ids,c.id] : ids.filter(id=>id!==c.id)); setAmounts(prev=>({...prev,[c.id]:String(c.available_kz)})); }} className="h-4 w-4 accent-klasse-green" />}
+          {!admin && (tab === "open" || tab === "future") && <input aria-label={"Seleccionar mensalidade de " + date(c.due_on)} type="checkbox" checked={selected.includes(c.id)} disabled={busy || (!selected.includes(c.id) && payablePrefix[selected.length]?.id!==c.id)} onChange={e => { clearAttempt(); setSelected(ids => e.target.checked ? [...ids,c.id] : ids.slice(0,ids.indexOf(c.id))); }} className="h-4 w-4 accent-klasse-green" />}
           {tab !== "open" && tab !== "future" && (tab === "paid" ? <CheckCircle2 className="h-5 w-5 text-klasse-green dark:text-klasse-green-300" /> : <Clock3 className="h-5 w-5 text-muted-foreground" />)}
-          <div className="min-w-0 flex-1"><p className="font-medium">{date(c.due_on)} – {date(c.period_end)}</p><p className="text-xs text-muted-foreground">{states[c.status]}{c.confirmed_kz>0&&c.remaining_kz>0?" · Pago "+money(c.confirmed_kz):""}{c.pending_kz>0?" · Em validação "+money(c.pending_kz):""}</p></div><span className="font-mono font-semibold">{money(c.status==="paid"?c.amount_kz:c.remaining_kz)}</span>
-          {!admin&&selected.includes(c.id)&&isPayable(c)&&<label className="w-full flex items-center justify-end gap-2 text-xs">Valor a pagar (Kz)<input type="number" min={1} max={c.available_kz} step={1} disabled={busy} value={amounts[c.id]??String(c.available_kz)} onChange={e=>{clearAttempt();setAmounts(prev=>({...prev,[c.id]:e.target.value}))}} className="w-32 rounded-xl border border-border bg-card p-2 font-mono text-sm"/></label>}
+          <div className="min-w-0 flex-1"><p className="font-medium">{date(c.due_on)} – {date(c.period_end)}</p><p className="text-xs text-muted-foreground">{states[c.status]}{c.pending_kz>0?" · Em validação "+money(c.pending_kz):""}</p></div><span className="font-mono font-semibold">{money(c.status==="paid"?c.amount_kz:c.remaining_kz)}</span>
         </div>)}
       </div>}
       {!admin && (tab === "open" || tab === "future") && selected.length>0 && <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-4">

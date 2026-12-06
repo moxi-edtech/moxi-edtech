@@ -59,7 +59,7 @@ REVOKE ALL ON FUNCTION klasse_private.saas_billing_balance(uuid) FROM PUBLIC,ano
 -- inspecting balances. Reject duplicates, overpayments and cross-contract rows.
 CREATE OR REPLACE FUNCTION klasse_private.saas_billing_allocate(p_payment uuid,p_allocations jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE p public.pagamentos_saas%ROWTYPE; a public.assinaturas%ROWTYPE; item record; c public.saas_billing_charges%ROWTYPE; b record; total bigint:=0; seen uuid[]:='{}';
+DECLARE p public.pagamentos_saas%ROWTYPE; a public.assinaturas%ROWTYPE; item record; c public.saas_billing_charges%ROWTYPE; b record; total bigint:=0; seen uuid[]:='{}'; last_sequence integer:=-1;
 BEGIN
  SELECT * INTO STRICT p FROM public.pagamentos_saas WHERE id=p_payment;
  SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p.assinatura_id FOR UPDATE;
@@ -71,11 +71,19 @@ BEGIN
    SELECT * INTO c FROM public.saas_billing_charges WHERE id=item.charge_id AND assinatura_id=a.id AND escola_id=a.escola_id;
    IF NOT FOUND THEN RAISE EXCEPTION 'SAAS_BILLING_CHARGE_UNAVAILABLE' USING ERRCODE='23514'; END IF;
    SELECT * INTO b FROM klasse_private.saas_billing_balance(c.id);
-   IF item.amount_kz>c.amount_kz-b.confirmed-b.reserved THEN RAISE EXCEPTION 'SAAS_BILLING_CHARGE_UNAVAILABLE' USING ERRCODE='23514'; END IF;
+   IF b.confirmed<>0 OR b.reserved<>0 THEN RAISE EXCEPTION 'SAAS_BILLING_CHARGE_UNAVAILABLE' USING ERRCODE='23514'; END IF;
+   IF item.amount_kz<>c.amount_kz THEN RAISE EXCEPTION 'SAAS_BILLING_FULL_AMOUNT_REQUIRED' USING ERRCODE='23514'; END IF;
+   last_sequence:=greatest(last_sequence,c.sequence_no);
    total:=total+item.amount_kz;
    INSERT INTO public.saas_billing_allocations(payment_id,charge_id,amount_kz) VALUES(p.id,c.id,item.amount_kz);
  END LOOP;
  IF total<>p.valor_kz THEN RAISE EXCEPTION 'SAAS_BILLING_ALLOCATION_TOTAL_MISMATCH' USING ERRCODE='23514'; END IF;
+ -- Pending proofs do not unlock later months. Only confirmed or included charges count.
+ IF EXISTS(SELECT 1 FROM public.saas_billing_charges prior_charge
+   CROSS JOIN LATERAL klasse_private.saas_billing_balance(prior_charge.id) bal
+   WHERE prior_charge.assinatura_id=a.id AND prior_charge.sequence_no<last_sequence
+     AND NOT(prior_charge.id=ANY(seen)) AND bal.confirmed<>prior_charge.amount_kz)
+ THEN RAISE EXCEPTION 'SAAS_BILLING_OLDEST_FIRST' USING ERRCODE='23514'; END IF;
 END $$;
 REVOKE ALL ON FUNCTION klasse_private.saas_billing_allocate(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 -- Only authenticated RPCs expose scoped, explicit fields. No client DML.
@@ -286,7 +294,8 @@ BEGIN
  IF v_count<>jsonb_array_length(p_crm_allocations) THEN RAISE EXCEPTION 'SAAS_BILLING_CRM_RECONCILIATION_REQUIRED' USING ERRCODE='23514'; END IF;
  UPDATE public.assinaturas SET billing_first_due_on=p_first_due,billing_contract_start_on=p_contract_start,billing_contract_months=p_contract_months,billing_contract_end_on=v_end,billing_onboarding_id=v_request.id WHERE id=a.id;
  PERFORM klasse_private.saas_billing_issue(a.id);
- FOR entry IN SELECT * FROM jsonb_to_recordset(p_crm_allocations) x(payment_id uuid,allocations jsonb) ORDER BY payment_id LOOP
+ FOR entry IN SELECT x.* FROM jsonb_to_recordset(p_crm_allocations) x(payment_id uuid,allocations jsonb)
+ ORDER BY (SELECT min(y.sequence_no) FROM jsonb_to_recordset(x.allocations) y(sequence_no integer)),x.payment_id LOOP
    IF entry.payment_id IS NULL OR entry.payment_id=ANY(ids) OR jsonb_typeof(entry.allocations) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'SAAS_BILLING_INVALID_ALLOCATION' USING ERRCODE='22023'; END IF;
    IF jsonb_array_length(entry.allocations) NOT BETWEEN 1 AND 60 THEN RAISE EXCEPTION 'SAAS_BILLING_INVALID_ALLOCATION' USING ERRCODE='22023'; END IF;
    ids:=array_append(ids,entry.payment_id);
