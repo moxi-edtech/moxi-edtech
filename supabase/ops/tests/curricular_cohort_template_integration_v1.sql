@@ -150,8 +150,8 @@ BEGIN
    -- An additional offering from the other curricular alternative has a
    -- valid matrix identity, but must not disappear silently in the copy.
    BEGIN
-    INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id)
-      SELECT aid(1),a,id FROM public.curso_matriz
+    INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,personalizada_turma)
+      SELECT aid(1),a,id,true FROM public.curso_matriz
       WHERE escola_id=aid(1) AND curso_id=c AND disciplina_id=fr
         AND curso_curriculo_id=(SELECT id FROM public.curso_curriculos
           WHERE escola_id=aid(1) AND curso_id=c AND status='published');

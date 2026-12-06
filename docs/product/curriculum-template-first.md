@@ -129,3 +129,6 @@ não são automaticamente classificadas como personalizadas. O candidato ainda
 não foi instalado. Nenhuma oferta é copiada por causa deste indicador: faltam
 escrita autorizada e auditada, validação contra alternativas rejeitadas e
 integração dos leitores que exigem matriz publicada antes de ativar o fluxo.
+O fixture também verifica que marcar como personalizada uma alternativa
+rejeitada não permite a sua duplicação; neste momento isso acontece porque
+todas as ofertas extras continuam bloqueadas.
