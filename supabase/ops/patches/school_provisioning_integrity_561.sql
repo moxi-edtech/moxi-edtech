@@ -505,4 +505,93 @@ END $provisioning$;
 REVOKE ALL ON FUNCTION public.school_provisioning_admin_step(uuid,boolean) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.school_provisioning_admin_step(uuid,boolean) TO authenticated;
 
+
+-- Explicit declared catalog course: use a separate RPC transaction per
+-- course because the canonical installer owns transaction-local temp tables.
+-- The 3-argument legacy RPC remains compatible; no second academic writer.
+CREATE OR REPLACE FUNCTION public.super_admin_install_onboarding_curriculum(
+ p_request_id uuid,p_escola_id uuid,p_ano_letivo_id uuid,p_preset_id text
+) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $scope$
+DECLARE r public.onboarding_requests%ROWTYPE; v_course jsonb; v_grade jsonb;
+ v_subject text; v_count integer; v_matrix jsonb:='{}'; v_classes jsonb:='[]';
+ v_requested uuid[]:=ARRAY[]::uuid[]; v_id uuid; v_claims text; v_result jsonb;
+ v_course_id uuid; v_existing uuid[];
+BEGIN
+ IF NOT coalesce(klasse_private.crm_admin(),false) THEN
+   RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ SELECT * INTO r FROM public.onboarding_requests WHERE id=p_request_id FOR UPDATE;
+ IF NOT FOUND OR r.status<>'activo' OR r.escola_id IS DISTINCT FROM p_escola_id OR r.crm_intake_only
+ OR (r.estrutura_revisao_obrigatoria AND r.estrutura_conferida_em IS NULL) THEN
+   RAISE EXCEPTION 'ONBOARDING_SCHOOL_MISMATCH' USING ERRCODE='42501'; END IF;
+ IF p_preset_id IS NULL OR jsonb_typeof(r.cursos_curriculares) IS DISTINCT FROM 'array'
+ OR (SELECT count(*) FROM jsonb_array_elements(r.cursos_curriculares) c WHERE c->>'preset_id'=p_preset_id)<>1 THEN
+   RAISE EXCEPTION 'Curso não confirmado no pedido.' USING ERRCODE='23514'; END IF;
+ SELECT c INTO v_course FROM jsonb_array_elements(r.cursos_curriculares) c WHERE c->>'preset_id'=p_preset_id;
+ IF jsonb_typeof(v_course->'classes') IS DISTINCT FROM 'array' OR jsonb_array_length(v_course->'classes')=0
+ OR jsonb_array_length(v_course->'classes')>15 THEN RAISE EXCEPTION 'Classes por confirmar.' USING ERRCODE='23514'; END IF;
+ FOR v_grade IN SELECT value FROM jsonb_array_elements(v_course->'classes') LOOP
+   IF coalesce(v_grade->>'classe','')='' OR v_classes @> jsonb_build_array(v_grade->>'classe')
+    OR jsonb_typeof(v_grade->'disciplinas') IS DISTINCT FROM 'array' OR jsonb_array_length(v_grade->'disciplinas')=0
+    OR jsonb_array_length(v_grade->'disciplinas')>50 THEN RAISE EXCEPTION 'Estrutura curricular inválida.' USING ERRCODE='23514'; END IF;
+   v_classes:=v_classes||jsonb_build_array(v_grade->>'classe');
+   -- Intake v1 does not declare exclusive alternatives. Do not convert
+   -- several foreign-language choices into mandatory core disciplines.
+   IF (SELECT count(*) FROM jsonb_array_elements_text(v_grade->'disciplinas') d(name)
+       WHERE name ~* '(ingl[eê]s|franc[eê]s|espanhol|alem[aã]o|l[ií]ngua estrangeira)')>1 THEN
+     RETURN jsonb_build_object('ok',false,'status','pending','message','Confirme as opções de língua estrangeira na configuração académica.');
+   END IF;
+   FOR v_subject IN SELECT value FROM jsonb_array_elements_text(v_grade->'disciplinas') LOOP
+     SELECT count(*) INTO v_count FROM public.curriculum_preset_subjects
+       WHERE preset_id=p_preset_id AND grade_level=v_grade->>'classe' AND name=v_subject AND is_active;
+     IF v_count<>1 THEN RAISE EXCEPTION 'Disciplina não confirmada no catálogo.' USING ERRCODE='23514'; END IF;
+     SELECT id INTO STRICT v_id FROM public.curriculum_preset_subjects
+       WHERE preset_id=p_preset_id AND grade_level=v_grade->>'classe' AND name=v_subject AND is_active;
+     IF v_id=ANY(v_requested) THEN RAISE EXCEPTION 'Disciplina repetida.' USING ERRCODE='23514'; END IF;
+     v_requested:=array_append(v_requested,v_id);
+     v_matrix:=v_matrix||jsonb_build_object(v_subject||'::'||(v_grade->>'classe')||'::M',true);
+   END LOOP;
+ END LOOP;
+ v_claims:=current_setting('request.jwt.claims',true);
+ BEGIN
+   PERFORM set_config('request.jwt.claims',jsonb_set(coalesce(nullif(v_claims,'')::jsonb,'{}'::jsonb),'{escola_id}',to_jsonb(p_escola_id),true)::text,true);
+   IF public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id OR NOT EXISTS(
+     SELECT 1 FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.id=p_ano_letivo_id
+       AND y.ano::text=r.ano_letivo AND y.ativo AND y.arquivado_em IS NULL
+   ) THEN RAISE EXCEPTION 'ONBOARDING_YEAR_MISMATCH' USING ERRCODE='23514'; END IF;
+   -- Do not overwrite an existing school curriculum or republish later edits.
+   PERFORM public.lock_curriculo_install(p_escola_id,p_preset_id,p_ano_letivo_id);
+   SELECT id INTO v_course_id FROM public.cursos WHERE escola_id=p_escola_id AND curriculum_key=p_preset_id;
+   IF EXISTS(SELECT 1 FROM public.curso_curriculos WHERE escola_id=p_escola_id AND curso_id=v_course_id AND ano_letivo_id=p_ano_letivo_id) THEN
+     SELECT coalesce(array_agg(DISTINCT m.preset_subject_id) FILTER(WHERE m.preset_subject_id IS NOT NULL),ARRAY[]::uuid[])
+       INTO v_existing FROM public.curso_curriculos c JOIN public.curso_matriz m
+         ON m.curso_curriculo_id=c.id AND m.escola_id=c.escola_id AND m.curso_id=c.curso_id AND m.classe_id=c.classe_id
+       WHERE c.escola_id=p_escola_id AND c.curso_id=v_course_id AND c.ano_letivo_id=p_ano_letivo_id AND c.status='published' AND m.ativo;
+     IF NOT (v_existing @> v_requested AND v_requested @> v_existing) OR EXISTS(
+       SELECT 1 FROM public.curso_curriculos c JOIN public.curso_matriz m ON m.curso_curriculo_id=c.id AND m.escola_id=c.escola_id
+        WHERE c.escola_id=p_escola_id AND c.curso_id=v_course_id AND c.ano_letivo_id=p_ano_letivo_id AND c.status='published' AND m.ativo AND m.preset_subject_id IS NULL
+     ) THEN RAISE EXCEPTION 'Currículo existente requer revisão; nenhuma personalização foi alterada.' USING ERRCODE='P0C02'; END IF;
+     PERFORM set_config('request.jwt.claims',coalesce(v_claims,''),true);
+     RETURN jsonb_build_object('ok',true,'status','already_published');
+   END IF;
+   v_result:=public.curriculo_install_orchestrated(p_escola_id,p_preset_id,p_ano_letivo_id,true,false,NULL,
+      jsonb_build_object('classes',v_classes,'matrix',v_matrix),'onboarding:'||p_request_id::text||':'||p_preset_id);
+   IF coalesce((v_result->>'ok')::boolean,false) IS NOT TRUE OR v_result->'operation_status'->'publish'->>'status' IS DISTINCT FROM 'success'
+   THEN RAISE EXCEPTION 'Instalação curricular por confirmar.' USING ERRCODE='P0C02'; END IF;
+   -- Verify the exact catalog selection actually landed in published matrices.
+   SELECT id INTO STRICT v_course_id FROM public.cursos WHERE escola_id=p_escola_id AND curriculum_key=p_preset_id;
+   SELECT coalesce(array_agg(DISTINCT m.preset_subject_id) FILTER(WHERE m.preset_subject_id IS NOT NULL),ARRAY[]::uuid[])
+      INTO v_existing FROM public.curso_curriculos c JOIN public.curso_matriz m
+        ON m.curso_curriculo_id=c.id AND m.escola_id=c.escola_id AND m.curso_id=c.curso_id AND m.classe_id=c.classe_id
+      WHERE c.escola_id=p_escola_id AND c.curso_id=v_course_id AND c.ano_letivo_id=p_ano_letivo_id AND c.status='published' AND m.ativo;
+   IF NOT (v_existing @> v_requested AND v_requested @> v_existing) THEN
+      RAISE EXCEPTION 'Selecção publicada diverge do pedido.' USING ERRCODE='P0C02'; END IF;
+   PERFORM set_config('request.jwt.claims',coalesce(v_claims,''),true);
+   RETURN jsonb_build_object('ok',true,'status','published');
+ EXCEPTION WHEN SQLSTATE 'P0C02' THEN
+   RETURN jsonb_build_object('ok',false,'status','pending','message',SQLERRM);
+ END;
+END $scope$;
+REVOKE ALL ON FUNCTION public.super_admin_install_onboarding_curriculum(uuid,uuid,uuid,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.super_admin_install_onboarding_curriculum(uuid,uuid,uuid,text) TO authenticated;
+
 COMMIT;

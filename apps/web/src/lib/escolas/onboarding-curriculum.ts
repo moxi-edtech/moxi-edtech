@@ -15,12 +15,22 @@ export async function installOnboardingCurriculum(db: Db, requestId: string, sch
     const parsed = onboardingCoursesSchema.safeParse(row.cursos_curriculares ?? []);
     if (!parsed.success) return { ok: false, status: "pending", message: "Estrutura académica requer revisão." };
     const courses = parsed.data;
-    if (courses.length || row.curso_personalizado) {
-      // The currently installed RPC only accepts a single legacy preset,
-      // without the selected classes, subjects and alternative groups.
-      // Do not silently install the full preset instead of the declaration.
-      return { ok: false, status: "pending", message: "Confirme os cursos, disciplinas e turmas na configuração académica." };
+    if (courses.length) {
+      let pending = Boolean(row.curso_personalizado);
+      for (const course of courses) {
+        if (!course.preset_id) { pending = true; continue; }
+        // Each RPC uses a fresh transaction; the canonical installer owns
+        // class/subject selection and publication. Custom offers remain pending.
+        const { data: installed, error: installError } = await db.rpc("super_admin_install_onboarding_curriculum", {
+          p_request_id: requestId, p_escola_id: schoolId, p_ano_letivo_id: yearId, p_preset_id: course.preset_id,
+        });
+        if (installError || installed?.ok !== true || !["published", "already_published"].includes(installed.status)) pending = true;
+      }
+      return pending
+        ? { ok: false, status: "pending", message: "Alguns cursos requerem revisão na configuração académica." }
+        : { ok: true, status: "published" };
     }
+    if (row.curso_personalizado) return { ok: false, status: "pending", message: "Curso personalizado por confirmar." };
     const { data, error: installError } = await db.rpc("super_admin_install_onboarding_curriculum", {
       p_request_id: requestId, p_escola_id: schoolId, p_ano_letivo_id: yearId,
     });
