@@ -39,6 +39,8 @@ export type CutoverHealthReport = {
   blockers: string[];
   warnings: string[];
   technical_errors: string[];
+  /** Data completeness, not an execution or authorization grant. */
+  data_complete: boolean;
 };
 
 function toNumericYear(value: unknown): number | null {
@@ -104,9 +106,16 @@ type SnapshotLockRow = {
 };
 
 function recordQueryError(label: string, result: QueryResult, technicalErrors: string[]) {
-  if (!result.error) return;
-  const message = result.error.message || "erro desconhecido";
-  technicalErrors.push(`${label}: ${message}`);
+  if (result.error) {
+    const message = result.error.message || "erro desconhecido";
+    technicalErrors.push(`${label}: ${message}`);
+    return;
+  }
+  // PostgREST can return only the first page without an error.
+  if (Array.isArray(result.data) && result.count !== undefined &&
+      (result.count == null || result.data.length !== result.count)) {
+    technicalErrors.push(`${label}: consulta incompleta`);
+  }
 }
 
 async function countRows(
@@ -117,6 +126,9 @@ async function countRows(
   try {
     const result = await query;
     recordQueryError(label, result, technicalErrors);
+    if (!result.error && result.count == null) {
+      technicalErrors.push(`${label}: contagem indisponível`);
+    }
     return result.count ?? 0;
   } catch (err) {
     technicalErrors.push(`${label}: ${err instanceof Error ? err.message : String(err)}`);
@@ -172,6 +184,9 @@ async function countSpecificYear(
 
     const result = await query;
     recordQueryError(`${table}.${operator}.${year}`, result, technicalErrors);
+    if (!result.error && result.count == null) {
+      technicalErrors.push(`${table}.${operator}.${year}: contagem indisponível`);
+    }
     return result.count ?? 0;
   } catch (err) {
     technicalErrors.push(`${table}.${operator}.${year}: ${err instanceof Error ? err.message : String(err)}`);
@@ -203,7 +218,7 @@ export async function buildCutoverHealthReport(
         .maybeSingle(),
       supabase
         .from("anos_letivos")
-        .select("id,ano,data_inicio,data_fim")
+        .select("id,ano,data_inicio,data_fim", { count: "exact" })
         .eq("escola_id", escolaId)
         .order("ano", { ascending: true }),
       supabase
@@ -241,6 +256,16 @@ export async function buildCutoverHealthReport(
   recordQueryError("matrículas sem session_id", matriculasNullRes, technicalErrors);
   recordQueryError("histórico anual", historicoRes, technicalErrors);
   recordQueryError("snapshot locks", locksRes, technicalErrors);
+  for (const [label, result] of [
+    ["turmas sem sessão", turmasNullRes],
+    ["matrículas sem sessão", matriculasNullRes],
+    ["histórico anual", historicoRes],
+    ["snapshot locks", locksRes],
+  ] as const) {
+    if (!result.error && result.count == null) {
+      technicalErrors.push(`${label}: contagem indisponível`);
+    }
+  }
 
   const activeAnoData = activeAnoRes.data as { id: string; ano: number; ativo: boolean } | null | undefined;
   const activeYearRow = activeAnoData
@@ -314,26 +339,26 @@ export async function buildCutoverHealthReport(
       const [classesRes, curriculosRes, turmasAtivasRes, matriculasAtivasRes, periodosAtivosRes] = await Promise.all([
         supabase
           .from("classes")
-          .select("id,curso_id")
+          .select("id,curso_id", { count: "exact" })
           .eq("escola_id", escolaId),
         supabase
           .from("curso_curriculos")
-          .select("curso_id,classe_id,status")
+          .select("curso_id,classe_id,status", { count: "exact" })
           .eq("escola_id", escolaId)
           .eq("ano_letivo_id", activeYearRow.id),
         supabase
           .from("turmas")
-          .select("id,status_validacao")
+          .select("id,status_validacao", { count: "exact" })
           .eq("escola_id", escolaId)
           .eq("session_id", activeYearRow.id),
         supabase
           .from("matriculas")
-          .select("id,status")
+          .select("id,status", { count: "exact" })
           .eq("escola_id", escolaId)
           .eq("session_id", activeYearRow.id),
         supabase
           .from("periodos_letivos")
-          .select("id")
+          .select("id", { count: "exact" })
           .eq("escola_id", escolaId)
           .eq("ano_letivo_id", activeYearRow.id),
       ]);
@@ -372,7 +397,7 @@ export async function buildCutoverHealthReport(
         const [pautasRes, turmaDisciplinasRes] = await Promise.all([
           supabase
             .from("pautas_oficiais")
-            .select("turma_id")
+            .select("turma_id", { count: "exact" })
             .eq("escola_id", escolaId)
             .eq("tipo", "anual")
             .eq("status", "SUCCESS")
@@ -380,7 +405,7 @@ export async function buildCutoverHealthReport(
             .in("periodo_letivo_id", periodoIds.length > 0 ? periodoIds : [activeYearRow.id]),
           supabase
             .from("turma_disciplinas")
-            .select("turma_id")
+            .select("turma_id", { count: "exact" })
             .eq("escola_id", escolaId)
             .in("turma_id", turmaIds),
         ]);
@@ -407,7 +432,7 @@ export async function buildCutoverHealthReport(
       if (matriculaIds.length > 0) {
         const locksAtivosRes = await supabase
           .from("historico_snapshot_locks")
-          .select("matricula_id,status")
+          .select("matricula_id,status", { count: "exact" })
           .eq("escola_id", escolaId)
           .eq("ano_letivo_id", activeYearRow.id)
           .in("matricula_id", matriculaIds);
@@ -452,13 +477,15 @@ export async function buildCutoverHealthReport(
       );
 
       if (rawDataInicio && rawDataFim) {
-        const { data: mensalidadesRaw, error: mensalidadesError } = await supabase
+        const { data: mensalidadesRaw, error: mensalidadesError, count: mensalidadesCount } = await supabase
           .from("mensalidades")
-          .select("id,ano_referencia,mes_referencia")
+          .select("id,ano_referencia,mes_referencia", { count: "exact" })
           .eq("escola_id", escolaId);
 
         if (mensalidadesError) {
           technicalErrors.push(`mensalidades.competencia_janela: ${mensalidadesError.message}`);
+        } else if (mensalidadesCount == null || mensalidadesRaw?.length !== mensalidadesCount) {
+          technicalErrors.push("mensalidades.competencia_janela: consulta incompleta");
         } else {
           const start = new Date(`${rawDataInicio}T00:00:00.000Z`);
           const end = new Date(`${rawDataFim}T23:59:59.999Z`);
@@ -550,5 +577,6 @@ export async function buildCutoverHealthReport(
     blockers,
     warnings,
     technical_errors: technicalErrors,
+    data_complete: technicalErrors.length === 0,
   };
 }
