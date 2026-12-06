@@ -28,6 +28,13 @@ test("publication candidate fences source changes, direct DML and client PDF inj
  assert.match(sql,/AS RESTRICTIVE FOR INSERT TO authenticated/);
  assert.match(sql,/AS RESTRICTIVE FOR UPDATE TO authenticated/);
  assert.match(sql,/AS RESTRICTIVE FOR DELETE TO authenticated/);
- // Do not let a service-role batch bypass the fence while job authority is pending.
- assert.match(read("src/inngest/functions/pautas-lote.ts"),/DOCUMENT_BATCH_PUBLICATION_AUTHORITY_PENDING/);
+ const worker=read("src/inngest/functions/pautas-lote.ts");
+ assert.match(worker,/await publishBatchPauta\(/);
+ assert.doesNotMatch(worker,/\.from\(["']pautas_oficiais["']\)[\s\S]*?\.(?:insert|update|upsert)\(/);
+ const batch=read("src/lib/pedagogico/pauta-lote-publication.ts");
+ assert.match(batch,/pauta_lote_publicacao_v1/);
+ assert.match(batch,/pauta_lote_curricular_v1/);
+ assert.match(batch,/upsert:false/);
+ assert.match(batch,/publication\("confirm",token\)/);
+ assert.doesNotMatch(batch,/signInWithPassword|setSession/);
 });

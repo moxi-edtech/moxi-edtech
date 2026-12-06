@@ -1,4 +1,4 @@
-import { loadDocumentCurricularSelections, documentSubjectEligible } from "@/lib/academico/matricula-curricular"
+import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import { renderToBuffer, renderToStream, type DocumentProps } from "@react-pdf/renderer"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
@@ -49,11 +49,13 @@ export async function buildPautaGeralPayload({
   escolaId,
   turmaId,
   periodoNumero,
+  loadSelections,
 }: {
   supabase: Client
   escolaId: string
   turmaId: string
   periodoNumero: number
+  loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
 }): Promise<PautaGeralPayload> {
   const {
     metadata,
@@ -96,7 +98,7 @@ export async function buildPautaGeralPayload({
 
   const matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
   const matriculaIds = matriculaRows.map((row: any) => row.id)
-  const curricularSelections = await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
+  const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
 
   const alunoInfo = new Map<
     string,

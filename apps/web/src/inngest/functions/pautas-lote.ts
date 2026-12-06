@@ -1,6 +1,6 @@
-import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular"
+import { publishBatchPauta } from "@/lib/pedagogico/pauta-lote-publication"
 import { createClient } from "@supabase/supabase-js"
-import { createHash, randomUUID } from "crypto"
+import { createHash } from "crypto"
 import archiver from "archiver"
 import fs from "fs"
 import path from "path"
@@ -8,8 +8,6 @@ import { tmpdir } from "os"
 import { finished } from "stream/promises"
 import type { Database } from "~types/supabase"
 import { inngest } from "@/inngest/client"
-import { buildPautaGeralPayload, renderPautaGeralBuffer } from "@/lib/pedagogico/pauta-geral"
-import { buildPautaAnualPayload, renderPautaAnualBuffer } from "@/lib/pedagogico/pauta-anual"
 import { renderBoletimPdfBuffer, renderCertificadoPdfBuffer } from "@/lib/documentos/oficiaisBatchServer"
 import { renderListaNominalPdfBuffer } from "@/lib/documentos/listaNominalPdf"
 import { progressoLote, statusFinalLote, parcialLote } from "@/lib/documentos/rosterBatchPolicy"
@@ -19,6 +17,7 @@ type PautaLoteTipo = "trimestral" | "anual" | "boletim_trimestral" | "certificad
 
 type PautasLoteEventData = {
   job_id: string
+  actor_id?: string
   escola_id: string
   turma_ids: string[]
   tipo: PautaLoteTipo
@@ -156,21 +155,18 @@ export const pautasLote = inngest.createFunction(
               if (!item?.id) throw new Error("Falha ao iniciar item")
               currentRetryCount = item.retry_count ?? 0
 
-              if (curricularSelectionEnabled() && (tipo === "trimestral" || tipo === "anual")) {
-                throw new Error("DOCUMENT_BATCH_PUBLICATION_AUTHORITY_PENDING")
-              }
               let pdfBuffer: Buffer
               let filePrefix = "pauta"
                let nominalRows: number | null = null
-              if (tipo === "trimestral") {
-                if (!periodoNumero) throw new Error("Período inválido")
-                const payload = await buildPautaGeralPayload({ supabase, escolaId: escola_id, turmaId, periodoNumero })
-                pdfBuffer = await renderPautaGeralBuffer(payload)
-                filePrefix = "pauta_geral"
-              } else if (tipo === "anual") {
-                const payload = await buildPautaAnualPayload({ supabase, escolaId: escola_id, turmaId })
-                pdfBuffer = await renderPautaAnualBuffer(payload)
-                filePrefix = "pauta_anual"
+              if (tipo === "trimestral" || tipo === "anual") {
+                if (!pautaPeriodoLetivoId || !event.data.actor_id || (tipo === "trimestral" && !periodoNumero)) {
+                  throw new Error("DOCUMENT_BATCH_AUTHORIZED_DISPATCH_REQUIRED")
+                }
+                const official = await publishBatchPauta({supabase, jobId: job_id, escolaId: escola_id, turmaId,
+                  periodId: pautaPeriodoLetivoId, periodNumber: periodoNumero, tipo, actorId: event.data.actor_id})
+                pdfBuffer = official.pdf
+                pdfPath = official.path
+                filePrefix = tipo === "anual" ? "pauta_anual" : "pauta_geral"
               } else if (tipo === "lista_nominal" || tipo === "attendance") {
                 pdfBuffer = await renderListaNominalPdfBuffer({
                   supabase,
@@ -195,60 +191,13 @@ export const pautasLote = inngest.createFunction(
 
               if (pdfBuffer.length < 800) throw new Error(`PDF inválido (tamanho ${pdfBuffer.length})`)
 
-              pdfPath = `${escola_id}/${job_id}/${turmaId}/${filePrefix}.pdf`
               const checksum = createHash("sha256").update(pdfBuffer).digest("hex")
-              const { error: uploadError } = await supabase.storage
-                .from("pautas_oficiais_fechadas")
-                .upload(pdfPath, pdfBuffer, { upsert: true, contentType: "application/pdf" })
-              if (uploadError) throw new Error(uploadError.message)
-
-              if (tipo === "trimestral") {
-                if (!pautaPeriodoLetivoId) throw new Error("Período letivo obrigatório para pauta trimestral")
-                await supabase.from("pautas_oficiais").upsert({
-                  escola_id,
-                  turma_id: turmaId,
-                  periodo_letivo_id: pautaPeriodoLetivoId,
-                  tipo,
-                  status: "SUCCESS",
-                  pdf_path: pdfPath,
-                  hash: randomUUID(),
-                  generated_at: new Date().toISOString(),
-                }, { onConflict: "escola_id,turma_id,periodo_letivo_id,tipo" })
-              } else if (tipo === "anual") {
-                if (!pautaPeriodoLetivoId) throw new Error("Período final obrigatório para pauta anual")
-                const annualPayload = {
-                  escola_id,
-                  turma_id: turmaId,
-                  periodo_letivo_id: pautaPeriodoLetivoId,
-                  tipo,
-                  status: "SUCCESS",
-                  pdf_path: pdfPath,
-                  hash: randomUUID(),
-                  generated_at: new Date().toISOString(),
-                }
-
-                const { data: existingAnnual } = await supabase
-                  .from("pautas_oficiais")
-                  .select("id")
-                  .eq("escola_id", escola_id)
-                  .eq("turma_id", turmaId)
-                  .eq("tipo", "anual")
-                  .eq("periodo_letivo_id", pautaPeriodoLetivoId)
-                  .maybeSingle()
-
-                if (existingAnnual?.id) {
-                  await supabase
-                    .from("pautas_oficiais")
-                    .update({
-                      status: annualPayload.status,
-                      pdf_path: annualPayload.pdf_path,
-                      hash: annualPayload.hash,
-                      generated_at: annualPayload.generated_at,
-                    })
-                    .eq("id", existingAnnual.id)
-                } else {
-                  await supabase.from("pautas_oficiais").insert(annualPayload)
-                }
+              if (tipo !== "trimestral" && tipo !== "anual") {
+                pdfPath = `${escola_id}/${job_id}/${turmaId}/${filePrefix}.pdf`
+                const { error: uploadError } = await supabase.storage
+                  .from("pautas_oficiais_fechadas")
+                  .upload(pdfPath, pdfBuffer, { upsert: true, contentType: "application/pdf" })
+                if (uploadError) throw new Error(uploadError.message)
               }
 
               await supabase.from("pautas_lote_itens").update({
