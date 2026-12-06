@@ -2,10 +2,16 @@
 -- operation ledger and source fence used by the human entrypoints.
 -- Requires pauta_publication_source_fence_v1. No impersonation or GUC claims.
 BEGIN;
+SET LOCAL lock_timeout = '3s';
 CREATE FUNCTION internal.pauta_lote_scope_v1(p_job uuid,p_school uuid,p_turma uuid,p_period uuid,p_tipo text,p_actor uuid,p_cleanup boolean DEFAULT false)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE j public.pautas_lote_jobs%ROWTYPE; i public.pautas_lote_itens%ROWTYPE;
 BEGIN
+ -- Installation is inert until the coordinated cutover. Never use job authority with legacy direct writers enabled.
+ IF NOT internal.matricula_curricular_enabled_v1() OR EXISTS (
+  SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) AS r(role_name)
+  WHERE has_table_privilege(r.role_name,'public.pautas_oficiais','INSERT,UPDATE,DELETE,TRUNCATE')
+ ) THEN RAISE EXCEPTION 'DOCUMENT_BATCH_CUTOVER_REQUIRED' USING ERRCODE='55000'; END IF;
  IF p_actor IS NULL OR p_tipo IS NULL OR p_tipo NOT IN('anual','trimestral') THEN RAISE EXCEPTION 'DOCUMENT_BATCH_SCOPE' USING ERRCODE='42501'; END IF;
  SELECT * INTO j FROM public.pautas_lote_jobs WHERE id=p_job AND escola_id=p_school AND tipo=p_tipo AND periodo_letivo_id=p_period FOR UPDATE;
  IF NOT FOUND OR (NOT p_cleanup AND (j.status<>'PROCESSING' OR j.cancel_requested_at IS NOT NULL)) THEN RAISE EXCEPTION 'DOCUMENT_BATCH_SCOPE' USING ERRCODE='42501'; END IF;
