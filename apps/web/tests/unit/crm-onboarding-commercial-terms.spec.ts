@@ -16,3 +16,12 @@ test("does not display invalid terms or internal data", () => {
   }
   assert.equal(commercialTermsSchema.safeParse({ ...terms, mensalidade_kz: "140000" }).success, false);
 });
+
+ test("accepts explicit fixed-term calendar and rejects impossible dates or trial overlap", () => {
+ const c={inicio:"2026-12-05",meses:12,primeiro_vencimento:"2026-12-05"};
+ assert.equal(readCommercialTerms({...terms,dias_teste:0,calendario_contrato:c})?.calendario_contrato?.meses,12);
+ assert.equal(readCommercialTerms({...terms,calendario_contrato:c}),null);
+ for (const invalid of [{...c,inicio:"2026-02-30"},{...c,meses:0},{...c,primeiro_vencimento:"2027-12-05"}]) {
+   assert.equal(readCommercialTerms({...terms,dias_teste:0,calendario_contrato:invalid}),null);
+ }
+});

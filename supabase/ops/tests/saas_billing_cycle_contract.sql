@@ -9,12 +9,13 @@ BEGIN
  VALUES(s,'CI billing disposable','ci-billing-'||left(s::text,8),upper(left(replace(s::text,'-',''),8)),'k12');
  INSERT INTO public.assinaturas(escola_id,plano,ciclo,status,metodo_pagamento,valor_kz,data_renovacao)
  VALUES(s,'profissional','mensal','pendente','transferencia',40000,first_due::timestamp AT TIME ZONE 'Africa/Luanda') RETURNING id INTO a;
- UPDATE public.assinaturas SET billing_first_due_on=first_due WHERE id=a;
+ UPDATE public.assinaturas SET billing_first_due_on=first_due,billing_contract_start_on=first_due,billing_contract_months=12,billing_contract_end_on=(first_due+interval '12 months')::date WHERE id=a;
  generated:=klasse_private.saas_billing_issue(a);
- IF generated<3 THEN RAISE EXCEPTION 'INSUFFICIENT_CHARGES: %',generated; END IF;
+ IF generated<>12 THEN RAISE EXCEPTION 'INSUFFICIENT_CHARGES: %',generated; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.saas_billing_charges WHERE assinatura_id=a AND sequence_no=1 AND due_on=(first_due+interval '1 month')::date AND amount_kz=40000)
  OR NOT EXISTS(SELECT 1 FROM public.saas_billing_charges WHERE assinatura_id=a AND sequence_no=2 AND due_on=(first_due+interval '2 months')::date)
  THEN RAISE EXCEPTION 'MONTH_END_ANCHOR_FAILED'; END IF;
+ IF EXISTS(SELECT 1 FROM public.saas_billing_charges WHERE assinatura_id=a AND due_on>=(first_due+interval '12 months')::date) OR (SELECT max(period_end) FROM public.saas_billing_charges WHERE assinatura_id=a)<>(first_due+interval '12 months')::date-1 THEN RAISE EXCEPTION 'CONTRACT_END_OVERRUN'; END IF;
  SELECT count(*) INTO before_count FROM public.saas_billing_charges WHERE assinatura_id=a;
  IF klasse_private.saas_billing_issue(a)<>0 OR (SELECT count(*) FROM public.saas_billing_charges WHERE assinatura_id=a)<>before_count THEN RAISE EXCEPTION 'DUPLICATE_CHARGE'; END IF;
  PERFORM klasse_private.saas_billing_refresh_renewal(a);
