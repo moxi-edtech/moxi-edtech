@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
 import { canManageEscolaResources } from "../permissions";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { ensureEditableCurriculoForClass } from "@/lib/curriculo/ensureEditableCurriculoForClass";
@@ -389,4 +390,24 @@ export async function POST(
     const msg = e instanceof Error ? e.message : "Erro inesperado";
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });
   }
+}
+
+export async function PATCH(req:NextRequest,context:{params:Promise<{id:string}>}) {
+ const {id}=await context.params;
+ const schema=z.object({cursoId:z.string().uuid(),classeId:z.string().uuid(),anoLetivoId:z.string().uuid(),curriculoId:z.string().uuid(),group:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),disciplinaIds:z.array(z.string().uuid()).min(2).max(64)}).strict();
+ const parsed=schema.safeParse(await req.json().catch(()=>null));
+ if(!parsed.success || new Set(parsed.data.disciplinaIds).size!==parsed.data.disciplinaIds.length) return NextResponse.json({ok:false,error:"Seleccione pelo menos duas disciplinas."},{status:400});
+ const supabase=await createRouteClient();
+ const {data:{user}}=await supabase.auth.getUser();
+ if(!user) return NextResponse.json({ok:false,error:"Não autenticado."},{status:401});
+ const school=await resolveEscolaIdForUser(supabase as any,user.id,id);
+ if(!school || !(await authorizeDisciplinaManage(supabase as any,school,user.id)).allowed) return NextResponse.json({ok:false,error:"Sem permissão."},{status:403});
+ const p=parsed.data;
+ const {data,error}=await (supabase as any).rpc("curriculo_assign_cohort_group",{p_escola_id:school,p_curso_id:p.cursoId,p_classe_id:p.classeId,p_ano_letivo_id:p.anoLetivoId,p_expected_curriculo_id:p.curriculoId,p_group:p.group,p_disciplina_ids:p.disciplinaIds});
+ if(error || data?.ok!==true) {
+   if(error?.code==="42501") return NextResponse.json({ok:false,error:"Sem permissão."},{status:403});
+   if(error?.code==="40001") return NextResponse.json({ok:false,error:"O currículo mudou. Actualize e tente novamente."},{status:409});
+   return NextResponse.json({ok:false,error:"Não foi possível guardar a escolha. Confirme as disciplinas."},{status:error?.code==="23514"?422:500});
+ }
+ return NextResponse.json({ok:true,data});
 }

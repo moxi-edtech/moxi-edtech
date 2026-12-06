@@ -18,6 +18,7 @@ import {
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import { buildConfigMenuItems } from "../_shared/menuItems";
+import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
@@ -60,6 +61,7 @@ type ReadinessBlocker = { code?: string; title?: string; detail?: string; severi
 type DisciplinaItem = {
   id: string;
   catalogId: string;
+  curriculoId: string;
   nome: string;
   codigo: string;
   carga_horaria_semanal: number;
@@ -184,6 +186,7 @@ export default function TurmasConfiguracoesPage() {
 
   const [classesDrafts, setClassesDrafts] = useState<ClassDraft[]>([]);
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
+  const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
   const [disciplineClassId,setDisciplineClassId] = useState<string | null>(null);
   const autoOpen = useRef(false);
   const modalRequest = useRef(0);
@@ -313,6 +316,7 @@ export default function TurmasConfiguracoesPage() {
         const base = existing ?? {
           id: key,
           catalogId: item.disciplina_id,
+          curriculoId: item.curriculo_id,
           nome: item.nome,
           codigo: item.sigla ?? item.codigo ?? item.nome?.slice(0, 6)?.toUpperCase() ?? "",
           carga_horaria_semanal: Number(item.carga_horaria_semanal ?? item.carga_horaria ?? 0),
@@ -383,6 +387,7 @@ export default function TurmasConfiguracoesPage() {
     modalRequest.current += 1;
     setGenerateRows([]);
     setDisciplineClassId(null);
+    setChoiceEditorOpen(false);
     setDisciplinaModalOpen(false);
   };
 
@@ -1713,7 +1718,7 @@ export default function TurmasConfiguracoesPage() {
           ) : (
             <div className="space-y-3">
               <div className="flex flex-wrap gap-2" aria-label="Classes">
-                {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>setDisciplineClassId(cls.id)} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
+                {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>{setChoiceEditorOpen(false);setDisciplineClassId(cls.id);}} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
               </div>
               {[
                 {title:"Disciplinas obrigatórias e complementares",rows:visibleDisciplines.filter(d=>d.classificacao!=="optativa"&&!d.grupo_opcao_turma)},
@@ -1732,6 +1737,8 @@ export default function TurmasConfiguracoesPage() {
                   </div>
                 </div>)}
               </section>)}
+              {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Criar escolha da turma</button>}
+              {choiceEditorOpen && <CurricularChoiceEditor key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);success("Escolha guardada.");}}/>}
               {!visibleDisciplines.length && <p className="text-sm text-muted-foreground">Ainda não há disciplinas nesta classe.</p>}
             </div>
           )}
