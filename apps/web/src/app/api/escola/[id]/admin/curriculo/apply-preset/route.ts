@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { supabaseServerTyped } from '@/lib/supabaseServer';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
-import { applyCurriculumPreset, type CurriculumKey } from '@/lib/academico/curriculum-apply';
+import { applyCurriculumPreset, CurriculumApplyError, type CurriculumKey } from '@/lib/academico/curriculum-apply';
 import type { Database } from '~types/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -125,6 +125,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       message: 'Currículo aplicado com sucesso.',
     });
   } catch (e) {
+    if (e instanceof CurriculumApplyError) {
+      return NextResponse.json({ ok: false, code: e.code, error: e.message, message: e.message }, { status: e.status });
+    }
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message, message: 'Falha ao aplicar currículo.' }, { status: 500 });
   }
