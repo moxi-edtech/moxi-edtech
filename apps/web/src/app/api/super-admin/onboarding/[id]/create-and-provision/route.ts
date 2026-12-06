@@ -3,7 +3,7 @@ import { installOnboardingCurriculum } from "@/lib/escolas/onboarding-curriculum
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import type { DBWithRPC } from "@/types/supabase-augment";
-import { CreateEscolaBodySchema, CreateSchoolError, finalizeSchoolAdminAndEmails, provisionStaffContact } from "@/lib/escolas/create-school";
+import { CreateEscolaBodySchema, CreateSchoolError, beginSchoolProvisioning, finalizeSchoolAdminAndEmails, provisionStaffContact } from "@/lib/escolas/create-school";
 
 export const dynamic = "force-dynamic";
 
@@ -47,29 +47,7 @@ export async function POST(
     const adminTelefone = createAndProvisionBody.admin?.telefone ? createAndProvisionBody.admin.telefone.replace(/\D/g, "") : null;
     const adminNome = createAndProvisionBody.admin?.nome ? createAndProvisionBody.admin.nome.trim() : null;
 
-    const { data, error } = await auth.supabase.rpc("create_and_provision_escola_from_onboarding", {
-      p_request_id: id,
-      p_nome: createAndProvisionBody.nome,
-      p_nif: nif,
-      p_endereco: createAndProvisionBody.endereco ?? null,
-      p_plano: createAndProvisionBody.plano ?? null,
-      // Keep identity changes out of the legacy school creation RPC.
-      p_admin_email: null,
-      p_admin_telefone: null,
-      p_admin_nome: null,
-      p_actor_id: auth.user.id,
-    } as any);
-
-    if (error) {
-      return NextResponse.json({ ok: false, error: error.message || "Falha ao criar e provisionar escola." }, { status: 400 });
-    }
-
-    const payload = data as {
-      ok?: boolean;
-      escola_id?: string;
-      escola?: Record<string, unknown>;
-      provision?: Record<string, unknown>;
-    } | null;
+    const payload = await beginSchoolProvisioning(auth.supabase, createAndProvisionBody, id, id);
     const escolaPayload = (payload?.escola ?? {}) as Record<string, unknown>;
 
     const escolaId = payload?.escola_id ?? ((escolaPayload.escolaId || escolaPayload.escola_id) as string | undefined) ?? null;
@@ -78,7 +56,8 @@ export async function POST(
     }
 
     const effects = await finalizeSchoolAdminAndEmails(req, auth.supabase, createAndProvisionBody, {
-      payload: escolaPayload as any,
+      payload: { ...escolaPayload, plano: payload.plano },
+      operationId: id,
       escolaId,
       escolaNome: String((escolaPayload.escolaNome || escolaPayload.escola_nome || createAndProvisionBody.nome) ?? createAndProvisionBody.nome),
       adminEmail,
@@ -96,13 +75,14 @@ export async function POST(
     return NextResponse.json({
       ok: true,
       escolaId,
+      operationId: id,
       escola: payload?.escola ?? null,
       provision: payload?.provision ?? null,
       staffProvisioning,
       curriculumProvisioning,
       logoProvisioning,
       ...effects,
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     if (err instanceof CreateSchoolError) {
       return NextResponse.json({ ok: false, error: err.message }, { status: err.status });

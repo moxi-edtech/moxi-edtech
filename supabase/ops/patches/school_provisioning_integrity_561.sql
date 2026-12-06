@@ -380,4 +380,131 @@ BEGIN
   RETURN v_result;
 END;
 $function$;
+
+-- Reuse the existing idempotency ledger. The reserved scope must not be
+-- readable or writable by tenant clients, even if other permissive policies apply.
+CREATE UNIQUE INDEX IF NOT EXISTS school_provisioning_operation_uidx
+ ON public.idempotency_keys(key) WHERE scope='school_provisioning_v1';
+DROP POLICY IF EXISTS school_provisioning_reserved_scope ON public.idempotency_keys;
+CREATE POLICY school_provisioning_reserved_scope ON public.idempotency_keys
+ AS RESTRICTIVE FOR ALL TO anon, authenticated
+ USING (scope <> 'school_provisioning_v1') WITH CHECK (scope <> 'school_provisioning_v1');
+
+CREATE OR REPLACE FUNCTION public.school_provisioning_begin(
+ p_operation_id uuid, p_request_id uuid, p_nome text, p_nif text, p_endereco text,
+ p_plano text, p_email text, p_admin_nome text, p_telefone text, p_papel text
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE v_existing public.idempotency_keys%ROWTYPE; v_core jsonb; v_school uuid;
+ v_email text := lower(btrim(p_email)); v_input jsonb; v_plan text; v_request public.onboarding_requests%ROWTYPE;
+BEGIN
+ IF NOT coalesce(klasse_private.crm_admin(),false) THEN RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF p_operation_id IS NULL OR (p_request_id IS NOT NULL AND p_operation_id<>p_request_id)
+  OR coalesce(btrim(p_nome),'')='' OR coalesce(btrim(p_admin_nome),'')=''
+  OR coalesce(v_email,'') !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+
+ OR length(v_email)>254
+  OR coalesce(p_papel,'') NOT IN ('admin','admin_escola','staff_admin','admin_financeiro')
+  OR (p_request_id IS NULL AND (coalesce(p_nif,'') !~ '^[0-9]{9}
+ OR coalesce(p_plano,'') NOT IN ('essencial','profissional','premium')))
+ THEN RAISE EXCEPTION 'Dados de provisionamento inválidos.' USING ERRCODE='22023'; END IF;
+ v_input:=jsonb_build_object('request_id',p_request_id,'nome',btrim(p_nome),'nif',nullif(btrim(p_nif),''),
+ 'endereco',nullif(btrim(p_endereco),''),'plano',CASE WHEN p_request_id IS NULL THEN p_plano ELSE NULL END,
+ 'email',v_email,'admin_nome',btrim(p_admin_nome),'telefone',nullif(regexp_replace(coalesce(p_telefone,''),'[^0-9]','','g'),''),'papel',p_papel);
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('school-provisioning:'||p_operation_id::text,0));
+ SELECT * INTO v_existing FROM public.idempotency_keys WHERE scope='school_provisioning_v1' AND key=p_operation_id::text FOR UPDATE;
+ IF FOUND THEN
+  IF v_existing.result->'input' IS DISTINCT FROM v_input
+   OR (p_request_id IS NULL AND v_existing.result->>'actor_id' IS DISTINCT FROM auth.uid()::text)
+  THEN RAISE EXCEPTION 'Operação já reservada com outros dados.' USING ERRCODE='23514'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.escolas WHERE id=v_existing.escola_id AND status='ativa' AND tenant_type='k12')
+   OR (p_request_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.onboarding_requests WHERE id=p_request_id AND escola_id=v_existing.escola_id AND status='activo'))
+  THEN RAISE EXCEPTION 'Operação indisponível para retoma.' USING ERRCODE='23514'; END IF;
+  RETURN v_existing.result->'core';
+ END IF;
+ -- Prevent two unfinished operations for the same identity; never adopt an
+ -- unrelated existing Auth account merely because its email matches.
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('school-provisioning-email:'||v_email,0));
+ IF EXISTS(SELECT 1 FROM auth.users WHERE lower(email)=v_email)
+ OR EXISTS(SELECT 1 FROM public.idempotency_keys WHERE scope='school_provisioning_v1' AND result->'input'->>'email'=v_email)
+ THEN RAISE EXCEPTION 'Email já associado a uma conta ou operação.' USING ERRCODE='23505'; END IF;
+ IF p_request_id IS NULL THEN
+  v_core:=public.create_escola_with_admin(p_nome,p_nif,p_endereco,NULL,NULL,NULL)::jsonb;
+  v_school:=(v_core->>'escolaId')::uuid;
+  UPDATE public.escolas SET plano_atual=p_plano::public.app_plan_tier WHERE id=v_school;
+ ELSE
+  SELECT * INTO STRICT v_request FROM public.onboarding_requests WHERE id=p_request_id FOR UPDATE;
+  IF v_request.escola_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Pedido já associado; utilize a gestão da escola existente.' USING ERRCODE='23514';
+  END IF;
+  v_core:=public.create_and_provision_escola_from_onboarding(p_request_id,p_nome,p_nif,p_endereco,NULL,NULL,NULL,NULL,auth.uid());
+  v_school:=(v_core->>'escola_id')::uuid;
+ END IF;
+ IF v_school IS NULL OR v_core->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Criação não confirmada.'; END IF;
+ SELECT plano_atual::text INTO STRICT v_plan FROM public.escolas WHERE id=v_school;
+ v_core:=v_core||jsonb_build_object('escolaId',v_school,'operationId',p_operation_id,'plano',v_plan);
+ INSERT INTO public.idempotency_keys(escola_id,scope,key,result)
+ VALUES(v_school,'school_provisioning_v1',p_operation_id::text,
+ jsonb_build_object('input',v_input,'actor_id',auth.uid(),'core',v_core,'status','pending'));
+ RETURN v_core;
+END $;
+REVOKE ALL ON FUNCTION public.school_provisioning_begin(uuid,uuid,text,text,text,text,text,text,text,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.school_provisioning_begin(uuid,uuid,text,text,text,text,text,text,text,text) TO authenticated;
+
+-- Bind the exact account created for this operation, not an arbitrary user
+-- selected by the browser. All PostgreSQL membership writes commit together.
+CREATE OR REPLACE FUNCTION public.school_provisioning_admin_step(p_operation_id uuid,p_finalize boolean)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+DECLARE op public.idempotency_keys%ROWTYPE; v_input jsonb; v_user auth.users%ROWTYPE;
+ v_profile public.profiles%ROWTYPE; v_role public.user_role; v_email text; v_papel text; v_count integer; v_complete boolean;
+BEGIN
+ IF NOT coalesce(klasse_private.crm_admin(),false) THEN RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ SELECT * INTO STRICT op FROM public.idempotency_keys WHERE scope='school_provisioning_v1' AND key=p_operation_id::text FOR UPDATE;
+ v_input:=op.result->'input'; v_email:=v_input->>'email'; v_papel:=v_input->>'papel';
+ IF v_input->>'request_id' IS NULL AND op.result->>'actor_id' IS DISTINCT FROM auth.uid()::text THEN
+  RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.escolas WHERE id=op.escola_id AND status='ativa' AND tenant_type='k12')
+  OR (v_input->>'request_id' IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.onboarding_requests WHERE id=(v_input->>'request_id')::uuid AND escola_id=op.escola_id AND status='activo'))
+ THEN RAISE EXCEPTION 'Operação indisponível.' USING ERRCODE='23514'; END IF;
+ v_role:=CASE WHEN v_papel='admin_financeiro' THEN 'admin_financeiro'::public.user_role ELSE 'admin'::public.user_role END;
+ v_complete:=op.result->>'status'='complete';
+ SELECT count(*) INTO v_count FROM auth.users WHERE lower(email)=v_email;
+ IF v_count>1 THEN RAISE EXCEPTION 'Identidade ambígua.' USING ERRCODE='23514'; END IF;
+ SELECT * INTO v_user FROM auth.users WHERE lower(email)=v_email FOR UPDATE;
+ IF NOT FOUND THEN
+  IF v_complete OR p_finalize THEN RAISE EXCEPTION 'Conta não confirmada.' USING ERRCODE='23514'; END IF;
+  RETURN jsonb_build_object('complete',false,'userId',NULL,'escolaId',op.escola_id);
+ END IF;
+ IF v_user.raw_app_meta_data->>'school_provisioning_id' IS DISTINCT FROM p_operation_id::text
+ OR v_user.raw_app_meta_data->>'escola_id' IS DISTINCT FROM op.escola_id::text
+ OR v_user.email_confirmed_at IS NULL OR (v_user.banned_until IS NOT NULL AND v_user.banned_until>now())
+ THEN RAISE EXCEPTION 'Conta não pertence a esta operação.' USING ERRCODE='23514'; END IF;
+ SELECT * INTO STRICT v_profile FROM public.profiles WHERE user_id=v_user.id FOR UPDATE;
+ IF v_complete THEN
+  IF op.result->>'user_id' IS DISTINCT FROM v_user.id::text OR v_profile.deleted_at IS NOT NULL
+  OR v_profile.role IS DISTINCT FROM v_role OR v_profile.escola_id IS DISTINCT FROM op.escola_id
+  OR v_user.raw_app_meta_data->>'role' IS DISTINCT FROM v_role::text
+  OR NOT EXISTS(SELECT 1 FROM public.escola_users WHERE escola_id=op.escola_id AND user_id=v_user.id AND papel=v_papel)
+  OR NOT EXISTS(SELECT 1 FROM public.escola_administradores WHERE escola_id=op.escola_id AND user_id=v_user.id)
+  THEN RAISE EXCEPTION 'Vínculo alterado após provisionamento; regularização explícita necessária.' USING ERRCODE='23514'; END IF;
+  RETURN jsonb_build_object('complete',true,'userId',v_user.id,'escolaId',op.escola_id);
+ END IF;
+ IF v_profile.deleted_at IS NOT NULL OR v_profile.role::text NOT IN ('encarregado')
+ OR v_profile.escola_id IS NOT NULL OR v_profile.current_escola_id IS NOT NULL
+ OR EXISTS(SELECT 1 FROM public.escola_users WHERE user_id=v_user.id)
+ OR EXISTS(SELECT 1 FROM public.escola_administradores WHERE user_id=v_user.id)
+ THEN RAISE EXCEPTION 'Conta já possui vínculos; regularização explícita necessária.' USING ERRCODE='23514'; END IF;
+ IF NOT p_finalize THEN RETURN jsonb_build_object('complete',false,'userId',v_user.id,'escolaId',op.escola_id); END IF;
+ UPDATE public.profiles SET email=v_email,nome=v_input->>'admin_nome',telefone=v_input->>'telefone',
+ role=v_role,escola_id=op.escola_id,current_escola_id=op.escola_id WHERE user_id=v_user.id;
+ -- Existing profile trigger synchronizes the role into trusted Auth metadata.
+ IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id=v_user.id AND raw_app_meta_data->>'role'=v_role::text)
+ THEN RAISE EXCEPTION 'Papel Auth não confirmado.' USING ERRCODE='23514'; END IF;
+ INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES(op.escola_id,v_user.id,v_papel);
+ INSERT INTO public.escola_administradores(escola_id,user_id,cargo) VALUES(op.escola_id,v_user.id,'administrador_principal');
+ UPDATE public.idempotency_keys SET result=result||jsonb_build_object('status','complete','user_id',v_user.id,'completed_at',now())
+ WHERE escola_id=op.escola_id AND scope=op.scope AND key=op.key;
+ RETURN jsonb_build_object('complete',true,'userId',v_user.id,'escolaId',op.escola_id);
+END $;
+REVOKE ALL ON FUNCTION public.school_provisioning_admin_step(uuid,boolean) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.school_provisioning_admin_step(uuid,boolean) TO authenticated;
+
 COMMIT;

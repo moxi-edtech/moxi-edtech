@@ -25,6 +25,7 @@ export const CreateEscolaBodySchema = z.object({
   nome: z.string().trim().min(1, "Nome da escola é obrigatório"),
   nif: z.string().trim().optional().nullable(),
   onboarding_id: z.string().uuid().optional().nullable(),
+  operation_id: z.string().uuid().optional(),
   endereco: z.string().trim().optional().nullable(),
   plano: z.enum(["essencial", "profissional", "premium"]).optional().nullable(),
   admin: z
@@ -50,6 +51,7 @@ export type CreateSchoolCoreResult = {
   adminTelefone: string | null;
   adminNome: string | null;
   adminPapel: PapelEscola;
+  operationId?: string;
 };
 
 export type StaffAccessEmailStatus = {
@@ -80,36 +82,10 @@ export async function createSchoolCore(
   const adminNome = body.admin?.nome ? body.admin.nome.trim() : null;
   const adminPapel = (body.admin?.papel ?? "admin") as PapelEscola;
 
-  const { data, error } = await supabase.rpc("create_escola_with_admin", {
-    p_nome: body.nome,
-    p_nif: nif ?? "",
-    p_endereco: body.endereco ?? "",
-    // The legacy RPC must not mutate existing identities.
-    p_admin_email: "",
-    p_admin_telefone: "",
-    p_admin_nome: "",
-  });
-
-  if (error) {
-    const msg = error.message || "Falha ao criar escola";
-    const isRLS = /row-level security|RLS|permission/i.test(msg);
-    const isValidation = /obrigatório|inválido|invalid|violates|duplicate/i.test(msg);
-    const status = isRLS ? 403 : isValidation ? 400 : 500;
-    throw new CreateSchoolError(msg, status);
-  }
-
-  const payload = (typeof data === "string" ? safeParseJSON(data) : data) as CreateEscolaPayload;
-  const escolaId = payload?.escolaId || payload?.escola_id || null;
-  const escolaNome = payload?.escolaNome || payload?.escola_nome || body.nome;
-
-  if (payload?.ok !== true || !escolaId) throw new CreateSchoolError("Criação da escola não confirmada.", 500);
-  if (payload.reutilizada === true) throw new CreateSchoolError("Já existe uma escola com este NIF. Abra a escola existente.", 409);
-  if (body.plano) {
-    const { data: updated, error: planError } = await supabase.from("escolas")
-      .update({ plano_atual: body.plano }).eq("id", escolaId).select("id").maybeSingle();
-    if (planError || !updated) throw new CreateSchoolError("Escola registada, mas o plano não foi confirmado. Retome a configuração na lista de escolas.", 409);
-  }
-
+  if (!body.operation_id) throw new CreateSchoolError("Identificador da operação obrigatório.", 400);
+  const payload = await beginSchoolProvisioning(supabase, body, body.operation_id, null);
+  const escolaId = payload.escolaId ?? null;
+  const escolaNome = payload.escolaNome || body.nome;
   return {
     payload,
     escolaId,
@@ -118,7 +94,50 @@ export async function createSchoolCore(
     adminTelefone,
     adminNome,
     adminPapel,
+    operationId: body.operation_id,
   };
+}
+
+
+export async function beginSchoolProvisioning(supabase: RouteSupabase, body: CreateEscolaBody, operationId: string, requestId: string | null) {
+  const { data, error } = await (supabase as any).rpc("school_provisioning_begin", {
+    p_operation_id: operationId, p_request_id: requestId, p_nome: body.nome,
+    p_nif: body.nif?.replace(/\D/g, "") || null, p_endereco: body.endereco || null,
+    p_plano: body.plano || null, p_email: body.admin?.email?.trim().toLowerCase() || null,
+    p_admin_nome: body.admin?.nome || null, p_telefone: body.admin?.telefone || null,
+    p_papel: body.admin?.papel || "admin",
+  });
+  if (error) throw new CreateSchoolError(error.message, error.code === "42501" ? 403 : ["23505", "23514", "22023"].includes(error.code) ? 409 : 500);
+  if (data?.ok !== true || !data.escolaId) throw new CreateSchoolError("Criação não confirmada.", 500);
+  return data as CreateEscolaPayload;
+}
+
+async function resumeSchoolAdmin(req: Request, supabase: RouteSupabase, core: CreateSchoolCoreResult) {
+  const operationId = core.operationId;
+  if (!operationId || !core.adminEmail || !core.escolaId) throw new Error("Operação incompleta.");
+  const step = async (finalize: boolean) => {
+    const { data, error } = await (supabase as any).rpc("school_provisioning_admin_step", {
+      p_operation_id: operationId, p_finalize: finalize,
+    });
+    if (error || !data || data.escolaId !== core.escolaId) throw new Error(error?.message || "Operação não confirmada.");
+    return data as { complete: boolean; userId: string | null };
+  };
+  const before = await step(false);
+  if (before.complete) return { userId: before.userId, createdNew: false, password: null, alreadyCompleted: true };
+  let password: string | null = null;
+  if (!before.userId) {
+    password = generateStrongPassword(16);
+    // Trusted metadata binds the new, initially unprivileged identity to
+    // the durable operation. No password is stored in PostgreSQL or logs.
+    await callAuthAdminJob(req, "createUser", {
+      email: core.adminEmail, password, email_confirm: true,
+      user_metadata: { nome: core.adminNome || undefined, must_change_password: true },
+      app_metadata: { role: "encarregado", escola_id: core.escolaId, school_provisioning_id: operationId },
+    });
+  }
+  const after = await step(true);
+  if (!after.complete || !after.userId) throw new Error("Vínculo do administrador não confirmado.");
+  return { userId: after.userId, createdNew: Boolean(password), password, alreadyCompleted: false };
 }
 
 export async function finalizeSchoolAdminAndEmails(
@@ -130,15 +149,17 @@ export async function finalizeSchoolAdminAndEmails(
   const origin = new URL(request.url).origin;
   const actionLink = `${origin}`;
   const loginUrl = (process.env.KLASSE_AUTH_URL?.trim() || `${origin}/login`).replace(/\/$/, "");
-  const escolaPlano = body.plano ? parsePlanTier(body.plano) : null;
+  const plan = typeof core.payload.plano === 'string' ? core.payload.plano : body.plano;
+  const escolaPlano = plan ? parsePlanTier(plan) : null;
 
   let adminPassword: string | null = null;
   let adminUserCreated = false;
   let adminError: string | null = null;
+  let alreadyCompleted = false;
 
   if (core.adminEmail && core.escolaId) {
     try {
-      const provision = await ensureStaffUser(request, supabase, {
+      const provision = core.operationId ? await resumeSchoolAdmin(request, supabase, core) : await ensureStaffUser(request, supabase, {
         email: core.adminEmail,
         nome: core.adminNome,
         telefone: core.adminTelefone,
@@ -147,13 +168,14 @@ export async function finalizeSchoolAdminAndEmails(
       });
       adminPassword = provision.password;
       adminUserCreated = provision.createdNew;
+      alreadyCompleted = 'alreadyCompleted' in provision && provision.alreadyCompleted === true;
     } catch (e: unknown) {
       adminError = e instanceof Error ? e.message : "Falha ao provisionar admin";
     }
   }
 
   let onboardingEmailStatus: { attempted: boolean; ok: boolean; error?: string | null } = { attempted: false, ok: false };
-  if (core.adminEmail && !adminError) {
+  if (core.adminEmail && !adminError && !alreadyCompleted) {
     const { subject, html, text } = buildOnboardingEmail({
       escolaNome: core.escolaNome || "sua escola",
       onboardingUrl: actionLink,
@@ -165,7 +187,7 @@ export async function finalizeSchoolAdminAndEmails(
     onboardingEmailStatus = { attempted: true, ok: sent.ok, error: sent.ok ? null : sent.error };
   }
 
-  const accessEmailStatus = core.adminEmail && !adminError
+  const accessEmailStatus = core.adminEmail && !adminError && !alreadyCompleted
     ? await sendStaffAccessEmail({
         request,
         email: core.adminEmail,
@@ -193,6 +215,7 @@ export async function finalizeSchoolAdminAndEmails(
     adminUserCreated,
     adminError,
     adminProvisioned: Boolean(core.adminEmail && core.escolaId && !adminError),
+    credentialsRecoveryRequired: Boolean(core.operationId && !adminError && !adminPassword),
     actionLink,
     emailStatus: {
       onboarding: onboardingEmailStatus,

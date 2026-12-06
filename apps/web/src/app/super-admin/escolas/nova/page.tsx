@@ -90,10 +90,14 @@ function CriarEscolaForm() {
     try {
       setLoading(true);
 
+      const operationKey = `klasse.school-provisioning.${formData.nif}`;
+      const operationId = localStorage.getItem(operationKey) || crypto.randomUUID();
+      localStorage.setItem(operationKey, operationId);
       const res = await fetch("/api/escolas/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          operation_id: operationId,
           nome: formData.nome.trim(),
           nif: formData.nif || null,
           endereco: formData.endereco || null,
@@ -119,6 +123,7 @@ function CriarEscolaForm() {
         throw new Error(data.error || "Erro desconhecido ao criar escola.");
       }
 
+      localStorage.removeItem(operationKey);
       setCreationResult(data);
       workspace?.markChanged();
       setMsg({
@@ -335,7 +340,8 @@ function CriarEscolaForm() {
             <CardContent className="p-6 space-y-4">
               <h2 className="text-lg font-semibold">Escola registada. Acesso pendente.</h2>
               <p className="text-sm text-muted-foreground">{creationResult.adminError || "Confirme o administrador na gestão da escola."}</p>
-              <Button type="button" onClick={() => navigate('/super-admin/escolas')}>Ver escolas <ArrowRight size={16} /></Button>
+              <Button type="button" onClick={() => setCurrentStep(2)}>Retomar acesso <ArrowRight size={16} /></Button>
+              <Button type="button" variant="outline" onClick={() => navigate('/super-admin/escolas')}>Ver escolas</Button>
             </CardContent>
           </Card>
         )}
@@ -361,7 +367,7 @@ function CriarEscolaForm() {
                     <div className="space-y-1">
                       <p className="text-xs font-bold text-muted-foreground uppercase">Senha Temporária</p>
                       <p className="font-mono font-semibold text-emerald text-lg tracking-wider">
-                        {creationResult.adminPassword || "Já existente"}
+                        {creationResult.adminPassword || "Utilize a recuperação de senha"}
                       </p>
                     </div>
                   </div>
