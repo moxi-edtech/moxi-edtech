@@ -271,3 +271,52 @@ esquema efectivo, concorrência, rollback, idempotência e contratos da aplicaç
 HTTP autenticado real: **não executado, limitação aceite; não é teste aprovado**.
 Nenhuma nova funcionalidade, tabela ou personalização individual será acrescentada
 à PR para encerrar este P0. Não declarar produção pronta apenas pelo CI verde.
+
+## P0 — autorização efectiva de criação, edição e duplicação (06-12-2026)
+
+Revisão funcional `e61856a`. A consulta do catálogo em homologação e produção
+mostrou somente a política permissiva SELECT e a restritiva de polo em
+`public.turmas`: a escrita invoker estava bloqueada mesmo para gestor legítimo.
+Não alterar produção nesta intervenção.
+
+O candidato `curricular_cohort_turma_write_authorization_v1.sql` acrescenta
+INSERT/UPDATE para o tenant corrente, papel já autorizado pelo contrato de
+ofertas, ano activo e turma aberta. Mantém a política restritiva de polo.
+Os grants de escrita passam a enumerar os campos da criação/edição/duplicação;
+fecho, identidade e configuração docente não podem ser alterados pelo editor
+comum. O trigger de escolha canónico permanece activo. Sem nova política DELETE,
+sem novo SECURITY DEFINER e sem ampliar papéis de escrita de ofertas. O papel
+exacto de secretaria sem vínculo operacional equivalente continua sujeito ao
+resolvedor existente; não certificar novos papéis nesta intervenção.
+A duplicação usa o mesmo grupo de autorização de ofertas, não copia titular,
+regime ou duração docente (defaults da nova turma; configuração pela RPC própria).
+Alteração de contexto ou transição de status da turma pelo editor genérico fica
+bloqueada: a aprovação/regularização dos rascunhos legados precisa de operação
+académica própria com evidência, não uma escrita directa que contorne vínculos.
+
+Instalado incrementalmente em `klasse-homologacao` em transacção única:
+`20261206221518_curricular_cohort_turma_write_authorization_homologacao_v1`
+(candidato de autorização + substituição da RPC de duplicação, sem replay do
+restante lote). A fixture reproduzível
+`supabase/ops/tests/curricular_cohort_effective_authorization_v1.sql`
+foi executada duas vezes no PostgreSQL 17.12 efectivo: antes da instalação com
+DDL/DML revertido e depois da instalação com DML revertido. Ambas retornaram
+`EFFECTIVE_CURRICULAR_AUTHORIZATION_PASSED`.
+
+Evidência: matriz publicada com 10 linhas (duas alternativas de língua); 2 turmas
+geradas, 1 criada directamente, 1 editada (sala/capacidade), 1 duplicada; 9
+ofertas por turma. Retry idempotente, escolha directa recusada pelo trigger,
+escolha divergente pela RPC recusada, fecho directo recusado, alteração e
+duplicação por aluno recusadas, duplicação cross-tenant recusada. Conta e escola
+sintéticas, papel e claims locais à transacção, sem sessão HTTP. Rollback
+confirmado: zero turmas e zero utilizadores Auth após o teste. Catálogo confirma
+UPDATE nome permitido, UPDATE status_fecho e TRUNCATE negados ao authenticated,
+e ambos os triggers activos. O caso de polo restrito permanece coberto pelo
+fixture sintético do CI, não foi repetido no esquema efectivo nesta execução.
+
+A validação funcional de criação/edição comum/duplicação deixa de estar
+pendente no esquema efectivo. Não generalizar para todo escritor de ofertas,
+matrículas reais, aprovação de rascunhos legados ou todos os perfis. CI anterior
+(documental `d396dec`) 20/20, novo CI de `e61856a` pendente de conclusão no
+momento da alteração. HTTP autenticado real continua dispensado como gate,
+não executado. Sem merge ou deploy e sem alteração persistente de dados escolares.
