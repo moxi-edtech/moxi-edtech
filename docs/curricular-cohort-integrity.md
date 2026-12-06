@@ -154,3 +154,15 @@ RLS e identidade escola/curso/classe/ano/currículo publicado.
   `CURRICULAR_COHORT_TEMPLATE_INTEGRATION_PASSED` (A=EN/B=FR, alteração
   divergente bloqueada no sync, restauro idempotente e escritor a preferir
   o rascunho). Teste local, não é evidência de HTTP autenticado ou CI.
+
+## Decisão de simplificação — 06-12-2026
+
+A matriz comum (escola, curso, classe e ano) é a autoridade curricular.
+As turmas herdam as disciplinas comuns e escolhem uma alternativa por grupo;
+optativas individuais legítimas preservam o contrato existente. Não existe
+personalização arbitrária de disciplinas por turma. Ofertas históricas
+incompatíveis exigem revisão, sem cópia nem eliminação silenciosa. Duplicação
+herda a matriz e opções da turma, sem propagar ajustes curriculares divergentes.
+Os candidatos de ofertas adicionais foram retirados da linha activa. Manter
+criação, editor de classe, matrícula, publicação, duplicação e virada integrados
+com a resolução existente; homologar RLS e HTTP antes de promover.

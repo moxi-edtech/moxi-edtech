@@ -188,3 +188,28 @@ sinalizada para revisão em vez de ser trocada automaticamente. O writer
 não está instalado em homologação; sem ele, o editor mantém a leitura e
 recusa a escrita com 503. Continua a faltar a regularização automática de
 classes legadas com as duas alternativas materializadas.
+
+### Decisão de simplificação — 2026-12-06 (substitui os incrementos de oferta adicional)
+
+O currículo comum pertence à escola, curso, classe e ano lectivo. As turmas
+herdam a matriz publicada e escolhem apenas alternativas previstas nessa matriz.
+As optativas individuais legítimas continuam no contrato de matrícula.
+A edição de disciplinas, carga, períodos e classificação é transversal à classe.
+A escola mantém a personalização do currículo comum face ao catálogo.
+
+- Retirar da linha activa os três candidatos de marca/guard/avaliações de ofertas
+  personalizadas e as dependências. Os relatórios anteriores são evidência
+  histórica de trabalho substituído, não instruções de instalação. Não executar
+  DROP nem alterar dados reais.
+- Duplicar usando a resolução publicada, incluindo equivalência inequívoca entre
+  versões. Oferta histórica extra, ambígua ou incompatível bloqueia a cópia;
+  a origem fica intacta. Os campos curriculares vêm da matriz, não de ajustes
+  divergentes da origem. Não copiar docentes, resultados ou modelos congelados.
+- Manter o gerador existente de avaliações e os leitores de matrícula e
+  transferência sem a excepção de personalização por turma. Preservar histórico.
+- Backlog P0: regularização de turmas legadas, escritores directos, permissões,
+  escolha/sincronização/publicação concorrentes, paridade dos consumidores e
+  validação incremental PG17/RLS/HTTP. Sem gate adicional.
+
+Este incremento altera candidatos e fixtures, não o esquema instalado. CI do
+novo commit e homologação autenticada permanecem obrigatórios.

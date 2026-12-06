@@ -7,9 +7,7 @@ ALTER TABLE public.turmas ADD COLUMN ano_letivo integer DEFAULT 2026;
 ALTER TABLE public.matriculas ADD COLUMN aluno_id uuid, ADD COLUMN ano_letivo integer;
 CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid);
 CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid);
-CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT public.fid(10) $$;
 \ir ../../migration_candidates/curricular_cohort_resolution_v1.sql
-\ir ../../migration_candidates/curricular_turma_personalizada_v1.sql
 \ir ../../migration_candidates/curricular_cohort_enrollment_v1.sql
 
 BEGIN;
@@ -25,7 +23,7 @@ INSERT INTO public.turmas(id,escola_id,session_id,ano_letivo_id,classe_id,curso_
 VALUES(fid(240),fid(10),fid(30),fid(30),fid(202),fid(201),'ativo','ABERTO',jsonb_build_object('lingua_estrangeira',fid(210))),
 (fid(241),fid(10),fid(30),fid(30),fid(202),fid(201),'ativo','ABERTO',jsonb_build_object('lingua_estrangeira',fid(211))),
 (fid(242),fid(10),fid(30),fid(30),fid(202),fid(201),'ativo','ABERTO','{}');
-INSERT INTO public.turma_disciplinas(id,escola_id,turma_id,curso_matriz_id) VALUES(fid(250),fid(10),fid(240),fid(220)),(fid(252),fid(10),fid(240),fid(222)),
+INSERT INTO public.turma_disciplinas VALUES(fid(250),fid(10),fid(240),fid(220)),(fid(252),fid(10),fid(240),fid(222)),
 (fid(253),fid(10),fid(241),fid(220)); -- intentionally incompatible legacy offer
 CREATE TRIGGER trg_klasse_guard_matricula_turma_context BEFORE INSERT OR UPDATE OF turma_id,session_id,ano_letivo,escola_id,aluno_id,status
  ON public.matriculas FOR EACH ROW EXECUTE FUNCTION public.klasse_guard_matricula_turma_context_v1();
@@ -33,34 +31,6 @@ INSERT INTO public.matriculas(id,escola_id,turma_id,session_id,ativo,status,alun
 VALUES(fid(260),fid(10),fid(240),fid(30),true,'ativo',fid(230));
 
 SELECT set_config('request.test.actor',fid(1)::text,true);
--- An explicitly marked standalone subject from the same school/course/year is
--- readable; a rejected group member remains invalid even if similarly marked.
-DO $$ DECLARE r jsonb; BEGIN
- BEGIN
-  INSERT INTO public.curso_curriculos(id,escola_id,ano_letivo_id,status,curso_id,classe_id)
-    VALUES(fid(270),fid(10),fid(30),'archived',fid(201),fid(202));
-  INSERT INTO public.disciplinas_catalogo VALUES(fid(271),fid(10),'Oficina personalizada');
-  INSERT INTO public.curso_matriz(id,escola_id,curso_curriculo_id,disciplina_id,classe_id,curso_id,obrigatoria,ativo,grupo_opcao_turma)
-    VALUES(fid(272),fid(10),fid(270),fid(271),fid(202),fid(201),false,true,NULL);
-  INSERT INTO public.turma_disciplinas(id,escola_id,turma_id,curso_matriz_id,personalizada_turma)
-    VALUES(fid(273),fid(10),fid(240),fid(272),true),
-          (fid(274),fid(10),fid(240),fid(221),true);
-  IF NOT internal.curricular_oferta_personalizada_valida_v1(fid(10),fid(240),fid(273))
-     OR internal.curricular_oferta_personalizada_valida_v1(fid(10),fid(240),fid(274))
-     OR internal.curricular_oferta_personalizada_valida_v1(fid(11),fid(240),fid(273))
-  THEN RAISE EXCEPTION 'CUSTOM_OFFER_VALIDATION_WRONG'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM internal.matricula_curricular_offers_v1(fid(10),fid(260)) WHERE offering_id=fid(273))
-     OR EXISTS(SELECT 1 FROM internal.matricula_curricular_offers_v1(fid(10),fid(260)) WHERE offering_id=fid(274))
-  THEN RAISE EXCEPTION 'CUSTOM_ENROLLMENT_READER_WRONG'; END IF;
-  DELETE FROM public.turma_disciplinas WHERE id=fid(274);
-  r:=public.matricula_curricular_set_v1(fid(10),fid(260),NULL,ARRAY[fid(273)]);
-  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'items') j
-    WHERE j->>'offering_id'=fid(273)::text AND (j->>'selected')::boolean)
-  THEN RAISE EXCEPTION 'CUSTOM_ENROLLMENT_SELECTION_WRONG'; END IF;
-  RAISE EXCEPTION 'CUSTOM_FIXTURE_ROLLBACK' USING ERRCODE='P0C07';
- EXCEPTION WHEN SQLSTATE 'P0C07' THEN NULL;
- END;
-END $$;
 DO $$ BEGIN
  BEGIN
   INSERT INTO public.matriculas(id,escola_id,turma_id,session_id,ativo,status,aluno_id)
