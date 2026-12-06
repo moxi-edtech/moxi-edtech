@@ -65,7 +65,16 @@ export async function POST(request: Request) {
       }, { status: 409 });
     }
 
-    const health = await buildCutoverHealthReport(supabase, escolaId);
+    const health = await buildCutoverHealthReport(supabase, escolaId, {
+      from_session_id: parsed.data.from_session_id,
+      to_session_id: parsed.data.to_session_id,
+    });
+    if (!health.context_valid || !health.data_complete) {
+      return NextResponse.json({
+        ok: false, code: "CUTOVER_DIAGNOSTIC_INCOMPLETE",
+        error: "Não foi possível validar a origem e o destino com segurança. Reveja os anos seleccionados e tente novamente.",
+      }, { status: 409 });
+    }
     if (health.status === "BLOCKED" && parsed.data.cutover_mode !== "retroactive_pending") {
       return NextResponse.json(
         {
