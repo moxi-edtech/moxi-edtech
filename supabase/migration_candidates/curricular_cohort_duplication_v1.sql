@@ -1,7 +1,7 @@
 -- Apply after curricular_cohort_resolution_v1. No new curriculum writer:
 -- the existing AFTER INSERT hydration materializes the published offerings.
 BEGIN;
-CREATE FUNCTION public.duplicar_turmas_selectivas_v1(
+CREATE OR REPLACE FUNCTION public.duplicar_turmas_selectivas_v1(
   p_escola_id uuid, p_ano_letivo_id uuid, p_turmas jsonb
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
@@ -23,7 +23,7 @@ DECLARE
 BEGIN
   IF auth.uid() IS NULL OR p_escola_id IS NULL OR
      public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id OR
-     NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['admin_escola','secretaria','admin']),false)
+     NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['admin_escola','admin','admin_financeiro','admin_secretaria','diretor','super_admin','global_admin']),false)
   THEN RAISE EXCEPTION 'Sem permissão.' USING ERRCODE='42501'; END IF;
   IF jsonb_typeof(p_turmas) IS DISTINCT FROM 'array' OR p_turmas IS NULL THEN
     RAISE EXCEPTION 'Seleccione as turmas.' USING ERRCODE='22023'; END IF;
@@ -88,10 +88,10 @@ BEGIN
       RAISE EXCEPTION 'Reveja as disciplinas da turma original antes de duplicar.' USING ERRCODE='23514'; END IF;
     INSERT INTO public.turmas(escola_id,curso_id,classe_id,ano_letivo,ano_letivo_id,session_id,
       nome,turma_codigo,letra,turno,capacidade_maxima,status_validacao,opcoes_curriculares_turma,
-      is_classe_exame,regime_docencia,tempo_lectivo_minutos)
+      is_classe_exame)
     VALUES(p_escola_id,source.curso_id,source.classe_id,year_number,p_ano_letivo_id,p_ano_letivo_id,
       target_name,target_code,target_letter,source.turno,source.capacidade_maxima,'ativo',source.opcoes_curriculares_turma,
-      source.is_classe_exame,source.regime_docencia,source.tempo_lectivo_minutos)
+      source.is_classe_exame)
     RETURNING id INTO target_id;
     SELECT coalesce(array_agg(curso_matriz_id ORDER BY curso_matriz_id),'{}'::uuid[]) INTO actual
       FROM public.turma_disciplinas WHERE escola_id=p_escola_id AND turma_id=target_id;
