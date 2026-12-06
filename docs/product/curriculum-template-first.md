@@ -78,7 +78,15 @@ permanecem no backlog apresentado na PR até serem revistos com evidência próp
   evitando uma cópia que perderia disciplinas silenciosamente. A cópia automática
   dessas ofertas continua pendente.
 - Em PostgreSQL 17 descartável, `curricular_cohort_template_integration_v1.sql`
-  passou com o cenário novo de oferta sem matriz e sem escrita parcial. O teste
+  passou com o cenário de oferta extra e sem escrita parcial. O fixture anterior
+  usava um vínculo nulo que não representa o `NOT NULL` do esquema histórico;
+  o cenário foi substituído por uma oferta com vínculo válido à outra alternativa. O teste
   existente de concorrência entre matrícula e publicação também passou.
 - O fixture utiliza identidade e validador de publicação sintéticos; não prova RLS
   e permissões reais, HTTP autenticado nem aplicação dos candidatos em homologação.
+- Em `klasse-homologacao`, consulta apenas de leitura confirmou `curso_matriz_id`
+  obrigatório e ausência das funções de duplicação e resolução de opções. Sem os
+  candidatos instalados, não há teste autenticado ponta a ponta dessa versão.
+  Copiar uma oferta de outra alternativa como extra pode contradizer a escolha
+  curricular e os validadores de matrícula; distinguir essa divergência de uma
+  personalização legítima antes de permitir a cópia automática.

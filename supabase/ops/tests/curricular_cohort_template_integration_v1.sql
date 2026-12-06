@@ -111,11 +111,14 @@ BEGIN
    EXCEPTION WHEN unique_violation THEN NULL;
    END;
    IF EXISTS(SELECT 1 FROM public.turmas WHERE nome='Copy E') THEN RAISE EXCEPTION 'DUPLICATION_PARTIAL_WRITE'; END IF;
-   -- A legacy/custom offering without a published matrix identity must not
-   -- disappear silently from a newly created copy.
+   -- An additional offering from the other curricular alternative has a
+   -- valid matrix identity, but must not disappear silently in the copy.
    BEGIN
     INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id)
-      VALUES(aid(1),a,NULL);
+      SELECT aid(1),a,id FROM public.curso_matriz
+      WHERE escola_id=aid(1) AND curso_id=c AND disciplina_id=fr
+        AND curso_curriculo_id=(SELECT id FROM public.curso_curriculos
+          WHERE escola_id=aid(1) AND curso_id=c AND status='published');
     BEGIN
      PERFORM public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
        jsonb_build_object('origem_id',a,'nome','Copy Legacy','codigo','COPY-LEGACY','letra','L')));
