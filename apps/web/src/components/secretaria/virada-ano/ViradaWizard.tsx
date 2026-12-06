@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { 
   CheckCircle2, 
   ChevronRight, 
@@ -40,6 +40,7 @@ type StepIssue = {
 };
 
 type WizardPayload = {
+  source_session_id?: string;
   target_session_id?: string;
   [key: string]: unknown;
 };
@@ -74,10 +75,10 @@ const STEPS: Step[] = [
 ];
 
 const JOURNEY_STAGES = [
-  { title: "Dados de 2025", description: "Notas, frequência e dados académicos", macroStep: 0 },
+  { title: "Dados do ano de origem", description: "Notas, frequência e dados académicos", macroStep: 0 },
   { title: "Decisão RAA", description: "Aprovação, retenção, recurso ou conclusão", macroStep: 0 },
-  { title: "Fechar 2025", description: "Pautas, histórico e matrículas encerradas", macroStep: 0 },
-  { title: "Reservas 2026", description: "Criação em lote, ainda sem activação", macroStep: 1 },
+  { title: "Fechar ano de origem", description: "Pautas, histórico e matrículas encerradas", macroStep: 0 },
+  { title: "Reservas do próximo ano", description: "Criação em lote, ainda sem activação", macroStep: 1 },
   { title: "Turmas destino", description: "Aprovados avançam; retidos permanecem", macroStep: 1 },
   { title: "Activação final", description: "Dívida antiga bloqueia somente esta etapa", macroStep: 2 },
 ] as const;
@@ -102,33 +103,55 @@ export function ViradaWizard() {
   // Health Data
   const [health, setHealth] = useState<CutoverHealthReport | null>(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const savedSelection = useRef<WizardPayload>({});
+  const healthRequestId = useRef(0);
   const [fixingSessions, setFixingSessions] = useState(false);
 
   const { success, error: toastError } = useToast();
 
   const fetchHealth = useCallback(async () => {
+    const requestId = ++healthRequestId.current;
     setLoadingHealth(true);
+    setHealthError(null);
+    const selection = savedSelection.current;
+    const params = new URLSearchParams();
+    if (selection.source_session_id) params.set("from_session_id", selection.source_session_id);
+    if (selection.target_session_id) params.set("to_session_id", selection.target_session_id);
     try {
-      const res = await fetch("/api/secretaria/operacoes-academicas/virada/health", { cache: 'no-store' });
+      const res = await fetch(`/api/secretaria/operacoes-academicas/virada/health?${params.toString()}`, { cache: "no-store" });
       const json = (await res.json()) as HealthResponse;
-      if (json.ok && json.report) setHealth(json.report);
+      if (!res.ok || !json.ok || !json.report) throw new Error("diagnostic unavailable");
+      if (requestId === healthRequestId.current) setHealth(json.report);
+    } catch {
+      if (requestId === healthRequestId.current) {
+        setHealth(null);
+        setHealthError("Não foi possível verificar as pendências. Tente novamente.");
+      }
     } finally {
-      setLoadingHealth(false);
+      if (requestId === healthRequestId.current) setLoadingHealth(false);
     }
   }, []);
 
   // 1. Carregar Estado Persistente e Saúde
   useEffect(() => {
     const init = async () => {
-      const res = await fetch("/api/secretaria/operacoes-academicas/virada/wizard");
-      const json = (await res.json()) as WizardResponse;
-      if (json.ok && json.wizard) {
-        const restoredPayload = json.wizard.payload || {};
-        setCurrentStep(restoreStep(json.wizard.current_step, restoredPayload));
-        setPayload(restoredPayload);
+      try {
+        const res = await fetch("/api/secretaria/operacoes-academicas/virada/wizard");
+        const json = (await res.json()) as WizardResponse;
+        if (!res.ok || !json.ok) throw new Error("wizard unavailable");
+        if (json.wizard) {
+          const restoredPayload = json.wizard.payload || {};
+          savedSelection.current = restoredPayload;
+          setCurrentStep(restoreStep(json.wizard.current_step, restoredPayload));
+          setPayload(restoredPayload);
+        }
+        await fetchHealth();
+      } catch {
+        setHealthError("Não foi possível recuperar o progresso. Recarregue a página para tentar novamente.");
+      } finally {
+        setLoading(false);
       }
-      await fetchHealth();
-      setLoading(false);
     };
     init();
   }, [fetchHealth]);
@@ -143,19 +166,23 @@ export function ViradaWizard() {
         body: JSON.stringify({ current_step: step, payload: newPayload }),
       });
       const json = (await res.json()) as WizardResponse;
-      if (json.ok) {
-        if (!json.wizard) return;
-        setCurrentStep(step);
-        setPayload(json.wizard.payload ?? {});
-        if (step === 0) await fetchHealth();
-      }
+      if (!res.ok || !json.ok || !json.wizard) throw new Error("save failed");
+      const saved = json.wizard.payload ?? {};
+      const changed = saved.source_session_id !== savedSelection.current.source_session_id ||
+        saved.target_session_id !== savedSelection.current.target_session_id;
+      savedSelection.current = saved;
+      setCurrentStep(step);
+      setPayload(saved);
+      if (step === 0 || changed) await fetchHealth();
+    } catch {
+      toastError("Não foi possível guardar o progresso. Tente novamente.");
     } finally {
       setLoadingSaving(false);
     }
   };
 
   const sourceSessionId = String(
-    payload.source_session_id || health?.previous_year?.id || health?.active_year?.id || ""
+    payload.source_session_id || health?.source_year?.id || ""
   );
   const targetSessionId = String(payload.target_session_id || "");
   const cutoverAlreadyCompleted = payload.cutover_completed === true;
@@ -181,87 +208,38 @@ export function ViradaWizard() {
     if (!health) return [] as StepIssue[];
     const list: StepIssue[] = [];
 
-    health.blockers.forEach((blocker) => {
-        // 1. Session ID Null
-        if (blocker.includes("sem session_id")) {
-            list.push({
-                id: 'session_id_null',
-                label: blocker,
-                severity: 'critical',
-                action: { label: 'Vincular Automaticamente', handler: handleFixSessions, loading: fixingSessions }
-            });
-        }
-        // 2. No active year
-        else if (blocker.includes("Nenhum ano letivo ativo")) {
-            list.push({
-                id: 'no_active_year',
-                label: blocker,
-                severity: 'critical',
-                action: { 
-                    label: 'Configurar Ano Letivo', 
-                    handler: async () => { window.location.href = `/escola/${health.escola_id}/admin/configuracoes/estrutura`; }, 
-                    loading: false 
-                }
-            });
-        }
-        // 3. Past Data
-        else if (blocker.includes("anos PASSADOS")) {
-            list.push({
-                id: 'past_data',
-                label: blocker,
-                severity: 'critical',
-                action: { 
-                    label: 'Abrir Fechamento', 
-                    handler: async () => { window.location.href = `/escola/${health.escola_id}/admin/operacoes-academicas/fechamento-academico`; }, 
-                    loading: false 
-                }
-            });
-        }
-        // 4. Null year data
-        else if (blocker.includes("ano_letivo NULO")) {
-            list.push({
-                id: 'null_year',
-                label: blocker,
-                severity: 'critical',
-                action: { 
-                    label: 'Limpar Dados Órfãos', 
-                    handler: async () => { success("Funcionalidade de limpeza manual em desenvolvimento."); }, 
-                    loading: false 
-                }
-            });
-        }
-        // 5. Technical Errors
-        else if (blocker.includes("Falha técnica")) {
-            list.push({
-                id: 'tech_error',
-                label: blocker,
-                severity: 'critical',
-                action: { label: 'Tentar Novamente', handler: fetchHealth, loading: loadingHealth }
-            });
-        }
-        // Default (Unmapped)
-        else {
-            list.push({
-                id: Math.random().toString(),
-                label: blocker,
-                severity: 'critical'
-            });
-        }
-    });
+    for (const issue of health.issues ?? []) {
+      if (issue.severity !== "blocker") continue;
+      const entry: StepIssue = { id: issue.code, label: issue.message, severity: "critical" };
+      if (issue.code === "TURMA_SESSION_MISSING" || issue.code === "MATRICULA_SESSION_MISSING") {
+        entry.label = `${issue.count ?? 0} registo(s) sem vínculo ao ano lectivo.`;
+        entry.action = { label: "Corrigir vínculos", handler: handleFixSessions, loading: fixingSessions };
+      } else if (issue.code === "ACTIVE_YEAR_MISSING") {
+        entry.action = {
+          label: "Configurar ano lectivo",
+          handler: async () => { window.location.href = `/escola/${health.escola_id}/admin/configuracoes/estrutura`; },
+          loading: false,
+        };
+      } else if (issue.code === "DIAGNOSTIC_INCOMPLETE") {
+        entry.action = { label: "Tentar novamente", handler: fetchHealth, loading: loadingHealth };
+      }
+      list.push(entry);
+    }
+    // Legacy responses remain visible, but must not infer executable actions from text.
+    if (!health.issues) {
+      health.blockers.forEach((label, index) => list.push({ id: `legacy-${index}`, label, severity: "critical" }));
+    }
 
     return list;
   })();
 
   if (loading) return <div className="h-40 animate-pulse rounded-2xl bg-muted" />;
 
-  const hasTechnicalPreparationBlocker = health?.blockers.some((blocker) =>
-    blocker.includes("Falha técnica") ||
-    blocker.includes("Nenhum ano letivo ativo") ||
-    blocker.includes("sem session_id")
-  );
-  const canProceed = currentStep === 0
-    ? Boolean(payload.target_session_id) && !hasTechnicalPreparationBlocker
-    : true;
+  const hasTechnicalPreparationBlocker = !health || !health.data_complete || !health.context_valid ||
+    health.issues?.some((issue) => ["ACTIVE_YEAR_MISSING", "TURMA_SESSION_MISSING", "MATRICULA_SESSION_MISSING"].includes(issue.code));
+  const selectionMatches = Boolean(sourceSessionId && targetSessionId &&
+    health?.source_year?.id === sourceSessionId && health?.target_year?.id === targetSessionId);
+  const canProceed = !loadingHealth && selectionMatches && !hasTechnicalPreparationBlocker;
   const retroactivePending = payload.retroactive_pending === true;
 
   return (
@@ -340,7 +318,7 @@ export function ViradaWizard() {
             <div className="space-y-4 animate-in fade-in slide-in-from-bottom-3 duration-500">
                <div className="flex items-center justify-between mb-4">
                  <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Diagnóstico de Requisitos</h3>
-                 <button onClick={fetchHealth} disabled={loadingHealth} className="p-2 text-muted-foreground hover:text-foreground transition-all hover:bg-card rounded-xl shadow-sm">
+                 <button aria-label="Actualizar diagnóstico" onClick={fetchHealth} disabled={loadingHealth} className="p-2 text-muted-foreground hover:text-foreground transition-all hover:bg-card rounded-xl shadow-sm">
                     <RefreshCcw className={`h-4 w-4 ${loadingHealth ? 'animate-spin' : ''}`} />
                  </button>
                </div>
@@ -357,6 +335,7 @@ export function ViradaWizard() {
                  </span>
                </label>
 
+               {healthError && <p role="alert" className="rounded-xl border border-red-200 bg-card p-3 text-sm text-foreground">{healthError}</p>}
                {loadingHealth ? (
                  <div className="space-y-3">
                     {[1,2].map(i => <div key={i} className="h-16 bg-card/50 rounded-2xl border border-border animate-pulse" />)}
@@ -381,8 +360,8 @@ export function ViradaWizard() {
                                         </div>
                                         <div>
                                             <p className="text-sm font-bold text-foreground leading-snug">{issue.label}</p>
-                                            <p className={`text-[10px] uppercase font-black tracking-widest mt-1 ${retroactivePending ? "text-blue-600" : "text-amber-600"}`}>
-                                              {retroactivePending ? "Pendência acompanhada após a virada" : "Bloqueador de Virada"}
+                                            <p className="mt-1 text-xs font-medium text-amber-600">
+                                              Requer validação antes da conclusão
                                             </p>
                                         </div>
                                     </div>
