@@ -908,7 +908,7 @@ export default function TurmasListClient({
 
   // Selection state (Fase 3)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const canDuplicate = !roleLoading && ["admin", "operacoes", "secretaria", "superadmin"].includes(userRole ?? "");
+  const canDuplicate = canManagePedagogy;
   const [duplicateRows, setDuplicateRows] = useState<{origem_id:string; origem:string; nome:string; codigo:string; letra:string}[] | null>(null);
   const [duplicateYear, setDuplicateYear] = useState("");
   const [duplicateBusy, setDuplicateBusy] = useState(false);
@@ -1447,7 +1447,14 @@ export default function TurmasListClient({
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-6 pb-24`}>
 
-      {/* ... (Header, KPIs, Pending banner) ... */}
+      {canManagePedagogy && (
+        <div className="flex justify-end">
+          <button type="button" onClick={()=>{setEditingTurma(null);setShowForm(true);}}
+            className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95">
+            <Plus size={16}/> Nova turma
+          </button>
+        </div>
+      )}
 
       {!roleLoading && !canManagePedagogy && (userRole === "secretaria" || userRole === "financeiro") && (
         <div className="flex items-start gap-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
@@ -1842,7 +1849,7 @@ export default function TurmasListClient({
       {/* ── Form modal ──────────────────────────────────────────────────────── */}
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-card rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200">
+          <div className="bg-card rounded-xl shadow-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto animate-in zoom-in-95 duration-200">
             <div className="px-6 py-4 border-b border-border flex justify-between items-center bg-muted">
               <h3 className="font-bold text-lg text-foreground">
                 {editingTurma ? "Editar Turma" : "Nova Turma"}
