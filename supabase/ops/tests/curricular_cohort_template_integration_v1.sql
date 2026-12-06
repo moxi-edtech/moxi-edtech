@@ -45,6 +45,7 @@ INSERT INTO public.curriculum_preset_subjects VALUES
 (aid(812),'fixture_cohort','10ª Classe','Matemática',4,true,true),
 (aid(813),'fixture_cohort','10ª Classe','Facultativa',2,false,true);
 INSERT INTO public.anos_letivos VALUES(aid(814),aid(1),2027,false,now());
+INSERT INTO public.disciplinas_catalogo(id,escola_id,nome) VALUES(aid(981),aid(1),'Oficina personalizada');
 BEGIN;
 SELECT set_config('app.school',aid(1)::text,true),set_config('app.uid',aid(1000)::text,true);
 SET LOCAL ROLE authenticated;
@@ -106,6 +107,27 @@ BEGIN
    IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
        WHERE td.escola_id=aid(1) AND td.turma_id=ta AND cm.disciplina_id=en AND td.carga_horaria_semanal=7 AND td.entra_no_horario=false)
    THEN RAISE EXCEPTION 'DUPLICATION_PERSONALIZATION_LOST'; END IF;
+   BEGIN
+    INSERT INTO public.curso_curriculos(id,escola_id,curso_id,ano_letivo_id,classe_id,version,status)
+      VALUES(aid(980),aid(1),c,aid(10),cl,98,'draft');
+    INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,obrigatoria,ativo,grupo_opcao_turma)
+      VALUES(aid(982),aid(1),c,cl,aid(981),aid(980),false,true,NULL);
+    UPDATE public.curso_curriculos SET status='archived' WHERE id=aid(980);
+    INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,professor_id,carga_horaria_semanal,
+      classificacao,periodos_ativos,entra_no_horario,conta_para_media_med,personalizada_turma)
+      VALUES(aid(1),a,aid(982),aid(1000),5,'optativa',ARRAY[1,2],false,false,true);
+    dup:=public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
+      jsonb_build_object('origem_id',a,'nome','Copy Custom','codigo','COPY-CUSTOM','letra','H')));
+    IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td
+      WHERE td.escola_id=aid(1) AND td.turma_id=(dup->'turmas'->0->>'id')::uuid
+        AND td.curso_matriz_id=aid(982) AND td.personalizada_turma AND td.professor_id IS NULL
+        AND td.carga_horaria_semanal=5 AND td.periodos_ativos=ARRAY[1,2]
+        AND td.entra_no_horario=false AND td.conta_para_media_med=false
+        AND internal.curricular_oferta_personalizada_valida_v1(aid(1),td.turma_id,td.id))
+    THEN RAISE EXCEPTION 'DUPLICATION_CUSTOM_OFFER_LOST'; END IF;
+    RAISE EXCEPTION 'FIXTURE_CUSTOM_ROLLBACK' USING ERRCODE='P0C08';
+   EXCEPTION WHEN SQLSTATE 'P0C08' THEN NULL;
+   END;
    -- A stale version with identical matrix semantics can be mapped to the
    -- published identity without copying operational records.
    BEGIN

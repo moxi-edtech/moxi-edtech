@@ -147,3 +147,14 @@ A duplicação de ofertas adicionais, a escrita autorizada e auditada da marca,
 geração de avaliações e demais consumidores continuam pendentes. Este código
 é candidato local; não foi instalado em homologação e o fixture não comprova
 RLS efectivo nem HTTP autenticado.
+
+### Duplicação de ofertas adicionais — candidato local
+
+A função candidata copia ofertas marcadas que passem a validação de contexto e
+não correspondam a disciplina da matriz publicada. A cópia não transfere o
+professor; preserva os campos editáveis e confirma a oferta na mesma transacção.
+O fixture PostgreSQL 17 passou com uma oferta adicional legítima e alternativa
+rejeitada marcada. A marca ainda não tem escrita autorizada e auditada, e a
+geração de avaliações e os demais consumidores ainda não foram integrados.
+Não instalar este candidato isoladamente: falta homologação com esquema, RLS e
+permissões reais e o fluxo académico completo.

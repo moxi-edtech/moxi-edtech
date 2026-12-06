@@ -14,6 +14,8 @@ DECLARE
   actual uuid[];
   source_actual uuid[];
   source_count integer;
+  custom_count integer;
+  copied_count integer;
   results jsonb:='[]'::jsonb;
   course_id uuid;
   year_number integer;
@@ -68,6 +70,12 @@ BEGIN
       AND (lower(btrim(coalesce(t.turma_codigo,'')))=lower(target_code)
       OR (t.curso_id=source.curso_id AND t.classe_id=source.classe_id AND t.turno=source.turno AND lower(btrim(t.nome))=lower(target_name))))
     THEN RAISE EXCEPTION 'Já existe uma turma com esta designação ou código.' USING ERRCODE='23505'; END IF;
+    PERFORM 1 FROM public.turma_disciplinas td
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id ORDER BY td.id FOR SHARE;
+    IF EXISTS(SELECT 1 FROM public.turma_disciplinas td
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND td.personalizada_turma
+        AND NOT internal.curricular_oferta_personalizada_valida_v1(p_escola_id,source.id,td.id))
+    THEN RAISE EXCEPTION 'Reveja as disciplinas da turma original antes de duplicar.' USING ERRCODE='23514'; END IF;
     expected:=internal.curricular_cohort_matrix_ids_v1(p_escola_id,source.id,NULL);
     SELECT coalesce(array_agg(mapped.id ORDER BY mapped.id),'{}'::uuid[]) INTO source_actual
       FROM public.turma_disciplinas td
@@ -79,9 +87,9 @@ BEGIN
           AND (newm.id=oldm.id OR (to_jsonb(oldm)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
             IS NOT DISTINCT FROM (to_jsonb(newm)-ARRAY['id','curso_curriculo_id','created_at','ordem']))
       ) mapped ON true
-      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id;
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND NOT td.personalizada_turma;
     SELECT count(*) INTO source_count FROM public.turma_disciplinas td
-      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id;
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND NOT td.personalizada_turma;
     IF cardinality(expected)=0 OR source_count<>cardinality(expected) OR source_actual IS DISTINCT FROM expected THEN
       RAISE EXCEPTION 'Reveja as disciplinas da turma original antes de duplicar.' USING ERRCODE='23514'; END IF;
     INSERT INTO public.turmas(escola_id,curso_id,classe_id,ano_letivo,ano_letivo_id,session_id,
@@ -98,9 +106,6 @@ BEGIN
     -- Copy only editable offering metadata, never teacher assignments,
     -- assessment identities, model IDs or frozen snapshots. The INSERT
     -- trigger resolves a fresh assessment contract from the published matrix.
-    PERFORM 1 FROM public.turma_disciplinas td
-      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id
-        ORDER BY td.id FOR SHARE;
     UPDATE public.turma_disciplinas b
        SET carga_horaria_semanal=coalesce(a.carga_horaria_semanal,b.carga_horaria_semanal),
            classificacao=coalesce(a.classificacao,b.classificacao),
@@ -130,6 +135,20 @@ BEGIN
       IS DISTINCT FROM
           (b.carga_horaria_semanal,b.classificacao,b.periodos_ativos,b.entra_no_horario,b.conta_para_media_med))
     THEN RAISE EXCEPTION 'Não foi possível preservar os ajustes da turma.' USING ERRCODE='23514'; END IF;
+    SELECT count(*) INTO custom_count FROM public.turma_disciplinas td
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND td.personalizada_turma;
+    INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,professor_id,
+      carga_horaria_semanal,classificacao,periodos_ativos,entra_no_horario,conta_para_media_med,personalizada_turma)
+    SELECT td.escola_id,target_id,td.curso_matriz_id,NULL,td.carga_horaria_semanal,td.classificacao,
+      td.periodos_ativos,td.entra_no_horario,td.conta_para_media_med,true
+      FROM public.turma_disciplinas td
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND td.personalizada_turma
+        AND internal.curricular_oferta_personalizada_valida_v1(p_escola_id,source.id,td.id);
+    GET DIAGNOSTICS copied_count=ROW_COUNT;
+    IF copied_count<>custom_count OR EXISTS(SELECT 1 FROM public.turma_disciplinas td
+      WHERE td.escola_id=p_escola_id AND td.turma_id=target_id AND td.personalizada_turma
+        AND NOT internal.curricular_oferta_personalizada_valida_v1(p_escola_id,target_id,td.id))
+    THEN RAISE EXCEPTION 'Não foi possível preservar as disciplinas personalizadas.' USING ERRCODE='23514'; END IF;
     results:=results||jsonb_build_array(jsonb_build_object('id',target_id,'nome',target_name,'origem_id',source.id));
   END LOOP;
   RETURN jsonb_build_object('ok',true,'turmas',results,'total',jsonb_array_length(results));
