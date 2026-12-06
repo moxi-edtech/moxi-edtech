@@ -19,8 +19,6 @@ DECLARE
   v_turma_nome_final text;
   v_quantidade int;
   v_capacidade_maxima int := (p_generation_params->>'capacidadeMaxima')::int;
-  v_curso_matriz_item record;
-  v_modelo_avaliacao_id uuid;
   v_existing_audit bigint;
   v_existing_details jsonb;
   v_missing_classes text[];
@@ -186,37 +184,10 @@ BEGIN
 
         IF v_turma_id IS NOT NULL THEN
           v_new_turmas_count := v_new_turmas_count + 1;
-          FOR v_curso_matriz_item IN
-            SELECT cm.id, cm.disciplina_id, cm.classe_id, cm.conta_para_media_med, dc.aplica_modelo_avaliacao_id
-            FROM public.curso_matriz cm
-            JOIN public.disciplinas_catalogo dc
-              ON dc.id = cm.disciplina_id AND dc.escola_id = cm.escola_id
-            WHERE cm.escola_id = p_escola_id
-              AND cm.curso_curriculo_id = v_published_curriculo_id
-              AND cm.classe_id = (v_turma_data->>'classeId')::uuid
-              AND cm.ativo IS TRUE
-              AND cm.id=ANY(internal.curricular_cohort_matrix_ids_v1(p_escola_id,v_turma_id,v_published_curriculo_id))
-          LOOP
-            INSERT INTO public.turma_disciplinas (
-              escola_id,
-              turma_id,
-              curso_matriz_id,
-              professor_id,
-              modelo_avaliacao_id,
-              conta_para_media_med
-            )
-            VALUES (
-              p_escola_id,
-              v_turma_id,
-              v_curso_matriz_item.id,
-              null,
-              v_curso_matriz_item.aplica_modelo_avaliacao_id,
-              COALESCE(v_curso_matriz_item.conta_para_media_med, true)
-            )
-            ON CONFLICT (escola_id, turma_id, curso_matriz_id) DO NOTHING;
-            -- Count materialized offerings below, including those created by the trigger.
-          END LOOP;
+          -- The canonical AFTER INSERT hydration owns the offering rows.
+          -- No independent writer, including for ungrouped courses.
           SELECT count(*)::integer INTO v_after_offers FROM public.turma_disciplinas td WHERE td.escola_id=p_escola_id AND td.turma_id=v_turma_id;
+          IF v_after_offers=0 THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
           v_new_turma_disciplinas_count:=v_new_turma_disciplinas_count+v_after_offers;
           v_generated:=v_generated||jsonb_build_array(jsonb_build_object('id',v_turma_id,'nome',v_turma_nome_final,'disciplinas_count',v_after_offers));
         ELSE
@@ -294,38 +265,11 @@ BEGIN
 
             IF v_turma_id IS NOT NULL THEN
               v_new_turmas_count := v_new_turmas_count + 1;
-              FOR v_curso_matriz_item IN
-                SELECT cm.id, cm.disciplina_id, cm.classe_id, cm.conta_para_media_med, dc.aplica_modelo_avaliacao_id
-                FROM public.curso_matriz cm
-                JOIN public.disciplinas_catalogo dc
-                  ON dc.id = cm.disciplina_id AND dc.escola_id = cm.escola_id
-                WHERE cm.escola_id = p_escola_id
-                  AND cm.curso_curriculo_id = v_published_curriculo_id
-                  AND cm.classe_id = (v_turma_data->>'classeId')::uuid
-              AND cm.ativo IS TRUE
-              AND cm.id=ANY(internal.curricular_cohort_matrix_ids_v1(p_escola_id,v_turma_id,v_published_curriculo_id))
-              LOOP
-                INSERT INTO public.turma_disciplinas (
-                  escola_id,
-                  turma_id,
-                  curso_matriz_id,
-                  professor_id,
-                  modelo_avaliacao_id,
-                  conta_para_media_med
-                )
-                VALUES (
-                  p_escola_id,
-                  v_turma_id,
-                  v_curso_matriz_item.id,
-                  null,
-                  v_curso_matriz_item.aplica_modelo_avaliacao_id,
-                  COALESCE(v_curso_matriz_item.conta_para_media_med, true)
-                )
-                ON CONFLICT (escola_id, turma_id, curso_matriz_id) DO NOTHING;
-                -- Count materialized offerings below, including those created by the trigger.
-              END LOOP;
+              -- The canonical AFTER INSERT hydration owns the offering rows.
+              -- No independent writer, including for ungrouped courses.
               SELECT count(*)::integer INTO v_after_offers FROM public.turma_disciplinas td WHERE td.escola_id=p_escola_id AND td.turma_id=v_turma_id;
-              v_new_turma_disciplinas_count:=v_new_turma_disciplinas_count+v_after_offers;
+              IF v_after_offers=0 THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
+          v_new_turma_disciplinas_count:=v_new_turma_disciplinas_count+v_after_offers;
               v_generated:=v_generated||jsonb_build_array(jsonb_build_object('id',v_turma_id,'nome',v_turma_nome_final,'disciplinas_count',v_after_offers));
             ELSE
               IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id AND t.classe_id=(v_turma_data->>'classeId')::uuid AND t.ano_letivo_id=v_ano_letivo_id AND t.nome=v_turma_nome_final AND t.turno=v_turno AND t.opcoes_curriculares_turma=v_choices)
@@ -381,4 +325,24 @@ BEGIN
   );
 END;
 $function$;
+CREATE OR REPLACE FUNCTION public.gerar_turmas_from_curriculo(
+ p_escola_id uuid,p_curso_id uuid,p_ano_letivo integer,p_generation_params jsonb
+) RETURNS TABLE(turma_id uuid,turma_nome text,disciplinas_criadas integer)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $legacy$
+DECLARE r jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR p_escola_id IS NULL
+   OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+   OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['admin','admin_escola']),false)
+ THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501'; END IF;
+ r:=public.gerar_turmas_from_curriculo(p_escola_id,p_curso_id,p_ano_letivo,p_generation_params,gen_random_uuid()::text);
+ RETURN QUERY SELECT (j->>'id')::uuid,j->>'nome',(j->>'disciplinas_count')::integer
+ FROM jsonb_array_elements(r->'turmas') j;
+END;
+$legacy$;
+REVOKE ALL ON FUNCTION public.gerar_turmas_from_curriculo(uuid,uuid,integer,jsonb) FROM PUBLIC,anon;
+REVOKE ALL ON FUNCTION public.gerar_turmas_from_curriculo(uuid,uuid,integer,jsonb,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.gerar_turmas_from_curriculo(uuid,uuid,integer,jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.gerar_turmas_from_curriculo(uuid,uuid,integer,jsonb,text) TO authenticated;
 COMMIT;
