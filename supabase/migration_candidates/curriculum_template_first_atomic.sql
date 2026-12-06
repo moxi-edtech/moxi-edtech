@@ -557,6 +557,11 @@ BEGIN
     OR NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_year AND y.escola_id=p_escola_id)
   THEN RAISE EXCEPTION 'ANO_LECTIVO_INVALIDO'; END IF;
 
+  IF (SELECT count(*) FROM public.curso_curriculos cc
+    WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
+      AND cc.ano_letivo_id=v_year AND cc.status='draft') > 1
+  THEN RAISE EXCEPTION 'CURRICULO_RASCUNHOS_AMBIGUOS'; END IF;
+
   SELECT cc.id INTO v_draft FROM public.curso_curriculos cc
     WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
       AND cc.ano_letivo_id=v_year AND cc.status='draft'
@@ -589,7 +594,7 @@ BEGIN
   GET DIAGNOSTICS v_rows=ROW_COUNT;
   IF v_rows=0 THEN RAISE EXCEPTION 'CURRICULO_BASE_VAZIO'; END IF;
   RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',true);
-END
+END;
 $draft$;
 REVOKE ALL ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid) TO authenticated;
