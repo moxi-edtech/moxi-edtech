@@ -111,6 +111,22 @@ BEGIN
    EXCEPTION WHEN unique_violation THEN NULL;
    END;
    IF EXISTS(SELECT 1 FROM public.turmas WHERE nome='Copy E') THEN RAISE EXCEPTION 'DUPLICATION_PARTIAL_WRITE'; END IF;
+   -- A legacy/custom offering without a published matrix identity must not
+   -- disappear silently from a newly created copy.
+   BEGIN
+    INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id)
+      VALUES(aid(1),a,NULL);
+    BEGIN
+     PERFORM public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
+       jsonb_build_object('origem_id',a,'nome','Copy Legacy','codigo','COPY-LEGACY','letra','L')));
+     RAISE EXCEPTION 'DUPLICATION_EXTRA_OFFERING_ACCEPTED';
+    EXCEPTION WHEN check_violation THEN
+     IF SQLERRM <> 'Reveja as disciplinas da turma original antes de duplicar.' THEN RAISE; END IF;
+    END;
+    IF EXISTS(SELECT 1 FROM public.turmas WHERE nome='Copy Legacy') THEN RAISE EXCEPTION 'DUPLICATION_EXTRA_OFFERING_PARTIAL'; END IF;
+    RAISE EXCEPTION 'FIXTURE_EXTRA_OFFERING_ROLLBACK' USING ERRCODE='P0C05';
+   EXCEPTION WHEN SQLSTATE 'P0C05' THEN NULL;
+   END;
    BEGIN
     PERFORM public.duplicar_turmas_selectivas_v1(aid(2),aid(10),jsonb_build_array(jsonb_build_object('origem_id',a,'nome','Denied','codigo','DENIED','letra','Z')));
     RAISE EXCEPTION 'DUPLICATION_TENANT_ACCEPTED';

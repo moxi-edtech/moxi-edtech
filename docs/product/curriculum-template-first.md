@@ -70,3 +70,15 @@ Os candidatos SQL permanecem sujeitos a validação incremental, permissões e R
 homologação autenticada e aos gates de merge. A existência dos testes não comprova
 que foram executados neste levantamento. Os restantes itens dos Sprints 0–10
 permanecem no backlog apresentado na PR até serem revistos com evidência própria.
+
+### Validação local posterior — duplicação
+
+- O candidato compara agora todas as ofertas da origem com a matriz esperada.
+  Oferta adicional ou legada sem identidade correspondente bloqueia a duplicação,
+  evitando uma cópia que perderia disciplinas silenciosamente. A cópia automática
+  dessas ofertas continua pendente.
+- Em PostgreSQL 17 descartável, `curricular_cohort_template_integration_v1.sql`
+  passou com o cenário novo de oferta sem matriz e sem escrita parcial. O teste
+  existente de concorrência entre matrícula e publicação também passou.
+- O fixture utiliza identidade e validador de publicação sintéticos; não prova RLS
+  e permissões reais, HTTP autenticado nem aplicação dos candidatos em homologação.

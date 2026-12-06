@@ -69,9 +69,8 @@ BEGIN
     THEN RAISE EXCEPTION 'Já existe uma turma com esta designação ou código.' USING ERRCODE='23505'; END IF;
     expected:=internal.curricular_cohort_matrix_ids_v1(p_escola_id,source.id,NULL);
     SELECT coalesce(array_agg(td.curso_matriz_id ORDER BY td.curso_matriz_id),'{}'::uuid[]) INTO source_actual
-      FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
-      JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id
-      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND cm.ativo AND cc.status='published';
+      FROM public.turma_disciplinas td
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id;
     IF cardinality(expected)=0 OR source_actual IS DISTINCT FROM expected THEN
       RAISE EXCEPTION 'Reveja as disciplinas da turma original antes de duplicar.' USING ERRCODE='23514'; END IF;
     INSERT INTO public.turmas(escola_id,curso_id,classe_id,ano_letivo,ano_letivo_id,session_id,
