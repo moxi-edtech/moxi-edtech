@@ -1,0 +1,32 @@
+# Integridade das opções curriculares por turma — matrícula primeiro
+
+Estado: Sprint 0, diagnóstico e contrato de implementação; sem alterações funcionais ou promoção.
+Data: 2026-12-06.
+
+## Regra de negócio
+Em grupos exclusivos organizados por turma (ex.: Inglês/Francês), a secretaria escolhe a opção na matrícula antes da turma. A escolha limita as turmas disponíveis; a matrícula herda a oferta efectiva da turma. Nunca seleccionar as duas alternativas, nem misturar alunos com opções diferentes na mesma turma. A escola não deve configurar a opção individual de cada aluno depois da matrícula. Para currículos sem grupos exclusivos, manter o fluxo actual sem passos adicionais. Quando só existe uma alternativa válida, pré-seleccionar e apresentar de forma clara. Não equiparar toda disciplina não obrigatória a um grupo exclusivo; a selecção individual já existente permanece para casos legítimos fora desses grupos.
+
+## Evidência e mecanismos a reutilizar
+- Auditoria de leitura do Supabase: 139 turmas registadas, zero registos em internal.matricula_curricular_opcoes, gate internal.matricula_curricular_enabled_v1() activo. Três ofertas não obrigatórias, numa turma, classificadas core (Geografia, História e Educação Visual e Plástica). Nenhuma turma com Inglês e Francês simultâneos pela heurística de nome; não é prova de equivalência curricular. Quatro configurações linguísticas escolares nulas. Não fazer backfill por nome nem alterar as três ofertas sem confirmação da escola.
+- curso_curriculos, curso_matriz e turma_disciplinas continuam fontes canónicas da publicação e oferta. A configuração escolar de língua estrangeira (20271204030100_lingua_estrangeira_config.sql) não representa múltiplas línguas por escola e não deve ser reinterpretada como escolha da turma.
+- tg_fill_turma_disciplinas e curriculo_sync_published_offerings inserem matriz activa/publicada sem filtrar escolha exclusiva; reconciliar ambos, incluindo curriculo_rebuild_turma_disciplinas e curriculo_create_avaliacoes_for_turmas. Referência: 20261130181918_curriculum_publication_integrity.sql e raa_assessment_model_default_readers_v1.sql.
+- Reutilizar useMatriculaLogic.ts (carrega /api/secretaria/turmas-simples; confirmação de candidatura actualmente envia turma_id), vw_turmas_para_matricula, matricula_criar_confirmar_por_turma_v1 e klasse_guard_matricula_turma_context_v1 (20271029150000_enrollment_context_atomic_authorized_create.sql). Inventariar todos os chamadores efectivos antes de alterar contrato RPC.
+- Reaproveitar internal.matricula_curricular_eligible_v1, matricula_curricular_offers_v1, matricula_curricular_set_v1, guard de movimento/evidência, CurricularSelectionDialog.tsx e mecanismos existentes de publicação. Não permitir que a RPC de selecção individual desmarque a opção exclusiva herdada.
+- Importação CRM/tradicional já possui lingua_estrangeira e disciplina_opcional declaradas; resolver apenas mediante ID válido e revisão explícita, sem transformar texto importado em autoridade. Reutilizar rematricula_em_massa, transferir_matricula e os fluxos de correcção de classe; não criar escritores paralelos. Proteger finanças e evidências.
+
+## Ordem de implementação
+1. Definir contrato canónico para grupo exclusivo na matriz publicada e escolha da turma, com identidade estável entre versões; aproveitar qualquer estrutura equivalente encontrada. Não duplicar cursos, matrizes, ofertas, configurações escolares nem criar selecções individuais redundantes. Uma eventual extensão mínima do esquema exige verificar equivalentes e FKs por escola/curso/classe/ano/versão. Definir estados incompletos sem inventar defaults.
+2. Implementar resolução/validação da oferta na criação de turma e sincronização/publicação. Turma activa com grupo obrigatório deve ter exactamente uma opção válida. Preservar IDs e dependências históricas; bloquear alteração incompatível após evidências. Serializar com os locks canónicos e preservar atomicidade.
+3. Matrícula: curso/classe/ano → opção curricular → turmas compatíveis (disponibilidade, capacidade e turno) → confirmação. Reset da turma e orçamento ao mudar opção/contexto; proteger contra respostas fora de ordem. Sem opções, manter fluxo; sem turma compatível, mensagem accionável sem fallback. Validar opção e turma no servidor e na transacção final, não apenas na UI. Não confiar em texto do cliente ou em candidatura preferencial incompatível; guardar intenção no fluxo existente quando necessária, sem segunda fonte de participação.
+4. Importação, candidatura, rematrícula, transferências e correcção de classe devem usar a mesma regra, incluindo validação de DML e concorrência. Para mudança de língua, procedimento explícito e protecção de notas/pautas/frequências. Rematrícula resolve a opção pelo currículo de destino, nunca copia UUID de oferta de ano anterior.
+5. Professores, horários, avaliações, frequência, pautas, boletins e progressão consomem a oferta efectiva; não frequentar não é falta/zero. Integrar diagnóstico de encerramento do ano, bloqueando grupo inválido ou incompleto e oferecendo acção de regularização. Não reemitir documentos históricos automaticamente.
+
+## Critérios de aceitação e testes
+- Turmas A (Inglês) e B (Francês) da mesma classe/curso/ano: seleccionar Inglês mostra A, seleccionar Francês mostra B; API com turma incompatível rejeitada sem efeitos financeiros, matrícula parcial ou notas.
+- Opção inexistente, ID de outro tenant/curso/classe/ano, grupo sem escolha ou escolha dupla: falha fechada. Currículo sem grupo continua igual. Disciplina individual legítima não regressa.
+- Nova publicação, nova versão e rebuild repetidos preservam a escolha e não recriam alternativa excluída; avaliações apenas nas ofertas efectivas.
+- Transferência, correcção de classe, importação em massa e rematrícula validam o mesmo contexto; preservação das evidências, recibos e bolsas; rollback e idempotência.
+- Concorrência matrícula x mudança de oferta/publicação/última vaga, isolamento multi-tenant e RLS/grants/RPC autenticadas; fixtures PG17 e HTTP em homologação, typecheck e UI responsiva. Sem replay de migrações financeiras históricas.
+- Encerramento e virada anual: sem pendências artificiais de disciplina não frequentada e sem perda de histórico.
+
+Não implementar gate paralelo nem activar novas regras globais antes de homologar os dados existentes. Nenhuma migração aplicada nesta fase.
