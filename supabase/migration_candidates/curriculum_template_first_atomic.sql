@@ -85,6 +85,18 @@ BEGIN
 
   v_label := coalesce(nullif(trim(p_custom_data->>'label'), ''), nullif(trim(v_course_name), ''), v_course_code);
 
+  -- Resolve the existing school course by its stable model or official code.
+  -- Reject ambiguity rather than attach a global model to an unrelated course.
+  IF (SELECT count(*) FROM public.cursos c
+      WHERE c.escola_id=v_escola_id AND
+        (c.curriculum_key=p_preset_key OR c.codigo=v_course_code OR c.course_code=v_course_code)) > 1
+  THEN RAISE EXCEPTION 'DATA: Identidade de curso ambígua.'; END IF;
+
+  SELECT c.id INTO v_curso_id FROM public.cursos c
+    WHERE c.escola_id=v_escola_id AND
+      (c.curriculum_key=p_preset_key OR c.codigo=v_course_code OR c.course_code=v_course_code)
+    FOR UPDATE;
+  IF v_curso_id IS NULL THEN
   INSERT INTO public.cursos (
     escola_id,
     nome,
@@ -111,11 +123,12 @@ BEGIN
   ON CONFLICT (escola_id, codigo) DO NOTHING
   RETURNING id INTO v_curso_id;
 
-  -- The course row serializes installation and draft creation.
-  SELECT c.id INTO v_curso_id
-  FROM public.cursos c
-  WHERE c.escola_id = v_escola_id AND c.codigo = v_course_code
-  FOR UPDATE;
+    SELECT c.id INTO v_curso_id FROM public.cursos c
+      WHERE c.escola_id=v_escola_id AND c.codigo=v_course_code FOR UPDATE;
+  END IF;
+  IF EXISTS(SELECT 1 FROM public.cursos c WHERE c.id=v_curso_id
+    AND c.curriculum_key IS NOT NULL AND c.curriculum_key<>p_preset_key)
+  THEN RAISE EXCEPTION 'DATA: Curso associado a outro modelo.'; END IF;
   IF v_curso_id IS NULL THEN RAISE EXCEPTION 'DATA: Curso não encontrado.'; END IF;
 
   SELECT EXISTS (
