@@ -16,6 +16,7 @@ sleep 0.3
 psql "$PGURL" -XAt -v ON_ERROR_STOP=1 -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims','$actor',true); $install COMMIT;" > "$tmp/b" &
 b=$!
 wait "$a"; wait "$b"
+cat "$tmp/a" "$tmp/b"
 grep -q '"classes_published": 2' "$tmp/a"
 grep -q 'CURRICULO_JA_PUBLICADO' "$tmp/b"
 psql "$PGURL" -X -v ON_ERROR_STOP=1 <<'SQL'
@@ -33,6 +34,7 @@ sleep 0.3
 psql "$PGURL" -XAt -v ON_ERROR_STOP=1 -c "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims','$actor',true); $draft COMMIT;" > "$tmp/d" &
 d=$!
 wait "$c"; wait "$d"
+cat "$tmp/c" "$tmp/d"
 grep -q '"createdDraft": true' "$tmp/c"
 grep -q '"createdDraft": false' "$tmp/d"
 psql "$PGURL" -X -v ON_ERROR_STOP=1 <<'SQL'
