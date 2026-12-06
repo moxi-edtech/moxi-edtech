@@ -36,6 +36,8 @@ on:
       - "supabase/migration_candidates/matricula_curricular_*.sql"
       - "supabase/migration_candidates/curricular_cohort_*.sql"
       - "supabase/ops/tests/curricular_cohort_*.sql"
+      - "supabase/ops/tests/curricular_cohort_*.py"
+      - "supabase/migration_candidates/curriculum_template_first_atomic.sql"
       - "apps/web/src/lib/admission/curricular-cohort.ts"
       - "apps/web/src/components/secretaria/AdmissaoWizardClient.tsx"
       - "apps/web/src/app/api/secretaria/admissoes/vagas/route.ts"
@@ -136,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [student_dossier_privacy_v1, student_record_column_boundary_v1, student_record_crm_import_v1, student_staging_transaction, student_year_intake_v1, matricula_curricular_selection_v1, pauta_publication_source_fence_v1, curricular_cohort_resolution_v1, curricular_cohort_enrollment_v1, curricular_cohort_admission_v1]
+        fixture: [student_dossier_privacy_v1, student_record_column_boundary_v1, student_record_crm_import_v1, student_staging_transaction, student_year_intake_v1, matricula_curricular_selection_v1, pauta_publication_source_fence_v1, curricular_cohort_resolution_v1, curricular_cohort_enrollment_v1, curricular_cohort_admission_v1, curricular_cohort_template_integration_v1]
     services:
       postgres:
         image: postgres:17
@@ -178,3 +180,12 @@ jobs:
           PGUSER: postgres
           PGDATABASE: postgres
         run: python3 supabase/ops/tests/pauta_publication_source_concurrency.py
+
+      - name: Concurrent cohort enrollment and curriculum republication
+        if: matrix.fixture == 'curricular_cohort_template_integration_v1'
+        env:
+          PGPASSWORD: ${{ github.run_id }}
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: postgres
+        run: python3 supabase/ops/tests/curricular_cohort_template_concurrency.py
