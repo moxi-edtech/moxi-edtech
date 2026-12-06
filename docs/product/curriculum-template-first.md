@@ -143,10 +143,10 @@ automática para opções curriculares rejeitadas nem para ofertas históricas s
 marcação. O fixture de matrícula em PostgreSQL 17 confirmou leitura e seleção
 de oferta válida, exclusão de alternativa rejeitada e isolamento entre escolas.
 
-A duplicação de ofertas adicionais, a escrita autorizada e auditada da marca,
-geração de avaliações e demais consumidores continuam pendentes. Este código
-é candidato local; não foi instalado em homologação e o fixture não comprova
-RLS efectivo nem HTTP autenticado.
+A duplicação de ofertas adicionais está implementada em candidato local. A
+integração dos demais consumidores continua pendente. Nenhum destes candidatos
+foi instalado em homologação e o fixture não comprova RLS efectivo nem HTTP
+autenticado.
 
 ### Duplicação de ofertas adicionais — candidato local
 
@@ -158,3 +158,18 @@ rejeitada marcada. A marca ainda não tem escrita autorizada e auditada, e a
 geração de avaliações e os demais consumidores ainda não foram integrados.
 Não instalar este candidato isoladamente: falta homologação com esquema, RLS e
 permissões reais e o fluxo académico completo.
+
+### Protecção da marca e avaliações — candidatos locais
+
+O trigger candidato valida e audita a marca em inserções e alterações directas,
+recusa remoção sem reconciliação e verifica nova escola, turma ou matriz quando
+a identidade muda. O gerador candidato reutiliza o contrato de modelo de avaliação
+existente e considera ofertas personalizadas válidas. No fixture PostgreSQL 17,
+a marca válida foi auditada, uma escrita não autorizada e uma alternativa
+rejeitada foram recusadas, e as avaliações trimestrais foram geradas sem
+duplicação; o modelo anual não gerou avaliações trimestrais.
+
+Faltam uma entrada de aplicação para adicionar/marcar a oferta, validação dos
+outros consumidores, testes com RLS e sessões reais e homologação integral.
+Os testes usam identidade e partes do modelo sintéticas. Os candidatos não foram
+aplicados em homologação.
