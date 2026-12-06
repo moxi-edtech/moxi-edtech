@@ -75,6 +75,24 @@ BEGIN
  IF public.gerar_turmas_from_curriculo(aid(1),c,2026,options,'fixture-valid') IS DISTINCT FROM r THEN RAISE EXCEPTION 'GENERATOR_RETRY_CHANGED'; END IF;
  r:=public.curriculo_ensure_editable_class(aid(1),c,cl,aid(10)); draft:=(r->>'draftCurriculoId')::uuid;
  IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua')<>2 THEN RAISE EXCEPTION 'CLONE_GROUP_LOST'; END IF;
+ -- Bulk assignment is idempotent within the same draft and rejects a missing
+ -- discipline without leaving partial changes. Publication still uses the original group.
+ r:=public.curriculo_assign_cohort_group(aid(1),c,cl,aid(10),draft,'lingua',ARRAY[en,fr]);
+ IF (r->>'updated')::int<>0 THEN RAISE EXCEPTION 'BULK_IDEMPOTENCY_FAILED'; END IF;
+ BEGIN
+  PERFORM public.curriculo_assign_cohort_group(aid(1),c,cl,aid(10),draft,'other',ARRAY[en,aid(9999)]);
+  RAISE EXCEPTION 'INVALID_BATCH_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_CHOICE_SUBJECT_INVALID' THEN RAISE; END IF;
+ END;
+ IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua')<>2
+ OR EXISTS(SELECT 1 FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='other')
+ THEN RAISE EXCEPTION 'INVALID_BATCH_PARTIAL_WRITE'; END IF;
+ BEGIN
+  PERFORM public.curriculo_assign_cohort_group(aid(2),c,cl,aid(10),draft,'lingua',ARRAY[en,fr]);
+  RAISE EXCEPTION 'CROSS_TENANT_BATCH_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
  SELECT * INTO p FROM public.curriculo_publish_atomic_v2(aid(1),c,aid(10),2,false,cl);
  IF NOT p.ok OR (p.sync_summary->>'updated')::int<>6 THEN RAISE EXCEPTION 'REPUBLICATION_FAILED %',p; END IF;
  BEGIN
