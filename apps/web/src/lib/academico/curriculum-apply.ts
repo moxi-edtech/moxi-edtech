@@ -18,6 +18,7 @@ export interface AdvancedConfigPayload {
   matrix: Record<MatrixKey, boolean>;
   subjects: string[];
   cargaByClass?: Record<string, number>;
+  subjectOptionsByPresetId?: Record<string, { classification: 'core' | 'complementar' | 'optativa'; group?: string | null }>;
 }
 
 export interface CustomDataPayload {

@@ -257,10 +257,16 @@ BEGIN
     grade_level text,
     subject_name text,
     weekly_hours numeric,
-    conta_para_media_med boolean
+    conta_para_media_med boolean,
+    grupo_opcao_turma text,
+    classificacao text NOT NULL
   ) ON COMMIT DROP;
 
-  INSERT INTO tmp_selected_subjects (preset_subject_id, grade_level, subject_name, weekly_hours, conta_para_media_med)
+  -- Explicit school intent keyed by stable preset subject UUID, never names.
+  IF p_advanced_config ? 'subjectOptionsByPresetId' AND
+     jsonb_typeof(p_advanced_config->'subjectOptionsByPresetId') IS DISTINCT FROM 'object'
+  THEN RAISE EXCEPTION 'CURRICULAR_COHORT_CONFIG_INVALID' USING ERRCODE='23514'; END IF;
+  INSERT INTO tmp_selected_subjects (preset_subject_id, grade_level, subject_name, weekly_hours, conta_para_media_med, grupo_opcao_turma, classificacao)
   WITH base AS (
     SELECT
       cps.id AS preset_subject_id,
@@ -283,7 +289,9 @@ BEGIN
       (p_advanced_config->'cargaByClass'->>(b.subject_name || '::' || b.grade_level))::numeric,
       b.weekly_hours
     ),
-    b.conta_para_media_med
+    b.conta_para_media_med,
+    p_advanced_config->'subjectOptionsByPresetId'->b.preset_subject_id::text->>'group',
+    coalesce(p_advanced_config->'subjectOptionsByPresetId'->b.preset_subject_id::text->>'classification','core')
   FROM base b
   WHERE b.is_active = true
     AND (
@@ -307,6 +315,25 @@ BEGIN
       OR coalesce((p_advanced_config->'matrix'->>(b.subject_name || '::' || b.grade_level || '::T'))::boolean, false)
       OR coalesce((p_advanced_config->'matrix'->>(b.subject_name || '::' || b.grade_level || '::N'))::boolean, false)
     );
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_each(coalesce(p_advanced_config->'subjectOptionsByPresetId','{}'::jsonb)) o
+    WHERE jsonb_typeof(o.value) IS DISTINCT FROM 'object'
+       OR NOT EXISTS(SELECT 1 FROM tmp_selected_subjects t WHERE t.preset_subject_id::text=o.key)
+       OR (o.value - ARRAY['group','classification']) <> '{}'::jsonb
+       OR (o.value ? 'group' AND jsonb_typeof(o.value->'group') NOT IN ('string','null'))
+       OR (o.value ? 'classification' AND jsonb_typeof(o.value->'classification') <> 'string')
+  ) OR EXISTS (
+    SELECT 1 FROM tmp_selected_subjects t
+    WHERE t.classificacao NOT IN ('core','complementar','optativa')
+       OR (t.grupo_opcao_turma IS NOT NULL AND
+           (t.grupo_opcao_turma !~ '^[a-z][a-z0-9_-]{0,63}$' OR t.classificacao<>'optativa'))
+  ) THEN RAISE EXCEPTION 'CURRICULAR_COHORT_CONFIG_INVALID' USING ERRCODE='23514'; END IF;
+  -- Generic class/turn generation has no explicit per-turma choice. Do not
+  -- generate grouped offerings until the canonical generator receives choices.
+  IF p_auto_publish AND p_generate_turmas AND EXISTS (
+    SELECT 1 FROM tmp_selected_subjects WHERE grupo_opcao_turma IS NOT NULL
+  ) THEN RAISE EXCEPTION 'CURRICULAR_COHORT_EXPLICIT_GENERATION_REQUIRED' USING ERRCODE='23514'; END IF;
 
   IF NOT EXISTS (SELECT 1 FROM tmp_selected_subjects) THEN
     RAISE EXCEPTION 'DATA: Nenhuma disciplina/classe ativa para aplicar.';
@@ -426,7 +453,8 @@ BEGIN
     entra_no_horario,
     avaliacao_mode,
     status_completude,
-    conta_para_media_med
+    conta_para_media_med,
+    grupo_opcao_turma
   )
   SELECT
     v_escola_id,
@@ -437,15 +465,16 @@ BEGIN
     t.preset_subject_id,
     NULL,
     NULLIF(t.weekly_hours,0),
-    true,
-    'core',
+    t.classificacao <> 'optativa',
+    t.classificacao,
     row_number() OVER (PARTITION BY c.id ORDER BY t.subject_name),
     true,
     ARRAY[1,2,3],
     true,
     'inherit_school',
     'incompleto',
-    coalesce(t.conta_para_media_med, true)
+    coalesce(t.conta_para_media_med, true),
+    t.grupo_opcao_turma
   FROM tmp_selected_subjects t
   JOIN public.classes c
     ON c.escola_id = v_escola_id
@@ -459,6 +488,9 @@ BEGIN
   DO UPDATE SET
     carga_horaria_semanal = EXCLUDED.carga_horaria_semanal,
     preset_subject_id = EXCLUDED.preset_subject_id,
+    grupo_opcao_turma = EXCLUDED.grupo_opcao_turma,
+    classificacao = EXCLUDED.classificacao,
+    obrigatoria = EXCLUDED.obrigatoria,
     conta_para_media_med = EXCLUDED.conta_para_media_med,
     ativo = true,
     entra_no_horario = true,
@@ -706,11 +738,11 @@ BEGIN
   INSERT INTO public.curso_matriz(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,
     carga_horaria,obrigatoria,ordem,ativo,carga_horaria_semanal,classificacao,periodos_ativos,
     entra_no_horario,avaliacao_mode,avaliacao_modelo_id,avaliacao_disciplina_id,status_completude,
-    status_horario,status_avaliacao,conta_para_media_med,preset_subject_id,modelo_excecao_id)
+    status_horario,status_avaliacao,conta_para_media_med,preset_subject_id,modelo_excecao_id,grupo_opcao_turma)
   SELECT cm.escola_id,cm.curso_id,cm.classe_id,cm.disciplina_id,v_draft,
     cm.carga_horaria,cm.obrigatoria,cm.ordem,cm.ativo,cm.carga_horaria_semanal,cm.classificacao,cm.periodos_ativos,
     cm.entra_no_horario,cm.avaliacao_mode,cm.avaliacao_modelo_id,cm.avaliacao_disciplina_id,cm.status_completude,
-    cm.status_horario,cm.status_avaliacao,cm.conta_para_media_med,cm.preset_subject_id,cm.modelo_excecao_id
+    cm.status_horario,cm.status_avaliacao,cm.conta_para_media_med,cm.preset_subject_id,cm.modelo_excecao_id,cm.grupo_opcao_turma
   FROM public.curso_matriz cm WHERE cm.escola_id=p_escola_id AND cm.curso_id=p_curso_id
     AND cm.classe_id=p_classe_id AND cm.curso_curriculo_id=v_source;
   GET DIAGNOSTICS v_rows=ROW_COUNT;

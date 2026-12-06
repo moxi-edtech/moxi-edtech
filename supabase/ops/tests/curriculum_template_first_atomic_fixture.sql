@@ -23,7 +23,7 @@ CREATE TABLE public.cursos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_
 CREATE TABLE public.classes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,curso_id uuid,nome text,ano_letivo_id uuid,numero integer,ordem integer,UNIQUE(escola_id,curso_id,nome));
 CREATE TABLE public.curso_curriculos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,curso_id uuid,classe_id uuid,ano_letivo_id uuid,version integer,status text,created_by uuid, UNIQUE(escola_id,curso_id,classe_id,ano_letivo_id,version));
 CREATE UNIQUE INDEX one_published ON public.curso_curriculos(escola_id,curso_id,classe_id,ano_letivo_id) WHERE status='published';
-CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,curso_id uuid,classe_id uuid,disciplina_id uuid,curso_curriculo_id uuid,preset_subject_id uuid,carga_horaria integer,carga_horaria_semanal integer,obrigatoria boolean,ordem integer,ativo boolean,classificacao text,periodos_ativos integer[],entra_no_horario boolean,avaliacao_mode text,avaliacao_modelo_id uuid,avaliacao_disciplina_id uuid,status_completude text,status_horario text,status_avaliacao text,conta_para_media_med boolean,modelo_excecao_id uuid, UNIQUE(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id));
+CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,curso_id uuid,classe_id uuid,disciplina_id uuid,curso_curriculo_id uuid,preset_subject_id uuid,carga_horaria integer,carga_horaria_semanal integer,obrigatoria boolean,ordem integer,ativo boolean,classificacao text,periodos_ativos integer[],entra_no_horario boolean,avaliacao_mode text,avaliacao_modelo_id uuid,avaliacao_disciplina_id uuid,status_completude text,status_horario text,status_avaliacao text,conta_para_media_med boolean,modelo_excecao_id uuid, grupo_opcao_turma text, UNIQUE(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id));
 CREATE TABLE public.curriculum_presets(id text PRIMARY KEY,course_code text,name text,category text);
 CREATE TABLE public.curriculum_preset_subjects(id uuid PRIMARY KEY,preset_id text,grade_level text,name text,weekly_hours numeric,conta_para_media_med boolean,is_active boolean);
 CREATE TABLE public.school_subjects(escola_id uuid,preset_subject_id uuid,custom_name text,custom_weekly_hours numeric,conta_para_media_med boolean,is_active boolean);
@@ -205,4 +205,5 @@ INSERT INTO public.escola_users VALUES
 ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000051','admin_escola'),
 ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000052','professor'),
 ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000053','admin_escola');
+UPDATE public.curso_matriz SET grupo_opcao_turma='lingua_estrangeira' WHERE ativo;
 CREATE TABLE public.fixture_original AS SELECT * FROM public.curso_matriz;

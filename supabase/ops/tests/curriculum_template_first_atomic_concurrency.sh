@@ -41,6 +41,7 @@ psql "$PGURL" -X -v ON_ERROR_STOP=1 <<'SQL'
 DO $$ BEGIN
  IF (SELECT count(*) FROM public.curso_curriculos WHERE status='draft')<>1 THEN RAISE EXCEPTION 'draft duplicated'; END IF;
  IF (SELECT count(*) FROM public.curso_matriz cm JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id WHERE cc.status='draft')<>2 THEN RAISE EXCEPTION 'draft not cloned completely'; END IF;
+ IF (SELECT count(*) FROM public.curso_matriz cm JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id WHERE cc.status='draft' AND cm.grupo_opcao_turma='lingua_estrangeira')<>1 THEN RAISE EXCEPTION 'cohort metadata lost'; END IF;
 END $$;
 SQL
 echo 'PASS: concurrent publish, idempotent retry, exact customization preservation, concurrent draft cloning'

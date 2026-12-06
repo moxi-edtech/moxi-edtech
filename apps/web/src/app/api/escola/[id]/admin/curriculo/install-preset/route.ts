@@ -30,6 +30,10 @@ const bodySchema = z.object({
       matrix: z.record(z.boolean()),
       turnos: z.object({ manha: z.boolean(), tarde: z.boolean(), noite: z.boolean() }),
       cargaByClass: z.record(z.number()).optional(),
+      subjectOptionsByPresetId: z.record(z.object({
+        classification: z.enum(['core', 'complementar', 'optativa']),
+        group: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).nullable().optional(),
+      }).strict()).optional(),
     })
     .optional(),
   options: z
