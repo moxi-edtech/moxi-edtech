@@ -1,4 +1,3 @@
-import { publishBatchPauta } from "@/lib/pedagogico/pauta-lote-publication"
 import { createClient } from "@supabase/supabase-js"
 import { createHash } from "crypto"
 import archiver from "archiver"
@@ -41,7 +40,7 @@ const getSupabaseAdmin = () => {
 }
 
 export const pautasLote = inngest.createFunction(
-  { id: "pautas-lote", triggers: [{ event: "docs/pautas-lote.requested" }] },
+  { id: "pautas-lote", concurrency: { limit: 1, key: "event.data.job_id" }, triggers: [{ event: "docs/pautas-lote.requested" }] },
   async ({ event, step }) => {
     const supabase = getSupabaseAdmin()
     const { job_id, escola_id, turma_ids, tipo, periodo_letivo_id } = event.data as PautasLoteEventData
@@ -162,6 +161,7 @@ export const pautasLote = inngest.createFunction(
                 if (!pautaPeriodoLetivoId || !event.data.actor_id || (tipo === "trimestral" && !periodoNumero)) {
                   throw new Error("DOCUMENT_BATCH_AUTHORIZED_DISPATCH_REQUIRED")
                 }
+                const { publishBatchPauta } = await import("@/lib/pedagogico/pauta-lote-publication")
                 const official = await publishBatchPauta({supabase, jobId: job_id, escolaId: escola_id, turmaId,
                   periodId: pautaPeriodoLetivoId, periodNumber: periodoNumero, tipo, actorId: event.data.actor_id})
                 pdfBuffer = official.pdf

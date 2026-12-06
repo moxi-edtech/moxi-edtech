@@ -10,7 +10,7 @@ type Input = {
  supabase: SupabaseClient<Database>; jobId: string; escolaId: string; turmaId: string;
  periodId: string; periodNumber: number | null; tipo: "anual" | "trimestral"; actorId: string
 }
-const Claim = z.object({id:z.string().uuid(),status:z.enum(["PROCESSING","SUCCESS","FAILED"]),pdf_path:z.string().min(1),token:z.string().uuid().optional(),source_version:z.string().nullable().optional()})
+const Claim = z.object({id:z.string().uuid(),status:z.enum(["PROCESSING","SUCCESS","FAILED"]),pdf_path:z.string().min(1),token:z.string().uuid().optional(),source_version:z.string().nullable().optional(),period_number:z.number().int().optional()})
 export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodId,periodNumber,tipo,actorId}:Input) {
  const context = {p_job:jobId,p_school:escolaId,p_turma:turmaId,p_period:periodId,p_tipo:tipo,p_actor:actorId}
  const publication = async (action:"reserve"|"confirm"|"fail",token?:string) => {
@@ -33,6 +33,7 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
  try {
   if(!claim.pdf_path.startsWith([escolaId,turmaId,periodId,"balcao"].join("/")+"/")||!claim.pdf_path.endsWith("/"+token+".pdf"))
    throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
+  if(tipo==="trimestral"&&claim.period_number!==periodNumber)throw new Error("DOCUMENT_BATCH_PERIOD_SCOPE")
   if(curricularSelectionEnabled()!== (typeof claim.source_version==="string")) throw new Error("DOCUMENT_BATCH_GATE_MISMATCH")
   const loadSelections=async(ids:string[])=>{
    const result=new Map<string,CurricularSelection>()

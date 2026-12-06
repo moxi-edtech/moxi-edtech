@@ -24,7 +24,7 @@ BEGIN
  JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=t.escola_id
  WHERE t.id=p_turma AND t.escola_id=p_school AND (p_cleanup OR y.ativo)
  AND p.tipo::text='TRIMESTRE' AND p.numero BETWEEN 1 AND 3 AND (p_tipo<>'anual' OR p.numero=3)
- FOR UPDATE OF t NOWAIT;
+ FOR UPDATE OF t NOWAIT FOR SHARE OF p,y NOWAIT;
  IF NOT FOUND THEN RAISE EXCEPTION 'DOCUMENT_BATCH_PERIOD_SCOPE' USING ERRCODE='23514'; END IF;
  RETURN i.id;
 END $fn$;
@@ -90,11 +90,15 @@ BEGIN
    token:=gen_random_uuid();
    claim:=jsonb_build_object('id',p.id,'status','PROCESSING','token',token,'previous',to_jsonb(p),
       'pdf_path',p_school::text||'/'||p_turma::text||'/'||p_period::text||'/balcao/'||item_id::text||'/'||token::text||'.pdf',
+      'period_number',(SELECT numero FROM public.periodos_letivos WHERE id=p_period),
       'source_version',CASE WHEN internal.matricula_curricular_enabled_v1() THEN internal.pauta_publication_source_v1(p_tipo) END);
    UPDATE public.pautas_oficiais SET status='PROCESSING',hash=token::text,updated_at=now(),error_message=NULL WHERE id=p.id;
-   INSERT INTO public.balcao_academic_operacoes(escola_id,matricula_id,actor_id,chave,acao,payload,resultado)
-    VALUES(p_school,anchor,p_actor,item_id,'preparar_publicacao',payload,claim)
-    ON CONFLICT(actor_id,chave) DO UPDATE SET resultado=excluded.resultado,matricula_id=excluded.matricula_id;
+   IF op.id IS NULL THEN
+     INSERT INTO public.balcao_academic_operacoes(escola_id,matricula_id,actor_id,chave,acao,payload,resultado)
+     VALUES(p_school,anchor,p_actor,item_id,'preparar_publicacao',payload,claim);
+   ELSE
+     UPDATE public.balcao_academic_operacoes SET resultado=claim,matricula_id=anchor WHERE id=op.id;
+   END IF;
    INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
     VALUES(p_school,p_actor,'PAUTA_LOTE_VERSION_RESERVED','pautas_oficiais',p.id::text,'secretaria',payload||jsonb_build_object('token',token));
    RETURN claim;
