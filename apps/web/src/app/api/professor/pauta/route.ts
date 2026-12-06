@@ -1,3 +1,4 @@
+import { filterCurricularRoster } from '@/lib/academico/matricula-curricular'
 import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -250,7 +251,10 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: matriculasError.message }, { status: 400 })
     }
 
-    const matriculaRows = (matriculas || []).filter((row: MatriculaRow) => row?.alunos)
+    const candidates = (matriculas || []).filter((row: MatriculaRow) => row?.alunos)
+    // Exact offering and caller session, including historical enrollment IDs.
+    const eligible = await filterCurricularRoster(supabase, escolaId, turmaDisciplina.id, candidates.map(row => row.id))
+    const matriculaRows = candidates.filter(row => eligible.has(row.id))
     const matriculaIds = matriculaRows.map((row: MatriculaRow) => row.id)
 
     const notasPorMatricula = new Map<

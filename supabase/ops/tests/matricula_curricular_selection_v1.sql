@@ -224,3 +224,20 @@ DO $$ DECLARE v uuid; BEGIN
  BEGIN UPDATE public.matriculas SET turma_id=public.fid(40) WHERE id=public.fid(22); RAISE EXCEPTION 'MOVE_DURING_PUBLICATION'; EXCEPTION WHEN check_violation THEN NULL; END;
 END $$;
 SELECT 'CURRICULAR_TRANSFER_AND_PUBLICATION_RESERVATION_PASSED';
+
+-- Reuse the exact roster RPC for historical grade-sheet readers.
+\ir ../../migration_candidates/matricula_curricular_roster_history_v1.sql
+INSERT INTO public.matriculas VALUES(public.fid(23),public.fid(10),public.fid(40),public.fid(30),true,'ativo');
+SELECT set_config('request.test.actor',public.fid(1)::text,false);
+SET ROLE authenticated;
+SELECT public.matricula_curricular_set_v1(public.fid(10),public.fid(23),NULL,ARRAY[public.fid(73)]);
+RESET ROLE;
+UPDATE public.matriculas SET ativo=false,status='concluido' WHERE id IN(public.fid(20),public.fid(21),public.fid(23));
+SELECT set_config('request.test.actor',public.fid(3)::text,false);
+SET ROLE authenticated;
+DO $history_test$ BEGIN
+ IF public.professor_curricular_roster_v1(public.fid(10),public.fid(72),ARRAY[public.fid(20),public.fid(21),public.fid(23)]) IS DISTINCT FROM ARRAY[public.fid(20),public.fid(21)] THEN RAISE EXCEPTION 'CURRICULAR_HISTORICAL_ROSTER_SCOPE'; END IF;
+ BEGIN PERFORM public.professor_curricular_roster_v1(public.fid(10),public.fid(73),ARRAY[public.fid(23)]); RAISE EXCEPTION 'UNASSIGNED_HISTORICAL_ROSTER'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $history_test$;
+RESET ROLE;
+SELECT 'CURRICULAR_HISTORICAL_ROSTER_FIXTURE_PASSED';
