@@ -77,7 +77,14 @@ BEGIN
  IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua')<>2 THEN RAISE EXCEPTION 'CLONE_GROUP_LOST'; END IF;
  SELECT * INTO p FROM public.curriculo_publish_atomic_v2(aid(1),c,aid(10),2,false,cl);
  IF NOT p.ok OR (p.sync_summary->>'updated')::int<>6 THEN RAISE EXCEPTION 'REPUBLICATION_FAILED %',p; END IF;
+ BEGIN
+  UPDATE public.curso_matriz SET grupo_opcao_turma=NULL WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua';
+  RAISE EXCEPTION 'PUBLISHED_GROUP_MUTATION_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_DRAFT_REQUIRED' THEN RAISE; END IF;
+ END;
 END $test$;
+-- Persist ONLY in this disposable fixture for the two-session race below.
 SET CONSTRAINTS ALL IMMEDIATE;
-ROLLBACK;
+COMMIT;
 SELECT 'CURRICULAR_COHORT_TEMPLATE_INTEGRATION_PASSED' AS marker;
