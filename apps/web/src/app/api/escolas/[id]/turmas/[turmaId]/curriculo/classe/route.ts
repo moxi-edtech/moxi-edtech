@@ -189,24 +189,32 @@ export async function DELETE(req: Request, ctx: Ctx) {
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const parsed = removeSchema.safeParse({ ...(await req.json().catch(() => ({}))), action: "remove" });
     if (!parsed.success) return NextResponse.json({ ok: false, error: "Disciplina inválida" }, { status: 400 });
-    const editable = await ensureEditableCurriculoForClass({ supabase: c.supabase, escolaId: c.escolaId, cursoId: scope.turma.curso_id, classeId: scope.turma.classe_id, anoLetivoId: scope.anoLetivoId });
-    const { data: target } = await c.supabase.from("curso_matriz").select("id, disciplina_id").eq("escola_id", c.escolaId).eq("id", parsed.data.curso_matriz_id).eq("curso_curriculo_id", editable.draftCurriculoId).maybeSingle();
-    if (!target) return NextResponse.json({ ok: false, error: "Disciplina não encontrada no rascunho da classe." }, { status: 404 });
-    const { data: turmas } = await c.supabase.from("turmas").select("id").eq("escola_id", c.escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id).eq("ano_letivo_id", scope.anoLetivoId);
+    const curriculum = await getCurriculum(c.supabase, c.escolaId, scope);
+    const selected = curriculum.rows.find((row: any) => row.id === parsed.data.curso_matriz_id);
+    if (!selected) return NextResponse.json({ ok: false, error: "A disciplina mudou. Actualize o currículo e tente novamente." }, { status: 409 });
+    const { data: turmas, error: turmasError } = await c.supabase.from("turmas").select("id").eq("escola_id", c.escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id).eq("ano_letivo_id", scope.anoLetivoId);
+    if (turmasError) throw new Error(turmasError.message);
     const turmaIds = (turmas ?? []).map((row: any) => row.id);
     if (turmaIds.length) {
-      const { data: tdRows } = await c.supabase.from("turma_disciplinas").select("id, curso_matriz_id").eq("escola_id", c.escolaId).in("turma_id", turmaIds);
+      const { data: tdRows, error: tdError } = await c.supabase.from("turma_disciplinas").select("id, curso_matriz_id").eq("escola_id", c.escolaId).in("turma_id", turmaIds);
+      if (tdError) throw new Error(tdError.message);
       const materializedMatrixIds = (tdRows ?? []).map((row: any) => row.curso_matriz_id).filter(Boolean);
-      const { data: materializedMatrices } = materializedMatrixIds.length
+      const { data: materializedMatrices, error: matricesError } = materializedMatrixIds.length
         ? await c.supabase.from("curso_matriz").select("id, disciplina_id").eq("escola_id", c.escolaId).in("id", materializedMatrixIds)
-        : { data: [] as any[] };
-      const matchingMatrixIds = new Set((materializedMatrices ?? []).filter((row: any) => row.disciplina_id === target.disciplina_id).map((row: any) => row.id));
+        : { data: [] as any[], error: null };
+      if (matricesError) throw new Error(matricesError.message);
+      const matchingMatrixIds = new Set((materializedMatrices ?? []).filter((row: any) => row.disciplina_id === selected.disciplina_id).map((row: any) => row.id));
       const tdIds = (tdRows ?? []).filter((row: any) => matchingMatrixIds.has(row.curso_matriz_id)).map((row: any) => row.id);
       if (tdIds.length) {
-        const { count } = await c.supabase.from("avaliacoes").select("id", { count: "exact", head: true }).eq("escola_id", c.escolaId).in("turma_disciplina_id", tdIds);
+        const { count, error: evaluationsError } = await c.supabase.from("avaliacoes").select("id", { count: "exact", head: true }).eq("escola_id", c.escolaId).in("turma_disciplina_id", tdIds);
+        if (evaluationsError) throw new Error(evaluationsError.message);
         if ((count ?? 0) > 0) return NextResponse.json({ ok: false, error: "Não é possível remover: existem avaliações em turmas desta classe." }, { status: 409 });
       }
     }
+    const editable = await ensureEditableCurriculoForClass({ supabase: c.supabase, escolaId: c.escolaId, cursoId: scope.turma.curso_id, classeId: scope.turma.classe_id, anoLetivoId: scope.anoLetivoId });
+    const { data: target, error: targetError } = await c.supabase.from("curso_matriz").select("id").eq("escola_id", c.escolaId).eq("curso_curriculo_id", editable.draftCurriculoId).eq("classe_id", scope.turma.classe_id).eq("disciplina_id", selected.disciplina_id).maybeSingle();
+    if (targetError) throw new Error(targetError.message);
+    if (!target) return NextResponse.json({ ok: false, error: "Disciplina não encontrada no rascunho da classe." }, { status: 409 });
     const { error } = await c.supabase.from("curso_matriz").delete().eq("escola_id", c.escolaId).eq("id", target.id).eq("curso_curriculo_id", editable.draftCurriculoId);
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 409 });
     return NextResponse.json({ ok: true, draft: true });
