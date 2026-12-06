@@ -30,3 +30,43 @@ Em grupos exclusivos organizados por turma (ex.: Inglês/Francês), a secretaria
 - Encerramento e virada anual: sem pendências artificiais de disciplina não frequentada e sem perda de histórico.
 
 Não implementar gate paralelo nem activar novas regras globais antes de homologar os dados existentes. Nenhuma migração aplicada nesta fase.
+
+## Incremento SQL — 06-12-2026
+
+Candidatos não instalados: `curricular_cohort_resolution_v1.sql` e
+`curricular_cohort_enrollment_v1.sql`. Não modificar as migrações já aplicadas.
+A distinção explícita usa `curso_matriz.grupo_opcao_turma` (chave estável
+por contexto curricular) e `turmas.opcoes_curriculares_turma` (mapa da
+intenção da turma, por ID de disciplina do catálogo). A oferta efectiva
+continua em `turma_disciplinas`; nenhuma nova tabela de participação,
+nenhum RPC público novo e nenhuma selecção duplicada por matrícula.
+O mapa não armazena UUIDs da versão da matriz. Não inferir grupos por
+nome, classificação ou obrigatoriedade. A resolução invoker reutiliza
+RLS e identidade escola/curso/classe/ano/currículo publicado.
+
+- Substituídas apenas as funções existentes de hidratação, sincronização
+  e materialização diferida (incluindo os dois guards que anteriormente
+  exigiam todas as disciplinas em todas as turmas). Publicação sem grupo
+  anteriormente escolhido falha em vez de recriar ambas as ofertas.
+- Reutilizado o guard de contexto da matrícula, com lock de turma NOWAIT
+  e verificação das ofertas exclusivas; as projecções e a RPC individual
+  tratam a opção herdada como obrigatória, sem gravá-la na tabela de
+  selecção individual. O remap individual ignora as opções de turma.
+- PG17 isolado: `CURRICULAR_COHORT_RESOLUTION_FIXTURE_PASSED` (wrapper
+  atómico existente, validador de baixo nível stubado pelo fixture
+  original, constraints diferidas efectivamente verificadas; IDs estáveis,
+  reexecução, escolha ausente/inválida, tenant e versão sem grupo).
+  `CURRICULAR_COHORT_ENROLLMENT_FIXTURE_PASSED` (guard real de matrícula,
+  projecção e RPC de selecção individual; sem duplicação, opção independente,
+  turma incoerente). Teste local, não é evidência de CI ou HTTP.
+- O fluxo real de admissão utiliza `AdmissaoWizardClient.tsx` e
+  `/api/secretaria/admissoes/vagas`; o hook inicialmente identificado
+  `useMatriculaLogic` não tem consumidores encontrados nesta revisão.
+  Reutilizar a etapa de turma/condições, conversão e escritor de candidatura.
+- Bloqueadores de promoção: editar e publicar grupos pelo fluxo existente,
+  cópia de metadados entre versões, validar intenção de escolha na
+  candidatura e confirmação final, filtro de turmas no wizard/conversão,
+  protecção de alteração directa da escolha da turma/ofertas, regularização
+  de turmas legadas, todos os escritores de transferência/importação/
+  rematrícula, desempenho e concorrência real, cobertura HTTP e RLS
+  integral. Não activar apenas estes candidatos em produção.
