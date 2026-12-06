@@ -156,7 +156,7 @@ RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE a public.assinaturas%ROWTYPE; n integer; due date; following date; issued integer:=0; months integer;
 BEGIN
  SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription FOR UPDATE;
- IF a.billing_first_due_on IS NULL OR a.status NOT IN ('activa','pendente') OR a.valor_kz<=0 THEN RETURN 0; END IF;
+ IF a.billing_first_due_on IS NULL OR a.billing_contract_end_on IS NULL OR a.status NOT IN ('activa','pendente') OR a.valor_kz<=0 THEN RETURN 0; END IF;
  n:=a.billing_issued_count; months:=CASE WHEN a.ciclo='anual' THEN 12 ELSE 1 END;
  LOOP
    due:=(a.billing_first_due_on+make_interval(months=>n*months))::date;
@@ -192,6 +192,7 @@ BEGIN
  SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription;
  PERFORM 1 FROM public.escolas WHERE id=a.escola_id FOR UPDATE;
  SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p_subscription FOR UPDATE;
+ IF p_contract_start IS NULL OR p_contract_months IS NULL OR p_contract_months NOT BETWEEN 1 AND 60 THEN RAISE EXCEPTION 'SAAS_BILLING_START_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  v_end:=(p_contract_start+make_interval(months=>p_contract_months))::date;
  IF NOT EXISTS(SELECT 1 FROM public.escolas e WHERE e.id=a.escola_id AND e.tenant_type='k12')
  OR a.status NOT IN ('activa','pendente') OR a.metodo_pagamento<>'transferencia' OR a.valor_kz<=0
@@ -208,10 +209,10 @@ BEGIN
    RETURN jsonb_build_object('ok',true,'already_started',true);
  END IF;
  -- Linked CRM terms are authoritative. Do not permit a different schedule or price.
- SELECT count(*) INTO n FROM public.onboarding_requests o WHERE o.escola_id=a.escola_id AND o.status='activa' AND NOT o.crm_intake_only;
+ SELECT count(*) INTO n FROM public.onboarding_requests o WHERE o.escola_id=a.escola_id AND o.status='activo' AND NOT o.crm_intake_only;
  IF n>1 THEN RAISE EXCEPTION 'SAAS_BILLING_CRM_RECONCILIATION_REQUIRED' USING ERRCODE='23514'; END IF;
  IF n=1 THEN
-   SELECT * INTO STRICT v_request FROM public.onboarding_requests o WHERE o.escola_id=a.escola_id AND o.status='activa' AND NOT o.crm_intake_only;
+   SELECT * INTO STRICT v_request FROM public.onboarding_requests o WHERE o.escola_id=a.escola_id AND o.status='activo' AND NOT o.crm_intake_only;
    v_terms:=v_request.condicoes_publicadas; v_calendar:=v_terms->'calendario_contrato';
    IF jsonb_typeof(v_calendar) IS DISTINCT FROM 'object' OR v_terms->>'plano' IS DISTINCT FROM a.plano::text
    OR v_terms->>'mensalidade_kz' IS DISTINCT FROM a.valor_kz::text OR a.ciclo<>'mensal'
@@ -274,7 +275,7 @@ DECLARE r public.onboarding_requests%ROWTYPE; a public.assinaturas%ROWTYPE; cal 
 BEGIN
  IF NOT klasse_private.crm_admin() THEN RAISE EXCEPTION 'SAAS_BILLING_FORBIDDEN' USING ERRCODE='42501'; END IF;
  PERFORM 1 FROM public.escolas WHERE id=p_school FOR UPDATE;
- SELECT * INTO r FROM public.onboarding_requests WHERE id=p_request AND escola_id=p_school AND status='activa' AND NOT crm_intake_only;
+ SELECT * INTO r FROM public.onboarding_requests WHERE id=p_request AND escola_id=p_school AND status='activo' AND NOT crm_intake_only;
  IF NOT FOUND THEN RETURN jsonb_build_object('status','pending_review'); END IF;
  SELECT count(*) INTO cnt FROM public.assinaturas WHERE escola_id=p_school AND status<>'cancelada';
  IF cnt<>1 THEN RETURN jsonb_build_object('status','pending_review'); END IF;
@@ -412,7 +413,7 @@ BEGIN
  FROM public.crm_payment_confirmations x WHERE x.kind='mensalidade' AND x.voided_at IS NULL AND EXISTS(SELECT 1 FROM public.onboarding_requests o WHERE o.escola_id=p_school AND o.crm_lead_id=x.crm_lead_id);
  END IF;
  IF a.billing_first_due_on IS NULL THEN
- SELECT o.condicoes_publicadas->'calendario_contrato' INTO v_calendar FROM public.onboarding_requests o WHERE o.escola_id=p_school AND o.status='activa' AND NOT o.crm_intake_only ORDER BY o.id LIMIT 1;
+ SELECT o.condicoes_publicadas->'calendario_contrato' INTO v_calendar FROM public.onboarding_requests o WHERE o.escola_id=p_school AND o.status='activo' AND NOT o.crm_intake_only ORDER BY o.id LIMIT 1;
  END IF;
  RETURN jsonb_build_object('state',CASE WHEN a.billing_first_due_on IS NULL THEN 'not_started' ELSE 'ready' END,
  'subscription',jsonb_build_object('id',a.id,'plano',a.plano,'ciclo',a.ciclo,'status',a.status,'valor_kz',a.valor_kz,'metodo_pagamento',a.metodo_pagamento,'data_renovacao',a.data_renovacao,'contract_start',a.billing_contract_start_on,'contract_end',a.billing_contract_end_on,'contract_months',a.billing_contract_months,'first_due',a.billing_first_due_on,'contract_expired',a.billing_contract_end_on<=today,'payment_reference','KLASSE-'||upper(replace(p_school::text,'-',''))),

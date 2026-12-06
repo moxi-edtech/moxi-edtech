@@ -34,6 +34,15 @@ BEGIN
  EXCEPTION WHEN check_violation THEN
    IF SQLERRM<>'SAAS_BILLING_CURRENT_CONTRACT_EXISTS' THEN RAISE; END IF;
  END;
+ -- Exact December-to-December term: day 5, 12 instalments; no charge on expiry.
+ s:=gen_random_uuid();
+ INSERT INTO public.escolas(id,nome,slug,login_sigla,tenant_type)
+ VALUES(s,'CI billing day five','ci-billing-'||left(s::text,8),upper(left(replace(s::text,'-',''),8)),'k12');
+ INSERT INTO public.assinaturas(escola_id,plano,ciclo,status,metodo_pagamento,valor_kz,data_renovacao)
+ VALUES(s,'profissional','mensal','pendente','transferencia',40000,'2026-12-05 00:00+01') RETURNING id INTO a;
+ UPDATE public.assinaturas SET billing_first_due_on='2026-12-05',billing_contract_start_on='2026-12-05',billing_contract_months=12,billing_contract_end_on='2027-12-05' WHERE id=a;
+ IF klasse_private.saas_billing_issue(a)<>12 OR (SELECT min(due_on) FROM public.saas_billing_charges WHERE assinatura_id=a)<>'2026-12-05' OR (SELECT max(due_on) FROM public.saas_billing_charges WHERE assinatura_id=a)<>'2027-11-05' OR (SELECT max(period_end) FROM public.saas_billing_charges WHERE assinatura_id=a)<>'2027-12-04' OR (SELECT sum(amount_kz) FROM public.saas_billing_charges WHERE assinatura_id=a)<>480000 THEN RAISE EXCEPTION 'FIXED_TERM_DAY_FIVE_FAILED'; END IF;
+ IF klasse_private.saas_billing_issue(a)<>0 THEN RAISE EXCEPTION 'FIXED_TERM_DUPLICATE'; END IF;
  IF has_table_privilege('authenticated','public.saas_billing_charges','INSERT') OR has_table_privilege('anon','public.saas_billing_allocations','INSERT')
  THEN RAISE EXCEPTION 'UNSAFE_DIRECT_GRANTS'; END IF;
 END $test$;

@@ -167,7 +167,7 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
     {!admin && <Card className="rounded-xl border-border shadow-sm"><CardContent className="p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-muted-foreground">Plano contratado</p><h2 className="text-xl font-sora font-semibold text-foreground">{PLAN_NAMES[contract.plano] ?? contract.plano}</h2></div><span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">{contractStates[contract.status] ?? contract.status}</span></div>
       <p className="mt-4 font-mono text-2xl font-semibold text-foreground">{money(contract.valor_kz)} <span className="text-sm font-normal text-muted-foreground">/{contract.ciclo === "anual" ? "ano" : "mês"}</span></p>
-      {contract.contract_start && <div className="mt-4 grid gap-2 sm:grid-cols-2 text-muted-foreground"><p>Início: {date(contract.contract_start)}</p><p>Fim do contrato: {date(contract.contract_end)}</p><p>Duração: {contract.contract_months} meses</p><p>Vencimento mensal: dia {Number(contract.first_due?.slice(-2))}</p></div>}
+      {contract.contract_start && <div className="mt-4 grid gap-2 sm:grid-cols-2 text-muted-foreground"><p>Início: {date(contract.contract_start)}</p><p>Fim do contrato: {date(contract.contract_end)}</p><p>Duração: {contract.contract_months} meses</p><p>{contract.ciclo === "mensal" ? "Vencimento mensal: dia " + Number(contract.first_due?.slice(-2)) : "Primeiro vencimento: " + date(contract.first_due)}</p></div>}
       <p className="mt-1 text-muted-foreground">{open.length+future.length+pending.length===0 && contract.contract_end ? "Fim do contrato" : "Próximo vencimento"}: {date(contract.data_renovacao)}</p>
       {contract.contract_expired && <p className="mt-2 text-muted-foreground">Contrato terminado. Consulte a renovação junto do KLASSE.</p>}
     </CardContent></Card>}
@@ -217,7 +217,7 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
       </div>}
     </CardContent></Card>
     </>}
-    {!admin && contract.metodo_pagamento==="transferencia" && <Card className="rounded-xl"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Landmark className="h-5 w-5 text-klasse-green dark:text-klasse-green-300" /> Dados bancários do KLASSE</CardTitle></CardHeader><CardContent className="space-y-2">
+    {!admin && contract.metodo_pagamento==="transferencia" && !(selected.length>0 && (tab==="open" || tab==="future")) && <Card className="rounded-xl"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Landmark className="h-5 w-5 text-klasse-green dark:text-klasse-green-300" /> Dados bancários do KLASSE</CardTitle></CardHeader><CardContent className="space-y-2">
       {bankDetails}
     </CardContent></Card>}
   </div>;
