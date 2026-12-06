@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { applyCurriculumPreset, CurriculumApplyError } from "../../src/lib/academico/curriculum-apply";
 import { ensureEditableCurriculoForClass } from "../../src/lib/curriculo/ensureEditableCurriculoForClass";
 
 const scope = { escolaId: "school", cursoId: "course", classeId: "class", anoLetivoId: "year" };
@@ -56,10 +57,43 @@ test("candidate installer does not rename existing courses and rejects existing 
   assert.ok(sql.indexOf("CURRICULO_JA_CONFIGURADO") < sql.indexOf("CREATE TEMP TABLE tmp_selected_subjects"));
 });
 
-test("legacy installer filters inactive subjects and checks existing school curriculum before writing", () => {
+test("legacy preparation delegates exclusively to transactional installer", () => {
   const source = readFileSync("src/lib/academico/curriculum-apply.ts", "utf8");
-  const loader = source.slice(source.indexOf("async function loadPresetSubjects"), source.indexOf("function buildDefaultAdvancedConfig"));
-  assert.match(loader, /\.eq\("is_active", true\)/);
-  const apply = source.slice(source.indexOf("export async function applyCurriculumPreset"));
-  assert.ok(apply.indexOf("CURRICULO_JA_CONFIGURADO") < apply.indexOf("await findOrCreateCursoEscolaSSOT"));
+  assert.match(source, /\.rpc\("curriculo_install_orchestrated"/);
+  assert.doesNotMatch(source, /\.(insert|upsert|update|delete)\(/);
+  assert.match(source, /p_auto_publish: false/);
+  assert.match(source, /p_generate_turmas: false/);
+  const sql = candidate();
+  assert.match(sql, /cps\.is_active IS TRUE AND coalesce\(ss\.is_active, true\)/);
+  assert.match(sql, /p_advanced_config->'cargaByClass'/);
+  for (const field of ["curso_nome", "classes_count", "subjects_count", "matrix_count"]) assert.ok(sql.includes("'" + field + "'"));
+});
+
+test("adapter preserves result shape and forwards school customization", async () => {
+  const options = { escolaId: "school", presetKey: "esg_puniv_cej" as const, anoLetivoId: "year", createCurriculo: true,
+    customData: { label: "CEJ escolar", associatedPreset: "esg_puniv_cej" as const, classes: [], subjects: [] },
+    advancedConfig: { classes: ["10ª Classe"], subjects: ["Matemática"], matrix: {"Matemática::10ª Classe::M": true},
+      turnos: { manha: true, tarde: false, noite: false }, cargaByClass: {"Matemática::10ª Classe": 5} } };
+  const supabase = { rpc: async (name: string, args: any) => {
+    assert.equal(name, "curriculo_install_orchestrated");
+    assert.equal(args.p_escola_id, options.escolaId);
+    assert.equal(args.p_ano_letivo_id, options.anoLetivoId);
+    assert.deepEqual(args.p_custom_data, options.customData);
+    assert.deepEqual(args.p_advanced_config, options.advancedConfig);
+    assert.equal(args.p_auto_publish, false);
+    assert.equal(args.p_generate_turmas, false);
+    return {data:{ok:true,applied:{curso_id:"course",curso_nome:"CEJ escolar",course_code:"CEJ",
+      curso_curriculo_id:"draft",version:1,status:"draft",classes_count:1,subjects_count:1,matrix_count:1}},error:null};
+  }};
+  assert.deepEqual(await applyCurriculumPreset({...options,supabase:supabase as any}), {
+    curso:{id:"course",nome:"CEJ escolar",course_code:"CEJ"},stats:{catalogo_upserted:1,matriz_rows:1,turmas:0,turma_disciplinas:0},
+    counts:{classes:1,subjects:1},curriculo:{id:"draft",version:1,status:"draft"}});
+});
+
+test("reinstallation conflict is not retried or treated as success", async () => {
+  let calls=0;
+  const supabase={rpc:async()=>{calls++;return {data:{ok:false,code:"CURRICULO_JA_CONFIGURADO",message:"Abra o editor"},error:null};}};
+  await assert.rejects(applyCurriculumPreset({supabase:supabase as any,escolaId:"school",presetKey:"esg_puniv_cej",anoLetivoId:"year",createCurriculo:true}),
+    (e:unknown)=>e instanceof CurriculumApplyError && e.status===409 && e.code==="CURRICULO_JA_CONFIGURADO");
+  assert.equal(calls,1);
 });
