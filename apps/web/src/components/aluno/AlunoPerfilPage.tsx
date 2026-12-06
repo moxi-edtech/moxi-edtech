@@ -69,7 +69,7 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
           aluno={aluno}
           slotPerfil={(
             <div className="space-y-5">
-              <DossierPerfilSection aluno={aluno} canEditNome={canEditNome} />
+              <DossierPerfilSection aluno={aluno} canEditNome={canEditNome} canEditCurricular={canEditHistoricoTransitado && Boolean(aluno.registo_complementar)} />
               {canManageBolsaForStudent && <BolsaIntegralCard alunoId={alunoId} escolaId={resolvedEscolaId}
                 anoLetivo={selectedYear ?? undefined} />}
               <CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={resolvedEscolaId}

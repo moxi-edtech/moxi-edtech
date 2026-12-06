@@ -183,6 +183,7 @@ export async function GET(req: Request) {
       cursoId,
       classeId,
       matriz,
+      turmaDisciplinaId: turmaDisciplina.id,
     })
 
     const componentesAtivos = buildComponentesAtivos(modelo.componentes)

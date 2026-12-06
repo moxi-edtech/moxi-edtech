@@ -97,7 +97,6 @@ type AlunoDetail = {
   responsavel_financeiro_nif?: string | null;
   mesmo_que_encarregado?: boolean | null;
   documentos?: Record<string, string> | null;
-  campos_extras?: Record<string, unknown> | null;
 };
 
 type OfflineMeta = { fromCache: boolean; updatedAt: string | null };
@@ -562,16 +561,6 @@ function ProfileDrawer({
                     <p className="font-semibold text-foreground mt-1">
                       {Object.keys(detail?.documentos ?? {}).length > 0
                         ? Object.keys(detail?.documentos ?? {}).join(", ")
-                        : "—"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border px-4 py-3">
-                    <p className="text-[11px] text-muted-foreground font-semibold">Campos extras</p>
-                    <p className="font-semibold text-foreground mt-1">
-                      {Object.entries(detail?.campos_extras ?? {}).length > 0
-                        ? Object.entries(detail?.campos_extras ?? {})
-                            .map(([key, value]) => `${key}: ${String(value ?? "—")}`)
-                            .join(", ")
                         : "—"}
                     </p>
                   </div>

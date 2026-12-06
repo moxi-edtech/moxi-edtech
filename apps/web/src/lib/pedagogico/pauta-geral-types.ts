@@ -4,9 +4,9 @@ export type PautaGeralDisciplina = {
 }
 
 export type PautaGeralDisciplinaNotas = {
-  mac: number | "-"
-  npt: number | "-"
-  mt: number | "-"
+  mac: number | "-" | "NF"
+  npt: number | "-" | "NF"
+  mt: number | "-" | "NF"
 }
 
 export type PautaGeralAlunoRow = {
