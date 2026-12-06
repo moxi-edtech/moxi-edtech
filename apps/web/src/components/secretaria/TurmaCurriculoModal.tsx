@@ -221,8 +221,8 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
     confirmOpenRef.current = true;
     try {
       const confirmed = await confirm({
-        title: "Remover disciplina da turma?",
-        message: `A disciplina “${item.nome}” será removida somente desta turma. Esta ação não altera o currículo base da escola.`,
+        title: "Remover disciplina da classe?",
+        message: `A disciplina “${item.nome}” será removida do currículo da classe. Ao aplicar as alterações, todas as turmas desta classe serão afectadas.`,
         confirmLabel: "Remover disciplina",
         cancelLabel: "Manter disciplina",
         variant: "danger",
