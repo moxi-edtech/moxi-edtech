@@ -85,15 +85,31 @@ BEGIN
       FROM public.turma_disciplinas WHERE escola_id=p_escola_id AND turma_id=target_id;
     IF actual IS DISTINCT FROM expected THEN
       RAISE EXCEPTION 'Não foi possível herdar todas as disciplinas.' USING ERRCODE='23514'; END IF;
-    -- Never copy teacher assignments or frozen evaluation snapshots. Refuse
-    -- unsupported divergent operational overrides instead of losing them.
+    -- Copy only editable offering metadata, never teacher assignments,
+    -- assessment identities, model IDs or frozen snapshots. The INSERT
+    -- trigger resolves a fresh assessment contract from the published matrix.
+    PERFORM 1 FROM public.turma_disciplinas td
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id
+        AND td.curso_matriz_id=ANY(expected) ORDER BY td.id FOR SHARE;
+    UPDATE public.turma_disciplinas b
+       SET carga_horaria_semanal=coalesce(a.carga_horaria_semanal,b.carga_horaria_semanal),
+           classificacao=coalesce(a.classificacao,b.classificacao),
+           periodos_ativos=coalesce(a.periodos_ativos,b.periodos_ativos),
+           entra_no_horario=coalesce(a.entra_no_horario,b.entra_no_horario),
+           conta_para_media_med=coalesce(a.conta_para_media_med,b.conta_para_media_med)
+      FROM public.turma_disciplinas a
+     WHERE a.escola_id=p_escola_id AND b.escola_id=p_escola_id
+       AND a.turma_id=source.id AND b.turma_id=target_id
+       AND a.curso_matriz_id=b.curso_matriz_id AND a.curso_matriz_id=ANY(expected);
     IF EXISTS(SELECT 1 FROM public.turma_disciplinas a JOIN public.turma_disciplinas b
       ON b.escola_id=a.escola_id AND b.curso_matriz_id=a.curso_matriz_id AND b.turma_id=target_id
-      WHERE a.escola_id=p_escola_id AND a.turma_id=source.id AND
-       (a.carga_horaria_semanal,a.classificacao,a.periodos_ativos,a.entra_no_horario,a.avaliacao_mode,a.avaliacao_disciplina_id,a.conta_para_media_med,a.modelo_avaliacao_id)
-       IS DISTINCT FROM
-       (b.carga_horaria_semanal,b.classificacao,b.periodos_ativos,b.entra_no_horario,b.avaliacao_mode,b.avaliacao_disciplina_id,b.conta_para_media_med,b.modelo_avaliacao_id))
-    THEN RAISE EXCEPTION 'A turma possui ajustes individuais que precisam de revisão antes da cópia.' USING ERRCODE='23514'; END IF;
+      WHERE a.escola_id=p_escola_id AND a.turma_id=source.id AND a.curso_matriz_id=ANY(expected)
+      AND (coalesce(a.carga_horaria_semanal,b.carga_horaria_semanal),coalesce(a.classificacao,b.classificacao),
+           coalesce(a.periodos_ativos,b.periodos_ativos),coalesce(a.entra_no_horario,b.entra_no_horario),
+           coalesce(a.conta_para_media_med,b.conta_para_media_med))
+      IS DISTINCT FROM
+          (b.carga_horaria_semanal,b.classificacao,b.periodos_ativos,b.entra_no_horario,b.conta_para_media_med))
+    THEN RAISE EXCEPTION 'Não foi possível preservar os ajustes da turma.' USING ERRCODE='23514'; END IF;
     results:=results||jsonb_build_array(jsonb_build_object('id',target_id,'nome',target_name,'origem_id',source.id));
   END LOOP;
   RETURN jsonb_build_object('ok',true,'turmas',results,'total',jsonb_array_length(results));
