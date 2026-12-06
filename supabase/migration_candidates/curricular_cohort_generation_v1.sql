@@ -116,8 +116,16 @@ BEGIN
     RAISE EXCEPTION 'Currículo publicado não encontrado para: %', array_to_string(v_missing_classes, ', ');
   END IF;
 
-  IF p_generation_params->'turmas' IS NOT NULL AND jsonb_array_length(p_generation_params->'turmas') > 0 THEN
-    FOR v_turma_data IN SELECT jsonb_array_elements(p_generation_params->'turmas') LOOP
+  -- Normalize the legacy class/turno input into the same explicit turma plan.
+  -- Both callers use the same published-curriculum check and hydration.
+  FOR v_turma_data IN
+    SELECT value FROM jsonb_array_elements(coalesce(p_generation_params->'turmas','[]'::jsonb))
+    UNION ALL
+    SELECT c.value||jsonb_build_object('turno',t.value)
+    FROM jsonb_array_elements(coalesce(p_generation_params->'classes','[]'::jsonb)) c
+    CROSS JOIN jsonb_array_elements_text(coalesce(p_generation_params->'turnos','[]'::jsonb)) t
+    WHERE jsonb_array_length(coalesce(p_generation_params->'turmas','[]'::jsonb))=0
+  LOOP
       v_quantidade := COALESCE((v_turma_data->>'quantidade')::int, 1);
       SELECT id
         INTO v_published_curriculo_id
@@ -148,7 +156,9 @@ BEGIN
           FROM public.classes
          WHERE escola_id = p_escola_id
            AND id = (v_turma_data->>'classeId')::uuid
+           AND curso_id = p_curso_id
          LIMIT 1;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Classe não pertence ao curso.' USING ERRCODE='23514'; END IF;
 
         v_class_number := regexp_replace(coalesce(v_class_name, ''), '\\D', '', 'g');
         IF v_class_number IS NULL OR length(trim(v_class_number)) = 0 THEN
@@ -187,7 +197,9 @@ BEGIN
           -- The canonical AFTER INSERT hydration owns the offering rows.
           -- No independent writer, including for ungrouped courses.
           SELECT count(*)::integer INTO v_after_offers FROM public.turma_disciplinas td WHERE td.escola_id=p_escola_id AND td.turma_id=v_turma_id;
-          IF v_after_offers=0 THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
+          IF v_after_offers=0 OR
+            (SELECT coalesce(array_agg(td.curso_matriz_id ORDER BY td.curso_matriz_id),'{}'::uuid[]) FROM public.turma_disciplinas td WHERE td.escola_id=p_escola_id AND td.turma_id=v_turma_id)
+            IS DISTINCT FROM internal.curricular_cohort_matrix_ids_v1(p_escola_id,v_turma_id,NULL) THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
           v_new_turma_disciplinas_count:=v_new_turma_disciplinas_count+v_after_offers;
           v_generated:=v_generated||jsonb_build_array(jsonb_build_object('id',v_turma_id,'nome',v_turma_nome_final,'disciplinas_count',v_after_offers));
         ELSE
@@ -195,91 +207,7 @@ BEGIN
           THEN RAISE EXCEPTION 'CURRICULAR_COHORT_EXISTING_TURMA_MISMATCH' USING ERRCODE='23514'; END IF;
         END IF;
       END LOOP;
-    END LOOP;
-  ELSE
-    IF p_generation_params->'classes' IS NOT NULL AND jsonb_array_length(p_generation_params->'classes') > 0 AND
-       p_generation_params->'turnos' IS NOT NULL AND jsonb_array_length(p_generation_params->'turnos') > 0 THEN
-      FOR v_turma_data IN SELECT jsonb_array_elements(p_generation_params->'classes') LOOP
-        FOR v_turno IN SELECT jsonb_array_elements_text(p_generation_params->'turnos') LOOP
-          v_quantidade := COALESCE((v_turma_data->>'quantidade')::int, 1);
-          SELECT id
-            INTO v_published_curriculo_id
-            FROM public.curso_curriculos
-           WHERE escola_id = p_escola_id
-             AND curso_id = p_curso_id
-             AND ano_letivo_id = v_ano_letivo_id
-             AND status = 'published'
-             AND classe_id = (v_turma_data->>'classeId')::uuid
-           LIMIT 1;
-
-          IF v_published_curriculo_id IS NULL THEN
-            RAISE EXCEPTION 'Nenhum currículo publicado encontrado para a classe.';
-          END IF;
-
-          v_choices := coalesce(v_turma_data->'opcoes_curriculares_turma','{}'::jsonb);
-          v_group_key := (v_turma_data->>'classeId')||':'||v_turno;
-          v_offset := coalesce((v_offsets->>v_group_key)::integer,0);
-          IF v_turno IS NULL OR v_turno NOT IN ('M','T','N') OR v_quantidade NOT BETWEEN 1 AND 26 OR v_offset+v_quantidade>26 OR jsonb_typeof(v_choices)<>'object'
-          THEN RAISE EXCEPTION 'TURMA_GENERATION_PARAMS_INVALID'; END IF;
-          v_offsets:=jsonb_set(v_offsets,ARRAY[v_group_key],to_jsonb(v_offset+v_quantidade),true);
-          FOR i IN 1..v_quantidade LOOP
-          v_turma_letter := letters[v_offset+i];
-          SELECT nome
-            INTO v_class_name
-            FROM public.classes
-           WHERE escola_id = p_escola_id
-             AND id = (v_turma_data->>'classeId')::uuid
-           LIMIT 1;
-
-          v_class_number := regexp_replace(coalesce(v_class_name, ''), '\\D', '', 'g');
-          IF v_class_number IS NULL OR length(trim(v_class_number)) = 0 THEN
-            v_class_number := regexp_replace(upper(coalesce(v_class_name, '')), '\\s+', '', 'g');
-          END IF;
-
-          v_turma_nome_final := v_course_code || '-' || v_class_number || '-' || upper(v_turno) || '-' || v_turma_letter;
-
-            INSERT INTO public.turmas (
-              escola_id,
-              curso_id,
-              classe_id,
-              ano_letivo,
-              ano_letivo_id,
-              nome,
-              turno,
-              capacidade_maxima,
-              status_validacao, opcoes_curriculares_turma
-            )
-            VALUES (
-              p_escola_id,
-              p_curso_id,
-              (v_turma_data->>'classeId')::uuid,
-              p_ano_letivo,
-              v_ano_letivo_id,
-              v_turma_nome_final,
-              v_turno::text,
-              COALESCE(v_capacidade_maxima, 70),
-              'ativo', v_choices
-            )
-            ON CONFLICT (escola_id, curso_id, classe_id, ano_letivo, nome, turno) DO NOTHING
-            RETURNING id INTO v_turma_id;
-
-            IF v_turma_id IS NOT NULL THEN
-              v_new_turmas_count := v_new_turmas_count + 1;
-              -- The canonical AFTER INSERT hydration owns the offering rows.
-              -- No independent writer, including for ungrouped courses.
-              SELECT count(*)::integer INTO v_after_offers FROM public.turma_disciplinas td WHERE td.escola_id=p_escola_id AND td.turma_id=v_turma_id;
-              IF v_after_offers=0 THEN RAISE EXCEPTION 'CURRICULUM_PUBLICATION_NOT_MATERIALIZED' USING ERRCODE='23514'; END IF;
-          v_new_turma_disciplinas_count:=v_new_turma_disciplinas_count+v_after_offers;
-              v_generated:=v_generated||jsonb_build_array(jsonb_build_object('id',v_turma_id,'nome',v_turma_nome_final,'disciplinas_count',v_after_offers));
-            ELSE
-              IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id AND t.classe_id=(v_turma_data->>'classeId')::uuid AND t.ano_letivo_id=v_ano_letivo_id AND t.nome=v_turma_nome_final AND t.turno=v_turno AND t.opcoes_curriculares_turma=v_choices)
-              THEN RAISE EXCEPTION 'CURRICULAR_COHORT_EXISTING_TURMA_MISMATCH' USING ERRCODE='23514'; END IF;
-            END IF;
-          END LOOP;
-        END LOOP;
-      END LOOP;
-    END IF;
-  END IF;
+  END LOOP;
 
   IF v_new_turmas_count = 0 THEN
     RAISE EXCEPTION 'Nenhuma turma foi gerada. Verifique os parâmetros de entrada.';
