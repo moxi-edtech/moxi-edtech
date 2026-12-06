@@ -288,6 +288,7 @@ BEGIN
  PERFORM klasse_private.saas_billing_issue(a.id);
  FOR entry IN SELECT * FROM jsonb_to_recordset(p_crm_allocations) x(payment_id uuid,allocations jsonb) ORDER BY payment_id LOOP
    IF entry.payment_id IS NULL OR entry.payment_id=ANY(ids) OR jsonb_typeof(entry.allocations) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'SAAS_BILLING_INVALID_ALLOCATION' USING ERRCODE='22023'; END IF;
+   IF jsonb_array_length(entry.allocations) NOT BETWEEN 1 AND 60 THEN RAISE EXCEPTION 'SAAS_BILLING_INVALID_ALLOCATION' USING ERRCODE='22023'; END IF;
    ids:=array_append(ids,entry.payment_id);
    SELECT x.* INTO r FROM public.crm_payment_confirmations x WHERE x.id=entry.payment_id AND x.kind='mensalidade'
     AND x.voided_at IS NULL AND EXISTS(SELECT 1 FROM public.onboarding_requests o WHERE o.escola_id=a.escola_id AND o.crm_lead_id=x.crm_lead_id) FOR UPDATE;
@@ -353,6 +354,7 @@ CREATE OR REPLACE FUNCTION klasse_private.saas_billing_crm_guard()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
+   PERFORM 1 FROM public.crm_leads WHERE id=NEW.crm_lead_id FOR UPDATE;
    IF NEW.kind='mensalidade' AND EXISTS(SELECT 1 FROM public.onboarding_requests o JOIN public.assinaturas a ON a.escola_id=o.escola_id
      WHERE o.crm_lead_id=NEW.crm_lead_id AND a.billing_first_due_on IS NOT NULL AND a.status<>'cancelada') THEN
      RAISE EXCEPTION 'SAAS_BILLING_RECORD_PAYMENT_IN_SUBSCRIPTION' USING ERRCODE='23514';

@@ -2,7 +2,7 @@
 -- No auth user creation; database-owner fixture tests only generation and constraints.
 BEGIN;
 DO $test$
-DECLARE s uuid:=gen_random_uuid(); a uuid; first_due date; generated integer; before_count integer; next_due date;
+DECLARE s uuid:=gen_random_uuid(); a uuid; c uuid; c2 uuid; p1 uuid; p2 uuid; p3 uuid; balances record; first_due date; generated integer; before_count integer; next_due date;
 BEGIN
  first_due:=make_date(extract(year FROM current_date)::integer-CASE WHEN extract(month FROM current_date)<4 THEN 1 ELSE 0 END,1,31);
  INSERT INTO public.escolas(id,nome,slug,login_sigla,tenant_type)
@@ -43,6 +43,37 @@ BEGIN
  UPDATE public.assinaturas SET billing_first_due_on='2026-12-05',billing_contract_start_on='2026-12-05',billing_contract_months=12,billing_contract_end_on='2027-12-05' WHERE id=a;
  IF klasse_private.saas_billing_issue(a)<>12 OR (SELECT min(due_on) FROM public.saas_billing_charges WHERE assinatura_id=a)<>'2026-12-05' OR (SELECT max(due_on) FROM public.saas_billing_charges WHERE assinatura_id=a)<>'2027-11-05' OR (SELECT max(period_end) FROM public.saas_billing_charges WHERE assinatura_id=a)<>'2027-12-04' OR (SELECT sum(amount_kz) FROM public.saas_billing_charges WHERE assinatura_id=a)<>480000 THEN RAISE EXCEPTION 'FIXED_TERM_DAY_FIVE_FAILED'; END IF;
  IF klasse_private.saas_billing_issue(a)<>0 THEN RAISE EXCEPTION 'FIXED_TERM_DUPLICATE'; END IF;
+ SELECT id INTO STRICT c FROM public.saas_billing_charges WHERE assinatura_id=a AND sequence_no=0;
+ SELECT id INTO STRICT c2 FROM public.saas_billing_charges WHERE assinatura_id=a AND sequence_no=1;
+ INSERT INTO public.pagamentos_saas(assinatura_id,escola_id,valor_kz,metodo,status,periodo_inicio,periodo_fim) VALUES(a,s,15000,'transferencia','confirmado','2026-12-05','2027-01-04') RETURNING id INTO p1;
+ PERFORM klasse_private.saas_billing_allocate(p1,jsonb_build_array(jsonb_build_object('charge_id',c,'amount_kz',15000)));
+ INSERT INTO public.pagamentos_saas(assinatura_id,escola_id,valor_kz,metodo,status,periodo_inicio,periodo_fim) VALUES(a,s,20000,'transferencia','pendente','2026-12-05','2027-01-04') RETURNING id INTO p2;
+ PERFORM klasse_private.saas_billing_allocate(p2,jsonb_build_array(jsonb_build_object('charge_id',c,'amount_kz',20000)));
+ SELECT * INTO balances FROM klasse_private.saas_billing_balance(c);
+ IF balances.confirmed<>15000 OR balances.reserved<>20000 THEN RAISE EXCEPTION 'PARTIAL_BALANCE_FAILED'; END IF;
+ BEGIN
+  INSERT INTO public.pagamentos_saas(assinatura_id,escola_id,valor_kz,metodo,status,periodo_inicio,periodo_fim) VALUES(a,s,5001,'transferencia','pendente','2026-12-05','2027-01-04') RETURNING id INTO p3;
+  PERFORM klasse_private.saas_billing_allocate(p3,jsonb_build_array(jsonb_build_object('charge_id',c,'amount_kz',5001)));
+  RAISE EXCEPTION 'OVERPAYMENT_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'SAAS_BILLING_CHARGE_UNAVAILABLE' THEN RAISE; END IF; END;
+ UPDATE public.pagamentos_saas SET status='falhado' WHERE id=p2;
+ SELECT * INTO balances FROM klasse_private.saas_billing_balance(c);
+ IF balances.confirmed<>15000 OR balances.reserved<>0 THEN RAISE EXCEPTION 'REJECTION_RELEASE_FAILED'; END IF;
+ BEGIN
+  INSERT INTO public.pagamentos_saas(assinatura_id,escola_id,valor_kz,metodo,status,periodo_inicio,periodo_fim) VALUES(a,s,35001,'transferencia','confirmado','2026-12-05','2027-02-04') RETURNING id INTO p3;
+  PERFORM klasse_private.saas_billing_allocate(p3,jsonb_build_array(jsonb_build_object('charge_id',c,'amount_kz',25000),jsonb_build_object('charge_id',c2,'amount_kz',10000)));
+  RAISE EXCEPTION 'ALLOCATION_TOTAL_MISMATCH_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'SAAS_BILLING_ALLOCATION_TOTAL_MISMATCH' THEN RAISE; END IF; END;
+ SELECT * INTO balances FROM klasse_private.saas_billing_balance(c);
+ IF balances.confirmed<>15000 THEN RAISE EXCEPTION 'ALLOCATION_ROLLBACK_FAILED'; END IF;
+ INSERT INTO public.pagamentos_saas(assinatura_id,escola_id,valor_kz,metodo,status,periodo_inicio,periodo_fim) VALUES(a,s,35000,'transferencia','confirmado','2026-12-05','2027-02-04') RETURNING id INTO p3;
+ PERFORM klasse_private.saas_billing_allocate(p3,jsonb_build_array(jsonb_build_object('charge_id',c,'amount_kz',25000),jsonb_build_object('charge_id',c2,'amount_kz',10000)));
+ PERFORM klasse_private.saas_billing_refresh_renewal(a);
+ SELECT (data_renovacao AT TIME ZONE 'Africa/Luanda')::date INTO next_due FROM public.assinaturas WHERE id=a;
+ IF next_due<>'2027-01-05' THEN RAISE EXCEPTION 'PARTIAL_RENEWAL_CURSOR_FAILED'; END IF;
+ SELECT * INTO balances FROM klasse_private.saas_billing_balance(c2);
+ IF balances.confirmed<>10000 OR balances.reserved<>0 THEN RAISE EXCEPTION 'MULTI_CHARGE_PAYMENT_FAILED'; END IF;
+ IF has_function_privilege('authenticated','klasse_private.saas_billing_allocate(uuid,jsonb)','EXECUTE') THEN RAISE EXCEPTION 'UNSAFE_ALLOCATOR_GRANT'; END IF;
  IF has_table_privilege('authenticated','public.saas_billing_charges','INSERT') OR has_table_privilege('anon','public.saas_billing_allocations','INSERT')
  THEN RAISE EXCEPTION 'UNSAFE_DIRECT_GRANTS'; END IF;
 END $test$;

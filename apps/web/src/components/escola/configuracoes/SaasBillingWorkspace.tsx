@@ -72,7 +72,7 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
         setContractStart(next.contract_calendar.inicio); setContractMonths(next.contract_calendar.meses); setFirstDue(next.contract_calendar.primeiro_vencimento);
       }
       setSelected(ids => ids.filter(id => next.charges?.some(c => c.id === id && c.subscription_id===next.subscription?.id && isPayable(c))));
-      setAmounts({});
+      setAmounts(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>next.charges?.some(c=>c.id===id&&c.subscription_id===next.subscription?.id&&isPayable(c)))));
     } catch {
       if (seq === generation.current) { setData(null); setError(true); }
     } finally { if (seq === generation.current) setLoading(false); }
