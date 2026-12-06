@@ -30,6 +30,9 @@ on:
       - 'apps/web/src/components/providers/ThemeProvider.tsx'
       - 'apps/web/src/app/globals.css'
       - 'apps/web/visual-harness/**'
+      - 'apps/web/src/lib/institutional-access/**'
+      - 'apps/web/src/components/institutional-access/**'
+      - 'apps/web/scripts/visual/institutional-access.mjs'
       - 'apps/web/scripts/visual/crm-super-admin.mjs'
       - 'apps/web/scripts/visual/crm-school-intake.mjs'
       - 'apps/web/src/components/onboarding/SchoolIntakeForm.tsx'
@@ -104,6 +107,11 @@ jobs:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
           CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
         run: node apps/web/scripts/visual/crm-school-intake.mjs
+      - name: Institutional access profiles (synthetic)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+          CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
+        run: node apps/web/scripts/visual/institutional-access.mjs
       - name: Test editorial dashboard scenarios
         run: node --test --import tsx apps/web/tests/unit/aluno-dashboard-editorial.spec.ts
       - name: Test editorial grades and payment access

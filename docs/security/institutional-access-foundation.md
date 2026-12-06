@@ -1,0 +1,50 @@
+# Fundação de perfis institucionais — implementação preparatória
+
+Complementa a PR #549 (roadmap). A branch parte da main, sem depender do merge do CRM. Não há alteração de papéis efectivos, JWT, API, Auth, PostgreSQL, RLS ou produção.
+
+## Entrega
+
+- Catálogo tipado de capacidades e oito presets de intenção: director geral, assessor, director da escola, subdirector pedagógico, chefe da secretaria, auxiliar administrativo, RH, responsável financeiro.
+- Composição de navegação sobre sidebarConfig, com lista de rotas exactas e intersecção obrigatória entre capacidade e rota expressamente aprovada. Rotas não mapeadas, badges e aliases antigos não passam automaticamente. Reutiliza Sidebar no desktop e PortalBottomNav no mobile, sem cópias por perfil.
+- Catálogo de indicadores, selecção anterior à serialização e projecção de valores por capacidade. InstitutionalMetricGrid reutiliza KpiCard e PortalEmptyState. Zero é valor válido; ausência mostra travessão, sem inventar dados.
+- Contrato de projecção do workspace: rejeita snapshot ausente ou escola/utilizador/portal divergentes. Não autentica o snapshot.
+- Pré-visualização exclusivamente no visual-harness (8 perfis, dados sintéticos), sem rota de aplicação pública, sem chamadas a APIs reais e sem alterar AppShell. Testes unitários e browser.
+
+## Limites e decisões
+
+Os presets são propostas conservadoras, não um mecanismo de autorização. Por exemplo, aprovar provas, publicar/fechar notas, estornar, fechar caixa, mudar preços e gerir acessos exigem delegação e confirmação separadas. Perfis executivos não recebem consulta nominal por inerência. Indicadores agregados não implicam autorização para listagens ou exportação. A função candidateRouteTemplates destina-se exclusivamente a testes e planeamento: nunca deve fornecer approvedRouteTemplates de um pedido real. A projecção não substitui minimização na query; nunca enviar um payload administrativo completo ao cliente.
+
+Os menus usam somente rotas existentes seleccionadas, não representam cobertura final. Planos, notas, frequência, transferências, carga docente e pessoal exigem validar se os painéis/rotas canónicos expõem dados e mutações adequadamente antes de os publicar. Gestão não docente, férias, contratos e indicadores ainda sem fonte canónica continuam fora desta entrega. Não se alteram componentes activos nem se atribuem novos perfis de Auth.
+
+## Gate de integração efectiva (próxima PR)
+
+1. Reconciliar o catálogo com o hardening de autorização e inventariar roles.ts, permissions.ts, portalAccess.ts, middleware, route guards, writers de memberships, RPC/RLS/Storage/Realtime no esquema efectivo.
+2. Implementar fonte canónica de capacidades por vínculo activo escola-utilizador, delegação limitada, revogação com JWT antigo, auditoria e compatibilidade legada. Não inferir permissões de cargo, perfil CRM ou do portal escolhido.
+3. Resolver no servidor capacidades e rotas explicitamente autorizadas para escola/utilizador actuais. Usar o contrato de projecção somente depois da autenticação e autorização; testar mismatch e ausência. Compor AppShell e dashboard somente para perfis homologados. Bloquear acesso directo a rotas, APIs, RPC, documentos, exportações e mutações proibidas independentemente da UI.
+4. Implementar fontes de dados mínimas e verificadas para cada indicador; auditar rotas que hoje carregam payload misto académico/financeiro antes de reutilizar. Reutilizar cards, sidebars e workflows existentes.
+5. Homologar com dois tenants e perfis diferentes; validar concorrência, revogação, não elevação, performance e regressões em desktop/mobile. Não activar novos papéis antes da validação.
+
+Não há migração nesta PR. A implementação real da autoridade de RBAC e a ligação ao runtime continuam pendentes.
+
+## 6. Fonte canónica — implementação incremental (04/12/2026)
+
+A inspecção read-only do projecto Supabase PostgreSQL 17 confirmou: escola_users tem unicidade (escola_id,user_id), papel textual com CHECK fechado, tenant_type, mas não tem coluna de actividade. A identidade activa vem do perfil não arquivado e da sessão Auth; a escola deve estar activa. A PR de hardening local (commit c6a686c84) introduz a revogação por vínculo, geração de sessão, escritor canónico e restrições de escrita. Na produção inspeccionada, as três policies permissivas de escrita em escola_users ainda incluem contexto de escola; os limites restritivos dessa frente ainda não estão instalados. Não ampliar a superfície antes de reconciliar essa dependência.
+
+O candidato SQL em supabase/ops/candidates/20280128000000_institutional_membership_authority.sql cria uma RPC SECURITY INVOKER e um helper SECURITY DEFINER em klasse_private (search_path vazio, execute só authenticated). O sujeito é auth.uid(); a escola é UUID explícito. Não recebe user_id, cargo, papel, permissões ou indicação do CRM. Usa os mecanismos do hardening: live_session_allowed, klasse_password_rotation_status, has_access_to_escola_fast (inclui tombstones de revogação), vínculo exacto escola_users, tenant K12 e escola activa. Falha fechada para sessão revogada, senha pendente, perfil arquivado, escola suspensa, vínculo inexistente, papel desconhecido e acesso sem vínculo. Não contém bypass de Super Admin. Não muda o tratamento de Super Admin nas rotas existentes.
+
+A matriz efectiva inicial no SQL é deliberadamente uma intersecção conservadora de indicadores para papéis existentes, não um novo grant de acesso a tabelas ou rotas. Director legado (diretor) fica sem resolução institucional até validar a inconsistência de aliases; os novos oito presets continuam propostas, sem mudança do CHECK de papéis nem escritor alternativo. Nenhuma rota está aprovada por esta entrega. Não atribuir perfis novos usando os papéis administrativos antigos como disfarce. A próxima PR, após fechar os escritores e homologar as policies de domínio, pode estender o papel canónico e as capacidades por perfil; não criar outra tabela de vínculo ou aceitar autorização derivada de CRM.
+
+No servidor, authority.server.ts usa cliente autenticado por pedido (sem service role, sem cache, sem fallback para profiles/current_escola_id e sem confiar em metadata). authority-contract.ts valida sujeito, escola, formato, papéis legados e catálogo, e rejeita qualquer aprovação de rota nesta fase. O resultado pode alimentar composeInstitutionalWorkspace depois de auditar a integração. O AppShell, APIs de negócio, middleware e políticas de domínio actuais continuam intocados; o resolvedor de tenant legado ainda contém cache/fallback na main inspeccionada e não deve ser utilizado como autorização do novo perfil.
+
+### Gate de migração e homologação
+
+O ficheiro está fora do ledger intencionalmente: a main não contém as dependências do hardening (incluindo uma versão de migração que precisa ser reconciliada com o CRM). A instalação recusa ausência da tabela de vínculos revogados, revogação de sessões, funções de acesso e das três policies restritivas de membership. Promover ao ledger somente após verificar a ordem de migrações instalada, a definição efectiva dos helpers, grants, writers, índices e a cobertura real de RLS/Storage/Realtime; não fazer replay histórico. Não aplicar em produção nesta PR.
+
+Teste incremental local: HARDENING_ROOT=/caminho/checkout-hardening PG17_BIN=/caminho/postgresql17/bin bash supabase/ops/tests/run_institutional_membership_authority.sh. O runner cria cluster PG17 descartável, executa o contrato existente live_session_revocation.sql, importa definições exactas de helpers da branch de hardening, testa a recusa da instalação sem dependências e aplica o candidato. Casos: dois tenants, papéis diferentes no mesmo utilizador, perfil/metadata falsos, acesso negado a formação/escola suspensa, self-elevation, vínculo revogado, sessão antiga, sessão nova, rotação pendente, professor, perfil arquivado e grants. Não é teste do serviço Auth/Realtime hospedado nem prova de cobertura integral do esquema de produção.
+
+A integração restante inclui: reconciliar hardening com main; fechar escritores; homologar guards e rotas de cada capacidade em SQL e HTTP; aprovar registry de rotas no servidor; activar perfis apenas com RLS/Storage/Realtime e revogação verificadas. A autoridade é consultiva para a composição até que cada operação use o contrato dentro do seu próprio limite transaccional.
+
+
+## Reconciliação com contratos existentes (05/12/2026)
+
+A referência única de produto e inventário de reutilização é a [secção 10 do roadmap #549](https://github.com/moxi-edtech/moxi-edtech/blob/docs/school-access-rbac-roadmap/docs/security/school-institutional-access-roadmap.md#10-reconciliação-auditada--05122026-548--550). Não duplicar o inventário aqui. Esta fundação permanece exclusivamente consultiva: não introduzir segundo escritor de memberships, segundo motor de autorização ou sidebar/dashboard paralelo. A paridade papel/portal/capacidades entre SQL e TS, o hardening acessível e o registry de rotas autorizado são gates de integração efectiva; a UI sintética não os substitui. A main auditada avançou nove commits; revalidar a combinação antes de qualquer promoção. Não activar perfis nem aplicar o candidato.
