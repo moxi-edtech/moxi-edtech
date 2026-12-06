@@ -178,6 +178,31 @@ export async function POST(req: Request) {
     const { action, dryRun } = parsed.data;
 
     if (action === "fix_sessions") {
+      // The existing RPC is a writer and has no dry-run argument.
+      // A preview counts missing links; it does not promise they are repairable.
+      if (dryRun) {
+        const [turmas, matriculas] = await Promise.all([
+          supabase.from("turmas").select("id", { count: "exact", head: true })
+            .eq("escola_id", escolaId).is("session_id", null),
+          supabase.from("matriculas").select("id", { count: "exact", head: true })
+            .eq("escola_id", escolaId).is("session_id", null),
+        ]);
+        if (turmas.error || matriculas.error || turmas.count == null || matriculas.count == null) {
+          return NextResponse.json({
+            ok: false, code: "SESSION_REPAIR_PREVIEW_UNAVAILABLE",
+            error: "Não foi possível verificar os vínculos. Tente novamente.",
+          }, { status: 503 });
+        }
+        return NextResponse.json({
+          ok: true, action, dry_run: true,
+          result: {
+            scope: "school",
+            preview_only: true,
+            turmas_sem_sessao: turmas.count,
+            matriculas_sem_sessao: matriculas.count,
+          },
+        }, { headers: { "Cache-Control": "no-store" } });
+      }
       const { data, error } = await supabase.rpc("fix_academic_session_ids", { p_escola_id: escolaId });
       if (error) throw new Error(error.message);
       return NextResponse.json({ ok: true, action, dry_run: false, result: data });
