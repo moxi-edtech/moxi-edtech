@@ -3,6 +3,7 @@ import { identityConflictResponse, isIdentityConflict } from "@/lib/student-inte
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { z } from 'zod'
+import { parseCohortChoices, choicesMatch } from "@/lib/admission/curricular-cohort";
 import { requireRoleInSchool } from '@/lib/authz';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { recordAuditServer } from '@/lib/audit';
@@ -15,6 +16,7 @@ import type { Json } from '~types/supabase';
 const convertPayloadSchema = z.object({
   candidatura_id: z.string().uuid(),
   turma_id: z.string().uuid(),
+  opcoes_curriculares_turma: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), z.string().uuid()).refine(value => parseCohortChoices(value) !== null).optional(),
   metodo_pagamento: z.enum(['TPA', 'CASH', 'TRANSFERENCIA']),
   comprovativo_url: z.string().trim().min(1).optional(),
   comprovativo_path: z.string().trim().min(1).optional(),
@@ -195,6 +197,7 @@ export async function POST(request: Request) {
   const {
     candidatura_id,
     turma_id,
+    opcoes_curriculares_turma,
     metodo_pagamento,
     comprovativo_url,
     comprovativo_path,
@@ -334,6 +337,19 @@ export async function POST(request: Request) {
         error: "A turma seleccionada não está disponível nesta escola.",
       }, { status: 409 });
     }
+    // Early feedback for the new wizard; the SQL writer repeats this check
+    // under its existing turma lock before any enrollment/financial effect.
+    if (opcoes_curriculares_turma !== undefined) {
+      const { data: cohort, error: cohortError } = await (supabase as any).from("turmas")
+        .select("opcoes_curriculares_turma")
+        .eq("escola_id", escolaId).eq("id", turma_id).single();
+      if (cohortError) throw cohortError;
+      const actual = parseCohortChoices(cohort?.opcoes_curriculares_turma);
+      if (!actual || !choicesMatch(opcoes_curriculares_turma, actual)) {
+        return NextResponse.json({ ok: false, code: "CURRICULAR_COHORT_CHOICE_MISMATCH",
+          error: "A turma seleccionada não corresponde à opção curricular. Reveja a turma." }, { status: 409 });
+      }
+    }
     // The turma's legacy ano_letivo is nullable. Resolve the official year
     // from ano_letivo_id before inspecting decree synchronization; never
     // treat an absent year as zero or skip the academic calendar gate.
@@ -437,6 +453,8 @@ export async function POST(request: Request) {
       p_candidatura_id: candidatura_id,
       p_turma_id: turma_id,
       p_pagamento: {
+        // Existing JSON envelope, consumed and removed by the canonical RPC.
+        ...(opcoes_curriculares_turma === undefined ? {} : { opcoes_curriculares_turma }),
         metodo_pagamento,
         comprovativo_url: comprovativo,
         comprovativo_path: comprovativo,
@@ -450,6 +468,10 @@ export async function POST(request: Request) {
       p_override_motivo: overrideMotivo ?? undefined,
     })
 
+    if (error && /CURRICULAR_COHORT_CHOICE_(MISMATCH|REQUIRED_OR_INVALID)|ENROLLMENT_CURRICULAR_COHORT_OFFER_INCOMPLETE/.test(error.message ?? "")) {
+      return NextResponse.json({ ok: false, code: "CURRICULAR_COHORT_CHOICE_MISMATCH",
+        error: "Reveja a disciplina optativa e a turma." }, { status: 409 });
+    }
     if (error) throw error
 
     const result = (data && typeof data === 'object' ? data : {}) as {

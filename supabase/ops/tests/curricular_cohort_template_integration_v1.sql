@@ -1,0 +1,90 @@
+\set ON_ERROR_STOP on
+-- Disposable PG17: exercise actual installer, group resolver, generator,
+-- atomic publish wrapper and clone in the same schema. The low-level publish
+-- validator and authenticated identity remain synthetic in the base fixture.
+\ir curricular_cohort_resolution_v1.sql
+ALTER TABLE public.anos_letivos ADD COLUMN created_at timestamptz DEFAULT now();
+ALTER TABLE public.curso_curriculos ALTER COLUMN id SET DEFAULT gen_random_uuid(), ADD COLUMN created_by uuid;
+ALTER TABLE public.curso_matriz ALTER COLUMN id SET DEFAULT gen_random_uuid(), ADD COLUMN preset_subject_id uuid,
+ ADD COLUMN carga_horaria integer, ADD COLUMN obrigatoria boolean DEFAULT true,
+ ADD COLUMN status_completude text, ADD COLUMN status_horario text, ADD COLUMN status_avaliacao text, ADD COLUMN modelo_excecao_id uuid,
+ ADD UNIQUE(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id);
+ALTER TABLE public.turmas ALTER COLUMN id SET DEFAULT gen_random_uuid(),
+ ADD COLUMN nome text, ADD COLUMN turno text, ADD COLUMN capacidade_maxima integer,
+ ADD COLUMN status_validacao text, ADD UNIQUE(escola_id,curso_id,classe_id,ano_letivo,nome,turno);
+CREATE FUNCTION public.fixture_turma_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.session_id:=NEW.ano_letivo_id; RETURN NEW; END $$;
+CREATE TRIGGER fixture_turma_session BEFORE INSERT ON public.turmas FOR EACH ROW EXECUTE FUNCTION public.fixture_turma_session();
+CREATE TABLE public.cursos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,nome text,tipo text,codigo text,course_code text,curriculum_key text,status_aprovacao text,is_custom boolean,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),UNIQUE(escola_id,codigo));
+CREATE TABLE public.classes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,curso_id uuid,nome text,ano_letivo_id uuid,numero integer,ordem integer,UNIQUE(escola_id,curso_id,nome));
+CREATE TABLE public.curriculum_presets(id text PRIMARY KEY,course_code text,name text,category text);
+CREATE TABLE public.curriculum_preset_subjects(id uuid PRIMARY KEY,preset_id text,grade_level text,name text,weekly_hours numeric,conta_para_media_med boolean,is_active boolean);
+CREATE TABLE public.school_subjects(escola_id uuid,preset_subject_id uuid,custom_name text,custom_weekly_hours numeric,conta_para_media_med boolean,is_active boolean);
+CREATE TABLE public.disciplinas_catalogo(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,nome text,aplica_modelo_avaliacao_id uuid);
+CREATE TABLE public.audit_logs(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,escola_id uuid,actor_id uuid,action text,entity text,portal text,details jsonb,created_at timestamptz DEFAULT now());
+CREATE TABLE public.onboarding_requests(id uuid PRIMARY KEY,escola_id uuid,status text,ano_letivo text,curriculum_preset text,financeiro jsonb);
+CREATE FUNCTION public.lock_curriculo_install(p_escola_id uuid,p_preset_key text,p_ano_letivo_id uuid) RETURNS void LANGUAGE sql AS $$
+ SELECT pg_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||p_preset_key||':'||p_ano_letivo_id::text,0)) $$;
+CREATE FUNCTION public.klasse_class_number_from_name_v1(p_nome text) RETURNS integer LANGUAGE sql IMMUTABLE AS $$ SELECT substring(p_nome from '^[0-9]+')::integer $$;
+CREATE FUNCTION public.curriculo_backfill_matriz_from_preset(uuid,uuid) RETURNS integer LANGUAGE sql AS $$ SELECT 0 $$;
+GRANT SELECT,UPDATE ON public.cursos,public.classes TO authenticated;
+\ir ../../migration_candidates/curriculum_template_first_atomic.sql
+\ir ../../migration_candidates/curricular_cohort_generation_v1.sql
+\ir ../../migration_candidates/curricular_cohort_rollover_v1.sql
+INSERT INTO public.curriculum_presets VALUES('fixture_cohort','TST','Synthetic model','ESG_PUNIV');
+INSERT INTO public.curriculum_preset_subjects VALUES
+(aid(810),'fixture_cohort','10ª Classe','Inglês',3,true,true),
+(aid(811),'fixture_cohort','10ª Classe','Francês',3,true,true),
+(aid(812),'fixture_cohort','10ª Classe','Matemática',4,true,true),
+(aid(813),'fixture_cohort','10ª Classe','Facultativa',2,false,true);
+INSERT INTO public.anos_letivos VALUES(aid(814),aid(1),2027,false,now());
+BEGIN;
+SELECT set_config('app.school',aid(1)::text,true),set_config('app.uid',aid(1000)::text,true);
+SET LOCAL ROLE authenticated;
+DO $test$
+DECLARE
+ r jsonb; c uuid; cl uuid; en uuid; fr uuid; a uuid; b uuid; draft uuid; p record;
+ options jsonb:=jsonb_build_object('subjectOptionsByPresetId',jsonb_build_object(
+ aid(810)::text,jsonb_build_object('classification','optativa','group','lingua'),
+ aid(811)::text,jsonb_build_object('classification','optativa','group','lingua'),
+ aid(813)::text,jsonb_build_object('classification','optativa')));
+BEGIN
+ r:=public.curriculo_install_orchestrated(aid(1),'fixture_cohort',aid(10),true,false,NULL,options,NULL);
+ IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'INSTALL_FAILED %',r; END IF;
+ c:=(r->'applied'->>'curso_id')::uuid;
+ SELECT id INTO cl FROM public.classes WHERE curso_id=c AND escola_id=aid(1);
+ SELECT disciplina_id INTO en FROM public.curso_matriz WHERE curso_id=c AND preset_subject_id=aid(810);
+ SELECT disciplina_id INTO fr FROM public.curso_matriz WHERE curso_id=c AND preset_subject_id=aid(811);
+ IF (SELECT count(*) FROM public.curso_matriz WHERE curso_id=c AND grupo_opcao_turma='lingua' AND classificacao='optativa' AND NOT obrigatoria)<>2
+ OR (SELECT count(*) FROM public.curso_matriz WHERE curso_id=c AND preset_subject_id=aid(813) AND grupo_opcao_turma IS NULL AND NOT obrigatoria)<>1
+ THEN RAISE EXCEPTION 'INSTALL_GROUP_METADATA_LOST'; END IF;
+ BEGIN
+  PERFORM public.gerar_turmas_from_curriculo(aid(1),c,2026,jsonb_build_object('turmas',jsonb_build_array(jsonb_build_object('classeId',cl,'turno','M'))),'fixture-invalid');
+  RAISE EXCEPTION 'MISSING_CHOICE_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID' THEN RAISE; END IF;
+ END;
+ options:=jsonb_build_object('turmas',jsonb_build_array(
+  jsonb_build_object('classeId',cl,'turno','M','opcoes_curriculares_turma',jsonb_build_object('lingua',en)),
+  jsonb_build_object('classeId',cl,'turno','M','opcoes_curriculares_turma',jsonb_build_object('lingua',fr))));
+ r:=public.gerar_turmas_from_curriculo(aid(1),c,2026,options,'fixture-valid');
+ IF (r->>'turmas_criadas')::int<>2 OR (r->>'turma_disciplinas_criadas')::int<>6 THEN RAISE EXCEPTION 'GENERATION_FAILED %',r; END IF;
+ a:=(r->'turmas'->0->>'id')::uuid; b:=(r->'turmas'->1->>'id')::uuid;
+ IF EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
+ WHERE (td.turma_id=a AND cm.disciplina_id=fr) OR (td.turma_id=b AND cm.disciplina_id=en))
+ THEN RAISE EXCEPTION 'GENERATOR_MIXED_COHORT'; END IF;
+ IF public.gerar_turmas_from_curriculo(aid(1),c,2026,options,'fixture-valid') IS DISTINCT FROM r THEN RAISE EXCEPTION 'GENERATOR_RETRY_CHANGED'; END IF;
+ r:=public.curriculo_ensure_editable_class(aid(1),c,cl,aid(10)); draft:=(r->>'draftCurriculoId')::uuid;
+ IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua')<>2 THEN RAISE EXCEPTION 'CLONE_GROUP_LOST'; END IF;
+ SELECT * INTO p FROM public.curriculo_publish_atomic_v2(aid(1),c,aid(10),2,false,cl);
+ IF NOT p.ok OR (p.sync_summary->>'updated')::int<>6 THEN RAISE EXCEPTION 'REPUBLICATION_FAILED %',p; END IF;
+ BEGIN
+  UPDATE public.curso_matriz SET grupo_opcao_turma=NULL WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua';
+  RAISE EXCEPTION 'PUBLISHED_GROUP_MUTATION_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN
+  IF SQLERRM<>'CURRICULAR_COHORT_DRAFT_REQUIRED' THEN RAISE; END IF;
+ END;
+END $test$;
+-- Persist ONLY in this disposable fixture for the two-session race below.
+SET CONSTRAINTS ALL IMMEDIATE;
+COMMIT;
+SELECT 'CURRICULAR_COHORT_TEMPLATE_INTEGRATION_PASSED' AS marker;

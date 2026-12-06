@@ -44,6 +44,11 @@ export async function GET(
     const cursoId = url.searchParams.get('curso_id');
     const classeId = url.searchParams.get('classe_id');
     const statusCompletude = url.searchParams.get('status_completude');
+    const publishedYear = url.searchParams.get('published_year_id');
+    const curriculumYear = url.searchParams.get('curriculum_year_id');
+    if ((publishedYear || curriculumYear) && (!cursoId || !z.string().uuid().safeParse(publishedYear ?? curriculumYear).success || (publishedYear && curriculumYear))) {
+      return NextResponse.json({ok:false,error:'Seleccione o curso e ano lectivo.'},{status:400});
+    }
     const limitParam = url.searchParams.get('limit');
     const cursor = url.searchParams.get('cursor');
     const limit = limitParam ? Number(limitParam) : undefined;
@@ -65,18 +70,20 @@ export async function GET(
         .from("curso_matriz")
         .select(
           `id, curso_id, classe_id, disciplina_id, carga_horaria, carga_horaria_semanal, obrigatoria, ordem,
-           classificacao, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id,
+           classificacao, grupo_opcao_turma, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id,
            conta_para_media_med,
            status_completude, curso_curriculo_id,
            disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome, sigla, is_avaliavel, area),
            classe:classes(id, nome, turno, ano_letivo_id, carga_horaria_semanal, min_disciplinas_core),
            curso:cursos(id, nome),
-           curriculo:curso_curriculos(status)
+           curriculo:curso_curriculos${publishedYear || curriculumYear ? '!inner' : ''}(status,ano_letivo_id)
           `
         )
         .eq("escola_id", userEscolaId);
 
       if (cursoId) query = query.eq('curso_id', cursoId);
+      if (publishedYear) query = query.eq('curriculo.ano_letivo_id',publishedYear).eq('curriculo.status','published').eq('ativo',true);
+      if (curriculumYear) query = query.eq('curriculo.ano_letivo_id',curriculumYear).in('curriculo.status',['draft','published']);
       if (classeId) query = query.eq('classe_id', classeId);
       if (statusCompletude) query = query.eq('status_completude', statusCompletude);
 
@@ -124,6 +131,7 @@ export async function GET(
       ordem: r.ordem ?? undefined,
       disciplina_id: r.disciplina_id,
       classificacao: r.classificacao ?? undefined,
+      grupo_opcao_turma: r.grupo_opcao_turma ?? null,
       periodos_ativos: r.periodos_ativos ?? undefined,
       entra_no_horario: r.entra_no_horario ?? undefined,
       avaliacao_mode: r.avaliacao_mode ?? undefined,
@@ -135,6 +143,7 @@ export async function GET(
       is_avaliavel: r.disciplina?.is_avaliavel ?? undefined,
       area: r.disciplina?.area ?? undefined,
       curriculo_status: r.curriculo?.status ?? undefined,
+      curriculo_id: r.curso_curriculo_id,
     }));
 
     const pageLimit = limit ?? 500;
@@ -185,6 +194,7 @@ export async function POST(
       conta_para_media_med: z.boolean().nullable().optional(),
       area: z.string().trim().nullable().optional(),
       classificacao: z.enum(['core', 'complementar', 'optativa']).nullable().optional(),
+      grupo_opcao_turma: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).nullable().optional(),
       periodos_ativos: z.array(z.number().int()).nullable().optional(),
       entra_no_horario: z.boolean().nullable().optional(),
       avaliacao_mode: z.enum(['inherit_school', 'custom', 'inherit_disciplina']).nullable().optional(),
@@ -254,6 +264,7 @@ export async function POST(
     }
 
     const classificacao = parsed.data.classificacao ?? (parsed.data.obrigatoria ? 'core' : 'complementar');
+    if (parsed.data.grupo_opcao_turma && classificacao !== 'optativa') return NextResponse.json({ok:false,error:'Uma alternativa deve ser optativa.'},{status:400});
     const periodosAtivos = parsed.data.periodos_ativos ?? [1, 2, 3];
     const avaliacaoMode = parsed.data.avaliacao_mode ?? 'inherit_school';
     const modeloExcecaoId = parsed.data.modelo_excecao_id
@@ -338,6 +349,7 @@ export async function POST(
       modelo_excecao_id: modeloExcecaoId,
       status_completude: statusCompletude,
     };
+    if (parsed.data.grupo_opcao_turma !== undefined) payload.grupo_opcao_turma = parsed.data.grupo_opcao_turma;
     if (parsed.data.carga_horaria !== undefined) payload.carga_horaria = parsed.data.carga_horaria;
     if (parsed.data.carga_horaria_semanal !== undefined) {
       payload.carga_horaria_semanal = parsed.data.carga_horaria_semanal;

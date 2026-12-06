@@ -322,8 +322,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       curso_id, 
       classe_id,
       letra,
-      classe_num
+      classe_num,
+      opcoes_curriculares_turma
     } = body;
+    if (opcoes_curriculares_turma !== undefined && (!opcoes_curriculares_turma || typeof opcoes_curriculares_turma !== 'object' || Array.isArray(opcoes_curriculares_turma) || Object.entries(opcoes_curriculares_turma).some(([key,value])=> !/^[a-z][a-z0-9_-]{0,63}$/.test(key) || typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)))) {
+      return NextResponse.json({ ok:false, error:'Opção curricular inválida.' }, { status:400 });
+    }
 
     const writeContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
@@ -378,7 +382,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         curso_id: curso_id || null,
         classe_id: classe_id || null,
         letra: letra || null,
-        classe_num: classe_num ?? null
+        classe_num: classe_num ?? null,
+        ...(opcoes_curriculares_turma === undefined ? {} : { opcoes_curriculares_turma })
       })
       .select()
       .single();
