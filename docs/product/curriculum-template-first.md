@@ -103,3 +103,19 @@ permanecem no backlog apresentado na PR até serem revistos com evidência próp
 - Duplicação ainda não instalada. Essas verificações não provam permissões RLS
   efectivas, sessões reais, percurso HTTP, nem preservação de ofertas adicionais.
   Outros candidatos e homologação completa continuam pendentes.
+
+### Duplicação de ofertas de versão anterior
+
+O candidato de duplicação aceita uma identidade anterior apenas quando ela tem
+correspondência única com a matriz publicada e os mesmos atributos de matriz,
+seguindo o critério de equivalência do sincronizador. A cópia usa a identidade
+publicada e preserva os ajustes editáveis da oferta, sem copiar docente. Oferta
+sem equivalente, alternativa incompatível ou equivalência ambígua permanece
+bloqueada. A preservação de disciplinas efectivamente fora da matriz publicada
+continua pendente.
+
+O fixture integrado PostgreSQL 17 passou com versão equivalente, preservação de
+ajustes, versão alterada rejeitada, alternativa incompatível e rollback. O teste
+de concorrência matrícula/publicação também passou; é um fixture sintético e não
+substitui teste autenticado ou validação de permissões reais. Esta revisão do
+candidato de duplicação não foi instalada em homologação.

@@ -13,6 +13,7 @@ DECLARE
   expected uuid[];
   actual uuid[];
   source_actual uuid[];
+  source_count integer;
   results jsonb:='[]'::jsonb;
   course_id uuid;
   year_number integer;
@@ -68,10 +69,20 @@ BEGIN
       OR (t.curso_id=source.curso_id AND t.classe_id=source.classe_id AND t.turno=source.turno AND lower(btrim(t.nome))=lower(target_name))))
     THEN RAISE EXCEPTION 'Já existe uma turma com esta designação ou código.' USING ERRCODE='23505'; END IF;
     expected:=internal.curricular_cohort_matrix_ids_v1(p_escola_id,source.id,NULL);
-    SELECT coalesce(array_agg(td.curso_matriz_id ORDER BY td.curso_matriz_id),'{}'::uuid[]) INTO source_actual
+    SELECT coalesce(array_agg(mapped.id ORDER BY mapped.id),'{}'::uuid[]) INTO source_actual
       FROM public.turma_disciplinas td
+      LEFT JOIN public.curso_matriz oldm ON oldm.id=td.curso_matriz_id AND oldm.escola_id=td.escola_id
+      LEFT JOIN LATERAL (
+        SELECT newm.id FROM public.curso_matriz newm
+        WHERE newm.id=ANY(expected) AND newm.escola_id=td.escola_id
+          AND newm.disciplina_id=oldm.disciplina_id
+          AND (newm.id=oldm.id OR (to_jsonb(oldm)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
+            IS NOT DISTINCT FROM (to_jsonb(newm)-ARRAY['id','curso_curriculo_id','created_at','ordem']))
+      ) mapped ON true
       WHERE td.escola_id=p_escola_id AND td.turma_id=source.id;
-    IF cardinality(expected)=0 OR source_actual IS DISTINCT FROM expected THEN
+    SELECT count(*) INTO source_count FROM public.turma_disciplinas td
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id;
+    IF cardinality(expected)=0 OR source_count<>cardinality(expected) OR source_actual IS DISTINCT FROM expected THEN
       RAISE EXCEPTION 'Reveja as disciplinas da turma original antes de duplicar.' USING ERRCODE='23514'; END IF;
     INSERT INTO public.turmas(escola_id,curso_id,classe_id,ano_letivo,ano_letivo_id,session_id,
       nome,turma_codigo,letra,turno,capacidade_maxima,status_validacao,opcoes_curriculares_turma,
@@ -89,7 +100,7 @@ BEGIN
     -- trigger resolves a fresh assessment contract from the published matrix.
     PERFORM 1 FROM public.turma_disciplinas td
       WHERE td.escola_id=p_escola_id AND td.turma_id=source.id
-        AND td.curso_matriz_id=ANY(expected) ORDER BY td.id FOR SHARE;
+        ORDER BY td.id FOR SHARE;
     UPDATE public.turma_disciplinas b
        SET carga_horaria_semanal=coalesce(a.carga_horaria_semanal,b.carga_horaria_semanal),
            classificacao=coalesce(a.classificacao,b.classificacao),
@@ -97,12 +108,22 @@ BEGIN
            entra_no_horario=coalesce(a.entra_no_horario,b.entra_no_horario),
            conta_para_media_med=coalesce(a.conta_para_media_med,b.conta_para_media_med)
       FROM public.turma_disciplinas a
+      JOIN public.curso_matriz oldm ON oldm.id=a.curso_matriz_id AND oldm.escola_id=a.escola_id
+      JOIN public.curso_matriz newm ON newm.escola_id=oldm.escola_id AND newm.disciplina_id=oldm.disciplina_id
+        AND newm.id=ANY(expected)
+        AND (newm.id=oldm.id OR (to_jsonb(oldm)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
+          IS NOT DISTINCT FROM (to_jsonb(newm)-ARRAY['id','curso_curriculo_id','created_at','ordem']))
      WHERE a.escola_id=p_escola_id AND b.escola_id=p_escola_id
        AND a.turma_id=source.id AND b.turma_id=target_id
-       AND a.curso_matriz_id=b.curso_matriz_id AND a.curso_matriz_id=ANY(expected);
-    IF EXISTS(SELECT 1 FROM public.turma_disciplinas a JOIN public.turma_disciplinas b
-      ON b.escola_id=a.escola_id AND b.curso_matriz_id=a.curso_matriz_id AND b.turma_id=target_id
-      WHERE a.escola_id=p_escola_id AND a.turma_id=source.id AND a.curso_matriz_id=ANY(expected)
+       AND b.curso_matriz_id=newm.id;
+    IF EXISTS(SELECT 1 FROM public.turma_disciplinas a
+      JOIN public.curso_matriz oldm ON oldm.id=a.curso_matriz_id AND oldm.escola_id=a.escola_id
+      JOIN public.curso_matriz newm ON newm.escola_id=oldm.escola_id AND newm.disciplina_id=oldm.disciplina_id
+        AND newm.id=ANY(expected)
+        AND (newm.id=oldm.id OR (to_jsonb(oldm)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
+          IS NOT DISTINCT FROM (to_jsonb(newm)-ARRAY['id','curso_curriculo_id','created_at','ordem']))
+      JOIN public.turma_disciplinas b ON b.escola_id=a.escola_id AND b.curso_matriz_id=newm.id AND b.turma_id=target_id
+      WHERE a.escola_id=p_escola_id AND a.turma_id=source.id
       AND (coalesce(a.carga_horaria_semanal,b.carga_horaria_semanal),coalesce(a.classificacao,b.classificacao),
            coalesce(a.periodos_ativos,b.periodos_ativos),coalesce(a.entra_no_horario,b.entra_no_horario),
            coalesce(a.conta_para_media_med,b.conta_para_media_med))

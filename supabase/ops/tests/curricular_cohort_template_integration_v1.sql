@@ -103,6 +103,39 @@ BEGIN
    IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
        WHERE td.escola_id=aid(1) AND td.turma_id=ta AND cm.disciplina_id=en AND td.carga_horaria_semanal=7 AND td.entra_no_horario=false)
    THEN RAISE EXCEPTION 'DUPLICATION_PERSONALIZATION_LOST'; END IF;
+   -- A stale version with identical matrix semantics can be mapped to the
+   -- published identity without copying operational records.
+   BEGIN
+    INSERT INTO public.curso_curriculos(id,escola_id,curso_id,ano_letivo_id,classe_id,version,status)
+      VALUES(aid(989),aid(1),c,aid(10),cl,99,'draft');
+    INSERT INTO public.curso_matriz
+      SELECT (jsonb_populate_record(NULL::public.curso_matriz,
+        to_jsonb(cm)||jsonb_build_object('id',aid(990),'curso_curriculo_id',aid(989)))).*
+      FROM public.curso_matriz cm JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id
+      WHERE cm.escola_id=aid(1) AND cm.curso_id=c AND cm.disciplina_id=en AND cc.status='published';
+    UPDATE public.turma_disciplinas SET curso_matriz_id=aid(990)
+      WHERE escola_id=aid(1) AND turma_id=a AND curso_matriz_id IN
+      (SELECT id FROM public.curso_matriz WHERE escola_id=aid(1) AND curso_id=c AND disciplina_id=en AND id<>aid(990));
+    IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE escola_id=aid(1) AND turma_id=a AND curso_matriz_id=aid(990))
+    THEN RAISE EXCEPTION 'DUPLICATION_EQUIVALENT_FIXTURE_MISSING'; END IF;
+    dup:=public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
+      jsonb_build_object('origem_id',a,'nome','Copy Equivalent','codigo','COPY-EQUIV','letra','E')));
+    IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
+      JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id
+      WHERE td.turma_id=(dup->'turmas'->0->>'id')::uuid AND cm.disciplina_id=en AND cc.status='published'
+        AND td.carga_horaria_semanal=7 AND td.entra_no_horario=false AND td.professor_id IS NULL)
+    THEN RAISE EXCEPTION 'DUPLICATION_EQUIVALENT_VERSION_LOST'; END IF;
+    UPDATE public.curso_matriz SET carga_horaria_semanal=carga_horaria_semanal+1 WHERE id=aid(990);
+    BEGIN
+      PERFORM public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
+        jsonb_build_object('origem_id',a,'nome','Copy Changed','codigo','COPY-CHANGED','letra','G')));
+      RAISE EXCEPTION 'DUPLICATION_CHANGED_VERSION_ACCEPTED';
+    EXCEPTION WHEN check_violation THEN
+      IF SQLERRM <> 'Reveja as disciplinas da turma original antes de duplicar.' THEN RAISE; END IF;
+    END;
+    RAISE EXCEPTION 'FIXTURE_EQUIVALENT_ROLLBACK' USING ERRCODE='P0C06';
+   EXCEPTION WHEN SQLSTATE 'P0C06' THEN NULL;
+   END;
    BEGIN
     PERFORM public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
       jsonb_build_object('origem_id',a,'nome','Copy E','codigo','COPY-E','letra','E'),
