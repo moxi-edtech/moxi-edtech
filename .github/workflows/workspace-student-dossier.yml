@@ -35,6 +35,7 @@ on:
       - "apps/web/src/inngest/functions/pautas-lote.ts"
       - "supabase/migration_candidates/matricula_curricular_*.sql"
       - "supabase/migration_candidates/curricular_cohort_*.sql"
+      - "supabase/migration_candidates/curricular_turma_personalizada_v1.sql"
       - "supabase/ops/tests/curricular_cohort_*.sql"
       - "supabase/ops/tests/curricular_cohort_*.py"
       - "supabase/migration_candidates/curriculum_template_first_atomic.sql"

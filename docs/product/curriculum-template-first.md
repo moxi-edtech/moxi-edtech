@@ -132,3 +132,18 @@ integração dos leitores que exigem matriz publicada antes de ativar o fluxo.
 O fixture também verifica que marcar como personalizada uma alternativa
 rejeitada não permite a sua duplicação; neste momento isso acontece porque
 todas as ofertas extras continuam bloqueadas.
+
+### Leitores de matrícula — candidato local
+
+Uma função candidata valida a marca de personalização, escola, turma, curso,
+classe e ano. Por segurança, aceita apenas matriz activa sem grupo, pertencente
+a currículo arquivado, sem a mesma disciplina na matriz publicada. Os leitores
+de opções e de transferência passam a usar essa validação. Não há autorização
+automática para opções curriculares rejeitadas nem para ofertas históricas sem
+marcação. O fixture de matrícula em PostgreSQL 17 confirmou leitura e seleção
+de oferta válida, exclusão de alternativa rejeitada e isolamento entre escolas.
+
+A duplicação de ofertas adicionais, a escrita autorizada e auditada da marca,
+geração de avaliações e demais consumidores continuam pendentes. Este código
+é candidato local; não foi instalado em homologação e o fixture não comprova
+RLS efectivo nem HTTP autenticado.
