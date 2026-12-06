@@ -801,4 +801,39 @@ BEGIN
 END $function$;
 REVOKE ALL ON FUNCTION public.super_admin_install_onboarding_curriculum(uuid,uuid,uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.super_admin_install_onboarding_curriculum(uuid,uuid,uuid) TO authenticated;
+-- Group identity belongs to a draft. Concurrent publication and group edits
+-- must not race; direct changes to an existing turma need a dedicated
+-- evidence-aware reconciliation, not an unrestricted update.
+ALTER TABLE public.curso_matriz ADD CONSTRAINT curso_matriz_cohort_optativa_chk
+ CHECK (grupo_opcao_turma IS NULL OR (classificacao IS NOT DISTINCT FROM 'optativa' AND obrigatoria IS FALSE));
+CREATE OR REPLACE FUNCTION internal.guard_curricular_cohort_draft_edit()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $guard$
+DECLARE v_year uuid; v_status text; v_cc uuid;
+BEGIN
+ IF TG_OP='UPDATE' THEN
+   IF OLD.grupo_opcao_turma IS NULL AND NEW.grupo_opcao_turma IS NULL THEN RETURN NEW; END IF;
+   IF (OLD.grupo_opcao_turma,OLD.classificacao,OLD.obrigatoria,OLD.ativo,OLD.escola_id,OLD.curso_id,OLD.classe_id,OLD.curso_curriculo_id)
+     IS NOT DISTINCT FROM (NEW.grupo_opcao_turma,NEW.classificacao,NEW.obrigatoria,NEW.ativo,NEW.escola_id,NEW.curso_id,NEW.classe_id,NEW.curso_curriculo_id) THEN RETURN NEW; END IF;
+   IF (OLD.escola_id,OLD.curso_id,OLD.classe_id,OLD.curso_curriculo_id) IS DISTINCT FROM
+      (NEW.escola_id,NEW.curso_id,NEW.classe_id,NEW.curso_curriculo_id)
+   THEN RAISE EXCEPTION 'CURRICULAR_COHORT_MATRIX_IDENTITY_IMMUTABLE' USING ERRCODE='23514'; END IF;
+ ELSE
+   IF OLD.grupo_opcao_turma IS NULL THEN RETURN OLD; END IF;
+ END IF;
+ v_cc:=OLD.curso_curriculo_id;
+ SELECT cc.ano_letivo_id INTO v_year FROM public.curso_curriculos cc
+ WHERE cc.id=v_cc AND cc.escola_id=OLD.escola_id AND cc.curso_id=OLD.curso_id;
+ IF v_year IS NULL THEN RAISE EXCEPTION 'CURRICULAR_COHORT_DRAFT_REQUIRED' USING ERRCODE='23514'; END IF;
+ IF NOT pg_try_advisory_xact_lock(hashtextextended(OLD.escola_id::text||':'||OLD.curso_id::text||':'||v_year::text,0))
+ THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+ SELECT cc.status::text INTO v_status FROM public.curso_curriculos cc WHERE cc.id=v_cc AND cc.escola_id=OLD.escola_id;
+ IF v_status IS DISTINCT FROM 'draft' THEN RAISE EXCEPTION 'CURRICULAR_COHORT_DRAFT_REQUIRED' USING ERRCODE='23514'; END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; ELSE RETURN NEW; END IF;
+END;
+$guard$;
+REVOKE ALL ON FUNCTION internal.guard_curricular_cohort_draft_edit() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER trg_guard_curricular_cohort_draft_edit
+ BEFORE UPDATE OF grupo_opcao_turma,classificacao,obrigatoria,ativo,escola_id,curso_id,classe_id,curso_curriculo_id OR DELETE ON public.curso_matriz
+ FOR EACH ROW EXECUTE FUNCTION internal.guard_curricular_cohort_draft_edit();
+
 COMMIT;
