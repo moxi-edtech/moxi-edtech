@@ -52,9 +52,10 @@ export async function POST(
       p_nif: nif,
       p_endereco: createAndProvisionBody.endereco ?? null,
       p_plano: createAndProvisionBody.plano ?? null,
-      p_admin_email: adminEmail,
-      p_admin_telefone: adminTelefone,
-      p_admin_nome: adminNome,
+      // Keep identity changes out of the legacy school creation RPC.
+      p_admin_email: null,
+      p_admin_telefone: null,
+      p_admin_nome: null,
       p_actor_id: auth.user.id,
     } as any);
 

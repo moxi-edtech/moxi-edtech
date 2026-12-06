@@ -1,4 +1,5 @@
 import "server-only";
+import { randomInt } from "node:crypto";
 
 import type { DBWithRPC } from "@/types/supabase-augment";
 import type { supabaseRouteClient } from "@/lib/supabaseServer";
@@ -23,6 +24,7 @@ export type CreateEscolaPayload = {
 export const CreateEscolaBodySchema = z.object({
   nome: z.string().trim().min(1, "Nome da escola é obrigatório"),
   nif: z.string().trim().optional().nullable(),
+  onboarding_id: z.string().uuid().optional().nullable(),
   endereco: z.string().trim().optional().nullable(),
   plano: z.enum(["essencial", "profissional", "premium"]).optional().nullable(),
   admin: z
@@ -82,9 +84,10 @@ export async function createSchoolCore(
     p_nome: body.nome,
     p_nif: nif ?? "",
     p_endereco: body.endereco ?? "",
-    p_admin_email: adminEmail ?? "",
-    p_admin_telefone: adminTelefone ?? "",
-    p_admin_nome: adminNome ?? "",
+    // The legacy RPC must not mutate existing identities.
+    p_admin_email: "",
+    p_admin_telefone: "",
+    p_admin_nome: "",
   });
 
   if (error) {
@@ -99,8 +102,12 @@ export async function createSchoolCore(
   const escolaId = payload?.escolaId || payload?.escola_id || null;
   const escolaNome = payload?.escolaNome || payload?.escola_nome || body.nome;
 
-  if (escolaId && body.plano) {
-    await supabase.from("escolas").update({ plano_atual: body.plano }).eq("id", escolaId);
+  if (payload?.ok !== true || !escolaId) throw new CreateSchoolError("Criação da escola não confirmada.", 500);
+  if (payload.reutilizada === true) throw new CreateSchoolError("Já existe uma escola com este NIF. Abra a escola existente.", 409);
+  if (body.plano) {
+    const { data: updated, error: planError } = await supabase.from("escolas")
+      .update({ plano_atual: body.plano }).eq("id", escolaId).select("id").maybeSingle();
+    if (planError || !updated) throw new CreateSchoolError("Escola registada, mas o plano não foi confirmado. Retome a configuração na lista de escolas.", 409);
   }
 
   return {
@@ -146,7 +153,7 @@ export async function finalizeSchoolAdminAndEmails(
   }
 
   let onboardingEmailStatus: { attempted: boolean; ok: boolean; error?: string | null } = { attempted: false, ok: false };
-  if (core.adminEmail) {
+  if (core.adminEmail && !adminError) {
     const { subject, html, text } = buildOnboardingEmail({
       escolaNome: core.escolaNome || "sua escola",
       onboardingUrl: actionLink,
@@ -158,7 +165,7 @@ export async function finalizeSchoolAdminAndEmails(
     onboardingEmailStatus = { attempted: true, ok: sent.ok, error: sent.ok ? null : sent.error };
   }
 
-  const accessEmailStatus = core.adminEmail
+  const accessEmailStatus = core.adminEmail && !adminError
     ? await sendStaffAccessEmail({
         request,
         email: core.adminEmail,
@@ -185,6 +192,7 @@ export async function finalizeSchoolAdminAndEmails(
     adminPassword,
     adminUserCreated,
     adminError,
+    adminProvisioned: Boolean(core.adminEmail && core.escolaId && !adminError),
     actionLink,
     emailStatus: {
       onboarding: onboardingEmailStatus,
@@ -260,13 +268,35 @@ export async function ensureStaffUser(
   const role = mapPapelToGlobalRole(params.papel);
 
   const existing = await callAuthAdminJob(req, "findUserByEmail", { email });
-  const existingUser = existing as { user?: { id?: string } } | null;
+  const existingUser = existing as { user?: { id?: string; app_metadata?: { role?: string; escola_id?: string }; banned_until?: string | null } } | null;
   let userId: string | null = existingUser?.user?.id || null;
   let password: string | null = null;
   let createdNew = false;
 
+  // Never reassign an existing identity as an implicit provisioning side effect.
+  if (userId) {
+    const { data: profile, error: profileError } = await supabase.from("profiles")
+      .select("role, escola_id, deleted_at").eq("user_id", userId).maybeSingle();
+    const { data: membership, error: membershipError } = await supabase.from("escola_users")
+      .select("papel").eq("user_id", userId).eq("escola_id", params.escolaId).maybeSingle();
+    const metadata = existingUser?.user?.app_metadata;
+    const bannedUntil = existingUser?.user?.banned_until;
+    if (profileError || membershipError || !profile || profile.deleted_at ||
+        profile.escola_id !== params.escolaId || profile.role !== role ||
+        membership?.papel !== params.papel || metadata?.escola_id !== params.escolaId ||
+        metadata?.role !== role || (bannedUntil && Date.parse(bannedUntil) > Date.now())) {
+      throw new CreateSchoolError("Este email pertence a uma conta existente. Verifique os vínculos na gestão de utilizadores.", 409);
+    }
+    if (["admin", "admin_escola", "staff_admin", "admin_financeiro"].includes(params.papel)) {
+      const { data: administrator, error } = await supabase.from("escola_administradores")
+        .select("user_id").eq("escola_id", params.escolaId).eq("user_id", userId).maybeSingle();
+      if (error || !administrator) throw new CreateSchoolError("O vínculo do administrador precisa de regularização.", 409);
+    }
+    return { userId, createdNew: false, password: null };
+  }
+
   if (!userId) {
-    password = generateStrongPassword(12);
+    password = generateStrongPassword(16);
     const created = await callAuthAdminJob(req, "createUser", {
       email,
       password,
@@ -282,12 +312,7 @@ export async function ensureStaffUser(
   if (!userId) throw new Error("Não foi possível obter user_id para o admin");
   const ensuredUserId: string = userId;
 
-  await callAuthAdminJob(req, "updateUserById", {
-    userId: ensuredUserId,
-    attributes: { app_metadata: { role, escola_id: params.escolaId } },
-  }).catch(() => null);
-
-  await supabase.from("profiles").upsert(
+  const { data: profile, error: profileError } = await supabase.from("profiles").upsert(
     {
       user_id: ensuredUserId,
       email,
@@ -298,26 +323,29 @@ export async function ensureStaffUser(
       current_escola_id: params.escolaId,
     },
     { onConflict: "user_id" }
-  );
+  ).select("user_id").maybeSingle();
+  if (profileError || !profile) throw new Error("Não foi possível confirmar o perfil do administrador.");
 
-  await supabase.from("escola_users").upsert(
+  const { data: membership, error: membershipError } = await supabase.from("escola_users").upsert(
     {
       escola_id: params.escolaId,
       user_id: ensuredUserId,
       papel: params.papel,
     },
     { onConflict: "escola_id,user_id" }
-  );
+  ).select("user_id").maybeSingle();
+  if (membershipError || !membership) throw new Error("Não foi possível confirmar o vínculo à escola.");
 
   if (params.papel === "admin" || params.papel === "admin_escola" || params.papel === "staff_admin" || params.papel === "admin_financeiro") {
-    await supabase.from("escola_administradores").upsert(
+    const { data: administrator, error: administratorError } = await supabase.from("escola_administradores").upsert(
       {
         escola_id: params.escolaId,
         user_id: ensuredUserId,
         cargo: "administrador_principal",
       },
       { onConflict: "escola_id,user_id" }
-    );
+    ).select("user_id").maybeSingle();
+    if (administratorError || !administrator) throw new Error("Não foi possível confirmar o administrador principal.");
   }
 
   return { userId: ensuredUserId, createdNew, password };
@@ -369,12 +397,15 @@ async function sendStaffAccessEmail(args: {
 }
 
 function generateStrongPassword(len = 12) {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+[]{};:,.?";
-  let pwd = "";
-  for (let i = 0; i < len; i++) {
-    pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+  const groups = ["ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789", "!@#$%^&*()-_=+[]{};:,.?"];
+  const chars = groups.join("");
+  const pwd = groups.map(group => group[randomInt(group.length)]);
+  while (pwd.length < len) pwd.push(chars[randomInt(chars.length)]);
+  for (let i = pwd.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [pwd[i], pwd[j]] = [pwd[j], pwd[i]];
   }
-  return pwd;
+  return pwd.join("");
 }
 
 function safeParseJSON(input: string) {

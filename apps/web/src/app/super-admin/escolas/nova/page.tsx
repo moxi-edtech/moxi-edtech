@@ -2,13 +2,12 @@
 
 import { useSuperAdminWorkspace, useWorkspaceNavigate, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
-import React, { useState, useEffect, useCallback, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import React, { useState, Suspense } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import AuditPageView from "@/components/audit/AuditPageView";
-import { createClient } from "@/lib/supabase/client";
 import {
   UserPlus,
   AlertTriangle,
@@ -26,18 +25,6 @@ import {
   Loader2
 } from "lucide-react";
 import { toast } from "sonner";
-
-// ─── Tipos ────────────────────────────────────────────────────────────────────
-interface OnboardingRequest {
-  id: string;
-  escola_nome: string;
-  escola_nif: string | null;
-  escola_morada: string | null;
-  escola_email: string | null;
-  escola_tel: string | null;
-  director_nome: string | null;
-  status: string;
-}
 
 export default function NovaEscolaPage() {
   return (
@@ -65,10 +52,8 @@ function NovaEscolaContent() {
 
 function CriarEscolaForm() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const workspace = useSuperAdminWorkspace();
   const navigate = useWorkspaceNavigate();
-  const supabase = createClient();
 
   const [formData, setFormData] = useState({
     nome: "",
@@ -82,54 +67,11 @@ function CriarEscolaForm() {
   });
 
   const [loading, setLoading] = useState(false);
-  const [loadingOnboarding, setLoadingOnboarding] = useState(false);
-  const [onboardingRequests, setOnboardingRequests] = useState<OnboardingRequest[]>([]);
-  const [selectedOnboardingId, setSelectedOnboardingId] = useState("");
   
   const [msg, setMsg] = useState<null | { type: "ok" | "err"; text: string }>(null);
   const [creationResult, setCreationResult] = useState<any>(null);
   const [currentStep, setCurrentStep] = useState(1);
   useWorkspaceGuard("new-school", loading, !creationResult && (currentStep > 1 || Boolean(formData.nome.trim())));
-
-  // Carregar pedidos de onboarding pendentes para o Pre-fill
-  useEffect(() => {
-    const fetchRequests = async () => {
-      setLoadingOnboarding(true);
-      try {
-        const { data } = await supabase
-          .from('onboarding_requests')
-          .select('id, escola_nome, escola_nif, escola_morada, escola_email, escola_tel, director_nome, status')
-          .in('status', ['pendente', 'em_configuracao'])
-          .order('created_at', { ascending: false });
-        
-        if (data) setOnboardingRequests(data);
-      } catch (err) {
-        console.error("Erro ao carregar pedidos:", err);
-      } finally {
-        setLoadingOnboarding(false);
-      }
-    };
-    fetchRequests();
-  }, [supabase]);
-
-  // Aplicar Pre-fill se selecionado
-  const handlePreFill = (id: string) => {
-    const req = onboardingRequests.find(r => r.id === id);
-    if (!req) return;
-
-    setFormData({
-      nome: req.escola_nome,
-      nif: req.escola_nif || "",
-      endereco: req.escola_morada || "",
-      plano: "essencial",
-      adminEmail: req.escola_email || "",
-      adminTelefone: req.escola_tel || "",
-      adminNome: req.director_nome || "",
-      adminPapel: "admin",
-    });
-    setSelectedOnboardingId(id);
-    toast.success("Dados preenchidos a partir do pedido de onboarding!");
-  };
 
   const handleInputChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -156,7 +98,6 @@ function CriarEscolaForm() {
           nif: formData.nif || null,
           endereco: formData.endereco || null,
           plano: formData.plano,
-          onboarding_id: selectedOnboardingId || null,
           admin: {
             email: formData.adminEmail.trim(),
             telefone: formData.adminTelefone || null,
@@ -169,6 +110,12 @@ function CriarEscolaForm() {
       const data = await res.json();
 
       if (!res.ok || !data.ok) {
+        if (data.escolaId) {
+          workspace?.markChanged();
+          setCreationResult(data);
+          setCurrentStep(3);
+          return;
+        }
         throw new Error(data.error || "Erro desconhecido ao criar escola.");
       }
 
@@ -212,7 +159,7 @@ function CriarEscolaForm() {
             <span className={`text-xs mt-2 font-semibold uppercase tracking-tight ${step === currentStep ? "text-emerald" : "text-muted-foreground"}`}>
               {step === 1 && "Instituição"}
               {step === 2 && "Administrador"}
-              {step === 3 && "Sucesso"}
+              {step === 3 && "Resultado"}
             </span>
           </div>
         ))}
@@ -225,28 +172,12 @@ function CriarEscolaForm() {
         {currentStep === 1 && (
           <div className="space-y-6 ">
             
-            {/* Pre-fill Selector */}
-            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900/60 rounded-xl p-6 space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-amber-100 dark:bg-amber-950/30 rounded-xl text-amber-700 dark:text-amber-300">
-                  <Sparkles size={18} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-amber-900 dark:text-amber-200">Preencher via Onboarding</h3>
-                  <p className="text-xs text-muted-foreground font-medium">Use dados já submetidos por uma escola.</p>
-                </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border p-4">
+              <div>
+                <h3 className="text-sm font-semibold">Escola com pedido de onboarding?</h3>
+                <p className="text-xs text-muted-foreground">Continue a configuração no pedido existente.</p>
               </div>
-              <select 
-                value={selectedOnboardingId}
-                onChange={(e) => handlePreFill(e.target.value)}
-                disabled={loadingOnboarding}
-                className="w-full bg-card border-amber-200 dark:border-amber-900/60 rounded-xl text-sm font-bold text-foreground focus:ring-amber-500 focus:border-amber-50 dark:focus:border-amber-900/60"
-              >
-                <option value="">Seleccionar pedido pendente...</option>
-                {onboardingRequests.map(r => (
-                  <option key={r.id} value={r.id}>{r.escola_nome} ({r.escola_nif || 'Sem NIF'})</option>
-                ))}
-              </select>
+              <Button type="button" variant="outline" onClick={() => navigate('/super-admin/onboarding')}>Ver pedidos <ArrowRight size={16} /></Button>
             </div>
 
             <Card className="rounded-xl border-border shadow-sm overflow-hidden">
@@ -377,7 +308,6 @@ function CriarEscolaForm() {
                   >
                     <option value="admin">Administrador</option>
                     <option value="admin_financeiro">Administrador + Financeiro</option>
-                    <option value="secretaria_financeiro">Secretaria + Financeiro</option>
                   </select>
                 </div>
               </CardContent>
@@ -400,7 +330,16 @@ function CriarEscolaForm() {
         )}
 
         {/* Step 3: Success Confirmation */}
-        {currentStep === 3 && creationResult && (
+        {currentStep === 3 && creationResult && !creationResult.ok && (
+          <Card className="rounded-xl border-border">
+            <CardContent className="p-6 space-y-4">
+              <h2 className="text-lg font-semibold">Escola registada. Acesso pendente.</h2>
+              <p className="text-sm text-muted-foreground">{creationResult.adminError || "Confirme o administrador na gestão da escola."}</p>
+              <Button type="button" onClick={() => navigate('/super-admin/escolas')}>Ver escolas <ArrowRight size={16} /></Button>
+            </CardContent>
+          </Card>
+        )}
+        {currentStep === 3 && creationResult?.ok && (
           <div className="space-y-6 ">
             <div className="bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-100 dark:border-emerald-900/60 rounded-xl p-5 sm:p-8 text-center space-y-4">
               <div className="w-20 h-20 bg-emerald-100 dark:bg-emerald-950/30 rounded-full flex items-center justify-center mx-auto">
