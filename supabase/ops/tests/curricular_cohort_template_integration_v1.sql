@@ -30,6 +30,13 @@ GRANT SELECT,UPDATE ON public.cursos,public.classes TO authenticated;
 \ir ../../migration_candidates/curriculum_template_first_atomic.sql
 \ir ../../migration_candidates/curricular_cohort_generation_v1.sql
 \ir ../../migration_candidates/curricular_cohort_rollover_v1.sql
+
+-- The duplication endpoint uses the same offering hydration in an atomic batch.
+ALTER TABLE public.turmas ADD COLUMN turma_codigo text, ADD COLUMN letra text,
+ ADD COLUMN is_classe_exame boolean DEFAULT false, ADD COLUMN regime_docencia text DEFAULT 'pluridocencia',
+ ADD COLUMN tempo_lectivo_minutos integer;
+\ir ../../migration_candidates/curricular_cohort_duplication_v1.sql
+
 INSERT INTO public.curriculum_presets VALUES('fixture_cohort','TST','Synthetic model','ESG_PUNIV');
 INSERT INTO public.curriculum_preset_subjects VALUES
 (aid(810),'fixture_cohort','10ª Classe','Inglês',3,true,true),
@@ -73,6 +80,41 @@ BEGIN
  WHERE (td.turma_id=a AND cm.disciplina_id=fr) OR (td.turma_id=b AND cm.disciplina_id=en))
  THEN RAISE EXCEPTION 'GENERATOR_MIXED_COHORT'; END IF;
  IF public.gerar_turmas_from_curriculo(aid(1),c,2026,options,'fixture-valid') IS DISTINCT FROM r THEN RAISE EXCEPTION 'GENERATOR_RETRY_CHANGED'; END IF;
+
+ -- Copy both alternatives, check exact offerings and no teacher assignments.
+ -- Roll back this subtransaction so the existing concurrency fixture stays unchanged.
+ BEGIN
+  DECLARE dup jsonb; ta uuid; tb uuid;
+  BEGIN
+   dup:=public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
+      jsonb_build_object('origem_id',a,'nome','Copy A','codigo','COPY-A','letra','C'),
+      jsonb_build_object('origem_id',b,'nome','Copy B','codigo','COPY-B','letra','D')));
+   IF (dup->>'total')::int<>2 THEN RAISE EXCEPTION 'DUPLICATION_COUNT_WRONG'; END IF;
+   SELECT id INTO ta FROM public.turmas WHERE nome='Copy A';
+   SELECT id INTO tb FROM public.turmas WHERE nome='Copy B';
+   IF (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id IN(ta,tb))<>6
+     OR EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
+       WHERE (td.turma_id=ta AND cm.disciplina_id=fr) OR (td.turma_id=tb AND cm.disciplina_id=en)
+         OR (td.turma_id IN(ta,tb) AND td.professor_id IS NOT NULL))
+   THEN RAISE EXCEPTION 'DUPLICATION_OFFERINGS_WRONG'; END IF;
+   BEGIN
+    PERFORM public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
+      jsonb_build_object('origem_id',a,'nome','Copy E','codigo','COPY-E','letra','E'),
+      jsonb_build_object('origem_id',b,'nome','Copy A','codigo','COPY-A','letra','F')));
+    RAISE EXCEPTION 'DUPLICATION_CONFLICT_ACCEPTED';
+   EXCEPTION WHEN unique_violation THEN NULL;
+   END;
+   IF EXISTS(SELECT 1 FROM public.turmas WHERE nome='Copy E') THEN RAISE EXCEPTION 'DUPLICATION_PARTIAL_WRITE'; END IF;
+   BEGIN
+    PERFORM public.duplicar_turmas_selectivas_v1(aid(2),aid(10),jsonb_build_array(jsonb_build_object('origem_id',a,'nome','Denied','codigo','DENIED','letra','Z')));
+    RAISE EXCEPTION 'DUPLICATION_TENANT_ACCEPTED';
+   EXCEPTION WHEN insufficient_privilege THEN NULL;
+   END;
+   RAISE EXCEPTION 'FIXTURE_DUPLICATION_ROLLBACK' USING ERRCODE='P0C04';
+  END;
+ EXCEPTION WHEN SQLSTATE 'P0C04' THEN NULL;
+ END;
+
  r:=public.curriculo_ensure_editable_class(aid(1),c,cl,aid(10)); draft:=(r->>'draftCurriculoId')::uuid;
  IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=draft AND grupo_opcao_turma='lingua')<>2 THEN RAISE EXCEPTION 'CLONE_GROUP_LOST'; END IF;
  -- Exercise a genuine bulk creation, then roll it back before publishing.
