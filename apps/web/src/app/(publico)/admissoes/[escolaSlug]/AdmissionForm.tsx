@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { resolvePublicSchoolTheme, type WebsitePalette } from "@/lib/school-public-theme";
 import { DocumentUpload } from "./DocumentUpload";
 import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
 import { v4 as uuidv4 } from "uuid";
@@ -28,6 +29,7 @@ export type AdmissionConfig = {
     nome: string;
     logo_url: string | null;
     cor_primaria: string | null;
+    website_palette?: WebsitePalette;
     slug: string;
     config_portal?: {
       whatsapp_suporte?: string;
@@ -145,8 +147,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
     }
   };
 
-  const primaryColor = config.escola.cor_primaria || "#1F6B3B";
-  const TOTAL_STEPS = 4;
+  const theme = resolvePublicSchoolTheme(config.escola.cor_primaria, config.escola.website_palette);
+    const TOTAL_STEPS = 4;
   const isPreCandidatura = config.escola.config_portal?.modo_portal_admissoes === "pre_candidatura_proximo_ano";
 
   const whatsappNumber = config.escola.config_portal?.whatsapp_suporte;
@@ -375,7 +377,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           <div className="mt-6 border-t border-slate-100 pt-6">
             <Link
               href={`/admissoes/${config.escola.slug}/consultar`}
-              className="flex items-center justify-center gap-2 rounded-2xl bg-slate-950 px-6 py-4 text-sm font-black text-white transition hover:bg-slate-800"
+              className="flex items-center justify-center gap-2 rounded-xl bg-[var(--school-accent)] px-6 py-3 text-sm font-semibold text-[var(--school-accent-fg)] transition hover:brightness-95"
             >
               <ShieldCheck size={18} />
               Área da Candidatura
@@ -387,7 +389,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
         </div>
 
         <div className="mx-auto mt-10 max-w-md space-y-4">
-          <div className="flex gap-3 rounded-2xl border border-emerald-950/10 bg-[#fff8ec] p-4 text-left">
+          <div className="flex gap-3 rounded-xl border border-emerald-950/10 bg-[#fff8ec] p-4 text-left">
             <Clock className="shrink-0 text-emerald-700" size={20} />
             <div>
               <p className="text-sm font-black text-slate-950">O que acontece agora?</p>
@@ -414,43 +416,41 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
     <div className="pt-5 sm:pt-8">
       <div id="admissao-formulario" className="mx-3 max-w-4xl overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:mx-4 lg:mx-auto">
         {/* Header */}
-        <div className="relative overflow-hidden bg-[#092617] px-5 py-6 text-white sm:px-8 sm:py-10">
-          <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full opacity-30 blur-3xl" style={{ backgroundColor: primaryColor }} />
-          <div className="pointer-events-none absolute -bottom-28 left-12 h-64 w-64 rounded-full bg-amber-300/20 blur-3xl" />
+        <div className="relative overflow-hidden bg-[var(--school-primary)] px-5 py-6 text-[var(--school-primary-fg)] sm:px-8 sm:py-10">
           <div className="relative z-10 flex flex-col justify-between gap-4 sm:gap-6 md:flex-row md:items-center">
             <div className="flex items-center gap-4">
               {config.escola.logo_url ? (
-                <img src={config.escola.logo_url} alt={config.escola.nome} className="h-12 w-12 rounded-xl bg-white p-1.5 object-contain shadow-lg sm:h-16 sm:w-16 sm:rounded-2xl sm:p-2" />
+                <img src={config.escola.logo_url} alt={config.escola.nome} className="h-12 w-12 rounded-xl bg-white p-1.5 object-contain shadow-lg sm:h-16 sm:w-16 sm:rounded-xl sm:p-2" />
               ) : (
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 sm:h-16 sm:w-16 sm:rounded-2xl">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 sm:h-16 sm:w-16 sm:rounded-xl">
                   <School size={32} />
                 </div>
               )}
               <div>
-                <p className="text-xs font-black uppercase tracking-widest text-white/60">{isPreCandidatura ? "Pré-candidatura" : "Formulário de Candidatura"}</p>
+                <p className="text-xs font-black uppercase tracking-widest text-[var(--school-primary-fg)]">{isPreCandidatura ? "Pré-candidatura" : "Formulário de Candidatura"}</p>
                 <h2 className="text-2xl font-black tracking-tight">Preencha os seus dados</h2>
               </div>
             </div>
 
             <Link
               href={`/admissoes/${config.escola.slug}/consultar`}
-              className="flex shrink-0 items-center gap-2 rounded-2xl bg-white/10 px-4 py-2.5 text-xs font-black transition hover:bg-white/20"
+              className="flex shrink-0 items-center gap-2 rounded-xl border border-current px-4 py-2.5 text-xs font-black transition hover:opacity-90"
             >
               <Search size={14} />
-              Consultar Inscrição
+              Consultar candidatura
             </Link>
           </div>
-          <p className="relative z-10 mt-4 max-w-lg text-sm font-medium leading-relaxed text-white/72">
+          <p className="relative z-10 mt-4 max-w-lg text-sm font-medium leading-relaxed text-[var(--school-primary-fg)]">
             {isPreCandidatura
               ? <>Passo {step} de {TOTAL_STEPS} para demonstrar interesse no próximo período de admissões.</>
-              : <>Passo {step} de {TOTAL_STEPS} para submeter a candidatura ao ano lectivo <span className="text-white font-bold">{config.ano_letivo?.ano || "vigente"}</span>.</>}
+              : <>Passo {step} de {TOTAL_STEPS} para submeter a candidatura ao ano lectivo <span className="font-bold">{config.ano_letivo?.ano || "vigente"}</span>.</>}
           </p>
 
           {/* Progress Bar */}
           <div className="absolute bottom-0 left-0 h-1.5 w-full bg-white/10">
              <div
                className="h-full transition-all duration-500 ease-in-out"
-               style={{ width: `${(step / TOTAL_STEPS) * 100}%`, backgroundColor: primaryColor }}
+               style={{ width: `${(step / TOTAL_STEPS) * 100}%`, backgroundColor: theme.accent }}
              />
           </div>
         </div>
@@ -482,7 +482,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           </div>
 
           {error && (
-            <div className="mb-6 rounded-2xl border border-red-100 bg-red-50 p-4 text-sm font-bold text-red-700">
+            <div className="mb-6 rounded-xl border border-red-100 bg-red-50 p-4 text-sm font-bold text-red-700">
               {error}
             </div>
           )}
@@ -492,7 +492,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
             <div className="space-y-7 animate-klasse-fade-in sm:space-y-10">
               <div className="space-y-4 sm:space-y-6">
                 <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-800">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted text-[var(--school-heading)]">
                     <GraduationCap size={20} />
                   </div>
                   <h3 className="text-lg font-black text-slate-950">O que pretende estudar?</h3>
@@ -500,7 +500,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
                 <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
                   <label>
-                    <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
+                    <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
                       Curso <span className="text-red-500">*</span>
                     </span>
                     <select
@@ -508,7 +508,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                       name="curso_id"
                       value={formData.curso_id}
                       onChange={handleInputChange}
-                      className="w-full rounded-2xl border border-emerald-950/10 bg-[#fbfaf4] px-4 py-3 font-semibold text-slate-900 outline-none transition focus:border-emerald-800 focus:bg-white"
+                      className="w-full rounded-xl border border-emerald-950/10 bg-[#fbfaf4] px-4 py-3 font-semibold text-slate-900 outline-none transition focus:border-[var(--school-primary)] focus:bg-white"
                     >
                       <option value="">Selecionar...</option>
                       {config.cursos.map((c) => (
@@ -518,7 +518,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                   </label>
 
                   <label>
-                    <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
+                    <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
                       {isPreCandidatura ? "Classe de interesse" : "Turma pretendida"} <span className="text-red-500">*</span>
                     </span>
                     <select
@@ -527,7 +527,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                       value={isPreCandidatura ? formData.classe_id : formData.turma_preferencial_id}
                       onChange={handleInputChange}
                       disabled={!formData.curso_id}
-                      className="w-full rounded-2xl border border-emerald-950/10 bg-[#fbfaf4] px-4 py-3 font-semibold text-slate-900 outline-none transition focus:border-emerald-800 focus:bg-white disabled:opacity-50"
+                      className="w-full rounded-xl border border-emerald-950/10 bg-[#fbfaf4] px-4 py-3 font-semibold text-slate-900 outline-none transition focus:border-[var(--school-primary)] focus:bg-white disabled:opacity-50"
                     >
                       <option value="">Selecionar...</option>
                       {isPreCandidatura
@@ -541,12 +541,12 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                   </label>
                   {isPreCandidatura && (
                     <label>
-                      <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">Turno de interesse</span>
+                      <span className="mb-1.5 block text-sm font-medium text-muted-foreground">Turno de interesse</span>
                       <select
                         name="turno"
                         value={formData.turno}
                         onChange={handleInputChange}
-                        className="w-full rounded-2xl border border-emerald-950/10 bg-[#fbfaf4] px-4 py-3 font-semibold text-slate-900 outline-none transition focus:border-emerald-800 focus:bg-white"
+                        className="w-full rounded-xl border border-emerald-950/10 bg-[#fbfaf4] px-4 py-3 font-semibold text-slate-900 outline-none transition focus:border-[var(--school-primary)] focus:bg-white"
                       >
                         <option value="">Sem preferência</option>
                         <option value="M">Manhã</option>
@@ -558,14 +558,14 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 </div>
               </div>
               {isPreCandidatura && (
-                <div className="rounded-2xl border border-emerald-950/10 bg-[#fff8ec] p-4 text-sm font-medium leading-relaxed text-slate-700">
+                <div className="rounded-xl border border-emerald-950/10 bg-[#fff8ec] p-4 text-sm font-medium leading-relaxed text-slate-700">
                   Esta pré-candidatura não reserva vaga, não gera cobrança e não efetiva matrícula. A escola usará estes dados para contactar o responsável quando o próximo ano letivo estiver preparado.
                 </div>
               )}
 
               <div className="space-y-4 sm:space-y-6">
                 <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-800">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800">
                     <User size={20} />
                   </div>
                   <h3 className="text-lg font-black text-slate-950">Identificação do Aluno</h3>
@@ -573,7 +573,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
                 <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
                   <label className="col-span-full">
-                    <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
+                    <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
                       Nome Completo <span className="text-red-500">*</span>
                     </span>
                     <input
@@ -582,13 +582,13 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                       name="nome_completo"
                       value={formData.nome_completo}
                       onChange={handleInputChange}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                       placeholder="Nome completo do estudante"
                     />
                   </label>
 
                   <label className="col-span-full">
-                    <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
+                    <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
                       Documento de Identificação {isDocumentNumberRequired && <span className="text-red-500">*</span>}
                     </span>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
@@ -596,7 +596,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                         name="tipo_documento"
                         value={formData.tipo_documento}
                         onChange={handleInputChange}
-                        className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                       >
                         <option value="BI">BI</option>
                         <option value="Cédula Pessoal">Cédula</option>
@@ -609,14 +609,14 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                         name="numero_documento"
                         value={formData.numero_documento}
                         onChange={handleInputChange}
-                        className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition font-mono uppercase"
+                        className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition font-mono uppercase"
                         placeholder={isDocumentNumberRequired ? "Número" : "Número (se houver)"}
                       />
                     </div>
                   </label>
 
                   <label>
-                    <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
+                    <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
                       Data de Nascimento <span className="text-red-500">*</span>
                     </span>
                     <input
@@ -625,12 +625,12 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                       name="data_nascimento"
                       value={formData.data_nascimento}
                       onChange={handleInputChange}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                     />
                   </label>
 
                   <label>
-                    <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
+                    <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
                       Gênero <span className="text-red-500">*</span>
                     </span>
                     <select
@@ -638,7 +638,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                       name="sexo"
                       value={formData.sexo}
                       onChange={handleInputChange}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                     >
                       <option value="">Selecionar...</option>
                       <option value="M">Masculino</option>
@@ -648,7 +648,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                   </label>
 
                   <label>
-                    <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
+                    <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
                       Telefone <span className="text-red-500">*</span>
                     </span>
                     <input
@@ -657,19 +657,19 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                       name="telefone"
                       value={formData.telefone}
                       onChange={handleInputChange}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                       placeholder="9xx xxx xxx"
                     />
                   </label>
 
                   <label>
-                    <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">Email (Opcional)</span>
+                    <span className="mb-1.5 block text-sm font-medium text-muted-foreground">Email (Opcional)</span>
                     <input
                       type="email"
                       name="email"
                       value={formData.email}
                       onChange={handleInputChange}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                       placeholder="email@exemplo.com"
                     />
                   </label>
@@ -680,9 +680,9 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="button"
                   onClick={handleStep1Next}
-                  className="flex items-center gap-2 rounded-2xl bg-slate-900 px-10 py-4 text-sm font-black text-white hover:bg-slate-800 transition"
+                  className="flex items-center gap-2 rounded-xl bg-[var(--school-accent)] px-5 py-3 text-sm font-semibold text-[var(--school-accent-fg)] hover:brightness-95 transition"
                 >
-                  Próximo Passo
+                  Continuar
                   <ArrowRight size={18} />
                 </button>
               </div>
@@ -701,7 +701,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
               <div className="grid gap-6 md:grid-cols-2">
                 <label className="col-span-full">
-                  <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
+                  <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
                     Nome do Pai/Mãe ou Encarregado <span className="text-red-500">*</span>
                   </span>
                   <input
@@ -710,13 +710,13 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                     name="responsavel_nome"
                     value={formData.responsavel_nome}
                     onChange={handleInputChange}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                     placeholder="Nome completo do responsável"
                   />
                 </label>
 
                 <label className="col-span-full">
-                  <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
+                  <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
                     Telefone de Contacto <span className="text-red-500">*</span>
                   </span>
                   <input
@@ -725,31 +725,31 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                     name="responsavel_contato"
                     value={formData.responsavel_contato}
                     onChange={handleInputChange}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                     placeholder="9xx xxx xxx"
                   />
                 </label>
 
                 <label>
-                  <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">Nome do Pai (opcional)</span>
+                  <span className="mb-1.5 block text-sm font-medium text-muted-foreground">Nome do Pai (opcional)</span>
                   <input
                     type="text"
                     name="pai_nome"
                     value={formData.pai_nome}
                     onChange={handleInputChange}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                     placeholder="Nome completo do pai"
                   />
                 </label>
 
                 <label>
-                  <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">Nome da Mãe (opcional)</span>
+                  <span className="mb-1.5 block text-sm font-medium text-muted-foreground">Nome da Mãe (opcional)</span>
                   <input
                     type="text"
                     name="mae_nome"
                     value={formData.mae_nome}
                     onChange={handleInputChange}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-slate-900 transition"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                     placeholder="Nome completo da mãe"
                   />
                 </label>
@@ -759,7 +759,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="button"
                   onClick={prevStep}
-                  className="flex items-center gap-2 rounded-2xl border border-slate-200 px-6 py-4 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 px-6 py-4 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
                 >
                   <ArrowLeft size={18} />
                   Voltar
@@ -767,9 +767,9 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="button"
                   onClick={handleStep2Next}
-                  className="flex items-center gap-2 rounded-2xl bg-slate-900 px-8 py-4 text-sm font-black text-white hover:bg-slate-800 transition"
+                  className="flex items-center gap-2 rounded-xl bg-[var(--school-accent)] px-5 py-3 text-sm font-semibold text-[var(--school-accent-fg)] hover:brightness-95 transition"
                 >
-                  Próximo Passo
+                  Continuar
                   <ArrowRight size={18} />
                 </button>
               </div>
@@ -820,7 +820,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="button"
                   onClick={prevStep}
-                  className="flex items-center gap-2 rounded-2xl border border-slate-200 px-6 py-4 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 px-6 py-4 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
                 >
                   <ArrowLeft size={18} />
                   Voltar
@@ -828,9 +828,9 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="button"
                   onClick={handleStep3Next}
-                  className="flex items-center gap-2 rounded-2xl bg-slate-900 px-8 py-4 text-sm font-black text-white hover:bg-slate-800 transition"
+                  className="flex items-center gap-2 rounded-xl bg-[var(--school-accent)] px-5 py-3 text-sm font-semibold text-[var(--school-accent-fg)] hover:brightness-95 transition"
                 >
-                  Revisar Inscrição
+                  Rever candidatura
                   <ArrowRight size={18} />
                 </button>
               </div>
@@ -847,7 +847,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <h3 className="text-lg font-black text-slate-900">Resumo da Inscrição</h3>
               </div>
 
-              <div className="grid gap-4 rounded-2xl bg-slate-50 p-4 sm:p-6">
+              <div className="grid gap-4 rounded-xl bg-slate-50 p-4 sm:p-6">
                 <div className="grid gap-6 md:grid-cols-2">
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Aluno</p>
@@ -906,7 +906,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="button"
                   onClick={prevStep}
-                  className="flex items-center gap-2 rounded-2xl border border-slate-200 px-6 py-4 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 px-6 py-4 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
                 >
                   <ArrowLeft size={18} />
                   Corrigir Dados
@@ -914,17 +914,17 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="flex items-center gap-2 rounded-2xl px-10 py-4 text-sm font-black text-white hover:opacity-90 transition disabled:opacity-50 shadow-lg"
+                  className="flex items-center gap-2 rounded-xl px-10 py-4 text-sm font-semibold hover:opacity-90 transition disabled:opacity-50 shadow-sm"
                   style={{ backgroundColor: primaryColor }}
                 >
                   {loading ? (
                     <>
                       <Loader2 size={18} className="animate-spin" />
-                      Enviando...
+                      A enviar...
                     </>
                   ) : (
                     <>
-                      Finalizar e Enviar
+                      Submeter candidatura
                       <CheckCircle2 size={18} />
                     </>
                   )}
