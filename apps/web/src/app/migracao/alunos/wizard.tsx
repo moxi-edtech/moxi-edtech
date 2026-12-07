@@ -46,6 +46,8 @@ type ImportFinancePendencia = {
 
 type ImportBlockingItem = {
   id: string;
+  row_number?: number | null;
+  column_name?: string | null;
   mensagem: string;
   raw_value: string | null;
 };
@@ -53,6 +55,7 @@ type ImportBlockingItem = {
 type ImportBlockingSummary = {
   total?: number;
   itens?: ImportBlockingItem[];
+  relatorio_url?: string;
 };
 
 type ImportFinanceSummary = {
@@ -355,6 +358,7 @@ function AlunoMigrationWizardContent() {
         data?.bloqueios_importacao
           ? {
               total: data.bloqueios_importacao.total ?? 0,
+              relatorio_url: data.bloqueios_importacao.relatorio_url,
               itens: Array.isArray(data.bloqueios_importacao.itens)
                 ? data.bloqueios_importacao.itens
                 : [],
@@ -542,12 +546,13 @@ function AlunoMigrationWizardContent() {
                   <div className="space-y-4">
                      <div className="p-4 border border-slate-200 rounded-xl">
                         <span className="block text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                           <LayoutDashboard className="w-4 h-4 text-muted-foreground" /> Data de início financeiro
+                           <LayoutDashboard className="w-4 h-4 text-muted-foreground" /> Início da gestão financeira
                         </span>
                         <div className="grid grid-cols-2 gap-4">
                            <label className="block">
-                              <span className="text-xs text-muted-foreground">Data de referência</span>
-                              <input type="date" value={dataInicioFinanceiro || ''} onChange={(e) => setDataInicioFinanceiro(e.target.value)} className="w-full mt-1 border-slate-300 rounded-lg text-sm" />
+                              <span className="text-xs text-muted-foreground">Mês de entrada no KLASSE</span>
+                              <input type="month" value={dataInicioFinanceiro?.slice(0,7) || ''} onChange={(e) => setDataInicioFinanceiro(e.target.value ? `${e.target.value}-01` : null)} disabled={skipMatricula || modo === 'onboarding'} className="w-full mt-1 border-slate-300 rounded-xl text-sm" />
+                              <p className="mt-2 text-xs text-slate-500">Os meses anteriores serão registos legados, sem cobrança automática.</p>
                            </label>
                         </div>
                      </div>
@@ -557,7 +562,7 @@ function AlunoMigrationWizardContent() {
                <div className="flex justify-end pt-8 mt-6 border-t border-slate-100">
                   <button
                      onClick={handleImport}
-                     disabled={loading}
+                     disabled={loading || (!skipMatricula && modo === 'migracao' && !dataInicioFinanceiro)}
                      className={`w-full sm:w-auto flex items-center justify-center gap-2 px-8 py-4 rounded-xl font-bold text-white transition-all shadow-lg hover:scale-[1.02] ${KlasseColors.primary} ${KlasseColors.primaryHover}`}
                   >
                      {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5" />}
@@ -587,20 +592,25 @@ function AlunoMigrationWizardContent() {
                            <div className="space-y-1">
                               <p className="text-sm font-bold text-slate-900">Bloqueios de importação</p>
                               <p className="text-sm text-slate-700">
-                                 Há {importBlockingSummary.total} linha(s) bloqueadas por critérios obrigatórios do TURMA_CODIGO.
+                                 Há {importBlockingSummary.total} linha(s) por corrigir. Os registos elegíveis foram processados.
                               </p>
                               {importBlockingSummary.itens && importBlockingSummary.itens.length > 0 && (
                                  <ul className="text-xs text-slate-600 list-disc pl-4">
                                     {importBlockingSummary.itens.slice(0, 8).map((item, index) => (
                                        <li key={`${item.id}-${index}`}>
-                                          {item.mensagem}
+                                          {item.row_number ? `Linha ${item.row_number}: ` : ''}{item.column_name ? `${item.column_name} — ` : ''}{item.mensagem}
                                        </li>
                                     ))}
                                  </ul>
                               )}
-                              {importBlockingSummary.itens && importBlockingSummary.itens.length > 8 && (
+                              {importBlockingSummary.relatorio_url && (
+                                  <a href={importBlockingSummary.relatorio_url} className="inline-flex items-center gap-2 text-sm font-medium text-klasse-green underline underline-offset-4">
+                                     <Download className="w-4 h-4" /> Exportar linhas rejeitadas
+                                  </a>
+                               )}
+                               {importBlockingSummary.itens && importBlockingSummary.itens.length > 8 && (
                                  <p className="text-xs text-slate-500">
-                                    + {importBlockingSummary.itens.length - 8} bloqueios no relatório completo.
+                                    + {Math.max(0, (importBlockingSummary.total ?? 0) - 8)} bloqueios no relatório completo.
                                  </p>
                               )}
                            </div>
