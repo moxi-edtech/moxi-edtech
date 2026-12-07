@@ -15,7 +15,7 @@ interface ColumnMapperProps {
   onChange: (next: MappedColumns) => void;
 }
 
-type FieldKey = keyof MappedColumns | string;
+type FieldKey = string;
 
 type FieldOption = {
   key: FieldKey;
