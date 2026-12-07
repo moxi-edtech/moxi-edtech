@@ -9,6 +9,7 @@ BEGIN
   IF md5(pg_get_functiondef('public.cutover_ano_letivo_retroativo(uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'be5213838d76a3fbcf94fe975c7ac781' THEN RAISE EXCEPTION 'ACADEMIC_WRITER_DRIFT: cutover_ano_letivo_retroativo'; END IF;
   IF md5(pg_get_functiondef('public.cutover_ano_letivo_v3(uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM '3d59f90c5d29b93323c485ecb6fc2ed8' THEN RAISE EXCEPTION 'ACADEMIC_WRITER_DRIFT: cutover_ano_letivo_v3'; END IF;
   IF md5(pg_get_functiondef('public.setup_active_ano_letivo(uuid,jsonb)'::regprocedure)) IS DISTINCT FROM '7315aa2e1dcb7a0c5ccd1190241a295d' THEN RAISE EXCEPTION 'ACADEMIC_WRITER_DRIFT: setup_active_ano_letivo'; END IF;
+  IF md5(pg_get_functiondef('public.upsert_bulk_periodos_letivos(uuid,jsonb)'::regprocedure)) IS DISTINCT FROM 'baf25b6e82621d6ed77935e6781b8dd6' THEN RAISE EXCEPTION 'ACADEMIC_WRITER_DRIFT: upsert_bulk_periodos_letivos'; END IF;
 END
 $preflight$;
 
@@ -826,6 +827,69 @@ BEGIN
   RETURN to_jsonb(v_result);
 END;
 $function$;
+
+-- Preserve the existing API contract, but narrow its authority to local
+-- deadlines on existing active periods. Installation belongs to the MED writer.
+CREATE OR REPLACE FUNCTION public.upsert_bulk_periodos_letivos(p_escola_id uuid, p_periodos_data jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_item jsonb;
+  v_old public.periodos_letivos%ROWTYPE;
+  v_new public.periodos_letivos%ROWTYPE;
+  v_lock timestamptz;
+  v_seen uuid[] := ARRAY[]::uuid[];
+  v_results jsonb[] := ARRAY[]::jsonb[];
+BEGIN
+  IF v_actor IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+    OR public.user_has_role_in_school(p_escola_id,ARRAY['admin','admin_escola','diretor']) IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'ACADEMIC_PERIOD_FORBIDDEN' USING ERRCODE='42501';
+  END IF;
+  IF jsonb_typeof(p_periodos_data) IS DISTINCT FROM 'array'
+    OR jsonb_array_length(p_periodos_data)>20 THEN
+    RAISE EXCEPTION 'ACADEMIC_PERIOD_INVALID_PAYLOAD' USING ERRCODE='23514';
+  END IF;
+  PERFORM 1 FROM public.escolas WHERE id=p_escola_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ACADEMIC_SCHOOL_NOT_FOUND' USING ERRCODE='23503'; END IF;
+  FOR v_item IN SELECT value FROM jsonb_array_elements(p_periodos_data) LOOP
+    SELECT p.* INTO v_old
+    FROM public.periodos_letivos p
+    JOIN public.anos_letivos a ON a.id=p.ano_letivo_id AND a.escola_id=p.escola_id
+    WHERE p.escola_id=p_escola_id AND a.ativo AND a.arquivado_em IS NULL
+      AND p.ano_letivo_id=(v_item->>'ano_letivo_id')::uuid
+      AND p.tipo::text=v_item->>'tipo' AND p.numero=(v_item->>'numero')::integer
+      AND p.offering_id IS NULL
+    FOR UPDATE OF p;
+    IF NOT FOUND OR v_old.id=ANY(v_seen)
+      OR (v_item ? 'id' AND (v_item->>'id')::uuid IS DISTINCT FROM v_old.id)
+      OR (v_item->>'data_inicio')::date IS DISTINCT FROM v_old.data_inicio
+      OR (v_item->>'data_fim')::date IS DISTINCT FROM v_old.data_fim
+      OR (v_item ? 'peso' AND (v_item->>'peso')::smallint IS DISTINCT FROM v_old.peso)
+      OR (v_item ? 'source_template_id' AND (v_item->>'source_template_id')::uuid IS DISTINCT FROM v_old.source_template_id)
+      OR (v_item ? 'source_item_id' AND (v_item->>'source_item_id')::uuid IS DISTINCT FROM v_old.source_item_id)
+      OR (v_item ? 'source_version' AND (v_item->>'source_version') IS DISTINCT FROM v_old.source_version)
+    THEN RAISE EXCEPTION 'ACADEMIC_PERIOD_CONTROLLED_WRITE_REQUIRED' USING ERRCODE='23514'; END IF;
+    v_seen := array_append(v_seen,v_old.id);
+    v_lock := CASE WHEN v_item ? 'trava_notas_em' THEN (v_item->>'trava_notas_em')::timestamptz ELSE v_old.trava_notas_em END;
+    IF v_lock IS NOT DISTINCT FROM v_old.trava_notas_em THEN
+      v_results := array_append(v_results,to_jsonb(v_old));
+      CONTINUE;
+    END IF;
+    UPDATE public.periodos_letivos SET trava_notas_em=v_lock,updated_at=now()
+      WHERE escola_id=p_escola_id AND id=v_old.id RETURNING * INTO STRICT v_new;
+    INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,before,after,portal)
+      VALUES(p_escola_id,v_actor,'UPDATE','periodos_letivos',v_new.id::text,to_jsonb(v_old),to_jsonb(v_new),'admin');
+    v_results := array_append(v_results,to_jsonb(v_new));
+  END LOOP;
+  RETURN jsonb_build_object('data',v_results);
+END;
+$function$;
+REVOKE EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) TO authenticated;
 
 -- Revoke direct mutation, including TRUNCATE which is not governed by row policies.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON TABLE public.anos_letivos FROM PUBLIC, anon, authenticated;
