@@ -347,6 +347,7 @@ function isMissingGlobalSearchRpcError(error: {
 } | null | undefined) {
   const message = String(error?.message ?? "").toLowerCase();
   // A transient database failure is not a missing RPC. Do not amplify it with another query.
+  if (error?.code === "42501" || error?.code === "PGRST301" || error?.status === 401 || error?.status === 403) return false;
   if (error?.code === "57014" || error?.code === "PGRST003" || (error?.status != null && (error.status >= 500 || error.status === 429))) return false;
   return (
     error?.status === 404 ||
@@ -527,6 +528,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
 
     const fetchFallback = async () => {
       const params = new URLSearchParams({
+        escola_id: escolaId,
         q,
         status: "todos",
         pageSize: String(limit),
@@ -582,7 +584,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
       }).abortSignal(ac.signal);
 
       if (rpcError) {
-        if (!append && isMissingGlobalSearchRpcError(rpcError)) {
+        if (!append && resolvedTypes.every(type => type === "aluno") && isMissingGlobalSearchRpcError(rpcError)) {
           await fetchFallback();
           return;
         }
