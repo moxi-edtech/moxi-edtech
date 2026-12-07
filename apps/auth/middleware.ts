@@ -74,7 +74,7 @@ export async function middleware(request: NextRequest) {
   applyCorsHeaders(response, allowedOrigin);
 
   // Static assets must never refresh a browser session.
-  if (request.method === "GET" && (pathname.startsWith("/_next/static/") || pathname.startsWith("/_next/image") || ["/favicon.ico", "/sw.js", "/manifest.json", "/offline.html"].includes(pathname) || pathname.startsWith("/icons/"))) return response;
+  if (request.method === "GET" && (pathname.startsWith("/_next/static/") || pathname === "/_next/image" || ["/favicon.ico", "/sw.js", "/manifest.json", "/offline.html"].includes(pathname) || (pathname.startsWith("/icons/") && PUBLIC_ASSET_PATTERN.test(pathname)))) return response;
 
   let hasSession = false;
   try {
@@ -104,7 +104,10 @@ export async function middleware(request: NextRequest) {
     }
   } catch (error) {
     if (error instanceof Error && error.message === "PASSWORD_ROTATION_STATUS_UNAVAILABLE") {
-      return NextResponse.json({ error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+      const unavailable = NextResponse.json({ error: "AUTHORIZATION_UNAVAILABLE" }, { status: 503, headers: { "Cache-Control": "private, no-store", "Retry-After": "30" } });
+      applyResponseCookies(response, unavailable);
+      applyCorsHeaders(unavailable, allowedOrigin);
+      return unavailable;
     }
     console.error(
       JSON.stringify({
