@@ -80,8 +80,7 @@ BEGIN
   v_core:=public.create_and_provision_escola_from_onboarding(p_request_id,p_nome,p_nif,p_endereco,NULL,NULL,NULL,NULL,auth.uid());
   v_school:=(v_core->>'escola_id')::uuid;
   IF v_school IS NULL OR v_core->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Criação não confirmada.'; END IF;
-  -- Billing remains canonical; prior CRM payments require explicit review.
-  v_core:=v_core||jsonb_build_object('billingProvisioning',public.saas_billing_start_from_onboarding(p_request_id,v_school));
+  -- Commercial initialization is owned by the shared onboarding provisioner.
  END IF;
  IF v_school IS NULL OR v_core->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Criação não confirmada.'; END IF;
  SELECT plano_atual::text INTO STRICT v_plan FROM public.escolas WHERE id=v_school;
