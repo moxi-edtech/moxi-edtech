@@ -6,6 +6,7 @@ import { PublicHeader } from "./components/PublicHeader";
 import { FloatingSupport } from "./components/FloatingSupport";
 import { AdmissionForm, type AdmissionConfig } from "./AdmissionForm";
 import { Metadata } from "next";
+import { publicAcademicOptions } from "@/lib/admissoes/public-academic-options";
 import { resolvePublicSchoolTheme } from "@/lib/school-public-theme";
 import type { Json } from "~types/supabase";
 import {
@@ -123,7 +124,7 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
       .order("nome", { ascending: true }),
     supabase
       .from("turmas")
-      .select("id, nome, turno, curso_id, status_validacao, ano_letivo")
+      .select("curso_id, classe_id, turno, ano_letivo")
       .eq("escola_id", escolaId)
       .eq("status_validacao", "ativo"),
   ]);
@@ -197,15 +198,8 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
     classes: (classesRes.data || []).filter(
       (item): item is { id: string; nome: string; curso_id: string } => Boolean(item.curso_id)
     ),
-    turmas: turmasAtivas.flatMap((t) => {
-      if (!t.curso_id) return [];
-      return [{
-        id: t.id,
-        nome: t.nome,
-        turno: t.turno || "",
-        curso_id: t.curso_id,
-      }];
-    }),
+    turmas: [],
+    oferta: publicAcademicOptions(turmasAtivas),
   };
 
   if (!config.ano_letivo || config.cursos.length === 0) {
