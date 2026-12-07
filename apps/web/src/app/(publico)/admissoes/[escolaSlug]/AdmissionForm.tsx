@@ -224,7 +224,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
     }
     if (!formData.data_nascimento) return "Informe a data de nascimento.";
     if (formData.telefone.trim().length < 7) return "Informe o telefone de contacto do estudante.";
-    if (!formData.sexo) return "Selecione o gênero do estudante.";
+    if (!formData.sexo) return "Selecione o sexo do estudante.";
 
     const missingExtra = config.escola.config_portal?.campos_extras?.find(
       (campo) => campo.required && !String(formData.campos_extras[campo.id] ?? "").trim()
@@ -235,15 +235,19 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
   };
 
   const nextStep = () => {
-    setStep((s) => s + 1);
+    setStep((s) => Math.min(TOTAL_STEPS, s + 1));
     document.getElementById("admissao-formulario")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const prevStep = () => {
-    setStep((s) => s - 1);
+    if (loading) return;
+    setError(null);
+    setStep((s) => Math.max(1, s - 1));
     document.getElementById("admissao-formulario")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const handleStep1Next = () => {
+    const form = document.getElementById("candidate-details-form") as HTMLFormElement | null;
+    if (form && !form.reportValidity()) return;
     const validationError = step1Validation();
     if (validationError) {
       setError(validationError);
@@ -363,8 +367,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
         <div className="mb-6 flex h-24 w-24 items-center justify-center rounded-[2rem] bg-emerald-50 text-emerald-700 shadow-[0_24px_60px_rgba(15,76,49,0.14)]">
           <CheckCircle2 size={48} />
         </div>
-        <p className="mb-3 text-xs font-black uppercase tracking-[0.22em] text-emerald-700">Candidatura recebida</p>
-        <h1 className="text-4xl font-black tracking-tight text-slate-950">Candidatura recebida</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Candidatura recebida</h1>
         {submissionStatus === "lista_espera" ? (
           <p className="mt-4 max-w-xl text-lg font-medium leading-relaxed text-slate-600">
             Obrigado, <span className="font-bold">{formData.nome_completo}</span>. A classe selecionada está lotada no momento, mas sua candidatura entrou para a <b>Lista de Espera</b>.
@@ -411,7 +414,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           onClick={() => window.location.reload()}
           className="mt-12 text-sm font-bold text-slate-400 hover:text-slate-600 underline underline-offset-4"
         >
-          Realizar outra inscrição
+          Iniciar outra candidatura
         </button>
       </div>
     );
@@ -435,18 +438,18 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
         </div>
         {hasDraft && step === 1 && (
           <div className="bg-amber-50 px-8 py-4 border-b border-amber-100 flex items-center justify-between gap-4 flex-wrap">
-            <p className="text-sm text-amber-800 font-medium">Você possui uma inscrição iniciada não concluída.</p>
+            <p className="text-sm text-amber-800 font-medium">Tem uma candidatura por concluir.</p>
             <button
               type="button"
               onClick={handleRestoreDraft}
               className="text-xs font-bold text-amber-900 bg-amber-200/50 hover:bg-amber-200 px-4 py-2 rounded-lg transition"
             >
-              Continuar de onde parei
+              Retomar candidatura
             </button>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="p-5 sm:p-8">
+        <form id="candidate-details-form" onSubmit={handleSubmit} className="p-5 sm:p-8">
           {/* Honeypot Anti-spam */}
           <div style={{ position: 'absolute', left: '-9999px', top: '0' }} aria-hidden="true">
             <input
@@ -592,7 +595,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
                   <label>
                     <span className="mb-1.5 block text-sm font-medium text-foreground">
-                      Gênero <span className="text-red-500">*</span>
+                      Sexo <span className="text-red-500">*</span>
                     </span>
                     <select
                       required
@@ -637,6 +640,13 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 </div>
               </div>
 
+              {(config.escola.config_portal?.campos_extras ?? []).length > 0 && <fieldset className="space-y-4 rounded-xl border border-border p-4">
+                <legend className="px-1 text-sm font-semibold text-foreground">Informações complementares</legend>
+                {(config.escola.config_portal?.campos_extras ?? []).map(campo => <label key={campo.id} className="block space-y-2 text-sm font-medium text-foreground">
+                  {campo.label}{campo.required && <span className="text-destructive"> *</span>}
+                  {campo.tipo === "select" ? <select required={campo.required} value={formData.campos_extras[campo.id] ?? ""} onChange={e => setFormData(p => ({ ...p, campos_extras: { ...p.campos_extras, [campo.id]: e.target.value } }))} className="min-h-12 w-full rounded-xl border border-border bg-background px-3 py-2 text-base outline-none focus:border-[var(--school-primary)] sm:text-sm"><option value="">Seleccione</option>{(campo.options ?? []).map(option => <option key={option} value={option}>{option}</option>)}</select> : <input type={campo.tipo === "number" ? "number" : "text"} required={campo.required} value={formData.campos_extras[campo.id] ?? ""} onChange={e => setFormData(p => ({ ...p, campos_extras: { ...p.campos_extras, [campo.id]: e.target.value } }))} className="min-h-12 w-full rounded-xl border border-border bg-background px-3 py-2 text-base outline-none focus:border-[var(--school-primary)] sm:text-sm" />}
+                </label>)}
+              </fieldset>}
               <div className="flex flex-wrap justify-between gap-3 pt-4">
                 <button type="button" onClick={prevStep} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-medium"><ArrowLeft size={18} /> Voltar</button>
                 <button
@@ -721,6 +731,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="button"
                   onClick={prevStep}
+                  disabled={loading}
                   className="flex items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
                 >
                   <ArrowLeft size={18} />
