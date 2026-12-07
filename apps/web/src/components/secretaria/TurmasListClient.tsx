@@ -179,13 +179,13 @@ function FilterBar({
           <input type="search" aria-label="Pesquisar turma" placeholder="Pesquisar turma..." value={search}
             onChange={e => onSearch(e.target.value)} maxLength={80} className={fieldClass + " pl-9"} />
         </div>
-        <button type="button" aria-expanded={advancedOpen} aria-controls="turmas-filtros-avancados"
+        <button type="button" aria-expanded={advancedOpen} aria-controls={advancedOpen ? "turmas-filtros-avancados" : undefined}
           onClick={() => setAdvancedOpen(value => !value)}
           className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 text-sm font-medium ${advancedCount ? "border-klasse-gold/50 text-foreground" : "border-border text-muted-foreground"}`}>
           <Filter size={16} aria-hidden="true" /> Mais filtros {advancedCount > 0 && <span className="rounded-full bg-muted px-1.5 text-xs">{advancedCount}</span>}
           <ChevronDown size={14} aria-hidden="true" className={advancedOpen ? "rotate-180" : ""} />
         </button>
-        <div className="hidden items-center gap-1 rounded-xl border border-border p-1 sm:flex" aria-label="Visualização">
+        <div className="flex items-center gap-1 rounded-xl border border-border p-1" aria-label="Visualização">
           {(["cards", "table"] as const).map(mode => {
             const Icon = mode === "cards" ? LayoutGrid : List;
             return <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => onViewModeChange(mode)}
@@ -214,7 +214,7 @@ function FilterBar({
           <span className="text-xs font-medium text-muted-foreground">Turno</span>
           <select aria-label="Turno" value={filters.turno} onChange={select("turno")} className={fieldClass}>
             <option value="todos">Todos os turnos</option>
-            {Object.entries(TURNO_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            {Object.entries(TURNO_LABELS).filter(([key]) => ["manha", "tarde", "noite"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </label>
       </div>
@@ -1394,8 +1394,8 @@ export default function TurmasListClient({
       .catch(() => { if (!controller.signal.aborted) setCatalogError(true); });
     return () => controller.abort();
   }, [escolaId, catalogRetry]);
-  const cursos = catalog?.escolaId === escolaId ? catalog.cursos : [];
-  const classes = catalog?.escolaId === escolaId ? catalog.classes : [];
+  const cursos = catalog && catalog.escolaId === escolaId ? catalog.cursos : [];
+  const classes = catalog && catalog.escolaId === escolaId ? catalog.classes : [];
 
   // ── Virtual rows (admin table only) ──────────────────────────────────────
   const displayRows = useMemo(() => {
