@@ -112,7 +112,8 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     }
     return () => { live = false; };
   }, [escolaId, year, ambiguous, loading, refresh]);
-  const ready = !loading && !failure && year !== null && loadedYear === year && !ambiguous;
+  const duplicateScopes=useMemo(()=>{const seen=new Set<string>();return rows.some(p=>{const k=(p.curso_id??"")+"/"+(p.classe_id??"");if(seen.has(k))return true;seen.add(k);return false;});},[rows]);
+  const ready = !loading && !failure && year !== null && loadedYear === year && !ambiguous && !duplicateScopes;
   const targets = useMemo(() => {
     const courseNames = new Map(courses.map(c => [c.id, c.nome]));
     const byKey = new Map<string, Price>();
@@ -209,7 +210,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     <nav aria-label="Configuração de preços" className="flex flex-wrap gap-2 border-b border-border pb-2">
       {tabs.map(t => <button key={t.id} type="button" aria-pressed={tab === t.id} className={tab === t.id ? "rounded-xl border border-klasse-gold/40 bg-klasse-gold/10 px-3 py-2 font-semibold text-foreground" : secondary} onClick={() => { setTab(t.id); setSelected([]); setOnlyMissing(false); }}>{t.label}</button>)}
     </nav>
-    {failure ? <p role="alert" className="rounded-xl border border-border p-4 text-red-600">{failure}</p> : ambiguous ? <p role="alert">Há mais de uma sessão para este ano. Resolva a configuração académica antes de definir preços.</p> : loading || year !== null && !ready ? <p role="status" className="rounded-xl border border-border p-5">A carregar preços e classes…</p> : !ready ? <p>Configure primeiro o ano lectivo da escola.</p> : tab === "calendario" ? <CalendarioCobrancaClient key={sessionId} escolaId={escolaId} sessionId={sessionId}/> : <>
+    {failure ? <p role="alert" className="rounded-xl border border-border p-4 text-red-600">{failure}</p> : ambiguous ? <p role="alert">Há mais de uma sessão para este ano. Resolva a configuração académica antes de definir preços.</p> : duplicateScopes ? <p role="alert" className="rounded-xl border border-border p-4">Existem regras de preço duplicadas neste ano lectivo. A edição está temporariamente indisponível.</p> : loading || year !== null && !ready ? <p role="status" className="rounded-xl border border-border p-5">A carregar preços e classes…</p> : !ready ? <p>Configure primeiro o ano lectivo da escola.</p> : tab === "calendario" ? <CalendarioCobrancaClient key={sessionId} escolaId={escolaId} sessionId={sessionId}/> : <>
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {[["Classes", targets.length], ["Com preço no ano", configured], ["Sem preço no ano", targets.length-configured]].map(([label,value]) => <div key={label} className="rounded-xl border border-border bg-card p-3 sm:p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-bold text-foreground">{value}</p></div>)}
       </div>
