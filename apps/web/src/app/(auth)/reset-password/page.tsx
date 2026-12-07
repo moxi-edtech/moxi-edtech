@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -37,16 +37,6 @@ export default function ResetPasswordPage() {
     } catch { setStatus("invalid"); }
     finally { setLoading(false); }
   };
-
-  const redirectWithSettledSession = useCallback(async () => {
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const { data } = await supabase.auth.getSession();
-      if (data.session?.user) break;
-      await new Promise((resolve) => window.setTimeout(resolve, 250));
-    }
-
-    window.location.replace("/redirect");
-  }, [supabase]);
 
   useEffect(() => {
     let unsub: (() => void) | null = null;
@@ -131,22 +121,17 @@ export default function ResetPasswordPage() {
         body: JSON.stringify({ mode: "recovery", next: nextPwd }), cache: "no-store",
       });
       const rotation = await rotationResponse.json();
-      if (!rotationResponse.ok) { setError(rotation.error || "Não foi possível alterar a senha."); return; }
-      if (!rotation.notRequired || rotation.sessionStale) {
-        await fetch("/api/auth/logout", { method: "POST" });
-        window.location.replace("/login");
+      if (!rotationResponse.ok || !rotation.reauthenticate) {
+        if (rotation.passwordChanged) {
+          await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+          setStatus("invalid");
+        }
+        setError(rotation.error || "Não foi possível alterar a senha.");
         return;
       }
-      const { error: updErr } = await supabase.auth.updateUser({ password: nextPwd });
-      if (updErr) {
-        setError(updErr.message);
-        return;
-      }
-
+      await fetch("/api/auth/logout", { method: "POST" });
       setOk("Senha definida com sucesso.");
-      window.setTimeout(() => {
-        void redirectWithSettledSession();
-      }, 400);
+      window.location.replace("/login");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -185,6 +170,7 @@ export default function ResetPasswordPage() {
                 </div>
                 <div className="space-y-2">
                   <h1 id="reset-title" className="text-2xl font-semibold tracking-tight">Link inválido ou expirado</h1>
+                  {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 </div>
                 <Button asChild fullWidth tone="gold" className="h-12 font-semibold">
                   <Link href="/forgot-password"><KeyRound size={16} /> Solicitar novo link</Link>
