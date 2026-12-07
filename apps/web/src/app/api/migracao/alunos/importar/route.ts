@@ -101,27 +101,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "O lote foi alterado. Revise a pré-visualização novamente." }, { status: 409 });
   }
 
-  // Identity is validated for the complete batch inside importar_alunos_v4, under the database write fence.
-  const { count: stagedCount, error: stagedCountError } = await supabase
-    .from("staging_alunos")
-    .select("id", { count: "exact", head: true })
-    .eq("import_id", importId)
-    .eq("escola_id", escolaId);
-
-  if (stagedCountError || !stagedCount) return NextResponse.json({error:"Não foi possível confirmar os registos da importação."},{status:400});
-  const incoming = stagedCount;
-  // Reject mixed/missing years before any identity or enrollment mutation.
-  let anoLetivoFromStaging: number | undefined;
-  for (let offset = 0; offset < incoming; offset += 500) {
-    const { data: years, error: yearError } = await supabase.from("staging_alunos").select("ano_letivo").eq("import_id", importId).eq("escola_id", escolaId).order("id").range(offset, Math.min(offset + 499, incoming - 1));
-    if (yearError || !years || years.length !== Math.min(500, incoming - offset)) return NextResponse.json({error:"Não foi possível confirmar o ano lectivo."},{status:409});
-    for (const row of years) {
-      const year = Number(row.ano_letivo);
-      if (!Number.isInteger(year) || year < 2000 || year > 2100 || (anoLetivoFromStaging !== undefined && anoLetivoFromStaging !== year)) return NextResponse.json({error:"A importação deve conter um único ano lectivo válido."},{status:400});
-      anoLetivoFromStaging = year;
-    }
+  // The preflight returns only batch metadata. Student staging rows can be private.
+  const { data: preflight, error: preflightError } = await (supabase as any)
+    .rpc("student_import_preflight", {
+      p_import_id: importId,
+      p_escola_id: escolaId,
+      p_revision: ledger.staging_revision,
+    })
+    .single();
+  if (preflightError || !preflight?.total) {
+    return NextResponse.json({ error: "Não foi possível confirmar os registos da importação." }, {
+      status: preflightError?.code === "42501" ? 403 : 409,
+    });
   }
-  if (anoLetivoFromStaging === undefined) return NextResponse.json({error:"Ano lectivo em falta."},{status:400});
+  const incoming = preflight.total as number;
+  const anoLetivoFromStaging = preflight.ano_letivo as number;
+
   const limitCheck = await checkAlunoPlanLimit(supabase, escolaId, incoming);
   if (!limitCheck.ok) {
     await supabase.from("notifications").insert({

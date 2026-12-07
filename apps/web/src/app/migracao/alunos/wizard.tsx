@@ -17,7 +17,7 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 // Componentes internos (Importe os seus originais aqui se necessário)
 import BackfillStep from "@/components/escola/importacao/wizard/steps/BackfillStep";
 import ConfigurationStep from "@/components/escola/importacao/wizard/steps/ConfigurationStep";
-import { ColumnMapper } from "~/components/migracao/ColumnMapper";
+import { ColumnMapper, suggestStudentMigrationMapping } from "~/components/migracao/ColumnMapper";
 import { ErrorList } from "~/components/migracao/ErrorList";
 import { PreviewTable } from "~/components/migracao/PreviewTable";
 import { UploadField } from "~/components/migracao/UploadField";
@@ -292,7 +292,7 @@ function AlunoMigrationWizardContent() {
       
       setImportId(data.importId);
       setHeaders(table.headers);
-      setMapping({});
+      setMapping(suggestStudentMigrationMapping(table.headers));
       setStep(2);
     } catch (e: any) { setApiErrors([e.message]); } finally { setLoading(false); }
   };
