@@ -245,7 +245,7 @@ const ModalExtratoAluno: React.FC<ModalExtratoAlunoProps> = ({ aluno, mensalidad
                   {legacyError && <p role="alert" className="text-sm text-destructive">{legacyError}</p>}
                   <div className="flex justify-end gap-2">
                     <button type="button" disabled={legacySaving} onClick={()=>setLegacyMonth("")} className="rounded-xl border border-border px-3 py-2 text-sm">Cancelar</button>
-                    <button type="submit" disabled={!legacyConfirmed || legacySaving} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{legacySaving?<Loader2 className="h-4 w-4 animate-spin"/>:<Check className="h-4 w-4"/>} Confirmar dívida</button>
+                    <button type="submit" disabled={!legacyConfirmed || legacySaving} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{legacySaving?<Loader2 className="h-4 w-4 animate-spin"/>:<Check className="h-4 w-4"/>} Confirmar dívida</button>
                   </div>
                 </form>
               )}
