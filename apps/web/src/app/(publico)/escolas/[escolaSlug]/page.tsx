@@ -86,6 +86,7 @@ export default async function SchoolPublicPage({ params }: Props) {
     "--school-heading": theme.heading,
   } as CSSProperties;
   const admission = "/admissoes/" + encodeURIComponent(escolaSlug);
+  const application = admission + "/candidatar";
   const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--school-accent)] px-5 py-3 text-sm font-semibold text-[var(--school-accent-fg)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
   const secondary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-5 py-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
   return (
@@ -118,7 +119,7 @@ export default async function SchoolPublicPage({ params }: Props) {
               <h1 className="text-3xl font-bold leading-tight sm:text-5xl">{school.nome}</h1>
               <p className="mt-5 max-w-xl text-sm leading-relaxed text-[var(--school-primary-fg)] sm:text-base">Conheça a nossa oferta formativa, acompanhe a sua candidatura e aceda aos serviços escolares online.</p>
               <div className="mt-7 flex flex-wrap gap-3">
-                <Link href={admission} prefetch={false} className={primary}>Admissões <ArrowRight size={16} aria-hidden="true" /></Link>
+                <Link href={application} prefetch={false} className={primary}>Iniciar candidatura <ArrowRight size={16} aria-hidden="true" /></Link>
                 <Link href="/redirect" prefetch={false} className={secondary}>Área reservada <LogIn size={16} aria-hidden="true" /></Link>
               </div>
             </div>
@@ -134,7 +135,7 @@ export default async function SchoolPublicPage({ params }: Props) {
           <h2 className="text-xl font-semibold text-[var(--school-heading)] sm:text-2xl">Serviços escolares</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              { title: "Admissões", description: "Informações e candidatura à escola.", icon: ClipboardList, href: admission },
+              { title: "Admissões", description: "Inicie a sua candidatura à escola.", icon: ClipboardList, href: application },
               { title: "Consultar candidatura", description: "Acompanhe o estado do seu processo.", icon: Search, href: admission + "/consultar" },
               { title: "Área reservada", description: "Acesso de alunos, professores e funcionários.", icon: GraduationCap, href: "/redirect" },
             ].map(({ title, description, icon: Icon, href }) => (
