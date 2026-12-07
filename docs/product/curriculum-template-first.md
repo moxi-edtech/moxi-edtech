@@ -231,3 +231,8 @@ incremental em homologação (20261206212951), a evidência de CI em `b16e666`,
 a decisão de não bloquear exclusivamente pela ausência de utilizador Auth
 real, os riscos residuais e os critérios de integração. Não houve deploy ou
 merge de produção.
+
+
+### Decisão vigente — 07-12-2026
+
+A decisão de simplificação permanece: catálogo adaptável por escola, currículo comum versionado, turmas com a escolha linguística prevista na matriz e optativas individuais na matrícula. A PR #565 não introduz oferta adicional por turma. Os candidatos de personalização e as respectivas alterações foram retirados da linha activa; a implementação canónica da #560 permanece. Consulte a decisão de 07-12-2026 em docs/curricular-cohort-integrity.md para limites e evidências. A restrição semântica do mecanismo genérico de grupos não é certificada por esta revisão.
