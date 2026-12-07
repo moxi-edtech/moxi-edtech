@@ -46,6 +46,19 @@ jobs:
           s=p.read_text()
           s=re.sub(r'^site_url = .*$', 'site_url = "http://localhost:3100"', s, flags=re.M)
           s=re.sub(r'^additional_redirect_urls = .*$', 'additional_redirect_urls = ["http://localhost:3100/reset-password", "http://localhost:3100/redirect"]', s, flags=re.M)
+          # Test-only: Supabase CLI disables TOTP by default. Enable real
+          # enrollment/verification solely inside this disposable runner.
+          import tomllib
+          section=re.search(r'^\[auth\.mfa\.totp\][^\n]*\n(?:(?!^\[).*(?:\n|$))*', s, flags=re.M)
+          assert section, "missing disposable TOTP config"
+          block=section.group()
+          for name in ("enroll_enabled", "verify_enabled"):
+              block,n=re.subn(r'^'+name+r'\s*=\s*(?:true|false)\s*$', name+' = true', block, flags=re.M)
+              assert n==1, "unexpected disposable TOTP config: "+name
+          s=s[:section.start()]+block+s[section.end():]
+          config=tomllib.loads(s)
+          assert config["auth"]["mfa"]["totp"]["enroll_enabled"] is True
+          assert config["auth"]["mfa"]["totp"]["verify_enabled"] is True
           p.write_text(s)
           PYCONFIG
           supabase start
