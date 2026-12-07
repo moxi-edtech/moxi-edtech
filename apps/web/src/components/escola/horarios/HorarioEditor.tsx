@@ -486,7 +486,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     }));
   }, [aulas, grid]);
 
-  const horariosDisponiveis = useMemo(() => (slots.length > 0 ? slots : undefined), [slots]);
+  const horariosDisponiveis = slots;
   const missingLoad = useMemo(() => aulasWithAllocations.filter((aula) => aula.missingLoad), [aulasWithAllocations]);
   const missingLoadCount = missingLoad.length;
   const isLoading = baseLoading || turmaLoading;
@@ -1550,6 +1550,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         {turmaId && !isLoading && !Object.keys(slotLookup).length && (
           <div className="mb-4 rounded-xl border border-border bg-card p-4 text-sm">
             <p className="font-semibold">Ainda não existem tempos para o turno desta turma.</p>
+            <p className="mt-1 text-muted-foreground">As disciplinas estão disponíveis abaixo. Configure os tempos para montar o horário.</p>
             <Button type="button" tone="gold" onClick={openSetup} disabled={saving||publishing||validating||autoScheduling||baseLoading} className="mt-2">Configurar tempos do turno</Button>
           </div>
         )}
@@ -1587,7 +1588,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             canPublicar={canPublicar}
             publishDisabledReason={filledSlots === 0 ? "Adicione pelo menos uma aula." : "Aguarde os dados ou verifique a ligação."}
             publishing={publishing}
-            busy={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || saving || publishing || validating || autoScheduling}
+            busy={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling}
           />
           </>
         )}
@@ -1797,8 +1798,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status" className="text-xs text-muted-foreground">{saving?"A guardar…":publishing?"A publicar…":validating?"A validar…":autoDraftDirty?"Alterações por guardar":hasSavedDraft?"Rascunho guardado":"Sem alterações locais"}</p>
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-            <Button type="button" variant="outline" className="col-span-2 min-h-11 whitespace-normal sm:col-span-1" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || saving || publishing || validating || autoScheduling} onClick={()=>void handleAutoCompletar()}><Wand2 size={16}/>{autoScheduling?"A gerar…":"Preencher tempos livres"}</Button>
-            <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || saving || publishing || validating || autoScheduling} onClick={()=>void handleSalvar(grid)}><Save size={16}/>Guardar rascunho</Button>
+            <Button type="button" variant="outline" className="col-span-2 min-h-11 whitespace-normal sm:col-span-1" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling} onClick={()=>void handleAutoCompletar()}><Wand2 size={16}/>{autoScheduling?"A gerar…":"Preencher tempos livres"}</Button>
+            <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling} onClick={()=>void handleSalvar(grid)}><Save size={16}/>Guardar rascunho</Button>
             <Button type="button" tone="gold" className="min-h-11 whitespace-normal" disabled={!canPublicar||autoScheduling} onClick={()=>void handlePublicar(grid)}><CheckCircle2 size={16}/>Publicar horário</Button>
           </div>
         </div>
