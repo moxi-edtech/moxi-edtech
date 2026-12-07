@@ -241,3 +241,21 @@ export const formatTurmaNomeHumano = (
   if (!raw || (code && (raw === code || raw === `Turma ${code}`) && /^[A-Z0-9]+(?:[-_][A-Z0-9]+)*$/i.test(code))) return "Nome não definido";
   return raw;
 };
+
+// Timetable labels use the existing human-name formatter with the full course
+// and class names already supplied by the timetable overview. IDs remain keys.
+export const formatHorarioTurmaNome = (turma: (TurmaNomeHumanoInput & {
+  turma_code?: string | null;
+  curso?: { nome?: string | null } | null;
+  classe?: { nome?: string | null } | null;
+}) | null | undefined) => {
+  if (!turma) return "Nome não definido";
+  return formatTurmaNomeHumano({
+    ...turma,
+    nome: turma.nome?.trim() || turma.turma_nome?.trim(),
+    turma_codigo: turma.turma_codigo || turma.turma_code,
+    curso_nome: turma.curso?.nome || turma.curso_nome,
+    classe_nome: turma.classe?.nome || turma.classe_nome,
+    compact: false,
+  });
+};

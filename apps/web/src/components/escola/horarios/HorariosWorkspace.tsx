@@ -1,18 +1,19 @@
 "use client";
 import { useMemo, useState } from "react";
+import { formatHorarioTurmaNome } from "@/utils/formatters";
 import { Button } from "@/components/ui/Button";
 import { CalendarClock, CheckCircle2, Search, Pencil, Plus, RotateCcw, Settings } from "lucide-react";
 import { type TimetablePublicationState } from "@/lib/horarios/timetable-publication-state";
 
 type Turma = {
-  id: string; nome?: string | null; turma_nome?: string | null; turma_codigo?: string | null;
+  id: string; nome?: string | null; turma_nome?: string | null; turma_codigo?: string | null; turma_code?: string | null;
   turno?: string | null; sala?: string | null; ano_letivo?: number | null;
   classe?: {nome?: string | null} | null; curso?: {nome?: string | null} | null;
   horario_status?: TimetablePublicationState;
 };
 const turnos: Record<string,string> = { M: "Manhã", T: "Tarde", N: "Noite" };
 const normalize = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-const turmaLabel = (t: Turma) => t.turma_codigo || t.turma_nome || t.nome || "Turma";
+const turmaLabel = formatHorarioTurmaNome;
 export function HorariosWorkspace({turmas, onOpen, onRefresh, onConfigure, loading, error}: {
   turmas: Turma[]; onOpen: (id: string) => void; onRefresh: () => void; onConfigure?: () => void; loading: boolean; error: string | null;
 }) {
@@ -27,7 +28,7 @@ export function HorariosWorkspace({turmas, onOpen, onRefresh, onConfigure, loadi
   const unknown = turmas.length-published-drafts-missing;
   const visible = useMemo(()=>turmas.filter(t=>
     (!turno || t.turno===turno) && (!status || t.horario_status===status) && (!classe || t.classe?.nome===classe) &&
-    normalize([turmaLabel(t),t.nome,t.classe?.nome,t.curso?.nome,t.sala].filter(Boolean).join(" ")).includes(normalize(search.trim()))
+    normalize([turmaLabel(t),t.nome,t.turma_codigo,t.turma_code,t.classe?.nome,t.curso?.nome,t.sala].filter(Boolean).join(" ")).includes(normalize(search.trim()))
   ),[turmas,turno,status,classe,search]);
   const metrics = [{label:"Turmas",value:turmas.length,filter:""},{label:"Publicados",value:published,filter:"publicado"},{label:"Rascunhos",value:drafts,filter:"rascunho"},{label:"Sem horário",value:missing,filter:"sem_horario"}];
   return <section className="space-y-5 font-sora">
@@ -52,7 +53,7 @@ export function HorariosWorkspace({turmas, onOpen, onRefresh, onConfigure, loadi
         <div className="space-y-2 p-2 md:hidden">{visible.map(t=><article key={t.id} className="min-w-0 rounded-xl border border-border p-3"><p className="break-words font-semibold">{turmaLabel(t)}</p><p className="mt-1 break-words text-sm text-muted-foreground">{[t.classe?.nome,turnos[t.turno||""],t.sala].filter(Boolean).join(" · ")||"—"}</p><p className="mt-1 text-sm">{t.horario_status==="publicado"?"Publicado":t.horario_status==="rascunho"?"Rascunho":t.horario_status==="sem_horario"?"Sem horário":"Por confirmar"}</p><Button type="button" tone={t.horario_status==="sem_horario"?"gold":"gray"} variant={t.horario_status==="sem_horario"?"default":"outline"} onClick={()=>onOpen(t.id)} className="mt-3 min-h-11 w-full whitespace-normal">{t.horario_status==="sem_horario"?<Plus size={16}/>:<Pencil size={16}/>} {t.horario_status==="sem_horario"?"Montar horário":t.horario_status==="rascunho"?"Continuar":"Editar horário"}</Button></article>)}</div>
         <div className="hidden overflow-x-auto md:block"><table className="w-full text-left text-sm"><thead className="bg-muted/40 text-muted-foreground"><tr>{["Turma","Classe","Turno","Sala","Horário","Acção"].map(h=><th key={h} scope="col" className="px-4 py-3 font-medium">{h}</th>)}</tr></thead><tbody>
           {visible.map(t=><tr key={t.id} className="border-t border-border hover:bg-muted/30">
-            <td className="px-4 py-3 font-semibold">{turmaLabel(t)}</td><td className="px-4 py-3">{t.classe?.nome||"—"}</td><td className="px-4 py-3">{turnos[t.turno||""]||"—"}</td><td className="px-4 py-3">{t.sala||"—"}</td>
+            <td className="min-w-[16rem] whitespace-normal break-words px-4 py-3 font-semibold">{turmaLabel(t)}</td><td className="px-4 py-3">{t.classe?.nome||"—"}</td><td className="px-4 py-3">{turnos[t.turno||""]||"—"}</td><td className="px-4 py-3">{t.sala||"—"}</td>
             <td className="px-4 py-3"><span className={"inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium "+(t.horario_status==="publicado"?"bg-green-50 text-klasse-green":"bg-muted text-muted-foreground")}>{t.horario_status==="publicado"?<CheckCircle2 size={14}/>:<CalendarClock size={14}/>} {t.horario_status==="publicado"?"Publicado":t.horario_status==="rascunho"?"Rascunho":t.horario_status==="sem_horario"?"Sem horário":"Por confirmar"}</span></td>
             <td className="px-4 py-3"><Button type="button" tone={t.horario_status==="sem_horario"?"gold":"gray"} variant={t.horario_status==="sem_horario"?"default":"outline"} onClick={()=>onOpen(t.id)} className="gap-2 whitespace-nowrap">{t.horario_status==="sem_horario"?<Plus size={16}/>:<Pencil size={16}/>} {t.horario_status==="sem_horario"?"Montar horário":t.horario_status==="rascunho"?"Continuar":"Editar horário"}</Button></td>
           </tr>)}
