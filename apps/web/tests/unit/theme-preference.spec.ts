@@ -73,3 +73,23 @@ test("public theme rejects unsafe CSS and meets normal text contrast", () => {
     assert.ok(publicColorContrast(theme.heading, "#FFFFFF") >= 4.5);
   }
 });
+
+import { publicAcademicOptions } from "../../src/lib/admissoes/public-academic-options";
+import { emptyWebsiteContent, websiteContentSchema, websiteGalleryPath, imageExtension } from "../../src/lib/school-website-content";
+
+test("public academic options collapse parallel groups and omit invalid shifts", () => {
+  const rows = [{ curso_id: "c1", classe_id: "a", turno: "M" }, { curso_id: "c1", classe_id: "a", turno: "Matutino" }, { curso_id: "c1", classe_id: "a", turno: "T" }, { curso_id: "c2", classe_id: "a", turno: "N" }, { curso_id: "c1", classe_id: null, turno: "M" }, { curso_id: "c1", classe_id: "a", turno: "invalid" }];
+  assert.deepEqual(publicAcademicOptions(rows), [{ curso_id:"c1", classe_id:"a", turno:"M" }, { curso_id:"c1", classe_id:"a", turno:"T" }, { curso_id:"c2", classe_id:"a", turno:"N" }]);
+});
+
+test("editorial schema rejects cross-tenant paths, arbitrary URLs and oversized news", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const file = "00000000-0000-4000-8000-000000000002.jpg";
+  assert.equal(websiteGalleryPath(id, file), "escolas/" + id + "/website/" + file);
+  assert.equal(websiteGalleryPath(id, "../other-school/a.jpg"), null);
+  assert.equal(websiteGalleryPath(id, "https://example.com/a.jpg"), null);
+  assert.equal(websiteContentSchema.safeParse({...emptyWebsiteContent(), gallery:[{file,caption:"Sala"},{file,caption:"Sala"}]}).success, false);
+  assert.equal(websiteContentSchema.safeParse({...emptyWebsiteContent(), news:[{title:"Aviso",body:"a".repeat(2001)}]}).success, false);
+  assert.equal(imageExtension("image/jpeg", Uint8Array.from([255,216,255,0])), "jpg");
+  assert.equal(imageExtension("image/png", Uint8Array.from([255,216,255,0])), null);
+});

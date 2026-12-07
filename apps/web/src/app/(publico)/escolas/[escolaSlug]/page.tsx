@@ -1,5 +1,6 @@
 import { cache, type CSSProperties } from "react";
 import { resolvePublicSchoolTheme } from "@/lib/school-public-theme";
+import { readWebsiteContent, websiteGalleryPath } from "@/lib/school-website-content";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -69,9 +70,12 @@ export default async function SchoolPublicPage({ params }: Props) {
   const whatsapp = /^[1-9]\d{7,14}$/.test(phone) ? "https://wa.me/" + phone : null;
   const logo = safeLogo(school.logo_url);
   const { data: palette, error: paletteError } = await db.from("school_website_theme")
-    .select("primary_color, accent_color, footer_color").eq("escola_id", school.id).maybeSingle();
+    .select("primary_color, accent_color, footer_color, content").eq("escola_id", school.id).maybeSingle();
   if (paletteError) throw paletteError;
   const theme = resolvePublicSchoolTheme(school.cor_primaria, palette);
+  const content = readWebsiteContent(palette?.content);
+  const photos = content.gallery.flatMap(photo => { const path = websiteGalleryPath(school.id, photo.file); return path ? [{ ...photo, url: db.storage.from("school-branding").getPublicUrl(path).data.publicUrl }] : []; });
+  const hasAbout = Boolean(content.about || content.mission || content.values);
   const brandStyle = {
     "--school-primary": theme.primary,
     "--school-primary-fg": theme.primaryForeground,
@@ -82,6 +86,7 @@ export default async function SchoolPublicPage({ params }: Props) {
     "--school-heading": theme.heading,
   } as CSSProperties;
   const admission = "/admissoes/" + encodeURIComponent(escolaSlug);
+  const application = admission + "/candidatar";
   const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--school-accent)] px-5 py-3 text-sm font-semibold text-[var(--school-accent-fg)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
   const secondary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-5 py-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
   return (
@@ -95,7 +100,10 @@ export default async function SchoolPublicPage({ params }: Props) {
             <span className="max-w-xs text-sm font-semibold sm:text-base">{school.nome}</span>
           </Link>
           <nav aria-label="Navegação principal" className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm font-medium">
+            {hasAbout && <a href="#sobre" className="hover:underline">Sobre</a>}
             <a href="#servicos" className="hover:underline">Serviços</a>
+            {photos.length > 0 && <a href="#galeria" className="hover:underline">Galeria</a>}
+            {content.news.length > 0 && <a href="#noticias" className="hover:underline">Comunicados</a>}
             {offer.length > 0 && <a href="#oferta" className="hover:underline">Oferta formativa</a>}
             {whatsapp && <a href="#contactos" className="hover:underline">Contactos</a>}
             <Link href="/redirect" prefetch={false} className="inline-flex items-center gap-2 text-[var(--school-heading)] hover:underline"><LogIn size={16} aria-hidden="true" /> Área reservada</Link>
@@ -111,18 +119,23 @@ export default async function SchoolPublicPage({ params }: Props) {
               <h1 className="text-3xl font-bold leading-tight sm:text-5xl">{school.nome}</h1>
               <p className="mt-5 max-w-xl text-sm leading-relaxed text-[var(--school-primary-fg)] sm:text-base">Conheça a nossa oferta formativa, acompanhe a sua candidatura e aceda aos serviços escolares online.</p>
               <div className="mt-7 flex flex-wrap gap-3">
-                <Link href={admission} prefetch={false} className={primary}>Admissões <ArrowRight size={16} aria-hidden="true" /></Link>
+                <Link href={application} prefetch={false} className={primary}>Iniciar candidatura <ArrowRight size={16} aria-hidden="true" /></Link>
                 <Link href="/redirect" prefetch={false} className={secondary}>Área reservada <LogIn size={16} aria-hidden="true" /></Link>
               </div>
             </div>
             {logo && <div className="hidden aspect-square items-center justify-center rounded-xl bg-card p-6 md:flex"><img src={logo} alt="" className="max-h-full max-w-full object-contain" referrerPolicy="no-referrer" /></div>}
           </div>
         </section>
+        {hasAbout && <section id="sobre" className="mt-12 scroll-mt-8">
+          <h2 className="text-xl font-semibold text-[var(--school-heading)] sm:text-2xl">Sobre a escola</h2>
+          {content.about && <p className="mt-4 max-w-3xl whitespace-pre-line text-sm leading-relaxed text-foreground sm:text-base">{content.about}</p>}
+          {(content.mission || content.values) && <div className="mt-5 grid gap-4 sm:grid-cols-2">{([["Missão",content.mission],["Valores",content.values]] as const).filter(([,value]) => value).map(([title,value]) => <article key={title} className="rounded-xl border border-border p-5"><h3 className="font-semibold text-[var(--school-heading)]">{title}</h3><p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{value}</p></article>)}</div>}
+        </section>}
         <section id="servicos" className="mt-12 scroll-mt-8">
           <h2 className="text-xl font-semibold text-[var(--school-heading)] sm:text-2xl">Serviços escolares</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              { title: "Admissões", description: "Informações e candidatura à escola.", icon: ClipboardList, href: admission },
+              { title: "Admissões", description: "Inicie a sua candidatura à escola.", icon: ClipboardList, href: application },
               { title: "Consultar candidatura", description: "Acompanhe o estado do seu processo.", icon: Search, href: admission + "/consultar" },
               { title: "Área reservada", description: "Acesso de alunos, professores e funcionários.", icon: GraduationCap, href: "/redirect" },
             ].map(({ title, description, icon: Icon, href }) => (
@@ -141,6 +154,16 @@ export default async function SchoolPublicPage({ params }: Props) {
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             {offer.map((course, i) => <div key={i} className="flex gap-3 rounded-xl border border-border p-5"><BookOpen className="h-5 w-5 shrink-0 text-[var(--school-heading)]" aria-hidden="true" /><div><h3 className="font-semibold">{course.name}</h3><p className="mt-1 text-sm text-muted-foreground">{course.classes.join(" · ")}</p></div></div>)}
           </div>
+        </section>}
+        {photos.length > 0 && <section id="galeria" className="mt-12 scroll-mt-8">
+          <h2 className="text-xl font-semibold text-[var(--school-heading)] sm:text-2xl">Galeria de fotografias</h2>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {photos.map((photo,i) => <figure key={photo.file} className="overflow-hidden rounded-xl border border-border"><img src={photo.url} alt={photo.caption || "Fotografia da escola " + (i+1)} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="aspect-[4/3] w-full object-cover" />{photo.caption && <figcaption className="p-3 text-sm text-muted-foreground">{photo.caption}</figcaption>}</figure>)}
+          </div>
+        </section>}
+        {content.news.length > 0 && <section id="noticias" className="mt-12 scroll-mt-8">
+          <h2 className="text-xl font-semibold text-[var(--school-heading)] sm:text-2xl">Notícias e comunicados</h2>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">{content.news.map((item,i) => <article key={i} className="min-w-0 rounded-xl border border-border p-5"><h3 className="break-words font-semibold text-[var(--school-heading)]">{item.title}</h3><p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{item.body}</p></article>)}</div>
         </section>}
         {whatsapp && <section id="contactos" className="mt-12 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border p-6">
           <div><h2 className="text-xl font-semibold text-[var(--school-heading)]">Contactos</h2><p className="mt-1 text-sm text-muted-foreground">Fale com a secretaria pelo WhatsApp.</p></div>

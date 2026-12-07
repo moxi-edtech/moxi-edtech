@@ -371,7 +371,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
 
       <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
         {/* Header Dinâmico */}
-        <div className={`p-8 text-white transition-colors duration-500 ${step === 'vault' ? 'bg-emerald-600' : 'bg-slate-900'}`}>
+        <div className="p-6 sm:p-8 bg-[var(--school-primary)] text-[var(--school-primary-fg)] transition-colors">
           <div className="flex items-center gap-4">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10">
               {step === 'vault' ? <ShieldCheck size={28} /> : <Search size={24} />}
