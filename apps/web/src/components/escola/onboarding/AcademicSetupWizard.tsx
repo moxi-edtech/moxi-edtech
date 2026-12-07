@@ -38,6 +38,7 @@ import {
 } from "@/lib/setupStateClient";
 
 import {
+  onboardingChoicesComplete,
   type TurnosState,
   type AcademicSession,
   type Periodo,
@@ -694,6 +695,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
   const handleApplyCurriculumPreset = async () => {
     if (!matrix.length || !isContextReady) return;
+    if (!onboardingChoicesComplete(matrix,turnos)) { error('Seleccione as disciplinas de cada turma.'); return; }
     const contextKey = escolaContextId;
     if (!contextKey) return;
     setApplyingPreset(true);
@@ -708,6 +710,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
   const handleGenerateTurmas = async () => {
     if (!isContextReady) return;
+    if (!onboardingChoicesComplete(matrix,turnos)) { error('Seleccione as disciplinas de cada turma.'); setStep(3); return; }
     setFinalizing(true);
     try {
       const response = await fetch(`/api/escolas/${escolaContextId}/onboarding/core/finalize`, {
@@ -723,6 +726,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           pricingRules,
           turnos,
           matrix,
+          curriculumOverrides,
         })
       });
       const json = await response.json().catch(() => null);

@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter, usePathname } from "next/navigation";
+import { buildContextualPortalHref } from "@/lib/navigation";
 import { BookOpen, Trash2, Check, Settings, Plus, Info, Eraser, Users, X } from "lucide-react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 
@@ -65,6 +66,7 @@ export type CourseDetails = {
     avaliacao_mode: "herdar_escola" | "personalizada";
     area?: string | null;
     classificacao?: "core" | "complementar" | "optativa" | null;
+  grupo_opcao_turma?: string | null;
     periodos_ativos?: number[] | null;
     entra_no_horario?: boolean | null;
     avaliacao_mode_key?: "inherit_school" | "custom" | "inherit_disciplina" | null;
@@ -170,6 +172,8 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
   const supabase = useMemo(() => createClient(), []);
   const { success, error, warning } = useToast();
   const searchParams = useSearchParams();
+  const router=useRouter();
+  const pathname=usePathname();
   const resolvePendenciasRequested = searchParams?.get("resolvePendencias") === "1";
   const courseIdFromQuery = searchParams?.get("cursoId") || searchParams?.get("curso_id");
   const focusDisciplinaRequested = searchParams?.get("focusDisciplina") === "1";
@@ -228,6 +232,8 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
       periodo_mode: disciplina.periodos_ativos?.length ? "custom" : "ano",
       carga_horaria_semanal: disciplina.carga_horaria_semanal,
       classificacao: disciplina.classificacao ?? (disciplina.is_core ? "core" : "complementar"),
+
+      grupo_opcao_turma: disciplina.grupo_opcao_turma ?? null,
       entra_no_horario: disciplina.entra_no_horario ?? disciplina.participa_horario,
       is_avaliavel: disciplina.is_avaliavel ?? true,
       conta_para_media_med: disciplina.conta_para_media_med ?? true,
@@ -392,6 +398,8 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
           avaliacao_mode: primary.avaliacao_mode === "custom" ? "personalizada" : "herdar_escola",
           area: primary.area ?? null,
           classificacao: primary.classificacao ?? null,
+
+          grupo_opcao_turma: primary.grupo_opcao_turma ?? null,
           periodos_ativos: primary.periodos_ativos ?? null,
           entra_no_horario: primary.entra_no_horario ?? null,
           avaliacao_mode_key: primary.avaliacao_mode ?? null,
@@ -567,79 +575,9 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
   );
 
   // -------- CRUD (UI-safe stubs, sem prompt/confirm) --------
-  const generateTurmasForCourse = useCallback(
-    async (cursoId: string) => {
-      const curriculos = curriculoStatusByCurso[cursoId] ?? [];
-      const hasPublished = curriculos.length > 0 && curriculos.every((c) => c.status === "published");
-      if (!hasPublished) {
-        error("Publique o currículo antes de gerar turmas.");
-        return false;
-      }
-      if (!curriculoAnoLetivo?.ano) {
-        error("Ano letivo ativo não encontrado.");
-        return false;
-      }
-
-      setPreparingCourseId(cursoId);
-      try {
-        const res = await fetch(`/api/escola/${escolaParam}/admin/turmas/generate`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Idempotency-Key": crypto.randomUUID(),
-          },
-          body: JSON.stringify({
-            cursoId,
-            anoLetivo: curriculoAnoLetivo.ano,
-          }),
-        });
-        const json = await res.json().catch(() => null);
-        if (!res.ok || json?.ok === false) {
-          throw new Error(json?.error || "Falha ao gerar turmas.");
-        }
-        const nextDetails = await fetchCourseDetails(cursoId);
-        if (selectedCourseId === cursoId) {
-          setDetails(nextDetails);
-        }
-        await fetchCourses();
-        await loadCurriculoStatus();
-        success("Turmas preparadas.");
-        return true;
-      } catch (e: any) {
-        error(e?.message || "Falha ao gerar turmas.");
-        return false;
-      } finally {
-        setPreparingCourseId(null);
-      }
-    },
-    [
-      curriculoAnoLetivo,
-      curriculoStatusByCurso,
-      escolaParam,
-      error,
-      fetchCourseDetails,
-      fetchCourses,
-      loadCurriculoStatus,
-      selectedCourseId,
-      success,
-    ]
-  );
-
-  const handleAddTurma = useCallback(
-    async (cursoId: string) => {
-      setConfirmState({
-        open: true,
-        title: "Preparar turmas",
-        desc: "Será criada a primeira turma de cada classe e as disciplinas serão vinculadas automaticamente.",
-        confirmLabel: "Preparar",
-        onConfirm: async () => {
-          closeConfirm();
-          await generateTurmasForCourse(cursoId);
-        },
-      });
-    },
-    [generateTurmasForCourse]
-  );
+  const handleAddTurma = useCallback(async (cursoId:string) => {
+    router.push(buildContextualPortalHref(escolaParam,"/admin/configuracoes/turmas",pathname)+"?criarTurmas="+encodeURIComponent(cursoId));
+  },[router,escolaParam,pathname]);
 
   // -------- Presets helpers --------
   const extractSubjectsFromPreset = useCallback(
@@ -1005,6 +943,7 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
                   carga_horaria_semanal: payload.carga_horaria_semanal,
                   carga_horaria: payload.carga_horaria_semanal,
                   classificacao: payload.classificacao,
+                grupo_opcao_turma: payload.grupo_opcao_turma,
                   is_avaliavel: payload.is_avaliavel ?? true,
                   conta_para_media_med: payload.conta_para_media_med ?? true,
                   area: payload.area ?? null,
@@ -1063,6 +1002,7 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
                 carga_horaria_semanal: payload.carga_horaria_semanal,
                 carga_horaria: payload.carga_horaria_semanal,
                 classificacao: payload.classificacao,
+                grupo_opcao_turma: payload.grupo_opcao_turma,
                 is_avaliavel: payload.is_avaliavel ?? true,
                 conta_para_media_med: payload.conta_para_media_med ?? true,
                 area: payload.area ?? null,
@@ -1405,7 +1345,7 @@ export default function StructureMarketplace({ escolaId }: { escolaId: string })
             initial={disciplinaEditing}
             existingCodes={details.disciplinas.map((d) => d.codigo)}
             existingNames={details.disciplinas.map((d) => d.nome)}
-            existingDisciplines={details.disciplinas.map((d) => ({ id: d.id, nome: d.nome }))}
+            existingDisciplines={details.disciplinas.map((d) => ({ id: d.id, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
             avaliacaoModelos={courseAvaliacao?.modelos?.map((modelo) => ({ id: modelo.id, nome: modelo.nome })) ?? []}
             classOptions={details.classes}
             pendingDisciplines={resolvePendencias ? pendingDisciplines.map((d) => ({ id: d.id, nome: d.nome })) : []}

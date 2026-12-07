@@ -11,7 +11,7 @@ CREATE FUNCTION public.user_has_role_in_school(uuid,text[]) RETURNS boolean LANG
 CREATE FUNCTION internal.archived_identity_fence(uuid) RETURNS void LANGUAGE sql AS $$ SELECT pg_advisory_xact_lock(hashtextextended($1::text,0)) $$;
 CREATE TABLE public.escolas(id uuid PRIMARY KEY,plano_atual text);
 CREATE TABLE public.app_plan_limits(plan text PRIMARY KEY,max_alunos int);
-CREATE TABLE public.anos_letivos(escola_id uuid,ano int,id uuid DEFAULT gen_random_uuid());
+CREATE TABLE public.anos_letivos(escola_id uuid,ano int,id uuid DEFAULT gen_random_uuid(),ativo boolean DEFAULT true);
 CREATE TABLE public.alunos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,import_id uuid,deleted_at timestamptz,nome text,data_nascimento date,numero_processo_legado text,bi_numero text);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,import_id uuid,aluno_id uuid,turma_id uuid,ano_letivo int,status text,ativo boolean);
 CREATE TABLE public.cursos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,codigo text,course_code text,nome text,status_aprovacao text,import_id uuid,UNIQUE(escola_id,codigo));
@@ -19,7 +19,7 @@ CREATE TABLE public.turmas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_
 
 CREATE TABLE public.classes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,curso_id uuid,numero int,nome text);
 CREATE TABLE public.curso_curriculos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,curso_id uuid,ano_letivo_id uuid,status text,classe_id uuid,created_at timestamptz DEFAULT now());
-CREATE TABLE public.curso_matriz(escola_id uuid,curso_curriculo_id uuid,classe_id uuid);
+CREATE TABLE public.curso_matriz(escola_id uuid,curso_curriculo_id uuid,classe_id uuid,ativo boolean DEFAULT true,grupo_opcao_turma text);
 CREATE TABLE public.import_migrations(id uuid PRIMARY KEY,escola_id uuid NOT NULL,created_by uuid,crm_source_upload_id uuid,status text NOT NULL,processed_at timestamptz,total_rows int DEFAULT 0,column_map jsonb,imported_rows int DEFAULT 0,error_rows int DEFAULT 0,file_name text);
 CREATE TABLE public.import_errors(id bigint GENERATED ALWAYS AS IDENTITY,import_id uuid REFERENCES public.import_migrations(id),message text);
 CREATE TABLE public.staging_alunos(id bigint GENERATED ALWAYS AS IDENTITY,import_id uuid REFERENCES public.import_migrations(id),escola_id uuid,row_number int,nome text,data_nascimento date,telefone text,bi text,bi_numero text,nif text,email text,encarregado_nome text,encarregado_telefone text,encarregado_email text,sexo text,numero_processo text,curso_codigo text,classe_numero int,turno_codigo text,turma_letra text,turma_codigo text,ano_letivo int,numero_matricula text,raw_data jsonb, CHECK (nome IS DISTINCT FROM 'REJECT_FIXTURE'));
@@ -90,13 +90,18 @@ BEGIN
  SELECT id INTO y_id FROM public.anos_letivos WHERE escola_id=s AND ano=2026;
  INSERT INTO public.cursos(escola_id,codigo,course_code,nome,status_aprovacao) VALUES(s,'ESG','ESG','Configured course','aprovado') RETURNING id INTO c_id;
  INSERT INTO public.classes(escola_id,curso_id,numero) VALUES(s,c_id,7),(s,c_id,8);
- INSERT INTO public.curso_curriculos(escola_id,curso_id,ano_letivo_id,status) VALUES(s,c_id,y_id,'published') RETURNING id INTO curriculum_id;
- INSERT INTO public.curso_matriz(escola_id,curso_curriculo_id,classe_id) SELECT s,curriculum_id,id FROM public.classes WHERE curso_id=c_id;
+ INSERT INTO public.curso_curriculos(escola_id,curso_id,ano_letivo_id,status,classe_id) SELECT s,c_id,y_id,'published',id FROM public.classes WHERE curso_id=c_id;
+ INSERT INTO public.curso_matriz(escola_id,curso_curriculo_id,classe_id) SELECT s,id,classe_id FROM public.curso_curriculos WHERE curso_id=c_id;
+ UPDATE public.curso_matriz SET grupo_opcao_turma='lingua' WHERE classe_id=(SELECT id FROM public.classes WHERE curso_id=c_id AND numero=8);
+ result:=public.backfill_student_structure(i,s,rev,false);
+ IF jsonb_array_length(result->'preview'->'turmas')<>1 OR NOT (result->'preview'->'blocked' @> '[{"reason":"CURRICULAR_COHORT_CHOICE_REQUIRED"}]'::jsonb) THEN RAISE EXCEPTION 'missing choice was not blocked'; END IF;
+ UPDATE public.curso_matriz SET grupo_opcao_turma=NULL;
  result:=public.backfill_student_structure(i,s,rev,false);
  IF jsonb_array_length(result->'preview'->'turmas')<>2 OR jsonb_array_length(result->'preview'->'blocked')<>0 THEN RAISE EXCEPTION 'truncated or blocked valid backfill'; END IF;
  BEGIN PERFORM public.backfill_student_structure(i,s,gen_random_uuid(),true); RAISE EXCEPTION 'stale backfill accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
  result:=public.backfill_student_structure(i,s,rev,true);
  IF (result->'created'->>'turmas')::int<>2 OR (result->'created'->>'cursos')::int<>0 THEN RAISE EXCEPTION 'backfill incomplete'; END IF;
+ IF EXISTS(SELECT 1 FROM public.turmas WHERE escola_id=s AND status_validacao IS DISTINCT FROM 'ativo') THEN RAISE EXCEPTION 'draft created'; END IF;
  UPDATE public.turmas SET nome='Preserved name' WHERE escola_id=s AND turma_codigo='ESG-7-M-A';
  result:=public.backfill_student_structure(i,s,rev,true);
  IF (result->'created'->>'turmas')::int<>0 OR NOT EXISTS(SELECT 1 FROM public.turmas WHERE escola_id=s AND nome='Preserved name') THEN RAISE EXCEPTION 'backfill overwrote existing turma'; END IF;
