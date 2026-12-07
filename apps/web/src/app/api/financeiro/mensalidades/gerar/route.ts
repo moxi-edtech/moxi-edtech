@@ -15,6 +15,8 @@ export const dynamic = "force-dynamic"
 export const revalidate = 0
 
 const BodySchema = z.object({
+  escolaId: z.string().uuid().optional(),
+  sessionId: z.string().uuid().optional(),
   ano_letivo: z.number().min(2020).max(2050),
   mes_referencia: z.number().min(1).max(12),
   dia_vencimento: z.number().min(1).max(31).optional(),
@@ -81,18 +83,23 @@ export async function POST(req: Request) {
       )
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
+    const body = await req.json().catch(() => ({}))
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, body?.escolaId ?? null)
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: 'Escola não identificada' }, { status: 400 })
     }
 
+    if (body?.escolaId || body?.sessionId) {
+      const access = await requireRoleInSchool({supabase:supabase as any,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+      if(access.error)return access.error;
+      if (!body.escolaId || !body.sessionId) return NextResponse.json({ok:false,error:"Informe a escola e o ano lectivo."},{status:400});
+    }
     const operatingProfile = await resolveSchoolOperatingProfile(supabase as any, escolaId)
     const financeGuard = requireRecurringTuition(operatingProfile)
     if (!financeGuard.ok) {
       return NextResponse.json(financeGuard, { status: 409 })
     }
 
-    const body = await req.json().catch(() => ({}))
     const parsed = BodySchema.safeParse(body)
     
     if (!parsed.success) {
@@ -116,14 +123,13 @@ export async function POST(req: Request) {
 
     const { ano_letivo, mes_referencia, dia_vencimento, turma_id } = parsed.data
 
-    const { data: anoLetivoConfig, error: anoLetivoError } = await supabase
+    let yearQuery = supabase
       .from("anos_letivos")
       .select("id, data_inicio, data_fim")
       .eq("escola_id", escolaId)
-      .eq("ano", ano_letivo)
-      .order("ativo", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .eq("ano", ano_letivo);
+    if(parsed.data.sessionId)yearQuery=yearQuery.eq("id",parsed.data.sessionId).eq("ativo",true);
+    const {data:anoLetivoConfig,error:anoLetivoError}=await yearQuery.maybeSingle();
 
     if (anoLetivoError) {
       return NextResponse.json({ ok: false, error: anoLetivoError.message }, { status: 500 });
@@ -144,6 +150,7 @@ export async function POST(req: Request) {
       .select("id, nome, is_classe_exame, classe_num, classes(numero, nome)")
       .eq("escola_id", escolaId)
       .eq("ano_letivo", String(ano_letivo))
+      .eq("ano_letivo_id", anoLetivoConfig.id)
       .in("status", ["ativa", "ativo"])
       .match(turma_id ? { id: turma_id } : {});
 
