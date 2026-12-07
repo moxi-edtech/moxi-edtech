@@ -39,8 +39,4 @@ BEGIN
   RAISE EXCEPTION 'PRICING_RECONCILIATION_REQUIRED';
  END IF;
 END $$;
--- Install the unique constraint in THIS SAME transaction, before releasing locks.
-ALTER TABLE public.financeiro_tabelas DROP CONSTRAINT financeiro_tabelas_escola_id_ano_letivo_curso_id_classe_id_key;
-ALTER TABLE public.financeiro_tabelas ADD CONSTRAINT financeiro_tabelas_escola_id_ano_letivo_curso_id_classe_id_key
- UNIQUE NULLS NOT DISTINCT (escola_id,ano_letivo,curso_id,classe_id);
--- No COMMIT here: operator must validate the audited result first.
+-- Next include supabase/migration_candidates/financeiro_precos_scope_unique_v1.sql in THIS SAME transaction, then validate and COMMIT explicitly. Never release the locks between reconciliation and constraint installation.
