@@ -2,7 +2,7 @@ import { provaDisplayTitle,provaSubtitle, type Bloco, type ProvaPrintInput } fro
 import type { PrintRecipient } from "./distribution";
 import { formatClasseProva, turmaProvaLabels } from "./academicLabels";
 import { mathMarkup } from "./math";
-import { PROVA_FOOTER,safeLogoData } from "./branding";
+import { PROVA_FOOTER,safeLogoData,quarterlyInstitutionLines,type ProvaInstitution } from "./branding";
 import { PROVA_PAPER as P,respostaLayout,chooseComposicao,COMPOSICAO,alternativesInColumns } from "./layout";
 import { formatCotacao,blockNumbering,groupSummaries,groupTitleInput } from "./questionTemplates";
 import { safeProvaFigure,figureDimensions } from "./figures";
@@ -19,7 +19,7 @@ export function blocoHtml(b:Bloco):string{
   return text;
  }).join("");
 }
-export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:string;draft?:boolean;recipients?:readonly PrintRecipient[];includeName?:boolean;logo?:string|null;blankSheet?:boolean;historical?:boolean;schedules?:Record<string,{data:string;inicio:string}>}={}){
+export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:string;draft?:boolean;recipients?:readonly PrintRecipient[];includeName?:boolean;logo?:string|null;institution?:ProvaInstitution|null;blankSheet?:boolean;historical?:boolean;schedules?:Record<string,{data:string;inicio:string}>}={}){
  const figureIds=new Map<string,{id:string;width:number;height:number}>();
  const figuresHtml=(b:Bloco)=>{
   const figures=(b.figuras??[]).slice(0,6).flatMap(value=>{
@@ -62,13 +62,16 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  }).join("");
  const tr=["I","II","III"][prova.trimestre-1]??"";
  const recipients=options.recipients??[null];
- const logo=safeLogoData(options.logo);
+ const quarterly=!options.blankSheet&&prova.tipo_prova==="trimestral";
+ const logo=safeLogoData(quarterly?options.institution?.insignia:options.logo);
+ const institutionLines=quarterly?quarterlyInstitutionLines(options.institution):[];
+ const officialHeader=institutionLines.map(line=>'<p class="institution-line">'+esc(line)+'</p>').join("");
  // One profile for all copies; nominal data never changes the chosen composition.
- const composition=chooseComposicao(prova.conteudo,prova.apresentacao,Boolean(logo));
+ const composition=chooseComposicao(prova.conteudo,prova.apresentacao,Boolean(logo),institutionLines.length*4);
  const spacing=COMPOSICAO[composition];
  const singleLogo=Boolean(logo&&recipients.length===1);
  const logoDefs=logo&&!singleLogo?'<svg class="logo-defs" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true"><defs><symbol id="prova-school-logo" viewBox="0 0 100 100"><image width="100" height="100" preserveAspectRatio="xMidYMid meet" href="'+esc(logo)+'"/></symbol></defs></svg>':'';
- const logoMark=singleLogo?'<img class="school-logo" alt="Logótipo da escola" src="'+esc(logo)+'"/>':logo?'<svg class="school-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Logótipo da escola"><use href="#prova-school-logo"/></svg>':'';
+ const logoMark=singleLogo?'<img class="school-logo" alt="'+(quarterly?"Insígnia da República de Angola":"Logótipo da escola")+'" src="'+esc(logo)+'"/>':logo?'<svg class="school-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="'+(quarterly?"Insígnia da República de Angola":"Logótipo da escola")+'"><use href="#prova-school-logo"/></svg>':'';
  const figureDefs=figureIds.size?'<svg class="logo-defs" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true"><defs>'+Array.from(figureIds,([src,f])=>'<symbol id="'+f.id+'" viewBox="0 0 '+f.width+' '+f.height+'"><image width="'+f.width+'" height="'+f.height+'" href="'+esc(src)+'"/></symbol>').join("")+'</defs></svg>':"";
  const documentTitle=provaDisplayTitle(prova);
  const subtitle=provaSubtitle(prova);
@@ -85,7 +88,7 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
    const room=recipient?.sala?'<span>Sala da turma: '+esc(recipient.sala)+'</span>':'<span>Sala nº ______</span>';
    const process=named&&named.numero_processo?'<span>N.º de processo: '+esc(named.numero_processo)+'</span>':'';
    const call=named&&named.numero_chamada!==null?'<span>N.º de chamada: '+esc(named.numero_chamada)+'</span>':'';
-   return '<header class="cabecalho"><div class="institution">'+logoMark+'<h1 class="school">'+esc(escola)+'</h1><p class="school-year">Ano lectivo: '+esc(prova.ano_lectivo)+'</p></div>'+
+   return '<header class="cabecalho"><div class="institution">'+logoMark+officialHeader+'<h1 class="school">'+esc(escola)+'</h1><p class="school-year">Ano lectivo: '+esc(prova.ano_lectivo)+'</p></div>'+
     '<h2 class="title">'+esc(documentTitle)+'</h2>'+(subtitle?'<p class="subtitle">'+esc(subtitle)+'</p>':'')+
     '<div class="meta academic-meta"><span>'+esc(formatClasseProva(prova.classe))+'</span>'+(showTrim?'<span>'+tr+' Trimestre</span>':'')+'<span>Série '+esc(prova.serie)+'</span><span>Duração: '+esc(prova.duracao)+' min.</span>'+(examDate?'<span>Data: '+esc(examDate.split("-").reverse().join("/"))+'</span>':'')+(examTime?'<span>Hora: '+esc(examTime.slice(0,5))+'</span>':'')+'</div><div class="meta distribution-meta">'+turma+room+course+'</div><div class="student"><span>Nome do aluno:</span>'+student+'</div>'+(process||call?'<div class="meta student-meta">'+process+call+'</div>':'')+'</header>';
  };
@@ -97,7 +100,7 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  .paper{--question-gap:${spacing.questionGap}mm;--answer-gap:${spacing.answerGap}mm;--text-leading:${spacing.lineHeight};--header-gap:${spacing.headerGap}mm;--group-top:${spacing.groupTop}mm;--group-bottom:${spacing.groupBottom}mm;--alternative-gap:${spacing.alternativeGap}mm;line-height:var(--text-leading);width:100%;max-width:${P.width}mm;min-height:${P.height}mm;background:#fff;display:flex;flex-direction:column;margin:16px auto;padding:${P.marginTop}mm ${P.marginRight}mm ${P.marginBottom}mm ${P.marginLeft}mm}
  .logo-defs{position:absolute;width:0;height:0;overflow:hidden}\n .school-logo{display:block;width:20mm;height:20mm;object-fit:contain;margin:0 auto 2mm;overflow:hidden}\n .screen-footer{margin-top:auto;padding-top:3mm;border-top:.2mm solid #aaa;text-align:left;color:#555;font:8pt Arial,sans-serif}\n .cabecalho{break-inside:avoid-page;margin-bottom:var(--header-gap);border-bottom:.25mm solid #777;padding-bottom:3mm}
  .institution{border-bottom:.25mm solid #777;padding-bottom:3mm;text-align:center}
- .school{text-align:center;font-size:12pt;font-weight:bold;text-transform:uppercase;margin:0;overflow-wrap:anywhere}
+ .institution-line{font-size:10pt;line-height:1.15;font-weight:normal;margin:0;overflow-wrap:anywhere}\n .school{text-align:center;font-size:12pt;font-weight:bold;text-transform:uppercase;margin:0;overflow-wrap:anywhere}
  .school-year{font-size:10pt;color:#444;margin:1mm 0 0}
  .meta{display:flex;justify-content:space-between;flex-wrap:wrap;column-gap:5mm;row-gap:1mm;font-size:10pt}
  .academic-meta{justify-content:center}
