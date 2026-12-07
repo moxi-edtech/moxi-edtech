@@ -15,3 +15,10 @@ Ambiente: klasse-homologacao (PostgreSQL 17). Produção apenas consultada, nunc
 
 - Terceira candidata aplicada em homologação: 8/8 verificações adicionais (RPC de perfis sem associação, perfil global efectivo, claims antigos, perfil global eliminado). Total de 41 verificações em duas baterias sucessivas (33 + 8), não uma única execução integral após a terceira migração.
 - Novo workflow incremental de HTTP real usa GoTrue e PostgREST locais com JWT assinados, fixture das tabelas relevantes e exactamente as três migrations. Não é homologação Next.js de ponta a ponta nem replay histórico.
+
+## 07/12 — continuidade
+- Primeiras três migrações: ledger de homologação reconciliado para 20280126000000/00100/00200 com comparação byte-a-byte dos statements. Não houve reexecução SQL.
+- CI 75004a3e: GoTrue + PostgREST real passou; 14/18 workflows verdes. Replay falha na migração histórica 20260924000000; CRM visual timeout; fiscal guard exige aprovação explícita das candidatas.
+- Candidata de revogação reutiliza auth.sessions e o RPC de estado já consumido pelo middleware. Hook existente composto; políticas restritivas para tabelas RLS, Storage e mensagens Realtime. Não activa por si só a rotação obrigatória. DELETE/TRUNCATE Realtime ficam desactivados para evitar bypass RLS; validar consumidores antes de produção.
+- Contrato novo exige sessão válida de GoTrue para authenticated; service_role/anon preservados. JWTs externos sem session_id não são compatíveis sem revisão explícita. URLs assinadas já emitidas, canais Broadcast/Presence já autorizados e pedidos já em execução não ficam automaticamente revogados; validar estratégia própria antes de promoção.
+- Onboarding legado não reatribui identidade existente por e-mail e não devolve sucesso falso quando não existe vínculo exacto. Convites novos continuam dependentes do fluxo próprio de Funcionários/Professores. Provisionamento canónico escolar, estudante e docente usa as RPCs existentes; falta homologação integral de cada escritor real e job legado.
