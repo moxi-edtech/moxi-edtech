@@ -33,6 +33,7 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { ConfirmacaoContextual } from "@/components/harmonia";
 import {
   fetchSetupState,
+  getOperationalBlockerAction,
   invalidateSetupStateCache,
   type OperationalReadiness,
 } from "@/lib/setupStateClient";
@@ -98,11 +99,7 @@ type FinalizeSummary = {
   next_steps: string[];
 };
 
-type ReadinessBlocker = NonNullable<OperationalReadiness["blockers"]>[number];
 
-type ReadinessBlockerAction =
-  | { kind: "link"; label: string; href: string }
-  | { kind: "auto"; label: string; action: "teachers" | "horarios" };
 
 const toDateInput = (value?: string | null) => {
   if (!value) return "";
@@ -145,54 +142,6 @@ function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
       return 5;
     default:
       return null;
-  }
-}
-
-function getReadinessBlockerAction(
-  escolaParam: string | null,
-  blocker?: ReadinessBlocker,
-  pathname?: string | null
-): ReadinessBlockerAction | null {
-  if (!blocker || !escolaParam) return null;
-  const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
-
-  if (blocker.fix_cta?.href) {
-    return {
-      kind: "link",
-      label: blocker.fix_cta.label || "Abrir correção",
-      href: portalHref(blocker.fix_cta.href),
-    };
-  }
-
-  switch (blocker.code) {
-    case "TEAM_TEACHERS_MISSING":
-      return { kind: "link", label: "Cadastrar professores", href: portalHref("/admin/professores") };
-    case "TEAM_TEACHER_CONSISTENCY":
-    case "TEACHER_ASSIGNMENT_INCONSISTENCY":
-    case "PORTAL_PROFESSOR_BLOCKED":
-      return { kind: "auto", label: "Auto-atribuir professores", action: "teachers" };
-    case "HORARIOS_SLOTS_MISSING":
-    case "HORARIOS_PUBLISH_MISSING":
-      return { kind: "auto", label: "Auto-gerar horários", action: "horarios" };
-    case "FINANCE_IBAN_MISSING":
-    case "FINANCE_PRICING_MISSING":
-    case "FINANCE_CONFIG_MISSING":
-      return { kind: "link", label: "Abrir financeiro", href: portalHref("/admin/configuracoes/financeiro") };
-    case "PORTAL_ALUNO_DISABLED":
-      return { kind: "link", label: "Revisar sistema", href: portalHref("/admin/configuracoes/sistema") };
-    case "STUDENTS_MISSING":
-      return { kind: "link", label: "Importar alunos", href: portalHref("/admin/migracao") };
-    case "ACADEMIC_COURSES_MISSING":
-    case "ACADEMIC_CURRICULUM_UNPUBLISHED":
-    case "ACADEMIC_TURMAS_INVALID":
-      return { kind: "link", label: "Abrir turmas e currículo", href: portalHref("/admin/configuracoes/turmas") };
-    case "ACADEMIC_YEAR_MISSING":
-    case "ACADEMIC_PERIODS_INVALID":
-      return { kind: "link", label: "Abrir calendário", href: portalHref("/admin/configuracoes/calendario") };
-    case "ACADEMIC_EVALUATION_MISSING":
-      return { kind: "link", label: "Abrir avaliação", href: portalHref("/admin/configuracoes/avaliacao-frequencia") };
-    default:
-      return { kind: "link", label: "Ver painel do sistema", href: portalHref("/admin/configuracoes/sistema") };
   }
 }
 
@@ -955,7 +904,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const topReadinessBlockers = readinessBlockers.slice(0, 3);
   const readinessBlockersWithActions = topReadinessBlockers.map((blocker) => ({
     blocker,
-    action: getReadinessBlockerAction(escolaParam, blocker, pathname),
+    action: getOperationalBlockerAction(escolaParam, blocker, pathname),
   }));
   const wizardStatusMeta: WizardStatusMeta = step === 1
     ? {
