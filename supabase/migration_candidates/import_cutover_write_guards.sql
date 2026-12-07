@@ -20,7 +20,6 @@ begin
       JOIN public.anos_letivos y ON y.id=m.session_id AND y.escola_id=m.escola_id
       WHERE m.escola_id=NEW.escola_id AND m.aluno_id=NEW.aluno_id
         AND m.import_id IS NOT NULL AND m.data_inicio_financeiro IS NOT NULL
-        AND (NEW.ano_letivo IS NULL OR NEW.ano_letivo=m.ano_letivo::text)
         AND make_date(NEW.ano_referencia,NEW.mes_referencia,1)
           BETWEEN date_trunc('month',y.data_inicio)::date AND date_trunc('month',y.data_fim)::date)
     THEN
