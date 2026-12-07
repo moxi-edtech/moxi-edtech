@@ -462,6 +462,7 @@ export default function SuperAdminOnboardingPage() {
   const handleOpenProvisionModal = () => {
     if (!selectedRequest) return;
     
+    setProvisionTab(selectedRequest.status === 'activo' ? 'nova' : 'existente');
     // Prefill form states
     setNewSchoolName(selectedRequest.escola_nome || '');
     setNewSchoolNif(selectedRequest.escola_nif || '');
@@ -506,7 +507,9 @@ export default function SuperAdminOnboardingPage() {
         throw new Error(resData.error || "Não foi possível preparar a escola.");
       }
 
-      toast.success("Escola preparada com sucesso.");
+      if (resData.curriculumProvisioning?.ok === false || resData.data?.academic_setup_pending) {
+        toast.warning("Escola registada. Configuração académica pendente.");
+      } else toast.success("Escola preparada com sucesso.");
       if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
       workspace?.markChanged();
@@ -555,7 +558,14 @@ export default function SuperAdminOnboardingPage() {
         throw new Error(resData.error || "Não foi possível criar e preparar a escola.");
       }
 
-      toast.success("Escola criada e preparada com sucesso.");
+      if (!resData.adminProvisioned) {
+        toast.warning("Escola registada. Retome o acesso do administrador.");
+        workspace?.markChanged();
+        return;
+      }
+      if (resData.credentialsRecoveryRequired) toast.warning("Conta confirmada. Utilize a recuperação de senha se necessário.");
+      if (resData.curriculumProvisioning?.ok === false || resData.provision?.academic_setup_pending) toast.warning("Escola registada. Configuração académica pendente.");
+      else toast.success("Escola criada e preparada com sucesso.");
       if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
       workspace?.markChanged();
@@ -603,7 +613,7 @@ export default function SuperAdminOnboardingPage() {
   const pendingSelectedRequestSteps = selectedRequestSteps.filter(step => step.status !== 'concluido');
   const canProvisionSelectedRequest =
     !!selectedRequest &&
-    ['pendente', 'em_configuracao'].includes(selectedRequest.status) &&
+    ['pendente', 'em_configuracao', 'activo'].includes(selectedRequest.status) &&
     (!selectedRequest.estrutura_revisao_obrigatoria || !!selectedRequest.estrutura_conferida_em) &&
     selectedRequestSteps.length > 0 &&
     pendingSelectedRequestSteps.length === 0;
