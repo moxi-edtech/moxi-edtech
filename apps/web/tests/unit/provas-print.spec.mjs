@@ -873,3 +873,23 @@ test("quarterly proof uses national insignia and tenant-specific letterhead in t
  const unsafe=provaHtml(p,"Escola",{institution:{...institution,provincia:"<script>alert(1)</script>"}});
  assert.doesNotMatch(unsafe,/<script>/i);assert.match(unsafe,/&lt;SCRIPT&gt;/);
 });
+
+test("one A4 preference is scoped to Curtume and preserves content and answer areas",()=>{
+ const {singlePageForSchoolSlug,CURTUME_PROVA_SLUG,singlePageEstimatedPages}=require("../../src/lib/provas/layout.ts");
+ assert.equal(singlePageForSchoolSlug(CURTUME_PROVA_SLUG),true);
+ assert.equal(singlePageForSchoolSlug("outra-escola"),false);
+ assert.equal(singlePageForSchoolSlug(null),false);
+ assert.equal(singlePageForSchoolSlug("outra-escola","outra-escola"),true);
+ assert.equal(singlePageForSchoolSlug(CURTUME_PROVA_SLUG,""),false);
+ const p={...base,tipo_prova:"trimestral",apresentacao:"espacosa",conteudo:[{tipo:"discursiva",texto:"Primeira pergunta",linhas:2},{tipo:"discursiva",texto:"Última pergunta",linhas:1}]};
+ const html=provaHtml(p,"Curtume",{singlePage:true});
+ assert.match(html,/class="paper single-page" data-layout="compacta"/);
+ assert.match(html,/Última pergunta/);
+ assert.equal((html.match(/class="linha"/g)||[]).length,3);
+ assert.equal(singlePageEstimatedPages(p.conteudo,true),1);
+ const overflow=Array.from({length:10},()=>({tipo:"discursiva",texto:"Texto extenso",linhas:10}));
+ assert.ok(singlePageEstimatedPages(overflow,true)>1);
+ const fallback=provaHtml(p,"Outra escola");
+ assert.match(fallback,/class="paper" data-layout="espacosa"/);
+ assert.match(provaHtml({...p,conteudo:overflow},"Curtume",{singlePage:true}),/Reduza o conteúdo/);
+});
