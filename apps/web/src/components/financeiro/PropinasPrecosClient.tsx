@@ -15,7 +15,7 @@ type Price = { id: string; ano_letivo: number; curso_id: string | null; classe_i
 type Tab = "propinas" | "matriculas" | "cobranca";
 type WorkspaceTab = Tab | "calendario";
 type Target = { classe: Classe; curso: string; own: Price | undefined; inherited: Price | undefined };
-type Edit = { ids: string[]; tab: Tab; propina: string; matricula: string; confirmacao: string; dia: string; multa: string };
+type Edit = { ids: string[]; defaultRule?: Price; tab: Tab; propina: string; matricula: string; confirmacao: string; dia: string; multa: string };
 const field = "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-amber px-4 py-2.5 text-sm font-semibold text-amber-900 hover:brightness-95 disabled:opacity-50";
 const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50";
@@ -142,6 +142,9 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   }
   const editTargets = targets.filter(t => edit?.ids.includes(t.classe.id));
   const needsNew = editTargets.some(t => !t.own);
+  const inheritedRules=rows.filter(p=>!p.curso_id||!p.classe_id);
+  function openDefault(rule:Price){if(!ready||tab==="calendario"||busy)return;setEditError("");setNotice("");setEdit({ids:[],defaultRule:rule,tab,propina:raw(rule.valor_mensalidade),matricula:raw(rule.valor_matricula),confirmacao:raw(rule.valor_confirmacao),dia:raw(rule.dia_vencimento),multa:raw(rule.multa_atraso_percentual)});}
+  const defaultLabel=(p:Price)=>[p.curso_id?courses.find(c=>c.id===p.curso_id)?.nome??"Curso indisponível":null,p.classe_id?classes.find(c=>c.id===p.classe_id)?.nome??"Classe indisponível":null].filter(Boolean).join(" · ")||"Toda a escola";
   function updateEdit(key: "propina" | "matricula" | "confirmacao" | "dia" | "multa", value: string) {
     setEdit(old => old ? { ...old, [key]: value } : old);
   }
@@ -157,6 +160,15 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     saving.current = true; setBusy(true); setEditError("");
     const succeeded: string[] = [], failed: string[] = [];
     try {
+      if(edit.defaultRule){
+        const rule=edit.defaultRule;
+        const payload:Record<string,unknown>={escola_id:escolaId,id:rule.id,expected_updated_at:rule.updated_at??null};
+        if(edit.tab==="propinas")payload.valor_mensalidade=propina;
+        if(edit.tab==="matriculas"){payload.valor_matricula=matricula;if(confirmacao!==null)payload.valor_confirmacao=confirmacao;}
+        if(edit.tab==="cobranca"){payload.dia_vencimento=dia;if(multa!==null)payload.multa_atraso_percentual=multa;}
+        try{await json("/api/financeiro/tabelas",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});invalidateFinanceiroTabelasCache(escolaId);setNotice("Regra padrão guardada.");setEdit(null);setRefresh(n=>n+1);}catch(e){setEditError(e instanceof Error?e.message:"Não foi possível guardar a regra.");}
+        return;
+      }
       // Sequential requests reuse existing authorization and audit paths. Never reprice issued charges.
       for (const t of editTargets) {
         const payload: Record<string, unknown> = { escola_id: escolaId };
@@ -221,13 +233,14 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
           </div>;})}
         </div>
       </details>)}
+      {inheritedRules.length>0&&<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer font-medium">Regras padrão da escola e dos cursos</summary><div className="mt-3 divide-y divide-border">{inheritedRules.map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-3"><span className="flex-1">{defaultLabel(p)}</span><span>{tab==="propinas"?money(p.valor_mensalidade):tab==="matriculas"?money(p.valor_matricula):p.dia_vencimento?"Dia "+p.dia_vencimento:"Não definido"}</span><button type="button" className={secondary} disabled={busy} onClick={()=>openDefault(p)}><Pencil size={16}/> Editar</button></div>)}</div></details>}
       <p className="text-xs text-muted-foreground">Os valores apresentados correspondem às regras do ano seleccionado. Regras de outros anos não contam como configuração deste ano.</p>
     </>}
     {reprice&&<ReaplicarPrecoModal escolaId={escolaId} sessionId={sessionId} tabelaId={reprice.id} classe={reprice.label} valorActual={reprice.amount} onClose={()=>setReprice(null)} onSuccess={(updated,protectedCount)=>{setReprice(null);invalidateFinanceiroTabelasCache(escolaId);setNotice(updated+" propina(s) actualizada(s); "+protectedCount+" protegida(s).");setRefresh(n=>n+1);}}/>}
-    <ModalShell open={!!edit} title={edit?.ids.length===1 ? "Editar preços da classe" : "Definir valores em massa"} onClose={()=>{if(!busy)setEdit(null);}} mobileFullscreen footer={<div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button><button type="button" className={primary} disabled={busy || !ready} onClick={save}><Check size={16}/>{busy?"A guardar…":"Guardar valores"}</button></div>}>
+    <ModalShell open={!!edit} title={edit?.defaultRule?"Editar regra padrão":edit?.ids.length===1 ? "Editar preços da classe" : "Definir valores em massa"} onClose={()=>{if(!busy)setEdit(null);}} mobileFullscreen footer={<div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button><button type="button" className={primary} disabled={busy || !ready} onClick={save}><Check size={16}/>{busy?"A guardar…":"Guardar valores"}</button></div>}>
       {edit && <div className="space-y-4">
-        <p className="font-medium">{edit.ids.length} classe(s) · {year}</p>
-        <div className="max-h-32 overflow-auto rounded-xl border border-border p-3 text-xs">{editTargets.map(t=><p key={t.classe.id}>{t.curso} · {t.classe.nome}</p>)}</div>
+        <p className="font-medium">{edit.defaultRule?defaultLabel(edit.defaultRule):edit.ids.length+" classe(s)"} · {year}</p>
+        {!edit.defaultRule&&<div className="max-h-32 overflow-auto rounded-xl border border-border p-3 text-xs">{editTargets.map(t=><p key={t.classe.id}>{t.curso} · {t.classe.nome}</p>)}</div>}
         {needsNew && <p className="text-sm text-muted-foreground">Há classes sem preço próprio. Preencha os valores completos para não substituir taxas herdadas por valores implícitos.</p>}
         {(edit.tab==="propinas" || needsNew) && <label className="block space-y-1 font-medium">Propina mensal (Kz)<input className={field} inputMode="decimal" value={edit.propina} disabled={busy} onChange={e=>updateEdit("propina",e.target.value)}/></label>}
         {(edit.tab==="matriculas" || needsNew) && <><label className="block space-y-1 font-medium">Matrícula (Kz)<input className={field} inputMode="decimal" value={edit.matricula} disabled={busy} onChange={e=>updateEdit("matricula",e.target.value)}/></label><label className="block space-y-1 font-medium">Rematrícula (Kz)<input className={field} inputMode="decimal" placeholder="Em branco: manter / valor padrão" value={edit.confirmacao} disabled={busy} onChange={e=>updateEdit("confirmacao",e.target.value)}/></label></>}
