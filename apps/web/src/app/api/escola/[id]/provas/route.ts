@@ -17,8 +17,11 @@ export async function GET(req:Request,{params}:Context){
  if(query.get("branding")==="1"){
    const school=await db.from("escolas").select("logo_url").eq("id",escolaId).maybeSingle();
    if(school.error)return json({error:"Identidade institucional indisponível."},503);
-   const logo=await loadProvaLogo(school.data?.logo_url,escolaId,undefined,undefined,reason=>{if(school.data?.logo_url)console.warn("[provas] institutional logo unavailable",{escolaId,reason});});
-   const institution=await loadProvaInstitution(access);
+   if(!school.data)return json({error:"Escola não encontrada."},404);
+   const [logo,institution]=await Promise.all([
+    loadProvaLogo(school.data.logo_url,escolaId,undefined,undefined,reason=>{if(school.data?.logo_url)console.warn("[provas] institutional logo unavailable",{escolaId,reason});}),
+    loadProvaInstitution(access)
+   ]);
    return json({logo,institution});
  }
  if(query.get("contexto")==="1"){
