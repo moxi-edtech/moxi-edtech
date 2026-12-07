@@ -50,3 +50,28 @@ test("primary filters remain independent of the result page, class is server sco
   assert.match(component, /measureRow=\{rowVirtualizer\.measureElement\}/);
   assert.match(component, /whitespace-normal \[overflow-wrap:anywhere\]/);
 });
+
+test("new turma form submits academic choices rather than a client-generated identifier", () => {
+  const form = readFileSync(new URL("../../src/components/secretaria/TurmaForm.tsx", import.meta.url), "utf8");
+  const list = readFileSync(new URL("../../src/components/secretaria/TurmasListClient.tsx", import.meta.url), "utf8");
+  const start = form.indexOf("if (isNew) {", form.indexOf("const handleSubmit"));
+  const end = form.indexOf("const codigoNorm", start);
+  assert.ok(start >= 0 && end > start);
+  const create = form.slice(start, end);
+  assert.match(create, /classe_id: selectedClass\.id/);
+  assert.match(create, /ano_letivo_id: selectedSession\.id/);
+  assert.match(create, /opcoes_curriculares_turma: cohort\?\.choices/);
+  assert.doesNotMatch(create, /turma_codigo:|nome_turma:|migracao_financeira:/);
+  assert.match(list, /academicYearId=\{academicYearId\}/);
+});
+
+test("server validates school, academic context and class before building the turma identity", () => {
+  const action = readFileSync(new URL("../../src/features/turmas/actions.ts", import.meta.url), "utf8");
+  assert.match(action, /authorizeTurmasManage/);
+  assert.match(action, /resolveAcademicYearScope/);
+  assert.match(action, /validarCurriculoParaTurma/);
+  assert.match(action, /parseCohortChoices/);
+  assert.match(action, /buildTurmaCode\(\{ courseCode, classNum: classeNumeroNormalizado/);
+  assert.match(action, /nomeTurma = .*classIdentity\.nome.*Turma.*letraNormalizada/);
+  assert.match(action, /result\.error\?\.code === "23505"/);
+});
