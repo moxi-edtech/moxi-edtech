@@ -176,7 +176,7 @@ export async function POST(
       });
       if (activationError) throw activationError;
       const { error: configError } = await supabase.from("configuracoes_escola").upsert({
-        escola_id: userEscolaId, periodo_tipo: "trimestral",
+        escola_id: userEscolaId, periodo_tipo: "trimestre",
         autogerar_periodos: true, estrutura: "cursos", tipo_presenca: "curso",
       }, { onConflict: "escola_id" });
       if (configError) throw configError;
@@ -196,6 +196,17 @@ export async function POST(
         calendar_source: "CALENDARIO_CANONICO_MED",
       });
     }
+
+    // The configuration table uses nouns (trimestre/semestre), not the
+    // request's scheme adjectives. Bimesters have no supported school preference.
+    if (esquemaPeriodos === "bimestral" && !templateId && !periodosConfig?.length) {
+      return NextResponse.json({
+        ok: false, code: "UNSUPPORTED_PERIOD_SCHEME",
+        error: "Seleccione uma organização trimestral ou semestral.",
+      }, { status: 400 });
+    }
+    const configurationPeriodType = templateId || periodosConfig?.length || esquemaPeriodos === "trimestral"
+      ? "trimestre" : "semestre";
 
     // 1. Create/Activate the Academic Year
     const { data: anoLetivoResult, error: anoError } = await supabase.rpc('setup_active_ano_letivo', {
@@ -317,10 +328,10 @@ export async function POST(
     }
 
     // 3. School configuration
-    await supabase.from("configuracoes_escola").upsert(
+    const { error: legacyConfigError } = await supabase.from("configuracoes_escola").upsert(
         {
           escola_id: userEscolaId,
-          periodo_tipo: templateId ? 'trimestral' : esquemaPeriodos,
+          periodo_tipo: configurationPeriodType,
           autogerar_periodos: true,
           estrutura: 'cursos',
           tipo_presenca: 'curso',
@@ -328,6 +339,8 @@ export async function POST(
         { onConflict: "escola_id" }
     );
       
+    if (legacyConfigError) throw legacyConfigError;
+
     await supabase.from('onboarding_drafts').delete().eq('escola_id', userEscolaId);
 
     return NextResponse.json({
