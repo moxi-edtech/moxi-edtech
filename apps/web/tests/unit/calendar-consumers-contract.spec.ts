@@ -217,9 +217,25 @@ test("onboarding preferences and final finance use scoped atomic database writer
   assert.match(wizard, /evaluationLoadedContext !== escolaContextId/);
   assert.match(wizard, /preferencesInFlight\.current/);
   assert.match(finalizer, /requiredPermissions: \['configurar_escola'\]/);
-  assert.match(finalizer, /rpc\('klasse_onboarding_finance_v1'/);
+  assert.match(finalizer, /rpc\('klasse_onboarding_finalize_v1'/);
   assert.match(finalizer, /stableKey\('curriculum'/);
   assert.match(finalizer, /stableKey\('turmas'/);
   assert.match(finalizer, /if \(errUpdate \|\| !completedSchool\)/);
   assert.doesNotMatch(finalizer, /rpc\('auto_assign_school_teachers_by_specialty'/);
+});
+
+test("academic completion atomically commits only after reserved preparation and checks persisted records", () => {
+  const route = read("app/api/escolas/[id]/onboarding/core/finalize/route.ts");
+  const sql = readFileSync(resolve(process.cwd(),"../../supabase/migrations/20261207024759_onboarding_finalize_guard_actor_and_matrix.sql"),"utf8");
+  const begin = route.indexOf("p_action: 'begin'");
+  const commit = route.indexOf("p_action:'commit'");
+  assert.ok(begin >= 0 && commit > begin);
+  assert.match(route, /started\.completed/);
+  assert.match(route, /p_action: 'release'/);
+  assert.match(route, /finally \{[\s\S]*?await releaseAttempt\(\)/);
+  assert.match(sql, /AS RESTRICTIVE FOR ALL TO anon,authenticated/);
+  assert.match(sql, /ONBOARDING_BUSY/);
+  assert.match(sql, /ONBOARDING_CLASSES_MISSING/);
+  assert.match(sql, /internal\.curricular_cohort_matrix_ids_v1/);
+  assert.match(sql, /v_fin:=public\.klasse_onboarding_finance_v1[\s\S]*?UPDATE public\.escolas SET onboarding_finalizado=true[\s\S]*?INSERT INTO public\.audit_logs[\s\S]*?UPDATE public\.idempotency_keys SET result=jsonb_build_object\('status','completed'/);
 });
