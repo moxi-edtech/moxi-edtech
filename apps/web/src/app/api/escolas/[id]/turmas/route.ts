@@ -84,6 +84,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     });
     const turno = url.searchParams.get('turno');
     const cursoId = url.searchParams.get('curso_id');
+    const classeId = url.searchParams.get('classe_id');
     const status = url.searchParams.get('status');
     const requestedLimit = Number(url.searchParams.get('limit') || 100);
     const limit = Number.isFinite(requestedLimit)
@@ -123,6 +124,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const normalizedTurno = turno && turno !== 'todos' ? normalizeTurno(turno) : null;
     if (normalizedTurno) query = query.eq('turno', normalizedTurno);
     if (cursoId) query = query.eq('curso_id', cursoId);
+    if (classeId) query = query.eq('classe_id', classeId);
     if (status && status !== 'todos') query = query.eq('status_validacao', status);
     if (search) {
       const pattern = `%${search}%`;
@@ -180,6 +182,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
       if (normalizedTurno) fallbackQuery = fallbackQuery.eq('turno', normalizedTurno);
       if (cursoId) fallbackQuery = fallbackQuery.eq('curso_id', cursoId);
+      if (classeId) fallbackQuery = fallbackQuery.eq('classe_id', classeId);
       if (status && status !== 'todos') fallbackQuery = fallbackQuery.eq('status_validacao', status);
       if (search) {
         const pattern = `%${search}%`;
