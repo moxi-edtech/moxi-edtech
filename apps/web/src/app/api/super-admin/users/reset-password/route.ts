@@ -111,7 +111,7 @@ export async function POST(request: Request) {
       const linkData = linkDataRaw as { properties?: { hashed_token?: string | null } } | null
       const tokenHash = linkData?.properties?.hashed_token
       if (typeof tokenHash === 'string' && /^[a-zA-Z0-9_-]{32,256}$/.test(tokenHash)) {
-        const resetUrl = new URL('https://auth.klasse.ao/reset-password')
+        const resetUrl = new URL(origin === 'https://app.klasse.ao' ? 'https://auth.klasse.ao/reset-password' : redirectTo)
         resetUrl.hash = new URLSearchParams({ token_hash: tokenHash }).toString()
         const mail = buildResetPasswordEmail({ resetUrl: resetUrl.toString(), expiresEm: '1 hora' })
         const sent = await sendMail({ to: email, subject: mail.subject, html: mail.html, text: mail.text })
