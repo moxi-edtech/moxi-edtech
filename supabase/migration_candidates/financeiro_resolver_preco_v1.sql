@@ -7,7 +7,15 @@ BEGIN
  AND pg_get_indexdef(i.indexrelid) LIKE '%(escola_id, ano_letivo, curso_id, classe_id)%') THEN
  RAISE EXCEPTION 'PRICING_SCOPE_CONSTRAINT_REQUIRED';
  END IF;
-END $$;
+ IF EXISTS(SELECT 1 FROM public.financeiro_tabelas WHERE valor_mensalidade<0 OR valor_matricula<0 OR valor_confirmacao<0) THEN
+  RAISE EXCEPTION 'PRICING_NEGATIVE_RECONCILIATION_REQUIRED' USING ERRCODE='23514';
+ END IF;
+ IF EXISTS(SELECT 1 FROM public.financeiro_tabelas f JOIN public.classes c ON c.id=f.classe_id
+ JOIN public.anos_letivos y ON y.id=c.ano_letivo_id
+ WHERE y.escola_id IS DISTINCT FROM f.escola_id OR y.ano IS DISTINCT FROM f.ano_letivo) THEN
+  RAISE EXCEPTION 'PRICING_CLASS_YEAR_RECONCILIATION_REQUIRED' USING ERRCODE='23514';
+ END IF;
+END $;
 CREATE OR REPLACE FUNCTION public.financeiro_resolver_preco_v1(
  p_escola_id uuid,p_ano_letivo integer,p_curso_id uuid,p_classe_id uuid
 ) RETURNS SETOF public.financeiro_tabelas
@@ -20,7 +28,7 @@ AS $resolver$
  AND (f.classe_id=p_classe_id OR f.classe_id IS NULL)
  AND EXISTS (SELECT 1 FROM public.anos_letivos y WHERE y.escola_id=f.escola_id AND y.ano=f.ano_letivo AND y.id=f.session_id)
  AND (p_curso_id IS NULL OR EXISTS(SELECT 1 FROM public.cursos c WHERE c.id=p_curso_id AND c.escola_id=p_escola_id))
- AND (p_classe_id IS NULL OR EXISTS(SELECT 1 FROM public.classes c WHERE c.id=p_classe_id AND c.escola_id=p_escola_id AND (p_curso_id IS NULL OR c.curso_id=p_curso_id)))
+ AND (p_classe_id IS NULL OR EXISTS(SELECT 1 FROM public.classes c WHERE c.id=p_classe_id AND c.escola_id=p_escola_id AND (p_curso_id IS NULL OR c.curso_id=p_curso_id) AND (c.ano_letivo_id IS NULL OR c.ano_letivo_id=f.session_id)))
  ORDER BY CASE WHEN f.curso_id IS NOT NULL AND f.classe_id IS NOT NULL THEN 1
  WHEN f.classe_id IS NOT NULL THEN 2 WHEN f.curso_id IS NOT NULL THEN 3 ELSE 4 END
  LIMIT 1
@@ -28,6 +36,8 @@ $resolver$;
 REVOKE ALL ON FUNCTION public.financeiro_resolver_preco_v1(uuid,integer,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.financeiro_resolver_preco_v1(uuid,integer,uuid,uuid) TO authenticated,service_role;
 
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER ON public.financeiro_tabelas FROM PUBLIC,anon;
+REVOKE TRUNCATE,TRIGGER ON public.financeiro_tabelas FROM authenticated;
 -- Direct API writes must not rely on membership alone. Existing RLS tenant and
 -- live-session policies remain in effect; restrictive policies compose with them.
 CREATE POLICY financeiro_tabelas_price_insert_guard ON public.financeiro_tabelas
@@ -60,7 +70,7 @@ BEGIN
  IF NEW.curso_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.cursos c WHERE c.id=NEW.curso_id AND c.escola_id=NEW.escola_id) THEN
   RAISE EXCEPTION 'PRICE_COURSE_INVALID' USING ERRCODE='23514';
  END IF;
- IF NEW.classe_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.classes c WHERE c.id=NEW.classe_id AND c.escola_id=NEW.escola_id AND (NEW.curso_id IS NULL OR c.curso_id=NEW.curso_id)) THEN
+ IF NEW.classe_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.classes c WHERE c.id=NEW.classe_id AND c.escola_id=NEW.escola_id AND (NEW.curso_id IS NULL OR c.curso_id=NEW.curso_id) AND (c.ano_letivo_id IS NULL OR c.ano_letivo_id=v_session)) THEN
   RAISE EXCEPTION 'PRICE_CLASS_INVALID' USING ERRCODE='23514';
  END IF;
  IF NEW.valor_mensalidade<0 OR NEW.valor_matricula<0 OR NEW.valor_confirmacao<0 THEN
