@@ -20,3 +20,30 @@ export function schoolLogoSource(value:unknown,escolaId:string,storageOrigins:re
   return url;
  }catch{return null;}
 }
+
+export type ProvaInstitution={provincia:string|null;municipio:string|null;insignia:string|null};
+function locationPart(value:unknown):string|null{
+ if(typeof value!=="string")return null;
+ const clean=value.trim().replace(/\s+/g," ");
+ return clean&&clean.length<=120?clean:null;
+}
+export function institutionLocation(value:unknown){
+ const v=value&&typeof value==="object"?value as Record<string,unknown>:{};
+ return {provincia:locationPart(v.provincia),municipio:locationPart(v.municipio)};
+}
+export function safeProvaInstitution(value:unknown):ProvaInstitution{
+ const v=value&&typeof value==="object"?value as Record<string,unknown>:{};
+ return {...institutionLocation(v),insignia:safeLogoData(v.insignia)};
+}
+export function quarterlyInstitutionLines(value:unknown):string[]{
+ const {provincia,municipio}=institutionLocation(value);
+ const lines=["REPÚBLICA DE ANGOLA"];
+ if(provincia)lines.push("GOVERNO PROVINCIAL DE "+provincia.toLocaleUpperCase("pt"));
+ if(municipio){
+  const name=municipio.toLocaleUpperCase("pt");
+  const article=/^(CAZENGA|LOBITO|KILAMBA KIAXI|RANGEL|SAMBIZANGA|CAZENGA)$/.test(name)?"DO":/^(MAIANGA|QUIÇAMA|QUIBALA)$/.test(name)?"DA":"DE";
+  lines.push("ADMINISTRAÇÃO MUNICIPAL "+article+" "+name);
+ }
+ lines.push("DIRECÇÃO DA EDUCAÇÃO");
+ return lines;
+}
