@@ -148,7 +148,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
   };
 
   const theme = resolvePublicSchoolTheme(config.escola.cor_primaria, config.escola.website_palette);
-    const TOTAL_STEPS = 4;
+    const TOTAL_STEPS = 5;
+  const stepLabels = ["Escolha académica", "Dados do aluno", "Encarregado", "Documentos", "Revisão"];
   const isPreCandidatura = config.escola.config_portal?.modo_portal_admissoes === "pre_candidatura_proximo_ano";
 
   const whatsappNumber = config.escola.config_portal?.whatsapp_suporte;
@@ -203,9 +204,16 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
   })();
   const missingRequiredDocuments = Array.from(requiredDocumentIds).filter((id) => !formData.documentos[id]);
 
+  const academicValidation = () => {
+    if (!config.cursos.some(c => c.id === formData.curso_id)) return "Seleccione o curso pretendido.";
+    if (isPreCandidatura && !classesDoCurso.some(c => c.id === formData.classe_id)) return "Seleccione a classe pretendida.";
+    if (!isPreCandidatura && !turmasDoCurso.some(t => t.id === formData.turma_preferencial_id)) return "Seleccione a turma pretendida.";
+    return null;
+  };
+
   const step1Validation = () => {
-    if (!formData.curso_id) return "Seleccione o curso pretendido.";
-    if (!isPreCandidatura && !formData.turma_preferencial_id) return "Seleccione a turma pretendida.";
+    const academicError = academicValidation();
+    if (academicError) return academicError;
     if (formData.nome_completo.trim().length < 5) return "Informe o nome completo do estudante.";
     if (!formData.tipo_documento) return "Selecione o tipo de documento.";
     if (isDocumentNumberRequired && formData.numero_documento.trim().length < 3) {
@@ -296,6 +304,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (step !== TOTAL_STEPS || loading) return;
     const finalValidation = step1Validation() || step2Validation() || (missingRequiredDocuments.length > 0
       ? `Anexe os documentos obrigatórios: ${missingRequiredDocuments.map((id) => id.replace(/_/g, " ")).join(", ")}.`
       : null);
@@ -455,6 +464,12 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           </div>
         </div>
 
+        <nav aria-label="Etapas da candidatura" className="border-b border-border px-4 py-4 sm:px-8">
+          <ol className="grid grid-cols-5 gap-2">
+            {stepLabels.map((label, i) => <li key={label} aria-current={step === i+1 ? "step" : undefined} className="flex min-w-0 flex-col items-center gap-2 text-center text-xs"><span className={`flex h-8 w-8 items-center justify-center rounded-full border ${step >= i+1 ? "bg-[var(--school-primary)] text-[var(--school-primary-fg)] border-transparent" : "border-border text-muted-foreground"}`}>{step > i+1 ? <CheckCircle2 size={16} /> : i+1}</span><span className="hidden sm:inline">{label}</span><span className="sr-only sm:hidden">{label}</span></li>)}
+          </ol>
+          <p className="mt-3 text-center text-sm font-semibold sm:hidden">{stepLabels[step-1]}</p>
+        </nav>
         {hasDraft && step === 1 && (
           <div className="bg-amber-50 px-8 py-4 border-b border-amber-100 flex items-center justify-between gap-4 flex-wrap">
             <p className="text-sm text-amber-800 font-medium">Você possui uma inscrição iniciada não concluída.</p>
@@ -482,7 +497,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           </div>
 
           {error && (
-            <div className="mb-6 rounded-xl border border-red-100 bg-red-50 p-4 text-sm font-bold text-red-700">
+            <div role="alert" className="mb-6 rounded-xl border border-red-100 bg-red-50 p-4 text-sm font-bold text-red-700">
               {error}
             </div>
           )}
@@ -563,9 +578,16 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 </div>
               )}
 
+              <div className="flex justify-end pt-4">
+                <button type="button" onClick={() => { const invalid = academicValidation(); setError(invalid); if (!invalid) nextStep(); }} className="flex items-center gap-2 rounded-xl bg-[var(--school-accent)] px-5 py-3 text-sm font-semibold text-[var(--school-accent-fg)] hover:brightness-95">Continuar <ArrowRight size={18} /></button>
+              </div>
+            </div>
+          )}
+          {step === 2 && (
+            <div className="space-y-6">
               <div className="space-y-4 sm:space-y-6">
                 <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted text-[var(--school-heading)]">
                     <User size={20} />
                   </div>
                   <h3 className="text-lg font-black text-slate-950">Identificação do Aluno</h3>
@@ -676,7 +698,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 </div>
               </div>
 
-              <div className="pt-6 flex justify-end">
+              <div className="flex flex-wrap justify-between gap-3 pt-4">
+                <button type="button" onClick={prevStep} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-medium"><ArrowLeft size={18} /> Voltar</button>
                 <button
                   type="button"
                   onClick={handleStep1Next}
@@ -690,7 +713,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           )}
 
           {/* NOVO PASSO 2: RESPONSÁVEL */}
-          {step === 2 && (
+          {step === 3 && (
             <div className="space-y-6 animate-klasse-fade-in">
               <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-400">
@@ -777,7 +800,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           )}
 
           {/* NOVO PASSO 3: DOCUMENTAÇÃO */}
-          {step === 3 && (
+          {step === 4 && (
             <div className="space-y-6 animate-klasse-fade-in">
               <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-400">
@@ -838,7 +861,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           )}
 
           {/* NOVO PASSO 4: RESUMO */}
-          {step === 4 && (
+          {step === 5 && (
             <div className="space-y-6 animate-klasse-fade-in">
               <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-400">
@@ -915,7 +938,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                   type="submit"
                   disabled={loading}
                   className="flex items-center gap-2 rounded-xl px-10 py-4 text-sm font-semibold hover:opacity-90 transition disabled:opacity-50 shadow-sm"
-                  style={{ backgroundColor: primaryColor }}
+                  style={{ backgroundColor: theme.accent, color: theme.accentForeground }}
                 >
                   {loading ? (
                     <>
