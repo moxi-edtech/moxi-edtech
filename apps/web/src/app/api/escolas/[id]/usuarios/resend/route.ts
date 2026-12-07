@@ -37,7 +37,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const user = list?.users?.find((u: any) => (u.email || '').toLowerCase() === lower)
     if (!user) return NextResponse.json({ ok: false, error: 'Usuário não encontrado' }, { status: 404 })
     const { data: target, error: targetError } = await supabase.from('escola_users').select('papel').eq('escola_id', userEscolaId).eq('user_id',user.id).maybeSingle()
-    if (targetError || !target || user.id === requesterId || (papelReq === 'admin_financeiro' && target.papel !== 'secretaria')) return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
+    if (targetError || !target || user.id === requesterId || (papelReq === 'admin_financeiro' && !['secretaria','professor'].includes(target.papel ?? ''))) return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
 
     let emailStatus: { attempted: boolean; ok: boolean; error?: string | null; via?: 'resend' | 'supabase' } = { attempted: false, ok: true }
 

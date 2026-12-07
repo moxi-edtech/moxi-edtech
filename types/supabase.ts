@@ -29392,6 +29392,8 @@ export type Database = {
         | "formacao_financeiro"
         | "formador"
         | "formando"
+        | "guest"
+        | "admin_secretaria"
     }
     CompositeTypes: {
       curso_update: {
@@ -29711,6 +29713,8 @@ export const Constants = {
         "formacao_financeiro",
         "formador",
         "formando",
+        "guest",
+        "admin_secretaria",
       ],
     },
   },

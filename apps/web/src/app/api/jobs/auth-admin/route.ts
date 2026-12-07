@@ -13,6 +13,7 @@ type AdminAction =
   | "inviteUserByEmail"
   | "updateUserById"
   | "updateTeacherEmail"
+  | "schoolStaffLifecycle"
   | "completeSchoolStaffProvision"
   | "upsertProfile"
   | "upsertEscolaUser"
@@ -303,6 +304,14 @@ export async function POST(req: Request) {
           }, { status: 500 });
         }
         return NextResponse.json({ ok: true, data: { email: newEmail } });
+      }
+      case "schoolStaffLifecycle": {
+        const { actorId, escolaId, email, action, papel } = payload as any;
+        const { data, error } = await (admin as any).rpc("school_staff_lifecycle_v1", {
+          p_actor_id: actorId, p_escola_id: escolaId, p_email: email, p_action: action, p_papel: papel ?? null,
+        });
+        if (error) return NextResponse.json({ ok: false, error: "Não foi possível alterar o acesso." }, { status: error.code === "42501" ? 403 : 500 });
+        return NextResponse.json({ ok: true, data });
       }
       case "completeSchoolStaffProvision": {
         const { actorId, escolaId, userId, papel, nome, email, telefone } = payload as any;

@@ -138,11 +138,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
           user_metadata: {
             nome,
             full_name: nome,
-            role: roleEnum,
-            escola_id: escolaId,
             must_change_password: true,
           },
-          app_metadata: { role: roleEnum, escola_id: escolaId },
+          app_metadata: { role: 'encarregado', school_staff_pending_actor_id: requesterId,
+            school_staff_pending_school_id: escolaId, school_staff_pending_papel: papel },
         })
         userId = (created as any)?.user?.id
         userCreated = Boolean(userId)
@@ -164,9 +163,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
           actorId: requesterId, escolaId, userId, papel, nome, email, telefone: body.telefone ?? null,
         })
       } catch {
-        await callAuthAdminJob(req, 'deleteUser', { userId }).catch(() => {
-          console.error('SCHOOL_STAFF_PROVISIONING_RECONCILIATION_REQUIRED', { escolaId, userId })
-        })
+        // A lost response can mean the DB committed. Never delete an identity
+        // on ambiguous outcome; an incomplete identity has no school context.
+        console.error('SCHOOL_STAFF_PROVISIONING_RECONCILIATION_REQUIRED', { escolaId, userId })
         return NextResponse.json({ ok: false, error: 'Não foi possível concluir o cadastro.' }, { status: 500 })
       }
     }
