@@ -80,3 +80,21 @@ test("middleware still checks the database; pollers have active-scope, visibilit
     assert.match(source, /300_000/);
   }
 });
+
+
+test("P0 middleware and operational panel fail closed with bounded response and isolated counters", () => {
+  const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const middleware = read("middleware.ts");
+  assert.match(middleware, /MIDDLEWARE_RESPONSE_BUDGET_MS = 10_000/);
+  assert.match(middleware, /Promise\.race\(/);
+  assert.match(middleware, /status: 503/);
+  assert.match(middleware, /await checkPasswordRotationRequest/);
+  const hook = read("components/layout/operacoes/useOperacoesPendencias.ts");
+  assert.match(hook, /Promise\.allSettled/);
+  assert.match(hook, /manualAfter\.current/);
+  assert.match(hook, /AUTH_REQUIRED/);
+  assert.doesNotMatch(hook, /setError\(cause instanceof Error/);
+  const panel = read("components/layout/operacoes/OperacoesPainelHub.tsx");
+  assert.match(panel, /available\.includes\(id\)/);
+  assert.match(panel, /key=\{\`\$\{props\.escolaId\}/);
+});
