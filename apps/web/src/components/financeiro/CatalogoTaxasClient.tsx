@@ -117,8 +117,8 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
       const itemType = inferCatalogType(item.codigo);
       if (categoryFilter !== "todas" && itemType !== categoryFilter) return false;
 
-      const valor = Number(priceDrafts[item.id] ?? item.valor_base ?? 0);
-      if (pricingFilter === "com_preco" && valor <= 0) return false;
+      const valor = parsePrice(priceDrafts[item.id] ?? item.valor_base ?? 0);
+      if (pricingFilter === "com_preco" && (valor === null || valor <= 0)) return false;
       if (pricingFilter === "gratuito" && valor !== 0) return false;
 
       if (searchQuery.trim()) {
@@ -299,6 +299,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
 
   const handleSaveServico = async () => {
     if (!escolaParam) return;
+    if(parsePrice(catalogForm.valor_base)===null){error("Preço inválido.");return;}
     if (!catalogForm.codigo.trim() || !catalogForm.nome.trim()) {
       error("Código e nome são obrigatórios.");
       return;
@@ -427,7 +428,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                   type="button"
                   onClick={() => handleSavePrice(item)}
                   disabled={!dirty || currentNum === null || !!priceSavingId || batchSaving}
-                  className="h-9 rounded-lg bg-klasse-gold px-3 text-xs font-semibold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+                  className="h-9 rounded-xl bg-klasse-gold px-3 text-xs font-semibold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
                 >
                   {priceSavingId === item.id ? "A guardar..." : "Guardar"}
                 </button>
@@ -438,7 +439,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                     void handleSavePrice(item, 0);
                   }}
                   disabled={currentNum === 0 || !!priceSavingId || batchSaving}
-                  className="h-9 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground transition-colors"
+                  className="h-9 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground transition-colors"
                 >
                   Grátis
                 </button>
@@ -455,12 +456,12 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
   return (
     <div className="min-w-0 space-y-5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-foreground">Serviços e documentos</h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleInstallDefaults}
                 disabled={installingDefaults || batchSaving || dirtyItemIds.length>0}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 transition-colors shadow-sm"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50 transition-colors shadow-sm"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${installingDefaults ? "animate-spin" : ""}`} />
                 {installingDefaults ? "A preparar..." : "Carregar Catálogo Padrão"}
@@ -472,7 +473,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                   setCatalogType("servico");
                   setCatalogOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-klasse-gold px-3.5 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 transition-colors shadow-sm"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-klasse-gold px-3.5 py-2 text-xs font-semibold text-white hover:brightness-95 transition-colors shadow-sm"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Novo Serviço
@@ -489,11 +490,11 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Pesquisar por nome, código ou palavra-chave..."
-                    className="w-full rounded-lg border border-border bg-card pl-9 pr-4 py-2 text-xs font-medium text-foreground outline-none focus:border-border focus:ring-1 focus:ring-ring transition-all"
+                    className="w-full rounded-xl border border-border bg-card pl-9 pr-4 py-2 text-xs font-medium text-foreground outline-none focus:border-border focus:ring-1 focus:ring-ring transition-all"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/70 px-2.5 py-1.5 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-1.5 rounded-xl border border-border bg-muted/70 px-2.5 py-1.5 text-xs text-muted-foreground">
                     <Filter className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="font-semibold text-muted-foreground">Categoria:</span>
                     <select
@@ -506,7 +507,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                       <option value="servico">Emolumentos</option>
                     </select>
                   </div>
-                  <div className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/70 px-2.5 py-1.5 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-1.5 rounded-xl border border-border bg-muted/70 px-2.5 py-1.5 text-xs text-muted-foreground">
                     <span className="font-semibold text-muted-foreground">Preço:</span>
                     <select
                       value={pricingFilter}
@@ -548,7 +549,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
             </div>
 
             {catalogError && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
                 {catalogError}
               </div>
             )}
@@ -607,7 +608,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                     type="button"
                     onClick={() => setPriceDrafts(buildPriceDrafts(catalogItems))}
                     disabled={batchSaving}
-                    className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-white/80 hover:bg-muted-foreground/20 transition-colors"
+                    className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-white/80 hover:bg-muted-foreground/20 transition-colors"
                   >
                     Descartar
                   </button>
@@ -615,7 +616,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                     type="button"
                     onClick={handleSaveAllDirtyPrices}
                     disabled={batchSaving}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-card px-4 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-card px-4 py-1.5 text-xs font-semibold text-foreground hover:bg-muted transition-colors"
                   >
                     {batchSaving ? (
                       <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -651,9 +652,9 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                     setCatalogForm({ ...catalogForm, codigo });
                   }
                 }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-all ${
                   catalogType === item.id
-                    ? "bg-klasse-gold text-klasse-gold-900 shadow-sm"
+                    ? "bg-klasse-gold text-white shadow-sm"
                     : "bg-muted text-muted-foreground hover:bg-muted-foreground/15"
                 }`}
               >
@@ -663,7 +664,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
           </div>
 
           {catalogError && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
               {catalogError}
             </div>
           )}
@@ -680,7 +681,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                   setCatalogForm({ ...catalogForm, codigo });
                 }}
                 placeholder={catalogType === "documento" ? "DOC_DECLARACAO" : "SERV_TAXA"}
-                className="mt-1 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm font-mono outline-none focus:border-border"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-mono outline-none focus:border-border"
               />
               {catalogType === "documento" && (
                 <p className="mt-1 text-[10px] text-muted-foreground">
@@ -703,7 +704,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                   setCatalogForm({ ...catalogForm, nome, codigo });
                 }}
                 placeholder="Declaração de Frequência"
-                className="mt-1 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium outline-none focus:border-border"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium outline-none focus:border-border"
               />
             </div>
 
@@ -711,9 +712,9 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
               <label className="text-xs font-semibold text-muted-foreground">Preço Base (Kz)</label>
               <input
                 type="number"
-                value={catalogForm.valor_base}
-                onChange={(event) => setCatalogForm({ ...catalogForm, valor_base: Number(event.target.value) })}
-                className="mt-1 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm font-semibold outline-none focus:border-border"
+                value={Number.isNaN(catalogForm.valor_base)?"":catalogForm.valor_base}
+                onChange={(event) => setCatalogForm({ ...catalogForm, valor_base: event.target.value === "" ? NaN : Number(event.target.value) })}
+                className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold outline-none focus:border-border"
               />
               <label className="mt-2 flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer">
                 <input
@@ -735,7 +736,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
               <select
                 value={catalogForm.ativo ? "ativo" : "inativo"}
                 onChange={(event) => setCatalogForm({ ...catalogForm, ativo: event.target.value === "ativo" })}
-                className="mt-1 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:border-border cursor-pointer"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-border cursor-pointer"
               >
                 <option value="ativo">Ativo (visível no balcão)</option>
                 <option value="inativo">Inativo (oculto)</option>
@@ -747,7 +748,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
               <textarea
                 value={catalogForm.descricao ?? ""}
                 onChange={(event) => setCatalogForm({ ...catalogForm, descricao: event.target.value })}
-                className="mt-1 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm outline-none focus:border-border"
+                className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-border"
                 rows={2}
                 placeholder="Descrição resumida do serviço ou finalidade do documento..."
               />
@@ -762,7 +763,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
               <button
                 type="button"
                 onClick={() => setCatalogOpen(false)}
-                className="rounded-lg border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors"
+                className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors"
               >
                 Cancelar
               </button>
@@ -770,7 +771,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                 type="button"
                 onClick={handleSaveServico}
                 disabled={catalogSaving}
-                className="rounded-lg bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-60 transition-colors shadow-sm"
+                className="rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-white hover:brightness-95 disabled:opacity-60 transition-colors shadow-sm"
               >
                 {catalogSaving ? "A guardar..." : "Guardar Serviço"}
               </button>
