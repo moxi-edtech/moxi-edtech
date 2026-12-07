@@ -196,3 +196,13 @@ test("Initial academic setup uses the published official calendar without sendin
   assert.match(step, /anoLetivo < 2026 && <div[\s\S]*?Travar Notas/);
   assert.match(initializer, /\(periodosConfig\?\.length \?\? 0\) > 0/);
 });
+
+test("onboarding persists the school period vocabulary accepted by the database", () => {
+  const initializer = read("app/api/escolas/[id]/onboarding/core/session/route.ts");
+  assert.match(initializer, /escola_id: userEscolaId, periodo_tipo: "trimestre"/);
+  assert.doesNotMatch(initializer, /periodo_tipo: ["']trimestral["']/);
+  assert.match(initializer, /periodo_tipo: configurationPeriodType/);
+  assert.match(initializer, /\? "trimestre" : "semestre"/);
+  assert.match(initializer, /UNSUPPORTED_PERIOD_SCHEME[\s\S]*?\/\/ 1\. Create\/Activate the Academic Year/);
+  assert.match(initializer, /if \(legacyConfigError\) throw legacyConfigError/);
+});
