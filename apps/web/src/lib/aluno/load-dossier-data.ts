@@ -12,6 +12,13 @@ import { extractServicosFromPagamentos, extractServicosFromPedidos } from "@/lib
  * Command Center's inline profile. No edit-only model or separate
  * student-finance implementation.
  */
+export class DossierReadError extends Error {
+  constructor(public readonly status: 403 | 503) {
+    super("Não foi possível carregar a ficha integral. Tente novamente.");
+    this.name = "DossierReadError";
+  }
+}
+
 export async function loadAlunoDossierData({
   supabase,
   escolaId: resolvedEscolaId,
@@ -28,7 +35,7 @@ export async function loadAlunoDossierData({
     p_aluno_id: alunoId,
     ...(selectedYear != null ? { p_ano_letivo: selectedYear } : {}),
   });
-  if (error) return null;
+  if (error) throw new DossierReadError(error.code === "42501" ? 403 : 503);
 
   const dossier = raw as RawDossier | null;
   let enrichedRaw: RawDossier | unknown = raw;
