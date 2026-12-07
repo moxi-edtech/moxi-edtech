@@ -8,12 +8,12 @@ CREATE POLICY academic_onboarding_finalize_reserved_scope ON public.idempotency_
 -- service_role cannot read auth.users directly; expose only the minimal account check.
 CREATE OR REPLACE FUNCTION internal.onboarding_finalize_actor_active_v1(p_actor uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
-AS $
+AS $body$
  SELECT auth.jwt()->>'role'='service_role' AND EXISTS(
   SELECT 1 FROM auth.users u JOIN public.profiles p ON p.user_id=u.id
   WHERE u.id=p_actor AND p.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now())
  )
-$;
+$body$;
 REVOKE ALL ON FUNCTION internal.onboarding_finalize_actor_active_v1(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION internal.onboarding_finalize_actor_active_v1(uuid) TO service_role;
 
