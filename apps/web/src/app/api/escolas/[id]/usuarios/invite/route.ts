@@ -1,3 +1,4 @@
+import { POST as registerStudent } from "../../alunos/novo/route";
 import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 // apps/web/src/app/api/escolas/[id]/usuarios/invite/route.ts
 import { NextRequest, NextResponse } from 'next/server'
@@ -58,6 +59,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const secretaryOnly = canManageSchoolSecretaries(papelReq)
     if ((body.scope === 'secretaria' && !secretaryOnly) || (!access.globalActor && !hasPermission(papelReq,'criar_usuario')) || (secretaryOnly && papel !== 'secretaria'))
       return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
+
+    // Student registration owns the academic dossier and the durable Auth event.
+    if (papel === 'aluno') {
+      return registerStudent(new Request(req.url,{method:'POST',headers:req.headers,body:JSON.stringify({nome,email})}),{params:Promise.resolve({id:escolaId})})
+    }
 
     // -------------------------------
     // 5) Check if user exists
