@@ -31,7 +31,7 @@ CREATE POLICY school_website_gallery_guard ON storage.objects
 AS RESTRICTIVE FOR ALL TO authenticated
 USING (
   CASE WHEN bucket_id = 'school-branding' AND split_part(name, '/', 3) = 'website'
-    THEN CASE WHEN name ~ '^escolas/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/website/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)
+    THEN CASE WHEN name ~ '^escolas/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/website/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)$'
       THEN public.user_has_role_in_school(split_part(name, '/', 2)::uuid,
         ARRAY['admin_escola','admin','staff_admin','admin_financeiro']::text[])
       ELSE false END
@@ -39,7 +39,7 @@ USING (
 )
 WITH CHECK (
   CASE WHEN bucket_id = 'school-branding' AND split_part(name, '/', 3) = 'website'
-    THEN CASE WHEN name ~ '^escolas/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/website/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)
+    THEN CASE WHEN name ~ '^escolas/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/website/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|webp)$'
       THEN public.user_has_role_in_school(split_part(name, '/', 2)::uuid,
         ARRAY['admin_escola','admin','staff_admin','admin_financeiro']::text[])
       ELSE false END
