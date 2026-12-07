@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/feedback/FeedbackSystem";
-import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
+import { formatTurmaNomeHumano, formatTurnoDisplay } from "@/utils/formatters";
 import {
   UserPlusIcon,
   CheckCircleIcon,
@@ -427,9 +427,6 @@ export default function AlunosPage() {
     const ocupacao = Number.isFinite(ocupacaoRaw) ? ocupacaoRaw : 0;
     return Math.max(capacidade - ocupacao, 0);
   };
-
-  const turmaCodigo = (turma: TurmaItem) =>
-    turma.codigo || turma.turma_codigo || turma.codigo_interno || turma.codigo_siga || "";
 
   const pendenciasAluno = (item: AlunoListItem) => {
     const pendencias = [] as string[];
@@ -908,8 +905,7 @@ export default function AlunosPage() {
                                 />
                                 <div>
                                   <p className="font-bold text-foreground">
-                                    {formatTurmaDisplayName(turma)}
-                                    {turmaCodigo(turma) ? ` (${turmaCodigo(turma)})` : ""}
+                                    {formatTurmaNomeHumano({ ...turma, codigo: turma.codigo || turma.codigo_interno || turma.codigo_siga })}
                                   </p>
                                   <p className="text-xs text-muted-foreground flex gap-2">
                                     <span>Turno: {formatTurnoDisplay(turma.turno) || "N/D"}</span>
