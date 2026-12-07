@@ -196,7 +196,46 @@ const TURMA_CURSO_LABELS: Record<string, string> = {
   CJ: "Ciências Jurídicas e Económicas",
 };
 
-export const formatTurmaNomeHumano = (raw?: string | null, cursoNome?: string | null) => {
-  if (!raw) return "Sem nome";
-  return formatTurmaDisplayName({ nome: raw });
+type TurmaNomeHumanoInput = TurmaDisplayInput & {
+  turma_codigo?: string | null;
+  codigo?: string | null;
+  curso_nome?: string | null;
+  classe_nome?: string | null;
+};
+
+// Labels for operational lists: use the school name, never display the raw internal code.
+export const formatTurmaNomeHumano = (
+  input?: TurmaNomeHumanoInput | string | null,
+  cursoNome?: string | null,
+) => {
+  const turma: TurmaNomeHumanoInput =
+    typeof input === "string" || input == null ? { nome: input, curso_nome: cursoNome } : input;
+  const code = turma.turma_codigo?.trim() || turma.codigo?.trim() || "";
+  const name = turma.nome?.trim() || turma.turma_nome?.trim() || "";
+  const raw = name && name !== "Sem Nome" && name !== "Sem nome" ? name : "";
+  const candidate = (raw || code).replace(/^Turma\s+(?=[A-Z0-9]+-)/i, "");
+  const parts = candidate.split("-").map(cleanTurmaToken);
+  const prefix = parts[0]?.toUpperCase();
+  const shift = TURMA_TURNO_LABELS[parts[parts.length - 2]?.toUpperCase()];
+  const level = parts.slice(1, -2).join("-");
+  const group = parts[parts.length - 1];
+  const isLegacyCode = parts.length >= 4 && !!shift &&
+    /^[A-Z0-9]{2,}$/.test(prefix) &&
+    /^(?:\d{1,2}(?:\s*\.?\s*[ªº°]?\s*(?:Classe)?)?|Pré[ -]Escolar|Iniciação)$/iu.test(level) &&
+    /^[\p{L}\p{N}]{1,8}$/u.test(group);
+
+  if (isLegacyCode) {
+    const classLabel = turma.classe_nome?.trim() || normalizeTurmaLevelName(level);
+    const course = turma.curso_nome?.trim();
+    const courseLabel = ["PRE", "EP", "ESG"].includes(prefix)
+      ? ""
+      : course || TURMA_CURSO_LABELS[prefix] || "";
+    const turno = formatTurnoDisplay(turma.turno ?? turma.turma_turno) || shift;
+    return [courseLabel, classLabel, `Turma ${group} (${turno})`].filter(Boolean).join(" — ");
+  }
+
+  // Preserve custom names, even when a separate internal code exists.
+  // Missing names or opaque legacy codes must not be rendered as identifiers.
+  if (!raw || (code && (raw === code || raw === `Turma ${code}`))) return "Nome não definido";
+  return raw;
 };
