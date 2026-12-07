@@ -38,7 +38,7 @@ test("institutional landing is isolated from private session providers", () => {
 });
 
 test("admission page avoids per-turma capacity requests but submit retains the check", () => {
-  const page = source("app/(publico)/admissoes/[escolaSlug]/page.tsx");
+  const page = source("app/(publico)/admissoes/[escolaSlug]/candidatar/page.tsx");
   const form = source("app/(publico)/admissoes/[escolaSlug]/AdmissionForm.tsx");
   const submit = source("app/api/public/admissoes/[escolaSlug]/candidatar/route.ts");
   assert.doesNotMatch(page, /admissao_turma_ocupacao_reservada/);
@@ -74,7 +74,7 @@ test("website palette migration enables tenant RLS without granting anonymous wr
 
 
 test("public candidate choice exposes only academic groups and resolves official turma internally", () => {
-  const page = source("app/(publico)/admissoes/[escolaSlug]/page.tsx");
+  const page = source("app/(publico)/admissoes/[escolaSlug]/candidatar/page.tsx");
   const api = source("app/api/public/admissoes/[escolaSlug]/configuracao/route.ts");
   const form = source("app/(publico)/admissoes/[escolaSlug]/AdmissionForm.tsx");
   const submit = source("app/api/public/admissoes/[escolaSlug]/candidatar/route.ts");
@@ -100,4 +100,15 @@ test("editorial content uses existing website authority and tenant-bound image p
   assert.doesNotMatch(landing, /dangerouslySetInnerHTML/);
   assert.match(landing, /photos.length > 0/);
   assert.match(landing, /content.news.length > 0/);
+});
+
+
+test("legacy admissions URL opens institutional website and explicit CTA opens application", () => {
+  const entry = source("app/(publico)/admissoes/[escolaSlug]/page.tsx");
+  const landing = source("app/(publico)/escolas/[escolaSlug]/page.tsx");
+  assert.match(entry, /redirect\("\/escolas\/" \+ encodeURIComponent\(escolaSlug\)\)/);
+  assert.doesNotMatch(entry, /AdmissionForm/);
+  assert.match(landing, /const application = admission \+ "\/candidatar"/);
+  assert.match(landing, /href=\{application\}/);
+  assert.match(landing, /admission \+ "\/consultar"/);
 });
