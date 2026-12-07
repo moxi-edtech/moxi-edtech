@@ -45,10 +45,14 @@ type Props = {
 
 type PainelId = "aulas" | "planos" | "reabertura" | "foco" | "graficos";
 
-export default function OperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyReopen = false, inlineReopen = false, afterCounters, onRefreshDashboard, dashboardRefreshing = false }: Props) {
+export default function OperacoesPainelHub(props: Props) {
+  return <ScopedOperacoesPainelHub key={`${props.escolaId}:${Boolean(props.onlyReopen)}`} {...props} />;
+}
+
+function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyReopen = false, inlineReopen = false, afterCounters, onRefreshDashboard, dashboardRefreshing = false }: Props) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
-  const { summary, authorized, loading, refreshing, error, refresh } = useOperacoesPendencias({ onlyReopen });
+  const { summary, available, authorized, loading, refreshing, error, refresh } = useOperacoesPendencias({ onlyReopen });
   const [aberto, setAberto] = useState<PainelId | null>(null);
 
   const counterTrigger = useRef<HTMLButtonElement | null>(null);
@@ -125,20 +129,21 @@ export default function OperacoesPainelHub({ escolaId, operationalSnapshot, char
           </div>
         </div>}
 
-        {error ? (
+        {error && (
           <div className={embeddedReopen ? "rounded-xl border border-border bg-card p-4 text-sm text-foreground" : "mt-4 rounded-xl border border-rose-100 bg-rose-50 p-4 text-sm text-rose-700"}>
             <p className="font-semibold">{error}</p>
             <button type="button" onClick={refresh} disabled={refreshing} className="mt-2 font-bold underline disabled:opacity-60">
               Tentar novamente
             </button>
           </div>
-        ) : (
+        )}
+        {(!error || available.length > 0) && (
           <div className={embeddedReopen ? "grid min-w-0" : afterCounters ? "operations-daily-grid mt-4 grid" : "mt-3 grid grid-cols-2 gap-3 min-[1280px]:grid-cols-3 min-[1700px]:mt-4 min-[1700px]:gap-4"}>
             {loading
               ? (onlyReopen ? [0] : [0, 1, 2]).map((i) => (
                   (afterCounters || embeddedReopen) ? <OperationalMetricSkeleton key={i} /> : <div key={i} className="h-[104px] motion-safe:animate-pulse rounded-xl border border-border bg-card" />
                 ))
-              : contadores.filter(({ id }) => !onlyReopen || id === "reabertura").map(({ id, icon: Icon, label, value, tone }) => (
+              : contadores.filter(({ id }) => (!onlyReopen || id === "reabertura") && available.includes(id)).map(({ id, icon: Icon, label, value, tone }) => (
                   (afterCounters || embeddedReopen) ? (
                     <OperationalMetricCard
                       key={id}
