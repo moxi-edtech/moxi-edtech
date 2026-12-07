@@ -53,16 +53,16 @@ test("secretary dashboard skeletons are accessible, theme-aware and non-blocking
   assert.match(dashboard, /A carregar formulário/);
 });
 
-test("financial workspace keeps URL view switch but surfaces an accessible responsive selector", () => {
+test("financial workspace uses a single class-first pricing experience", () => {
   const source = code("app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx");
+  const pricing = code("components/financeiro/PropinasPrecosClient.tsx");
   assert.match(source, /PORTAL_PAGE_INSET/);
-  assert.match(source, /aria-pressed=\{view === "mensalidades"\}/);
-  assert.match(source, /aria-pressed=\{view === "precos"\}/);
-  assert.match(source, /window\.history\.replaceState\(null, "", url\)/);
-  assert.match(source, /<TabelasMensalidadeClient escolaId=\{escolaId\}/);
-  assert.match(source, /<PrecosClient escolaId=\{escolaId\} embedded/);
-  assert.match(source, /focus-visible:ring-klasse-gold\/20/);
-  assert.match(source, /aria-label="A carregar configurações financeiras"/);
+  assert.match(source, /<PropinasPrecosClient/);
+  assert.match(pricing, /aria-pressed=\{tab === t.id\}/);
+  assert.match(pricing, /fetchSchoolSessions\(escolaId\)/);
+  assert.match(pricing, /expected_updated_at/);
+  assert.match(pricing, /create_only: true/);
+  assert.doesNotMatch(pricing, /tabelas-mensalidade\/apply/);
 });
 
 test("admin communications retains provider actions and pairs every form label with its control", () => {
