@@ -12,6 +12,7 @@ const schema = z.object({
   dry_run: z.boolean(),
   token: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   motivo: z.string().trim().max(300).optional(),
+  inicio_financeiro: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-01$/).optional(),
 }).strict();
 
 export async function POST(req: Request) {
@@ -30,6 +31,7 @@ export async function POST(req: Request) {
     const {data,error} = await (db as any).rpc("financeiro_reaplicar_preco_v1",{
       p_escola_id:p.escolaId,p_session_id:p.sessionId,p_tabela_id:p.tabelaId,p_valor:p.valor,p_scope:p.scope,
       p_confirmacao:p.dry_run?null:p.token,p_motivo:p.motivo??null,
+      ...(p.inicio_financeiro?{p_inicio_financeiro:p.inicio_financeiro}:{}),
     });
     if (error) {
       const unavailable = ["PGRST202","42883"].includes(error.code);
