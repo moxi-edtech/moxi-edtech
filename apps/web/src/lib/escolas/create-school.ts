@@ -5,8 +5,7 @@ import type { DBWithRPC } from "@/types/supabase-augment";
 import type { supabaseRouteClient } from "@/lib/supabaseServer";
 import type { Database } from "~types/supabase";
 import { z } from "zod";
-import { buildCredentialsEmail, buildInviteEmail, buildOnboardingEmail, sendMail } from "@/lib/mailer";
-import { parsePlanTier } from "@/config/plans";
+import { buildCredentialsEmail, buildInviteEmail, sendMail } from "@/lib/mailer";
 import { callAuthAdminJob } from "@/lib/auth-admin-job";
 import { mapPapelToGlobalRole } from "@/lib/permissions";
 import { papelEscolaSchema, type PapelEscola } from "@/lib/roles";
@@ -117,13 +116,13 @@ async function resumeSchoolAdmin(req: Request, supabase: RouteSupabase, core: Cr
   if (!operationId || !core.adminEmail || !core.escolaId) throw new Error("Operação incompleta.");
   const step = async (finalize: boolean) => {
     const { data, error } = await (supabase as any).rpc("school_provisioning_admin_step", {
-      p_operation_id: operationId, p_finalize: finalize,
+      p_operation_id: operationId, p_finalize: finalize, p_queue_welcome: true,
     });
     if (error || !data || data.escolaId !== core.escolaId) throw new Error(error?.message || "Operação não confirmada.");
-    return data as { complete: boolean; userId: string | null };
+    return data as { complete: boolean; userId: string | null; welcomeQueued?: boolean };
   };
   const before = await step(false);
-  if (before.complete) return { userId: before.userId, createdNew: false, password: null, alreadyCompleted: true };
+  if (before.complete) return { userId: before.userId, createdNew: false, welcomeQueued: Boolean(before.welcomeQueued) };
   let password: string | null = null;
   if (!before.userId) {
     password = generateStrongPassword(16);
@@ -141,95 +140,52 @@ async function resumeSchoolAdmin(req: Request, supabase: RouteSupabase, core: Cr
       const recovered = await step(false);
       if (!recovered.userId) throw error;
       password = null;
-      if (recovered.complete) return { userId: recovered.userId, createdNew: false, password: null, alreadyCompleted: true };
+      if (recovered.complete) return { userId: recovered.userId, createdNew: false, welcomeQueued: Boolean(recovered.welcomeQueued) };
     }
   }
   const after = await step(true);
   if (!after.complete || !after.userId) throw new Error("Vínculo do administrador não confirmado.");
-  return { userId: after.userId, createdNew: Boolean(password), password, alreadyCompleted: false };
+  return { userId: after.userId, createdNew: Boolean(password), welcomeQueued: Boolean(after.welcomeQueued) };
 }
 
 export async function finalizeSchoolAdminAndEmails(
   request: Request,
   supabase: RouteSupabase,
-  body: CreateEscolaBody,
+  _body: CreateEscolaBody,
   core: CreateSchoolCoreResult
 ) {
-  const origin = new URL(request.url).origin;
-  const actionLink = `${origin}`;
-  const loginUrl = (process.env.KLASSE_AUTH_URL?.trim() || `${origin}/login`).replace(/\/$/, "");
-  const plan = typeof core.payload.plano === 'string' ? core.payload.plano : body.plano;
-  const escolaPlano = plan ? parsePlanTier(plan) : null;
-
-  let adminPassword: string | null = null;
-  let adminUserCreated = false;
+  const actionLink = "https://app.klasse.ao";
   let adminError: string | null = null;
-  let alreadyCompleted = false;
-
-  if (core.adminEmail && core.escolaId) {
+  let adminUserCreated = false;
+  let welcomeQueued = false;
+  let adminProvisioned = false;
+  if (core.adminEmail && core.escolaId && core.operationId) {
     try {
-      const provision = core.operationId ? await resumeSchoolAdmin(request, supabase, core) : await ensureStaffUser(request, supabase, {
-        email: core.adminEmail,
-        nome: core.adminNome,
-        telefone: core.adminTelefone,
-        escolaId: core.escolaId,
-        papel: core.adminPapel,
-      });
-      adminPassword = provision.password;
+      const provision = await resumeSchoolAdmin(request, supabase, core);
       adminUserCreated = provision.createdNew;
-      alreadyCompleted = 'alreadyCompleted' in provision && provision.alreadyCompleted === true;
-    } catch (e: unknown) {
-      adminError = e instanceof Error ? e.message : "Falha ao provisionar admin";
+      welcomeQueued = provision.welcomeQueued;
+      adminProvisioned = Boolean(provision.userId);
+    } catch (error: unknown) {
+      adminError = error instanceof Error ? error.message : "Falha ao provisionar administrador.";
     }
+  } else {
+    adminError = "Operação de provisionamento incompleta.";
   }
-
-  let onboardingEmailStatus: { attempted: boolean; ok: boolean; error?: string | null } = { attempted: false, ok: false };
-  if (core.adminEmail && !adminError && !alreadyCompleted) {
-    const { subject, html, text } = buildOnboardingEmail({
-      escolaNome: core.escolaNome || "sua escola",
-      onboardingUrl: actionLink,
-      adminEmail: core.adminEmail,
-      adminNome: core.adminNome || undefined,
-      plano: escolaPlano || undefined,
-    });
-    const sent = await sendMail({ to: core.adminEmail, subject, html: String(html), text: String(text) });
-    onboardingEmailStatus = { attempted: true, ok: sent.ok, error: sent.ok ? null : sent.error };
-  }
-
-  const accessEmailStatus = core.adminEmail && !adminError && !alreadyCompleted
-    ? await sendStaffAccessEmail({
-        request,
-        email: core.adminEmail,
-        nome: core.adminNome,
-        papel: core.adminPapel,
-        escolaNome: core.escolaNome || body.nome,
-        createdNew: adminUserCreated,
-        password: adminPassword,
-      })
-    : { attempted: false, ok: false, mode: "none" as const };
-
-  const credentialsEmailStatus =
-    accessEmailStatus.mode === "credentials"
-      ? { attempted: accessEmailStatus.attempted, ok: accessEmailStatus.ok, error: accessEmailStatus.error ?? null }
-      : { attempted: false, ok: false, error: null };
-
-  const inviteEmailStatus =
-    accessEmailStatus.mode === "invite"
-      ? { attempted: accessEmailStatus.attempted, ok: accessEmailStatus.ok, error: accessEmailStatus.error ?? null }
-      : { attempted: false, ok: false, error: null };
-
+  // Never return or deliver the randomly generated initial Auth password.
+  // Account recovery is performed by the existing verified-email Auth flow.
   return {
     adminEmail: core.adminEmail,
-    adminPassword,
+    adminPassword: null,
     adminUserCreated,
     adminError,
-    adminProvisioned: Boolean(core.adminEmail && core.escolaId && !adminError),
-    credentialsRecoveryRequired: Boolean(core.operationId && !adminError && !adminPassword),
+    adminProvisioned,
+    credentialsRecoveryRequired: adminProvisioned,
     actionLink,
+    welcomeEmailStatus: welcomeQueued ? "queued" : "not_queued",
     emailStatus: {
-      onboarding: onboardingEmailStatus,
-      credentials: credentialsEmailStatus,
-      invite: inviteEmailStatus,
+      onboarding: { attempted: false, ok: false, queued: welcomeQueued },
+      credentials: { attempted: false, ok: false },
+      invite: { attempted: false, ok: false },
     },
   };
 }

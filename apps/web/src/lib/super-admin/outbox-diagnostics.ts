@@ -1,5 +1,6 @@
 // Shared diagnostic contract: only known event types are exposed to the UI.
 export const OUTBOX_OPERATIONS = [
+  { value: "school_welcome_email", label: "Boas-vindas e primeiro acesso", module: "Escolas" },
   { value: "financeiro_propina_validada_email", label: "Confirmação de propina por e-mail", module: "Financeiro" },
   { value: "financeiro_recibo_pagamento", label: "Emissão de recibo", module: "Financeiro" },
   { value: "auth_provision_student", label: "Activação de acesso do aluno", module: "Acessos" },
@@ -45,6 +46,7 @@ export function describeFailure(eventType: string, status: string, error: string
   const cause = code && Object.prototype.hasOwnProperty.call(SQL_CAUSES, code) ? SQL_CAUSES[code] + " · " + code : null;
   const nextStep = eventType === "financeiro_recibo_pagamento"
     ? "Conferir pagamento e recibo existente antes de qualquer decisão."
+    : eventType === "school_welcome_email" ? "Consultar a ficha da escola; repetir apenas quando o envio for seguro."
     : eventType === "auth_provision_student" ? "Conferir vínculo escolar, perfil e identidade antes de repetir."
     : eventType === "secretaria_expediente_email" ? "Conferir fecho e destinatário autorizado; verificar entrega."
     : "Consultar os logs técnicos pelo ID do evento.";

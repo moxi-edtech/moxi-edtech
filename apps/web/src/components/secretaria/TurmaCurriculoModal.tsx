@@ -42,7 +42,6 @@ type ClassTurma = {
   opcoes_curriculares_turma: Record<string, string>;
   group_offerings: Record<string, string[]>;
 };
-type CustomCandidate = { id: string; nome: string; personalizada: boolean };
 
 function resolveCargaHorariaSemanal(item: CurriculumItem) {
   const semanal = Number(item.carga_horaria_semanal ?? 0);
@@ -68,7 +67,6 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
   const [available, setAvailable] = useState<CurriculumItem[]>([]);
   const [curriculumScope, setCurriculumScope] = useState<CurriculumScope | null>(null);
   const [classTurmas, setClassTurmas] = useState<ClassTurma[]>([]);
-  const [customCandidates, setCustomCandidates] = useState<CustomCandidate[]>([]);
   const [cohortSupported, setCohortSupported] = useState(false);
   const [choiceDrafts, setChoiceDrafts] = useState<Record<string, CohortChoices>>({});
   const [choiceReview, setChoiceReview] = useState<Record<string, boolean>>({});
@@ -102,7 +100,6 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
       const classeId = json?.turma?.classe_id ?? json?.classe_id ?? null;
       const nextGroups = classeId ? cohortGroupsForClass(nextItems, classeId) : [];
       const nextTurmas: ClassTurma[] = json.turmas ?? [];
-      setCustomCandidates(json.custom_candidates ?? []);
       setItems(nextItems);
       setAvailable(json.available ?? []);
       setCurriculumScope(
@@ -254,22 +251,6 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
     } finally {
       setSaving(false);
     }
-  };
-
-  const confirmCustomOffering = async (candidate: CustomCandidate) => {
-    setSaving(true);
-    try {
-      const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "confirm_custom_offering", oferta_id: candidate.id }),
-      });
-      const json = await response.json().catch(() => null);
-      if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível confirmar a disciplina.");
-      await load(); onUpdated?.();
-      success("Disciplina confirmada", "Ela será mantida ao duplicar esta turma.");
-    } catch (err) {
-      toastError("Disciplina", err instanceof Error ? err.message : "Não foi possível confirmar a disciplina.");
-    } finally { setSaving(false); }
   };
 
   const applyToAllTurmas = async () => {
@@ -455,15 +436,6 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
         <main className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
           {loadError ? <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-center"><p className="text-sm font-semibold text-rose-800">{errorKind === "load" ? "Não foi possível carregar o currículo." : "Não foi possível atualizar o currículo."}</p><p className="mt-1 text-xs text-rose-700">{loadError}</p><button type="button" onClick={() => void load()} disabled={loading} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"><Loader2 size={13} className={loading ? "animate-spin" : "hidden"} />Tentar novamente</button></div> : loading ? <div className="flex h-48 items-center justify-center text-muted-foreground"><Loader2 className="animate-spin text-klasse-gold-700 dark:text-klasse-gold-300" /></div> : (
             <>
-              {customCandidates.length > 0 && <section className="space-y-2 rounded-xl border border-border p-4">
-                <h3 className="text-sm font-bold text-foreground">Disciplinas desta turma</h3>
-                <p className="text-xs text-muted-foreground">Confirme apenas as disciplinas que devem acompanhar esta turma ao duplicar.</p>
-                {customCandidates.map((candidate) => <div key={candidate.id} className="flex items-center justify-between gap-3 text-sm">
-                  <span>{candidate.nome}</span>
-                  {candidate.personalizada ? <span className="text-xs text-klasse-green">Confirmada</span> :
-                    <button type="button" disabled={saving} onClick={() => void confirmCustomOffering(candidate)} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold disabled:opacity-50">Manter na turma</button>}
-                </div>)}
-              </section>}
               <section>
                 <div className="mb-2 flex items-center justify-between">
                   <div>

@@ -14,8 +14,6 @@ DECLARE
   actual uuid[];
   source_actual uuid[];
   source_count integer;
-  custom_count integer;
-  copied_count integer;
   results jsonb:='[]'::jsonb;
   course_id uuid;
   year_number integer;
@@ -72,10 +70,6 @@ BEGIN
     THEN RAISE EXCEPTION 'Já existe uma turma com esta designação ou código.' USING ERRCODE='23505'; END IF;
     PERFORM 1 FROM public.turma_disciplinas td
       WHERE td.escola_id=p_escola_id AND td.turma_id=source.id ORDER BY td.id FOR SHARE;
-    IF EXISTS(SELECT 1 FROM public.turma_disciplinas td
-      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND td.personalizada_turma
-        AND NOT internal.curricular_oferta_personalizada_valida_v1(p_escola_id,source.id,td.id))
-    THEN RAISE EXCEPTION 'Reveja as disciplinas da turma original antes de duplicar.' USING ERRCODE='23514'; END IF;
     expected:=internal.curricular_cohort_matrix_ids_v1(p_escola_id,source.id,NULL);
     SELECT coalesce(array_agg(mapped.id ORDER BY mapped.id),'{}'::uuid[]) INTO source_actual
       FROM public.turma_disciplinas td
@@ -87,9 +81,9 @@ BEGIN
           AND (newm.id=oldm.id OR (to_jsonb(oldm)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
             IS NOT DISTINCT FROM (to_jsonb(newm)-ARRAY['id','curso_curriculo_id','created_at','ordem']))
       ) mapped ON true
-      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND NOT td.personalizada_turma;
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id;
     SELECT count(*) INTO source_count FROM public.turma_disciplinas td
-      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND NOT td.personalizada_turma;
+      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id;
     IF cardinality(expected)=0 OR source_count<>cardinality(expected) OR source_actual IS DISTINCT FROM expected THEN
       RAISE EXCEPTION 'Reveja as disciplinas da turma original antes de duplicar.' USING ERRCODE='23514'; END IF;
     INSERT INTO public.turmas(escola_id,curso_id,classe_id,ano_letivo,ano_letivo_id,session_id,
@@ -103,52 +97,31 @@ BEGIN
       FROM public.turma_disciplinas WHERE escola_id=p_escola_id AND turma_id=target_id;
     IF actual IS DISTINCT FROM expected THEN
       RAISE EXCEPTION 'Não foi possível herdar todas as disciplinas.' USING ERRCODE='23514'; END IF;
-    -- Copy only editable offering metadata, never teacher assignments,
-    -- assessment identities, model IDs or frozen snapshots. The INSERT
-    -- trigger resolves a fresh assessment contract from the published matrix.
+    -- The published matrix owns curricular metadata; source overrides are historical.
+    -- Hydration creates fresh offering identities and resolves the assessment model.
     UPDATE public.turma_disciplinas b
-       SET carga_horaria_semanal=coalesce(a.carga_horaria_semanal,b.carga_horaria_semanal),
-           classificacao=coalesce(a.classificacao,b.classificacao),
-           periodos_ativos=coalesce(a.periodos_ativos,b.periodos_ativos),
-           entra_no_horario=coalesce(a.entra_no_horario,b.entra_no_horario),
-           conta_para_media_med=coalesce(a.conta_para_media_med,b.conta_para_media_med)
-      FROM public.turma_disciplinas a
-      JOIN public.curso_matriz oldm ON oldm.id=a.curso_matriz_id AND oldm.escola_id=a.escola_id
-      JOIN public.curso_matriz newm ON newm.escola_id=oldm.escola_id AND newm.disciplina_id=oldm.disciplina_id
-        AND newm.id=ANY(expected)
-        AND (newm.id=oldm.id OR (to_jsonb(oldm)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
-          IS NOT DISTINCT FROM (to_jsonb(newm)-ARRAY['id','curso_curriculo_id','created_at','ordem']))
-     WHERE a.escola_id=p_escola_id AND b.escola_id=p_escola_id
-       AND a.turma_id=source.id AND b.turma_id=target_id
-       AND b.curso_matriz_id=newm.id;
-    IF EXISTS(SELECT 1 FROM public.turma_disciplinas a
-      JOIN public.curso_matriz oldm ON oldm.id=a.curso_matriz_id AND oldm.escola_id=a.escola_id
-      JOIN public.curso_matriz newm ON newm.escola_id=oldm.escola_id AND newm.disciplina_id=oldm.disciplina_id
-        AND newm.id=ANY(expected)
-        AND (newm.id=oldm.id OR (to_jsonb(oldm)-ARRAY['id','curso_curriculo_id','created_at','ordem'])
-          IS NOT DISTINCT FROM (to_jsonb(newm)-ARRAY['id','curso_curriculo_id','created_at','ordem']))
-      JOIN public.turma_disciplinas b ON b.escola_id=a.escola_id AND b.curso_matriz_id=newm.id AND b.turma_id=target_id
-      WHERE a.escola_id=p_escola_id AND a.turma_id=source.id
-      AND (coalesce(a.carga_horaria_semanal,b.carga_horaria_semanal),coalesce(a.classificacao,b.classificacao),
-           coalesce(a.periodos_ativos,b.periodos_ativos),coalesce(a.entra_no_horario,b.entra_no_horario),
-           coalesce(a.conta_para_media_med,b.conta_para_media_med))
-      IS DISTINCT FROM
-          (b.carga_horaria_semanal,b.classificacao,b.periodos_ativos,b.entra_no_horario,b.conta_para_media_med))
-    THEN RAISE EXCEPTION 'Não foi possível preservar os ajustes da turma.' USING ERRCODE='23514'; END IF;
-    SELECT count(*) INTO custom_count FROM public.turma_disciplinas td
-      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND td.personalizada_turma;
-    INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,professor_id,
-      carga_horaria_semanal,classificacao,periodos_ativos,entra_no_horario,conta_para_media_med,personalizada_turma)
-    SELECT td.escola_id,target_id,td.curso_matriz_id,NULL,td.carga_horaria_semanal,td.classificacao,
-      td.periodos_ativos,td.entra_no_horario,td.conta_para_media_med,true
-      FROM public.turma_disciplinas td
-      WHERE td.escola_id=p_escola_id AND td.turma_id=source.id AND td.personalizada_turma
-        AND internal.curricular_oferta_personalizada_valida_v1(p_escola_id,source.id,td.id);
-    GET DIAGNOSTICS copied_count=ROW_COUNT;
-    IF copied_count<>custom_count OR EXISTS(SELECT 1 FROM public.turma_disciplinas td
-      WHERE td.escola_id=p_escola_id AND td.turma_id=target_id AND td.personalizada_turma
-        AND NOT internal.curricular_oferta_personalizada_valida_v1(p_escola_id,target_id,td.id))
-    THEN RAISE EXCEPTION 'Não foi possível preservar as disciplinas personalizadas.' USING ERRCODE='23514'; END IF;
+       SET carga_horaria_semanal=coalesce(cm.carga_horaria_semanal,b.carga_horaria_semanal),
+           classificacao=coalesce(cm.classificacao,b.classificacao),
+           periodos_ativos=coalesce(cm.periodos_ativos,b.periodos_ativos),
+           entra_no_horario=coalesce(cm.entra_no_horario,b.entra_no_horario),
+           conta_para_media_med=coalesce(cm.conta_para_media_med,b.conta_para_media_med)
+      FROM public.curso_matriz cm
+     WHERE b.escola_id=p_escola_id AND b.turma_id=target_id
+       AND cm.escola_id=b.escola_id AND cm.id=b.curso_matriz_id AND cm.id=ANY(expected)
+       AND (b.carga_horaria_semanal,b.classificacao,b.periodos_ativos,b.entra_no_horario,b.conta_para_media_med)
+       IS DISTINCT FROM
+           (coalesce(cm.carga_horaria_semanal,b.carga_horaria_semanal),
+            coalesce(cm.classificacao,b.classificacao),coalesce(cm.periodos_ativos,b.periodos_ativos),
+            coalesce(cm.entra_no_horario,b.entra_no_horario),coalesce(cm.conta_para_media_med,b.conta_para_media_med));
+    IF EXISTS(SELECT 1 FROM public.turma_disciplinas b
+      JOIN public.curso_matriz cm ON cm.id=b.curso_matriz_id AND cm.escola_id=b.escola_id
+      WHERE b.escola_id=p_escola_id AND b.turma_id=target_id AND cm.id=ANY(expected)
+        AND (b.carga_horaria_semanal,b.classificacao,b.periodos_ativos,b.entra_no_horario,b.conta_para_media_med)
+          IS DISTINCT FROM
+              (coalesce(cm.carga_horaria_semanal,b.carga_horaria_semanal),
+               coalesce(cm.classificacao,b.classificacao),coalesce(cm.periodos_ativos,b.periodos_ativos),
+               coalesce(cm.entra_no_horario,b.entra_no_horario),coalesce(cm.conta_para_media_med,b.conta_para_media_med)))
+    THEN RAISE EXCEPTION 'Não foi possível herdar a configuração curricular.' USING ERRCODE='23514'; END IF;
     results:=results||jsonb_build_array(jsonb_build_object('id',target_id,'nome',target_name,'origem_id',source.id));
   END LOOP;
   RETURN jsonb_build_object('ok',true,'turmas',results,'total',jsonb_array_length(results));

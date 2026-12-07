@@ -100,16 +100,6 @@ test("class route exposes class choices and gates apply on every turma", () => {
   assert.match(source, /CURRICULAR_COHORT_SCHEMA_UNAVAILABLE/);
 });
 
-test("class choice state uses the same active and open scope as curriculum reconciliation", () => {
-  const route = readFileSync("src/app/api/escolas/[id]/turmas/[turmaId]/curriculo/classe/route.ts", "utf8");
-  const section = route.split("async function getClassCohortState(")[1]?.split("async function resolveDefaultWeeklyHours(")[0];
-  assert.ok(section, "class choice query must exist");
-  assert.match(section, /\.eq\("status_validacao",\s*"ativo"\)/);
-  assert.match(section, /\.eq\("status_fecho",\s*"ABERTO"\)/);
-  const sql = readFileSync("../../supabase/migration_candidates/curricular_cohort_resolution_v1.sql", "utf8");
-  assert.match(sql, /t\.status_validacao='ativo' AND t\.status_fecho='ABERTO'/);
-});
-
 test("modal edits existing groups and saves one choice per turma", () => {
   const source = readFileSync("src/components/secretaria/TurmaCurriculoModal.tsx", "utf8");
   assert.match(source, /cohortGroupsForClass/);
@@ -122,15 +112,24 @@ test("modal edits existing groups and saves one choice per turma", () => {
   assert.match(source, /CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED/);
 });
 
-test("legacy personalised offerings are confirmed through the school-scoped writer", () => {
+
+test("class choice state excludes historical or closed turmas from current reconciliation", () => {
+  const route = readFileSync("src/app/api/escolas/[id]/turmas/[turmaId]/curriculo/classe/route.ts", "utf8");
+  const section = route.split("async function getClassCohortState(")[1]?.split("async function resolveDefaultWeeklyHours(")[0];
+  assert.ok(section);
+  assert.match(section, /\.eq\("status_validacao",\s*"ativo"\)/);
+  assert.match(section, /\.eq\("status_fecho",\s*"ABERTO"\)/);
+  const sql = readFileSync("../../supabase/migration_candidates/curricular_cohort_resolution_v1.sql", "utf8");
+  assert.match(sql, /t\.status_validacao='ativo' AND t\.status_fecho='ABERTO'/);
+});
+
+test("class editor keeps one shared curriculum and does not expose custom turma offerings", () => {
   const route = readFileSync("src/app/api/escolas/[id]/turmas/[turmaId]/curriculo/classe/route.ts", "utf8");
   const modal = readFileSync("src/components/secretaria/TurmaCurriculoModal.tsx", "utf8");
-  const writer = readFileSync("../../supabase/migration_candidates/curricular_turma_personalizada_confirmar_v1.sql", "utf8");
-  assert.match(route, /confirm_custom_offering/);
-  assert.match(route, /p_escola_id: c\.escolaId, p_turma_id: c\.turmaId/);
-  assert.match(route, /data\.oferta_id !== confirmCustom\.data\.oferta_id/);
-  assert.match(modal, /customCandidates\.length > 0/);
-  assert.match(modal, /confirm_custom_offering/);
-  assert.match(writer, /cc_security\.allowed_turma\(p_escola_id,p_turma_id,v_numero\)/);
-  assert.match(writer, /curricular_oferta_personalizada_valida_v1/);
+  const dup = readFileSync("../../supabase/migration_candidates/curricular_cohort_duplication_v1.sql", "utf8");
+  for (const source of [route, modal, dup]) assert.doesNotMatch(source, /personalizada_turma|confirmar_oferta_personalizada_v1|confirm_custom_offering/);
+  assert.match(route, /draftCurriculoId/);
+  assert.match(dup, /source\.opcoes_curriculares_turma/);
+  assert.match(dup, /source_actual IS DISTINCT FROM expected/);
+  assert.match(dup, /published matrix owns curricular metadata/);
 });

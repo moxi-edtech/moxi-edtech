@@ -341,48 +341,17 @@ Catálogo posterior confirma ambas as assinaturas de `aprovar_turmas` sem EXECUT
 
 Consulta somente leitura no PostgreSQL 17.6 de produção: 86 turmas activas em anos activos, 774 linhas previstas e 774 ofertas exactas, zero diferenças e zero currículos por classe ausentes. As 43 divergências inicialmente contabilizadas pertencem exclusivamente a anos inactivos (2025); há ainda 9 turmas arquivadas em ano activo com 18 ofertas históricas adicionais. No total, 53 turmas históricas, 702 ofertas, 585 matrículas, 3249 avaliações e 4 pautas oficiais; nenhuma oferta sem contexto escola/curso/classe válido. Sete matrículas ainda activas em ano inactivo ficam para o processo próprio de fecho, não para esta PR. Não reactivar anos, remover ofertas, gerar notas ou reclassificar matrículas para impor a matriz corrente.
 
-### Divergência de produto — personalizações de turma
-
-O pedido explícito de preservar disciplinas e ajustes legítimos de cada turma
-na duplicação não é cumprido pela simplificação documentada acima. A matriz comum
-continua a reger as alternativas exclusivas: a cópia nunca deve incluir uma
-alternativa rejeitada. A preservação individual solicitada permanece **pendente**;
-não deve ser marcada como implementada nem considerada dispensada por esta nota.
-
-Os candidatos anteriores de oferta adicional foram retirados da linha activa e
-foram recuperados e reconciliados localmente com a revisão histórica posterior.
-A solução
-deve distinguir alterações legítimas de vínculos históricos, preservar identidade
-e metadados curriculares sem copiar docentes, matrículas, avaliações ou notas,
-e integrar matrícula, horários, avaliação, pautas e publicação. Exige testes de
-isolamento, rollback, concorrência e validação no esquema efectivo. A autorização
-anterior da coluna `personalizada_turma` não certifica esses demais contratos.
-
-Revisão posterior: a duplicação candidata preserva ajustes das ofertas equivalentes
-e copia ofertas adicionais identificadas; valida a escolha, conserva a origem e
-não copia docentes nem notas. Um vínculo antigo sem proveniência não é assumido
-como personalizado: o editor mostra a confirmação contextual apenas nesses casos.
-Os fixtures locais passaram para confirmação, isolamento, cópia, avaliações e
-alternativa rejeitada. O código permanece candidato: falta validar a republicação
-concorrente com personalizações, os restantes consumidores e a aplicação no
-esquema efectivo com RLS/perfis reais antes de o considerar pronto para produção.
-O editor contém uma confirmação contextual para ofertas históricas ambíguas;
-depois de confirmadas, a duplicação não volta a pedir confirmação. A RPC
-candidata verifica escola, polo, ano activo e turma aberta; a marca é validada e
-auditada pelo banco. Não foram executados testes HTTP autenticados nem uma
-inspecção visual da interface nesta revisão.
-Ordem candidata para a validação incremental, depois de verificar o esquema:
-`curricular_turma_personalizada_v1.sql`, `curricular_turma_personalizada_guard_v1.sql`,
-`curricular_turma_personalizada_confirmar_v1.sql`, os leitores de matrícula,
-`curricular_turma_personalizada_avaliacoes_v1.sql` e a duplicação. Não executar
-replay integral das migrações já instaladas nem aplicar esta lista cegamente.
-
-O filtro da API de escolhas considera apenas turmas `ativo` e `ABERTO`, como o
-sincronizador. Turmas arquivadas ou fechadas não bloqueiam a aplicação pelas suas
-escolhas, nem são apagadas ou modificadas por esse filtro.
-
 Alteração proposta: restringir sincronização, escolhas e criação de avaliações a turmas activas abertas, sem eliminar a protecção de identidade da publicação nem os vínculos históricos. Adicionado cenário de republicação com turma arquivada à fixture. O candidato complementar de avaliações foi derivado da função efectiva de produção; instalar após os candidatos curriculares. Validar em homologação antes da publicação. Sem alteração persistente de produção.
 
 ### Evidência de preservação histórica em homologação
 
 PostgreSQL 17.12 efectivo, revisão funcional `18e1a04`: substituições temporárias das funções de sincronização, guardas, escolha e avaliações em uma transacção com dados sintéticos e ROLLBACK. Os períodos oficiais já materializados pelo fluxo académico foram reutilizados; nenhum trigger de calendário foi desactivado. Resultado `EFFECTIVE_HISTORICAL_PRESERVATION_PASSED`: 9 ofertas arquivadas integralmente preservadas (JSON completo), 81 avaliações históricas integralmente preservadas (JSON completo), 9 IDs operacionais preservados na republicação, escolha em turma arquivada recusada, nova sincronização sem inserts/updates. Não foram testadas individualmente todas as dependências de notas/frequências/pautas; a evidência de preservação de IDs não equivale à execução desses fluxos. Sem instalação persistente deste último lote nem escrita de produção. Fixture reproduzível em `supabase/ops/tests/curricular_cohort_effective_historical_preservation_v1.sql`. Corrigido o delimitador DO da fixture do CI; a falha PAP `future act accepted` na frente Gracefulness Academic Carryovers permanece por investigar separadamente, sem alteração da regra PAP.
+
+
+## Decisão de produto vigente — 07-12-2026 (#565)
+
+A escola pode adaptar o catálogo KLASSE no seu currículo comum versionado por escola, curso, classe e ano: disciplinas, cargas, classificações e optativas. A turma herda a matriz publicada; a única diferenciação pretendida por turma é a escolha de língua estrangeira definida no currículo. Optativas individuais continuam no contrato de matrícula. Não existe oferta adicional exclusiva de turma nem cópia de ajustes locais divergentes da matriz.
+
+A revisão #565 retira os candidatos de personalização por turma e as respectivas alterações nos leitores, geradores, duplicação e interface, restaurando os contratos integrados pela #560. Mantém apenas o filtro activo/aberto da consulta de escolhas e testes de regressão. Turmas históricas, ofertas, docentes, matrículas, avaliações, notas e pautas não são alteradas. Não instalar os candidatos retirados, nem executar DROP ou replay. Divergência legada permanece bloqueada para revisão pelo fluxo académico existente, sem perda de dados.
+
+O motor de grupos exclusivos existente é genérico. A restrição de novos grupos à língua estrangeira exige revisão transversal dos escritores e classificação explícita das disciplinas, não inferência por nomes. Consulta somente leitura em produção e homologação: nenhum grupo materializado; área curricular maioritariamente nula em produção. Não declarar essa restrição semântica implementada por esta revisão. Nenhuma migração nova é necessária para remover o escopo de personalização.

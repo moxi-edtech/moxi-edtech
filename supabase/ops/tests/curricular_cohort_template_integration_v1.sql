@@ -21,7 +21,6 @@ CREATE TABLE public.curriculum_preset_subjects(id uuid PRIMARY KEY,preset_id tex
 CREATE TABLE public.school_subjects(escola_id uuid,preset_subject_id uuid,custom_name text,custom_weekly_hours numeric,conta_para_media_med boolean,is_active boolean);
 CREATE TABLE public.disciplinas_catalogo(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,nome text,aplica_modelo_avaliacao_id uuid);
 CREATE TABLE public.audit_logs(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,escola_id uuid,actor_id uuid,action text,entity text,portal text,details jsonb,created_at timestamptz DEFAULT now());
-GRANT INSERT,SELECT ON public.audit_logs TO authenticated;
 CREATE TABLE public.onboarding_requests(id uuid PRIMARY KEY,escola_id uuid,status text,ano_letivo text,curriculum_preset text,financeiro jsonb);
 CREATE FUNCTION public.lock_curriculo_install(p_escola_id uuid,p_preset_key text,p_ano_letivo_id uuid) RETURNS void LANGUAGE sql AS $$
  SELECT pg_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||p_preset_key||':'||p_ano_letivo_id::text,0)) $$;
@@ -36,12 +35,6 @@ GRANT SELECT,UPDATE ON public.cursos,public.classes TO authenticated;
 ALTER TABLE public.turmas ADD COLUMN turma_codigo text, ADD COLUMN letra text,
  ADD COLUMN is_classe_exame boolean DEFAULT false, ADD COLUMN regime_docencia text DEFAULT 'pluridocencia',
  ADD COLUMN tempo_lectivo_minutos integer;
-\ir ../../migration_candidates/curricular_turma_personalizada_v1.sql
-\ir ../../migration_candidates/curricular_turma_personalizada_guard_v1.sql
-\ir ../../migration_candidates/curricular_turma_personalizada_confirmar_v1.sql
-ALTER TABLE public.turma_disciplinas ADD COLUMN avaliacao_modelo_snapshot jsonb;
-CREATE FUNCTION internal.raa_offering_assessment_type_v1(uuid,uuid) RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'trimestral'::text $$;
-\ir ../../migration_candidates/curricular_turma_personalizada_avaliacoes_v1.sql
 \ir ../../migration_candidates/curricular_cohort_duplication_v1.sql
 
 INSERT INTO public.curriculum_presets VALUES('fixture_cohort','TST','Synthetic model','ESG_PUNIV');
@@ -129,61 +122,13 @@ BEGIN
    THEN RAISE EXCEPTION 'DUPLICATION_OFFERINGS_WRONG'; END IF;
    IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
        WHERE td.escola_id=aid(1) AND td.turma_id=ta AND cm.disciplina_id=en
-         AND td.carga_horaria_semanal=7 AND td.entra_no_horario=false)
+         AND td.carga_horaria_semanal IS NOT DISTINCT FROM cm.carga_horaria_semanal
+         AND td.entra_no_horario IS NOT DISTINCT FROM cm.entra_no_horario
+         AND td.carga_horaria_semanal IS DISTINCT FROM 7)
      OR NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
        WHERE td.escola_id=aid(1) AND td.turma_id=a AND cm.disciplina_id=en
          AND td.carga_horaria_semanal=7 AND td.entra_no_horario=false)
-   THEN RAISE EXCEPTION 'DUPLICATION_CUSTOM_ADJUSTMENT_LOST_OR_SOURCE_CHANGED'; END IF;
-   -- The same standalone offering is copied only after authorised explicit marking.
-   BEGIN
-    INSERT INTO public.curso_curriculos(id,escola_id,curso_id,ano_letivo_id,classe_id,version,status)
-      VALUES(aid(980),aid(1),c,aid(10),cl,98,'draft');
-    INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,obrigatoria,ativo,grupo_opcao_turma)
-      VALUES(aid(982),aid(1),c,cl,aid(981),aid(980),false,true,NULL);
-    UPDATE public.curso_curriculos SET status='archived' WHERE id=aid(980);
-    INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,professor_id,carga_horaria_semanal,entra_no_horario,personalizada_turma)
-      VALUES(aid(1),a,aid(982),aid(1000),5,false,false);
-    INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,personalizada_turma)
-      VALUES(aid(1),b,aid(982),false);
-    BEGIN
-      PERFORM set_config('app.uid',aid(9999)::text,true);
-      UPDATE public.turma_disciplinas SET personalizada_turma=true
-        WHERE escola_id=aid(1) AND turma_id=b AND curso_matriz_id=aid(982);
-    EXCEPTION WHEN insufficient_privilege THEN NULL;
-    END;
-    PERFORM set_config('app.uid',aid(1000)::text,true);
-    IF EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE escola_id=aid(1) AND turma_id=b
-      AND curso_matriz_id=aid(982) AND personalizada_turma)
-    THEN RAISE EXCEPTION 'CUSTOM_MARK_UNAUTHORISED'; END IF;
-    SELECT public.confirmar_oferta_personalizada_v1(aid(1),a,td.id) INTO r
-      FROM public.turma_disciplinas td WHERE td.escola_id=aid(1) AND td.turma_id=a AND td.curso_matriz_id=aid(982);
-    IF NOT (r->>'ok')::boolean OR (r->>'reused')::boolean THEN RAISE EXCEPTION 'CUSTOM_CONFIRM_FAILED'; END IF;
-    SELECT public.confirmar_oferta_personalizada_v1(aid(1),a,td.id) INTO r
-      FROM public.turma_disciplinas td WHERE td.escola_id=aid(1) AND td.turma_id=a AND td.curso_matriz_id=aid(982);
-    IF NOT (r->>'reused')::boolean THEN RAISE EXCEPTION 'CUSTOM_CONFIRM_NOT_IDEMPOTENT'; END IF;
-    IF NOT EXISTS(SELECT 1 FROM public.audit_logs WHERE escola_id=aid(1) AND action='TURMA_OFERTA_PERSONALIZADA'
-      AND details->>'turma_id'=a::text) THEN RAISE EXCEPTION 'CUSTOM_MARK_AUDIT_MISSING'; END IF;
-    BEGIN
-      PERFORM set_config('app.denied_turma',b::text,true);
-      PERFORM public.confirmar_oferta_personalizada_v1(aid(1),b,td.id)
-        FROM public.turma_disciplinas td WHERE td.escola_id=aid(1) AND td.turma_id=b AND td.curso_matriz_id=aid(982);
-      RAISE EXCEPTION 'CUSTOM_CONFIRM_POLO_BYPASS';
-    EXCEPTION WHEN insufficient_privilege THEN NULL;
-    END;
-    dup:=public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
-      jsonb_build_object('origem_id',a,'nome','Copy Custom','codigo','COPY-CUSTOM','letra','H')));
-    IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td
-      WHERE td.escola_id=aid(1) AND td.turma_id=(dup->'turmas'->0->>'id')::uuid
-        AND td.curso_matriz_id=aid(982) AND td.personalizada_turma AND td.professor_id IS NULL
-        AND td.carga_horaria_semanal=5 AND td.entra_no_horario=false)
-    THEN RAISE EXCEPTION 'CUSTOM_OFFER_NOT_COPIED'; END IF;
-    PERFORM public.curriculo_create_avaliacoes_for_turmas(aid(1),c,aid(10),cl);
-    IF (SELECT count(*) FROM public.avaliacoes av JOIN public.turma_disciplinas td ON td.id=av.turma_disciplina_id
-      WHERE td.escola_id=aid(1) AND td.turma_id=(dup->'turmas'->0->>'id')::uuid AND td.curso_matriz_id=aid(982))<>9
-    THEN RAISE EXCEPTION 'CUSTOM_ASSESSMENTS_MISSING'; END IF;
-    RAISE EXCEPTION 'FIXTURE_CUSTOM_ROLLBACK' USING ERRCODE='P0C09';
-   EXCEPTION WHEN SQLSTATE 'P0C09' THEN NULL;
-   END;
+   THEN RAISE EXCEPTION 'DUPLICATION_COMMON_MATRIX_NOT_INHERITED_OR_SOURCE_CHANGED'; END IF;
    -- A historical standalone discipline must survive in the origin but not be copied.
    BEGIN
     INSERT INTO public.curso_curriculos(id,escola_id,curso_id,ano_letivo_id,classe_id,version,status)
@@ -226,7 +171,8 @@ BEGIN
     IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id
       JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id
       WHERE td.turma_id=(dup->'turmas'->0->>'id')::uuid AND cm.disciplina_id=en AND cc.status='published'
-        AND td.carga_horaria_semanal=7 AND td.entra_no_horario=false AND td.professor_id IS NULL)
+        AND td.carga_horaria_semanal IS NOT DISTINCT FROM cm.carga_horaria_semanal
+       AND td.entra_no_horario IS NOT DISTINCT FROM cm.entra_no_horario AND td.professor_id IS NULL)
     THEN RAISE EXCEPTION 'DUPLICATION_EQUIVALENT_VERSION_LOST'; END IF;
     UPDATE public.curso_matriz SET carga_horaria_semanal=carga_horaria_semanal+1 WHERE id=aid(990);
     BEGIN
@@ -254,14 +200,6 @@ BEGIN
       WHERE escola_id=aid(1) AND curso_id=c AND disciplina_id=fr
         AND curso_curriculo_id=(SELECT id FROM public.curso_curriculos
           WHERE escola_id=aid(1) AND curso_id=c AND status='published');
-    BEGIN
-     UPDATE public.turma_disciplinas SET personalizada_turma=true
-       WHERE escola_id=aid(1) AND turma_id=a AND curso_matriz_id IN
-         (SELECT id FROM public.curso_matriz WHERE escola_id=aid(1) AND curso_id=c AND disciplina_id=fr);
-     RAISE EXCEPTION 'REJECTED_ALTERNATIVE_MARK_ACCEPTED';
-    EXCEPTION WHEN check_violation THEN
-     IF SQLERRM <> 'Disciplina incompatível com a turma ou as opções curriculares.' THEN RAISE; END IF;
-    END;
     BEGIN
      PERFORM public.duplicar_turmas_selectivas_v1(aid(1),aid(10),jsonb_build_array(
        jsonb_build_object('origem_id',a,'nome','Copy Legacy','codigo','COPY-LEGACY','letra','I')));

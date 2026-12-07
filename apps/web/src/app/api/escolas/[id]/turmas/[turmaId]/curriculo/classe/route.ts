@@ -152,36 +152,6 @@ async function getClassCohortState(
   };
 }
 
-async function getCustomCandidates(supabase: any, escolaId: string, turmaId: string, currentItems: any[]) {
-  const result = await supabase.from("turma_disciplinas").select("id, curso_matriz_id, personalizada_turma")
-    .eq("escola_id", escolaId).eq("turma_id", turmaId);
-  if (result.error && isMissingColumn(result.error, "personalizada_turma")) return [];
-  if (result.error) throw new Error(result.error.message);
-  const rows = result.data ?? [];
-  const ids = [...new Set(rows.map((row: any) => row.curso_matriz_id).filter(Boolean))];
-  if (!ids.length) return [];
-  const matrices = await supabase.from("curso_matriz").select("id, disciplina_id, curso_curriculo_id, grupo_opcao_turma, ativo")
-    .eq("escola_id", escolaId).in("id", ids);
-  if (matrices.error) throw new Error(matrices.error.message);
-  const curriculumIds = [...new Set((matrices.data ?? []).map((row: any) => row.curso_curriculo_id).filter(Boolean))];
-  if (!curriculumIds.length) return [];
-  const curricula = await supabase.from("curso_curriculos").select("id, status").eq("escola_id", escolaId).in("id", curriculumIds);
-  if (curricula.error) throw new Error(curricula.error.message);
-  const archived = new Set((curricula.data ?? []).filter((row: any) => row.status === "archived").map((row: any) => row.id));
-  const currentSubjects = new Set(currentItems.map((row: any) => row.disciplina_id));
-  const candidates = (matrices.data ?? []).filter((row: any) => row.ativo && !row.grupo_opcao_turma && archived.has(row.curso_curriculo_id) && !currentSubjects.has(row.disciplina_id));
-  const subjectIds = [...new Set(candidates.map((row: any) => row.disciplina_id).filter(Boolean))];
-  if (!subjectIds.length) return [];
-  const catalog = await supabase.from("disciplinas_catalogo").select("id, nome").eq("escola_id", escolaId).in("id", subjectIds);
-  if (catalog.error) throw new Error(catalog.error.message);
-  const names = new Map<string, string>((catalog.data ?? []).map((row: any) => [row.id, row.nome]));
-  const byMatrix = new Map<string, any>(candidates.map((row: any) => [row.id, row]));
-  return rows.flatMap((row: any) => {
-    const matrix: any = byMatrix.get(row.curso_matriz_id);
-    return matrix ? [{ id: row.id, nome: names.get(matrix.disciplina_id) ?? "Disciplina", personalizada: Boolean(row.personalizada_turma) }] : [];
-  });
-}
-
 async function resolveDefaultWeeklyHours({
   supabase,
   escolaId,
@@ -238,9 +208,8 @@ export async function GET(req: Request, ctx: Ctx) {
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const curriculum = await getCurriculum(c.supabase, c.escolaId, scope);
     const cohort = await getClassCohortState(c.supabase, c.escolaId, scope, curriculum.rows);
-    const customCandidates = await getCustomCandidates(c.supabase, c.escolaId, c.turmaId, curriculum.rows);
     const cohortSupported = curriculum.groupsSupported && cohort.supported;
-    return NextResponse.json({ ok: true, turma: scope.turma, classe_id: scope.turma.classe_id, ano_letivo_id: scope.anoLetivoId, curriculum: curriculum.current, items: curriculum.rows, available: curriculum.available, catalog_count: curriculum.catalogCount, available_count: curriculum.availableCount, is_draft: curriculum.current?.status === "draft", cohort_supported: cohortSupported, turmas: cohortSupported ? cohort.turmas : [], custom_candidates: customCandidates });
+    return NextResponse.json({ ok: true, turma: scope.turma, classe_id: scope.turma.classe_id, ano_letivo_id: scope.anoLetivoId, curriculum: curriculum.current, items: curriculum.rows, available: curriculum.available, catalog_count: curriculum.catalogCount, available_count: curriculum.availableCount, is_draft: curriculum.current?.status === "draft", cohort_supported: cohortSupported, turmas: cohortSupported ? cohort.turmas : [] });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Falha ao carregar currículo da classe" }, { status: 500 });
   }
@@ -250,7 +219,6 @@ const addSchema = z.object({ action: z.literal("add"), disciplina_id: z.string()
 const removeSchema = z.object({ action: z.literal("remove"), curso_matriz_id: z.string().uuid() });
 const applySchema = z.object({ action: z.literal("apply") });
 const syncChoicesSchema = z.object({ action: z.literal("sync_choices") });
-const confirmCustomSchema = z.object({ action: z.literal("confirm_custom_offering"), oferta_id: z.string().uuid() }).strict();
 const setChoiceSchema = z.object({
   action: z.literal("set_turma_choice"),
   turma_id: z.string().uuid(),
@@ -263,16 +231,6 @@ export async function POST(req: Request, ctx: Ctx) {
     const c = await auth(req, ctx); if (c.error) return c.error;
     const scope = await getScope(c.supabase, c.escolaId, c.turmaId);
     const body = await req.json().catch(() => null);
-    const confirmCustom = confirmCustomSchema.safeParse(body);
-    if (confirmCustom.success) {
-      const { data, error } = await (c.supabase as any).rpc("confirmar_oferta_personalizada_v1", {
-        p_escola_id: c.escolaId, p_turma_id: c.turmaId, p_oferta_id: confirmCustom.data.oferta_id,
-      });
-      if (error?.code === "23514") return NextResponse.json({ ok: false, error: "Esta disciplina não pode ser confirmada para a turma. Verifique o currículo e as escolhas." }, { status: 409 });
-      if (error) return cohortErrorResponse(error);
-      if (!data?.ok || data.oferta_id !== confirmCustom.data.oferta_id) return NextResponse.json({ ok: false, error: "Não foi possível confirmar a disciplina." }, { status: 503 });
-      return NextResponse.json({ ok: true, oferta_id: data?.oferta_id, reused: Boolean(data?.reused) });
-    }
     if (applySchema.safeParse(body).success) {
       const { data: draft } = await c.supabase.from("curso_curriculos").select("id, version").eq("escola_id", c.escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id).eq("ano_letivo_id", scope.anoLetivoId).eq("status", "draft").order("version", { ascending: false }).limit(1).maybeSingle();
       if (!draft) return NextResponse.json({ ok: false, error: "Não há alterações de currículo para aplicar." }, { status: 409 });
