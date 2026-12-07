@@ -346,6 +346,8 @@ function isMissingGlobalSearchRpcError(error: {
   status?: number | null;
 } | null | undefined) {
   const message = String(error?.message ?? "").toLowerCase();
+  // A transient database failure is not a missing RPC. Do not amplify it with another query.
+  if (error?.code === "57014" || error?.code === "PGRST003" || (error?.status != null && (error.status >= 500 || error.status === 429))) return false;
   return (
     error?.status === 404 ||
     error?.code === "PGRST202" ||
