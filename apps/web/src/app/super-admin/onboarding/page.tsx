@@ -3,7 +3,7 @@
 import { StudentIntakePreview } from "@/components/super-admin/StudentIntakePreview";
 import { OnboardingCommercialTermsCard } from "@/components/super-admin/OnboardingCommercialTermsCard";
 import { SchoolContactsCard } from "@/components/super-admin/SchoolContactsCard";
-import { readSchoolContacts } from "@/lib/crm/school-contacts";
+import { readSchoolContacts, initialAdministratorContact } from "@/lib/crm/school-contacts";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useSearchParams } from "next/navigation";
@@ -476,10 +476,10 @@ export default function SuperAdminOnboardingPage() {
       : 'essencial';
     setNewSchoolPlano(validPlan);
     
-    const director = readSchoolContacts(selectedRequest.utilizadores).find(c=>c.funcao === "direcao");
+    const director = initialAdministratorContact(readSchoolContacts(selectedRequest.utilizadores));
     setNewSchoolAdminEmail(director?.email || '');
-    setNewSchoolAdminTelefone(director?.telefone || selectedRequest.escola_tel || '');
-    setNewSchoolAdminNome(director?.nome || selectedRequest.director_nome || '');
+    setNewSchoolAdminTelefone(director?.telefone || '');
+    setNewSchoolAdminNome(director?.nome || '');
     
     // Fetch schools list for the linking tab
     fetchSchools();
