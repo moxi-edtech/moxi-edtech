@@ -5868,6 +5868,7 @@ export type Database = {
       }
       school_website_theme: {
         Row: {
+          content: Json
           escola_id: string
           primary_color: string
           accent_color: string
@@ -5875,6 +5876,7 @@ export type Database = {
           revision: number
         }
         Insert: {
+          content?: Json
           escola_id: string
           primary_color: string
           accent_color: string
@@ -5882,6 +5884,7 @@ export type Database = {
           revision?: number
         }
         Update: {
+          content?: Json
           escola_id?: string
           primary_color?: string
           accent_color?: string
