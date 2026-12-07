@@ -7,13 +7,13 @@ import { AlertTriangle, ArrowRight, CalendarDays, GraduationCap, Users, Wallet, 
 import { toast } from "sonner";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
-import { fetchSetupState, invalidateSetupStateCache, getOperationalBlockerAction, setupProgressFromBadges, type OperationalReadiness } from "@/lib/setupStateClient";
+import { fetchSetupState, invalidateSetupStateCache, getOperationalBlockerAction, setupProgressFromBadges, } from "@/lib/setupStateClient";
+import { isSchoolOperational, mergeSetupBlockers } from "@/lib/setupStateContract";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 
 type State = NonNullable<Awaited<ReturnType<typeof fetchSetupState>>["data"]>;
-type Blocker = NonNullable<OperationalReadiness["blockers"]>[number];
 type Impact = { counts?: { alunos_afetados?: number; turmas_afetadas?: number; professores_afetados?: number } };
 
 const modules = [
@@ -119,15 +119,9 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
 
   const readiness = state?.operational_readiness;
   const summary = readiness?.summary;
-  const ready = readiness?.ok === true && summary?.operational_ok === true;
+  const ready = isSchoolOperational(readiness);
   const progress = state ? state.completion_percent ?? setupProgressFromBadges(state.badges) : null;
-  // Keep setup and operational blockers, preferring the richer operational record
-  // when both identify the same code.
-  const blockers = new Map<string, Blocker>();
-  for (const blocker of [...(state?.blockers ?? []), ...(readiness?.blockers ?? [])]) {
-    blockers.set(("code" in blocker && typeof blocker.code === "string" && blocker.code) || (blocker.title ?? "") + ":" + (blocker.detail ?? ""), blocker);
-  }
-  const pending = [...blockers.values()];
+  const pending = mergeSetupBlockers(state?.blockers, readiness?.blockers);
   const badges = {
     calendario: Boolean(state?.badges?.ano_letivo_ok && state?.badges?.periodos_ok),
     avaliacao: state?.badges?.avaliacao_ok === true,
