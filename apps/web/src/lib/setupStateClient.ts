@@ -89,6 +89,8 @@ export function getOperationalBlockerAction(
   }
 
   switch (blocker.code) {
+    case "TEAM_ADMIN_MISSING":
+      return { kind: "link", label: "Gerir funcionários", href: portalHref("/admin/funcionarios") };
     case "TEAM_TEACHERS_MISSING":
       return { kind: "link", label: "Cadastrar professores", href: portalHref("/admin/professores") };
     case "TEAM_TEACHER_CONSISTENCY":
@@ -105,20 +107,42 @@ export function getOperationalBlockerAction(
     case "FINANCE_CONFIG_MISSING":
       return { kind: "link", label: "Abrir financeiro", href: portalHref("/admin/configuracoes/financeiro") };
     case "PORTAL_ALUNO_DISABLED":
-      return { kind: "link", label: "Revisar sistema", href: portalHref("/admin/configuracoes/sistema") };
+    case "SCHOOL_STATUS_BLOCKED":
+      return null; // School-wide enablement remains a platform-admin action.
+    case "ONBOARDING_NOT_FINISHED":
+      return { kind: "link", label: "Concluir configuração", href: portalHref("/admin/configuracoes?setup=wizard") };
     case "STUDENTS_MISSING":
       return { kind: "link", label: "Importar alunos", href: portalHref("/admin/migracao") };
     case "ACADEMIC_COURSES_MISSING":
+      return { kind: "link", label: "Gerir oferta formativa", href: portalHref("/admin/configuracoes/estrutura") };
+    case "NO_CURRICULO_DRAFT":
+    case "NO_CURRICULO_PUBLISHED":
+    case "NO_TURMAS":
+    case "TURMAS_MISSING_DISCIPLINAS":
     case "ACADEMIC_CURRICULUM_UNPUBLISHED":
     case "ACADEMIC_TURMAS_INVALID":
       return { kind: "link", label: "Abrir turmas e currículo", href: portalHref("/admin/configuracoes/turmas") };
     case "CONFIGURE_ANO_LETIVO":
+    case "NO_ACTIVE_ANO_LETIVO":
+    case "PERIODOS_INVALID":
+    case "PERIODOS_OVERLAP":
+    case "PESOS_NOT_100":
     case "ACADEMIC_YEAR_MISSING":
     case "ACADEMIC_PERIODS_INVALID":
       return { kind: "link", label: "Abrir calendário", href: portalHref("/admin/configuracoes/calendario") };
+    case "NO_AVALIACAO_MODEL":
     case "ACADEMIC_EVALUATION_MISSING":
       return { kind: "link", label: "Abrir avaliação", href: portalHref("/admin/configuracoes/avaliacao") };
     default:
       return { kind: "link", label: "Ver painel do sistema", href: portalHref("/admin/configuracoes/sistema") };
   }
+}
+
+/** Navigation for a blocker, without triggering any write or auto-resolution. */
+export function getOperationalBlockerLink(escolaParam: string | null | undefined, blocker: SetupBlocker, pathname?: string | null) {
+  const action = getOperationalBlockerAction(escolaParam, blocker, pathname);
+  if (action?.kind === "link") return action;
+  if (action?.kind !== "auto") return null;
+  const path = action.action === "teachers" ? "/admin/professores" : blocker.code === "HORARIOS_SLOTS_MISSING" ? "/horarios/slots" : "/horarios/quadro";
+  return { kind: "link" as const, label: action.action === "teachers" ? "Gerir professores" : "Gerir horários", href: buildContextualPortalHref(escolaParam, path, pathname) };
 }
