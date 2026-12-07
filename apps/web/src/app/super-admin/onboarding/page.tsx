@@ -1268,7 +1268,7 @@ export default function SuperAdminOnboardingPage() {
                         <Database size={16} />
                         Preparar escola
                       </Button>
-                      {!selectedRequest.crm_intake_only && selectedRequest.condicoes_publicadas &&
+                      {!selectedRequest.crm_intake_only && !!selectedRequest.condicoes_publicadas &&
                         ['em_configuracao','activo'].includes(selectedRequest.status) && (
                           <Button variant="outline" className="w-full rounded-xl" onClick={() => handleOpenProvisionModal(true)}>
                             Vincular escola existente e iniciar assinatura
