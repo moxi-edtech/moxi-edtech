@@ -112,3 +112,19 @@ test("legacy admissions URL opens institutional website and explicit CTA opens a
   assert.match(landing, /href=\{application\}/);
   assert.match(landing, /admission \+ "\/consultar"/);
 });
+
+
+test("candidate journey uses native accessible choice cards and a compact progress header", () => {
+  const form = source("app/(publico)/admissoes/[escolaSlug]/AdmissionForm.tsx");
+  const upload = source("app/(publico)/admissoes/[escolaSlug]/DocumentUpload.tsx");
+  for (const field of ["curso_id", "classe_id", "turno"]) {
+    assert.ok(form.includes('type="radio" name="' + field + '"'));
+    assert.ok(!form.includes('<select\n                      required\n                      name="' + field + '"'));
+  }
+  assert.match(form, /Progresso da candidatura/);
+  assert.match(form, /if \(step !== TOTAL_STEPS \|\| loading\) return/);
+  assert.match(form, /campo\.required/);
+  assert.match(form, /Copiar protocolo/);
+  assert.match(upload, /Carregar ficheiro/);
+  assert.match(upload, /Remover ficheiro/);
+});
