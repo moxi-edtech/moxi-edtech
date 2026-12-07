@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, GraduationCap, Pencil, RefreshCw, Search } from "lucide-react";
+import ReaplicarPrecoModal from "@/components/financeiro/ReaplicarPrecoModal";
 import CalendarioCobrancaClient from "@/components/financeiro/CalendarioCobrancaClient";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { fetchSchoolSessions } from "@/lib/schoolSessionsClient";
@@ -81,6 +82,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [edit, setEdit] = useState<Edit | null>(null);
+  const [reprice,setReprice]=useState<{id:string;label:string;amount:number}|null>(null);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [notice, setNotice] = useState("");
@@ -185,7 +187,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   return <div className="space-y-5 text-sm">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <label className="block min-w-48 space-y-1 font-medium">Ano lectivo
-        <select className={field} value={sessionId} disabled={loading || busy} onChange={e => { setSessionId(e.target.value); setNotice(""); setEdit(null); }}>
+        <select className={field} value={sessionId} disabled={loading || busy} onChange={e => { setSessionId(e.target.value); setNotice(""); setEdit(null); setReprice(null); }}>
           {!sessions.length && <option value="">Sem ano lectivo</option>}
           {sessions.map(s => <option key={s.id} value={s.id}>{s.nome || yearOf(s) || "Ano sem identificação"}{s.status === "ativa" ? " · Actual" : ""}</option>)}
         </select>
@@ -215,12 +217,13 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
             <input type="checkbox" aria-label={"Seleccionar "+t.curso+" "+t.classe.nome} checked={selected.includes(t.classe.id)} onChange={e=>toggle([t.classe.id],e.target.checked)}/>
             <div className="min-w-24 flex-1"><p className="font-medium">{t.classe.nome}</p><p className="text-xs text-muted-foreground">{t.own ? "Preço próprio" : p ? "Herdado no ano" : "Sem regra no ano"}</p></div>
             <div className="text-right font-semibold">{tab==="propinas" ? money(p?.valor_mensalidade) : tab==="matriculas" ? <><div>{money(p?.valor_matricula)}</div><div className="text-xs font-normal text-muted-foreground">Rematrícula: {p?.valor_confirmacao == null ? "Não definida" : money(p.valor_confirmacao)}</div></> : <><div>{p?.dia_vencimento ? "Dia "+p.dia_vencimento : "Não definido"}</div><div className="text-xs font-normal text-muted-foreground">Multa: {p?.multa_atraso_percentual == null ? "Não definida" : p.multa_atraso_percentual+"%"}</div></>}</div>
-            <button type="button" className={secondary} onClick={()=>open([t.classe.id])}><Pencil size={16}/> Editar</button>
+            <div className="flex flex-wrap gap-2"><button type="button" className={secondary} onClick={()=>open([t.classe.id])}><Pencil size={16}/> Editar</button>{tab==="propinas" && sessions.find(s=>s.id===sessionId)?.status==="ativa" && t.own && t.own.valor_mensalidade!==null && t.own.valor_mensalidade>0 && t.classe.curso_id && <button type="button" className={secondary} onClick={()=>{if(t.own?.valor_mensalidade!=null)setReprice({id:t.own.id,label:t.curso+" · "+t.classe.nome,amount:t.own.valor_mensalidade});}}>Alterar e reaplicar</button>}</div>
           </div>;})}
         </div>
       </details>)}
       <p className="text-xs text-muted-foreground">Os valores apresentados correspondem às regras do ano seleccionado. Regras de outros anos não contam como configuração deste ano.</p>
     </>}
+    {reprice&&<ReaplicarPrecoModal escolaId={escolaId} sessionId={sessionId} tabelaId={reprice.id} classe={reprice.label} valorActual={reprice.amount} onClose={()=>setReprice(null)} onSuccess={(updated,protectedCount)=>{setReprice(null);invalidateFinanceiroTabelasCache(escolaId);setNotice(updated+" propina(s) actualizada(s); "+protectedCount+" protegida(s).");setRefresh(n=>n+1);}}/>}
     <ModalShell open={!!edit} title={edit?.ids.length===1 ? "Editar preços da classe" : "Definir valores em massa"} onClose={()=>{if(!busy)setEdit(null);}} mobileFullscreen footer={<div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button><button type="button" className={primary} disabled={busy || !ready} onClick={save}><Check size={16}/>{busy?"A guardar…":"Guardar valores"}</button></div>}>
       {edit && <div className="space-y-4">
         <p className="font-medium">{edit.ids.length} classe(s) · {year}</p>
