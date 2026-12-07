@@ -56,8 +56,8 @@ export async function POST(
 
     if ("commercial_only" in parsed.data) {
       const { confirmed_nif, apply_first_payment } = parsed.data;
-      const recovery = await (auth.supabase as any).rpc("reconcile_existing_school_commercial", {
-        p_request: id, p_school: escola_id, p_confirmed_nif: confirmed_nif,
+      const recovery = await (auth.supabase as any).rpc("provisionar_escola_from_onboarding", {
+        p_request_id: id, p_escola_id: escola_id, p_actor_id: auth.user.id, p_confirmed_nif: confirmed_nif,
         p_apply_first_payment: apply_first_payment,
       });
       if (recovery.error || recovery.data?.ok !== true) {
