@@ -409,6 +409,7 @@ export async function buildLifecycleReminderEmail(args: {
   title: string
   previewText: string
   centroNome: string
+  organizationLabel?: string
   message: string
   actionUrl?: string | null
   actionLabel?: string | null
@@ -420,6 +421,7 @@ export async function buildLifecycleReminderEmail(args: {
     title: args.title,
     previewText: args.previewText,
     centroNome: args.centroNome,
+    organizationLabel: args.organizationLabel,
     message: args.message,
     actionUrl: safeActionUrl,
     actionLabel: args.actionLabel ?? null,

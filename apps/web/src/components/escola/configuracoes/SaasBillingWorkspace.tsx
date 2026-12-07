@@ -12,7 +12,7 @@ import { Spinner } from "@/components/ui/Spinner";
 type Allocation = { charge_id: string; amount_kz: number };
 type CrmAllocation = { sequence_no: number; amount_kz: number };
 type Charge = { id: string; subscription_id: string; due_on: string; period_end: string; amount_kz: number; confirmed_kz: number; pending_kz: number; remaining_kz: number; available_kz: number; status: "open" | "overdue" | "future" | "pending" | "paid" };
-type Payment = { id: string; status: "pendente" | "confirmado" | "falhado"; valor_kz: number; created_at: string | null; periodo_inicio: string; periodo_fim: string; paid_on: string | null; proof_path: string | null; from_crm: boolean; reject_reason: string | null; charge_ids: string[]; allocations: Allocation[] };
+type Payment = { confirmation_available?: boolean; id: string; status: "pendente" | "confirmado" | "falhado"; valor_kz: number; created_at: string | null; periodo_inicio: string; periodo_fim: string; paid_on: string | null; proof_path: string | null; from_crm: boolean; reject_reason: string | null; charge_ids: string[]; allocations: Allocation[] };
 type Contract = { id: string; plano: PlanTier; ciclo: "mensal" | "anual"; status: string; valor_kz: number; metodo_pagamento: string; data_renovacao: string; contract_start?: string; contract_end?: string; contract_months?: number; first_due?: string; contract_expired?: boolean; payment_reference: string };
 type CrmPayment = { id: string; amount_kz: number; paid_on: string; reference: string };
 type Workspace = { state: "ready" | "not_started" | "reconciliation_required" | "no_subscription" | "not_applicable"; subscription?: Contract; charges?: Charge[]; payments?: Payment[]; bank?: { banco?: string; titular?: string; iban?: string; conta?: string; kwik?: string } | null; crm_confirmations?: CrmPayment[]; previous_contracts?: {id:string; plano:PlanTier; valor_kz:number; inicio:string; fim:string}[]; contract_calendar?: { inicio: string; meses: number; primeiro_vencimento: string } | null };
@@ -173,6 +173,10 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
     });
   }
 
+  function downloadConfirmation(paymentId: string) {
+    window.location.assign("/api/escola/"+encodeURIComponent(escolaId)+"/billing/payments/"+encodeURIComponent(paymentId)+"/confirmation");
+  }
+
   async function viewProof(path: string) {
     const tab = window.open("about:blank", "_blank");
     if (tab) tab.opener = null;
@@ -209,7 +213,7 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
   const settled=currentCharges.length>0&&currentCharges.every(c=>c.remaining_kz===0&&c.pending_kz===0);
   const tabs = [{ id: "open", label: "Por pagar", n: open.length }, { id: "future", label: "Futuras", n: future.length }, { id: "pending", label: "Em validação", n: pending.length }, { id: "paid", label: "Pagas", n: paid.length }, { id: "history", label: "Histórico", n: payments.length }] as const;
   const list = tab === "open" ? open : tab === "future" ? future : tab === "pending" ? pending : paid;
-  const shownPayments = tab === "pending" ? payments.filter(p => p.status === "pendente") : tab === "history" ? payments : [];
+  const shownPayments = tab === "pending" ? payments.filter(p => p.status === "pendente") : tab === "history" ? payments : tab === "paid" ? payments.filter(p => p.status==="confirmado" && p.confirmation_available && p.charge_ids.some(id=>currentCharges.some(c=>c.id===id))) : [];
   async function copy(value: string) {
     try { await navigator.clipboard.writeText(value); toast.success("Copiado."); }
     catch { toast.error("Não foi possível copiar. Seleccione e copie o valor."); }
@@ -267,13 +271,14 @@ export default function SaasBillingWorkspace({ escolaId, admin = false, subscrip
         <label className="block space-y-1"><span>Comprovativo da transferência</span><input type="file" accept="application/pdf,image/png,image/jpeg" disabled={busy} onChange={e=>{clearAttempt();setFile(e.target.files?.[0]??null)}} className="w-full rounded-xl border border-border bg-card p-2.5 text-sm" /></label>
         <Button tone="gold" fullWidth disabled={busy || !file || !paidOn || !validSelection} loading={busy} onClick={submit}><Upload className="h-4 w-4 mr-2" /> Enviar comprovativo</Button>
       </div>}
-      {(tab==="history" || tab==="pending") && <div className="space-y-3">
+      {(tab==="history" || tab==="pending" || (tab==="paid" && shownPayments.length>0)) && <div className="space-y-3">
         {shownPayments.length === 0 ? <p className="text-muted-foreground">Nenhum pagamento registado.</p> : shownPayments.map(p=><div className="rounded-xl border border-border p-4 space-y-2" key={p.id}>
           <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{money(p.valor_kz)}</span><span className="rounded-full bg-muted px-2 py-1 text-xs">{payStates[p.status]}</span></div>
           <p className="text-xs text-muted-foreground">Pagamento: {date(p.paid_on ?? p.created_at)} · {p.charge_ids.length ? p.charge_ids.length + " cobranças" : "Histórico anterior"}{p.from_crm ? " · Confirmado no CRM" : ""}</p>
           {p.charge_ids.length > 0 && <p className="text-xs text-muted-foreground">{(p.allocations??[]).map(al=>{const c=charges.find(x=>x.id===al.charge_id);return date(c?.due_on)+" — "+money(al.amount_kz)}).join(" · ")}</p>}
           {p.reject_reason && <p className="flex gap-2 text-sm text-muted-foreground"><AlertCircle className="h-4 w-4 shrink-0" />{p.reject_reason}</p>}
-          {p.proof_path && <Button size="sm" variant="outline" disabled={busy} onClick={()=>viewProof(p.proof_path!)}><FileText className="h-4 w-4 mr-2" /> Ver comprovativo</Button>}
+          {p.proof_path && <Button size="sm" variant="outline" disabled={busy} onClick={()=>viewProof(p.proof_path!)}><FileText className="h-4 w-4 mr-2" /> Ver comprovativo enviado</Button>}
+          {p.status==="confirmado"&&p.confirmation_available&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>downloadConfirmation(p.id)}><FileText className="h-4 w-4 mr-2" /> Descarregar confirmação</Button>}
           {admin && p.status==="pendente" && p.proof_path && <div className="space-y-2">
             <div className="flex flex-wrap gap-2"><Button tone="gold" size="sm" disabled={busy} onClick={()=>review(p,true)}>Confirmar pagamento</Button><Button variant="outline" size="sm" disabled={busy} onClick={()=>setRejection({id:p.id,reason:""})}>Rejeitar</Button></div>
             {rejection?.id===p.id && <div className="space-y-2"><textarea aria-label="Motivo da rejeição" placeholder="Motivo da rejeição" maxLength={500} value={rejection.reason} onChange={e=>setRejection({id:p.id,reason:e.target.value})} className="w-full rounded-xl border border-border bg-card p-2.5" /><Button size="sm" variant="outline" disabled={busy || !rejection.reason.trim()} onClick={()=>review(p,false)}>Confirmar rejeição</Button></div>}

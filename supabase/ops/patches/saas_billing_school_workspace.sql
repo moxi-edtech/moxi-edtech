@@ -142,6 +142,7 @@ CREATE OR REPLACE FUNCTION klasse_private.saas_billing_payment_guard()
 RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
 DECLARE managed boolean;
 BEGIN
+ IF TG_OP='UPDATE' AND OLD.billing_confirmation_snapshot IS NOT NULL AND NEW.billing_confirmation_snapshot IS DISTINCT FROM OLD.billing_confirmation_snapshot THEN RAISE EXCEPTION 'SAAS_BILLING_CONFIRMATION_IMMUTABLE' USING ERRCODE='23514'; END IF;
  IF current_user IN ('authenticated','anon','service_role') THEN
    IF TG_OP<>'INSERT' THEN
      SELECT (billing_first_due_on IS NOT NULL) INTO managed FROM public.assinaturas WHERE id=OLD.assinatura_id FOR UPDATE;
@@ -336,7 +337,7 @@ BEGIN
  IF NOT FOUND THEN RETURN jsonb_build_object('skip',true); END IF;
  IF kind IN ('confirmed','rejected') THEN
    SELECT * INTO p FROM public.pagamentos_saas WHERE id=entity_id AND escola_id=ev.escola_id;
-   IF NOT FOUND OR milestone IS NOT NULL OR p.billing_proof_path IS NULL OR p.status IS DISTINCT FROM CASE WHEN kind='confirmed' THEN 'confirmado' ELSE 'falhado' END THEN RETURN jsonb_build_object('skip',true); END IF;
+   IF NOT FOUND OR milestone IS NOT NULL OR p.billing_proof_path IS NULL OR p.status IS DISTINCT FROM (CASE WHEN kind='confirmed' THEN 'confirmado' ELSE 'falhado' END) THEN RETURN jsonb_build_object('skip',true); END IF;
    SELECT * INTO a FROM public.assinaturas WHERE id=p.assinatura_id AND escola_id=ev.escola_id AND billing_first_due_on IS NOT NULL;
    IF NOT FOUND OR (kind='confirmed' AND p.billing_confirmation_snapshot IS NULL) THEN RETURN jsonb_build_object('skip',true); END IF;
    content:=jsonb_build_object('amount_kz',p.valor_kz,'paid_on',p.billing_paid_on,'reason',p.billing_reject_reason,'payment_id',p.id,'reference',p.billing_confirmation_snapshot->>'reference');
