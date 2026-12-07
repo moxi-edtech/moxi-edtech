@@ -2,11 +2,7 @@
 const HEX = /^#[0-9a-f]{6}$/i;
 const DEFAULT_PRIMARY = "#1F6B3B";
 
-// Pilot preview preset. Replace this with the tenant's published website
-// settings before general availability; never infer a preset from its name.
-const PILOT_PRESETS: Readonly<Record<string, { primary: string; accent: string; footer: string }>> = {
-  "colegio-zinga": { primary: "#215F9A", accent: "#C00000", footer: "#0B1E31" },
-};
+export type WebsitePalette = { primary_color: string; accent_color: string; footer_color: string };
 
 export function normalizePublicColor(value: unknown): string | null {
   return typeof value === "string" && HEX.test(value) ? value.toUpperCase() : null;
@@ -30,11 +26,10 @@ export function publicColorForeground(color: string): string {
     ? "#FFFFFF" : "#000000";
 }
 
-export function resolvePublicSchoolTheme(slug: string, storedPrimary: unknown) {
-  const pilot = Object.hasOwn(PILOT_PRESETS, slug) ? PILOT_PRESETS[slug] : undefined;
-  const primary = pilot?.primary ?? normalizePublicColor(storedPrimary) ?? DEFAULT_PRIMARY;
-  const accent = pilot?.accent ?? primary;
-  const footer = pilot?.footer ?? primary;
+export function resolvePublicSchoolTheme(storedPrimary: unknown, palette?: Partial<WebsitePalette> | null) {
+  const primary = normalizePublicColor(palette?.primary_color) ?? normalizePublicColor(storedPrimary) ?? DEFAULT_PRIMARY;
+  const accent = normalizePublicColor(palette?.accent_color) ?? primary;
+  const footer = normalizePublicColor(palette?.footer_color) ?? primary;
   return {
     primary, accent, footer,
     primaryForeground: publicColorForeground(primary),
