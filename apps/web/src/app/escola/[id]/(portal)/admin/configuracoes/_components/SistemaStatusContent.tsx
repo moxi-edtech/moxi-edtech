@@ -130,7 +130,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   };
   const body = loading ? <p role="status" className="text-sm text-muted-foreground">A carregar o estado da escola...</p>
     : error === "auth" ? <AuthRequiredNotice compact nextPath={href("/admin/configuracoes/sistema")} description="Inicie sessão novamente para continuar." />
-    : error || !state ? <div className="space-y-3"><p role="alert" className="text-sm text-foreground">Não foi possível consultar o estado da escola.</p><button type="button" onClick={refresh} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white">Tentar novamente</button></div>
+    : error || !state ? <div className="space-y-3"><p role="alert" className="text-sm text-foreground">Não foi possível consultar o estado da escola.</p><button type="button" onClick={refresh} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Tentar novamente</button></div>
     : <div className="space-y-5">
         <section className="rounded-xl border border-border bg-card p-5 space-y-2">
           <h2 className="text-lg font-semibold text-foreground">{ready ? "Escola operacional" : readiness?.ok === true ? "Operação por concluir" : "Estado operacional indisponível"}</h2>
@@ -159,7 +159,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
           {modules.map(mod => {
             const done = mod.key in badges ? badges[mod.key as keyof typeof badges] : undefined;
             return <Link key={mod.key} href={`${base}/${mod.key}`} className="flex items-center gap-3 rounded-xl border border-border p-4 hover:border-klasse-gold/50">
-              <mod.icon size={20} className="text-slate-400" /><div className="flex-1"><p className="text-sm font-medium">{mod.label}</p>{done !== undefined && <p className="text-xs text-muted-foreground">{done ? "Configurado" : "Por configurar"}</p>}</div><ArrowRight size={16} className="text-slate-400" />
+              <mod.icon size={20} className="text-muted-foreground" /><div className="flex-1"><p className="text-sm font-medium">{mod.label}</p>{done !== undefined && <p className="text-xs text-muted-foreground">{done ? "Configurado" : "Por configurar"}</p>}</div><ArrowRight size={16} className="text-muted-foreground" />
             </Link>;
           })}
         </section>
