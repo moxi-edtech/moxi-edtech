@@ -20,7 +20,8 @@ import Link from "next/link";
 
 import { resolvePublicSchoolTheme, type WebsitePalette } from "@/lib/school-public-theme";
 import { DocumentUpload } from "./DocumentUpload";
-import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
+import { normalizeAdmissionShift, type PublicAcademicOption } from "@/lib/admissoes/public-academic-options";
+import { formatTurnoDisplay } from "@/utils/formatters";
 import { v4 as uuidv4 } from "uuid";
 
 export type AdmissionConfig = {
@@ -55,6 +56,7 @@ export type AdmissionConfig = {
   candidaturas_formais_abertas?: boolean;
   cursos: Array<{ id: string; nome: string }>;
   classes: Array<{ id: string; nome: string; curso_id: string }>;
+  oferta?: PublicAcademicOption[];
   turmas: Array<{
     id: string;
     nome: string;
@@ -137,7 +139,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
       if (saved) {
         const parsed = parseDraftPayload(saved);
         if (parsed?.draftId) setDraftId(parsed.draftId);
-        if (parsed?.formData) setFormData(parsed.formData);
+        if (parsed?.formData) setFormData(prev => ({ ...prev, ...parsed.formData, turma_preferencial_id: "", turno: normalizeAdmissionShift(parsed.formData?.turno) ?? "" }));
         setHasDraft(false);
         setStep(1);
         document.getElementById("admissao-formulario")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -154,15 +156,9 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
   const whatsappNumber = config.escola.config_portal?.whatsapp_suporte;
 
-  // Cada turma real permanece visível: turmas paralelas não podem ser colapsadas.
-  const turmasDoCurso = formData.curso_id
-    ? config.turmas.filter((turma) => turma.curso_id === formData.curso_id)
-    : [];
-  const turmaOptions = turmasDoCurso.map((turma) => ({
-    id: turma.id,
-    label: `${turma.nome} · ${formatTurnoDisplay(turma.turno)}`,
-  }));
-  const classesDoCurso = config.classes.filter((item) => item.curso_id === formData.curso_id);
+  const offer = config.oferta ?? [];
+  const classesDoCurso = config.classes.filter(item => item.curso_id === formData.curso_id && (isPreCandidatura || offer.some(o => o.curso_id === item.curso_id && o.classe_id === item.id)));
+  const shifts = isPreCandidatura ? ["M", "T", "N"] : [...new Set(offer.filter(o => o.curso_id === formData.curso_id && o.classe_id === formData.classe_id).map(o => o.turno))];
 
   const isDocumentNumberRequired = !["Folha de 25 linhas", "Outro"].includes(formData.tipo_documento);
   const configuredDocumentCatalog = config.escola.config_portal?.documentos_admissao_catalogo ?? [];
@@ -206,8 +202,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
   const academicValidation = () => {
     if (!config.cursos.some(c => c.id === formData.curso_id)) return "Seleccione o curso pretendido.";
-    if (isPreCandidatura && !classesDoCurso.some(c => c.id === formData.classe_id)) return "Seleccione a classe pretendida.";
-    if (!isPreCandidatura && !turmasDoCurso.some(t => t.id === formData.turma_preferencial_id)) return "Seleccione a turma pretendida.";
+    if (!classesDoCurso.some(c => c.id === formData.classe_id)) return "Seleccione a classe pretendida.";
+    if (!isPreCandidatura && !shifts.some(t => t === formData.turno)) return "Seleccione o turno pretendido.";
     return null;
   };
 
@@ -278,17 +274,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
 
-    if (name === "turma_preferencial_id") {
-      const selectedTurma = config.turmas.find(t => t.id === value);
-      if (selectedTurma) {
-        setFormData(prev => ({
-          ...prev,
-          turma_preferencial_id: value,
-          turno: selectedTurma.turno
-        }));
-      } else {
-        setFormData(prev => ({ ...prev, [name]: value }));
-      }
+    if (name === "classe_id") {
+      setFormData(prev => ({ ...prev, classe_id: value, turma_preferencial_id: "", turno: "" }));
     } else if (name === "curso_id") {
       setFormData(prev => ({
         ...prev,
@@ -324,6 +311,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
         signal: controller.signal,
         body: JSON.stringify({
           ...formData,
+          turma_preferencial_id: null,
           draftId,
           ano_letivo: isPreCandidatura ? null : config.ano_letivo?.ano || new Date().getFullYear(),
         }),
@@ -534,42 +522,36 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
                   <label>
                     <span className="mb-1.5 block text-sm font-medium text-muted-foreground">
-                      {isPreCandidatura ? "Classe de interesse" : "Turma pretendida"} <span className="text-red-500">*</span>
+                      Classe pretendida <span className="text-red-500">*</span>
                     </span>
                     <select
                       required
-                      name={isPreCandidatura ? "classe_id" : "turma_preferencial_id"}
-                      value={isPreCandidatura ? formData.classe_id : formData.turma_preferencial_id}
+                      name="classe_id"
+                      value={formData.classe_id}
                       onChange={handleInputChange}
                       disabled={!formData.curso_id}
                       className="w-full rounded-xl border border-emerald-950/10 bg-[#fbfaf4] px-4 py-3 font-semibold text-slate-900 outline-none transition focus:border-[var(--school-primary)] focus:bg-white disabled:opacity-50"
                     >
                       <option value="">Selecionar...</option>
-                      {isPreCandidatura
-                        ? classesDoCurso.map((item) => (
-                            <option key={item.id} value={item.id}>{item.nome}</option>
-                          ))
-                        : turmaOptions.map((item) => (
-                            <option key={item.id} value={item.id}>{item.label}</option>
-                          ))}
+                      {classesDoCurso.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
                     </select>
                   </label>
-                  {isPreCandidatura && (
+                  {
                     <label>
-                      <span className="mb-1.5 block text-sm font-medium text-muted-foreground">Turno de interesse</span>
+                      <span className="mb-1.5 block text-sm font-medium text-muted-foreground">Turno pretendido {!isPreCandidatura && <span className="text-red-500">*</span>}</span>
                       <select
                         name="turno"
+                        required={!isPreCandidatura}
+                        disabled={!formData.classe_id}
                         value={formData.turno}
                         onChange={handleInputChange}
                         className="w-full rounded-xl border border-emerald-950/10 bg-[#fbfaf4] px-4 py-3 font-semibold text-slate-900 outline-none transition focus:border-[var(--school-primary)] focus:bg-white"
                       >
-                        <option value="">Sem preferência</option>
-                        <option value="M">Manhã</option>
-                        <option value="T">Tarde</option>
-                        <option value="N">Noite</option>
+                        <option value="">{isPreCandidatura ? "Sem preferência" : "Seleccione o turno"}</option>
+                        {shifts.map(shift => <option key={shift} value={shift}>{formatTurnoDisplay(shift)}</option>)}
                       </select>
                     </label>
-                  )}
+                  }
                 </div>
               </div>
               {isPreCandidatura && (
@@ -891,14 +873,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Classe / Turno</p>
                     <p className="text-sm font-black text-slate-900">
-                      {isPreCandidatura
-                        ? config.classes.find((item) => item.id === formData.classe_id)?.nome || "Sem preferência"
-                        : formData.turma_preferencial_id
-                        ? (() => {
-                            const selectedTurma = config.turmas.find(t => t.id === formData.turma_preferencial_id);
-                            return selectedTurma ? formatTurmaDisplayName(selectedTurma) : "Sem preferência";
-                          })()
-                        : "Sem preferência"}
+                      {config.classes.find(item => item.id === formData.classe_id)?.nome || "Sem preferência"}
                       {formData.turno ? ` (${formatTurnoDisplay(formData.turno)})` : ""}
                     </p>
                   </div>
