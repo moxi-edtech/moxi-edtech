@@ -3,6 +3,7 @@ import { z } from "zod";
 import { provaAccess } from "@/lib/provas/access";
 import { provaHtml,folhaGenericaHtml } from "@/lib/provas/print";
 import { provaSchema } from "@/lib/provas/schema";
+import { loadProvaInstitution } from "@/lib/provas/loadInstitution";
 import { loadProvaLogo } from "@/lib/provas/loadLogo";
 import { parseDistribution,distributionError,distributionResult,rpcArgs,recipientSchema,type PrintRecipient } from "@/lib/provas/distribution";
 export const dynamic="force-dynamic";
@@ -71,7 +72,8 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
    if(events.error)return fail("Não foi possível confirmar o agendamento das turmas.",500);
    schedules=Object.fromEntries((events.data??[]).map((e:{turma_id:string;data:string;inicio:string})=>[e.turma_id,{data:e.data,inicio:e.inicio}]));
  }
- const html=provaHtml(parsed.data,school.data.nome,{nonce,recipients,logo,draft:conference,historical,schedules,includeName:q.get("nome")!=="0"});
+ const institution=parsed.data.tipo_prova==="trimestral"?await loadProvaInstitution(access):null;
+ const html=provaHtml(parsed.data,school.data.nome,{nonce,recipients,logo,institution,draft:conference,historical,schedules,includeName:q.get("nome")!=="0"});
  if(Buffer.byteLength(html,"utf8")>4*1024*1024)return fail("O lote ultrapassa o limite de impressão. Seleccione um tamanho de lote menor.",413);
  return printResponse(html,nonce);
 }
