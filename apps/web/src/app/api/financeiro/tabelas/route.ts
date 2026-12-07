@@ -89,7 +89,7 @@ export async function GET(req: Request) {
           classeId: classeId || undefined,
           allowMensalidadeFallback: true,
         });
-      } catch {}
+      } catch { return NextResponse.json({ok:false,error:"Não foi possível resolver o preço do ano lectivo."},{status:503}); }
     }
 
     return NextResponse.json({ ok: true, items: data || [], resolved, ...(page !== null ? { next_page: data?.length === 50 ? page + 1 : null } : {}) });
