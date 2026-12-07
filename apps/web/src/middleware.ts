@@ -1,5 +1,6 @@
 // apps/web/src/middleware.ts
 import { NextResponse } from 'next/server';
+import { isRecoveryResponsePath } from '@/lib/auth/recovery-fragment';
 import type { NextRequest } from 'next/server';
 import { isEscolaUuid } from '@/lib/tenant/escolaSlug';
 import { resolveEscolaParam } from '@/lib/tenant/resolveEscolaParam';
@@ -243,7 +244,13 @@ function applyCorsHeaders(response: NextResponse, allowedOrigin: string | null) 
 function applySecurityHeaders(request: NextRequest, response: NextResponse) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'SAMEORIGIN');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (isRecoveryResponsePath(request.nextUrl.pathname)) {
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  } else {
+    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   response.headers.set('X-DNS-Prefetch-Control', 'off');
   if (request.nextUrl.protocol === 'https:') {
@@ -1272,6 +1279,7 @@ export const config = {
     '/login',
     '/redirect',
     '/mudar-senha',
+    '/reset-password',
     '/escola/:path*',
     '/api/escola/:path*',
     '/api/escolas/:path*',

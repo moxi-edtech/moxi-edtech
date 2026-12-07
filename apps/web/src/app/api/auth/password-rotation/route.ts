@@ -15,7 +15,7 @@ const schema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("recovery"), next: password, tokenHash: z.string().regex(RECOVERY_TOKEN_HASH_PATTERN).optional() }),
 ]);
 const reply = (status: number, data: Record<string, unknown>) => NextResponse.json(data, {
-  status, headers: { "Cache-Control": "private, no-store" },
+  status, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" },
 });
 
 export async function POST(request: Request) {

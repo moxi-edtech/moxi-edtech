@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { readRecoveryFragment } from "../../src/lib/auth/recovery-fragment";
+import { readRecoveryFragment, isRecoveryResponsePath } from "../../src/lib/auth/recovery-fragment";
 import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
 
 const clear = { required: false, generation: null, session_stale: false, can_recover: false, aal2: false };
@@ -81,4 +81,21 @@ test("new recovery contract uses branded fragment, explicit isolated POST and on
   assert.ok(!route.includes("export async function GET"));
   assert.ok(admin.includes("resetPasswordForEmail(email, { redirectTo })"));
   assert.ok(!admin.includes("action_link"));
+});
+
+test("password recovery security headers cannot be weakened by the generic middleware", () => {
+  for (const path of ["/reset-password", "/reset-password/", "/api/auth/password-rotation", "/api/auth/password-rotation/"]) {
+    assert.equal(isRecoveryResponsePath(path), true);
+  }
+  for (const path of ["/", "/login", "/reset-password/extra", "/api/auth/password-rotation/admin", "/api/financeiro"]) {
+    assert.equal(isRecoveryResponsePath(path), false);
+  }
+  const middleware = readFileSync(new URL("../../src/middleware.ts", import.meta.url), "utf8");
+  assert.match(middleware, /if \(isRecoveryResponsePath\(request.nextUrl.pathname\)\) \{[\s\S]*?Referrer-Policy', 'no-referrer'/);
+  assert.match(middleware, /matcher: \[[\s\S]*?'\/reset-password'/);
+  const config = readFileSync(new URL("../../next.config.ts", import.meta.url), "utf8");
+  assert.ok(config.includes('source: "/reset-password"'));
+  assert.ok(config.includes('source: "/api/auth/password-rotation"'));
+  const route = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
+  assert.ok(route.includes('"Referrer-Policy": "no-referrer"'));
 });

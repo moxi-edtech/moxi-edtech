@@ -90,12 +90,20 @@ assert probe(old["access_token"])[0]==200
 token=generate(email)
 newpw=secrets.token_urlsafe(24)+"Aa!1"
 # GET/HEAD visits cannot submit or exchange a fragment. Do not put a live token in an HTTP URL.
-for _ in range(2):
-    code,_,headers=req(app+"/reset-password")
-    assert code==200, ("reset page",code)
-    assert "no-store" in headers.get("Cache-Control",""), "cache header missing"
-    assert headers.get("Referrer-Policy")=="no-referrer", "referrer header missing"
-assert req(app+"/api/auth/password-rotation")[0]==405
+for method in ("GET", "HEAD", "GET"):
+    code,_,headers=req(app+"/reset-password",method)
+    assert code==200, ("reset page",method,code)
+    assert "no-store" in headers.get("Cache-Control",""), ("cache header missing",method,headers.get("Cache-Control"))
+    assert headers.get_all("Referrer-Policy")==["no-referrer"], ("referrer policy",method,headers.get_all("Referrer-Policy"))
+    assert "noindex" in headers.get("X-Robots-Tag",""), ("robots header missing",method)
+code,_,headers=req(app+"/api/auth/password-rotation")
+assert code==405, ("GET must not redeem",code)
+assert headers.get_all("Referrer-Policy")==["no-referrer"], ("API referrer policy",headers.get_all("Referrer-Policy"))
+code,_,headers=req(app+"/api/auth/password-rotation","POST",{"mode":"recovery","next":"weak","tokenHash":token},{"Origin":app})
+assert code==400, ("weak password",code)
+assert headers.get_all("Referrer-Policy")==["no-referrer"], ("API error referrer policy",headers.get_all("Referrer-Policy"))
+assert "no-store" in headers.get("Cache-Control",""), "API error cache header missing"
+print("PASS HTTP: no-referrer, no-store and noindex on scanner GET/HEAD and recovery API",flush=True)
 denied(submit(token,"weak"))
 denied(submit(token,newpw,"https://untrusted.invalid"))
 denied(submit("x"*64,newpw))

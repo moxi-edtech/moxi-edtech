@@ -99,6 +99,14 @@ const nextConfig = {
         ],
       },
       {
+        source: "/api/auth/password-rotation",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
         source: '/onboarding/acompanhar/:token',
         headers: [
           { key: 'Referrer-Policy', value: 'no-referrer' },

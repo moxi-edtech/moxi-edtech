@@ -5,6 +5,9 @@ on:
       - 'apps/web/src/app/(auth)/reset-password/page.tsx'
       - 'apps/web/src/app/api/auth/password-rotation/route.ts'
       - 'apps/web/src/lib/auth/recovery-fragment.ts'
+      - 'apps/web/src/middleware.ts'
+      - 'apps/web/middleware.ts'
+      - 'apps/web/next.config.ts'
       - 'supabase/ops/tests/auth_recovery_http.py'
       - '.github/workflows/auth-recovery-http.yml'
   workflow_dispatch:

@@ -10,3 +10,10 @@ export function readRecoveryFragment(hash: string): { present: boolean; token: s
   }
   return { present: true, token: values[0] };
 }
+
+// Keep the no-referrer policy on the recovery page and every response from
+// its submission endpoint, even when the generic middleware runs last.
+export function isRecoveryResponsePath(pathname: string): boolean {
+  const path = pathname.replace(/\/$/, "");
+  return path === "/reset-password" || path === "/api/auth/password-rotation";
+}
