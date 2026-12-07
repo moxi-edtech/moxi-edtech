@@ -88,6 +88,7 @@ export async function POST(
       ok?: boolean;
       ano_letivo_id?: string;
       already_provisioned?: boolean;
+      billingProvisioning?: { status: string };
     } | null;
 
     if (payload?.ok !== true) {
@@ -97,9 +98,14 @@ export async function POST(
     const staffProvisioning: Array<Awaited<ReturnType<typeof provisionStaffContact>>> = [];
     const curriculumProvisioning = await installOnboardingCurriculum(auth.supabase as any, id, escola_id, payload.ano_letivo_id);
 
-    const billingResult = await (auth.supabase as any).rpc("saas_billing_start_from_onboarding", { p_request: id, p_school: escola_id });
-    const billingProvisioning = billingResult.error ? { status: "pending_review" } : billingResult.data;
-    if (billingResult.error) console.error("SAAS_BILLING_ONBOARDING_PENDING", { code: billingResult.error.code });
+    // Old installations and already-provisioned retries return no billing status.
+    // Keep their original idempotent initializer; new provisioners return the result directly.
+    let billingProvisioning = payload.billingProvisioning;
+    if (!billingProvisioning) {
+      const billingResult = await (auth.supabase as any).rpc("saas_billing_start_from_onboarding", { p_request: id, p_school: escola_id });
+      billingProvisioning = billingResult.error ? { status: "pending_review" } : billingResult.data;
+      if (billingResult.error) console.error("SAAS_BILLING_ONBOARDING_PENDING", { code: billingResult.error.code });
+    }
     return NextResponse.json({
       ok: true,
       billingProvisioning,
