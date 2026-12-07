@@ -119,9 +119,11 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
 
     const body = await req.json();
     const { action, ...rawUpdates } = body;
+    const allowed = ["plano", "ciclo", "valor_kz", "notas_internas", "status", "pagamento_id", "motivo"];
+    if (Object.keys(rawUpdates).some(key => !allowed.includes(key))) return NextResponse.json({ ok: false, error: "Dados inválidos." }, { status: 400 });
 
     // 3. Actualizações (plano/ciclo/notas/status) + ações semânticas (suspender/reativar)
-    const updates = { ...rawUpdates };
+    const { pagamento_id: _paymentId, motivo: _reason, ...updates } = rawUpdates;
     if (action === 'suspend_subscription') updates.status = 'suspensa';
     if (action === 'reactivate_subscription') updates.status = 'activa';
 
@@ -192,6 +194,14 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     // 2. Acções de comprovativo (confirmar/rejeitar)
     if (action === 'confirm_receipt' || action === 'reject_receipt') {
       const pagamentoId = body.pagamento_id;
+      if ((assBefore as any).billing_first_due_on) {
+        if (typeof pagamentoId !== "string") return NextResponse.json({ ok: false, error: "Seleccione um pagamento." }, { status: 400 });
+        const result = await (s as any).rpc("saas_billing_review", {
+          p_subscription: id, p_payment: pagamentoId, p_confirm: action === "confirm_receipt", p_reason: body.motivo ?? null,
+        });
+        if (result.error || result.data?.ok !== true) return NextResponse.json({ ok: false, error: "Não foi possível validar este pagamento. Actualize os detalhes." }, { status: 409 });
+        return NextResponse.json({ ok: true, ...result.data });
+      }
       let pagamentoQuery = s
         .from('pagamentos_saas')
         .select('*')
