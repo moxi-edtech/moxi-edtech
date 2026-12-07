@@ -68,7 +68,7 @@ export default function SchoolMonitorWorkspace({ escolaId }: { escolaId: string 
       <div className="min-w-0 space-y-6">
         <EscolaSettingsClient escolaId={escola.id} initialAlunoPortalEnabled={escola.aluno_portal_enabled} initialPlano={escola.plano_atual} />
         <SchoolOperatingProfileSettings schoolId={escola.id} />
-        <SchoolWelcomeStatus schoolId={escola.id} />
+        <SchoolWelcomeStatus key={escola.id} schoolId={escola.id} />
         <EscolaMonitor 
           escola={escola}
           metricas={metricas}

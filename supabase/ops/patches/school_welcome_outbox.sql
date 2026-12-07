@@ -1,6 +1,7 @@
 -- Incremental candidate: reserve and dispatch welcome emails through existing outbox.
 -- The three-argument overload opts in atomically; old two-argument clients remain compatible.
 BEGIN;
+CREATE INDEX IF NOT EXISTS idx_outbox_school_welcome_pending ON public.outbox_events(next_attempt_at,created_at) WHERE event_type='school_welcome_email' AND status IN ('pending','failed');
 CREATE POLICY school_welcome_outbox_direct_guard ON public.outbox_events AS RESTRICTIVE FOR INSERT TO anon,authenticated
  WITH CHECK(event_type<>'school_welcome_email' AND dedupe_key NOT LIKE 'school-welcome:%' AND idempotency_key NOT LIKE 'school-welcome:%');
 DO $guards$
@@ -64,8 +65,8 @@ REVOKE ALL ON FUNCTION public.school_provisioning_admin_step(uuid,boolean,boolea
 GRANT EXECUTE ON FUNCTION public.school_provisioning_admin_step(uuid,boolean,boolean) TO authenticated;
 CREATE OR REPLACE FUNCTION klasse_private.school_welcome_retryable(p_status public.outbox_status,p_error text,p_payload jsonb)
 RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $$
- SELECT p_status IN ('failed','dead') AND coalesce(p_error,'')='WELCOME_DELIVERY_UNCONFIRMED'
- AND (p_payload->>'first_attempt_at')::timestamptz>now()-interval '23 hours'
+ SELECT coalesce(p_status IN ('failed','dead') AND coalesce(p_error,'')='WELCOME_DELIVERY_UNCONFIRMED'
+ AND (p_payload->>'first_attempt_at')::timestamptz>now()-interval '23 hours',false)
 $$;
 REVOKE ALL ON FUNCTION klasse_private.school_welcome_retryable(public.outbox_status,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION public.school_welcome_claim(p_limit integer DEFAULT 10)
@@ -122,7 +123,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE result jsonb;
 BEGIN
  IF NOT coalesce(klasse_private.crm_admin(),false) THEN RAISE EXCEPTION 'WELCOME_FORBIDDEN' USING ERRCODE='42501'; END IF;
- SELECT coalesce(jsonb_agg(jsonb_build_object('id',e.id,'recipient',e.payload->>'recipient','status',e.status,'attempts',e.attempts,'created_at',e.created_at,'processed_at',e.processed_at,'next_attempt_at',e.next_attempt_at,'retryable',klasse_private.school_welcome_retryable(e.status,e.last_error,e.payload),'needs_review',e.status='dead' AND NOT coalesce(klasse_private.school_welcome_retryable(e.status,e.last_error,e.payload),false)) ORDER BY e.created_at DESC),'[]'::jsonb) INTO result
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',e.id,'recipient',e.payload->>'recipient','status',e.status,'attempts',e.attempts,'created_at',e.created_at,'processed_at',e.processed_at,'next_attempt_at',e.next_attempt_at,'retryable',klasse_private.school_welcome_retryable(e.status,e.last_error,e.payload),'needs_review',(e.status='dead' OR (e.status='failed' AND (e.payload->>'first_attempt_at')::timestamptz<=now()-interval '23 hours')) AND NOT klasse_private.school_welcome_retryable(e.status,e.last_error,e.payload)) ORDER BY e.created_at DESC),'[]'::jsonb) INTO result
  FROM (SELECT * FROM public.outbox_events WHERE escola_id=p_school AND event_type='school_welcome_email' ORDER BY created_at DESC LIMIT 10) e;
  RETURN result;
 END $$;

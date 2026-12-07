@@ -17,6 +17,18 @@ BEGIN
  IF has_function_privilege('authenticated','public.school_welcome_claim(integer)','EXECUTE') OR has_function_privilege('authenticated','public.school_welcome_finish(uuid,text,boolean,text)','EXECUTE') OR has_function_privilege('authenticated','klasse_private.school_welcome_enqueue(uuid)','EXECUTE') THEN RAISE EXCEPTION 'WELCOME_PRIVILEGE_LEAK'; END IF;
  IF NOT klasse_private.school_welcome_retryable('failed','WELCOME_DELIVERY_UNCONFIRMED',jsonb_build_object('first_attempt_at',now()-interval '22 hours')) OR klasse_private.school_welcome_retryable('dead','WELCOME_DELIVERY_UNCONFIRMED',jsonb_build_object('first_attempt_at',now()-interval '24 hours')) OR klasse_private.school_welcome_retryable('sent','WELCOME_DELIVERY_UNCONFIRMED',jsonb_build_object('first_attempt_at',now())) THEN RAISE EXCEPTION 'WELCOME_RETRY_WINDOW'; END IF;
  IF public.school_welcome_finish(e,'wrong',true,'fake-provider') THEN RAISE EXCEPTION 'WELCOME_LEASE_BYPASS'; END IF;
+ -- No external email: the nonexistent synthetic Auth identity is rejected.
+ IF EXISTS(SELECT 1 FROM public.outbox_events WHERE event_type='school_welcome_email' AND id<>e) THEN RAISE EXCEPTION 'FIXTURE_REQUIRES_ISOLATED_TOPIC'; END IF;
+ p:=public.school_welcome_claim(1);
+ IF p<>'[]'::jsonb OR (SELECT last_error FROM public.outbox_events WHERE id=e)<>'WELCOME_IDENTITY_REVIEW' THEN RAISE EXCEPTION 'WELCOME_INVALID_IDENTITY_CLAIM'; END IF;
+ UPDATE public.outbox_events SET status='processing',locked_by='school-welcome:fixture',locked_at=now(),attempts=1,payload=payload||jsonb_build_object('first_attempt_at',now()) WHERE id=e;
+ IF public.school_welcome_finish(e,'school-welcome:wrong',true,'fixture') THEN RAISE EXCEPTION 'WELCOME_STALE_LEASE'; END IF;
+ IF NOT public.school_welcome_finish(e,'school-welcome:fixture',false,NULL) THEN RAISE EXCEPTION 'WELCOME_FAILURE_NOT_PERSISTED'; END IF;
+ IF (SELECT status FROM public.outbox_events WHERE id=e)<>'failed' THEN RAISE EXCEPTION 'WELCOME_FAILURE_STATE_INVALID'; END IF;
+ IF public.school_welcome_finish(e,'school-welcome:fixture',true,'fixture') THEN RAISE EXCEPTION 'WELCOME_LATE_COMPLETION'; END IF;
+ UPDATE public.outbox_events SET status='processing',locked_by='school-welcome:expired',locked_at=now()-interval '30 minutes',payload=payload||jsonb_build_object('first_attempt_at',now()-interval '24 hours') WHERE id=e;
+ p:=public.school_welcome_claim(1);
+ IF p<>'[]'::jsonb OR (SELECT last_error FROM public.outbox_events WHERE id=e)<>'WELCOME_RECONCILIATION_REQUIRED' THEN RAISE EXCEPTION 'WELCOME_EXPIRED_LEASE'; END IF;
  BEGIN PERFORM public.school_welcome_status(s); RAISE EXCEPTION 'STATUS_NOT_GUARDED';
  EXCEPTION WHEN insufficient_privilege THEN IF SQLERRM<>'WELCOME_FORBIDDEN' THEN RAISE; END IF; END;
 END $test$;
