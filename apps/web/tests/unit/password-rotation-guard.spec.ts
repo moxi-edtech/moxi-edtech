@@ -26,9 +26,10 @@ test("password recovery UI retains the existing rotation and logout contract", (
   const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
   assert.ok(page.includes('fetch("/api/auth/password-rotation"'));
   assert.ok(page.includes('mode: "recovery", next: nextPwd'));
-  assert.ok(page.includes('if (!rotation.notRequired || rotation.sessionStale)'));
+  assert.ok(page.includes('!rotation.reauthenticate'));
   assert.ok(page.includes('fetch("/api/auth/logout"'));
-  assert.ok(page.includes('supabase.auth.updateUser({ password: nextPwd })'));
+  assert.ok(!page.includes('supabase.auth.updateUser('));
+  assert.ok(page.includes('window.location.replace("/login")'));
   assert.ok(page.includes('href="/forgot-password"'));
   assert.ok(page.includes('autoComplete="new-password"'));
   assert.ok(page.includes('aria-pressed={visible}'));
@@ -51,4 +52,25 @@ test("central login points to the canonical recovery page and recovery handles p
   assert.ok(forgot.includes("Se o e-mail estiver registado"));
   assert.ok(forgot.includes("Não foi possível solicitar o link"));
   assert.ok(!forgot.includes("BrandPanel"));
+});
+
+test("branded recovery uses an explicit POST, keeps credentials out of request URLs, and reuses reset UI", () => {
+  const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
+  const verify = readFileSync(new URL("../../src/app/api/auth/recovery/verify/route.ts", import.meta.url), "utf8");
+  const rotation = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
+  const template = readFileSync(new URL("../../../../supabase/templates/recovery.html", import.meta.url), "utf8");
+  const bridge = readFileSync(new URL("../../../auth/app/reset-password/route.ts", import.meta.url), "utf8");
+  assert.ok(template.includes("https://auth.klasse.ao/reset-password#token_hash={{ .TokenHash }}"));
+  assert.ok(!template.includes(".ConfirmationURL"));
+  assert.ok(bridge.includes('NextResponse.redirect("https://app.klasse.ao/reset-password", 307)'));
+  assert.ok(page.includes('onClick={confirmRecoveryLink}'));
+  assert.ok(page.includes('window.history.replaceState(null, "", window.location.pathname)'));
+  assert.ok(page.includes('body: JSON.stringify({ token_hash })'));
+  assert.ok(verify.includes('verifyOtp({ token_hash, type: "recovery" })'));
+  assert.ok(verify.includes('request.headers.get("origin") !== new URL(request.url).origin'));
+  assert.ok(!verify.includes("console."));
+  assert.ok(rotation.includes('supabase.auth.updateUser({ password: input.next })'));
+  assert.ok(rotation.includes('signOut({ scope: "global" })'));
+  assert.ok(rotation.includes('passwordChanged: true'));
+  assert.ok(rotation.includes('if (state.session_stale)'));
 });
