@@ -4,6 +4,7 @@ import { provaAccess,summaryColumns,detailColumns } from "@/lib/provas/access";
 import { mutationSchema,blockSchema,TIPOS_PROVA } from "@/lib/provas/schema";
 import { groupSummaries } from "@/lib/provas/questionTemplates";
 import { EXAM_REQUEST_MAX_BYTES } from "@/lib/provas/figures";
+import { singlePageForSchoolSlug,singlePageEstimatedPages,SINGLE_PAGE_MESSAGE } from "@/lib/provas/layout";
 import { loadProvaInstitution } from "@/lib/provas/loadInstitution";
 import { loadProvaLogo } from "@/lib/provas/loadLogo";
 export const dynamic="force-dynamic";
@@ -15,14 +16,14 @@ export async function GET(req:Request,{params}:Context){
  const {db,escolaId}=access;
  const query=new URL(req.url).searchParams;
  if(query.get("branding")==="1"){
-   const school=await db.from("escolas").select("logo_url").eq("id",escolaId).maybeSingle();
+   const school=await db.from("escolas").select("logo_url,slug").eq("id",escolaId).maybeSingle();
    if(school.error)return json({error:"Identidade institucional indisponível."},503);
    if(!school.data)return json({error:"Escola não encontrada."},404);
    const [logo,institution]=await Promise.all([
     loadProvaLogo(school.data.logo_url,escolaId,undefined,undefined,reason=>{if(school.data?.logo_url)console.warn("[provas] institutional logo unavailable",{escolaId,reason});}),
     loadProvaInstitution(access)
    ]);
-   return json({logo,institution});
+   return json({logo,institution,singlePage:singlePageForSchoolSlug(school.data.slug,process.env.KLASSE_PROVAS_SINGLE_PAGE_SCHOOLS)});
  }
  if(query.get("contexto")==="1"){
    if(!access.author)return json({error:"Sem autorização para elaborar provas."},403);
@@ -109,13 +110,16 @@ export async function POST(req:Request,{params}:Context){
  // Check the persisted, tenant-scoped version, never client-provided group totals.
  // The RPC still validates permissions, state and expected version atomically.
  if(data.acao==="submeter"||data.acao==="aprovar"){
-   const current=await access.db.from("provas_pedagogicas").select("conteudo,versao").eq("escola_id",access.escolaId).eq("id",data.id).maybeSingle();
+   const current=await access.db.from("provas_pedagogicas").select("conteudo,versao,tipo_prova").eq("escola_id",access.escolaId).eq("id",data.id).maybeSingle();
    if(current.error)return json({error:"Não foi possível validar os grupos da prova."},500);
    if(current.data&&current.data.versao===data.versao){
      const blocks=blockSchema.array().min(1).max(80).safeParse(current.data.conteudo);
      if(!blocks.success)return json({error:"Verifique o conteúdo da prova."},400);
      const empty=groupSummaries(blocks.data).filter(g=>g.questions===0);
      if(empty.length)return json({error:"Adicione perguntas a "+empty.map(g=>g.label).join(", ")+" antes de continuar."},400);
+     const school=await access.db.from("escolas").select("slug").eq("id",access.escolaId).maybeSingle();
+     if(school.error||!school.data)return json({error:"Não foi possível validar o formato da prova."},503);
+     if(singlePageForSchoolSlug(school.data.slug,process.env.KLASSE_PROVAS_SINGLE_PAGE_SCHOOLS)&&singlePageEstimatedPages(blocks.data,current.data.tipo_prova==="trimestral")>1)return json({error:SINGLE_PAGE_MESSAGE},422);
    }
  }
  const result=await access.db.rpc("provas_mutar",{p_escola:access.escolaId,p_id:"id" in data?data.id:null,p_versao:"versao" in data?data.versao:null,p_acao:data.acao,p_dados:"dados" in data?data.dados:null});
