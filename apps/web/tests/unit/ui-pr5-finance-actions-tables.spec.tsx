@@ -77,7 +77,22 @@ test("turma list scopes cursor and visible counts and prevents stale responses a
   assert.match(component, /turmas carregadas/);
   assert.match(component, /Filtros como vagas/);
   assert.match(component, /OperationalTableErrorState/);
-  assert.match(component, /pedagogicoStats, busca\]\);/);
+  // Search is authoritative on the server; a second client-side text filter
+  // must not discard class/course matches that the API already resolved.
+  const fetchStart = component.indexOf("const fetchData = useCallback");
+  const fetchEnd = component.indexOf("}, [escolaId, filters, busca, academicYearId]);", fetchStart);
+  assert.ok(fetchStart >= 0 && fetchEnd > fetchStart);
+  const fetchSource = component.slice(fetchStart, fetchEnd);
+  assert.match(fetchSource, /params\.set\("busca", busca\.trim\(\)\)/);
+  assert.match(fetchSource, /if \(controller\.signal\.aborted\) return;/);
+  const filterStart = component.indexOf("const filteredItems = useMemo");
+  const filterEnd = component.indexOf("const filteredIds", filterStart);
+  assert.ok(filterStart >= 0 && filterEnd > filterStart);
+  const filterSource = component.slice(filterStart, filterEnd);
+  assert.doesNotMatch(filterSource, /parseTurmaSearch|haystack|busca/);
+  assert.match(filterSource, /filters\.curso !== "todos" && t\.curso_id !== filters\.curso/);
+  assert.match(filterSource, /filters\.classe !== "todos" && t\.classe_id !== filters\.classe/);
+  assert.match(filterSource, /pedagogicoStats\]\);/);
   assert.doesNotMatch(component, /selectedIds\.size === filteredIds\.length/);
 });
 
