@@ -4,6 +4,7 @@ import { provaAccess,summaryColumns,detailColumns } from "@/lib/provas/access";
 import { mutationSchema,blockSchema,TIPOS_PROVA } from "@/lib/provas/schema";
 import { groupSummaries } from "@/lib/provas/questionTemplates";
 import { EXAM_REQUEST_MAX_BYTES } from "@/lib/provas/figures";
+import { loadProvaInstitution } from "@/lib/provas/loadInstitution";
 import { loadProvaLogo } from "@/lib/provas/loadLogo";
 export const dynamic="force-dynamic";
 const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
@@ -17,7 +18,8 @@ export async function GET(req:Request,{params}:Context){
    const school=await db.from("escolas").select("logo_url").eq("id",escolaId).maybeSingle();
    if(school.error)return json({error:"Identidade institucional indisponível."},503);
    const logo=await loadProvaLogo(school.data?.logo_url,escolaId,undefined,undefined,reason=>{if(school.data?.logo_url)console.warn("[provas] institutional logo unavailable",{escolaId,reason});});
-   return json({logo});
+   const institution=await loadProvaInstitution(access);
+   return json({logo,institution});
  }
  if(query.get("contexto")==="1"){
    if(!access.author)return json({error:"Sem autorização para elaborar provas."},403);
