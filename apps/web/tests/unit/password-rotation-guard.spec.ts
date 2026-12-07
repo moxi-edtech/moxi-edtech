@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { readRecoveryFragment, isRecoveryResponsePath } from "../../src/lib/auth/recovery-fragment";
 import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
 
 const clear = { required: false, generation: null, session_stale: false, can_recover: false, aal2: false };
@@ -51,4 +52,60 @@ test("central login points to the canonical recovery page and recovery handles p
   assert.ok(forgot.includes("Se o e-mail estiver registado"));
   assert.ok(forgot.includes("Não foi possível solicitar o link"));
   assert.ok(!forgot.includes("BrandPanel"));
+});
+
+test("recovery fragment accepts a single well-formed token only", () => {
+  const token = "pkce_" + "a".repeat(56);
+  assert.deepEqual(readRecoveryFragment("#token_hash=" + token), { present: true, token });
+  assert.deepEqual(readRecoveryFragment(""), { present: false, token: null });
+  assert.deepEqual(readRecoveryFragment("#access_token=legacy"), { present: false, token: null });
+  for (const invalid of ["#token_hash=", "#token_hash=short", "#token_hash=" + token + "&token_hash=" + token, "#token_hash=" + token + "&access_token=other", "#token_hash=" + "a".repeat(129)]) {
+    assert.deepEqual(readRecoveryFragment(invalid), { present: true, token: null });
+  }
+});
+
+test("new recovery contract uses branded fragment, explicit isolated POST and one SMTP issuer", () => {
+  const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
+  const route = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
+  const admin = readFileSync(new URL("../../src/app/api/super-admin/users/reset-password/route.ts", import.meta.url), "utf8");
+  const templates = JSON.parse(readFileSync(new URL("../../../../supabase/templates/klasse-auth-draft.json", import.meta.url), "utf8"));
+  assert.equal(Object.keys(templates.templates).length, 13);
+  assert.ok(templates.templates.recovery.html.includes("https://app.klasse.ao/reset-password#token_hash={{ .TokenHash }}"));
+  assert.ok(!templates.templates.recovery.html.includes("ConfirmationURL"));
+  assert.ok(page.includes("window.history.replaceState"));
+  assert.ok(!page.includes("verifyOtp("));
+  assert.ok(page.includes("tokenHash: token"));
+  assert.ok(route.includes('auth.verifyOtp({ token_hash: tokenHash, type: "recovery" })'));
+  assert.ok(route.includes("persistSession: false"));
+  assert.ok(route.includes('scope: "global"'));
+  assert.ok(!route.includes("export async function GET"));
+  assert.ok(admin.includes("resetPasswordForEmail(email, { redirectTo })"));
+  assert.ok(!admin.includes("action_link"));
+});
+
+test("password recovery security headers cannot be weakened by the generic middleware", () => {
+  for (const path of ["/reset-password", "/reset-password/", "/api/auth/password-rotation", "/api/auth/password-rotation/"]) {
+    assert.equal(isRecoveryResponsePath(path), true);
+  }
+  for (const path of ["/", "/login", "/reset-password/extra", "/api/auth/password-rotation/admin", "/api/financeiro"]) {
+    assert.equal(isRecoveryResponsePath(path), false);
+  }
+  const middleware = readFileSync(new URL("../../src/middleware.ts", import.meta.url), "utf8");
+  assert.match(middleware, /if \(isRecoveryResponsePath\(request.nextUrl.pathname\)\) \{[\s\S]*?Referrer-Policy', 'no-referrer'/);
+  assert.match(middleware, /matcher: \[[\s\S]*?'\/reset-password'/);
+  const config = readFileSync(new URL("../../next.config.ts", import.meta.url), "utf8");
+  assert.ok(config.includes('source: "/reset-password"'));
+  assert.ok(config.includes('source: "/api/auth/password-rotation"'));
+  const route = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
+  assert.ok(route.includes('"Referrer-Policy": "no-referrer"'));
+});
+
+test("verified MFA is checked before legacy fallback and recovery completion", () => {
+  const route = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
+  assert.ok(route.indexOf("mfa.listFactors") < route.indexOf("!verifiedFactors.length"));
+  assert.ok(route.includes("verifiedFactors.length && !state.aal2"));
+  assert.ok(route.includes('code: "MFA_REQUIRED"'));
+  assert.ok(!route.includes("mfa.challengeAndVerify"));
+  assert.ok(!page.includes("mfaCode"));
 });
