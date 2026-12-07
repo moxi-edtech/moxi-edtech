@@ -27,8 +27,26 @@ test("custom turma names remain intact and missing names never leak opaque codes
 
 test("desktop, mobile and transfer list use the same human label", () => {
   const component = readFileSync(new URL("../../src/components/secretaria/TurmasListClient.tsx", import.meta.url), "utf8");
-  assert.match(component, /const displayNome = formatTurmaNomeHumano\(turma\)/);
-  assert.match(component, /const safeNome\s*= formatTurmaNomeHumano\(turma\)/);
+  assert.match(component, /const displayNome = formatTurmaNomeHumano\(\{ \.\.\.turma, compact:/);
+  assert.match(component, /const safeNome\s*= formatTurmaNomeHumano\(\{ \.\.\.turma, compact:/);
   assert.match(component, /formatTurmaNomeHumano\(selectedTurmaForTransfer\)/);
   assert.doesNotMatch(component, /\{turma\.nome \?\? turma\.turma_codigo\}/);
+});
+
+test("compact labels omit metadata already shown in separate columns", () => {
+  assert.equal(formatTurmaNomeHumano({ nome: "TI-10-M-A", curso_nome: "Técnico de Informática", compact: true }), "10ª Classe — Turma A");
+  assert.equal(formatTurmaNomeHumano({ nome: "Turma Girassol", compact: true }), "Turma Girassol");
+});
+
+test("primary filters remain independent of the result page, class is server scoped and rows are measured", () => {
+  const component = readFileSync(new URL("../../src/components/secretaria/TurmasListClient.tsx", import.meta.url), "utf8");
+  const api = readFileSync(new URL("../../src/app/api/escolas/[id]/turmas/route.ts", import.meta.url), "utf8");
+  assert.match(component, /Mais filtros/);
+  assert.match(component, /loadCatalog\("\/cursos"\)/);
+  assert.match(component, /loadCatalog\("\/classes"\)/);
+  assert.match(component, /params\.set\("classe_id", filters\.classe\)/);
+  assert.match(api, /query\.eq\('classe_id', classeId\)/);
+  assert.match(api, /fallbackQuery\.eq\('classe_id', classeId\)/);
+  assert.match(component, /measureRow=\{rowVirtualizer\.measureElement\}/);
+  assert.match(component, /whitespace-normal \[overflow-wrap:anywhere\]/);
 });
