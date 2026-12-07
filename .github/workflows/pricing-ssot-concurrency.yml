@@ -1,0 +1,44 @@
+name: Pricing SSOT PostgreSQL concurrency
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/tests/financeiro_precos_concurrency_v1.sh'
+      - 'supabase/ops/tests/financeiro_precos_scope_unique_v1.sql'
+      - 'supabase/migration_candidates/financeiro_precos_scope_unique_v1.sql'
+      - 'apps/web/src/app/api/financeiro/tabelas/**'
+      - '.github/workflows/pricing-ssot-concurrency.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: pricing_ssot_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: disposable_ci_only
+      PGDATABASE: pricing_ssot_ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify PostgreSQL version
+        run: psql -X -v ON_ERROR_STOP=1 -c 'SHOW server_version'
+      - name: Validate all scopes
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/financeiro_precos_scope_unique_v1.sql
+      - name: Validate competing sessions and stale updates
+        run: bash supabase/ops/tests/financeiro_precos_concurrency_v1.sh

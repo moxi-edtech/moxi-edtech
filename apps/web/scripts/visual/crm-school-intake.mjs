@@ -173,8 +173,14 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await page.getByLabel("Mensagem",{exact:true}).fill("Dados para validação");
  await page.getByRole("button",{name:"Enviar mensagem"}).click();
  await page.getByText("Dados para validação",{exact:true}).waitFor();
+ // The inbox coalesces focus events within 750ms. The previous upload/focus
+ // and the send-triggered refresh must finish before simulating a new arrival.
+ await page.waitForTimeout(800);
  messages.push({id:"90000000-0000-4000-8000-000000000001",sender_type:"klasse",sender_name:"Equipa KLASSE",message:"Resposta nova da equipa",created_at:stamp,unread:true});
- await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).pathname==="/api/onboarding/acompanhar/"+a+"/messages"&&response.request().method()==="GET"&&response.ok()),
+   page.evaluate(()=>window.dispatchEvent(new Event("focus"))),
+ ]);
  await page.getByRole("button",{name:"Ler mensagens",exact:true}).waitFor();
  await open();
  await page.getByRole("button",{name:"Ler mensagens",exact:true}).click();

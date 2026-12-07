@@ -2,6 +2,8 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { listAlunos } from "@/lib/services/alunos.service";
 import AlunosListClient from "@/components/escola-admin/AlunosListClient";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_ADMIN_SECRETARIA_ROLE_GROUP } from "@/lib/roles";
 import { notFound } from "next/navigation";
 import type { Database } from "~types/supabase";
 
@@ -18,11 +20,14 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   // Resolve UUID from slug or param
   const escolaId = await resolveEscolaIdForUser(s, user.id, idParam);
   if (!escolaId) return notFound();
+  const { error: roleError } = await requireRoleInSchool({ supabase: s, escolaId, roles: [...K12_ADMIN_SECRETARIA_ROLE_GROUP] });
+  if (roleError) return notFound();
 
   // Fetch initial alumnos for SSR
   const { items: initialAlunos, page } = await listAlunos(s, escolaId, { status: 'active', limit: 30 }, {
     includeFinanceiro: true,
     includeResumo: true,
+    includeDocumento: true,
   });
 
   // Fetch initial turmas for the filter dropdown

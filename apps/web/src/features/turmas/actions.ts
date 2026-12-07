@@ -39,10 +39,6 @@ interface ValidateTurmaPayload {
     data_fim: string;
   };
 
-  migracao_financeira?: {
-    skip_matricula: boolean;
-    mes_inicio: number;
-  };
 }
 
 const normalizeNome = (nome: string): string =>
@@ -375,25 +371,6 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
       }
     }
 
-    if (
-      payload.id && payload.migracao_financeira &&
-      turmaData.status_validacao === 'ativo' &&
-      finalTurmaId
-    ) {
-      try {
-        await aplicarContextoFinanceiroAprovacao({
-          supabase,
-          escolaId: payload.escola_id,
-          turmaId: finalTurmaId,
-          anoLetivo: turmaData.ano_letivo,
-          skipMatricula: payload.migracao_financeira.skip_matricula,
-          startMonth: payload.migracao_financeira.mes_inicio,
-        });
-      } catch (financeError) {
-        console.error("Erro ao aplicar contexto financeiro na aprovação:", financeError);
-      }
-    }
-
     if (payload.janela_cobranca && finalTurmaId && payload.is_classe_exame) {
       const { data: anoLetivoRow, error: anoLetivoError } = await supabase
         .from("anos_letivos")
@@ -443,71 +420,3 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
   }
 }
 
-async function aplicarContextoFinanceiroAprovacao(params: {
-  supabase: Awaited<ReturnType<typeof createClient>>;
-  escolaId: string;
-  turmaId: string;
-  anoLetivo: number | string;
-  skipMatricula: boolean;
-  startMonth: number;
-}) {
-  const { supabase, escolaId, turmaId, anoLetivo, skipMatricula, startMonth } = params;
-
-  const { data: matriculas } = await supabase
-    .from("matriculas")
-    .select("id, aluno_id")
-    .eq("escola_id", escolaId)
-    .eq("turma_id", turmaId);
-
-  if (!matriculas || matriculas.length === 0) return;
-
-  const alunoIds = matriculas.map((m: any) => m.aluno_id).filter(Boolean);
-  const matriculaIds = matriculas.map((m: any) => m.id).filter(Boolean);
-  const clampedMonth = Math.min(Math.max(startMonth || 1, 1), 12);
-  const anoLetivoNum = Number(anoLetivo) || new Date().getFullYear();
-
-  if (skipMatricula && matriculaIds.length > 0) {
-    await supabase
-      .from("financeiro_lancamentos")
-      .update({
-        status: "pago" as any,
-        valor_original: 0,
-        valor_multa: 0,
-        valor_desconto: 0,
-        data_pagamento: new Date().toISOString(),
-      })
-      .eq("escola_id", escolaId)
-      .eq("origem", "matricula")
-      .in("matricula_id", matriculaIds);
-  }
-
-  if (clampedMonth > 1 && alunoIds.length > 0) {
-    await supabase
-      .from("mensalidades")
-      .update({
-        status: "isento" as any,
-        valor_previsto: 0,
-        valor: 0,
-        valor_pago_total: 0,
-      })
-      .eq("escola_id", escolaId)
-      .eq("ano_referencia", anoLetivoNum)
-      .lt("mes_referencia", clampedMonth)
-      .in("aluno_id", alunoIds);
-
-    await supabase
-      .from("financeiro_lancamentos")
-      .update({
-        status: "pago" as any,
-        valor_original: 0,
-        valor_multa: 0,
-        valor_desconto: 0,
-        data_pagamento: new Date().toISOString(),
-      })
-      .eq("escola_id", escolaId)
-      .eq("origem", "mensalidade")
-      .eq("ano_referencia", anoLetivoNum)
-      .lt("mes_referencia", clampedMonth)
-      .in("aluno_id", alunoIds);
-  }
-}

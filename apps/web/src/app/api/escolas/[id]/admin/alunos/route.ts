@@ -33,6 +33,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       const allItems = await listAllAlunos(s, resolvedEscolaId, filters, {
         includeFinanceiro: true,
         includeResumo: true,
+        includeDocumento: true,
       });
       const sorted = [...allItems].sort((a, b) => {
         const nomeA = (a.nome ?? "").toLocaleLowerCase("pt-AO");
@@ -67,6 +68,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const { items, page } = await listAlunos(s, resolvedEscolaId, filters, {
       includeFinanceiro: true,
       includeResumo: true,
+      includeDocumento: true,
     });
 
     return NextResponse.json({ ok: true, items, next_cursor: page.nextCursor ? `${page.nextCursor.created_at},${page.nextCursor.id}` : null });

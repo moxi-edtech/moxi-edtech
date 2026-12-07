@@ -118,6 +118,7 @@ export type DossierMensalidade = {
 };
 
 export type DossierFinanceiro = {
+  competencias_legadas?: string[];
   total_em_atraso: number;
   total_pago: number;
   situacao: SituacaoFinanceira;

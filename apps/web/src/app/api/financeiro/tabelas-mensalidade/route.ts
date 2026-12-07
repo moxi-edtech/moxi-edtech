@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { supabaseServer } from '@/lib/supabaseServer'
+import { PATCH as updateCanonicalPrice } from '../tabelas/route'
 import { type SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '~types/supabase'
 import { applyKf2ListInvariants } from '@/lib/kf2'
@@ -8,8 +9,6 @@ import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 // Lista e cria/atualiza regras de mensalidade por escola/curso/classe usando
 // a tabela padrão `financeiro_tabelas` (valor_mensalidade).
 
-type FinanceiroTabelaRow = Database['public']['Tables']['financeiro_tabelas']['Row']
-type FinanceiroTabelaInsert = Database['public']['Tables']['financeiro_tabelas']['Insert']
 
 async function possuiVinculo(client: SupabaseClient<Database>, userId: string, escolaId: string) {
   try {
@@ -92,126 +91,28 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
 }
+// Legacy read contract preserved. Updates of an identified existing rule delegate
+// to the canonical versioned writer; never reset matriculation or move scope.
 export async function POST(req: Request) {
   try {
-    const s = await supabaseServer()
-    const { data: userRes } = await s.auth.getUser()
-    const user = userRes?.user
-    if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
-
-    const body = await req.json().catch(() => ({}))
-    const { curso_id, classe_id, valor, dia_vencimento, ano_letivo } = body || {}
-    const parsedValor = parseValor(valor)
-    if (parsedValor === null || parsedValor <= 0) return NextResponse.json({ ok: false, error: 'Valor inválido' }, { status: 400 })
-    const parsedDiaRaw = Number(dia_vencimento)
-    const parsedDia = Number.isFinite(parsedDiaRaw) ? parsedDiaRaw : null
-
-    const anoLetivo = parseAnoLetivo(ano_letivo) ?? new Date().getFullYear()
-
-    const escolaId = await resolveEscolaIdForUser(s, user.id)
-    if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
-
-    const vinculado = await possuiVinculo(s, user.id, escolaId)
-    if (!vinculado) return NextResponse.json({ ok: false, error: 'Sem vínculo com a escola' }, { status: 403 })
-
-    // Upsert por (escola, ano, curso, classe) na tabela oficial
-    const cursoId = curso_id || null
-    const classeId = classe_id || null
-    const valorMatricula = 0
-
-    const payload: FinanceiroTabelaInsert = {
-      escola_id: escolaId,
-      ano_letivo: anoLetivo,
-      curso_id: cursoId,
-      classe_id: classeId,
-      valor_matricula: valorMatricula,
-      valor_mensalidade: Number(parsedValor.toFixed(2)),
-      dia_vencimento: parsedDia ? Math.max(1, Math.min(31, parsedDia)) : null,
-      updated_at: new Date().toISOString(),
-    }
-
-    if (body?.id) {
-      const { data: existing, error: findErr } = await s
-        .from('financeiro_tabelas')
-        .select('id, escola_id, valor_matricula')
-        .eq('id', body.id)
-        .eq('escola_id', escolaId)
-        .maybeSingle()
-      if (findErr) return NextResponse.json({ ok: false, error: findErr.message }, { status: 400 })
-      if (!existing) return NextResponse.json({ ok: false, error: 'Registro não encontrado' }, { status: 404 })
-
-      payload.valor_matricula = existing?.valor_matricula ?? 0
-
-      const { data, error } = await s
-        .from('financeiro_tabelas')
-        .update(payload)
-        .eq('id', body.id)
-        .select()
-        .single()
-
-      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
-      return NextResponse.json({ ok: true, item: data })
-    }
-
-    try {
-      const { data: existing } = await s
-        .from('financeiro_tabelas')
-        .select('valor_matricula')
-        .eq('escola_id', escolaId)
-        .eq('ano_letivo', anoLetivo)
-        .eq('curso_id', cursoId)
-        .eq('classe_id', classeId)
-        .maybeSingle()
-      if (existing && typeof existing.valor_matricula === 'number') {
-        payload.valor_matricula = existing.valor_matricula
-      }
-    } catch {}
-
-    const { data, error } = await s
-      .from('financeiro_tabelas')
-      .upsert(payload, { onConflict: 'escola_id, ano_letivo, curso_id, classe_id' })
-      .select()
-      .single()
-
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
-    return NextResponse.json({ ok: true, item: data })
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ ok: false, error: message }, { status: 500 })
-  }
+    const s=await supabaseServer();
+    const {data:{user}}=await s.auth.getUser();
+    if(!user)return NextResponse.json({ok:false,error:"Não autenticado"},{status:401});
+    const body=await req.json().catch(()=>null);
+    const valor=parseValor(body?.valor);
+    if(!body?.id||valor===null||valor<=0)return NextResponse.json({ok:false,error:"Abra Taxas e propinas para criar ou editar uma regra."},{status:409});
+    const escolaId=await resolveEscolaIdForUser(s,user.id);
+    if(!escolaId||!await possuiVinculo(s,user.id,escolaId))return NextResponse.json({ok:false,error:"Sem permissão"},{status:403});
+    const {data:row,error}=await s.from("financeiro_tabelas").select("id,ano_letivo,curso_id,classe_id,updated_at").eq("escola_id",escolaId).eq("id",body.id).maybeSingle();
+    if(error||!row)return NextResponse.json({ok:false,error:"Regra não encontrada"},{status:404});
+    if((body.ano_letivo!=null&&Number(body.ano_letivo)!==row.ano_letivo)||(body.curso_id!==undefined&&(body.curso_id||null)!==row.curso_id)||(body.classe_id!==undefined&&(body.classe_id||null)!==row.classe_id))return NextResponse.json({ok:false,error:"Abra Taxas e propinas para alterar o âmbito."},{status:409});
+    const payload:Record<string,unknown>={id:row.id,escola_id:escolaId,expected_updated_at:body.expected_updated_at??row.updated_at,valor_mensalidade:valor};
+    if(body.dia_vencimento!==undefined)payload.dia_vencimento=body.dia_vencimento;
+    return updateCanonicalPrice(new Request(req.url,{method:"PATCH",headers:req.headers,body:JSON.stringify(payload)}));
+  }catch{return NextResponse.json({ok:false,error:"Não foi possível editar a regra."},{status:500});}
 }
-
-export async function DELETE(req: Request) {
-  try {
-    const s = await supabaseServer()
-    const { data: userRes } = await s.auth.getUser()
-    const user = userRes?.user
-    if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
-
-    const url = new URL(req.url)
-    const id = url.searchParams.get('id') || null
-    if (!id) return NextResponse.json({ ok: false, error: 'id é obrigatório' }, { status: 400 })
-
-    const escolaId = await resolveEscolaIdForUser(s, user.id)
-    if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
-
-    const vinculado = await possuiVinculo(s, user.id, escolaId)
-    if (!vinculado) return NextResponse.json({ ok: false, error: 'Sem vínculo com a escola' }, { status: 403 })
-
-    const { data: reg, error: findErr } = await s
-      .from('financeiro_tabelas')
-      .select('id, escola_id')
-      .eq('id', id)
-      .eq('escola_id', escolaId)
-      .maybeSingle()
-    if (findErr) return NextResponse.json({ ok: false, error: findErr.message }, { status: 400 })
-    if (!reg) return NextResponse.json({ ok: false, error: 'Registro não encontrado' }, { status: 404 })
-
-    const { error } = await s.from('financeiro_tabelas').delete().eq('id', id)
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
-    return NextResponse.json({ ok: true })
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ ok: false, error: message }, { status: 500 })
-  }
+// The retired screen was the only located caller; do not silently sever
+// historical mensalidades.tabela_id via ON DELETE SET NULL.
+export async function DELETE(){
+  return NextResponse.json({ok:false,error:"A eliminação de regras não está disponível neste ecrã. Abra Taxas e propinas."},{status:409});
 }

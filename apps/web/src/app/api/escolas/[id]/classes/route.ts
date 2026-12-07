@@ -1,3 +1,4 @@
+import { academicReadError } from "@/lib/academic-year/read-error";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -105,33 +106,8 @@ export async function GET(
 
       const { data, error } = await query;
       
-      if (!error) rows = data || [];
-      else {
-        // Retry simples (opcional)
-        let retry = (supabase as any)
-          .from('classes')
-          .select('id, nome, numero, ordem, curso_id')
-          .eq('escola_id', userEscolaId);
-
-        if (cursor) {
-          const [cursorOrdem, cursorId] = cursor.split(',');
-          if (cursorOrdem && cursorId) {
-            retry = retry.or(`ordem.gt.${cursorOrdem},and(ordem.eq.${cursorOrdem},id.gt.${cursorId})`);
-          }
-        }
-
-        retry = applyKf2ListInvariants(retry, {
-          limit,
-          defaultLimit: limit ? undefined : 50,
-          order: [
-            { column: 'ordem', ascending: true },
-            { column: 'id', ascending: true },
-          ],
-        });
-        const retryRes = await retry;
-        if (retryRes.error) return NextResponse.json({ ok: false, error: retryRes.error.message }, { status: 400 });
-        rows = retryRes.data || [];
-      }
+      if (error) throw error;
+      rows = data || [];
     }
 
       const payload = rows.map((r: any) => ({
@@ -153,6 +129,8 @@ export async function GET(
     const nextCursor = rows.length === pageLimit && last ? `${last.ordem},${last.id}` : null;
     return NextResponse.json({ ok: true, data: payload, next_cursor: nextCursor });
   } catch (e: any) {
+    const failure = academicReadError(e);
+    if (failure) return NextResponse.json({ ok: false, error: failure.message, code: failure.code }, { status: failure.status });
     const rawMessage =
       e?.message || e?.error || (typeof e === 'string' ? e : null);
     const fallbackMessage = (() => {

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 
+import { choosePrice, indexPriceScopes } from "./price-scope";
 import { normalizeAnoLetivo } from "./tabela-preco";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 
@@ -14,7 +15,7 @@ export type MissingPricingItem = {
 
 type CursoRow = Database["public"]["Tables"]["cursos"]["Row"];
 type ClasseRow = Database["public"]["Tables"]["classes"]["Row"];
-type FinanceiroTabelaRow = Database["public"]["Tables"]["financeiro_tabelas"]["Row"];
+
 
 type ClasseComCurso = Pick<ClasseRow, "id" | "nome"> & {
   curso: Pick<CursoRow, "id" | "nome" | "escola_id"> | null;
@@ -48,23 +49,14 @@ export async function findClassesSemPreco(
 
   if (tabelasError) throw tabelasError;
 
-  const tabelasMap = new Map<string, { valor_matricula: number | null; valor_mensalidade: number | null }>();
-
-  (tabelas || []).forEach((t: Pick<FinanceiroTabelaRow, "curso_id" | "classe_id" | "valor_matricula" | "valor_mensalidade">) => {
-    const key = `${t.curso_id ?? ""}::${t.classe_id ?? ""}`;
-    tabelasMap.set(key, {
-      valor_matricula: t.valor_matricula ?? null,
-      valor_mensalidade: t.valor_mensalidade ?? null,
-    });
-  });
-
+  const tabelasMap=indexPriceScopes(tabelas??[]);
   const items: MissingPricingItem[] = [];
 
   (classes || []).forEach((cls: ClasseComCurso) => {
     const curso = cls.curso;
     if (!curso || curso.escola_id !== escolaId) return;
 
-    const tabela = tabelasMap.get(`${curso.id ?? ""}::${cls.id ?? ""}`);
+    const tabela = choosePrice(tabelasMap,curso.id,cls.id);
 
     const valorMatricula = Number(tabela?.valor_matricula ?? 0);
     const valorMensalidade = Number(tabela?.valor_mensalidade ?? 0);
