@@ -7,7 +7,7 @@ import { AlertTriangle, ArrowRight, CalendarDays, GraduationCap, Users, Wallet, 
 import { toast } from "sonner";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
-import { fetchSetupState, invalidateSetupStateCache, getOperationalBlockerAction, setupProgressFromBadges, } from "@/lib/setupStateClient";
+import { fetchSetupState, invalidateSetupStateCache, getOperationalBlockerLink, setupProgressFromBadges } from "@/lib/setupStateClient";
 import { isSchoolOperational, mergeSetupBlockers } from "@/lib/setupStateContract";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
@@ -143,17 +143,14 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
         {pending.length > 0 && <section className="space-y-3">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={16} className="text-amber-600" /> Pendências</h3>
           {pending.map((blocker, index) => {
-            const action = getOperationalBlockerAction(escolaParam, blocker, pathname);
-            // Preserve the existing automatic actions only for their previously exposed codes.
-            const existingAuto = state.blockers?.some(item => "code" in item && item.code === blocker.code);
+            const action = getOperationalBlockerLink(escolaParam, blocker, pathname);
+            const existingAuto = state.blockers?.some(item => item.code === blocker.code);
             const auto = existingAuto && blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY" ? "teachers" : existingAuto && blocker.code === "HORARIOS_PUBLISH_MISSING" ? "horarios" : null;
-            const link = action?.kind === "link" && action.href !== href("/admin/configuracoes/sistema")
-              ? action : action?.kind === "auto"
-                ? { href: href(action.action === "teachers" ? "/admin/professores" : "/horarios"), label: action.action === "teachers" ? "Gerir professores" : "Gerir horários" }
-                : null;
+            const link = action?.href !== href("/admin/configuracoes/sistema") ? action : null;
             return <div key={blocker.code ? blocker.code + ":" + index : index} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3">
               <div className="min-w-0 flex-1"><p className="text-sm font-medium">{blocker.title}</p>{blocker.detail && <p className="text-sm text-muted-foreground">{blocker.detail}</p>}</div>
               {link && <Link href={link.href} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium">{link.label}<ArrowRight size={16} /></Link>}
+              {!link && !auto && (blocker.code === "SCHOOL_STATUS_BLOCKED" || blocker.code === "PORTAL_ALUNO_DISABLED") && <span className="text-sm text-muted-foreground">Acção da equipa KLASSE</span>}
               {auto && <button type="button" disabled={resolving !== null} onClick={() => void resolve(auto)} className="rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50">{resolving === auto ? "A processar..." : auto === "teachers" ? "Auto-atribuir professores" : "Auto-gerar horários"}</button>}
             </div>;
           })}
