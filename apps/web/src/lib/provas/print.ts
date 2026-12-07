@@ -104,7 +104,8 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  const check=()=>{const ok=fits();notice.hidden=ok;notice.dataset.fitChecked="true";return ok;};
  button.addEventListener("click",()=>{if(check())window.print();});
  window.addEventListener("load",()=>{if(document.fonts)document.fonts.ready.then(check);else check();});})();`:'document.getElementById("print").addEventListener("click",()=>window.print());';
- const controls=options.nonce?'<div class="controls"><button id="print">Imprimir / Guardar PDF</button><span>Use papel A4. '+(options.recipients?esc(recipients.length)+' prova(s) neste lote. Imprima uma cópia do lote.':'Defina o número de cópias na impressora.')+'</span></div><script nonce="'+esc(options.nonce)+'">'+printHandler+'</script>':"";
+ const controls=options.nonce?'<div class="controls"><button id="print">Imprimir / Guardar PDF</button><span>Use papel A4. '+(options.recipients?esc(recipients.length)+' prova(s) neste lote. Imprima uma cópia do lote.':'Defina o número de cópias na impressora.')+'</span></div>':"";
+  const printScript=options.nonce?'<script nonce="'+esc(options.nonce)+'">'+printHandler+'</script>':"";
  const sheets=recipients.map(recipient=>'<article class="paper'+(onePage?' single-page':'')+'" data-layout="'+composition+'">'+(options.draft?'<p class="draft">RASCUNHO — NÃO DISTRIBUIR</p>':options.historical?'<p class="draft">REIMPRESSÃO HISTÓRICA</p>':'')+header(recipient)+blocks+'<footer class="screen-footer">'+esc(PROVA_FOOTER)+'</footer></article>').join("");
  return '<!doctype html><html lang="pt-AO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(prova.titulo)+'</title><style>'+
  `@page{size:A4;margin:${P.marginTop}mm ${P.marginRight}mm ${P.marginBottom}mm ${P.marginLeft}mm}\n @page{@bottom-left{content:"${PROVA_FOOTER}";font:8pt Arial,sans-serif;color:#555;vertical-align:middle}@bottom-right{content:"${recipients.length>1?"Página do lote ":"Página "}" counter(page) " de " counter(pages);font:8pt Arial,sans-serif;color:#555;vertical-align:middle}}
@@ -156,7 +157,7 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  .draft{text-align:center;color:#555;font-size:10pt;letter-spacing:.1em}
  @media screen and (max-width:600px){.paper:not(.fit-probe){min-height:0;margin:0 auto;padding:16px 12px}.paper:not(.fit-probe) .meta{gap:6px}.paper:not(.fit-probe):not(.single-page) .school{font-size:12pt}.paper:not(.fit-probe) .title{font-size:13pt}.paper:not(.fit-probe) .student{flex-wrap:wrap}.paper:not(.fit-probe) .student-line{min-width:50px}.paper:not(.fit-probe) .alternativas.duas-colunas{grid-template-columns:1fr}}
  @media print{body{background:#fff}.paper{display:block;width:auto;margin:0;padding:0;max-width:none;min-height:0}.paper.single-page{display:flow-root}.screen-footer{display:none}.controls,.fit-notice{display:none}.paper+.paper{break-before:page;page-break-before:always}}`+
- '</style></head><body>'+controls+fitNotice+logoDefs+figureDefs+'<main>'+sheets+'</main></body></html>';
+ '</style></head><body>'+controls+fitNotice+logoDefs+figureDefs+'<main>'+sheets+'</main>'+printScript+'</body></html>';
 }
 
 /** Independent writing sheet: no assessment, enrollment or academic snapshot is persisted. */
