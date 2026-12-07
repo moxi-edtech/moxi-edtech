@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -13,6 +13,7 @@ type Status = "loading" | "ready" | "invalid";
 export default function ResetPasswordPage() {
   const supabase = useMemo(() => createClient(), []);
   const [status, setStatus] = useState<Status>("loading");
+  const recoveryToken = useRef<string | null>(null);
   const [email, setEmail] = useState<string>("");
   const [nextPwd, setNextPwd] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -33,6 +34,16 @@ export default function ResetPasswordPage() {
   }, [supabase]);
 
   useEffect(() => {
+    // Fragments are not sent in HTTP requests. A scanner visiting the page cannot redeem this token.
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    if (fragment.has("token_hash")) {
+      recoveryToken.current = fragment.get("token_hash") ?? "";
+      window.history.replaceState(window.history.state, "", "/reset-password?recovery=1");
+    }
+    if (recoveryToken.current !== null || new URLSearchParams(window.location.search).has("recovery")) {
+      setStatus(recoveryToken.current && /^[A-Za-z0-9_-]{32,128}$/.test(recoveryToken.current) ? "ready" : "invalid");
+      return;
+    }
     let unsub: (() => void) | null = null;
     let timeout: NodeJS.Timeout | null = null;
 
@@ -105,12 +116,22 @@ export default function ResetPasswordPage() {
 
     try {
       setLoading(true);
+      const token = recoveryToken.current;
       const rotationResponse = await fetch("/api/auth/password-rotation", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "recovery", next: nextPwd }), cache: "no-store",
+        body: JSON.stringify(token ? { mode: "recovery", next: nextPwd, tokenHash: token } : { mode: "recovery", next: nextPwd }), cache: "no-store",
       });
       const rotation = await rotationResponse.json();
       if (!rotationResponse.ok) { setError(rotation.error || "Não foi possível alterar a senha."); return; }
+      if (token) {
+        if (rotation.reauthenticate !== true) { setError("Não foi possível confirmar a alteração."); return; }
+        recoveryToken.current = null;
+        // Clear browser cookies only; the server revokes the recovered account, not any unrelated browser identity.
+        setOk(rotation.revocationConfirmed ? "Senha definida com sucesso." : "Senha alterada. Entre novamente para confirmar o acesso.");
+        await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+        window.location.replace("/login");
+        return;
+      }
       if (!rotation.notRequired || rotation.sessionStale) {
         await fetch("/api/auth/logout", { method: "POST" });
         window.location.replace("/login");
@@ -127,7 +148,7 @@ export default function ResetPasswordPage() {
         void redirectWithSettledSession();
       }, 400);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError("Não foi possível alterar a senha. Tente novamente.");
     } finally {
       setLoading(false);
     }
