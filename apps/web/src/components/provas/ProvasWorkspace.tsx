@@ -11,7 +11,7 @@ import { mutateBlockFigure,FIGURE_MAX_PER_BLOCK,FIGURE_MAX_PER_EXAM,figureCount 
 import { prepareProvaFigure } from "@/lib/provas/figureUpload";
 import { mathMarkup } from "@/lib/provas/math";
 import { formatClasseProva } from "@/lib/provas/academicLabels";
-import { safeLogoData } from "@/lib/provas/branding";
+import { safeLogoData,safeProvaInstitution,type ProvaInstitution } from "@/lib/provas/branding";
 import { PROVA_PAPER,respostaLayout,apresentacoes,type Apresentacao,type RespostaFormato } from "@/lib/provas/layout";
 import { questionTemplate,placeholders,suggestedTypes,isQuestion,formatCotacao,blockNumbering,blockFieldLabel,questionTypes,structureTypes,structureLabels,structureHelp,groupSummaries,groupTitleInput,UNTITLED_GROUP,authoringProfiles,showAnswerSettings,alineaParentIndex,alineaInsertionIndex,questionFamily,moveChangesAlineaParent,blockEditorKind,questionInsertionIndex,supportInsertionIndex } from "@/lib/provas/questionTemplates";
 import { cotacaoStatus } from "@/lib/provas/cotacao";
@@ -103,14 +103,15 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   return()=>mq.removeEventListener("change",sync);
  },[teacherWizard]);
  const [distribution,setDistribution]=useState(false);
- const [branding,setBranding]=useState<{endpoint:string;logo:string|null}|null>(null),[brandingRetry,setBrandingRetry]=useState(0);
+ const [branding,setBranding]=useState<{endpoint:string;logo:string|null;institution:ProvaInstitution|null}|null>(null),[brandingRetry,setBrandingRetry]=useState(0);
  const logo=branding?.endpoint===endpoint?branding.logo:null;
+ const institution=branding?.endpoint===endpoint?branding.institution:null;
  const modalOpen=Boolean(form)||Boolean(onDismiss);
  useEffect(()=>{
   if(!modalOpen)return;
   setBranding(null);
   const controller=new AbortController();
-  fetch(endpoint+"?branding=1",{cache:"no-store",signal:controller.signal}).then(response).then(b=>{if(!controller.signal.aborted)setBranding({endpoint,logo:safeLogoData(b.logo)});}).catch(()=>{if(!controller.signal.aborted)setBranding({endpoint,logo:null});});
+  fetch(endpoint+"?branding=1",{cache:"no-store",signal:controller.signal}).then(response).then(b=>{if(!controller.signal.aborted)setBranding({endpoint,logo:safeLogoData(b.logo),institution:safeProvaInstitution(b.institution)});}).catch(()=>{if(!controller.signal.aborted)setBranding({endpoint,logo:null,institution:null});});
   return()=>controller.abort();
  },[endpoint,modalOpen,brandingRetry]);
  const [anos,setAnos]=useState<AnoProva[]>([]),[contextos,setContextos]=useState<ContextoProva[]>([]);
@@ -476,7 +477,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  <p className={"text-xs "+(cotacao.ready?"text-foreground":cotacaoMax!==null&&(cotacao.total>cotacaoMax||cotacao.qualitative&&cotacao.hasNumeric)?"text-destructive":"text-muted-foreground")}>{contextLoading?"A carregar escala…":cotacao.message}</p>
  {(!singleQuestion||preview)&&emptyGroups.length>0&&<p className="text-xs text-destructive">Sem perguntas: {emptyGroups.map(g=>g.label).join(", ")}. Complete os grupos antes de enviar para revisão.</p>}
  </div>}
-    {form&&(distribution&&selected?.estado==="aprovada"&&permissions?.distribute?<div className="space-y-3"><Button variant="outline" onClick={()=>setDistribution(false)}><Eye/> Consultar prova</Button><ProvasPrintPanel key={selected.id+":"+selected.versao} endpoint={endpoint} prova={selected}/></div>:preview||!canEdit?<div className="min-w-0 space-y-2"><h3 id="provas-review-heading" tabIndex={-1} className="sr-only">Pré-visualização da prova</h3>{branding?.endpoint!==endpoint?<p role="status" className="text-xs text-muted-foreground">A carregar logótipo institucional...</p>:!logo?<div role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Logótipo indisponível. <Button type="button" size="sm" variant="outline" onClick={()=>setBrandingRetry(v=>v+1)}>Recarregar logótipo</Button></div>:null}{permissions?.admin&&selected?.estado==="aprovada"&&<ProvasSchedulePanel key={selected.id+":"+selected.versao} endpoint={endpoint} prova={selected}/>}<iframe title="Pré-visualização A4 da prova" sandbox="" srcDoc={provaHtml(form,school,{draft:selected?.estado!=="aprovada"&&!(selected?.estado==="arquivada"&&selected.aprovado_em),logo})} className="h-[60dvh] min-h-40 w-full rounded-xl border border-border bg-background sm:h-[65vh]"/></div>:organizing?<ProvasOrderPanel blocks={form.conteudo} disabled={busy||Boolean(confirm)||discard} onMove={reorder}/>:richIndex!==null&&!inlineFormula&&form.conteudo[richIndex]?<RichQuestionEditor key={richIndex} block={form.conteudo[richIndex]} label={fieldLabel(richIndex)} startWithFormula={startFormula} disabled={busy||Boolean(confirm)||discard} onChange={part=>patch(richIndex,part)} onDone={finishRich}/>:
+    {form&&(distribution&&selected?.estado==="aprovada"&&permissions?.distribute?<div className="space-y-3"><Button variant="outline" onClick={()=>setDistribution(false)}><Eye/> Consultar prova</Button><ProvasPrintPanel key={selected.id+":"+selected.versao} endpoint={endpoint} prova={selected}/></div>:preview||!canEdit?<div className="min-w-0 space-y-2"><h3 id="provas-review-heading" tabIndex={-1} className="sr-only">Pré-visualização da prova</h3>{branding?.endpoint!==endpoint?<p role="status" className="text-xs text-muted-foreground">A carregar cabeçalho institucional...</p>:!(form.tipo_prova==="trimestral"?institution?.insignia:logo)?<div role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Imagem institucional indisponível. <Button type="button" size="sm" variant="outline" onClick={()=>setBrandingRetry(v=>v+1)}>Recarregar imagem</Button></div>:null}{permissions?.admin&&selected?.estado==="aprovada"&&<ProvasSchedulePanel key={selected.id+":"+selected.versao} endpoint={endpoint} prova={selected}/>}<iframe title="Pré-visualização A4 da prova" sandbox="" srcDoc={provaHtml(form,school,{draft:selected?.estado!=="aprovada"&&!(selected?.estado==="arquivada"&&selected.aprovado_em),logo,institution})} className="h-[60dvh] min-h-40 w-full rounded-xl border border-border bg-background sm:h-[65vh]"/></div>:organizing?<ProvasOrderPanel blocks={form.conteudo} disabled={busy||Boolean(confirm)||discard} onMove={reorder}/>:richIndex!==null&&!inlineFormula&&form.conteudo[richIndex]?<RichQuestionEditor key={richIndex} block={form.conteudo[richIndex]} label={fieldLabel(richIndex)} startWithFormula={startFormula} disabled={busy||Boolean(confirm)||discard} onChange={part=>patch(richIndex,part)} onDone={finishRich}/>:
    <div className="min-w-0 space-y-3 sm:space-y-5 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
     <div className={"rounded-xl border border-border bg-card p-3 sm:p-4 "+(inlineFormula?"hidden":teacherWizard&&step==="questions"?"hidden sm:block":"")}>
     <h3 id="provas-step-header" tabIndex={-1} className="sr-only">Cabeçalho da prova</h3>
