@@ -1,7 +1,7 @@
 import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 import { NextResponse } from "next/server"
 import { createRouteClient } from "@/lib/supabase/route-client"
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
+import { resolveSchoolStaffAccess } from "@/lib/auth/resolve-school-staff-access"
 import { hasAnyPermission, normalizePapel } from "@/lib/permissions"
 import { applyKf2ListInvariants } from "@/lib/kf2"
 
@@ -23,24 +23,14 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     const user = userRes?.user
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 })
 
-    const userEscolaId = await resolveEscolaIdForUser(supabase as any, user.id, escolaId)
-    if (!userEscolaId) {
-      return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 })
-    }
-
-    let vincQuery = supabase
-      .from("escola_users")
-      .select("papel, role")
-      .eq("user_id", user.id)
-      .eq("escola_id", userEscolaId)
-
-    vincQuery = applyKf2ListInvariants(vincQuery, { defaultLimit: 1, order: [{ column: 'created_at', ascending: false }] })
-
-    const { data: vinc, error: membershipError } = await vincQuery
-
-    const papelReq = normalizePapel(vinc?.[0]?.papel ?? (vinc?.[0] as any)?.role)
-    const allowed = hasAnyPermission(papelReq, ["criar_usuario", "editar_usuario"])
-    if (membershipError || !allowed || (secretaryOnly && !canManageSchoolSecretaries(papelReq))) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 })
+    const access = await resolveSchoolStaffAccess(supabase,user.id,escolaId)
+    if (!access) return NextResponse.json({ok:false,error:"Sem permissão"},{status:403})
+    const userEscolaId = access.escolaId
+    const papelReq = normalizePapel(access.papel)
+    if ((!access.globalActor && !hasAnyPermission(papelReq,["criar_usuario","editar_usuario"])) ||
+      (secretaryOnly && !canManageSchoolSecretaries(papelReq)))
+      return NextResponse.json({ok:false,error:"Sem permissão"},{status:403})
+    const restrictToSecretaries = secretaryOnly || (!access.globalActor && canManageSchoolSecretaries(papelReq))
 
     const queryClient = supabase as any
 
@@ -48,7 +38,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       .from("escola_users")
       .select("id, user_id, created_at, papel", secretaryOnly ? { count: "exact" } : {})
       .eq("escola_id", userEscolaId)
-      .in("papel", secretaryOnly ? ["secretaria"] : FUNCIONARIO_PAPEIS)
+      .in("papel", restrictToSecretaries ? ["secretaria"] : FUNCIONARIO_PAPEIS)
 
     vinculosQuery = applyKf2ListInvariants(vinculosQuery, {
       limit: pageSize,

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { recordAuditServer } from '@/lib/audit'
 import { hasPermission } from '@/lib/permissions'
-import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
+import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { buildInviteEmail, sendMail } from '@/lib/mailer'
 
@@ -23,21 +23,19 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const requesterId = userRes?.user?.id
     if (!requesterId) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
-    const userEscolaId = await resolveEscolaIdForUser(supabase as any, requesterId, escolaId)
-    if (!userEscolaId) {
-      return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
-    }
+    const access = await resolveSchoolStaffAccess(supabase, requesterId, escolaId)
+    if (!access) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
+    const userEscolaId = access.escolaId
+    const papelReq = access.papel
+    if (!access.globalActor && (!hasPermission(papelReq,'criar_usuario'))) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
 
-    const { data: vinc } = await supabase.from('escola_users').select('papel').eq('user_id', requesterId).eq('escola_id', userEscolaId).limit(1)
-    const papelReq = vinc?.[0]?.papel as any
-    if (!hasPermission(papelReq, 'criar_usuario')) return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
-    const lower = email.toLowerCase()
+    const lower = email.trim().toLowerCase()
 
     const list = await callAuthAdminJob(req, 'listUsers', { page: 1, perPage: 1000 })
     const user = list?.users?.find((u: any) => (u.email || '').toLowerCase() === lower)
     if (!user) return NextResponse.json({ ok: false, error: 'Usuário não encontrado' }, { status: 404 })
     const { data: target, error: targetError } = await supabase.from('escola_users').select('papel').eq('escola_id', userEscolaId).eq('user_id',user.id).maybeSingle()
-    if (targetError || !target || user.id === requesterId || (papelReq === 'admin_financeiro' && !['secretaria','professor'].includes(target.papel ?? ''))) return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
+    if (targetError || !target || user.id === requesterId || ['super_admin','global_admin'].includes(String(user.app_metadata?.role ?? '')) || (papelReq === 'admin_financeiro' && !['secretaria','professor'].includes(target.papel ?? ''))) return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
 
     let emailStatus: { attempted: boolean; ok: boolean; error?: string | null; via?: 'resend' | 'supabase' } = { attempted: false, ok: true }
 

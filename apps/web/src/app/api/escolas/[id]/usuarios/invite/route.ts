@@ -6,10 +6,10 @@ import { randomInt } from 'node:crypto'
 import type { Database } from '~types/supabase'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { recordAuditServer } from '@/lib/audit'
-import { hasPermission, mapPapelToGlobalRole, normalizePapel } from '@/lib/permissions'
+import { hasPermission, mapPapelToGlobalRole } from '@/lib/permissions'
 import { sanitizeEmail } from '@/lib/sanitize'
 import { papelEscolaSchema } from '@/lib/roles'
-import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
+import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { buildCredentialsEmail, buildInviteEmail, sendMail } from '@/lib/mailer'
 
@@ -51,41 +51,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const requesterId = userRes?.user?.id
     if (!requesterId) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
-    const userEscolaId = await resolveEscolaIdForUser(supabase as any, requesterId, escolaParam)
-    if (!userEscolaId)
-      return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
-
-    const escolaId = userEscolaId
-    const { data: vinc, error: membershipError } = await supabase
-      .from('escola_users')
-      .select('papel, role')
-      .eq('user_id', requesterId)
-      .eq('escola_id', userEscolaId)
-      .limit(1)
-
-    const papelReq = normalizePapel(vinc?.[0]?.papel ?? (vinc?.[0] as any)?.role)
-
+    const access = await resolveSchoolStaffAccess(supabase, requesterId, escolaParam)
+    if (!access) return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
+    const escolaId = access.escolaId
+    const papelReq = access.papel
     const secretaryOnly = canManageSchoolSecretaries(papelReq)
-    const { data: actorProfile, error: actorError } = await supabase.from('profiles').select('role,deleted_at').eq('user_id',requesterId).maybeSingle()
-    const isGlobal = !actorError && actorProfile && !actorProfile.deleted_at && ['super_admin','global_admin'].includes(actorProfile.role)
-    if (membershipError || actorError || !actorProfile || actorProfile.deleted_at || (body.scope === 'secretaria' && !secretaryOnly) || (!isGlobal && !hasPermission(papelReq,'criar_usuario')) || (secretaryOnly && papel !== 'secretaria'))
-      return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
-
-    // 4) Check school status
-    // -------------------------------
-    const { data: esc } = await supabase
-      .from('escolas')
-      .select('status')
-      .eq('id', escolaId)
-      .limit(1)
-
-    const status = esc?.[0]?.status
-    if (!status)
-      return NextResponse.json({ ok: false, error: 'Escola indisponível.' }, { status: 403 })
-    if (status === 'excluida')
-      return NextResponse.json({ ok: false, error: 'Escola excluída não permite convites.' }, { status: 400 })
-    if (status === 'suspensa')
-      return NextResponse.json({ ok: false, error: 'Escola suspensa por pagamento.' }, { status: 400 })
+    if ((body.scope === 'secretaria' && !secretaryOnly) || (!access.globalActor && !hasPermission(papelReq,'criar_usuario')) || (secretaryOnly && papel !== 'secretaria'))
+      return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
 
     // -------------------------------
     // 5) Check if user exists

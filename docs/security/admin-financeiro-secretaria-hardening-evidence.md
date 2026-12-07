@@ -1,0 +1,14 @@
+# PR #576 — hardening incremental e evidência
+
+Ambiente: klasse-homologacao (PostgreSQL 17). Produção apenas consultada, nunca alterada.
+
+- Primeira candidata: 16/16 verificações SQL após activar os guards.
+- Segunda candidata: 33/33 verificações SQL (DO com excepção final de rollback intencional ZX002). Inclui leitura própria/externa, autopromoção via profiles/vínculo, criação de administrador indevida, escola_administradores, troca de contexto, RPC directa, conta pendente sem tenant, criação atómica/idempotência SQL, actor revogado, edição/desactivação/reactivação por admin legítimo, remoção de sessão, restauração do papel exacto, alvo global e activação sem origem bloqueados.
+- Os testes usam role authenticated e claims sintéticos, não login real. Não inferir homologação HTTP.
+- Migrations no repositório seguem sequência lógica 20280126000000/20280126000100; aplicação incremental via MCP em homologação gerou versões 20261207042510 e 20261207043253. Reconciliar ledger antes de publicar; não reexecutar histórico.
+- Admin Financeiro permanece limitado à criação de Secretaria. Edição e estado de acesso são mantidos para administradores legitimamente autorizados pelo vínculo. Identidades compartilhadas, docentes/alunos com vínculos especializados, polos, fiscal e administradores principais ficam nos fluxos próprios; não há desactivação global implícita.
+- A suspensão de staff exclusivo é reversível por registo privado do vínculo; não aceitar e-mail avulso como prova de origem. O enum guest já era usado na API antiga mas faltava no banco.
+- Provisão Auth pendente sem contexto escolar: em falha de transporte não apagar automaticamente identidade que pode ter sido concluída. Requer reconciliação de contas pendentes não completadas e recuperação de acesso antes da promoção.
+- Inventário de escritores definer: confirmar_matricula_core; corrigir_nome_aluno_balcao; create_or_update_professor_academico; formacao_self_service_create_inscricao_internal; formacao_upsert_formando_profile; school_provisioning_admin_step; student_integrity_auth_bind; student_integrity_edit; update_teacher_details_atomic; update_teacher_self_contact_atomic; handle_new_user. O trigger directo não substitui a autorização de cada RPC definer. Onboarding finalize contém um writer legado best-effort de convites: homologar e reconciliar antes de merge.
+- Gate restante: HTTP autenticado real, regressão do provisionamento escolar/estudantil/docente e formação, revalidação de sessão/JWT já emitido em todos os planos, resends e concorrência. Ambiente local desta sessão não resolve o host Supabase (DNS); não usar produção para testes.
+- CI do commit 1ba65748: Auth Refresh Recovery, Route Segment Integrity, Migration Ledger Guard, Super Admin incremental, Connect provisioning e Portal Consolidation aprovados; full-schema replay e Academic Lifecycle Evidence com falhas, sem classificação definitiva da causa.

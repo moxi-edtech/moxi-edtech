@@ -6,7 +6,7 @@ import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { recordAuditServer } from '@/lib/audit'
 import { sanitizeEmail } from '@/lib/sanitize'
 import { papelEscolaSchema } from '@/lib/roles'
-import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
+import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
 
 const BodySchema = z.object({
   email: z.string().email(),
@@ -29,23 +29,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const requesterId = userRes?.user?.id
     if (!requesterId) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
-    const userEscolaId = await resolveEscolaIdForUser(supabase as any, requesterId, escolaId)
-    if (!userEscolaId) {
-      return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
-    }
-
-    const { data: vinc, error: membershipError } = await supabase.from('escola_users').select('papel').eq('user_id', requesterId).eq('escola_id', userEscolaId).maybeSingle()
-    const { data: profile, error: profileError } = await supabase.from('profiles').select('role,deleted_at').eq('user_id',requesterId).maybeSingle()
-    const globalActor = profile && !profile.deleted_at && ['super_admin','global_admin'].includes(profile.role)
-    const papelReq = vinc?.papel
-    if (membershipError || profileError || !profile || profile.deleted_at || (!globalActor && (!hasPermission(papelReq, 'editar_usuario') || papelReq === 'admin_financeiro')))
-      return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
-    // Bloqueia alteração de vínculos quando escola suspensa/excluída
-    const { data: esc } = await supabase.from('escolas').select('status').eq('id', userEscolaId).limit(1)
-    const status = (esc?.[0] as any)?.status as string | undefined
-    if (!status) return NextResponse.json({ok:false,error:'Escola indisponível.'},{status:403})
-    if (status === 'excluida') return NextResponse.json({ ok: false, error: 'Escola excluída não permite alterações de usuários.' }, { status: 400 })
-    if (status === 'suspensa') return NextResponse.json({ ok: false, error: 'Escola suspensa por pagamento. Regularize para alterar usuários.' }, { status: 400 })
+    const access = await resolveSchoolStaffAccess(supabase, requesterId, escolaId)
+    if (!access) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
+    const userEscolaId = access.escolaId
+    const papelReq = access.papel
+    if (!access.globalActor && (!hasPermission(papelReq,'editar_usuario') || papelReq === 'admin_financeiro')) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
 
     const result = await callAuthAdminJob(req, 'schoolStaffLifecycle', {
       actorId: requesterId, escolaId: userEscolaId, email: sanitizeEmail(email),
