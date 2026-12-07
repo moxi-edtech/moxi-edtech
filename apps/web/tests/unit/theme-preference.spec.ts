@@ -39,3 +39,11 @@ test("portais de aluno e professor mantêm tema claro sem afetar áreas administ
     assert.equal(isLightOnlyPortalPath(path), false, String(path));
   }
 });
+
+
+test("portal institucional público permanece claro sem alterar portais privados", () => {
+  assert.equal(isLightOnlyPortalPath("/escolas/colegio-zinga"), true);
+  assert.equal(isLightOnlyPortalPath("/escolas/colegio-zinga/"), true);
+  assert.equal(isLightOnlyPortalPath("/escola/colegio-zinga/admin"), false);
+  assert.equal(isLightOnlyPortalPath("/escolas/colegio-zinga/admin"), false);
+});
