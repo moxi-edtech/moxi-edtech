@@ -123,7 +123,7 @@ try{
  await page.setContent(provaHtml(compactProof,"Complexo Escolar Privado Adventista de Curtume",{singlePage:true,nonce:"curtume",institution:official,recipients:[one,two]}),{waitUntil:"load"});
  assert.equal(await page.locator(".single-page").count(),2);
  assert.equal(await page.locator(".paper").first().getAttribute("data-layout"),"compacta");
- await page.waitForFunction(()=>document.getElementById("fit-notice").hidden);
+ await page.waitForFunction(()=>document.getElementById("fit-notice").dataset.fitChecked==="true"&&document.getElementById("fit-notice").hidden);
  // Chromium honours explicit screen emulation even for page.pdf(); use physical print styles.
  await page.emulateMedia({media:"print"});
  assert.equal(await page.locator(".controls").isVisible(),false);
@@ -141,13 +141,13 @@ try{
  await page.emulateMedia({media:"screen"});
  await page.setViewportSize({width:390,height:844});
  await page.setContent(provaHtml(compactProof,"Complexo Escolar Privado Adventista de Curtume",{singlePage:true,nonce:"curtume-mobile",institution:official,recipients:[one,two]}),{waitUntil:"load"});
- await page.waitForFunction(()=>document.getElementById("fit-notice").hidden);
+ await page.waitForFunction(()=>document.getElementById("fit-notice").dataset.fitChecked==="true"&&document.getElementById("fit-notice").hidden);
  await page.evaluate(()=>{window.__printed=false;window.print=()=>{window.__printed=true;};});
  await page.getByRole("button",{name:"Imprimir / Guardar PDF"}).click();
  assert.equal(await page.evaluate(()=>window.__printed),true,"mobile uses the same A4 print geometry");
  await page.setViewportSize({width:1024,height:900});
  await page.setContent(provaHtml({...compactProof,conteudo},"Curtume",{singlePage:true,nonce:"overflow",institution:official}),{waitUntil:"load"});
- await page.waitForFunction(()=>!document.getElementById("fit-notice").hidden);
+ await page.waitForFunction(()=>document.getElementById("fit-notice").dataset.fitChecked==="true"&&!document.getElementById("fit-notice").hidden);
  await page.evaluate(()=>{window.__printed=false;window.print=()=>{window.__printed=true;};});
  await page.getByRole("button",{name:"Imprimir / Guardar PDF"}).click();
  assert.equal(await page.evaluate(()=>window.__printed),false,"overflow cannot open normal print dialog");
