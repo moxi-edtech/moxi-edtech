@@ -47,3 +47,28 @@ On f16883483a573b0bc3428a538c1da63fe47495c8: 6 workflows passed, KLASSE Portal C
 
 ## Release gate
 Keep #575 draft. Before production: close direct writes and legacy RPC bypass using existing canonical setup/transition/import authorities; review compatibility of direct callers, including the parallel year-close sprint; test DML denial for roles, cross-tenant and no-session cases and lifecycle positive controls on PostgreSQL 17; verify authenticated portal flow; confirm CI on latest head. Only then execute exact Zinga operation with reviewed snapshot, maintenance window, explicit opt-in, and repeat post-check. No automatic historical migration replay. No RLS change or deletion applied in production.
+
+## Authority hardening — subsequent implementation
+
+Candidate: `supabase/ops/candidate_academic_year_authority_575.sql`.
+Regression: `supabase/ops/tests/regression_academic_year_authority_575.sql`.
+
+- Exact installed definitions of the five affected functions were compared across the principal and homologation. The candidate preflight refuses source-definition drift, rather than overwriting unreviewed changes from another branch.
+- Direct year and period DML and TRUNCATE privileges are removed from PUBLIC, anon and authenticated; direct school-year SELECT and the existing tenant RLS remain. Privileged server/maintenance grants are retained. Old cutover V1 and V2 lose authenticated EXECUTE.
+- setup_active_ano_letivo no longer creates sessions or accepts rollback, arbitrary dates, deactivation, archived targets or pointer changes for an established school. It confirms the current session idempotently or activates a previously prepared MED session for first setup with no other sessions. Provisioning remains authoritative for the initial creation. Existing provisioning implementation already locks the school row.
+- The canonical MED applicator and the two current cutovers take the same school row lock before year locks. Cutover requires active origin, adjacent inactive unarchived target, current tenant and authorized actor, and repeats MED readiness before changing data. V3 raises before activation if the existing enrollment RPC returns errors. Retroactive path retains pending-history archival behavior.
+- The existing bulk-period RPC becomes a deadline-only writer for existing active school-wide periods. School admin/direction can edit deadlines; identity, dates, weights and official source remain immutable. Official preparation owns new periods. Legacy manual historical setup or repair must be explicitly handled by KLASSE's existing privileged reconciliation, not tenant self-service.
+- Calendar adjustments no longer write the year row. The old rotate, repair-names, DELETE and reassign endpoints return deterministic 410 without mutation (no indexed active callers found). The closure orchestrator calls the existing V3 RPC instead of two independent pointer updates. This deliberately consolidates the worker's activation with standard cutover including its existing enrollment logic; it requires a realistic enrollment/closure regression before release.
+
+### Verified on PostgreSQL 17.12 (rollback rehearsal)
+
+Executed the final candidate without its final COMMIT and the versioned regression in the same transaction in `klasse-homologacao`, then ROLLBACK. Result returned passed=true.
+- Direct INSERT, UPDATE, DELETE, TRUNCATE denied; legacy cutover EXECUTE denied; anon direct DML denied via ACL assertions.
+- Prior-year creation, rollback flag, changed dates, wrong tenant and generic setup bypass of standard transition denied.
+- Existing active setup is idempotent; deadline changes permitted, new periods and changed weight denied; prior deadline restored.
+- V3 transitions synthetic 2025 active to published 2026 target, rejects stale replay, leaves Beta unchanged.
+- Retroactive transition retains archive-with-pending state; MED preparation reuse and first activation succeed.
+- All fixture rows and temporary DDL changes rolled back. No production DDL/DML.
+
+### Remaining gates
+No production migration or deployment. The SQL is a staged incremental candidate, not yet registered as a CLI-generated migration (CLI unavailable in this execution). Do not merge only the frontend: deployment of compatible app + DB changes must be coordinated. CI on final commit pending; real enrollment promotion/rollback and concurrent transaction tests, authenticated HTTP and cross-branch reconciliation with ongoing year-end work remain. No claims of complete closure of all unrelated academic writers; direct calendar-event policy and historical import permissions require their own review if scope expands.
