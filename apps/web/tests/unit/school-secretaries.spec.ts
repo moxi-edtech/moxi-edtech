@@ -15,11 +15,11 @@ test("operations sidebar contains the staff area exactly once", () => {
   assert.equal(sidebarConfig.operacoes?.filter(item => item.href === "/escola/[escolaId]/operacoes/funcionarios").length, 1);
 });
 
-test("restricted invite does not resolve or update existing global identities", () => {
+test("restricted invite uses the guarded provisioning job and rejects existing identity", () => {
   const source = readFileSync(new URL("../../src/app/api/escolas/[id]/usuarios/invite/route.ts", import.meta.url), "utf8");
   assert.match(source, /secretaryOnly && papel !== 'secretaria'/);
-  assert.match(source, /secretaryOnly && userId/);
-  assert.match(source, /if \(!secretaryOnly && !userId\) \{\s*userId = await resolveExistingUserId/);
-  assert.match(source, /if \(!secretaryOnly\) await callAuthAdminJob\(req, 'updateUserById'/);
-  assert.match(source, /body.scope === 'secretaria' && !secretaryOnly/);
+  assert.match(source, /if \(userId\)/);
+  assert.match(source, /'completeSchoolStaffProvision'/);
+  assert.doesNotMatch(source, /'updateUserById'/);
+  assert.doesNotMatch(source, /'findUserByEmail'/);
 });

@@ -13,6 +13,7 @@ type AdminAction =
   | "inviteUserByEmail"
   | "updateUserById"
   | "updateTeacherEmail"
+  | "completeSchoolStaffProvision"
   | "upsertProfile"
   | "upsertEscolaUser"
   | "upsertEscolaAdministrador"
@@ -302,6 +303,15 @@ export async function POST(req: Request) {
           }, { status: 500 });
         }
         return NextResponse.json({ ok: true, data: { email: newEmail } });
+      }
+      case "completeSchoolStaffProvision": {
+        const { actorId, escolaId, userId, papel, nome, email, telefone } = payload as any;
+        const { error } = await (admin as any).rpc("complete_school_staff_provision_v1", {
+          p_actor_id: actorId, p_escola_id: escolaId, p_user_id: userId, p_papel: papel,
+          p_nome: nome, p_email: email, p_telefone: telefone ?? null,
+        });
+        if (error) return NextResponse.json({ ok: false, error: "School staff provisioning failed" }, { status: 403 });
+        return NextResponse.json({ ok: true, data: { userId } });
       }
       case "upsertProfile": {
         const { profile, onConflict } = payload as {
