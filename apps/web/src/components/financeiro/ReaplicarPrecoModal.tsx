@@ -12,6 +12,7 @@ export default function ReaplicarPrecoModal({escolaId,sessionId,tabelaId,classe,
   const [value,setValue]=useState(String(valorActual));
   const [scope,setScope]=useState<"future"|"all">("future");
   const [reason,setReason]=useState("");
+  const [startMonth,setStartMonth]=useState("");
   const [preview,setPreview]=useState<Preview|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -22,7 +23,7 @@ export default function ReaplicarPrecoModal({escolaId,sessionId,tabelaId,classe,
     if(lock.current||!valid||(!dry&&(!preview||(scope==="all"&&reason.trim().length<10))))return;
     lock.current=true;setBusy(true);setError("");
     try{
-      const res=await fetch("/api/financeiro/tabelas-mensalidade/apply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({escolaId,sessionId,tabelaId,valor:amount,scope,dry_run:dry,...(!dry?{token:preview?.token,motivo:reason.trim()}: {})})});
+      const res=await fetch("/api/financeiro/tabelas-mensalidade/apply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({escolaId,sessionId,tabelaId,valor:amount,scope,dry_run:dry,...(startMonth?{inicio_financeiro:startMonth+"-01"}:{}),...(!dry?{token:preview?.token,motivo:reason.trim()}: {})})});
       const data=await res.json().catch(()=>null);
       if(!res.ok||!data?.ok)throw new Error(data?.error||"Operação não confirmada.");
       if(dry){if(!data.token)throw new Error("Pré-visualização incompleta.");setPreview(data);}
@@ -35,6 +36,7 @@ export default function ReaplicarPrecoModal({escolaId,sessionId,tabelaId,classe,
       <p>Preço actual: <strong>{money(valorActual)}</strong></p>
       <label className="block space-y-1 font-medium">Novo valor mensal (Kz)<input className={field} inputMode="decimal" value={value} disabled={busy} onChange={e=>{setValue(e.target.value);setPreview(null);}}/></label>
       <fieldset className="space-y-2"><legend className="mb-2 font-medium">Que competências pretende incluir?</legend><label className="flex items-center gap-2"><input type="radio" checked={scope==="future"} disabled={busy} onChange={()=>{setScope("future");setPreview(null);}}/> Mês actual e meses futuros</label><label className="flex items-center gap-2"><input type="radio" checked={scope==="all"} disabled={busy} onChange={()=>{setScope("all");setPreview(null);}}/> Incluir competências anteriores elegíveis</label></fieldset>
+      <label className="block space-y-1 font-medium">Início da cobrança para matrículas ainda por configurar<input type="month" className={field} value={startMonth} disabled={busy} onChange={e=>{setStartMonth(e.target.value);setPreview(null);}}/><span className="block text-xs font-normal text-muted-foreground">Se não seleccionar o mês, estas matrículas continuam sem cobrança.</span></label>
       {scope==="all"&&<label className="block space-y-1 font-medium">Motivo da alteração<textarea className={field} maxLength={300} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/></label>}
       <p className="text-muted-foreground">Pagamentos, bolsas, descontos, documentos fiscais e cobranças em processamento não são alterados. O início de cobrança de cada matrícula é respeitado. Matrículas sem propinas podem receber os títulos em falta.</p>
       {preview&&<div role="status" className="space-y-2 rounded-xl border border-border bg-muted p-4"><p className="font-semibold">Impacto previsto</p><p>{preview.matched} propinas elegíveis</p><p>{preview.protected} propinas abertas protegidas</p><p>{preview.generation_enrollments??0} matrícula(s) sem propinas elegíveis para geração</p>{(preview.generation_protected??0)>0&&<p>{preview.generation_protected} matrícula(s) a rever</p>}<p>Variação dos títulos existentes: {money(preview.delta)}</p><p>Preço da classe: {money(preview.old_price)} → {money(preview.new_price)}</p></div>}
