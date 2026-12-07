@@ -101,6 +101,7 @@ export default function ConfirmarRematriculaPage() {
         total_inserted: json.results?.total_inserted ?? 0,
         total_skipped: json.results?.total_skipped ?? 0,
         total_finalizados: json.results?.total_finalizados ?? 0,
+        pendencias_financeiras: Array.isArray(json.results?.pendencias_financeiras) ? json.results.pendencias_financeiras : [],
         items,
         conclusoes,
       })
