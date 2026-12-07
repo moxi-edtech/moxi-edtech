@@ -577,7 +577,8 @@ export default function SuperAdminOnboardingPage() {
         workspace?.markChanged();
         return;
       }
-      if (resData.credentialsRecoveryRequired) toast.warning("Conta confirmada. Utilize a recuperação de senha se necessário.");
+      if (resData.welcomeEmailStatus === "queued") toast.success("Acesso preparado. E-mail registado para envio.");
+      else if (resData.credentialsRecoveryRequired) toast.info("Conta confirmada. Consulte o envio na ficha da escola.");
       if (resData.curriculumProvisioning?.ok === false || resData.provision?.academic_setup_pending) toast.warning("Escola registada. Configuração académica pendente.");
       else toast.success("Escola criada e preparada com sucesso.");
       if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
