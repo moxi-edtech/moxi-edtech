@@ -401,7 +401,7 @@ function SecretaryCardView({
               const signal = computeHealth(turma, null, ped);
               const isDraft = turma.status_validacao === "rascunho";
               const isSelected = selectedIds.has(turma.id);
-              const displayNome = formatTurmaNomeHumano(turma.nome ?? turma.turma_codigo, turma.curso_nome);
+              const displayNome = formatTurmaNomeHumano(turma);
 
               return (
                 <div key={turma.id} className={`
@@ -579,7 +579,7 @@ function TurmaRow({
   isSelected:     boolean;
   onToggleSelect: (id: string) => void;
 }) {
-  const safeNome  = formatTurmaNomeHumano(turma.nome ?? turma.turma_codigo, turma.curso_nome);
+  const safeNome  = formatTurmaNomeHumano(turma);
   const iniciais  = safeNome.substring(0, 2).toUpperCase();
   const isDraft   = turma.status_validacao === "rascunho";
   const signal    = computeHealth(turma, financeiro, pedagogico);
@@ -1338,6 +1338,7 @@ export default function TurmasListClient({
       if (filters.curso !== "todos" && t.curso_id !== filters.curso) return false;
       if (query) {
         const haystack = [
+          formatTurmaNomeHumano(t),
           t.nome,
           t.turma_codigo,
           t.curso_nome,
@@ -1854,7 +1855,7 @@ export default function TurmasListClient({
               <div>
                 <h3 className="font-bold text-lg text-foreground">Transferir alunos entre turmas</h3>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Origem: <span className="font-semibold text-foreground">{selectedTurmaForTransfer.nome ?? selectedTurmaForTransfer.turma_codigo}</span>
+                  Origem: <span className="font-semibold text-foreground">{formatTurmaNomeHumano(selectedTurmaForTransfer)}</span>
                   {" "}· {selectedTurmaForTransfer.ocupacao_atual ?? "—"} matrícula(s)
                 </p>
               </div>
@@ -1877,7 +1878,7 @@ export default function TurmasListClient({
                   <option value="">{transferCandidatesLoading ? "A carregar destinos..." : "Selecione a turma destino"}</option>
                   {transferTargetOptions.map((turma) => (
                     <option key={turma.id} value={turma.id}>
-                      {turma.nome ?? turma.turma_codigo}
+                      {formatTurmaNomeHumano(turma)}
                     </option>
                   ))}
                 </select>
