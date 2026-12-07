@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Calendar, CheckCircle, AlertCircle } from "lucide-react";
 import { formatTurmaDisplayName } from "@/utils/formatters";
@@ -11,6 +11,7 @@ type SessionOption = { id: string; nome: string; ano_letivo?: number | null; sta
 
 export function GerarMensalidadesModal({ escolaId }: { escolaId: string }) {
   const router = useRouter();
+  const requestKey=useRef<{scope:string;key:string}|null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
@@ -29,7 +30,7 @@ export function GerarMensalidadesModal({ escolaId }: { escolaId: string }) {
 
   async function loadSessions() {
     try {
-      const res = await fetch("/api/secretaria/school-sessions");
+      const res = await fetch("/api/secretaria/school-sessions?escolaId="+encodeURIComponent(escolaId));
       const json = await res.json();
       if (!res.ok || !json?.ok) return;
       const items: SessionOption[] = Array.isArray(json.data) ? json.data : [];
@@ -53,7 +54,7 @@ export function GerarMensalidadesModal({ escolaId }: { escolaId: string }) {
     }
     try {
       const res = await fetch(
-        `/api/secretaria/turmas-simples?session_id=${encodeURIComponent(sessionId)}`,
+        `/api/secretaria/turmas-simples?session_id=${encodeURIComponent(sessionId)}&escolaId=${encodeURIComponent(escolaId)}`,
           { cache: "no-store" }
       );
       const json = await res.json();
@@ -95,24 +96,21 @@ export function GerarMensalidadesModal({ escolaId }: { escolaId: string }) {
     setMsg("");
 
     try {
+      const scope = JSON.stringify([escolaId,selectedSession,ano,mes,turmaId]);
+      if(requestKey.current?.scope!==scope)requestKey.current={scope,key:crypto.randomUUID()};
       const res = await fetch("/api/financeiro/mensalidades/gerar", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          escolaId,
-          ano,
-          mes,
-          diaVencimento: 10,
-          turmaId: turmaId === "todas" ? null : turmaId,
-          sessionId: selectedSession,
-        }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": requestKey.current.key },
+        body: JSON.stringify({ escolaId, sessionId:selectedSession, ano_letivo:ano, mes_referencia:mes, ...(turmaId==="todas"?{}:{turma_id:turmaId}) }),
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Erro ao gerar mensalidades");
+      if (!res.ok || !data?.ok) throw new Error(data?.error || "Erro ao gerar mensalidades");
+      if(data.code==="MONTH_OUTSIDE_ACADEMIC_YEAR")throw new Error(data.message || "Competência fora da janela de cobrança.");
+      requestKey.current=null;
 
       setStatus("success");
-      setMsg(`Sucesso! ${data?.geradas ?? 0} mensalidades geradas/atualizadas.`);
+      setMsg(`Sucesso! ${data?.stats?.geradas ?? 0} mensalidades geradas/atualizadas.`);
       router.refresh();
       setTimeout(() => {
         setIsOpen(false);
@@ -160,7 +158,7 @@ export function GerarMensalidadesModal({ escolaId }: { escolaId: string }) {
           <select
             autoFocus
             value={selectedSession}
-            onChange={(e) => setSelectedSession(e.target.value)}
+            onChange={(e) => {setSelectedSession(e.target.value);setTurmaId("todas");}}
             className="w-full border-border border rounded-xl p-2 text-sm bg-card focus:ring-4 focus:ring-amber-400/20 focus:border-amber-400"
           >
             <option value="">Selecione uma sessão/ano</option>
@@ -183,7 +181,7 @@ export function GerarMensalidadesModal({ escolaId }: { escolaId: string }) {
             <input
               type="number"
               value={ano}
-              onChange={(e) => setAno(Number(e.target.value))}
+              readOnly
               className="w-full border-border border rounded-xl p-2 text-sm focus:ring-4 focus:ring-amber-400/20 focus:border-amber-400"
             />
           </div>
@@ -213,7 +211,7 @@ export function GerarMensalidadesModal({ escolaId }: { escolaId: string }) {
             value={turmaId}
             onChange={(e) => setTurmaId(e.target.value)}
             onFocus={() => {
-              if (turmas.length === 0) loadTurmas();
+              if (turmas.length === 0) loadTurmas(selectedSession);
             }}
             className="w-full border-border border rounded-xl p-2 text-sm bg-card focus:ring-4 focus:ring-amber-400/20 focus:border-amber-400"
           >
