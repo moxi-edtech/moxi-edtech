@@ -97,13 +97,13 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  const fitNotice=onePage?'<p id="fit-notice" class="fit-notice" role="status"'+(estimateOverflow?'':' hidden')+'>'+esc(SINGLE_PAGE_MESSAGE)+'</p>':"";
  // Measure the actual laid-out content at A4 body width before opening the native print dialog.
  // Historical copies remain accessible; no content is ever hidden in print.
- const printHandler=onePage&&!options.historical?`const button=document.getElementById("print"),notice=document.getElementById("fit-notice");
+ const printHandler=onePage&&!options.historical?`(()=>{const button=document.getElementById("print"),notice=document.getElementById("fit-notice");
  const fits=()=>{for(const paper of document.querySelectorAll("main > .paper")){
  const probe=paper.cloneNode(true);probe.classList.add("fit-probe");document.body.appendChild(probe);
  const overflow=probe.getBoundingClientRect().height>${(P.height-P.marginTop-P.marginBottom)*96/25.4}-2||probe.scrollWidth>probe.clientWidth+1;probe.remove();if(overflow)return false;}return true;};
- const check=()=>{const ok=fits();notice.hidden=ok;return ok;};
+ const check=()=>{const ok=fits();notice.hidden=ok;notice.dataset.fitChecked="true";return ok;};
  button.addEventListener("click",()=>{if(check())window.print();});
- window.addEventListener("load",()=>{if(document.fonts)document.fonts.ready.then(check);else check();});`:'document.getElementById("print").addEventListener("click",()=>window.print());';
+ window.addEventListener("load",()=>{if(document.fonts)document.fonts.ready.then(check);else check();});})();`:'document.getElementById("print").addEventListener("click",()=>window.print());';
  const controls=options.nonce?'<div class="controls"><button id="print">Imprimir / Guardar PDF</button><span>Use papel A4. '+(options.recipients?esc(recipients.length)+' prova(s) neste lote. Imprima uma cópia do lote.':'Defina o número de cópias na impressora.')+'</span></div><script nonce="'+esc(options.nonce)+'">'+printHandler+'</script>':"";
  const sheets=recipients.map(recipient=>'<article class="paper'+(onePage?' single-page':'')+'" data-layout="'+composition+'">'+(options.draft?'<p class="draft">RASCUNHO — NÃO DISTRIBUIR</p>':options.historical?'<p class="draft">REIMPRESSÃO HISTÓRICA</p>':'')+header(recipient)+blocks+'<footer class="screen-footer">'+esc(PROVA_FOOTER)+'</footer></article>').join("");
  return '<!doctype html><html lang="pt-AO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(prova.titulo)+'</title><style>'+
