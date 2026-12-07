@@ -716,6 +716,10 @@ BEGIN
       INTO v_result
     FROM public.rematricula_em_massa(p_escola_id, v_row.origem_turma_id, v_row.destino_turma_id);
 
+    IF jsonb_typeof(v_result.errors) IS DISTINCT FROM 'array'
+       OR jsonb_array_length(v_result.errors)<>0 THEN
+      RAISE EXCEPTION 'ACADEMIC_CUTOVER_ENROLMENT_FAILED' USING ERRCODE='23514';
+    END IF;
     v_processed_turmas := v_processed_turmas + 1;
     v_summary := v_summary || jsonb_build_array(jsonb_build_object(
       'origem_turma_id', v_row.origem_turma_id,
