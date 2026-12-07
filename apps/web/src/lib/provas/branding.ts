@@ -41,7 +41,7 @@ export function quarterlyInstitutionLines(value:unknown):string[]{
  if(provincia)lines.push("GOVERNO PROVINCIAL DE "+provincia.toLocaleUpperCase("pt"));
  if(municipio){
   const name=municipio.toLocaleUpperCase("pt");
-  const article=/^(CAZENGA|LOBITO|KILAMBA KIAXI|RANGEL|SAMBIZANGA|CAZENGA)$/.test(name)?"DO":/^(MAIANGA|QUIÇAMA|QUIBALA)$/.test(name)?"DA":"DE";
+  const article=/^(CAZENGA|LOBITO|KILAMBA KIAXI|RANGEL|SAMBIZANGA)$/.test(name)?"DO":/^(MAIANGA|QUIÇAMA|QUIBALA)$/.test(name)?"DA":"DE";
   lines.push("ADMINISTRAÇÃO MUNICIPAL "+article+" "+name);
  }
  lines.push("DIRECÇÃO DA EDUCAÇÃO");
