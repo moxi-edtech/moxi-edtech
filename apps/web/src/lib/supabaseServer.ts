@@ -5,6 +5,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import type { Database } from "~types/supabase";
 import {
   createSupabaseDebugFetch,
+  createAuthRefreshFetch,
   logSupabaseCookieSnapshot,
   normalizeSupabaseAuthCookies,
   resolveSharedCookieOptions,
@@ -68,17 +69,11 @@ export async function supabaseServer() {
 
   return createServerClient<Database>(url, anonKey, {
     cookieOptions: await resolveCookieOptions(),
-    ...(shouldDebug
-      ? {
-          global: {
-            fetch: createSupabaseDebugFetch({
-              label: "web_supabase_server",
-              requestPath,
-              cookies: requestCookies,
-            }),
-          },
-        }
-      : {}),
+    global: {
+      fetch: createAuthRefreshFetch(url, createSupabaseDebugFetch({
+        label: "web_supabase_server", requestPath, cookies: requestCookies,
+      })),
+    },
     cookies: buildCookieAdapter(cookieStore),
   });
 }
@@ -107,17 +102,11 @@ export async function supabaseServerTyped<TDatabase = Database>() {
 
   return createServerClient<TDatabase>(url, anonKey, {
     cookieOptions: await resolveCookieOptions(),
-    ...(shouldDebug
-      ? {
-          global: {
-            fetch: createSupabaseDebugFetch({
-              label: "web_supabase_server_typed",
-              requestPath,
-              cookies: requestCookies,
-            }),
-          },
-        }
-      : {}),
+    global: {
+      fetch: createAuthRefreshFetch(url, createSupabaseDebugFetch({
+        label: "web_supabase_server_typed", requestPath, cookies: requestCookies,
+      })),
+    },
     cookies: buildCookieAdapter(cookieStore),
   });
 }
@@ -143,17 +132,11 @@ export async function supabaseRouteClient<TDatabase = Database>() {
 
   return createServerClient<TDatabase>(url, anonKey, {
     cookieOptions: await resolveCookieOptions(),
-    ...(shouldDebug
-      ? {
-          global: {
-            fetch: createSupabaseDebugFetch({
-              label: "web_supabase_route_client",
-              requestPath,
-              cookies: requestCookies,
-            }),
-          },
-        }
-      : {}),
+    global: {
+      fetch: createAuthRefreshFetch(url, createSupabaseDebugFetch({
+        label: "web_supabase_route_client", requestPath, cookies: requestCookies,
+      })),
+    },
     cookies: buildMutableCookieAdapter(cookieStore),
   });
 }
