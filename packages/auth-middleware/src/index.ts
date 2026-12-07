@@ -177,6 +177,14 @@ export function getSupabaseAuthCookieConflicts(cookies: AuthCookieLike[]) {
     }));
 }
 
+// Serialized placeholder values are not session objects. Do not give them to GoTrue,
+ // which may try to attach a user to a primitive during session hydration.
+function isInvalidSessionLiteral(value: string): boolean {
+  const raw = value.trim();
+  const decoded = raw.startsWith("base64-") ? tryDecodeBase64Url(raw.slice(7))?.trim() : raw;
+  return decoded != null && /^(?:undefined|null|"undefined"|"null")$/i.test(decoded);
+}
+
 export function normalizeSupabaseAuthCookies<T extends AuthCookieLike>(cookies: T[]): T[] {
   const grouped = new Map<string, {
     baseCookies: T[];
@@ -210,7 +218,7 @@ export function normalizeSupabaseAuthCookies<T extends AuthCookieLike>(cookies: 
 
     const validBaseCookies = baseCookies.filter(c => {
       const val = (c.value ?? "").trim();
-      return val !== "" && val !== "base64-";
+      return val !== "" && val !== "base64-" && !isInvalidSessionLiteral(val);
     });
 
     const validChunks = chunks.filter(ch => {
@@ -265,6 +273,8 @@ export function normalizeSupabaseAuthCookies<T extends AuthCookieLike>(cookies: 
       );
     }
 
+    if (isInvalidSessionLiteral(reconstructedValue)) continue;
+
     if (selectedSource === "chunks") {
       normalized.push({
         name: baseName,
@@ -276,7 +286,7 @@ export function normalizeSupabaseAuthCookies<T extends AuthCookieLike>(cookies: 
         value: reconstructedValue,
       } as T);
     } else {
-      if (baseCookies.length > 0) {
+      if (baseCookies.length > 0 && !isInvalidSessionLiteral(baseCookies[0].value)) {
         normalized.push(baseCookies[0]);
       }
     }
