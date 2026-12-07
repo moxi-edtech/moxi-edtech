@@ -99,3 +99,19 @@ test("teacher grading and calendar preserve their operational logic with the can
   assert.match(grade, /const notasBloqueadas = !gradeAvailability.canWrite/);
   assert.match(calendar, /<ProfessorCalendarSkeleton/);
 });
+
+test("pricing and catalogue share a canonical workspace; old routes redirect",()=>{
+ const workspace=code("app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx");
+ assert.match(workspace,/<CatalogoTaxasClient/);
+ assert.match(workspace,/canManageCatalog/);
+ for(const portal of ["admin","operacoes"]){
+  const alias=code("app/escola/[id]/(portal)/"+portal+"/configuracoes/mensalidades/page.tsx");
+  assert.match(alias,/redirect\(/);assert.match(alias,/financeiro\/tabelas-mensalidade/);
+  assert.doesNotMatch(alias,/PrecosClient/);
+ }
+ const catalog=code("components/financeiro/CatalogoTaxasClient.tsx");
+ assert.doesNotMatch(catalog,/Math\.max\(0, Number/);
+ assert.match(catalog,/failed\.push/);
+ const pricing=code("components/financeiro/PropinasPrecosClient.tsx");
+ assert.match(pricing,/defaultRule/);
+});

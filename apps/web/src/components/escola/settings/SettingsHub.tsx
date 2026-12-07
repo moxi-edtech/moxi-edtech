@@ -164,7 +164,7 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
     { id: "turmas", label: "Turmas", icon: Users, href: portalHref("/admin/configuracoes/turmas") },
     { id: "horarios", label: "Horários", icon: CalendarCheck, href: portalHref("/horarios/quadro") },
     { id: "financeiro", label: "Financeiro · Políticas", icon: Wallet, href: portalHref("/admin/configuracoes/financeiro") },
-    { id: "mensalidades", label: "Mensalidades & Emolumentos", icon: Landmark, href: portalHref("/admin/configuracoes/mensalidades") },
+    { id: "mensalidades", label: "Taxas e propinas", icon: Landmark, href: portalHref("/financeiro/tabelas-mensalidade") },
     { id: "assinatura", label: "Assinatura Klasse", icon: CreditCard, href: portalHref("/admin/configuracoes/assinatura") },
     { id: "comunicacao", label: "Comunicação", icon: MessageSquare, href: portalHref("/admin/configuracoes/comunicacao") },
     { id: "fluxos", label: "Fluxos", icon: Layers, href: portalHref("/admin/configuracoes/fluxos") },
