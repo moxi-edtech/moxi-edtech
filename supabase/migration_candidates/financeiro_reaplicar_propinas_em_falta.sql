@@ -42,7 +42,7 @@ begin
     public.is_turma_classe_exame(t.id) as is_classe_exame
   into v_turma
   from public.turmas t
-  where t.id = v_matricula.turma_id;
+  where t.id = v_matricula.turma_id and t.escola_id = v_matricula.escola_id;
 
   if v_turma.curso_id is null and v_turma.classe_id is null then
     raise exception 'Turma não encontrada para matrícula.';
@@ -81,30 +81,33 @@ begin
   v_mes_final := date_trunc('month', v_data_fim)::date;
 
   with regras as (
-    select ft.id, ft.valor_mensalidade, ft.dia_vencimento, 1 as prioridade
+    select ft.id, ft.valor_mensalidade, ft.dia_vencimento, ft.session_id, 1 as prioridade
     from public.financeiro_tabelas ft
     where ft.escola_id = v_matricula.escola_id
       and ft.ano_letivo = v_matricula.ano_letivo
+      and (ft.session_id = v_turma.ano_letivo_id or ft.session_id is null)
       and ft.curso_id = v_turma.curso_id
       and ft.classe_id = v_turma.classe_id
     union all
-    select ft.id, ft.valor_mensalidade, ft.dia_vencimento, 2
+    select ft.id, ft.valor_mensalidade, ft.dia_vencimento, ft.session_id, 2
     from public.financeiro_tabelas ft
     where ft.escola_id = v_matricula.escola_id
       and ft.ano_letivo = v_matricula.ano_letivo
+      and (ft.session_id = v_turma.ano_letivo_id or ft.session_id is null)
       and ft.curso_id = v_turma.curso_id
       and ft.classe_id is null
     union all
-    select ft.id, ft.valor_mensalidade, ft.dia_vencimento, 3
+    select ft.id, ft.valor_mensalidade, ft.dia_vencimento, ft.session_id, 3
     from public.financeiro_tabelas ft
     where ft.escola_id = v_matricula.escola_id
       and ft.ano_letivo = v_matricula.ano_letivo
+      and (ft.session_id = v_turma.ano_letivo_id or ft.session_id is null)
       and ft.curso_id is null
       and ft.classe_id is null
   ), escolhida as (
     select id, valor_mensalidade, dia_vencimento
     from regras
-    order by prioridade
+    order by prioridade, (session_id is not null) desc, id
     limit 1
   )
   select id, coalesce(valor_mensalidade, 0), coalesce(dia_vencimento, 10)
