@@ -121,6 +121,10 @@ const nextConfig = {
   
   // Suas configurações existentes
   outputFileTracingRoot: path.join(__dirname, "../.."),
+  outputFileTracingIncludes: {
+    "/api/escola/*/provas": ["./public/insignia_med.png"],
+    "/api/escola/*/provas/print": ["./public/insignia_med.png"],
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },
