@@ -369,20 +369,20 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
         </div>
         <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Candidatura recebida</h1>
         {submissionStatus === "lista_espera" ? (
-          <p className="mt-4 max-w-xl text-lg font-medium leading-relaxed text-slate-600">
+          <p className="mt-4 max-w-xl text-lg font-medium leading-relaxed text-muted-foreground">
             Obrigado, <span className="font-bold">{formData.nome_completo}</span>. A classe selecionada está lotada no momento, mas sua candidatura entrou para a <b>Lista de Espera</b>.
           </p>
         ) : (
-          <p className="mt-4 max-w-xl text-lg font-medium leading-relaxed text-slate-600">
+          <p className="mt-4 max-w-xl text-lg font-medium leading-relaxed text-muted-foreground">
             Obrigado, <span className="font-bold">{formData.nome_completo}</span>. {isPreCandidatura ? "Sua pré-candidatura foi registrada com sucesso." : "Sua intenção de matrícula foi registrada com sucesso."}
           </p>
         )}
 
         <div className="mx-auto mt-8 w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-sm">
-          <p className="text-xs font-black uppercase tracking-widest text-slate-400">Protocolo de Referência</p>
+          <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Protocolo de Referência</p>
           <p className="mt-2 break-all font-mono text-2xl font-semibold tracking-tight text-foreground">{protocolo}</p>
           <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(protocolo); setCopiedProtocol(true); } catch { setCopiedProtocol(false); } }} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium text-foreground"><Copy size={16} /> {copiedProtocol ? "Copiado" : "Copiar protocolo"}</button>
-          <div className="mt-6 border-t border-slate-100 pt-6">
+          <div className="mt-6 border-t border-border pt-6">
             <Link
               href={`/admissoes/${config.escola.slug}/consultar`}
               className="flex items-center justify-center gap-2 rounded-xl bg-[var(--school-accent)] px-6 py-3 text-sm font-semibold text-[var(--school-accent-fg)] transition hover:brightness-95"
@@ -390,7 +390,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
               <ShieldCheck size={18} />
               Acompanhar candidatura
             </Link>
-            <p className="mt-4 text-[11px] text-slate-500 leading-relaxed italic">
+            <p className="mt-4 text-[11px] text-muted-foreground leading-relaxed italic">
               * Guarde este código para acompanhar o status da sua vaga.
             </p>
           </div>
@@ -400,8 +400,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           <div className="flex gap-3 rounded-xl border border-emerald-950/10 bg-[#fff8ec] p-4 text-left">
             <Clock className="shrink-0 text-emerald-700" size={20} />
             <div>
-              <p className="text-sm font-black text-slate-950">O que acontece agora?</p>
-              <p className="mt-1 text-xs font-medium leading-relaxed text-slate-600">
+              <p className="text-sm font-black text-foreground">O que acontece agora?</p>
+              <p className="mt-1 text-xs font-medium leading-relaxed text-muted-foreground">
                 {isPreCandidatura
                   ? "A secretaria analisará seu interesse e entrará em contato quando o próximo período de admissões estiver preparado."
                   : <>A secretaria analisará seus dados. Se aprovado, você receberá uma <b>Reserva de Vaga</b> e poderá enviar o comprovativo de pagamento diretamente por aqui.</>}
@@ -412,7 +412,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
         <button
           onClick={() => window.location.reload()}
-          className="mt-12 text-sm font-bold text-slate-400 hover:text-slate-600 underline underline-offset-4"
+          className="mt-12 text-sm font-bold text-muted-foreground hover:text-muted-foreground underline underline-offset-4"
         >
           Iniciar outra candidatura
         </button>
@@ -528,7 +528,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           {step === 2 && (
             <div className="space-y-6">
               <div className="space-y-4 sm:space-y-6">
-                <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-3 border-b border-border pb-4">
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted text-[var(--school-heading)]">
                     <User size={20} />
                   </div>
@@ -664,8 +664,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           {/* NOVO PASSO 2: RESPONSÁVEL */}
           {step === 3 && (
             <div className="space-y-6 animate-klasse-fade-in">
-              <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-400">
+              <div className="flex items-center gap-3 border-b border-border pb-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-muted-foreground">
                   <User size={20} />
                 </div>
                 <h3 className="text-xl font-semibold text-foreground">Dados do Responsável</h3>
@@ -752,8 +752,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           {/* NOVO PASSO 3: DOCUMENTAÇÃO */}
           {step === 4 && (
             <div className="space-y-6 animate-klasse-fade-in">
-              <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-400">
+              <div className="flex items-center gap-3 border-b border-border pb-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-muted-foreground">
                   <FileText size={20} />
                 </div>
                 <h3 className="text-xl font-semibold text-foreground">
@@ -761,7 +761,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 </h3>
               </div>
 
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-muted-foreground">
                 {requiredDocumentIds.size > 0
                   ? "Por favor, anexe os documentos obrigatórios para prosseguir."
                   : "Anexar documentos agora ajuda a agilizar a análise da sua inscrição."
@@ -813,8 +813,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           {/* NOVO PASSO 4: RESUMO */}
           {step === 5 && (
             <div className="space-y-6 animate-klasse-fade-in">
-              <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 text-slate-400">
+              <div className="flex items-center gap-3 border-b border-border pb-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-muted text-muted-foreground">
                   <ShieldCheck size={20} />
                 </div>
                 <h3 className="text-xl font-semibold text-foreground">Resumo da Inscrição</h3>
@@ -823,30 +823,30 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
               <div className="grid gap-4 rounded-xl bg-muted p-4 sm:p-6">
                 <div className="grid gap-6 md:grid-cols-2">
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Aluno</p>
-                    <p className="text-sm font-black text-slate-900">{formData.nome_completo}</p>
-                    <p className="text-xs text-slate-500">{formData.email || "Sem e-mail"}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Aluno</p>
+                    <p className="text-sm font-black text-foreground">{formData.nome_completo}</p>
+                    <p className="text-xs text-muted-foreground">{formData.email || "Sem e-mail"}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Responsável</p>
-                    <p className="text-sm font-black text-slate-900">{formData.responsavel_nome}</p>
-                    <p className="text-xs text-slate-500">{formData.responsavel_contato}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Responsável</p>
+                    <p className="text-sm font-black text-foreground">{formData.responsavel_nome}</p>
+                    <p className="text-xs text-muted-foreground">{formData.responsavel_contato}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Nível de ensino</p>
-                    <p className="text-sm font-black text-slate-900">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Nível de ensino</p>
+                    <p className="text-sm font-black text-foreground">
                       {config.cursos.find(c => c.id === formData.curso_id)?.nome}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Classe / Turno</p>
-                    <p className="text-sm font-black text-slate-900">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Classe / Turno</p>
+                    <p className="text-sm font-black text-foreground">
                       {config.classes.find(item => item.id === formData.classe_id)?.nome || "Sem preferência"}
                       {formData.turno ? ` (${formatTurnoDisplay(formData.turno)})` : ""}
                     </p>
                   </div>
                   <div className="col-span-full">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Documentos Anexados</p>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Documentos Anexados</p>
                     <div className="mt-1 flex flex-wrap gap-2">
                       {Object.keys(formData.documentos).length > 0 ? (
                         Object.keys(formData.documentos).map(k => (
@@ -856,7 +856,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                           </span>
                         ))
                       ) : (
-                        <span className="text-xs text-slate-400 italic">Nenhum documento anexado</span>
+                        <span className="text-xs text-muted-foreground italic">Nenhum documento anexado</span>
                       )}
                     </div>
                   </div>
@@ -901,12 +901,12 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
         </form>
 
         {/* Footer & Support */}
-        <div className="border-t border-slate-100 bg-slate-50 p-4 sm:p-8">
+        <div className="border-t border-border bg-muted p-4 sm:p-8">
           <div className="flex flex-col md:flex-row items-center justify-between gap-6">
             {whatsappNumber ? (
               <div className="text-center md:text-left">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Precisa de ajuda?</p>
-                <p className="text-sm text-slate-600">Fale diretamente com nossa secretaria</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Precisa de ajuda?</p>
+                <p className="text-sm text-muted-foreground">Fale diretamente com nossa secretaria</p>
               </div>
             ) : (
               <div />
@@ -928,8 +928,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                  </>
                )}
                <div className="text-center md:text-left">
-                 <p className="text-[8px] font-bold uppercase tracking-widest text-slate-400">Tecnologia por</p>
-                 <p className="text-[10px] font-black text-slate-900 uppercase tracking-tighter">Plataforma Klasse</p>
+                 <p className="text-[8px] font-bold uppercase tracking-widest text-muted-foreground">Tecnologia por</p>
+                 <p className="text-[10px] font-black text-foreground uppercase tracking-tighter">Plataforma Klasse</p>
                </div>
             </div>
           </div>
