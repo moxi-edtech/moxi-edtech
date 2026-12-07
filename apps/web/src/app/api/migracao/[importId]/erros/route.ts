@@ -23,6 +23,39 @@ export async function GET(request: Request, { params }: { params: Promise<{ impo
   if (lookupError) return NextResponse.json({ error: "Não foi possível consultar a importação." }, { status: 500 });
   if (!item) return NextResponse.json({ error: "Importação não encontrada nesta escola." }, { status: 404 });
 
+  // A complete, tenant-scoped export. Preview remains bounded.
+  if (new URL(request.url).searchParams.get("format") === "csv") {
+    const rows: string[] = ["Linha;Campo;Motivo e correcção"];
+    const cell = (value: unknown) => {
+      let text = String(value ?? "");
+      // Prevent spreadsheet formula injection, including whitespace-prefixed formulas.
+      if (/^[\s\uFEFF]*[=+@-]/.test(text) || /^[\t\r\n]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const size = 500;
+    for (let start = 0; ; start += size) {
+      const { data: page, error: pageError } = await supabase
+        .from("import_errors")
+        .select("row_number,column_name,message")
+        .eq("import_id", importId)
+        .order("row_number", { ascending: true })
+        .order("id", { ascending: true })
+        .range(start, start + size - 1);
+      if (pageError) return NextResponse.json({ error: "Não foi possível exportar o relatório." }, { status: 500 });
+      for (const item of page ?? []) {
+        rows.push([item.row_number, item.column_name, item.message].map(cell).join(";"));
+      }
+      if (!page || page.length < size) break;
+    }
+    return new Response("\uFEFF" + rows.join("\r\n"), {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="linhas-rejeitadas.csv"',
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
+
   const { data, error } = await supabase
     .from("import_errors")
     .select("row_number,column_name,message,raw_value")
