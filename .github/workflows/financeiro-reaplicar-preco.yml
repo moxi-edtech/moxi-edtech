@@ -1,0 +1,31 @@
+name: Financeiro repricing — PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - 'supabase/migration_candidates/financeiro_reaplicar_preco_v1.sql'
+      - 'supabase/ops/tests/financeiro_reaplicar_preco*'
+      - 'supabase/ops/tests/atomic_enrollment_tuition_sync.sql'
+      - '.github/workflows/financeiro-reaplicar-preco.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: financeiro_repreco_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d financeiro_repreco_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/financeiro_repreco_test
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash supabase/ops/tests/financeiro_reaplicar_preco_concurrency.sh
