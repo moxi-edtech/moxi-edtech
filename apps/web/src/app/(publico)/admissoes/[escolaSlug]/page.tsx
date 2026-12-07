@@ -6,6 +6,7 @@ import { PublicHeader } from "./components/PublicHeader";
 import { FloatingSupport } from "./components/FloatingSupport";
 import { AdmissionForm, type AdmissionConfig } from "./AdmissionForm";
 import { Metadata } from "next";
+import { resolvePublicSchoolTheme } from "@/lib/school-public-theme";
 import type { Json } from "~types/supabase";
 import {
   getAnoLetivoAdmissoesFromConfig,
@@ -98,7 +99,7 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
   }
 
   // 2. Fetch public config and data in parallel
-  const [escolaRes, anosRes, cursosRes, classesRes, turmasRes] = await Promise.all([
+  const [escolaRes, anosRes, cursosRes, classesRes, turmasRes, paletteRes] = await Promise.all([
     supabase
       .from("escolas")
       .select("id, nome, logo_url, cor_primaria, status, config_portal_admissao")
@@ -172,7 +173,7 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
       </div>
     );
   }
-  if (anosRes.error || cursosRes.error || classesRes.error || turmasRes.error) {
+  if (anosRes.error || cursosRes.error || classesRes.error || turmasRes.error || paletteRes.error) {
     throw new Error("Não foi possível carregar a configuração de admissões.");
   }
   const turmasAtivas = (turmasRes.data || []).filter((turma) => {
@@ -186,6 +187,7 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
       nome: escolaRes.data.nome,
       logo_url: escolaRes.data.logo_url,
       cor_primaria: escolaRes.data.cor_primaria,
+      website_palette: paletteRes.data ?? undefined,
       slug: slug || escolaSlug,
       config_portal: parseConfigPortal(escolaRes.data.config_portal_admissao) ?? undefined,
     },
@@ -223,8 +225,9 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
     );
   }
 
+  const theme = resolvePublicSchoolTheme(config.escola.cor_primaria, config.escola.website_palette);
   return (
-    <div className="min-h-screen bg-slate-50 relative">
+    <div className="min-h-screen bg-muted relative" style={{ "--school-primary": theme.primary, "--school-primary-fg": theme.primaryForeground, "--school-accent": theme.accent, "--school-accent-fg": theme.accentForeground, "--school-footer": theme.footer, "--school-footer-fg": theme.footerForeground, "--school-heading": theme.heading } as React.CSSProperties}>
       <PublicHeader config={config} />
       <main className="pb-16">
         <AdmissionForm config={config} />
