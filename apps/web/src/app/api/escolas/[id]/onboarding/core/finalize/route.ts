@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { randomUUID } from "crypto"
+import { createHash } from "crypto"
 import { supabaseServer } from "@/lib/supabaseServer"
 import type { Database, TablesInsert } from "~types/supabase"
 import { mapPapelToGlobalRole } from "@/lib/permissions"
@@ -8,7 +8,7 @@ import { recordAuditServer } from "@/lib/audit"
 import { buildCredentialsEmail, buildOnboardingEmail, sendMail } from "@/lib/mailer"
 import { z } from 'zod'
 import { hasPermission } from "@/lib/permissions"
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
+import { assertEscolaAccessAndPermissions } from "@/lib/api/assertEscolaAccessAndPermissions"
 import { invalidateEscolaSlugCache } from "@/lib/tenant/resolveEscolaParam"
 import { supabaseServerRole } from "@/lib/supabaseServerRole"
 import { buildBaseHorarioAssignments } from "@/lib/horarios/buildBaseHorarioAssignments"
@@ -108,33 +108,32 @@ function buildDefaultSlots(escolaId: string, turnoId: string) {
   return slots
 }
 
-async function autoPrepareOperationalBase(supabase: any, escolaId: string) {
+async function autoPrepareOperationalBase(supabase: any, escolaId: string, sessionId: string) {
   let professoresAutoAtribuidos = 0
   let cargasAutoCorrigidas = 0
   const horariosPublicadosTurmas: string[] = []
   const horariosPendentesTurmas: string[] = []
 
-  const { data: teacherData } = await supabase.rpc('auto_assign_school_teachers_by_specialty', {
-    p_escola_id: escolaId,
-  })
-  professoresAutoAtribuidos = Number(teacherData?.assigned_count || 0)
+  // The legacy matcher searches the teacher's name, not a verified specialty.
+  // Do not create unverified assignments during academic provisioning.
 
   const { data: turmas, error: turmasErr } = await supabase
     .from('turmas')
     .select('id, nome, turno')
-    .eq('escola_id', escolaId)
+    .eq('escola_id', escolaId).eq('ano_letivo_id', sessionId)
 
   if (turmasErr) {
     throw new Error(`Erro ao preparar horários: ${turmasErr.message}`)
   }
 
   for (const turma of turmas || []) {
-    const { data: cargas } = await supabase.rpc('horario_auto_configurar_cargas', {
+    const { data: cargas, error: cargasError } = await supabase.rpc('horario_auto_configurar_cargas', {
       p_escola_id: escolaId,
       p_turma_id: turma.id,
       p_strategy: 'preset_then_default',
       p_overwrite: false,
     })
+    if (cargasError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
     cargasAutoCorrigidas += Array.isArray(cargas) ? cargas.length : 0
 
     const { data: publishedVer } = await supabase
@@ -281,92 +280,25 @@ export async function POST(
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 })
     }
 
-    const resolvedEscolaId = await resolveEscolaIdForUser(sserver as any, user.id, escolaId)
-    if (!resolvedEscolaId) {
-      return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 })
+    const access = await assertEscolaAccessAndPermissions({
+      client: sserver as any, userId: user.id, requestedEscolaId: escolaId,
+      requiredPermissions: ['configurar_escola'],
+      route: '/api/escolas/[id]/onboarding/core/finalize',
+    })
+    if (!access.ok) return NextResponse.json({ ok: false, error: access.error }, { status: access.status })
+    const escolaIdResolved = access.escolaId
+    const globalAdmin = access.profileRole === 'super_admin' || access.profileRole === 'global_admin'
+    if (!globalAdmin && !hasPermission(access.escolaPapel as any, 'configurar_escola')) {
+      const { data: explicitAdmin, error: adminLinkError } = await sserver.from('escola_administradores')
+        .select('user_id').eq('escola_id', escolaIdResolved).eq('user_id', user.id).limit(1)
+      if (adminLinkError || !explicitAdmin?.length) return NextResponse.json({ ok: false, error: 'Sem permissão para finalizar a configuração.' }, { status: 403 })
     }
-    const escolaIdResolved = resolvedEscolaId
-    const { data: escolaInfo } = await sserver
-      .from('escolas')
-      .select('slug')
-      .eq('id', escolaIdResolved)
-      .maybeSingle()
-    const oldSlug = escolaInfo?.slug ?? null
-    const escolaParam = escolaInfo?.slug ? String(escolaInfo.slug) : escolaIdResolved
-
-    // 2) Authorization: must have configurar_escola permission linked to this escola
-    let authorized = false
-    let nextPath: string | null = null
-    try {
-      const { data: vinc } = await sserver
-        .from("escola_users")
-        .select("papel")
-        .eq("escola_id", escolaIdResolved)
-        .eq("user_id", user.id)
-        .limit(1)
-
-      if (vinc && vinc.length > 0) {
-        const papel = vinc[0].papel
-        if (hasPermission(papel as any, 'configurar_escola')) {
-          authorized = true
-          nextPath = `/escola/${escolaParam}/admin/dashboard`
-        }
-      }
-    } catch (_) {
-      // table may not exist or RLS hidden; ignore here
-    }
-
-    if (!authorized) {
-      // fallback: explicit admin link table
-      try {
-        const { data: adminLink } = await sserver
-          .from("escola_administradores")
-          .select("user_id")
-          .eq("escola_id", escolaIdResolved)
-          .eq("user_id", user.id)
-          .limit(1)
-
-        authorized = Boolean(adminLink && adminLink.length > 0)
-        if (authorized) nextPath = `/escola/${escolaParam}/admin/dashboard`
-      } catch (_) {
-        // ignore and keep authorized as false
-      }
-    }
-
-    // Fallback: if the user can read this escola via RLS, consider authorized
-    if (!authorized) {
-      try {
-        const { data: prof } = await sserver
-          .from("profiles")
-          .select("user_id, role, escola_id")
-          .eq("user_id", user.id)
-          .eq("escola_id", escolaIdResolved)
-          .limit(1)
-
-        authorized = Boolean(prof && prof.length > 0 && prof[0].role === 'admin')
-        if (authorized) nextPath = `/escola/${escolaParam}/admin/dashboard`
-      } catch (_) {
-        // keep false
-      }
-    }
-
-    // Final fallback: readable escola means at least linked user; still block finishing
-    if (!authorized) {
-      try {
-        const { data: escolaView } = await sserver
-          .from("escolas")
-          .select("id")
-          .eq("id", escolaIdResolved)
-          .limit(1)
-        authorized = Boolean(escolaView && escolaView.length > 0)
-      } catch (_) {
-        // keep false
-      }
-    }
-
-    if (!authorized) {
-      return NextResponse.json({ ok: false, error: "Sem permissão para esta escola" }, { status: 403 })
-    }
+    const { data: escolaInfo, error: escolaInfoError } = await sserver.from('escolas').select('slug')
+      .eq('id', escolaIdResolved).maybeSingle()
+    if (escolaInfoError || !escolaInfo) return NextResponse.json({ ok: false, error: 'Escola não encontrada.' }, { status: 404 })
+    const oldSlug = escolaInfo.slug ?? null
+    const escolaParam = oldSlug || escolaIdResolved
+    const nextPath = `/escola/${escolaParam}/admin/dashboard`
 
     const EmailOpt = z.preprocess(
       (val) => {
@@ -386,9 +318,9 @@ export async function POST(
 
     const MatrixRowSchema = z.object({
       nome: z.string().trim().min(1),
-      manha: z.number().int().min(0).optional().default(0),
-      tarde: z.number().int().min(0).optional().default(0),
-      noite: z.number().int().min(0).optional().default(0),
+      manha: z.number().int().min(0).max(26).optional().default(0),
+      tarde: z.number().int().min(0).max(26).optional().default(0),
+      noite: z.number().int().min(0).max(26).optional().default(0),
       cursoKey: z.string().trim().min(1),
       cursoNome: z.string().trim().min(1).optional(),
       opcoes_curriculares_turma: z.record(z.string().uuid()).optional(),
@@ -409,10 +341,10 @@ export async function POST(
 
       // Novos campos financeiros (Onboarding Acadêmico)
       iban: z.string().optional(),
-      valorMatricula: z.number().optional(),
-      valorMensalidade: z.number().optional(),
+      valorMatricula: z.number().min(0).optional(),
+      valorMensalidade: z.number().min(0).optional(),
       diaVencimento: z.number().int().min(1).max(31).optional(),
-      anoLetivo: z.number().optional(),
+      anoLetivo: z.number().int().min(2020).max(2050).optional(),
       pricingRules: z.array(PricingRuleSchema).optional(),
       matrix: z.array(MatrixRowSchema).optional(),
       curriculumOverrides:z.record(z.number().int().min(0).max(100)).optional(),
@@ -457,6 +389,7 @@ export async function POST(
       teacherEmail,
       staffEmail,
     } = payload;
+    if (tipo === 'academico' && !anoLetivo) return NextResponse.json({ ok: false, error: 'Seleccione o ano lectivo.' }, { status: 422 })
     const anoParaSetup = anoLetivo || new Date().getFullYear()
     const normalizedPricingRules = (pricingRules ?? [])
       .map((rule) => ({
@@ -509,49 +442,20 @@ export async function POST(
     let nextPathResolved = nextPath ?? `/escola/${escolaParam}/admin/dashboard`
 
     // 3) Bloqueia onboarding para escolas suspensas/excluídas
-    const { data: esc } = await sserver.from('escolas').select('status, dados_pagamento').eq('id', escolaIdResolved).limit(1)
+    const { data: esc, error: escError } = await sserver.from('escolas').select('status').eq('id', escolaIdResolved).limit(1)
+    if (escError || !esc?.length) return NextResponse.json({ ok: false, error: 'Não foi possível verificar o estado da escola.' }, { status: 403 })
     const status = esc?.[0]?.status
     if (status === 'excluida') return NextResponse.json({ ok: false, error: 'Escola excluída não permite finalizar onboarding.' }, { status: 400 })
     if (status === 'suspensa') return NextResponse.json({ ok: false, error: 'Escola suspensa por pagamento. Regularize para finalizar onboarding.' }, { status: 400 })
 
     // --- LOGICA FINANCEIRA (Novo) ---
     if (tipo === 'academico') {
-      const currentDados = (esc?.[0]?.dados_pagamento as Record<string, any>) || {}
-      const newDados = { ...currentDados, iban: iban || currentDados.iban }
-      
-      // Salva IBAN na escola
-      await admin.from('escolas').update({ dados_pagamento: newDados }).eq('id', escolaIdResolved)
-
-      // Salva Configurações Financeiras e Tabela de Preços Base
-      if (diaVencimento || valorMatricula || valorMensalidade || (pricingRules?.length ?? 0) > 0) {
-        // 1. Tabela de Preços Geral
-        await admin.from('financeiro_tabelas').upsert({
-          escola_id: escolaIdResolved,
-          ano_letivo: anoParaSetup,
-          curso_id: null,
-          classe_id: null,
-          dia_vencimento: diaVencimento || 10,
-          valor_matricula: valorMatricula || 0,
-          valor_mensalidade: valorMensalidade || 0,
-          multa_atraso_percentual: 0,
-          multa_diaria: 0,
-        }, { onConflict: 'escola_id,ano_letivo,curso_id,classe_id' })
-
-        // 2. Configurações Globais
-        await admin.from('configuracoes_financeiro').upsert({
-          escola_id: escolaIdResolved,
-          dia_vencimento_padrao: diaVencimento || 10,
-          moeda: 'AOA',
-          multa_atraso_percent: 0,
-          juros_diarios_percent: 0,
-        }, { onConflict: 'escola_id' })
-      }
-
       const { data: anoLetivoRow, error: anoLetivoError } = await sserver
         .from('anos_letivos')
         .select('id')
         .eq('escola_id', escolaIdResolved)
         .eq('ano', anoParaSetup)
+        .eq('ativo', true)
         .maybeSingle()
 
       if (anoLetivoError || !anoLetivoRow?.id) {
@@ -602,10 +506,19 @@ export async function POST(
         0,
       )
 
-      if (normalizedMatrix.length > 0 && requestedTurmas <= 0) {
+      if (normalizedMatrix.length === 0 || requestedTurmas <= 0) {
         throw new Error('Defina pelo menos uma turma na matriz antes de finalizar.')
       }
 
+      const priceKeys = new Set<string>();
+      const availablePrices = new Set(normalizedMatrix.map(row => row.cursoNome.trim().toLowerCase() + "::" + row.nome.trim().toLowerCase()));
+      for (const rule of normalizedPricingRules) {
+        const key = rule.cursoNome.trim().toLowerCase() + "::" + rule.classeNome.trim().toLowerCase();
+        if (priceKeys.has(key) || !availablePrices.has(key)) return NextResponse.json({ ok: false, error: 'Reveja os preços por curso e classe.' }, { status: 422 });
+        priceKeys.add(key);
+      }
+      const stableKey = (operation: string, course: string, params: unknown) =>
+        createHash('sha256').update(JSON.stringify([operation, escolaIdResolved, anoParaSetup, course, params])).digest('hex');
       const rowsByCourse = new Map<string, typeof normalizedMatrix>()
       const resolvedCourseIds = new Map<string, string>()
       const resolvedClassIds = new Map<string, string>()
@@ -644,7 +557,7 @@ export async function POST(
             p_generate_turmas: false,
             p_custom_data: { label: cursoNome },
             p_advanced_config: advancedConfig,
-            p_idempotency_key: randomUUID(),
+            p_idempotency_key: stableKey('curriculum', cursoKey, { cursoNome, advancedConfig }),
           },
         )
 
@@ -746,7 +659,7 @@ export async function POST(
               anoLetivo: anoParaSetup,
               turmas: turmasPayload,
             },
-            p_idempotency_key: randomUUID(),
+            p_idempotency_key: stableKey('turmas', cursoId, turmasPayload),
           },
         )
 
@@ -764,6 +677,7 @@ export async function POST(
         }
       }
 
+      let pricingRows: Array<{curso_id: string; classe_id: string; valor_matricula: number; valor_mensalidade: number}> = []
       if (normalizedPricingRules.length > 0) {
         if (normalizedMatrix.length === 0) {
           throw new Error('Defina a matriz académica antes de gravar preços por curso e classe.')
@@ -782,7 +696,7 @@ export async function POST(
           )
         }
 
-        const pricingRows = normalizedPricingRules.map((rule) => {
+        pricingRows = normalizedPricingRules.map((rule) => {
           const cursoId = resolvedCourseIds.get(rule.cursoNome.trim().toLowerCase())
           const classeId = resolvedClassIds.get(pricingClassKey(rule.cursoNome, rule.classeNome))
           if (!cursoId || !classeId) {
@@ -804,13 +718,6 @@ export async function POST(
           }
         })
 
-        const { error: pricingError } = await admin
-          .from('financeiro_tabelas')
-          .upsert(pricingRows as any, { onConflict: 'escola_id,ano_letivo,curso_id,classe_id' })
-
-        if (pricingError) {
-          throw new Error(`Erro ao salvar preços por curso e classe: ${pricingError.message}`)
-        }
       }
 
       // The first step creates the MED year/terms. Only after the courses
@@ -826,13 +733,25 @@ export async function POST(
         }
       }
 
+      const { data: financeResult, error: financeError } = await (admin as any).rpc('klasse_onboarding_finance_v1', {
+        p_escola_id: escolaIdResolved, p_ano: anoParaSetup, p_iban: iban?.trim() || null,
+        p_matricula: valorMatricula ?? null, p_mensalidade: valorMensalidade ?? null,
+        p_dia: diaVencimento ?? null, p_prices: pricingRows,
+      })
+      if (financeError || financeResult?.ok !== true) {
+        console.error('Onboarding finance save failed:', financeError)
+        throw new Error(financeError?.message === 'PRICING_RECONCILIATION_REQUIRED'
+          ? 'Existem preços gerais duplicados. É necessário conciliá-los antes de finalizar.'
+          : 'Não foi possível guardar as condições financeiras. Tente novamente.')
+      }
+
       try {
         await (sserver as any).rpc('refresh_mv_turmas_para_matricula')
       } catch {
         // best effort only
       }
 
-      const operationalBase = await autoPrepareOperationalBase(admin as any, escolaIdResolved)
+      const operationalBase = await autoPrepareOperationalBase(sserver as any, escolaIdResolved, anoLetivoRow.id)
       nextPathResolved = nextPath ?? `/escola/${escolaParam}/admin/dashboard`
       const pendingActions: FinalizePendingAction[] = []
 
@@ -893,10 +812,10 @@ export async function POST(
       needs_academic_setup: false,
     }
 
-    const { error: errUpdate } = await sserver.from('escolas').update(escolaUpdate).eq('id', escolaIdResolved)
-    if (errUpdate) {
+    const { data: completedSchool, error: errUpdate } = await sserver.from('escolas').update(escolaUpdate).eq('id', escolaIdResolved).select('id').maybeSingle()
+    if (errUpdate || !completedSchool) {
       return NextResponse.json(
-        { ok: false, error: errUpdate.message || 'Falha ao atualizar escola' },
+        { ok: false, error: errUpdate?.message || 'Falha ao atualizar escola' },
         { status: 400 }
       )
     }
