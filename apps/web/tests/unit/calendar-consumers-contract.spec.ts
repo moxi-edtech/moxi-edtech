@@ -206,3 +206,20 @@ test("onboarding persists the school period vocabulary accepted by the database"
   assert.match(initializer, /UNSUPPORTED_PERIOD_SCHEME[\s\S]*?\/\/ 1\. Create\/Activate the Academic Year/);
   assert.match(initializer, /if \(legacyConfigError\) throw legacyConfigError/);
 });
+
+test("onboarding preferences and final finance use scoped atomic database writers", () => {
+  const prefs = read("app/api/escola/[id]/admin/configuracoes/avaliacao-frequencia/route.ts");
+  const finalizer = read("app/api/escolas/[id]/onboarding/core/finalize/route.ts");
+  const wizard = read("components/escola/onboarding/AcademicSetupWizard.tsx");
+  assert.match(prefs, /rpc\('klasse_save_academic_preferences_v1'/);
+  assert.match(prefs, /permitir_inscricao_condicional \?\? null/);
+  assert.doesNotMatch(prefs, /\.upsert\(/);
+  assert.match(wizard, /evaluationLoadedContext !== escolaContextId/);
+  assert.match(wizard, /preferencesInFlight\.current/);
+  assert.match(finalizer, /requiredPermissions: \['configurar_escola'\]/);
+  assert.match(finalizer, /rpc\('klasse_onboarding_finance_v1'/);
+  assert.match(finalizer, /stableKey\('curriculum'/);
+  assert.match(finalizer, /stableKey\('turmas'/);
+  assert.match(finalizer, /if \(errUpdate \|\| !completedSchool\)/);
+  assert.doesNotMatch(finalizer, /rpc\('auto_assign_school_teachers_by_specialty'/);
+});
