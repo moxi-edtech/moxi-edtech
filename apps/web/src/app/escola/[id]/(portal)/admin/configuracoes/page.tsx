@@ -312,7 +312,7 @@ export default function ConfiguracoesPage({ params }: Props) {
         {setupComplete && pageSetupStatus && !operational && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
             <div><p className="text-sm font-semibold">Operação por concluir</p><p className="text-sm text-muted-foreground">{pageSetupStatus.operational_readiness?.ok === true ? `${pending.length} pendência(s) a rever` : "Estado operacional indisponível"}</p></div>
-            <Link href={buildContextualPortalHref(escolaParam, "/admin/configuracoes/sistema", pathname)} className="inline-flex rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white">Ver pendências</Link>
+            <Link href={buildContextualPortalHref(escolaParam, "/admin/configuracoes/sistema", pathname)} className="inline-flex rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Ver pendências</Link>
           </div>
         )}
         {!setupComplete && (
