@@ -67,16 +67,16 @@ export default async function SchoolPublicPage({ params }: Props) {
   const phone = rawPhone.replace(/\D/g, "");
   const whatsapp = /^[1-9]\d{7,14}$/.test(phone) ? "https://wa.me/" + phone : null;
   const logo = safeLogo(school.logo_url);
-  const accent = /^#[0-9a-f]{6}$/i.test(school.cor_primaria ?? "") ? school.cor_primaria! : "#1F6B3B";
+  const accent = /^#[0-9a-f]{6}$/i.test(school.cor_primaria ?? "") ? school.cor_primaria! : "var(--primary)";
   const admission = "/admissoes/" + encodeURIComponent(escolaSlug);
-  const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-klasse-gold px-5 py-3 text-sm font-semibold text-slate-950 transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
-  const secondary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
+  const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-klasse-gold px-5 py-3 text-sm font-semibold text-foreground transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
+  const secondary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-5 py-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
   return (
-    <div className="min-h-screen bg-white text-slate-950">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-card text-foreground">
+      <header className="border-b border-border bg-card">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
           <Link href={"/escolas/" + encodeURIComponent(escolaSlug)} className="flex min-w-0 items-center gap-3">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-card">
               {logo ? <img src={logo} alt="" className="h-full w-full object-contain p-1" referrerPolicy="no-referrer" /> : <School className="h-6 w-6 text-klasse-green" aria-hidden="true" />}
             </span>
             <span className="max-w-xs text-sm font-semibold sm:text-base">{school.nome}</span>
@@ -90,19 +90,19 @@ export default async function SchoolPublicPage({ params }: Props) {
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
-        <section className="overflow-hidden rounded-xl bg-slate-950 text-white">
+        <section className="overflow-hidden rounded-xl bg-sidebar text-sidebar-foreground">
           <div className="h-2" style={{ backgroundColor: accent }} />
           <div className="grid gap-8 px-6 py-12 sm:px-12 sm:py-16 md:grid-cols-[1fr_220px] md:items-center">
             <div>
-              <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-slate-300">Portal da escola</p>
+              <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-sidebar-muted-foreground">Portal da escola</p>
               <h1 className="text-3xl font-bold leading-tight sm:text-5xl">{school.nome}</h1>
-              <p className="mt-5 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">Conheça a nossa oferta formativa, acompanhe a sua candidatura e aceda aos serviços escolares online.</p>
+              <p className="mt-5 max-w-xl text-sm leading-relaxed text-sidebar-muted-foreground sm:text-base">Conheça a nossa oferta formativa, acompanhe a sua candidatura e aceda aos serviços escolares online.</p>
               <div className="mt-7 flex flex-wrap gap-3">
                 <Link href={admission} prefetch={false} className={primary}>Admissões <ArrowRight size={16} aria-hidden="true" /></Link>
                 <Link href="/redirect" prefetch={false} className={secondary}>Área reservada <LogIn size={16} aria-hidden="true" /></Link>
               </div>
             </div>
-            {logo && <div className="hidden aspect-square items-center justify-center rounded-xl bg-white p-6 md:flex"><img src={logo} alt="" className="max-h-full max-w-full object-contain" referrerPolicy="no-referrer" /></div>}
+            {logo && <div className="hidden aspect-square items-center justify-center rounded-xl bg-card p-6 md:flex"><img src={logo} alt="" className="max-h-full max-w-full object-contain" referrerPolicy="no-referrer" /></div>}
           </div>
         </section>
         <section id="servicos" className="mt-12 scroll-mt-8">
@@ -113,10 +113,10 @@ export default async function SchoolPublicPage({ params }: Props) {
               { title: "Consultar candidatura", description: "Acompanhe o estado do seu processo.", icon: Search, href: admission + "/consultar" },
               { title: "Área reservada", description: "Acesso de alunos, professores e funcionários.", icon: GraduationCap, href: "/redirect" },
             ].map(({ title, description, icon: Icon, href }) => (
-              <Link key={title} href={href} prefetch={false} className="group flex flex-col gap-3 rounded-xl border border-slate-200 p-5 hover:border-klasse-gold focus-visible:outline focus-visible:outline-2">
+              <Link key={title} href={href} prefetch={false} className="group flex flex-col gap-3 rounded-xl border border-border p-5 hover:border-klasse-gold focus-visible:outline focus-visible:outline-2">
                 <Icon size={24} className="text-klasse-green" aria-hidden="true" />
                 <h3 className="font-semibold">{title}</h3>
-                <p className="text-sm leading-relaxed text-slate-600">{description}</p>
+                <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
                 <span className="mt-auto flex items-center gap-2 text-sm font-medium text-klasse-green">Aceder <ArrowRight size={16} aria-hidden="true" /></span>
               </Link>
             ))}
@@ -124,18 +124,18 @@ export default async function SchoolPublicPage({ params }: Props) {
         </section>
         {offer.length > 0 && <section id="oferta" className="mt-12 scroll-mt-8">
           <h2 className="text-xl font-semibold text-klasse-green sm:text-2xl">Oferta formativa</h2>
-          <p className="mt-2 text-sm text-slate-600">Conheça os cursos e classes apresentados no processo de admissões.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Conheça os cursos e classes apresentados no processo de admissões.</p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {offer.map((course, i) => <div key={i} className="flex gap-3 rounded-xl border border-slate-200 p-5"><BookOpen className="h-5 w-5 shrink-0 text-klasse-green" aria-hidden="true" /><div><h3 className="font-semibold">{course.name}</h3><p className="mt-1 text-sm text-slate-600">{course.classes.join(" · ")}</p></div></div>)}
+            {offer.map((course, i) => <div key={i} className="flex gap-3 rounded-xl border border-border p-5"><BookOpen className="h-5 w-5 shrink-0 text-klasse-green" aria-hidden="true" /><div><h3 className="font-semibold">{course.name}</h3><p className="mt-1 text-sm text-muted-foreground">{course.classes.join(" · ")}</p></div></div>)}
           </div>
         </section>}
-        {whatsapp && <section id="contactos" className="mt-12 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 p-6">
-          <div><h2 className="text-xl font-semibold text-klasse-green">Contactos</h2><p className="mt-1 text-sm text-slate-600">Fale com a secretaria pelo WhatsApp.</p></div>
+        {whatsapp && <section id="contactos" className="mt-12 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border p-6">
+          <div><h2 className="text-xl font-semibold text-klasse-green">Contactos</h2><p className="mt-1 text-sm text-muted-foreground">Fale com a secretaria pelo WhatsApp.</p></div>
           <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={secondary}><MessageCircle size={16} aria-hidden="true" /> Contactar secretaria</a>
         </section>}
       </main>
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm text-slate-600 sm:px-8"><span>{school.nome}</span><span>Tecnologia <strong className="text-klasse-green">KLASSE</strong></span></div>
+      <footer className="border-t border-border bg-card">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm text-muted-foreground sm:px-8"><span>{school.nome}</span><span>Tecnologia <strong className="text-klasse-green">KLASSE</strong></span></div>
       </footer>
     </div>
   );
