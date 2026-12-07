@@ -290,7 +290,7 @@ function OnboardingContent() {
 
   // ── Navegação ────────────────────────────────────────────────────────────
   function erroDoPasso(etapa: number): string | null {
-    if (etapa === 1 && (!form.escola_nome.trim() || !form.escola_nif.trim())) {
+    if (etapa === 1 && (!form.escola_nome.trim() || !/^\d{9,10}$/.test(form.escola_nif.trim()))) {
       return "Preenche o nome e o NIF da escola.";
     }
     if (etapa === 3) {
@@ -510,9 +510,9 @@ function OnboardingContent() {
                   <Label required>NIF</Label>
                   <Input
                     value={form.escola_nif}
-                    onChange={e => update("escola_nif", e.target.value.replace(/\D/g, '').slice(0, 9))}
-                    placeholder="9 dígitos"
-                    maxLength={9}
+                    onChange={e => update("escola_nif", e.target.value.replace(/\D/g, ''))}
+                    placeholder="NIF completo"
+                    inputMode="numeric"
                   />
                 </div>
               </div>

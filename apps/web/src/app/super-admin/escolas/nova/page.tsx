@@ -139,7 +139,7 @@ function CriarEscolaForm() {
     }
   };
 
-  const isNifValid = formData.nif.length === 0 || formData.nif.length === 9;
+  const isNifValid = formData.nif.length === 0 || /^[0-9]{9,10}$/.test(formData.nif);
 
   return (
     <div className="min-w-0 space-y-6 ">
@@ -207,10 +207,10 @@ function CriarEscolaForm() {
                     <label className="text-xs font-bold text-muted-foreground uppercase tracking-tight px-1">NIF *</label>
                     <input
                       className={`w-full border rounded-xl p-3 text-sm focus:ring-4 focus:ring-emerald/5 outline-none transition-all ${!isNifValid ? 'border-rose-300 dark:border-rose-900/60' : 'border-border focus:border-emerald'}`}
-                      placeholder="9 dígitos"
+                      placeholder="NIF completo"
                       value={formData.nif}
-                      onChange={(e) => handleInputChange('nif', e.target.value.replace(/\D/g, '').slice(0, 9))}
-                      maxLength={9}
+                      onChange={(e) => handleInputChange('nif', e.target.value.replace(/\D/g, ''))}
+                      inputMode="numeric"
                       required
                     />
                   </div>
@@ -299,7 +299,7 @@ function CriarEscolaForm() {
                       placeholder="9XXXXXXXX"
                       value={formData.adminTelefone}
                       onChange={(e) => handleInputChange('adminTelefone', e.target.value.replace(/\D/g, ''))}
-                      maxLength={9}
+                      inputMode="numeric"
                     />
                   </div>
                 </div>
