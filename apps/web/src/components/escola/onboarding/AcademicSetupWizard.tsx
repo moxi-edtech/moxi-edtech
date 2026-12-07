@@ -421,6 +421,9 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const [modeloAvaliacao, setModeloAvaliacao] = useState<string>('');
   const [avaliacaoConfig, setAvaliacaoConfig] = useState<any>({ componentes: [] });
   const [loadingModelosAvaliacao, setLoadingModelosAvaliacao] = useState(false);
+  const [evaluationLoadError, setEvaluationLoadError] = useState(false);
+  const [evaluationRetry, setEvaluationRetry] = useState(0);
+  const [evaluationLoadedContext, setEvaluationLoadedContext] = useState<string | null>(null);
   const [recommendedModeloId, setRecommendedModeloId] = useState<string>("");
 
   // --- STATES (STEP 4) ---
@@ -589,10 +592,13 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   }, [isContextReady, escolaContextId]);
 
   useEffect(() => {
+    let cancelled = false;
     async function loadEvaluationModels() {
       try {
         if (!isContextReady) return;
         setLoadingModelosAvaliacao(true);
+        setEvaluationLoadError(false);
+        setEvaluationLoadedContext(null);
 
         const [configRes, modelosRes] = await Promise.all([
           fetch(`/api/escola/${escolaParam}/admin/configuracoes/avaliacao-frequencia`, { cache: "no-store" }),
@@ -601,6 +607,11 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
         const configJson = await configRes.json().catch(() => null);
         const modelosJson = await modelosRes.json().catch(() => null);
+
+        if (cancelled) return;
+        if (!configRes.ok || configJson?.ok !== true || !modelosRes.ok || !Array.isArray(modelosJson?.data)) {
+          throw new Error("Não foi possível carregar as regras.");
+        }
 
         const remoteModelos: Array<{
           id: string;
@@ -662,7 +673,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
         if (activeModel) {
           setRecommendedModeloId(defaultModelo?.id ?? activeModel.id);
-          setModeloAvaliacao((current) => current || activeModel.id);
+          setModeloAvaliacao(activeModel.id);
         }
 
         const configComponentes = configJson?.data?.avaliacao_config?.componentes;
@@ -676,15 +687,17 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           setFrequenciaModelo(configJson.data.frequencia_modelo ?? 'POR_AULA');
           setFrequenciaMinPercent(configJson.data.frequencia_min_percent ?? 75);
         }
+        setEvaluationLoadedContext(escolaContextId);
       } catch (e) {
-        console.error(e);
+        if (!cancelled) { setEvaluationLoadError(true); console.error(e); }
       } finally {
-        setLoadingModelosAvaliacao(false);
+        if (!cancelled) setLoadingModelosAvaliacao(false);
       }
     }
 
     loadEvaluationModels();
-  }, [isContextReady, escolaContextId, escolaParam]);
+    return () => { cancelled = true; };
+  }, [isContextReady, escolaContextId, escolaParam, evaluationRetry]);
 
   const handleCreateSession = async () => {
     if (!isContextReady) return false;
@@ -739,7 +752,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   };
 
   const handleSavePreferences = async () => {
-    if (!isContextReady || preferencesInFlight.current) return false;
+    if (!isContextReady || preferencesInFlight.current || evaluationLoadError || evaluationLoadedContext !== escolaContextId) return false;
     const contextKey = escolaContextId;
     if (!contextKey) return false;
     preferencesInFlight.current = true;
@@ -1024,7 +1037,12 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               templates={templates} onApplyTemplate={applyTemplate} onApplyRecommendedLocks={applyRecommendedLocks}
             />
           )}
-          {step === 2 && (
+          {step === 2 && evaluationLoadError && (
+            <div role="alert" className="rounded-xl border border-border bg-card p-4 text-sm">
+              Não foi possível carregar as regras. <button type="button" onClick={() => setEvaluationRetry(v => v + 1)} className="font-semibold underline">Tentar novamente</button>
+            </div>
+          )}
+          {step === 2 && !evaluationLoadError && (
             <AcademicStep2Config
               frequenciaModelo={frequenciaModelo} onFrequenciaModeloChange={setFrequenciaModelo}
               frequenciaMinPercent={frequenciaMinPercent} onFrequenciaMinPercentChange={v => setFrequenciaMinPercent(Number(v))}
@@ -1391,7 +1409,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               ) : null}
             </div>
           ) : (
-            <button onClick={handleNext} disabled={applyingPreset || creatingSession || savingPreferences || finalizing || !isContextReady || (step === 3 && matrix.length === 0)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
+            <button onClick={handleNext} disabled={applyingPreset || creatingSession || savingPreferences || finalizing || !isContextReady || (step === 2 && (loadingModelosAvaliacao || evaluationLoadError || evaluationLoadedContext !== escolaContextId)) || (step === 3 && matrix.length === 0)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
               {applyingPreset || creatingSession || savingPreferences || finalizing ? <Loader2 className="h-4 w-4 animate-spin" /> : (step === 5 ? "Finalizar" : "Continuar")}
               <ChevronRight className="h-4 w-4" />
             </button>
