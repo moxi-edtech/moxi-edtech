@@ -4,6 +4,7 @@ import { supabaseServerTyped } from '@/lib/supabaseServer';
 import { assertEscolaAccessAndPermissions } from '@/lib/api/assertEscolaAccessAndPermissions';
 import { PAPEL_GROUP_ESCOLA_ADMIN_SETUP } from '@/lib/permissions';
 import type { Database } from '~types/supabase';
+import { loadSchoolSetup } from '@/lib/api/loadSchoolSetup';
 import { applyKf2ListInvariants } from '@/lib/kf2';
 
 export const dynamic = 'force-dynamic';
@@ -30,61 +31,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       return NextResponse.json({ ok: false, error: access.error, code: access.code }, { status: access.status });
     }
     const userEscolaId = access.escolaId;
-    const requestedYearParam = new URL(request.url).searchParams.get('ano');
-    const requestedYear = requestedYearParam ? Number(requestedYearParam) : null;
-    const invalidRequestedYear = requestedYear === null || !Number.isInteger(requestedYear) || requestedYear < 2000 || requestedYear > 2100;
-    if (requestedYearParam && invalidRequestedYear) {
-      return NextResponse.json({ ok: false, error: 'Ano letivo inválido.' }, { status: 400 });
-    }
-
-    const { data: escolaRow, error: escolaError } = await supabase
-      .from('escolas')
-      .select('onboarding_finalizado, needs_academic_setup')
-      .eq('id', userEscolaId)
-      .maybeSingle();
-    if (escolaError) {
-      console.error('Error fetching escola onboarding lifecycle:', escolaError);
-      return NextResponse.json({ ok: false, error: 'Erro ao consultar ciclo de onboarding da escola.' }, { status: 500 });
-    }
-
-    const onboardingFinalizado = Boolean(escolaRow?.onboarding_finalizado);
-    const needsAcademicSetup =
-      typeof escolaRow?.needs_academic_setup === 'boolean'
-        ? escolaRow.needs_academic_setup
-        : !onboardingFinalizado;
-
-    let anoLetivoAtivo: number | null = null;
-    let activeYearQuery = supabase
-      .from('anos_letivos')
-      .select('ano')
-      .eq('escola_id', userEscolaId)
-      .eq('ativo', true);
-    activeYearQuery = applyKf2ListInvariants(activeYearQuery, {
-      defaultLimit: 1,
-      order: [{ column: 'created_at', ascending: false }],
-    });
-    const { data: activeYearRows, error: activeYearError } = await activeYearQuery;
-    if (activeYearError) {
-      console.error('Error fetching active school year:', activeYearError);
-      return NextResponse.json({ ok: false, error: 'Erro ao consultar ano letivo ativo.' }, { status: 500 });
-    }
-    const activeYear = Array.isArray(activeYearRows) ? activeYearRows[0] : activeYearRows;
-    anoLetivoAtivo = requestedYear ?? (typeof activeYear?.ano === 'number' ? activeYear.ano : null);
-
-    if (requestedYear) {
-      const { data: targetYear, error: targetYearError } = await supabase
-        .from('anos_letivos')
-        .select('id,ano,ativo')
-        .eq('escola_id', userEscolaId)
-        .eq('ano', requestedYear)
-        .maybeSingle();
-      if (targetYearError) {
-        return NextResponse.json({ ok: false, error: 'Erro ao consultar ano letivo alvo.' }, { status: 500 });
-      }
-      if (!targetYear) {
-        return NextResponse.json({ ok: false, error: 'Ano letivo alvo não encontrado.' }, { status: 404 });
-      }
-    }
+    const loaded = await loadSchoolSetup(supabase, userEscolaId, new URL(request.url).searchParams.get("ano"));
+    if (!loaded.ok) return NextResponse.json({ ok: false, error: loaded.error }, { status: loaded.status });
+    const { anoLetivo: anoLetivoAtivo, requestedYear, onboardingFinalizado, needsAcademicSetup, state: stateData, operationalReadiness, progress: progressPercent } = loaded;
 
     if (!anoLetivoAtivo) {
       return NextResponse.json({ ok: true, data: {
@@ -105,27 +54,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         onboarding_finalizado: onboardingFinalizado,
         needs_academic_setup: needsAcademicSetup,
       } }, { status: 200 });
-    }
-
-    const { data: stateData, error: stateError } = await (supabase as any).rpc('get_setup_state', {
-      p_escola_id: userEscolaId,
-      p_ano_letivo: anoLetivoAtivo,
-    });
-    if (stateError) {
-      console.error('Error fetching setup state via RPC:', stateError);
-      return NextResponse.json({ ok: false, error: 'Erro ao consultar status do setup.' }, { status: 500 });
-    }
-
-    const { data: operationalReadiness, error: operationalError } = await (supabase as any).rpc(
-      'get_school_operational_readiness',
-      {
-        p_escola_id: userEscolaId,
-        p_ano_letivo: anoLetivoAtivo,
-      }
-    );
-    if (operationalError) {
-      console.error('Error fetching operational readiness:', operationalError);
-      return NextResponse.json({ ok: false, error: 'Erro ao consultar readiness operacional.' }, { status: 500 });
     }
 
     const badges = stateData?.badges ?? {};
@@ -164,14 +92,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       has_turmas_no_ano: Boolean(badges.turmas_ok),
     };
 
-    const progressSteps = [
-      setupData.has_ano_letivo_ativo,
-      setupData.has_3_trimestres,
-      Boolean(badges.avaliacao_ok),
-      setupData.has_curriculo_published,
-      setupData.has_turmas_no_ano,
-    ];
-    const progressPercent = Math.round((progressSteps.filter(Boolean).length / progressSteps.length) * 100);
 
     return NextResponse.json({
       ok: true,
@@ -206,8 +126,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     console.error('Error in setup status API:', message);
     return NextResponse.json({ 
       ok: false, 
-      error: message,
-      stack: e instanceof Error ? e.stack : undefined 
+      error: 'Erro ao consultar configuração da escola.' 
     }, { status: 500 });
   }
 }
