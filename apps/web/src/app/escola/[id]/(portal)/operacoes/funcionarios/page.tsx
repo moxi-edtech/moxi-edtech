@@ -1,3 +1,4 @@
+import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 import { notFound } from "next/navigation";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -14,6 +15,6 @@ export default async function OperacoesFuncionariosPage({ params }: { params: Pr
   if (!escolaId) notFound();
   const { data: membership, error } = await supabase.from("escola_users")
     .select("papel, role").eq("escola_id", escolaId).eq("user_id", user.id).maybeSingle();
-  if (error || (membership?.papel ?? membership?.role) !== "admin_financeiro") notFound();
+  if (error || !canManageSchoolSecretaries(membership?.papel ?? membership?.role)) notFound();
   return <FuncionariosPage embedded secretaryOnly />;
 }

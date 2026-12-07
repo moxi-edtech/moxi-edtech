@@ -1,3 +1,4 @@
+import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 // apps/web/src/app/api/escolas/[id]/usuarios/invite/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -19,6 +20,7 @@ const BodySchema = z.object({
   nome: z.string().trim().min(1),
   telefone: z.string().trim().nullable().optional(),
   papel: papelEscolaSchema.default('secretaria'),
+  scope: z.literal('secretaria').optional(),
 })
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -35,6 +37,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
     const body = parse.data
     const email = sanitizeEmail(body.email)
+    if (!z.string().email().safeParse(email).success)
+      return NextResponse.json({ ok: false, error: 'E-mail inválido.' }, { status: 400 })
     const nome = body.nome.trim()
     const papel = body.papel
     const roleEnum = mapPapelToGlobalRole(papel) as Database["public"]["Enums"]["user_role"]
@@ -70,7 +74,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const profCheck = profCheckRes.data as { escola_id?: string | null; role?: string | null } | null
     const profilePapel = profCheck?.escola_id === escolaId ? normalizePapel(profCheck?.role) : null
 
-    const secretaryOnly = papelReq === 'admin_financeiro'
+    const secretaryOnly = canManageSchoolSecretaries(papelReq)
+    if (body.scope === 'secretaria' && !secretaryOnly)
+      return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
     // Never authorize this role from a stale global profile or administrator fallback.
     if (membershipError || (profilePapel === 'admin_financeiro' && !secretaryOnly && !hasPermission(papelReq, 'criar_usuario')))
       return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
@@ -122,12 +128,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     // -------------------------------
     // 5) Check if user exists
     // -------------------------------
-    const { data: prof } = await supabase
+    const { data: prof, error: profileLookupError } = await supabase
       .from('profiles')
       .select('user_id, numero_processo_login')
       .eq('email', email)
       .limit(1)
 
+    if (secretaryOnly && profileLookupError)
+      return NextResponse.json({ ok: false, error: 'Não foi possível verificar o e-mail.' }, { status: 500 })
     let userId = prof?.[0]?.user_id as string | undefined
     if (secretaryOnly && userId)
       return NextResponse.json({ ok: false, error: 'Não foi possível utilizar este e-mail.' }, { status: 409 })
@@ -232,7 +240,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
       if (profileError) {
         if (secretaryOnly) {
-          await callAuthAdminJob(req, 'deleteUser', { userId }).catch(() => null)
+          await callAuthAdminJob(req, 'deleteUser', { userId }).catch(() => {
+            console.error('SECRETARY_PROVISIONING_RECONCILIATION_REQUIRED', { escolaId, userId })
+          })
           return NextResponse.json({ ok: false, error: 'Não foi possível concluir o cadastro.' }, { status: 500 })
         }
         return NextResponse.json({ ok: false, error: profileError.message }, { status: 400 })
@@ -259,7 +269,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
     if (escolaUsersError) {
       if (secretaryOnly && userCreated) {
-        await callAuthAdminJob(req, 'deleteUser', { userId }).catch(() => null)
+        await callAuthAdminJob(req, 'deleteUser', { userId }).catch(() => {
+          console.error('SECRETARY_PROVISIONING_RECONCILIATION_REQUIRED', { escolaId, userId })
+        })
         return NextResponse.json({ ok: false, error: 'Não foi possível concluir o cadastro.' }, { status: 500 })
       }
       return NextResponse.json({ ok: false, error: escolaUsersError.message }, { status: 400 })

@@ -1,3 +1,4 @@
+import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 import { NextResponse } from "next/server"
 import { createRouteClient } from "@/lib/supabase/route-client"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
@@ -35,11 +36,11 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
 
     vincQuery = applyKf2ListInvariants(vincQuery, { defaultLimit: 1, order: [{ column: 'created_at', ascending: false }] })
 
-    const { data: vinc } = await vincQuery
+    const { data: vinc, error: membershipError } = await vincQuery
 
     const papelReq = normalizePapel(vinc?.[0]?.papel ?? (vinc?.[0] as any)?.role)
     const allowed = hasAnyPermission(papelReq, ["criar_usuario", "editar_usuario"])
-    if (!allowed || (secretaryOnly && papelReq !== "admin_financeiro")) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 })
+    if (membershipError || !allowed || (secretaryOnly && !canManageSchoolSecretaries(papelReq))) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 })
 
     const queryClient = supabase as any
 
@@ -67,7 +68,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     }>
 
     const userIds = vincList.map((row) => row.user_id)
-    if (userIds.length === 0) return NextResponse.json({ ok: true, items: [], total: 0 })
+    if (userIds.length === 0) return NextResponse.json({ ok: true, items: [], total: secretaryOnly ? count ?? 0 : 0 })
 
     const { data: rows, error: rowsErr } = await queryClient
       .rpc("tenant_profiles_by_ids", { p_user_ids: userIds })
@@ -83,6 +84,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       created_at: string | null
     }>
 
+    const scopedList = secretaryOnly ? list.filter(row => userIds.includes(row.user_id)) : list
     const filtered = q && !secretaryOnly
       ? list.filter((row) => {
           const term = q.toLowerCase()
@@ -90,7 +92,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
             .filter(Boolean)
             .some((value) => String(value).toLowerCase().includes(term))
         })
-      : list
+      : scopedList
 
     filtered.sort((a, b) => {
       const aDate = a.created_at ? Date.parse(a.created_at) : 0

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Plus, Copy, Check } from "lucide-react";
@@ -17,7 +17,7 @@ import {
 
 type Papel = "admin" | "staff_admin" | "secretaria" | "financeiro" | "secretaria_financeiro" | "admin_financeiro";
 
-export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = false, onCreated, onClose }: { embedded?: boolean; secretaryOnly?: boolean; onCreated?: () => void; onClose?: () => void } = {}) {
+export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = false, onCreated, onClose, onBusyChange }: { embedded?: boolean; secretaryOnly?: boolean; onCreated?: () => void; onClose?: () => void; onBusyChange?: (busy: boolean) => void } = {}) {
   const router = useRouter();
   const p = useParams() as Record<string, string | string[] | undefined>;
   const escolaId = useMemo(() => (Array.isArray(p.id) ? p.id[0] : (p.id ?? "")), [p.id]);
@@ -31,6 +31,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
     papel: "secretaria" as Papel,
   });
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [msg, setMsg] = useState<null | { ok: boolean; text: string }>(null);
   const [credentials, setCredentials] = useState<null | {
     email: string;
@@ -53,7 +54,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || credentials) return;
+    if (submittingRef.current || (secretaryOnly && credentials)) return;
     setMsg(null);
     setCopied(false);
     setCredentials(null);
@@ -63,7 +64,9 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
       return setMsg({ ok: false, text: "Informe um email válido." });
     }
     try {
+      submittingRef.current = true;
       setSubmitting(true);
+      onBusyChange?.(true);
       const res = await fetch(`/api/escolas/${escolaId}/usuarios/invite`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -72,6 +75,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
           email: form.email.trim().toLowerCase(),
           telefone: secretaryOnly ? form.telefone.trim() || null : form.telefone.replace(/\D/g, "") || null,
           papel: secretaryOnly ? "secretaria" : form.papel,
+          ...(secretaryOnly ? { scope: "secretaria" } : {}),
         }),
       });
       const json = await res.json().catch(() => null);
@@ -91,7 +95,9 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
       const message = e instanceof Error ? e.message : String(e);
       setMsg({ ok: false, text: message });
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -108,7 +114,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
         <div className="flex flex-wrap justify-end gap-2">
           {credentials.senha && <Button tone="gray" variant="outline" onClick={async () => {
             try {
-              await navigator.clipboard.writeText("E-mail: " + credentials.email + "\\nSenha temporária: " + credentials.senha);
+              await navigator.clipboard.writeText("E-mail: " + credentials.email + "\nSenha temporária: " + credentials.senha);
               setCopied(true);
             } catch { setMsg({ ok: false, text: "Não foi possível copiar." }); }
           }}><Copy className="h-4 w-4" /> {copied ? "Copiado" : "Copiar acesso"}</Button>}

@@ -43,6 +43,7 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
   const escolaParam = escolaSlug || escolaId;
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -97,8 +98,8 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
         )}
         {total > 20 && <div className="flex items-center justify-between gap-2 border-t border-border p-3 text-sm"><Button tone="gray" variant="outline" disabled={page <= 1 || loading} onClick={() => setPage(n => n - 1)}><ChevronLeft className="h-4 w-4" /> Anterior</Button><span>Página {page} de {Math.ceil(total / 20)}</span><Button tone="gray" variant="outline" disabled={page * 20 >= total || loading} onClick={() => setPage(n => n + 1)}>Seguinte <ChevronRight className="h-4 w-4" /></Button></div>}
       </section>
-      <ModalShell open={open} title="Novo secretário" onClose={() => setOpen(false)} surfaceClassName="max-w-lg">
-        {open && <NovoFuncionarioPage embedded secretaryOnly onClose={() => setOpen(false)} onCreated={() => { setPage(1); setRevision(n => n + 1); }} />}
+      <ModalShell open={open} title="Novo secretário" onClose={() => { if (!busy) setOpen(false); }} surfaceClassName="max-w-lg">
+        {open && <NovoFuncionarioPage embedded secretaryOnly onBusyChange={setBusy} onClose={() => setOpen(false)} onCreated={() => { setPage(1); setRevision(n => n + 1); }} />}
       </ModalShell>
     </div>
   );

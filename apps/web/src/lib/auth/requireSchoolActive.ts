@@ -1,3 +1,4 @@
+import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { redirect } from "next/navigation";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
@@ -54,7 +55,7 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
       .eq("escola_id", resolvedId).eq("user_id", user.id).maybeSingle();
     canManageConnect = !membershipError && !!membership &&
       communicationAccess(membership.papel ?? membership.role, membership.tenant_type).smsManagement;
-    canManageSecretaries = !membershipError && (membership?.papel ?? membership?.role) === "admin_financeiro";
+    canManageSecretaries = !membershipError && canManageSchoolSecretaries(membership?.papel ?? membership?.role);
   }
   return { status: escola.status, isSuperAdmin: false, canManageConnect, canManageSecretaries };
 }
