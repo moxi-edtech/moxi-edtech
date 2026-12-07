@@ -16,6 +16,7 @@ export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
   "20280126000100_school_staff_lifecycle.sql",
   "20280126000200_school_staff_effective_read_scope.sql",
   "20280126000300_school_staff_session_guard.sql",
+  "20280126000400_student_access_identity_reconciliation.sql",
   // CRM-only reviewed migrations, exact content checked below.
   "20280122000000_school_tracking_public_portal.sql",
   "20280123000000_crm_admin_lifecycle_and_proposal_history.sql",
@@ -407,7 +408,8 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       "20280126000000_school_staff_authority_guard.sql": "36ef70c4456fcd59afd24cbdf81fe6d84933e9fd17fdfe04ef579d8a9b4b2e91",
       "20280126000100_school_staff_lifecycle.sql": "b6fabd2ad58f6cec0382f0b4e29b4a720fbdbed3ad6951b5d34664508bf03eb0",
       "20280126000200_school_staff_effective_read_scope.sql": "14051f08f6cc805fb9901182833932a8191ff87a966c54cb21f4ec9a39d3dd35",
-      "20280126000300_school_staff_session_guard.sql": "687e80e1b0525a27c6c282b7aa27d94a185db369dd239af9a53d5dd2adee9980"
+      "20280126000300_school_staff_session_guard.sql": "687e80e1b0525a27c6c282b7aa27d94a185db369dd239af9a53d5dd2adee9980",
+      "20280126000400_student_access_identity_reconciliation.sql": "a82aba7e8d9ded41427dfb6c4d0c29d397ac3575d06f61c626e47db51ae6953b"
     };
     if (Object.hasOwn(reviewedStaff,name)) {
       const pinned = createHash("sha256").update(content,"utf8").digest("hex") === reviewedStaff[name];

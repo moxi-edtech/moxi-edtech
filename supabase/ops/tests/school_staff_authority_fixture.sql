@@ -42,3 +42,22 @@ CREATE POLICY profiles_insert ON public.profiles FOR INSERT TO authenticated WIT
 CREATE POLICY escola_admins_unificado_v3 ON public.escola_administradores FOR ALL TO authenticated USING(escola_id IN (SELECT p.escola_id FROM public.profiles p WHERE p.user_id=auth.uid()));
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.profiles,public.escola_users,public.escola_administradores TO authenticated,service_role;
 GRANT SELECT ON public.escolas TO authenticated,service_role;
+
+-- Student access contract fixture. No academic registration or historical replay.
+ALTER TABLE public.escolas ADD COLUMN aluno_portal_enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE public.escolas ADD COLUMN login_sigla text NOT NULL DEFAULT 'TST';
+ALTER TABLE public.profiles ADD COLUMN email_auth text;
+ALTER TABLE public.alunos ADD COLUMN id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ADD COLUMN usuario_auth_id uuid, ADD COLUMN nome text NOT NULL DEFAULT 'Synthetic', ADD COLUMN numero_processo text, ADD COLUMN deleted_at timestamptz, ADD COLUMN acesso_bloqueado boolean DEFAULT false, ADD COLUMN acesso_liberado boolean DEFAULT false, ADD COLUMN data_ativacao timestamptz, ADD COLUMN status text DEFAULT 'ativo';
+CREATE TABLE public.professores(profile_id uuid);
+CREATE SCHEMA IF NOT EXISTS internal;
+CREATE TABLE internal.student_integrity_auth_requests(aluno_id uuid PRIMARY KEY,bound_at timestamptz);
+-- The real fence delegates to archived_identity_fence; fixture models the
+-- same transaction-level serialization, not the archived subsystem.
+CREATE FUNCTION internal.student_identity_fence(p_escola_id uuid) RETURNS void LANGUAGE plpgsql SET search_path='' AS $$
+BEGIN
+ IF p_escola_id IS NULL THEN RAISE EXCEPTION 'IDENTITY_SCHOOL_REQUIRED' USING ERRCODE='22023'; END IF;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('fixture-student:'||p_escola_id::text,0));
+END $$;
+CREATE FUNCTION public.build_numero_login(p_escola_id uuid,p_numero_processo text) RETURNS text LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT upper(e.login_sigla)||regexp_replace(upper(trim(p_numero_processo)),'[^A-Z0-9]','','g') FROM public.escolas e WHERE e.id=p_escola_id
+$$;

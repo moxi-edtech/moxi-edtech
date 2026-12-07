@@ -138,3 +138,34 @@ code,res=rpc("klasse_password_rotation_status",fresh_token,{})
 assert code==200 and res["session_stale"] is True,(code,res)
 deny(*http(f"/rest/v1/profiles?user_id=eq.{v}",fresh_token,method="GET"))
 print("PASS logout revocation and no reactivation of an earlier JWT")
+
+# Legacy access preparation and service-only binding, using real GoTrue identities.
+student, other, pending, missing=uid(),uid(),uid(),uid()
+process=uuid.uuid4().hex[:12].upper()
+sql(f"insert into public.alunos(id,escola_id,numero_processo) values('{student}','{a}','{process}'),('{other}','{b}','OTHER'),('{pending}','{a}','PENDING'),('{missing}','{a}',null)")
+sql(f"insert into internal.student_integrity_auth_requests(aluno_id) values('{pending}')")
+access={"p_escola_id":a,"p_aluno_id":student,"p_user_id":None}
+deny(*rpc("student_access_identity_v1",admin,access))
+deny(*rpc("student_access_identity_v1",service,{**access,"p_aluno_id":other},service))
+deny(*rpc("student_access_identity_v1",service,{**access,"p_aluno_id":pending},service))
+deny(*rpc("student_access_identity_v1",service,{**access,"p_aluno_id":missing},service))
+code,res=rpc("student_access_identity_v1",service,access,service)
+assert code==200 and res["user_id"] is None and res["email"]==("tst"+process.lower()+"@klasse.ao"),(code,res)
+# Existing unrelated Auth account is not adopted by email or by supplied UUID.
+deny(*rpc("student_access_identity_v1",service,{**access,"p_user_id":w},service))
+student_email=res["email"]
+student_user,student_pw=create(student_email,pending={"student_access_aluno_id":student,"student_access_school_id":a})
+code,res=rpc("student_access_identity_v1",service,access,service)
+assert code==200 and res["user_id"]==student_user and not res["bound"],(code,res)
+for _ in range(2):
+    code,res=rpc("student_access_identity_v1",service,{**access,"p_user_id":student_user},service)
+    assert code==200 and res["user_id"]==student_user,(code,res)
+assert sql(f"select count(*) from public.alunos where id='{student}' and profile_id='{student_user}' and usuario_auth_id='{student_user}' and acesso_liberado")=="1"
+assert sql(f"select count(*) from public.escola_users where user_id='{student_user}' and escola_id='{a}' and papel='aluno'")=="1"
+assert sql(f"select role from public.profiles where user_id='{student_user}'")=="aluno"
+assert login(student_email,student_pw)
+# Retry preserves the existing binding, school context and process.
+assert sql(f"select numero_processo from public.alunos where id='{student}'")==process
+sql(f"update public.alunos set acesso_bloqueado=true where id='{student}'")
+deny(*rpc("student_access_identity_v1",service,access,service))
+print("PASS student access identity, scope, pending registration, no fabricated number and idempotent binding")
