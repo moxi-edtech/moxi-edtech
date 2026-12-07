@@ -709,7 +709,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
           <button type="button" disabled={loading} onClick={onSuccess} className="rounded-xl border border-border px-4 py-2 text-sm font-medium">Cancelar</button>
           <button type="submit" disabled={loading || !cohortReady || !selectedSession || !turno || !Number.isInteger(capacidade) || capacidade < 1}
-            className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white hover:brightness-95 disabled:opacity-50">
+            className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50">
             {loading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} {loading ? "A criar..." : "Criar turma"}
           </button>
         </div>
