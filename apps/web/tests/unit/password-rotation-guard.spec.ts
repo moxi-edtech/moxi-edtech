@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
 
 const clear = { required: false, generation: null, session_stale: false, can_recover: false, aal2: false };
@@ -19,4 +20,19 @@ test("pending and stale sessions are blocked independently; only exact recovery 
   assert.equal(isPasswordRotationExemptPath("/api/auth/password-rotation"), true);
   assert.equal(isPasswordRotationExemptPath("/api/auth/password-rotation/admin"), false);
   assert.equal(isPasswordRotationExemptPath("/api/aluno/perfil/senha"), false);
+});
+
+test("password recovery UI retains the existing rotation and logout contract", () => {
+  const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
+  assert.ok(page.includes('fetch("/api/auth/password-rotation"'));
+  assert.ok(page.includes('mode: "recovery", next: nextPwd'));
+  assert.ok(page.includes('if (!rotation.notRequired || rotation.sessionStale)'));
+  assert.ok(page.includes('fetch("/api/auth/logout"'));
+  assert.ok(page.includes('supabase.auth.updateUser({ password: nextPwd })'));
+  assert.ok(page.includes('href="/forgot-password"'));
+  assert.ok(page.includes('autoComplete="new-password"'));
+  assert.ok(page.includes('aria-pressed={visible}'));
+  assert.ok(page.includes('strengthInfo.score !== 5 || !passwordsMatch'));
+  assert.ok(page.includes('bg-background text-foreground'));
+  assert.ok(!page.includes("bg-slate-50"));
 });
