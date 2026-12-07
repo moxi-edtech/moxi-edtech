@@ -3,6 +3,7 @@ import { z } from "zod";
 import { provaAccess } from "@/lib/provas/access";
 import { provaHtml,folhaGenericaHtml } from "@/lib/provas/print";
 import { provaSchema } from "@/lib/provas/schema";
+import { singlePageForSchoolSlug } from "@/lib/provas/layout";
 import { loadProvaInstitution } from "@/lib/provas/loadInstitution";
 import { loadProvaLogo } from "@/lib/provas/loadLogo";
 import { parseDistribution,distributionError,distributionResult,rpcArgs,recipientSchema,type PrintRecipient } from "@/lib/provas/distribution";
@@ -23,7 +24,7 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
   // No recipient, assessment or client-provided school data may enter this path.
   if(Array.from(q.keys()).length!==1)return fail("Selecção inválida.",400);
   if(!access.author&&!access.distribute)return fail("Acesso não autorizado.",403);
-  const school=await access.db.from("escolas").select("nome,logo_url").eq("id",access.escolaId).maybeSingle();
+  const school=await access.db.from("escolas").select("nome,logo_url,slug").eq("id",access.escolaId).maybeSingle();
   if(school.error)return fail("Não foi possível gerar a folha.",500);
   if(!school.data)return fail("Escola não encontrada.",404);
   const nonce=randomUUID();
@@ -55,7 +56,7 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
  const proof=access.db.from("provas_pedagogicas").select("titulo,tipo_prova,apresentacao,classe,disciplina,ano_lectivo,trimestre,duracao,serie,conteudo,versao,data_realizacao,hora_inicio").eq("escola_id",access.escolaId).eq("id",id);
  const [row,school]=await Promise.all([
   (conference?proof.in("estado",["rascunho","em_revisao"]):historical?proof.eq("estado","arquivada").not("aprovado_em","is",null):proof.eq("estado","aprovada")).maybeSingle(),
-  access.db.from("escolas").select("nome,logo_url").eq("id",access.escolaId).maybeSingle()
+  access.db.from("escolas").select("nome,logo_url,slug").eq("id",access.escolaId).maybeSingle()
  ]);
  if(row.error||school.error)return fail("Não foi possível gerar a prova.",500);
  if(!row.data||!school.data)return fail("Prova aprovada não encontrada.",404);
@@ -73,7 +74,7 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
    schedules=Object.fromEntries((events.data??[]).map((e:{turma_id:string;data:string;inicio:string})=>[e.turma_id,{data:e.data,inicio:e.inicio}]));
  }
  const institution=parsed.data.tipo_prova==="trimestral"?await loadProvaInstitution(access):null;
- const html=provaHtml(parsed.data,school.data.nome,{nonce,recipients,logo,institution,draft:conference,historical,schedules,includeName:q.get("nome")!=="0"});
+ const html=provaHtml(parsed.data,school.data.nome,{nonce,recipients,logo,institution,singlePage:singlePageForSchoolSlug(school.data.slug,process.env.KLASSE_PROVAS_SINGLE_PAGE_SCHOOLS),draft:conference,historical,schedules,includeName:q.get("nome")!=="0"});
  if(Buffer.byteLength(html,"utf8")>4*1024*1024)return fail("O lote ultrapassa o limite de impressão. Seleccione um tamanho de lote menor.",413);
  return printResponse(html,nonce);
 }
