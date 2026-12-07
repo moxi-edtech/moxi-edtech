@@ -16,7 +16,6 @@ import {
 
 export const dynamic = "force-dynamic";
 
-type DisponibilidadePublica = "disponivel" | "ultimas_vagas" | "lista_espera";
 type ConfigPortal = NonNullable<AdmissionConfig["escola"]["config_portal"]>;
 type CampoExtra = NonNullable<ConfigPortal["campos_extras"]>[number];
 
@@ -41,14 +40,6 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     title: `Admissão Online - ${escola?.nome || "Klasse"}`,
     description: `Portal de candidatura online para ${escola?.nome || "nossa escola"}.`,
   };
-}
-
-function disponibilidadePublica(capacidade: number | null, matriculadosAtivos: number): DisponibilidadePublica {
-  if (capacidade === null) return "disponivel";
-  const vagas = capacidade - matriculadosAtivos;
-  if (vagas <= 0) return "lista_espera";
-  if (vagas <= 5) return "ultimas_vagas";
-  return "disponivel";
 }
 
 function isRecord(value: Json | undefined): value is Record<string, Json> {
@@ -131,7 +122,7 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
       .order("nome", { ascending: true }),
     supabase
       .from("turmas")
-      .select("id, nome, turno, curso_id, capacidade_maxima, status_validacao, ano_letivo")
+      .select("id, nome, turno, curso_id, status_validacao, ano_letivo")
       .eq("escola_id", escolaId)
       .eq("status_validacao", "ativo"),
   ]);
@@ -181,29 +172,14 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
       </div>
     );
   }
+  if (anosRes.error || cursosRes.error || classesRes.error || turmasRes.error) {
+    throw new Error("Não foi possível carregar a configuração de admissões.");
+  }
   const turmasAtivas = (turmasRes.data || []).filter((turma) => {
     if (isPreCandidatura) return false;
     if (!Number.isFinite(activeAno)) return true;
     return Number(turma.ano_letivo) === activeAno;
   });
-  const turmaIds = turmasAtivas.map((turma) => turma.id);
-  const ocupacaoPorTurma = new Map<string, number>();
-
-  if (turmaIds.length > 0) {
-    const ocupacoes = await Promise.all(
-      turmaIds.map(async (turmaId) => {
-        const { data, error } = await supabase.rpc("admissao_turma_ocupacao_reservada", {
-          p_escola_id: escolaId,
-          p_turma_id: turmaId,
-        });
-        if (error) throw error;
-        return [turmaId, data ?? 0] as const;
-      })
-    );
-
-    for (const [turmaId, ocupacao] of ocupacoes) ocupacaoPorTurma.set(turmaId, ocupacao);
-  }
-
   const config: AdmissionConfig = {
     escola: {
       id: escolaRes.data.id,
@@ -226,7 +202,6 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
         nome: t.nome,
         turno: t.turno || "",
         curso_id: t.curso_id,
-        disponibilidade: disponibilidadePublica(t.capacidade_maxima, ocupacaoPorTurma.get(t.id) || 0),
       }];
     }),
   };

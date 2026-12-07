@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { normalizePublicColor, publicColorContrast, resolvePublicSchoolTheme } from "../../src/lib/school-public-theme";
 import { test } from "node:test";
 import { isLightOnlyPortalPath, parseThemePreference, resolveDarkTheme } from "../../src/lib/theme-preference";
 
@@ -37,5 +38,38 @@ test("portais de aluno e professor mantêm tema claro sem afetar áreas administ
     null, undefined,
   ]) {
     assert.equal(isLightOnlyPortalPath(path), false, String(path));
+  }
+});
+
+
+test("portal institucional público permanece claro sem alterar portais privados", () => {
+  assert.equal(isLightOnlyPortalPath("/escolas/colegio-zinga"), true);
+  assert.equal(isLightOnlyPortalPath("/escolas/colegio-zinga/"), true);
+  assert.equal(isLightOnlyPortalPath("/escola/colegio-zinga/admin"), false);
+  assert.equal(isLightOnlyPortalPath("/escolas/colegio-zinga/admin"), false);
+});
+
+
+test("public school palette uses stored values without slug-specific presets", () => {
+  const zinga = resolvePublicSchoolTheme(null, { primary_color: "#215F9A", accent_color: "#C00000", footer_color: "#0B1E31" });
+  assert.equal(zinga.primary, "#215F9A");
+  assert.equal(zinga.accent, "#C00000");
+  assert.equal(zinga.footer, "#0B1E31");
+  const other = resolvePublicSchoolTheme("#123456", null);
+  assert.equal(other.primary, "#123456");
+  assert.equal(other.accent, "#123456");
+  assert.equal(resolvePublicSchoolTheme(null, null).primary, "#1F6B3B");
+});
+
+test("public theme rejects unsafe CSS and meets normal text contrast", () => {
+  for (const value of [null, "#fff", "red", "url(https://example.com)", "#123456;"]) {
+    assert.equal(normalizePublicColor(value), null);
+  }
+  for (const color of ["#FFFFFF", "#000000", "#FFFF00", "#767676", "#215F9A", "#C00000"]) {
+    const theme = resolvePublicSchoolTheme(color);
+    assert.ok(publicColorContrast(theme.primary, theme.primaryForeground) >= 4.5);
+    assert.ok(publicColorContrast(theme.accent, theme.accentForeground) >= 4.5);
+    assert.ok(publicColorContrast(theme.footer, theme.footerForeground) >= 4.5);
+    assert.ok(publicColorContrast(theme.heading, "#FFFFFF") >= 4.5);
   }
 });
