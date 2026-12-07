@@ -15,7 +15,7 @@ BEGIN
  WHERE y.escola_id IS DISTINCT FROM f.escola_id OR y.ano IS DISTINCT FROM f.ano_letivo) THEN
   RAISE EXCEPTION 'PRICING_CLASS_YEAR_RECONCILIATION_REQUIRED' USING ERRCODE='23514';
  END IF;
-END $;
+END $$;
 CREATE OR REPLACE FUNCTION public.financeiro_resolver_preco_v1(
  p_escola_id uuid,p_ano_letivo integer,p_curso_id uuid,p_classe_id uuid
 ) RETURNS SETOF public.financeiro_tabelas
