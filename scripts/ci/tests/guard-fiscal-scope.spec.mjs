@@ -669,7 +669,7 @@ test("central automation policy migration is content-pinned and cannot disable R
 });
 
  test("School staff session and authority migrations are exact and preserve fiscal and academic writes",()=>{
- for(const name of ["20280126000000_school_staff_authority_guard.sql","20280126000100_school_staff_lifecycle.sql","20280126000200_school_staff_effective_read_scope.sql","20280126000300_school_staff_session_guard.sql","20280126000400_student_access_identity_reconciliation.sql"]){
+ for(const name of ["20280126000000_school_staff_authority_guard.sql","20280126000100_school_staff_lifecycle.sql","20280126000200_school_staff_effective_read_scope.sql","20280126000300_school_staff_session_guard.sql","20280126000400_student_access_identity_reconciliation.sql","20280126000500_student_registration_pending_conflict.sql"]){
    const path="supabase/migrations/"+name;
    const content=readFileSync(path,"utf8");
    assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);

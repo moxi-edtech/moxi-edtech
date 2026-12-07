@@ -5,6 +5,7 @@ on:
       - 'supabase/migrations/2028012600*school_staff*.sql'
       - 'supabase/ops/tests/school_staff_authority_*'
       - 'supabase/migrations/20280126000400_student_access_identity_reconciliation.sql'
+      - 'supabase/migrations/20280126000500_student_registration_pending_conflict.sql'
       - 'apps/web/src/lib/student-integrity/provision-access.ts'
       - 'apps/web/tests/unit/student-access-reconciliation.spec.ts'
       - 'apps/web/src/app/api/jobs/auth-admin/route.ts'
@@ -48,7 +49,7 @@ jobs:
           db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/school_staff_authority_fixture.sql"
           psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20280111000000_password_rotation_authority.sql"
-          for migration in 20280126000000_school_staff_authority_guard.sql 20280126000100_school_staff_lifecycle.sql 20280126000200_school_staff_effective_read_scope.sql 20280126000300_school_staff_session_guard.sql 20280126000400_student_access_identity_reconciliation.sql; do
+          for migration in 20280126000000_school_staff_authority_guard.sql 20280126000100_school_staff_lifecycle.sql 20280126000200_school_staff_effective_read_scope.sql 20280126000300_school_staff_session_guard.sql 20280126000400_student_access_identity_reconciliation.sql 20280126000500_student_registration_pending_conflict.sql; do
             psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/$migration"
           done
           psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"

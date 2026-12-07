@@ -39,3 +39,8 @@ Ambiente: klasse-homologacao (PostgreSQL 17). Produção apenas consultada, nunc
 
 - Follow-up: staff-only releases/resets now pass actor, school and student IDs; the Auth job rechecks the actual K12 role and profile. Public activation requires code and BI and cannot request a password reset of an existing identity. Outbox prepares notifications without creating an undisclosed password. Existing credential recovery remains via the scoped staff reset. An external Auth write still has a race window after the recheck; full concurrency and HTTP route tests remain necessary.
 - Fifth migration applied incrementally in homologação. Verified catalog grants: authenticated/anon=false, service_role=true. Added exact hash pin and real GoTrue/PostgREST disposable student access tests plus source wiring tests. Await CI; not full academic provisioning E2E.
+
+
+## 07/12 — erro de registo pendente
+
+A recusa de acesso estava correcta; o SQLSTATE 55000 era traduzido para HTTP 500. A migração incremental `20280126000500_student_registration_pending_conflict.sql` altera exclusivamente esse erro para PT409, preservando o bloqueio, a autoridade da função e os grants. Validado em PostgreSQL 17 de homologação com dados sintéticos em transacção revertida; nenhuma identidade criada/associada. Sem replay histórico e sem nova homologação autenticada manual. O workflow existente continua intacto e inclui a nova migração. SQL instalado em homologação por migration `20261207102212_student_registration_pending_conflict`, SHA-256 `860aa05d55368a046e50b403390bee9e82458df63bdeea78616016819799a797`; ordem lógica do repositório após a migração 20280126000400. Produção não alterada.
