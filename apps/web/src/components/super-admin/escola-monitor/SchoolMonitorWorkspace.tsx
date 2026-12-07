@@ -10,6 +10,7 @@ import { XCircle, Loader2 } from 'lucide-react';
 import { useEscolaMonitorData } from '@/app/super-admin/escolas/[id]/hooks';
 import EscolaMonitor from '@/components/super-admin/escola-monitor/EscolaMonitor';
 import AuditPageView from '@/components/audit/AuditPageView';
+import SchoolWelcomeStatus from '@/components/super-admin/SchoolWelcomeStatus';
 
 export default function SchoolMonitorWorkspace({ escolaId }: { escolaId: string }) {
   const navigate = useWorkspaceNavigate();
@@ -67,6 +68,7 @@ export default function SchoolMonitorWorkspace({ escolaId }: { escolaId: string 
       <div className="min-w-0 space-y-6">
         <EscolaSettingsClient escolaId={escola.id} initialAlunoPortalEnabled={escola.aluno_portal_enabled} initialPlano={escola.plano_atual} />
         <SchoolOperatingProfileSettings schoolId={escola.id} />
+        <SchoolWelcomeStatus schoolId={escola.id} />
         <EscolaMonitor 
           escola={escola}
           metricas={metricas}

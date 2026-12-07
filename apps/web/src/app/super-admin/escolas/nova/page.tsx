@@ -3,7 +3,6 @@
 import { useSuperAdminWorkspace, useWorkspaceNavigate, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import React, { useState, Suspense } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -51,7 +50,6 @@ function NovaEscolaContent() {
 }
 
 function CriarEscolaForm() {
-  const router = useRouter();
   const workspace = useSuperAdminWorkspace();
   const navigate = useWorkspaceNavigate();
 
@@ -358,17 +356,16 @@ function CriarEscolaForm() {
             <Card className="rounded-xl border-border shadow-sm overflow-hidden bg-card">
               <CardContent className="p-8 space-y-6">
                 <div>
-                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight mb-4">Credenciais do Administrador</h4>
+                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-tight mb-4">Acesso do administrador</h4>
                   <div className="grid md:grid-cols-2 gap-6 bg-muted p-6 rounded-xl border border-border">
                     <div className="space-y-1">
                       <p className="text-xs font-bold text-muted-foreground uppercase">Utilizador / Email</p>
                       <p className="font-bold text-foreground break-all">{creationResult.adminEmail}</p>
                     </div>
                     <div className="space-y-1">
-                      <p className="text-xs font-bold text-muted-foreground uppercase">Senha Temporária</p>
-                      <p className="font-mono font-semibold text-emerald text-lg tracking-wider">
-                        {creationResult.adminPassword || "Utilize a recuperação de senha"}
-                      </p>
+                      <p className="text-xs font-bold text-muted-foreground uppercase">Primeiro acesso</p>
+                      <p className="text-sm font-medium">{creationResult.adminProvisioned ? "O administrador define a própria senha através da recuperação de acesso." : "Acesso do administrador por concluir."}</p>
+                      <p className="text-xs text-muted-foreground">{creationResult.welcomeEmailStatus === "queued" ? "E-mail registado para envio. Consulte o estado na ficha da escola." : "Consulte o estado do acesso na ficha da escola."}</p>
                     </div>
                   </div>
                 </div>
@@ -376,9 +373,9 @@ function CriarEscolaForm() {
                 <div className="flex flex-col md:flex-row gap-3">
                   <Button
                     className="flex-1 bg-emerald text-white rounded-xl font-bold py-6 shadow-sm "
-                    onClick={() => router.push(`/escola/${creationResult.escolaId}/admin`)}
+                    onClick={() => navigate(`/super-admin/escolas/${creationResult.escolaId}`)}
                   >
-                    Abrir Painel da Escola <ArrowRight size={18} className="ml-2" />
+                    Abrir ficha da escola <ArrowRight size={18} className="ml-2" />
                   </Button>
                   <Button
                     variant="outline"
