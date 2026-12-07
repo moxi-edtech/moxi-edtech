@@ -61,9 +61,9 @@ export default function FinanceiroConfiguracoesPage() {
   const [saved, setSaved] = useState<FinanceiroConfig | null>(null);
   const [tab, setTab] = useState<"cobranca" | "descontos" | "atrasos">("cobranca");
   const [familyModal, setFamilyModal] = useState(false);
+  const [config, setConfig] = useState<FinanceiroConfig>(DEFAULT_CONFIG);
   const dirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(config);
   const valid = [config.multa_atraso_percent, config.juros_diarios_percent, config.desconto_familiar_2_filhos, config.desconto_familiar_3_filhos].every(n=>Number.isFinite(n)&&n>=0&&n<=100);
-  const [config, setConfig] = useState<FinanceiroConfig>(DEFAULT_CONFIG);
   const [familyGroups, setFamilyGroups] = useState<FamilyGroup[]>([]);
   const [familyStudents, setFamilyStudents] = useState<FamilyStudent[]>([]);
   const [familyName, setFamilyName] = useState("");
@@ -360,7 +360,7 @@ export default function FinanceiroConfiguracoesPage() {
               <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-bold text-muted-foreground">{familyGroups.length} agregado(s)</span>
             </div>
             {familyError && <p role="alert" className="mt-3 text-sm text-red-600">{familyError}</p>}
-            <button type="button" disabled={!!familyError || familySaving} onClick={()=>{setFamilyGroupId("");setFamilyStudentId("");setFamilyName("");setFamilyPhone("");setFamilyModal(true);}} className="mt-4 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Associar aluno</button>
+            <button type="button" disabled={!!familyError || familySaving} onClick={()=>{setFamilyGroupId("");setFamilyStudentId("");setFamilyName("");setFamilyPhone("");setFamilyModal(true);}} className="mt-4 rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-amber-900 disabled:opacity-50">Associar aluno</button>
             <ModalShell open={familyModal} title="Associar aluno à família" onClose={()=>{if(!familySaving)setFamilyModal(false);}} mobileFullscreen>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <select aria-label="Família" value={familyGroupId} onChange={(e) => setFamilyGroupId(e.target.value)} className="rounded-xl border-border text-sm">
@@ -374,7 +374,7 @@ export default function FinanceiroConfiguracoesPage() {
               {!familyGroupId && <input value={familyName} onChange={(e) => setFamilyName(e.target.value)} placeholder="Nome do encarregado / família" className="rounded-xl border-border text-sm" />}
               {!familyGroupId && <input value={familyPhone} onChange={(e) => setFamilyPhone(e.target.value)} placeholder="Telefone de referência (opcional)" className="rounded-xl border-border text-sm" />}
             </div>
-            <button type="button" onClick={() => void handleFamilySave()} disabled={familySaving || !familyStudentId || (!familyGroupId && !familyName.trim())} className="mt-4 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+            <button type="button" onClick={() => void handleFamilySave()} disabled={familySaving || !familyStudentId || (!familyGroupId && !familyName.trim())} className="mt-4 rounded-xl bg-amber px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50">
               {familySaving ? "A associar..." : "Associar aluno ao agregado"}
             </button></ModalShell>
             {familyFeedback ? <p className="mt-3 text-xs font-semibold text-emerald-700">{familyFeedback}</p> : null}
