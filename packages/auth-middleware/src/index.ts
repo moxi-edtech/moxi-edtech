@@ -730,20 +730,22 @@ export async function checkPasswordRotationRequest(params: {
   supabaseAnonKey?: string;
 }): Promise<PasswordRotationStatus | null> {
   let result: PasswordRotationStatus | null = null;
-  let checkedToken: string | undefined;
+  // Only an explicitly checked JWT may satisfy both identities.
+  const token = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(params.authorization ?? "")?.[1];
   if (params.hasAuthCookie) {
     if (!params.cookieClient) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     const { data, error } = await params.cookieClient.auth.getSession();
     if (error && isTransientAuthError(error)) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     if (error || !data.session) throw new Error("PASSWORD_ROTATION_SESSION_UNAVAILABLE");
+    // getSession supplies a token only. PostgREST validates the exact JWT.
+    if (token && token === data.session.access_token) {
+      if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+      return readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token);
+    }
     result = await readPasswordRotationStatus(params.cookieClient);
-    // getSession only supplies the token; the RPC above is the authority.
-    checkedToken = data.session.access_token;
   }
-  // Opaque internal credentials are not Supabase JWTs; those endpoints must
-  // still validate their own credential. Never trust unverified token claims.
-  const token = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(params.authorization ?? "")?.[1];
-  if (token && token !== checkedToken) {
+  // A different bearer must be checked independently of the cookie.
+  if (token) {
     if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     const bearer = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token);
     if (!result || passwordRotationBlocked(bearer)) result = bearer;
