@@ -136,7 +136,7 @@ async function autoPrepareOperationalBase(supabase: any, escolaId: string, sessi
     if (cargasError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
     cargasAutoCorrigidas += Array.isArray(cargas) ? cargas.length : 0
 
-    const { data: publishedVer } = await supabase
+    const { data: publishedVer, error: publishedError } = await supabase
       .from('horario_versoes')
       .select('id')
       .eq('escola_id', escolaId)
@@ -145,6 +145,7 @@ async function autoPrepareOperationalBase(supabase: any, escolaId: string, sessi
       .limit(1)
       .maybeSingle()
 
+    if (publishedError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
     if (publishedVer?.id) {
       horariosPublicadosTurmas.push(String(turma.nome || turma.id))
       continue
@@ -162,12 +163,13 @@ async function autoPrepareOperationalBase(supabase: any, escolaId: string, sessi
       continue
     }
 
-    const { data: subjects } = await supabase
+    const { data: subjects, error: subjectsError } = await supabase
       .from('turma_disciplinas')
       .select('id, curso_matriz_id, professor_id, entra_no_horario, carga_horaria_semanal, curso_matriz:curso_matriz_id(disciplina_id, carga_horaria_semanal, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome))')
       .eq('escola_id', escolaId)
       .eq('turma_id', turma.id)
 
+    if (subjectsError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
     const activeSubjects = (subjects || []).filter((s: any) => s.entra_no_horario !== false)
     if (activeSubjects.length === 0) {
       horariosPendentesTurmas.push(String(turma.nome || turma.id))
@@ -175,7 +177,7 @@ async function autoPrepareOperationalBase(supabase: any, escolaId: string, sessi
     }
 
     const turnoId = getTurnoIdFromTurma(turma.turno)
-    let { data: slots } = await supabase
+    let { data: slots, error: slotsError } = await supabase
       .from('horario_slots')
       .select('id, dia_semana, ordem, turno_id, is_intervalo')
       .eq('escola_id', escolaId)
@@ -183,6 +185,7 @@ async function autoPrepareOperationalBase(supabase: any, escolaId: string, sessi
       .order('dia_semana', { ascending: true })
       .order('ordem', { ascending: true })
 
+    if (slotsError) { horariosPendentesTurmas.push(String(turma.nome || turma.id)); continue }
     if (!slots || slots.length === 0) {
       const { data: insertedSlots, error: insertSlotsErr } = await supabase
         .from('horario_slots')
@@ -240,12 +243,12 @@ async function autoPrepareOperationalBase(supabase: any, escolaId: string, sessi
       continue
     }
 
-    const { error: insertErr } = await supabase.rpc('upsert_quadro_horarios_versao_atomic', {
+    const { data: published, error: insertErr } = await supabase.rpc('upsert_quadro_horarios_versao_atomic', {
       p_escola_id: escolaId, p_turma_id: turma.id, p_versao_id: String(versionId),
       p_items: itemsToInsert, p_publish: true,
     })
 
-    if (insertErr) {
+    if (insertErr || published?.ok !== true || !published?.published_id) {
       horariosPendentesTurmas.push(String(turma.nome || turma.id))
       continue
     }
@@ -443,8 +446,9 @@ export async function POST(
     let nextPathResolved = nextPath ?? `/escola/${escolaParam}/admin/dashboard`
 
     // 3) Bloqueia onboarding para escolas suspensas/excluídas
-    const { data: esc, error: escError } = await sserver.from('escolas').select('status').eq('id', escolaIdResolved).limit(1)
+    const { data: esc, error: escError } = await sserver.from('escolas').select('status, needs_academic_setup').eq('id', escolaIdResolved).limit(1)
     if (escError || !esc?.length) return NextResponse.json({ ok: false, error: 'Não foi possível verificar o estado da escola.' }, { status: 403 })
+    if (tipo !== 'academico' && esc[0].needs_academic_setup) return NextResponse.json({ ok:false,error:'Conclua primeiro a configuração académica.' }, { status:409 })
     const status = esc?.[0]?.status
     if (status === 'excluida') return NextResponse.json({ ok: false, error: 'Escola excluída não permite finalizar onboarding.' }, { status: 400 })
     if (status === 'suspensa') return NextResponse.json({ ok: false, error: 'Escola suspensa por pagamento. Regularize para finalizar onboarding.' }, { status: 400 })
@@ -862,7 +866,6 @@ export async function POST(
       onboarding_finalizado: true,
       onboarding_completed_at: new Date().toISOString(),
       onboarding_completed_by: user.id,
-      needs_academic_setup: false,
     }
 
     const { data: completedSchool, error: errUpdate } = await sserver.from('escolas').update(escolaUpdate).eq('id', escolaIdResolved).select('id').maybeSingle()
