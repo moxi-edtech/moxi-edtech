@@ -53,16 +53,27 @@ test("secretary dashboard skeletons are accessible, theme-aware and non-blocking
   assert.match(dashboard, /A carregar formulário/);
 });
 
-test("financial workspace keeps URL view switch but surfaces an accessible responsive selector", () => {
+test("financial workspace uses a single class-first pricing experience", () => {
   const source = code("app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx");
+  const pricing = code("components/financeiro/PropinasPrecosClient.tsx");
   assert.match(source, /PORTAL_PAGE_INSET/);
-  assert.match(source, /aria-pressed=\{view === "mensalidades"\}/);
-  assert.match(source, /aria-pressed=\{view === "precos"\}/);
-  assert.match(source, /window\.history\.replaceState\(null, "", url\)/);
-  assert.match(source, /<TabelasMensalidadeClient escolaId=\{escolaId\}/);
-  assert.match(source, /<PrecosClient escolaId=\{escolaId\} embedded/);
-  assert.match(source, /focus-visible:ring-klasse-gold\/20/);
-  assert.match(source, /aria-label="A carregar configurações financeiras"/);
+  assert.match(source, /<PropinasPrecosClient/);
+  assert.match(pricing, /aria-pressed=\{tab === t.id\}/);
+  assert.match(pricing, /fetchSchoolSessions\(escolaId\)/);
+  assert.match(pricing, /expected_updated_at/);
+  assert.match(pricing, /create_only: true/);
+  assert.doesNotMatch(pricing, /tabelas-mensalidade\/apply/);
+  assert.match(pricing, /<ReaplicarPrecoModal/);
+  assert.match(pricing, /<CalendarioCobrancaClient/);
+  const reprice = code("components/financeiro/ReaplicarPrecoModal.tsx");
+  assert.match(reprice, /token:preview\?\.token/);
+  const policy = code("app/escola/[id]/(portal)/admin/configuracoes/financeiro/page.tsx");
+  assert.match(policy, /Descontos e famílias/);
+  assert.match(policy, /Atrasos e acesso/);
+  assert.match(policy, /saveDisabled=\{saving \|\| loading \|\| !!loadError/);
+  const policyRoute = code("app/api/escola/[id]/admin/configuracoes/financeiro/route.ts");
+  assert.doesNotMatch(policyRoute, /valor_mensalidade:\s*0/);
+  assert.doesNotMatch(policyRoute, /valor_matricula:\s*0/);
 });
 
 test("admin communications retains provider actions and pairs every form label with its control", () => {
@@ -87,4 +98,20 @@ test("teacher grading and calendar preserve their operational logic with the can
   assert.match(grade, /resolveGradeEntryAvailability\(/);
   assert.match(grade, /const notasBloqueadas = !gradeAvailability.canWrite/);
   assert.match(calendar, /<ProfessorCalendarSkeleton/);
+});
+
+test("pricing and catalogue share a canonical workspace; old routes redirect",()=>{
+ const workspace=code("app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx");
+ assert.match(workspace,/<CatalogoTaxasClient/);
+ assert.match(workspace,/canManageCatalog/);
+ for(const portal of ["admin","operacoes"]){
+  const alias=code("app/escola/[id]/(portal)/"+portal+"/configuracoes/mensalidades/page.tsx");
+  assert.match(alias,/redirect\(/);assert.match(alias,/financeiro\/tabelas-mensalidade/);
+  assert.doesNotMatch(alias,/PrecosClient/);
+ }
+ const catalog=code("components/financeiro/CatalogoTaxasClient.tsx");
+ assert.doesNotMatch(catalog,/Math\.max\(0, Number/);
+ assert.match(catalog,/failed\.push/);
+ const pricing=code("components/financeiro/PropinasPrecosClient.tsx");
+ assert.match(pricing,/defaultRule/);
 });

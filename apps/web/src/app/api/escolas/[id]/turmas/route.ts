@@ -1,3 +1,4 @@
+import { academicReadError } from "@/lib/academic-year/read-error";
 import { NextRequest, NextResponse } from "next/server";
 import { performance } from "node:perf_hooks";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -79,11 +80,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const url = new URL(request.url);
     const context = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: userEscolaId,
       requestedAcademicYearId: url.searchParams.get("ano_letivo_id"),
       operation: "READ",
     });
     const turno = url.searchParams.get('turno');
     const cursoId = url.searchParams.get('curso_id');
+    const classeId = url.searchParams.get('classe_id');
     const status = url.searchParams.get('status');
     const requestedLimit = Number(url.searchParams.get('limit') || 100);
     const limit = Number.isFinite(requestedLimit)
@@ -123,6 +126,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const normalizedTurno = turno && turno !== 'todos' ? normalizeTurno(turno) : null;
     if (normalizedTurno) query = query.eq('turno', normalizedTurno);
     if (cursoId) query = query.eq('curso_id', cursoId);
+    if (classeId) query = query.eq('classe_id', classeId);
     if (status && status !== 'todos') query = query.eq('status_validacao', status);
     if (search) {
       const pattern = `%${search}%`;
@@ -151,6 +155,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     if (error) {
       console.error("Erro na view vw_turmas_para_matricula:", error);
+      if (academicReadError(error)) throw error;
       if (!(isMissingColumn(error) || isMissingView(error) || isLegacyDependency(error))) {
         throw error;
       }
@@ -180,6 +185,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
       if (normalizedTurno) fallbackQuery = fallbackQuery.eq('turno', normalizedTurno);
       if (cursoId) fallbackQuery = fallbackQuery.eq('curso_id', cursoId);
+      if (classeId) fallbackQuery = fallbackQuery.eq('classe_id', classeId);
       if (status && status !== 'todos') fallbackQuery = fallbackQuery.eq('status_validacao', status);
       if (search) {
         const pattern = `%${search}%`;
@@ -262,6 +268,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return response;
 
   } catch (e: any) {
+    const failure = academicReadError(e);
+    if (failure) return NextResponse.json({ ok: false, error: failure.message, code: failure.code }, { status: failure.status });
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status });
     }
@@ -322,24 +330,47 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       curso_id, 
       classe_id,
       letra,
-      classe_num
+      classe_num,
+      opcoes_curriculares_turma
     } = body;
+    if (opcoes_curriculares_turma !== undefined && (!opcoes_curriculares_turma || typeof opcoes_curriculares_turma !== 'object' || Array.isArray(opcoes_curriculares_turma) || Object.entries(opcoes_curriculares_turma).some(([key,value])=> !/^[a-z][a-z0-9_-]{0,63}$/.test(key) || typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)))) {
+      return NextResponse.json({ ok:false, error:'Opção curricular inválida.' }, { status:400 });
+    }
 
     const writeContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: userEscolaId,
       requestedAcademicYearId: ano_letivo_id,
       operation: "WRITE",
     });
     
     const turno = normalizeTurno(turnoRaw);
 
-    if (!nome || !turno || !ano_letivo || !curso_id) {
-        return NextResponse.json({ ok: false, error: "Nome, Turno, Ano Letivo e curso_id são obrigatórios" }, { status: 400 });
+    if (!nome || !turno || !ano_letivo || (!classe_id && !curso_id)) {
+      return NextResponse.json({ ok: false, error: "Informe o nome, turno, ano letivo e classe da turma." }, { status: 400 });
+    }
+
+    // The selected class is the source of truth; a legacy caller may still
+    // supply the course, but it must agree with the class.
+    let resolvedCursoId = curso_id;
+    if (classe_id) {
+      const { data: classe, error: classeError } = await (supabase as any)
+        .from('classes')
+        .select('id, curso_id, ano_letivo_id')
+        .eq('escola_id', userEscolaId)
+        .eq('id', classe_id)
+        .maybeSingle();
+      if (classeError) throw classeError;
+      if (!classe?.curso_id || (curso_id && curso_id !== classe.curso_id) ||
+          (classe.ano_letivo_id && classe.ano_letivo_id !== writeContext.anoLetivoId)) {
+        return NextResponse.json({ ok: false, error: "Seleccione uma classe válida para este ano letivo." }, { status: 422 });
+      }
+      resolvedCursoId = classe.curso_id;
     }
 
     const gate = await validarCurriculoParaTurma(supabase as any, {
       escola_id: userEscolaId,
-      curso_id: String(curso_id),
+      curso_id: String(resolvedCursoId),
       ano_letivo: String(ano_letivo),
       classe_id: classe_id ? String(classe_id) : null,
     });
@@ -348,19 +379,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ ok: false, error: gate.error, code: gate.code }, { status: 422 });
     }
 
-    // Valida ano_letivo contra anos_letivos da escola
-    try {
-      const { data: anoRow } = await (supabase as any)
-        .from('anos_letivos')
-        .select('ano')
-        .eq('escola_id', userEscolaId)
-        .eq('ano', Number(ano_letivo))
-        .maybeSingle()
-      if (!anoRow) {
-        return NextResponse.json({ ok: false, error: 'Ano letivo não encontrado para esta escola' }, { status: 400 })
-      }
-    } catch (err) {
-      // se a tabela não existir neste ambiente, deixa seguir
+    // The numeric year and the authorized academic context must agree.
+    const { data: anoRow, error: anoError } = await (supabase as any)
+      .from('anos_letivos')
+      .select('ano')
+      .eq('escola_id', userEscolaId)
+      .eq('id', writeContext.anoLetivoId)
+      .eq('ano', Number(ano_letivo))
+      .maybeSingle();
+    if (anoError) throw anoError;
+    if (!anoRow) {
+      return NextResponse.json({ ok: false, error: 'Seleccione o ano letivo correcto.' }, { status: 422 });
     }
 
     // Insert direto na tabela
@@ -375,10 +404,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         ano_letivo, // Importante para diferenciar Turma A 2024 de Turma A 2025
         sala: sala || null,
         capacidade_maxima: capacidade_maxima || 70,
-        curso_id: curso_id || null,
+        curso_id: resolvedCursoId,
         classe_id: classe_id || null,
         letra: letra || null,
-        classe_num: classe_num ?? null
+        classe_num: classe_num ?? null,
+        ...(opcoes_curriculares_turma === undefined ? {} : { opcoes_curriculares_turma })
       })
       .select()
       .single();

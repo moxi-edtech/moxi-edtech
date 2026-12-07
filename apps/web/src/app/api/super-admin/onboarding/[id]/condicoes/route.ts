@@ -29,7 +29,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const current = row.financeiro && typeof row.financeiro === "object" && !Array.isArray(row.financeiro) ? row.financeiro : {};
   const changes = terms ? {
     condicoes_publicadas: terms,
-    financeiro: { ...current, plano_interesse: terms.plano, plano_interesse_label: commercialPlans[terms.plano], mensalidade_kz: terms.mensalidade_kz, taxa_ativacao: terms.taxa_ativacao_kz, trial_days: terms.dias_teste },
+    financeiro: { ...current, plano_interesse: terms.plano, plano_interesse_label: commercialPlans[terms.plano], mensalidade_kz: terms.mensalidade_kz, taxa_ativacao: terms.taxa_ativacao_kz, trial_days: terms.dias_teste, calendario_contrato: terms.calendario_contrato ?? null },
   } : { condicoes_publicadas: null };
 
   let query = db.from("onboarding_requests").update(changes).eq("id", id).eq("crm_intake_only",false).neq("status", "cancelado");

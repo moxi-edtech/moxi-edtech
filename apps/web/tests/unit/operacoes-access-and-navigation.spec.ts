@@ -54,7 +54,7 @@ test("sidebar de Operações simplifica o Financeiro sem expor rotas legadas", (
     { href: "/escola/[escolaId]/operacoes/financeiro/recebimentos", label: "Recebimentos" },
     { href: "/escola/[escolaId]/operacoes/financeiro/conciliacao", label: "Conciliação bancária" },
     { href: "/escola/[escolaId]/operacoes/financeiro/cobrancas", label: "Cobranças" },
-    { href: "/escola/[escolaId]/operacoes/financeiro/tabelas-mensalidade", label: "Mensalidades e preços" },
+    { href: "/escola/[escolaId]/operacoes/financeiro/tabelas-mensalidade", label: "Taxas e propinas" },
     { href: "/escola/[escolaId]/operacoes/financeiro/fiscal", label: "Fiscal" },
     { href: "/escola/[escolaId]/operacoes/financeiro/relatorios", label: "Relatórios" },
   ]);

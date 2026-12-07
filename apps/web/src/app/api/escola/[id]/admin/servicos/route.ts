@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { requireRoleInSchool } from "@/lib/authz";
 import { SERVICOS_ESCOLA_PADRAO } from "@/lib/secretaria/servicos-catalogo-padrao";
 
 export const dynamic = "force-dynamic";
@@ -70,6 +71,8 @@ export async function POST(req: Request, context: { params: Promise<{ id?: strin
       return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
     }
 
+    const auth=await requireRoleInSchool({supabase,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+    if(auth.error)return auth.error;
     const payload = (await req.json()) as Payload;
     if (payload?.action === "install_defaults") {
       const { data: existing, error: existingError } = await supabase
@@ -121,6 +124,7 @@ export async function POST(req: Request, context: { params: Promise<{ id?: strin
       return NextResponse.json({ ok: false, error: "Código e nome são obrigatórios" }, { status: 400 });
     }
 
+    if(typeof payload.valor_base!=="number"||!Number.isFinite(payload.valor_base)||payload.valor_base<0||payload.valor_base>99999999999.99||Math.abs(payload.valor_base*100-Math.round(payload.valor_base*100))>0.001)return NextResponse.json({ok:false,error:"Preço inválido."},{status:422});
     const baseData = {
       escola_id: escolaId,
       codigo: payload.codigo.trim(),
@@ -143,6 +147,7 @@ export async function POST(req: Request, context: { params: Promise<{ id?: strin
         .select(SERVICO_SELECT)
         .maybeSingle();
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+      if(!data)return NextResponse.json({ok:false,error:"Serviço não encontrado ou sem permissão."},{status:404});
       return NextResponse.json({ ok: true, item: data });
     }
 

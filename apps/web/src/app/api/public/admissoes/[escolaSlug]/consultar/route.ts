@@ -509,7 +509,7 @@ export async function POST(
 
       const { tabela } = await resolveTabelaPreco(supabase, {
         escolaId,
-        anoLetivo: match.ano_letivo || new Date().getFullYear(),
+        anoLetivo: match.ano_letivo ?? "",
         cursoId: match.curso_id,
         classeId: match.classe_id,
         allowMensalidadeFallback: false,
@@ -734,7 +734,7 @@ export async function POST(
       try {
         const { tabela } = await resolveTabelaPreco(supabase, {
           escolaId,
-          anoLetivo: match.ano_letivo || new Date().getFullYear(),
+          anoLetivo: match.ano_letivo ?? "",
           cursoId: match.curso_id,
           classeId: match.classe_id,
           allowMensalidadeFallback: false

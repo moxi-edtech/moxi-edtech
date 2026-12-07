@@ -348,12 +348,17 @@ export async function runFechamentoOrchestration(params: {
           });
           if (!review.ready) throw new Error(review.blockers.join("; "));
         }
-        const { error: deactivateError } = await supabase.from("anos_letivos")
-          .update({ ativo: false }).eq("escola_id", escolaId).eq("id", anoLetivoId);
-        if (deactivateError) throw deactivateError;
-        const { error: activateError } = await supabase.from("anos_letivos")
-          .update({ ativo: true }).eq("escola_id", escolaId).eq("id", nextYear.id);
-        if (activateError) throw activateError;
+        // Reuse the same transactional lifecycle authority as the Balcão.
+        // No independent pointer writes or partial deactivation from the worker.
+        const { data: transition, error: transitionError } = await supabase.rpc("cutover_ano_letivo_v3", {
+          p_escola_id: escolaId,
+          p_from_session_id: anoLetivoId,
+          p_to_session_id: nextYear.id,
+        });
+        if (transitionError) throw transitionError;
+        if ((transition as { ok?: boolean } | null)?.ok !== true) {
+          throw new Error("Não foi possível concluir a transição do ano lectivo.");
+        }
       }
     }
   }

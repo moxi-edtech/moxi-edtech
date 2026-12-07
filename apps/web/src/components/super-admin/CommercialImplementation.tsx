@@ -23,11 +23,12 @@ const action = "inline-flex min-h-10 items-center gap-2 rounded-xl border border
 const block = "space-y-3 rounded-xl border border-border bg-card p-4";
 type Changes = Pick<SchoolImplementation, "financeiro" | "condicoes_publicadas" | "updated_at">;
 
-export function CommercialImplementation({ leadId, value, unavailable, archived, onChanged, onReload, onViewCommercial }: {
+export function CommercialImplementation({ leadId, value, unavailable, archived, onChanged, onReload, onViewCommercial, onViewDocuments }: {
   leadId: string; value: SchoolImplementation | null; unavailable: boolean; archived: boolean;
   onChanged: (saved: Changes) => void;
   onReload: () => void;
   onViewCommercial: () => void;
+  onViewDocuments: () => void;
 }) {
   if (unavailable) return (
     <section className={block}>
@@ -84,6 +85,7 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
       </details>
       <details className={block}>
         <summary className="cursor-pointer text-sm font-semibold text-foreground">Documentos recentes ({value.documents.length})</summary>
+        <button type="button" className={action} onClick={onViewDocuments}><Paperclip size={16}/> Gerir documentos</button>
         {value.documents.length ? <ul className="divide-y divide-border">{value.documents.map(doc => (
           <li key={doc.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div className="min-w-0"><p className="break-words text-sm font-semibold text-foreground">{doc.name || categoryLabel[doc.category ?? ""] || "Documento"}</p>

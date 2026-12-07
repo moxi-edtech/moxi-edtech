@@ -91,7 +91,7 @@ export async function POST(req: Request) {
         }
         try {
           const res = await callAuthAdminJob(req, "resetStudentPassword", {
-            userId,
+            actorId:user.id,escolaId,alunoId:aluno.id,userId,
           });
           resultados.push({ id: aluno.id, status: "success", data: res });
         } catch (err: any) {

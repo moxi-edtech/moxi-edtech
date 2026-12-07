@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
+import { requireRoleInSchool } from "@/lib/authz";
 import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -64,7 +65,15 @@ export async function GET(req: Request) {
       .eq("ano_letivo", anoLetivo)
       .order("created_at", { ascending: false });
 
-    query = applyKf2ListInvariants(query, { defaultLimit: 50 });
+    // Explicit paginated catalogue for the pricing workspace; legacy callers retain their contract.
+    const pageParam = url.searchParams.get("page");
+    const page = pageParam === null ? null : Number(pageParam);
+    if (page !== null && (!Number.isSafeInteger(page) || page < 0 || page > 1000)) {
+      return NextResponse.json({ ok: false, error: "Página inválida" }, { status: 400 });
+    }
+    query = page === null
+      ? applyKf2ListInvariants(query, { defaultLimit: 50 })
+      : query.order("id", { ascending: true }).range(page * 50, page * 50 + 49);
 
     const { data, error } = await query;
 
@@ -80,10 +89,10 @@ export async function GET(req: Request) {
           classeId: classeId || undefined,
           allowMensalidadeFallback: true,
         });
-      } catch {}
+      } catch { return NextResponse.json({ok:false,error:"Não foi possível resolver o preço do ano lectivo."},{status:503}); }
     }
 
-    return NextResponse.json({ ok: true, items: data || [], resolved });
+    return NextResponse.json({ ok: true, items: data || [], resolved, ...(page !== null ? { next_page: data?.length === 50 ? page + 1 : null } : {}) });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
@@ -108,6 +117,8 @@ export async function POST(req: Request) {
       valor_confirmacao,
       dia_vencimento,
       multa_atraso_percentual,
+      create_only,
+      session_id,
     } = body || {};
 
     const metaEscolaId = (user.app_metadata as { escola_id?: string | null } | null)?.escola_id ?? null;
@@ -119,6 +130,8 @@ export async function POST(req: Request) {
     );
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 400 });
 
+    const auth=await requireRoleInSchool({supabase:s,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+    if(auth.error)return auth.error;
     const anoLetivo = parseAnoLetivo(ano_letivo ?? new Date().getFullYear());
     if (!anoLetivo) return NextResponse.json({ ok: false, error: "Ano letivo inválido" }, { status: 400 });
 
@@ -145,13 +158,36 @@ export async function POST(req: Request) {
       if (multa !== null) payload.multa_atraso_percentual = multa;
     }
 
-    const { data, error } = await s
-      .from("financeiro_tabelas")
-      .upsert(payload, { onConflict: "escola_id, ano_letivo, curso_id, classe_id" })
-      .select()
-      .single();
+    // All price creation uses the same explicit INSERT contract. Old clients must refresh.
+    if (create_only !== true) return NextResponse.json({ok:false,error:"Abra Taxas e propinas para criar uma regra completa."},{status:409});
+    if (create_only === true) {
+      if (valorMatriculaNum === null || valorMatriculaNum < 0 || valorMensalidadeNum === null || valorMensalidadeNum <= 0 || (valorConfirmacaoNum !== null && valorConfirmacaoNum < 0) ||
+          !Number.isInteger(dia_vencimento) || dia_vencimento < 1 || dia_vencimento > 31 ||
+          (multa_atraso_percentual !== undefined && (dinheiroValido(multa_atraso_percentual)===null || Number(multa_atraso_percentual)<0 || Number(multa_atraso_percentual)>100))) {
+        return NextResponse.json({ ok: false, error: "Informe os valores e o vencimento." }, { status: 400 });
+      }
+      const {data:sessions,error:sessionError}=await s.from("anos_letivos").select("id").eq("escola_id",escolaId).eq("ano",anoLetivo).limit(2);
+      if(sessionError||sessions?.length!==1||(session_id&&sessions[0].id!==session_id))return NextResponse.json({ok:false,error:"Ano lectivo indisponível ou ambíguo."},{status:409});
+      payload.session_id=sessions[0].id;
+      if(curso_id){
+        const {data:curso,error:cursoError}=await s.from("cursos").select("id").eq("escola_id",escolaId).eq("id",curso_id).maybeSingle();
+        if(cursoError||!curso)return NextResponse.json({ok:false,error:"Curso inválido."},{status:400});
+      }
+      if(classe_id){
+        const {data:classe,error:classeError}=await s.from("classes").select("id,curso_id,ano_letivo_id").eq("escola_id",escolaId).eq("id",classe_id).maybeSingle();
+        if(classeError||!classe||(curso_id&&classe.curso_id!==curso_id)||(classe.ano_letivo_id&&classe.ano_letivo_id!==sessions[0].id))return NextResponse.json({ok:false,error:"Classe inválida para esta escola e ano."},{status:400});
+      }
+      // Explicit INSERT, never silently upsert an existing default.
+      let existing=s.from("financeiro_tabelas").select("id").eq("escola_id",escolaId).eq("ano_letivo",anoLetivo);
+      existing=curso_id?existing.eq("curso_id",curso_id):existing.is("curso_id",null);
+      existing=classe_id?existing.eq("classe_id",classe_id):existing.is("classe_id",null);
+      const {data:matches,error:scopeError}=await existing.limit(1);
+      if(scopeError)return NextResponse.json({ok:false,error:"Não foi possível verificar a regra."},{status:503});
+      if(matches?.length)return NextResponse.json({ok:false,error:"Já existe uma regra para este âmbito. Actualize a lista."},{status:409});
+    }
+    const {data,error}=await s.from("financeiro_tabelas").insert(payload).select().single();
 
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    if (error) return NextResponse.json({ ok: false, error: error.code==="23505"?"Já existe uma regra para este âmbito. Actualize a lista.":error.message }, { status: error.code==="23505"?409:400 });
 
     const { data: escolaRow } = await s
       .from("escolas")
@@ -193,12 +229,12 @@ export async function PATCH(req: Request) {
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
     const body = await req.json().catch(() => ({}));
-    const { id, ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual } = body || {};
+    const { id, ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual, expected_updated_at, escola_id } = body || {};
     if (!id) return NextResponse.json({ ok: false, error: "id é obrigatório" }, { status: 400 });
 
     const { data: existente, error: findErr } = await s
       .from("financeiro_tabelas")
-      .select("id, escola_id")
+      .select("id, escola_id, ano_letivo")
       .eq("id", id)
       .maybeSingle();
     if (findErr) return NextResponse.json({ ok: false, error: findErr.message }, { status: 400 });
@@ -211,22 +247,24 @@ export async function PATCH(req: Request) {
       (existente as any).escola_id as string,
       metaEscolaId ? String(metaEscolaId) : null
     );
-    if (!allowedEscolaId) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    if (!allowedEscolaId || (escola_id && escola_id !== existente.escola_id)) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
+    const auth=await requireRoleInSchool({supabase:s,escolaId:allowedEscolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+    if(auth.error)return auth.error;
     const updates: any = { updated_at: new Date().toISOString() };
     if (ano_letivo !== undefined) {
       const parsedAno = parseAnoLetivo(ano_letivo);
       if (!parsedAno) return NextResponse.json({ ok: false, error: "Ano letivo inválido" }, { status: 400 });
-      updates.ano_letivo = parsedAno;
+      if(parsedAno!==existente.ano_letivo)return NextResponse.json({ok:false,error:"Crie uma regra no ano lectivo de destino."},{status:409});
     }
     if (valor_matricula !== undefined) {
       const v = dinheiroValido(valor_matricula);
-      if (v === null) return NextResponse.json({ ok: false, error: "Valor de matrícula inválido" }, { status: 400 });
+      if (v === null || v < 0) return NextResponse.json({ ok: false, error: "Valor de matrícula inválido" }, { status: 400 });
       updates.valor_matricula = v;
     }
     if (valor_mensalidade !== undefined) {
       const v = dinheiroValido(valor_mensalidade);
-      if (v === null) return NextResponse.json({ ok: false, error: "Valor de mensalidade inválido" }, { status: 400 });
+      if (v === null || v < 0) return NextResponse.json({ ok: false, error: "Valor de mensalidade inválido" }, { status: 400 });
       updates.valor_mensalidade = v;
     }
     if (valor_confirmacao !== undefined) {
@@ -248,12 +286,11 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ ok: false, error: "Nenhum campo para atualizar" }, { status: 400 });
     }
 
-    const { data, error } = await s
-      .from("financeiro_tabelas")
-      .update(updates)
-      .eq("id", id)
-      .select()
-      .single();
+    let updateQuery = s.from("financeiro_tabelas").update(updates).eq("id", id).eq("escola_id", allowedEscolaId);
+    if (expected_updated_at !== undefined) {
+      updateQuery = expected_updated_at === null ? updateQuery.is("updated_at", null) : updateQuery.eq("updated_at", expected_updated_at);
+    }
+    const { data, error } = await updateQuery.select().single();
 
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
 

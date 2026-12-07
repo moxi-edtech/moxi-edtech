@@ -18,6 +18,9 @@ export function OnboardingCommercialTermsCard({ id, updatedAt, financeiro, publi
   const [fee, setFee] = useState(String(shown?.taxa_ativacao_kz ?? current.taxa_ativacao ?? ""));
   const [chargeFee, setChargeFee] = useState(Number(shown?.taxa_ativacao_kz ?? 0) > 0);
   const [trial, setTrial] = useState(String(shown?.dias_teste ?? 0));
+  const [contractStart, setContractStart] = useState(shown?.calendario_contrato?.inicio ?? "");
+  const [contractMonths, setContractMonths] = useState(String(shown?.calendario_contrato?.meses ?? 12));
+  const [firstDue, setFirstDue] = useState(shown?.calendario_contrato?.primeiro_vencimento ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -52,6 +55,7 @@ export function OnboardingCommercialTermsCard({ id, updatedAt, financeiro, publi
     }
     const parsed = commercialTermsSchema.safeParse({
       plano: plan, mensalidade_kz: Number(monthly), taxa_ativacao_kz: chargeFee ? Number(fee) : 0, dias_teste: Number(trial),
+      ...(contractStart || firstDue ? { calendario_contrato: { inicio: contractStart, meses: Number(contractMonths), primeiro_vencimento: firstDue } } : {}),
     });
     if (!parsed.success) return setError("Confere o plano e os valores.");
     void save(parsed.data);
@@ -84,6 +88,15 @@ export function OnboardingCommercialTermsCard({ id, updatedAt, financeiro, publi
             <input className={input} type="number" min={1} max={100000000} step={1} value={fee} onChange={e => setFee(e.target.value)} />
           </label>}
         </div>
+        <label className={label}>Início do contrato
+          <input className={input} type="date" value={contractStart} onChange={e => { setContractStart(e.target.value); if (!firstDue && Number(trial)===0) setFirstDue(e.target.value); }} />
+        </label>
+        <label className={label}>Duração (meses)
+          <input className={input} type="number" min={1} max={60} step={1} value={contractMonths} onChange={e => setContractMonths(e.target.value)} />
+        </label>
+        <label className={label}>Primeiro vencimento
+          <input className={input} type="date" min={contractStart || undefined} value={firstDue} onChange={e => setFirstDue(e.target.value)} />
+        </label>
       </fieldset>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <div className="flex flex-wrap gap-2">

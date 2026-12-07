@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { formatHorarioTurmaNome } from "@/utils/formatters";
 import { useParams, useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Save, WifiOff, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
 import { SchedulerBoard } from "@/components/escola/horarios/SchedulerBoard";
@@ -36,6 +37,7 @@ type CurriculoDisciplinaItem = {
   carga_horaria_semanal: number;
   base_weekly_hours?: number | null;
   classificacao?: "core" | "complementar" | "optativa" | null;
+  grupo_opcao_turma?: string | null;
   periodos_ativos?: number[] | null;
   entra_no_horario?: boolean | null;
   is_avaliavel?: boolean | null;
@@ -392,6 +394,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         carga_horaria_semanal: primary.carga_horaria_semanal ?? 0,
         base_weekly_hours: baseWeeklyHours,
         classificacao: primary.classificacao ?? null,
+
+        grupo_opcao_turma: primary.grupo_opcao_turma ?? null,
         periodos_ativos: primary.periodos_ativos ?? null,
         entra_no_horario: primary.entra_no_horario ?? true,
         is_avaliavel: primary.is_avaliavel ?? true,
@@ -436,12 +440,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       { value: "", label: "Selecione uma turma" },
       ...turmas.map((turma) => ({
         value: turma.id,
-        label:
-          turma.turma_codigo ||
-          turma.turma_code ||
-          turma.turma_nome ||
-          turma.nome ||
-          turma.id,
+        label: formatHorarioTurmaNome(turma),
       })),
     ];
   }, [turmas]);
@@ -487,7 +486,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     }));
   }, [aulas, grid]);
 
-  const horariosDisponiveis = useMemo(() => (slots.length > 0 ? slots : undefined), [slots]);
+  const horariosDisponiveis = slots;
   const missingLoad = useMemo(() => aulasWithAllocations.filter((aula) => aula.missingLoad), [aulasWithAllocations]);
   const missingLoadCount = missingLoad.length;
   const isLoading = baseLoading || turmaLoading;
@@ -1345,6 +1344,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               carga_horaria_semanal: payload.carga_horaria_semanal,
               carga_horaria: payload.carga_horaria_semanal,
               classificacao: payload.classificacao,
+                grupo_opcao_turma: payload.grupo_opcao_turma,
               is_avaliavel: true,
               area: payload.area ?? null,
               periodos_ativos: payload.periodos_ativos,
@@ -1461,6 +1461,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       codigo: target.codigo,
       carga_horaria_semanal: suggestedHours,
       classificacao: target.classificacao ?? (target.is_core ? "core" : "complementar"),
+
+      grupo_opcao_turma: target.grupo_opcao_turma ?? null,
       entra_no_horario: target.entra_no_horario ?? true,
       is_avaliavel: target.is_avaliavel ?? true,
       conta_para_media_med: target.conta_para_media_med ?? true,
@@ -1491,16 +1493,24 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         <DialogContent closeButton={false} onCloseAutoFocus={event=>{event.preventDefault();editorTriggerRef.current?.focus({preventScroll:true})}} onInteractOutside={event=>event.preventDefault()} className="flex h-[100dvh] w-screen max-w-[1600px] flex-col gap-0 overflow-hidden rounded-none border-border bg-card p-0 text-foreground sm:h-[96dvh] sm:w-[98vw] sm:rounded-xl">
           <DialogHeader className="shrink-0 border-b border-border px-3 py-2 text-left sm:px-5 sm:py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <DialogTitle className="break-words text-base text-klasse-green sm:text-xl">{selectedTurma?.turma_codigo || selectedTurma?.turma_nome || selectedTurma?.nome || "Quadro de horários"}</DialogTitle>
-                <DialogDescription className="mt-1">{selectedTurma?.classe?.nome || "Turma"} · {turnoLabel}{selectedTurma?.sala ? " · "+selectedTurma.sala : ""}</DialogDescription>
+              <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                <DialogTitle className="whitespace-normal break-words text-base leading-snug text-klasse-green sm:text-xl">{selectedTurma ? formatHorarioTurmaNome(selectedTurma) : "Quadro de horários"}</DialogTitle>
+                <DialogDescription className="mt-1">{selectedTurma?.sala ? `${timetableStateLabels[horarioStatus]} · ${selectedTurma.sala}` : timetableStateLabels[horarioStatus]}</DialogDescription>
               </div>
-              <Button type="button" variant="outline" disabled={saving||publishing||validating||autoScheduling||adjustingSlots||generatingContraturno||autoConfiguring||publishingCurriculo||revertingAll||historyLoading} onClick={()=>void switchTurma(null)} className="gap-2"><ArrowLeft size={16}/> {embedded ? "Fechar horário" : "Voltar às turmas"}</Button>
+              <Button type="button" variant="outline" disabled={saving||publishing||validating||autoScheduling||adjustingSlots||generatingContraturno||autoConfiguring||publishingCurriculo||revertingAll||historyLoading} onClick={()=>void switchTurma(null)} className="gap-2"><ArrowLeft size={16}/> {embedded ? "Fechar" : "Voltar às turmas"}</Button>
             </div>
           </DialogHeader>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border bg-card px-3 py-2 text-sm">
+        <span><strong>{filledSlots}/{totalSlots}</strong> tempos</span>
+        <span><strong>{disciplinasCompletas}/{aulas.length}</strong> disciplinas</span>
+        <span role="status" className={conflitosCount ? "font-semibold text-destructive" : "text-muted-foreground"}>{conflitosCount ? conflitosCount+" conflito(s)" : validated ? "Sem conflitos" : "Por validar"}</span>
+        {isLoading && <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground"><Spinner size={14}/> A carregar…</span>}
+        {showOfflineStatus && <span className="inline-flex items-center gap-1 text-xs text-amber-700"><WifiOff size={14}/> Offline</span>}
+      </div>
+      {[baseError,turmaError,versionError,saveError].filter(Boolean).map((message,index)=><p key={index} role="alert" className="mb-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive">{message}</p>)}
       <details className="mb-3 rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-3 py-3 text-sm font-semibold">Ferramentas e estado do horário</summary>
+        <summary className="cursor-pointer px-3 py-3 text-sm font-semibold">Mais opções</summary>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-3 pb-3">
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="outline" size="sm" onClick={openSetup} disabled={saving||publishing||validating||autoScheduling||baseLoading} className="gap-2"><Wand2 size={16}/> Configurar tempos e salas</Button>
@@ -1510,13 +1520,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               disabled={saving || publishing || validating || autoScheduling}
               onChange={(event) => void switchTurma(event.target.value || null)}
               aria-label="Selecionar turma"
-              className="w-full min-w-0 max-w-xs rounded-xl border-border focus:border-amber focus:ring-amber text-foreground"
-            />            {selectedTurma?.sala ? (
-              <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-muted-foreground">
-                {selectedTurma.sala}
-              </span>
-            ) : null}
-          </div>
+              className="w-full min-w-0 rounded-xl border-border focus:border-amber focus:ring-amber text-foreground"
+            />          </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -1536,69 +1541,20 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               <Printer className="h-3 w-3" />
               Abrir PDF para imprimir
             </button>
-            {isLoading ? (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Spinner size={14} className="text-amber" />
-                Sincronizando dados...
-              </div>
-            ) : null}
-            {showOfflineStatus ? (
-              <div className="flex items-center gap-2 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-                <WifiOff className="h-3 w-3" />
-                Modo offline
-              </div>
-            ) : null}
-            {baseError ? <span className="text-xs text-rose-600">{baseError}</span> : null}
-            {turmaError ? <span className="text-xs text-rose-600">{turmaError}</span> : null}
-            {versionError ? <span role="alert" className="text-xs text-rose-600">{versionError}</span> : null}
-            {hasSavedDraft && <span className="text-xs font-semibold text-muted-foreground">Rascunho guardado · aguarda publicação</span>}
-            {turmaId && horarioStatus==="publicado" && (hasSavedDraft||autoDraftDirty) && <span className="text-xs text-muted-foreground">O PDF contém apenas a versão oficial.</span>}
-            {turmaId && (
-              <span role="status" className="rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground">
-                {timetableStateLabels[horarioStatus]}
-              </span>
-            )}
-            {saveError ? <span className="text-xs text-rose-600">{saveError}</span> : null}
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Save className={`h-4 w-4 ${saving ? "text-amber" : "text-muted-foreground"}`} />
-              <span>
-                {saving ? "A guardar..." : validating ? "A validar conflitos..." : publishing ? "A publicar..." : autoDraftDirty ? "Alterações por guardar" : "Sem alterações locais"}
-              </span>
-            </div>
+            <button type="button" disabled={isLoading||!versaoId||!aulas.length||!totalSlots||saving||publishing||validating||autoScheduling||!!turmaError||!!baseError} onClick={()=>setImportOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><FileSpreadsheet size={16}/> Importar Excel</button><button type="button" disabled={isLoading||!versaoId||!aulas.length||!totalSlots||!copyCandidates.length||saving||publishing||validating||autoScheduling||!online} onClick={()=>setCopyOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><Copy size={16}/> Copiar de outra turma</button><button type="button" disabled={isLoading||historyLoading||saving||publishing||validating||autoScheduling} onClick={()=>void openHistory()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><History size={16}/> Histórico</button><button type="button" disabled={!filledSlots||saving||publishing||validating||autoScheduling} onClick={handleClearQuadro} className="rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40">Limpar edição</button>
+            {turmaId && horarioStatus==="publicado" && (hasSavedDraft||autoDraftDirty) && <span className="text-xs text-muted-foreground">PDF da versão publicada.</span>}
           </div>
         </div>
       </details>
         {!baseLoading && !baseError && !selectedTurma && <p role="alert" className="mb-4 rounded-xl border border-destructive/30 p-4 text-sm text-destructive">Esta turma não está disponível no ano lectivo activo. Seleccione uma turma elegível ou feche o editor.</p>}
-        {turmaId && (
-          <div className="mb-3 grid grid-cols-3 gap-1.5 sm:gap-3">
-            <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-sm text-muted-foreground">Tempos programados</p>
-              <p className="mt-1 text-xl font-bold text-foreground">{filledSlots}/{totalSlots}</p>
-            </div>
-            <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-sm text-muted-foreground">Disciplinas no quadro</p>
-              <p className="mt-1 text-xl font-bold text-foreground">{disciplinasCompletas}/{aulas.length}</p>
-            </div>
-            <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-sm text-muted-foreground">Validação de conflitos</p>
-              <p className={`mt-1 text-xl font-bold ${conflitosCount ? "text-rose-600" : "text-foreground"}`}>{conflitosCount > 0 ? conflitosCount : validated ? "Sem conflitos" : "Por validar"}</p>
-            </div>
-          </div>
-        )}
         {turmaId && !isLoading && !Object.keys(slotLookup).length && (
           <div className="mb-4 rounded-xl border border-border bg-card p-4 text-sm">
             <p className="font-semibold">Ainda não existem tempos para o turno desta turma.</p>
+            <p className="mt-1 text-muted-foreground">As disciplinas estão disponíveis abaixo. Configure os tempos para montar o horário.</p>
             <Button type="button" tone="gold" onClick={openSetup} disabled={saving||publishing||validating||autoScheduling||baseLoading} className="mt-2">Configurar tempos do turno</Button>
           </div>
         )}
-        {autoDraftDirty && turmaId && (
-          <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-            <div className="font-semibold">Alterações por guardar.</div>
-            <div className="mt-1">Revise o quadro, ajuste manualmente se necessário e só depois salve ou publique.</div>
-            {autoProposalSummary && <div className="mt-2 text-xs font-semibold">{autoProposalSummary.filled} de {autoProposalSummary.total} posições preenchidas{autoProposalSummary.unmet ? ` · ${autoProposalSummary.unmet} pendência(s)` : ""}.</div>}
-
-          </div>
-        )}
+        {autoDraftDirty && autoProposalSummary && <p className="mb-2 text-xs text-muted-foreground">{autoProposalSummary.filled}/{autoProposalSummary.total} posições preenchidas{autoProposalSummary.unmet ? " · "+autoProposalSummary.unmet+" pendência(s)" : ""}.</p>}
         {turmaId && (
           <>
           {horarioStatus === "publicado" && !hasSavedDraft && !autoDraftDirty && !isLoading && missingScheduledTeachers > 0 && (
@@ -1607,7 +1563,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               <Button type="button" variant="outline" disabled={!canSyncMissingTeachers} onClick={() => void handleSyncMissingTeachers()}><UserCheck size={16}/> Sincronizar docentes</Button>
             </div>
           )}
-          <div className="mb-3 flex flex-wrap items-center gap-2"><button type="button" disabled={isLoading||!versaoId||!aulas.length||!totalSlots||saving||publishing||validating||autoScheduling||!!turmaError||!!baseError} onClick={()=>setImportOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><FileSpreadsheet size={16}/> Importar Excel</button><button type="button" disabled={isLoading||!versaoId||!aulas.length||!totalSlots||!copyCandidates.length||saving||publishing||validating||autoScheduling||!online} onClick={()=>setCopyOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><Copy size={16}/> Copiar de outra turma</button><button type="button" disabled={isLoading||historyLoading||saving||publishing||validating||autoScheduling} onClick={()=>void openHistory()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><History size={16}/> Histórico</button><button type="button" disabled={!canPublicar||autoScheduling} onClick={()=>void submitQuadro(grid,"validate")} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><CheckCircle2 size={16}/> Validar conflitos</button><button type="button" disabled={!undoStack.length||saving||publishing||validating||autoScheduling} onClick={undoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Undo2 size={16}/> Desfazer</button><button type="button" disabled={!redoStack.length||saving||publishing||validating||autoScheduling} onClick={redoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Redo2 size={16}/> Refazer</button><button type="button" disabled={!filledSlots||saving||publishing||validating||autoScheduling} onClick={handleClearQuadro} className="rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40">Limpar edição</button></div>
+          <div className="mb-3 flex flex-wrap items-center gap-2"><button type="button" disabled={!canPublicar||autoScheduling} onClick={()=>void submitQuadro(grid,"validate")} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><CheckCircle2 size={16}/> Validar conflitos</button><button type="button" disabled={!undoStack.length||saving||publishing||validating||autoScheduling} onClick={undoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Undo2 size={16}/> Desfazer</button><button type="button" disabled={!redoStack.length||saving||publishing||validating||autoScheduling} onClick={redoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Redo2 size={16}/> Refazer</button></div>
           <SchedulerBoard
             externalActions
             key={turmaId}
@@ -1632,17 +1588,17 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             canPublicar={canPublicar}
             publishDisabledReason={filledSlots === 0 ? "Adicione pelo menos uma aula." : "Aguarde os dados ou verifique a ligação."}
             publishing={publishing}
-            busy={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || saving || publishing || validating || autoScheduling}
+            busy={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling}
           />
           </>
         )}
 
         {turmaId && (
           <details className="mt-4 rounded-xl border border-border bg-card p-4">
-            <summary className="cursor-pointer text-sm font-semibold text-foreground">Planeamento curricular (opcional)</summary>
+            <summary className="cursor-pointer text-sm font-semibold text-foreground">Planeamento curricular</summary>
             {autoDraftDirty && <p className="mt-2 text-sm text-muted-foreground">Guarde o rascunho antes de efectuar alterações ao currículo.</p>}
             <fieldset disabled={autoDraftDirty || saving || publishing || validating || autoScheduling}>
-            <p className="mt-2 mb-4 text-sm text-muted-foreground">Os tempos programados são calculados pelo quadro. As referências curriculares não impedem a publicação; só altere o currículo se a escola decidir fazê-lo.</p>
+            <p className="mt-2 mb-4 text-sm text-muted-foreground">As referências curriculares são opcionais para publicar o horário.</p>
                     {turmaId && excessoCarga > 0 && (
           <div className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
             <p className="font-semibold">Referência curricular acima da capacidade do turno</p>
@@ -1703,7 +1659,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
                 </p>
                 {compressionLimitReached && (
                   <p>
-                    Mesmo no limite, ainda faltarão {remainingOverflowAfterCompression} tempo(s) por semana. Nesse cenário, o problema deixa de ser UI e passa a ser capacidade real da grade.
+                    Ainda faltarão {remainingOverflowAfterCompression} tempo(s) por semana.
                   </p>
                 )}
               </div>
@@ -1842,8 +1798,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status" className="text-xs text-muted-foreground">{saving?"A guardar…":publishing?"A publicar…":validating?"A validar…":autoDraftDirty?"Alterações por guardar":hasSavedDraft?"Rascunho guardado":"Sem alterações locais"}</p>
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
-            <Button type="button" variant="outline" className="col-span-2 min-h-11 whitespace-normal sm:col-span-1" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || saving || publishing || validating || autoScheduling} onClick={()=>void handleAutoCompletar()}><Wand2 size={16}/>{autoScheduling?"A gerar…":"Preencher tempos livres"}</Button>
-            <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || saving || publishing || validating || autoScheduling} onClick={()=>void handleSalvar(grid)}><Save size={16}/>Guardar rascunho</Button>
+            <Button type="button" variant="outline" className="col-span-2 min-h-11 whitespace-normal sm:col-span-1" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling} onClick={()=>void handleAutoCompletar()}><Wand2 size={16}/>{autoScheduling?"A gerar…":"Preencher tempos livres"}</Button>
+            <Button type="button" variant="outline" className="min-h-11 whitespace-normal" disabled={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versaoId || !totalSlots || saving || publishing || validating || autoScheduling} onClick={()=>void handleSalvar(grid)}><Save size={16}/>Guardar rascunho</Button>
             <Button type="button" tone="gold" className="min-h-11 whitespace-normal" disabled={!canPublicar||autoScheduling} onClick={()=>void handlePublicar(grid)}><CheckCircle2 size={16}/>Publicar horário</Button>
           </div>
         </div>
@@ -1867,7 +1823,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         {historyLoading?<p role="status" className="text-sm">A carregar versões…</p>:historyError?<p role="alert" className="text-sm text-red-700">{historyError}</p>:versionHistory.length===0?<p className="text-sm text-muted-foreground">Ainda não existem versões registadas.</p>:<div className="max-h-80 overflow-auto rounded-xl border border-border">{versionHistory.map(v=><div key={v.id} className="flex items-center justify-between gap-3 border-b border-border p-3 last:border-0"><div><p className="text-sm font-semibold">{v.status==="publicada"?"Publicação actual":v.status==="arquivada"?"Versão arquivada":"Rascunho"}{v.id===versaoId?" · Em edição":""}</p><p className="text-xs text-muted-foreground">{v.publicado_em?"Publicado em "+new Date(v.publicado_em).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"}):v.created_at?"Criado em "+new Date(v.created_at).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"}):"Data não indicada"}</p></div></div>)}</div>}
         <DialogFooter><Button variant="outline" disabled={historyLoading} onClick={()=>setHistoryOpen(false)}>Fechar</Button></DialogFooter></DialogContent></Dialog>}
       {importOpen && <ImportHorarioDialog open={importOpen} onClose={()=>setImportOpen(false)} onApply={editGrid} slots={rawSlots.filter(s=>s.turno_id===turnoId)} disciplines={aulas}/>}
-      {copyOpen && <Dialog open={copyOpen} onOpenChange={v=>{if(!v&&!autoScheduling)setCopyOpen(false)}}><DialogContent className="rounded-xl"><DialogHeader><DialogTitle>Copiar distribuição de outra turma</DialogTitle><DialogDescription>Seleccione uma turma publicada da mesma classe, curso, turno e ano. A distribuição em edição será substituída. Nenhuma alteração será publicada.</DialogDescription></DialogHeader><label className="text-sm">Turma de origem<select value={copySource} onChange={e=>setCopySource(e.target.value)} className="mt-1 block w-full rounded-xl border border-border bg-card p-3"><option value="">Seleccione a turma</option>{copyCandidates.map(t=><option key={t.id} value={t.id}>{t.turma_codigo||t.turma_nome||t.nome}</option>)}</select></label><DialogFooter><Button variant="outline" disabled={autoScheduling} onClick={()=>setCopyOpen(false)}>Cancelar</Button><Button tone="gold" disabled={!copySource||autoScheduling} loading={autoScheduling} onClick={()=>void copyHorario()}>Copiar para edição</Button></DialogFooter></DialogContent></Dialog>}
+      {copyOpen && <Dialog open={copyOpen} onOpenChange={v=>{if(!v&&!autoScheduling)setCopyOpen(false)}}><DialogContent className="rounded-xl"><DialogHeader><DialogTitle>Copiar distribuição de outra turma</DialogTitle><DialogDescription>Seleccione uma turma publicada da mesma classe, curso, turno e ano. A distribuição em edição será substituída. Nenhuma alteração será publicada.</DialogDescription></DialogHeader><label className="text-sm">Turma de origem<select value={copySource} onChange={e=>setCopySource(e.target.value)} className="mt-1 block w-full rounded-xl border border-border bg-card p-3"><option value="">Seleccione a turma</option>{copyCandidates.map(t=><option key={t.id} value={t.id}>{formatHorarioTurmaNome(t)}</option>)}</select></label><DialogFooter><Button variant="outline" disabled={autoScheduling} onClick={()=>setCopyOpen(false)}>Cancelar</Button><Button tone="gold" disabled={!copySource||autoScheduling} loading={autoScheduling} onClick={()=>void copyHorario()}>Copiar para edição</Button></DialogFooter></DialogContent></Dialog>}
       {curriculoModalOpen && selectedTurma?.curso_id && (
         <Dialog open={curriculoModalOpen} onOpenChange={open=>{if(!open)setCurriculoModalOpen(false)}}><DialogContent closeButton={false} onEscapeKeyDown={event=>event.preventDefault()} onInteractOutside={event=>event.preventDefault()} className="max-h-[88vh] w-[92vw] max-w-3xl overflow-y-auto rounded-xl p-0"><DialogTitle className="sr-only">Configurar disciplina</DialogTitle><DialogDescription className="sr-only">Alterações de referência curricular</DialogDescription>
         <DisciplinaModal escolaId={escolaId ?? undefined}
@@ -1887,6 +1843,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               periodo_mode: disciplina.periodos_ativos?.length ? "custom" : "ano",
               carga_horaria_semanal: disciplina.carga_horaria_semanal,
               classificacao: disciplina.classificacao ?? (disciplina.is_core ? "core" : "complementar"),
+
+              grupo_opcao_turma: disciplina.grupo_opcao_turma ?? null,
               entra_no_horario: disciplina.entra_no_horario ?? true,
               is_avaliavel: disciplina.is_avaliavel ?? true,
               conta_para_media_med: disciplina.conta_para_media_med ?? true,
@@ -1901,7 +1859,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           })()}
           existingCodes={curriculoDisciplinas.map((d) => d.codigo)}
           existingNames={curriculoDisciplinas.map((d) => d.nome)}
-          existingDisciplines={curriculoDisciplinas.map((d) => ({ id: d.id, nome: d.nome, codigo: d.codigo }))}
+          existingDisciplines={curriculoDisciplinas.map((d) => ({ id: d.id, nome: d.nome, codigo: d.codigo, grupo_opcao_turma: d.grupo_opcao_turma }))}
           classOptions={curriculoClasses}
           disciplineSelector={{
             label: "Disciplina do currículo",

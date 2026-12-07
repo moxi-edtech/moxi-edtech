@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { formatHorarioTurmaNome } from "../../src/utils/formatters";
 import { slotsOverlap, resourceConflicts, type LessonSlot } from "../../src/lib/horarios/temporal-conflicts";
 import { mapSlots } from "../../src/hooks/useHorarioData";
 import { buildTurnoTemplate } from "../../src/lib/horarios/turno-template";
@@ -201,4 +202,27 @@ test("horários: bootstrap and onboarding use atomic writes, not direct publicat
   const route=readFileSync("src/app/api/escolas/[id]/horarios/quadro/route.ts","utf8");
   assert.match(route,/\.eq\('status', 'draft'\)\.select\('id'\)/);
   assert.match(route,/HORARIO_RETRY/);
+});
+
+test("horários: show full course, class, group and night shift instead of internal code",()=>{
+  const turma={nome:"CCH-11-N-F",turma_codigo:"CCH-11-N-F",turno:"N",curso:{nome:"Ciências Humanas"},classe:{nome:"11.ª Classe"}};
+  assert.equal(formatHorarioTurmaNome(turma),"Ciências Humanas — 11.ª Classe — Turma F (Noite)");
+  assert.equal(formatHorarioTurmaNome({...turma,nome:"Ciências Humanas — 11.ª F"}),"Ciências Humanas — 11.ª F");
+  assert.equal(formatHorarioTurmaNome({nome:null,turma_codigo:"opaque-123"}),"Nome não definido");
+  assert.equal(formatHorarioTurmaNome({turma_code:"CCH-11-N-F",curso:{nome:"Ciências Humanas"},classe:{nome:"11.ª Classe"}}),"Ciências Humanas — 11.ª Classe — Turma F (Noite)");
+});
+test("horários: keep full name and errors visible outside collapsed options",()=>{
+  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+  const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
+  assert.match(editor, /DialogTitle className="whitespace-normal break-words[^"]*">\{selectedTurma \? formatHorarioTurmaNome\(selectedTurma\)/);
+  assert.match(editor,/label: formatHorarioTurmaNome\(turma\)/);
+  assert.match(editor,/\{formatHorarioTurmaNome\(t\)\}/);
+  assert.match(workspace,/const turmaLabel = formatHorarioTurmaNome/);
+  assert.doesNotMatch(editor,/turma_codigo\s*\|\|/);
+  const errors=editor.indexOf("[baseError,turmaError,versionError,saveError].filter");
+  const options=editor.indexOf(">Mais opções</summary>");
+  const end=editor.indexOf("</details>",options);
+  assert.ok(errors>=0&&errors<options&&end>options);
+  for(const action of ["Importar Excel","Copiar de outra turma","Histórico","Limpar edição"])assert.ok(editor.slice(options,end).includes(action));
+  assert.ok(editor.indexOf("<SchedulerBoard",end)>end);
 });
