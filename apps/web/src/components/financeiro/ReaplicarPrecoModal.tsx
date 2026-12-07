@@ -6,7 +6,7 @@ import { Check, Eye } from "lucide-react";
 
 type Preview={token:string;matched:number;protected:number;old_price:number;new_price:number;delta:number};
 const field="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm focus:ring-4 focus:ring-klasse-gold/20";
-const primary="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
+const primary="inline-flex items-center gap-2 rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-amber-900 disabled:opacity-50";
 const money=(n:number)=>new Intl.NumberFormat("pt-AO",{maximumFractionDigits:2}).format(n)+" Kz";
 export default function ReaplicarPrecoModal({escolaId,sessionId,tabelaId,classe,valorActual,onClose,onSuccess}:{escolaId:string;sessionId:string;tabelaId:string;classe:string;valorActual:number;onClose:()=>void;onSuccess:(updated:number,protectedCount:number)=>void}){
   const [value,setValue]=useState(String(valorActual));
