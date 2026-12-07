@@ -428,7 +428,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                   type="button"
                   onClick={() => handleSavePrice(item)}
                   disabled={!dirty || currentNum === null || !!priceSavingId || batchSaving}
-                  className="h-9 rounded-xl bg-klasse-gold px-3 text-xs font-semibold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+                  className="h-9 rounded-xl bg-amber px-3 text-xs font-semibold text-amber-900 hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
                 >
                   {priceSavingId === item.id ? "A guardar..." : "Guardar"}
                 </button>
@@ -473,7 +473,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                   setCatalogType("servico");
                   setCatalogOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-klasse-gold px-3.5 py-2 text-xs font-semibold text-white hover:brightness-95 transition-colors shadow-sm"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber px-3.5 py-2 text-xs font-semibold text-amber-900 hover:brightness-95 transition-colors shadow-sm"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Novo Serviço
@@ -654,7 +654,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                 }}
                 className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-all ${
                   catalogType === item.id
-                    ? "bg-klasse-gold text-white shadow-sm"
+                    ? "bg-amber text-amber-900 shadow-sm"
                     : "bg-muted text-muted-foreground hover:bg-muted-foreground/15"
                 }`}
               >
@@ -771,7 +771,7 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
                 type="button"
                 onClick={handleSaveServico}
                 disabled={catalogSaving}
-                className="rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-white hover:brightness-95 disabled:opacity-60 transition-colors shadow-sm"
+                className="rounded-xl bg-amber px-4 py-2 text-xs font-semibold text-amber-900 hover:brightness-95 disabled:opacity-60 transition-colors shadow-sm"
               >
                 {catalogSaving ? "A guardar..." : "Guardar Serviço"}
               </button>
