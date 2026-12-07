@@ -36,3 +36,19 @@ test("password recovery UI retains the existing rotation and logout contract", (
   assert.ok(page.includes('bg-background text-foreground'));
   assert.ok(!page.includes("bg-slate-50"));
 });
+
+test("central login points to the canonical recovery page and recovery handles provider errors", () => {
+  const login = readFileSync(new URL("../../../../auth/app/login/LoginForm.tsx", import.meta.url), "utf8");
+  const forgot = readFileSync(new URL("../../src/app/(auth)/forgot-password/page.tsx", import.meta.url), "utf8");
+  assert.ok(login.includes("NEXT_PUBLIC_KLASSE_K12_URL"));
+  assert.ok(login.includes("https://app.klasse.ao"));
+  assert.ok(login.includes("/forgot-password"));
+  assert.ok(!login.includes('href="/forgot-password"'));
+  assert.ok(forgot.includes("resetPasswordForEmail(address"));
+  assert.ok(forgot.includes('window.location.origin + "/reset-password"'));
+  assert.ok(forgot.includes('recoveryError.code !== "user_not_found"'));
+  assert.ok(forgot.includes("if (!address || inFlight.current) return"));
+  assert.ok(forgot.includes("Se o e-mail estiver registado"));
+  assert.ok(forgot.includes("Não foi possível solicitar o link"));
+  assert.ok(!forgot.includes("BrandPanel"));
+});
