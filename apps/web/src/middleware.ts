@@ -971,6 +971,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse) {
   if (
     pathname.startsWith('/api/escolas/create') || 
     pathname.startsWith('/api/auth/login') ||
+    pathname === '/api/auth/recovery/verify' ||
     pathname.startsWith('/api/alunos/ativar-acesso')
   ) {
     if (await isRateLimited(ip, 'STRICT')) {
