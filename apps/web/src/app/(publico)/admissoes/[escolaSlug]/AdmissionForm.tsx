@@ -560,7 +560,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                         name="tipo_documento"
                         value={formData.tipo_documento}
                         onChange={handleInputChange}
-                        className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
+                        className="rounded-xl border border-border bg-muted px-4 py-3 outline-none focus:border-[var(--school-primary)] transition"
                       >
                         <option value="BI">BI</option>
                         <option value="Cédula Pessoal">Cédula</option>
@@ -573,7 +573,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                         name="numero_documento"
                         value={formData.numero_documento}
                         onChange={handleInputChange}
-                        className="md:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-[var(--school-primary)] transition font-mono uppercase"
+                        className="md:col-span-2 rounded-xl border border-border bg-muted px-4 py-3 outline-none focus:border-[var(--school-primary)] transition font-mono uppercase"
                         placeholder={isDocumentNumberRequired ? "Número" : "Número (se houver)"}
                       />
                     </div>
@@ -732,7 +732,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                   type="button"
                   onClick={prevStep}
                   disabled={loading}
-                  className="flex items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
+                  className="flex items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-bold text-muted-foreground hover:bg-muted transition"
                 >
                   <ArrowLeft size={18} />
                   Voltar
@@ -793,7 +793,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="button"
                   onClick={prevStep}
-                  className="flex items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
+                  className="flex items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-bold text-muted-foreground hover:bg-muted transition"
                 >
                   <ArrowLeft size={18} />
                   Voltar
@@ -820,7 +820,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <h3 className="text-xl font-semibold text-foreground">Resumo da Inscrição</h3>
               </div>
 
-              <div className="grid gap-4 rounded-xl bg-slate-50 p-4 sm:p-6">
+              <div className="grid gap-4 rounded-xl bg-muted p-4 sm:p-6">
                 <div className="grid gap-6 md:grid-cols-2">
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Aluno</p>
@@ -872,7 +872,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <button
                   type="button"
                   onClick={prevStep}
-                  className="flex items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 transition"
+                  className="flex items-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-bold text-muted-foreground hover:bg-muted transition"
                 >
                   <ArrowLeft size={18} />
                   Corrigir Dados
