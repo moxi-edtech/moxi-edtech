@@ -20,6 +20,7 @@ ALTER TABLE public.assinaturas ADD COLUMN IF NOT EXISTS billing_issued_count int
 ALTER TABLE public.pagamentos_saas ADD COLUMN IF NOT EXISTS billing_proof_path text;
 ALTER TABLE public.pagamentos_saas ADD COLUMN IF NOT EXISTS billing_paid_on date;
 ALTER TABLE public.pagamentos_saas ADD COLUMN IF NOT EXISTS billing_reject_reason text;
+ALTER TABLE public.pagamentos_saas ADD COLUMN IF NOT EXISTS billing_confirmation_snapshot jsonb;
 ALTER TABLE public.pagamentos_saas ADD COLUMN IF NOT EXISTS crm_payment_confirmation_id uuid REFERENCES public.crm_payment_confirmations(id) ON DELETE RESTRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS saas_billing_proof_unique ON public.pagamentos_saas(billing_proof_path) WHERE billing_proof_path IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS saas_billing_crm_confirmation_unique ON public.pagamentos_saas(crm_payment_confirmation_id) WHERE crm_payment_confirmation_id IS NOT NULL;
@@ -149,7 +150,7 @@ BEGIN
    IF TG_OP<>'DELETE' THEN
      SELECT (billing_first_due_on IS NOT NULL) INTO managed FROM public.assinaturas WHERE id=NEW.assinatura_id FOR UPDATE;
      IF managed OR NEW.billing_proof_path IS NOT NULL OR NEW.crm_payment_confirmation_id IS NOT NULL
-       OR NEW.billing_paid_on IS NOT NULL OR NEW.billing_reject_reason IS NOT NULL THEN
+       OR NEW.billing_paid_on IS NOT NULL OR NEW.billing_reject_reason IS NOT NULL OR NEW.billing_confirmation_snapshot IS NOT NULL THEN
        RAISE EXCEPTION 'SAAS_BILLING_USE_SUBMIT' USING ERRCODE='42501';
      END IF;
    END IF;
@@ -236,6 +237,147 @@ BEGIN
  UPDATE public.assinaturas SET data_renovacao=due::timestamp AT TIME ZONE 'Africa/Luanda' WHERE id=a.id;
 END $$;
 REVOKE ALL ON FUNCTION klasse_private.saas_billing_refresh_renewal(uuid) FROM PUBLIC,anon,authenticated,service_role;
+-- Stable, non-fiscal confirmation of a real, fully allocated payment.
+CREATE OR REPLACE FUNCTION klasse_private.saas_billing_capture_confirmation(p_payment uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE p public.pagamentos_saas%ROWTYPE; a public.assinaturas%ROWTYPE; school_name text; school_nif text; items jsonb; total bigint;
+BEGIN
+ SELECT * INTO STRICT p FROM public.pagamentos_saas WHERE id=p_payment FOR UPDATE;
+ IF p.status<>'confirmado' OR p.confirmado_em IS NULL OR p.billing_paid_on IS NULL THEN RAISE EXCEPTION 'SAAS_BILLING_CONFIRMATION_INVALID' USING ERRCODE='23514'; END IF;
+ IF p.billing_confirmation_snapshot IS NOT NULL THEN RETURN; END IF;
+ SELECT * INTO STRICT a FROM public.assinaturas WHERE id=p.assinatura_id AND escola_id=p.escola_id AND billing_first_due_on IS NOT NULL;
+ SELECT e.nome,e.nif INTO STRICT school_name,school_nif FROM public.escolas e WHERE id=a.escola_id AND tenant_type='k12';
+ SELECT jsonb_agg(jsonb_build_object('due_on',c.due_on,'period_end',c.period_end,'amount_kz',al.amount_kz) ORDER BY c.sequence_no),sum(al.amount_kz)
+ INTO items,total FROM public.saas_billing_allocations al JOIN public.saas_billing_charges c ON c.id=al.charge_id
+ WHERE al.payment_id=p.id AND c.assinatura_id=a.id AND c.escola_id=a.escola_id AND al.amount_kz=c.amount_kz;
+ IF items IS NULL OR total IS DISTINCT FROM p.valor_kz::bigint THEN RAISE EXCEPTION 'SAAS_BILLING_CONFIRMATION_INVALID' USING ERRCODE='23514'; END IF;
+ UPDATE public.pagamentos_saas SET billing_confirmation_snapshot=jsonb_build_object(
+ 'reference','KLS-'||upper(replace(p.id::text,'-','')),'payment_id',p.id,'school_name',school_name,'school_nif',school_nif,
+ 'plan',a.plano,'method',p.metodo,'amount_kz',p.valor_kz,'paid_on',p.billing_paid_on,'confirmed_at',p.confirmado_em,'charges',items)
+ WHERE id=p.id;
+END $$;
+REVOKE ALL ON FUNCTION klasse_private.saas_billing_capture_confirmation(uuid) FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION public.saas_billing_confirmation(p_school uuid,p_payment uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE snapshot jsonb;
+BEGIN
+ IF NOT klasse_private.crm_admin() AND NOT klasse_private.saas_school_billing_access(p_school) THEN RAISE EXCEPTION 'SAAS_BILLING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ SELECT p.billing_confirmation_snapshot INTO snapshot FROM public.pagamentos_saas p JOIN public.assinaturas a ON a.id=p.assinatura_id AND a.escola_id=p.escola_id
+ WHERE p.id=p_payment AND p.escola_id=p_school AND p.status='confirmado' AND a.billing_first_due_on IS NOT NULL;
+ RETURN snapshot;
+END $$;
+REVOKE ALL ON FUNCTION public.saas_billing_confirmation(uuid,uuid) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.saas_billing_confirmation(uuid,uuid) TO authenticated;
+-- Reuse outbox_events; never accept recipient or message text from browser input.
+DROP POLICY IF EXISTS saas_billing_outbox_direct_guard ON public.outbox_events;
+CREATE POLICY saas_billing_outbox_direct_guard ON public.outbox_events AS RESTRICTIVE FOR INSERT TO authenticated,anon
+ WITH CHECK(event_type<>'saas_billing_email' AND coalesce(dedupe_key,'') NOT LIKE 'saas-billing:%' AND coalesce(idempotency_key,'') NOT LIKE 'saas-billing:%');
+-- Existing generic enqueue RPCs also need to reserve the topic/key prefix.
+DO $reserve$
+DECLARE sig regprocedure; d text; revised text; parameter_name text;
+BEGIN
+ FOREACH sig IN ARRAY ARRAY['public.enqueue_outbox_event(uuid,text,jsonb,uuid,text)'::regprocedure,'public.enqueue_outbox_event_professor(uuid,text,jsonb,text)'::regprocedure] LOOP
+   d:=pg_get_functiondef(sig);
+   parameter_name:=CASE WHEN sig::text LIKE '%_professor(%' THEN 'p_event_type' ELSE 'p_topic' END;
+   revised:=regexp_replace(d,'\mbegin\M','begin'||chr(10)||'  if '||parameter_name||' = ''saas_billing_email'' or coalesce(p_idempotency_key,'''') like ''saas-billing:%'' then raise exception ''SAAS_BILLING_RESERVED_TOPIC'' using errcode=''42501''; end if;', 'i');
+   IF revised=d THEN RAISE EXCEPTION 'SAAS_BILLING_OUTBOX_CONTRACT_CHANGED'; END IF;
+   EXECUTE revised;
+ END LOOP;
+END $reserve$;
+CREATE OR REPLACE FUNCTION klasse_private.saas_billing_queue_email(p_school uuid,p_kind text,p_entity uuid,p_milestone integer DEFAULT NULL)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE k text; event_id uuid;
+BEGIN
+ IF p_kind NOT IN ('confirmed','rejected','charge','renewal') OR p_entity IS NULL OR p_school IS NULL THEN RAISE EXCEPTION 'SAAS_BILLING_EMAIL_INVALID'; END IF;
+ k:='saas-billing:'||p_kind||':'||p_entity::text||':'||coalesce(p_milestone::text,'event');
+ INSERT INTO public.outbox_events(escola_id,event_type,dedupe_key,idempotency_key,payload)
+ VALUES(p_school,'saas_billing_email',k,k,jsonb_build_object('kind',p_kind,'entity_id',p_entity,'milestone',p_milestone))
+ ON CONFLICT DO NOTHING RETURNING id INTO event_id;
+ RETURN event_id IS NOT NULL;
+END $$;
+REVOKE ALL ON FUNCTION klasse_private.saas_billing_queue_email(uuid,text,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+-- Enqueue before the existing daily outbox consumer claims this topic.
+CREATE OR REPLACE FUNCTION public.saas_billing_queue_reminders()
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE item record; n integer:=0; today date:=(now() AT TIME ZONE 'Africa/Luanda')::date; milestone integer;
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.super_admin_commercial_settings WHERE id=true AND auto_reminders_enabled) THEN RETURN 0; END IF;
+ FOR item IN SELECT a.id,a.escola_id,a.billing_contract_end_on,c.id charge_id,c.due_on,c.reserved
+ FROM public.assinaturas a JOIN public.escolas e ON e.id=a.escola_id AND e.tenant_type='k12' AND e.deleted_at IS NULL
+ LEFT JOIN LATERAL(
+   SELECT c.id,c.due_on,b.reserved FROM public.saas_billing_charges c CROSS JOIN LATERAL klasse_private.saas_billing_balance(c.id)b
+   WHERE c.assinatura_id=a.id AND c.escola_id=a.escola_id AND b.confirmed<c.amount_kz ORDER BY c.sequence_no LIMIT 1
+ )c ON true
+ WHERE a.billing_first_due_on IS NOT NULL AND a.status IN ('activa','pendente') LOOP
+   IF item.charge_id IS NOT NULL AND item.reserved=0 THEN
+     milestone:=item.due_on-today;
+     IF milestone IN (7,3,0,-1,-7) AND klasse_private.saas_billing_queue_email(item.escola_id,'charge',item.charge_id,milestone) THEN n:=n+1; END IF;
+   END IF;
+   IF item.billing_contract_end_on-today=30 AND klasse_private.saas_billing_queue_email(item.escola_id,'renewal',item.id,30) THEN n:=n+1; END IF;
+ END LOOP;
+ RETURN n;
+END $$;
+REVOKE ALL ON FUNCTION public.saas_billing_queue_reminders() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.saas_billing_queue_reminders() TO service_role;
+-- Resolve the event's live authoritative state, then freeze the intended recipient
+-- and first attempt time before contacting the email provider.
+CREATE OR REPLACE FUNCTION public.saas_billing_email_context(p_event uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE ev public.outbox_events%ROWTYPE; a public.assinaturas%ROWTYPE; p public.pagamentos_saas%ROWTYPE; c public.saas_billing_charges%ROWTYPE;
+ kind text; entity_id uuid; milestone integer; expected text; school_name text; recipient text; recipient_id uuid;
+ content jsonb; today date:=(now() AT TIME ZONE 'Africa/Luanda')::date; old_dispatch jsonb;
+BEGIN
+ SELECT * INTO ev FROM public.outbox_events WHERE id=p_event AND event_type='saas_billing_email' AND status='processing' AND locked_by='outbox_worker' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'SAAS_BILLING_EMAIL_EVENT_INVALID'; END IF;
+ kind:=ev.payload->>'kind'; entity_id:=(ev.payload->>'entity_id')::uuid; milestone:=(ev.payload->>'milestone')::integer;
+ expected:='saas-billing:'||kind||':'||entity_id::text||':'||coalesce(milestone::text,'event');
+ IF ev.dedupe_key IS DISTINCT FROM expected OR ev.idempotency_key IS DISTINCT FROM expected OR kind NOT IN ('confirmed','rejected','charge','renewal') THEN RAISE EXCEPTION 'SAAS_BILLING_EMAIL_EVENT_INVALID'; END IF;
+ SELECT e.nome INTO school_name FROM public.escolas e WHERE id=ev.escola_id AND tenant_type='k12' AND deleted_at IS NULL;
+ IF NOT FOUND THEN RETURN jsonb_build_object('skip',true); END IF;
+ IF kind IN ('confirmed','rejected') THEN
+   SELECT * INTO p FROM public.pagamentos_saas WHERE id=entity_id AND escola_id=ev.escola_id;
+   IF NOT FOUND OR milestone IS NOT NULL OR p.billing_proof_path IS NULL OR p.status IS DISTINCT FROM CASE WHEN kind='confirmed' THEN 'confirmado' ELSE 'falhado' END THEN RETURN jsonb_build_object('skip',true); END IF;
+   SELECT * INTO a FROM public.assinaturas WHERE id=p.assinatura_id AND escola_id=ev.escola_id AND billing_first_due_on IS NOT NULL;
+   IF NOT FOUND OR (kind='confirmed' AND p.billing_confirmation_snapshot IS NULL) THEN RETURN jsonb_build_object('skip',true); END IF;
+   content:=jsonb_build_object('amount_kz',p.valor_kz,'paid_on',p.billing_paid_on,'reason',p.billing_reject_reason,'payment_id',p.id,'reference',p.billing_confirmation_snapshot->>'reference');
+ ELSE
+   IF NOT EXISTS(SELECT 1 FROM public.super_admin_commercial_settings WHERE id=true AND auto_reminders_enabled) THEN RETURN jsonb_build_object('skip',true); END IF;
+   IF kind='charge' THEN
+     SELECT * INTO c FROM public.saas_billing_charges WHERE id=entity_id AND escola_id=ev.escola_id;
+     IF NOT FOUND OR milestone NOT IN (7,3,0,-1,-7) OR c.due_on-today IS DISTINCT FROM milestone THEN RETURN jsonb_build_object('skip',true); END IF;
+     SELECT * INTO a FROM public.assinaturas WHERE id=c.assinatura_id AND escola_id=ev.escola_id AND status IN ('activa','pendente') AND billing_first_due_on IS NOT NULL;
+     IF NOT FOUND OR EXISTS(SELECT 1 FROM public.saas_billing_charges prior CROSS JOIN LATERAL klasse_private.saas_billing_balance(prior.id)b WHERE prior.assinatura_id=a.id AND prior.sequence_no<c.sequence_no AND b.confirmed<prior.amount_kz)
+     OR EXISTS(SELECT 1 FROM klasse_private.saas_billing_balance(c.id)b WHERE b.confirmed>0 OR b.reserved>0) THEN RETURN jsonb_build_object('skip',true); END IF;
+     content:=jsonb_build_object('amount_kz',c.amount_kz,'due_on',c.due_on,'milestone',milestone);
+   ELSE
+     SELECT * INTO a FROM public.assinaturas WHERE id=entity_id AND escola_id=ev.escola_id AND status IN ('activa','pendente') AND billing_first_due_on IS NOT NULL;
+     IF NOT FOUND OR milestone IS DISTINCT FROM 30 OR a.billing_contract_end_on-today IS DISTINCT FROM 30 THEN RETURN jsonb_build_object('skip',true); END IF;
+     content:=jsonb_build_object('contract_end',a.billing_contract_end_on);
+   END IF;
+ END IF;
+ -- Finance first, then current school administrators; verified Auth address only.
+ SELECT u.id,lower(btrim(u.email)) INTO recipient_id,recipient
+ FROM public.escola_users eu JOIN public.profiles pf ON pf.user_id=eu.user_id JOIN auth.users u ON u.id=eu.user_id
+ WHERE eu.escola_id=ev.escola_id AND eu.papel IN ('admin_financeiro','financeiro','admin_escola','admin','staff_admin','diretor')
+ AND pf.deleted_at IS NULL AND u.email_confirmed_at IS NOT NULL AND (u.banned_until IS NULL OR u.banned_until<=now())
+ AND u.email ~* '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'
+ AND u.email !~* '@[^@]*\.(local|invalid|test|example)$' AND u.email !~* '@example\.(com|net|org)$'
+ ORDER BY CASE WHEN eu.papel IN ('admin_financeiro','financeiro') THEN 0 ELSE 1 END,u.id LIMIT 1;
+ IF recipient IS NULL THEN RAISE EXCEPTION 'SAAS_BILLING_EMAIL_RECIPIENT_MISSING'; END IF;
+ old_dispatch:=ev.payload->'dispatch';
+ IF old_dispatch IS NOT NULL THEN
+   -- Resend deduplicates for 24 hours only. An ambiguous old delivery needs
+   -- operator review rather than an automatic duplicate after the key expires.
+   IF (old_dispatch->>'started_at')::timestamptz < now()-interval '23 hours' OR old_dispatch->>'recipient_id' IS DISTINCT FROM recipient_id::text OR old_dispatch->>'email' IS DISTINCT FROM recipient THEN
+      RAISE EXCEPTION 'SAAS_BILLING_EMAIL_DELIVERY_REVIEW_REQUIRED';
+   END IF;
+ ELSE
+   UPDATE public.outbox_events SET payload=payload||jsonb_build_object('dispatch',jsonb_build_object('started_at',now(),'recipient_id',recipient_id,'email',recipient)) WHERE id=ev.id;
+ END IF;
+ RETURN jsonb_build_object('skip',false,'to',recipient,'school_name',school_name,'school_id',ev.escola_id,'kind',kind,'data',content,'idempotency_key',expected);
+END $$;
+REVOKE ALL ON FUNCTION public.saas_billing_email_context(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.saas_billing_email_context(uuid) TO service_role;
 -- Explicit first due and CRM payment mapping; no inference from date of receipt.
 CREATE OR REPLACE FUNCTION public.saas_billing_start(p_subscription uuid,p_first_due date,p_contract_start date,p_contract_months integer,p_crm_allocations jsonb DEFAULT '[]'::jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -309,6 +451,7 @@ BEGIN
    INSERT INTO public.pagamentos_saas(assinatura_id,escola_id,valor_kz,metodo,status,referencia_ext,confirmado_por,confirmado_em,periodo_inicio,periodo_fim,crm_payment_confirmation_id,billing_paid_on)
    VALUES(a.id,a.escola_id,r.amount_kz::integer,'transferencia','confirmado',r.reference,r.confirmed_by,r.confirmed_at,v_start,v_finish,r.id,r.paid_on) RETURNING id INTO pid;
    PERFORM klasse_private.saas_billing_allocate(pid,mapping);
+   PERFORM klasse_private.saas_billing_capture_confirmation(pid);
    v_commission:=public.generate_partner_commission_for_saas_payment(pid,auth.uid());
    IF coalesce((v_commission->>'ok')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION 'SAAS_BILLING_COMMISSION_FAILED'; END IF;
    imported:=imported+1;
@@ -446,6 +589,7 @@ BEGIN
  IF NOT p_confirm AND (nullif(btrim(p_reason),'') IS NULL OR length(p_reason)>500) THEN RAISE EXCEPTION 'SAAS_BILLING_REJECTION_REASON_REQUIRED' USING ERRCODE='22023'; END IF;
  UPDATE public.pagamentos_saas SET status=target,confirmado_por=auth.uid(),confirmado_em=now(),billing_reject_reason=CASE WHEN p_confirm THEN NULL ELSE btrim(p_reason) END WHERE id=p.id;
  IF p_confirm THEN
+   PERFORM klasse_private.saas_billing_capture_confirmation(p.id);
    IF a.status='pendente' AND EXISTS(SELECT 1 FROM public.saas_billing_charges c WHERE c.assinatura_id=a.id AND c.sequence_no=0 AND (SELECT b.confirmed FROM klasse_private.saas_billing_balance(c.id)b)=c.amount_kz) THEN UPDATE public.assinaturas SET status='activa' WHERE id=a.id; END IF;
    commission:=public.generate_partner_commission_for_saas_payment(p.id,auth.uid());
    IF coalesce((commission->>'ok')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION 'SAAS_BILLING_COMMISSION_FAILED'; END IF;
@@ -454,6 +598,8 @@ BEGIN
  END IF;
  INSERT INTO public.audit_logs(escola_id,user_id,acao,entity,entity_id,details)
  VALUES(a.escola_id,auth.uid(),CASE WHEN p_confirm THEN 'BILLING_RECEIPT_CONFIRMED' ELSE 'BILLING_RECEIPT_REJECTED' END,'pagamentos_saas',p.id::text,jsonb_build_object('assinatura_id',a.id,'status',target,'amount_kz',p.valor_kz));
+ -- Durable enqueue is in the same DB transaction; provider delivery is not.
+ PERFORM klasse_private.saas_billing_queue_email(a.escola_id,CASE WHEN p_confirm THEN 'confirmed' ELSE 'rejected' END,p.id,NULL);
  RETURN jsonb_build_object('ok',true,'status',target,'partner_commission',commission);
 END $$;
 REVOKE ALL ON FUNCTION public.saas_billing_review(uuid,uuid,boolean,text) FROM PUBLIC,anon;
@@ -508,7 +654,7 @@ BEGIN
  WHEN b.reserved>0 THEN 'pending'
  WHEN c.due_on<today THEN 'overdue' WHEN c.due_on>today THEN 'future' ELSE 'open' END) ORDER BY c.due_on),'[]'::jsonb) INTO charges
  FROM public.saas_billing_charges c CROSS JOIN LATERAL klasse_private.saas_billing_balance(c.id)b WHERE c.escola_id=p_school AND (c.assinatura_id=a.id OR EXISTS(SELECT 1 FROM public.assinaturas z WHERE z.id=c.assinatura_id AND z.billing_contract_end_on IS NOT NULL AND z.status='cancelada'));
- SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'status',p.status,'valor_kz',p.valor_kz,'created_at',p.created_at,'periodo_inicio',p.periodo_inicio,'periodo_fim',p.periodo_fim,'proof_path',coalesce(p.billing_proof_path,CASE WHEN split_part(p.comprovativo_url,'/storage/v1/object/public/billing-proofs/',2) LIKE p.escola_id::text||'/%' THEN split_part(p.comprovativo_url,'/storage/v1/object/public/billing-proofs/',2) END),'from_crm',p.crm_payment_confirmation_id IS NOT NULL,'paid_on',p.billing_paid_on,'reject_reason',p.billing_reject_reason,'charge_ids',coalesce((SELECT jsonb_agg(al.charge_id) FROM public.saas_billing_allocations al WHERE al.payment_id=p.id),'[]'::jsonb),'allocations',coalesce((SELECT jsonb_agg(jsonb_build_object('charge_id',al.charge_id,'amount_kz',al.amount_kz)) FROM public.saas_billing_allocations al WHERE al.payment_id=p.id),'[]'::jsonb)) ORDER BY p.created_at DESC),'[]'::jsonb) INTO payments
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'status',p.status,'valor_kz',p.valor_kz,'created_at',p.created_at,'periodo_inicio',p.periodo_inicio,'periodo_fim',p.periodo_fim,'proof_path',coalesce(p.billing_proof_path,CASE WHEN split_part(p.comprovativo_url,'/storage/v1/object/public/billing-proofs/',2) LIKE p.escola_id::text||'/%' THEN split_part(p.comprovativo_url,'/storage/v1/object/public/billing-proofs/',2) END),'from_crm',p.crm_payment_confirmation_id IS NOT NULL,'paid_on',p.billing_paid_on,'reject_reason',p.billing_reject_reason,'confirmation_available',p.status='confirmado' AND p.billing_confirmation_snapshot IS NOT NULL,'charge_ids',coalesce((SELECT jsonb_agg(al.charge_id) FROM public.saas_billing_allocations al WHERE al.payment_id=p.id),'[]'::jsonb),'allocations',coalesce((SELECT jsonb_agg(jsonb_build_object('charge_id',al.charge_id,'amount_kz',al.amount_kz)) FROM public.saas_billing_allocations al WHERE al.payment_id=p.id),'[]'::jsonb)) ORDER BY p.created_at DESC),'[]'::jsonb) INTO payments
  FROM public.pagamentos_saas p WHERE p.escola_id=a.escola_id AND (p.assinatura_id=a.id OR EXISTS(SELECT 1 FROM public.assinaturas z WHERE z.id=p.assinatura_id AND z.billing_contract_end_on IS NOT NULL AND z.status='cancelada'));
  SELECT coalesce(jsonb_agg(jsonb_build_object('id',z.id,'plano',z.plano,'valor_kz',z.valor_kz,'inicio',z.billing_contract_start_on,'fim',z.billing_contract_end_on) ORDER BY z.billing_contract_start_on DESC),'[]'::jsonb) INTO contracts FROM public.assinaturas z WHERE z.escola_id=p_school AND z.billing_contract_end_on IS NOT NULL AND z.status='cancelada';
  SELECT jsonb_build_object('banco',s.banco,'titular',s.titular_conta,'iban',s.iban,'conta',s.numero_conta,'kwik',s.kwik_chave) INTO bank FROM public.super_admin_commercial_settings s WHERE s.id=true;
