@@ -112,17 +112,9 @@ export async function POST(
         }, { status: 409 });
       }
       officialVersion = official.versao_documento;
-      const { data: offerings, error: offeringsError } = await supabase
-        .from("school_education_offerings")
-        .select("education_subsystem")
-        .eq("escola_id", userEscolaId).eq("status", "active");
-      if (offeringsError) throw offeringsError;
-      if ((offerings ?? []).some((item) => item.education_subsystem !== official.subsistema)) {
-        return NextResponse.json({
-          ok: false, code: "MULTI_OFFERING_CALENDAR_REQUIRES_SCOPED_IMPORT",
-          error: "A escola possui ofertas com calendários diferentes. Configure cada oferta no fluxo académico.",
-        }, { status: 409 });
-      }
+      // The selected profile previews the canonical year only. The shared
+      // MED preparer resolves every active offering against its own profile.
+
     }
 
     if (anoLetivo >= 2026) {
