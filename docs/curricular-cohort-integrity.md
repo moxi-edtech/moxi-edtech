@@ -350,12 +350,32 @@ alternativa rejeitada. A preservação individual solicitada permanece **pendent
 não deve ser marcada como implementada nem considerada dispensada por esta nota.
 
 Os candidatos anteriores de oferta adicional foram retirados da linha activa e
-não devem ser instalados ou reintroduzidos sem reconciliação técnica. A solução
+foram recuperados e reconciliados localmente com a revisão histórica posterior.
+A solução
 deve distinguir alterações legítimas de vínculos históricos, preservar identidade
 e metadados curriculares sem copiar docentes, matrículas, avaliações ou notas,
 e integrar matrícula, horários, avaliação, pautas e publicação. Exige testes de
 isolamento, rollback, concorrência e validação no esquema efectivo. A autorização
 anterior da coluna `personalizada_turma` não certifica esses demais contratos.
+
+Revisão posterior: a duplicação candidata preserva ajustes das ofertas equivalentes
+e copia ofertas adicionais identificadas; valida a escolha, conserva a origem e
+não copia docentes nem notas. Um vínculo antigo sem proveniência não é assumido
+como personalizado: o editor mostra a confirmação contextual apenas nesses casos.
+Os fixtures locais passaram para confirmação, isolamento, cópia, avaliações e
+alternativa rejeitada. O código permanece candidato: falta validar a republicação
+concorrente com personalizações, os restantes consumidores e a aplicação no
+esquema efectivo com RLS/perfis reais antes de o considerar pronto para produção.
+O editor contém uma confirmação contextual para ofertas históricas ambíguas;
+depois de confirmadas, a duplicação não volta a pedir confirmação. A RPC
+candidata verifica escola, polo, ano activo e turma aberta; a marca é validada e
+auditada pelo banco. Não foram executados testes HTTP autenticados nem uma
+inspecção visual da interface nesta revisão.
+Ordem candidata para a validação incremental, depois de verificar o esquema:
+`curricular_turma_personalizada_v1.sql`, `curricular_turma_personalizada_guard_v1.sql`,
+`curricular_turma_personalizada_confirmar_v1.sql`, os leitores de matrícula,
+`curricular_turma_personalizada_avaliacoes_v1.sql` e a duplicação. Não executar
+replay integral das migrações já instaladas nem aplicar esta lista cegamente.
 
 O filtro da API de escolhas considera apenas turmas `ativo` e `ABERTO`, como o
 sincronizador. Turmas arquivadas ou fechadas não bloqueiam a aplicação pelas suas

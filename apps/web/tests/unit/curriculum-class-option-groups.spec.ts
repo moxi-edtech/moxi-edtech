@@ -121,3 +121,16 @@ test("modal edits existing groups and saves one choice per turma", () => {
   assert.match(source, /CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID/);
   assert.match(source, /CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED/);
 });
+
+test("legacy personalised offerings are confirmed through the school-scoped writer", () => {
+  const route = readFileSync("src/app/api/escolas/[id]/turmas/[turmaId]/curriculo/classe/route.ts", "utf8");
+  const modal = readFileSync("src/components/secretaria/TurmaCurriculoModal.tsx", "utf8");
+  const writer = readFileSync("../../supabase/migration_candidates/curricular_turma_personalizada_confirmar_v1.sql", "utf8");
+  assert.match(route, /confirm_custom_offering/);
+  assert.match(route, /p_escola_id: c\.escolaId, p_turma_id: c\.turmaId/);
+  assert.match(route, /data\.oferta_id !== confirmCustom\.data\.oferta_id/);
+  assert.match(modal, /customCandidates\.length > 0/);
+  assert.match(modal, /confirm_custom_offering/);
+  assert.match(writer, /cc_security\.allowed_turma\(p_escola_id,p_turma_id,v_numero\)/);
+  assert.match(writer, /curricular_oferta_personalizada_valida_v1/);
+});
