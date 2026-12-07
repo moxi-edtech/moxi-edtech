@@ -1,3 +1,4 @@
+import { academicReadError } from "@/lib/academic-year/read-error";
 import { NextRequest, NextResponse } from "next/server";
 import { performance } from "node:perf_hooks";
 import { createRouteClient } from "@/lib/supabase/route-client";
@@ -79,6 +80,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const url = new URL(request.url);
     const context = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: userEscolaId,
       requestedAcademicYearId: url.searchParams.get("ano_letivo_id"),
       operation: "READ",
     });
@@ -153,6 +155,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     if (error) {
       console.error("Erro na view vw_turmas_para_matricula:", error);
+      if (academicReadError(error)) throw error;
       if (!(isMissingColumn(error) || isMissingView(error) || isLegacyDependency(error))) {
         throw error;
       }
@@ -265,6 +268,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return response;
 
   } catch (e: any) {
+    const failure = academicReadError(e);
+    if (failure) return NextResponse.json({ ok: false, error: failure.message, code: failure.code }, { status: failure.status });
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status });
     }
@@ -334,6 +339,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const writeContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: userEscolaId,
       requestedAcademicYearId: ano_letivo_id,
       operation: "WRITE",
     });

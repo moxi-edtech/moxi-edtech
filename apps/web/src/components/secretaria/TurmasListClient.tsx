@@ -26,7 +26,6 @@ import { formatTurmaNomeHumano } from "@/utils/formatters";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { OperationalTableErrorState } from "@/components/ui/OperationalTableStates";
-import { parseTurmaSearch } from "@/lib/ui/turma-search";
 import { ImprimirListaTurmaButton } from "@/components/secretaria/ImprimirListaTurmaButton";
 import { MAX_TURMAS_POR_LOTE } from "@/lib/documentos/rosterBatchPolicy";
 import type { NominalNameOrder } from "@/lib/documentos/nominalExportOptions";
@@ -1316,24 +1315,11 @@ export default function TurmasListClient({
 
   // ── Client-side filtering (for fields not sent to API) ────────────────────
   const filteredItems = useMemo(() => {
-    const query = parseTurmaSearch(busca).value.toLowerCase();
+    // Search, course and class are already resolved by the canonical API.
+    // Do not discard server matches using a different client-side text grammar.
     return items.filter((t) => {
       if (filters.curso !== "todos" && t.curso_id !== filters.curso) return false;
       if (filters.classe !== "todos" && t.classe_id !== filters.classe) return false;
-      if (query) {
-        const haystack = [
-          formatTurmaNomeHumano(t),
-          t.nome,
-          t.turma_codigo,
-          t.curso_nome,
-          t.classe_nome,
-          t.sala,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(query)) return false;
-      }
       if (filters.status === "rascunho") {
         const pendenciaCurriculo = t.status_curriculo === "pendente";
         const pendenciaTurma = t.status_validacao === "rascunho";
@@ -1359,7 +1345,7 @@ export default function TurmasListClient({
 
       return true;
     });
-  }, [items, filters, financeiroStats, pedagogicoStats, busca]);
+  }, [items, filters, financeiroStats, pedagogicoStats]);
 
   const filteredIds = useMemo(() => filteredItems.map(t => t.id), [filteredItems]);
 
