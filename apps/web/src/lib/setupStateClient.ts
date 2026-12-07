@@ -40,7 +40,7 @@ export async function fetchSetupState(escolaIdOrSlug: string): Promise<SetupStat
   const current = inFlight.get(key);
   if (current) return current;
 
-  const request = fetch(`/api/escola/${encodeURIComponent(key)}/admin/setup/state`, { cache: "no-store" })
+  const request: Promise<SetupStateResponse> = fetch(`/api/escola/${encodeURIComponent(key)}/admin/setup/state`, { cache: "no-store" })
     .then(async (res) => {
       const json = (await res.json().catch(() => null)) as SetupStateResponse | null;
       if (res.status === 401) return { ok: false, error: "UNAUTHORIZED" };
