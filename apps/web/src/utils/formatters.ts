@@ -201,6 +201,7 @@ type TurmaNomeHumanoInput = TurmaDisplayInput & {
   codigo?: string | null;
   curso_nome?: string | null;
   classe_nome?: string | null;
+  compact?: boolean;
 };
 
 // Labels for operational lists: use the school name, never display the raw internal code.
@@ -226,6 +227,7 @@ export const formatTurmaNomeHumano = (
 
   if (isLegacyCode) {
     const classLabel = turma.classe_nome?.trim() || normalizeTurmaLevelName(level);
+    if (turma.compact) return `${classLabel} — Turma ${group}`;
     const course = turma.curso_nome?.trim();
     const courseLabel = ["PRE", "EP", "ESG"].includes(prefix)
       ? ""
