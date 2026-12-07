@@ -39,7 +39,7 @@ export async function GET(req: Request) {
     if (access.error) return access.error;
     const { data: year, error: yearError } = await db.from("anos_letivos").select("id, ano, data_inicio, data_fim, ativo").eq("escola_id", escolaId).eq("id", sessionId).maybeSingle();
     if (yearError || !year?.data_inicio || !year.data_fim) return NextResponse.json({ ok: false, error: "Ano lectivo sem calendário válido." }, { status: 409 });
-    const { data: turmas, error } = await db.from("turmas").select("id,nome,classe_id,curso_id").eq("escola_id", escolaId).eq("ano_letivo_id", sessionId).in("status", ["ativa","ativo"]).order("id").range(page * 25, page * 25 + 24);
+    const { data: turmas, error } = await db.from("turmas").select("id,nome,classe_id,curso_id").eq("escola_id", escolaId).eq("ano_letivo_id", sessionId).in("status_validacao", ["ativa","ativo"]).order("id").range(page * 25, page * 25 + 24);
     if (error) throw error;
     const items: Array<NonNullable<typeof turmas>[number] & ReturnType<typeof resolveTurmaBillingWindow> & { months: string[] }> = [];
     for (const turma of turmas ?? []) {
@@ -151,7 +151,7 @@ export async function POST(req: Request) {
       .eq("escola_id", escolaId)
       .eq("ano_letivo", String(ano_letivo))
       .eq("ano_letivo_id", anoLetivoConfig.id)
-      .in("status", ["ativa", "ativo"])
+      .in("status_validacao", ["ativa", "ativo"])
       .match(turma_id ? { id: turma_id } : {});
 
     if (turmasError) {
