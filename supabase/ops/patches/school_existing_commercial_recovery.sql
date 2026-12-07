@@ -1,4 +1,5 @@
--- Candidate for authenticated commercial-only recovery. Apply only after schema comparison and PostgreSQL 17/RLS tests.
+-- Incremental candidate: one shared private subscription writer; existing public provisioning RPC extended with an explicit arity.
+-- Existing two/three-argument calls remain unchanged. Validate installed signatures, ACLs and PostgreSQL 17 before deployment.
 BEGIN;
 CREATE OR REPLACE FUNCTION public.saas_billing_start(p_subscription uuid,p_first_due date,p_contract_start date,p_contract_months integer,p_crm_allocations jsonb DEFAULT '[]'::jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
@@ -88,17 +89,317 @@ BEGIN
  PERFORM klasse_private.saas_billing_refresh_renewal(a.id);
  RETURN jsonb_build_object('ok',true,'imported_count',imported);
 END $$;
-CREATE OR REPLACE FUNCTION public.reconcile_existing_school_commercial(
- p_request uuid, p_school uuid, p_confirmed_nif text, p_apply_first_payment boolean
+CREATE OR REPLACE FUNCTION klasse_private.ensure_onboarding_subscription(p_request_id uuid,p_escola_id uuid,p_actor_id uuid,p_contract_start date,p_first_due date)
+RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $shared$
+DECLARE
+v_afiliado_codigo text;
+    v_afiliado_id uuid;
+    v_membro_id uuid;
+    v_taxa_ativacao integer;
+    v_trial_days integer;
+    v_plano_interesse text;
+    v_plan_tier public.app_plan_tier;
+    v_valor_mensal integer;
+    v_data_renovacao timestamptz;
+    v_terms jsonb;
+    v_existing public.assinaturas%ROWTYPE;
+    v_req public.onboarding_requests%ROWTYPE;
+    v_subscription_id uuid;
+  BEGIN
+    IF NOT coalesce(klasse_private.crm_admin(),false) OR p_actor_id IS DISTINCT FROM auth.uid() THEN
+      RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501';
+    END IF;
+    SELECT * INTO STRICT v_req FROM public.onboarding_requests WHERE id=p_request_id FOR UPDATE;
+    PERFORM 1 FROM public.escolas WHERE id=p_escola_id AND status='ativa' AND tenant_type='k12' FOR UPDATE;
+    IF NOT FOUND OR v_req.escola_id IS DISTINCT FROM p_escola_id OR v_req.crm_intake_only OR v_req.status NOT IN ('activo','em_configuracao') THEN
+      RAISE EXCEPTION 'COMMERCIAL_RECOVERY_IDENTITY_OR_STATE' USING ERRCODE='23514';
+    END IF;
+    v_afiliado_codigo := upper(trim(coalesce(v_req.financeiro->>'influencer_codigo', '')));
+    v_terms := v_req.condicoes_publicadas;
+    IF v_terms IS NOT NULL THEN
+      v_plano_interesse := v_terms->>'plano';
+      v_valor_mensal := (v_terms->>'mensalidade_kz')::integer;
+      v_trial_days := (v_terms->>'dias_teste')::integer;
+      v_taxa_ativacao := (v_terms->>'taxa_ativacao_kz')::integer;
+    ELSE
+      v_plano_interesse := v_req.financeiro->>'plano_interesse';
+      v_valor_mensal := nullif(v_req.financeiro->>'mensalidade_kz','')::integer;
+      v_trial_days := nullif(v_req.financeiro->>'trial_days','')::integer;
+      v_taxa_ativacao := nullif(v_req.financeiro->>'taxa_ativacao','')::integer;
+      IF v_req.crm_lead_id IS NOT NULL AND (v_plano_interesse IS NULL OR v_valor_mensal IS NULL OR v_trial_days IS NULL OR v_taxa_ativacao IS NULL) THEN
+        RAISE EXCEPTION 'Condições comerciais incompletas. Confirme o CRM antes de provisionar.' USING ERRCODE='23514';
+      END IF;
+      v_plano_interesse := coalesce(v_plano_interesse, 'essencial');
+      v_trial_days := coalesce(v_trial_days, 15);
+      v_taxa_ativacao := coalesce(v_taxa_ativacao, 50000);
+    END IF;
+    IF v_plano_interesse IS NULL OR v_plano_interesse NOT IN ('essencial','profissional','premium') OR
+       v_trial_days IS NULL OR v_trial_days NOT BETWEEN 0 AND 30 OR
+       v_taxa_ativacao IS NULL OR v_taxa_ativacao NOT BETWEEN 0 AND 100000000 OR
+       (v_terms IS NOT NULL AND v_valor_mensal IS NULL) OR
+       (v_valor_mensal IS NOT NULL AND v_valor_mensal NOT BETWEEN 0 AND 100000000) THEN
+      RAISE EXCEPTION 'Condições comerciais inválidas.' USING ERRCODE='23514';
+    END IF;
+    v_plan_tier := v_plano_interesse::public.app_plan_tier;
+    IF v_valor_mensal IS NULL THEN
+      SELECT price_mensal_kz INTO v_valor_mensal FROM public.app_plan_limits WHERE plan=v_plan_tier;
+      IF v_valor_mensal IS NULL THEN RAISE EXCEPTION 'Preço do plano não configurado.' USING ERRCODE='23514'; END IF;
+    END IF;
+    v_data_renovacao := CASE WHEN p_first_due IS NOT NULL THEN p_first_due::timestamp AT TIME ZONE 'Africa/Luanda' ELSE now() + make_interval(days=>v_trial_days) END;
+    -- Never silently overwrite an existing subscription or infer payment from CRM.
+    IF (SELECT count(*) FROM public.assinaturas WHERE escola_id=p_escola_id AND status IN ('activa','pendente')) > 1 THEN
+      RAISE EXCEPTION 'Assinaturas concorrentes: regularização necessária.' USING ERRCODE='23514';
+    END IF;
+    SELECT * INTO v_existing FROM public.assinaturas WHERE escola_id=p_escola_id AND status IN ('activa','pendente') FOR UPDATE;
+    IF FOUND AND (v_existing.plano IS DISTINCT FROM v_plan_tier OR v_existing.valor_kz IS DISTINCT FROM v_valor_mensal OR v_existing.ciclo IS DISTINCT FROM 'mensal') THEN
+      RAISE EXCEPTION 'Assinatura existente diverge das condições comerciais.' USING ERRCODE='23514';
+    END IF;
+    -- Insert active/pending subscription with custom trial duration
+    v_subscription_id:=v_existing.id;
+    IF v_subscription_id IS NULL THEN
+      INSERT INTO public.assinaturas (
+        escola_id,
+        plano,
+        ciclo,
+        status,
+        metodo_pagamento,
+        valor_kz,
+        data_inicio,
+        data_renovacao,
+        notas_internas
+      )
+      VALUES (
+        p_escola_id,
+        v_plan_tier,
+        'mensal',
+        'pendente',
+        'transferencia',
+        v_valor_mensal,
+        CASE WHEN p_contract_start IS NOT NULL THEN p_contract_start::timestamp AT TIME ZONE 'Africa/Luanda' ELSE now() END,
+        v_data_renovacao,
+        'Criada automaticamente via onboarding. Trial de ' || v_trial_days || ' dias.'
+      ) RETURNING id INTO v_subscription_id;
+    END IF;
+
+    UPDATE public.escolas SET plano_atual=v_plan_tier WHERE id=p_escola_id AND plano_atual IS DISTINCT FROM v_plan_tier;
+
+    -- Insert 100% activation commission
+    IF v_afiliado_codigo <> '' THEN
+      SELECT id INTO v_afiliado_id
+      FROM public.afiliados
+      WHERE codigo = v_afiliado_codigo AND ativo = true
+      LIMIT 1;
+
+      IF v_afiliado_id IS NOT NULL THEN
+        v_membro_id := nullif(v_req.financeiro->>'converted_by_membro_id', '')::uuid;
+        -- The reconciled commercial snapshot supplies the activation fee (including zero).
+
+        IF v_taxa_ativacao > 0 THEN
+        INSERT INTO public.partner_commissions (
+          afiliado_id,
+          afiliado_codigo,
+          membro_id,
+          escola_id,
+          onboarding_request_id,
+          crm_lead_id,
+          tipo,
+          base_valor_kz,
+          percentual,
+          valor_kz,
+          status,
+          due_at,
+          metadata
+        )
+        VALUES (
+          v_afiliado_id,
+          v_afiliado_codigo,
+          v_membro_id,
+          p_escola_id,
+          v_req.id,
+          v_req.crm_lead_id,
+          'ativacao',
+          v_taxa_ativacao,
+          1.0000,
+          v_taxa_ativacao,
+          'pending',
+          now() + interval '7 days',
+          jsonb_build_object(
+            'source', 'onboarding_provisioning',
+            'generated_by', 'provisionar_escola_from_onboarding',
+            'actor_id', p_actor_id
+          )
+        )
+        ON CONFLICT DO NOTHING;
+        END IF;
+      END IF;
+    END IF;
+RETURN v_subscription_id;
+END $shared$;
+REVOKE ALL ON FUNCTION klasse_private.ensure_onboarding_subscription(uuid,uuid,uuid,date,date) FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION public.provisionar_escola_from_onboarding(p_request_id uuid, p_escola_id uuid, p_actor_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'auth', 'extensions'
+AS $function$
+DECLARE
+  v_req public.onboarding_requests%ROWTYPE;
+  v_ano_letivo_id uuid;
+  v_classe record;
+  v_classe_id uuid;
+  v_turno text;
+  v_classe_slug text;
+  v_turma_count int;
+  v_turma_index int;
+  v_turma_letra text;
+  v_inserted_classes int := 0;
+  v_inserted_turmas int := 0;
+  v_total_steps int := 0;
+  v_pending_steps int := 0;
+  v_calendar public.calendarios_oficiais_anos%ROWTYPE;
+  v_school public.escolas%ROWTYPE;
+  v_result jsonb;
+BEGIN
+  IF NOT coalesce(klasse_private.crm_admin(),false) THEN
+    RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501';
+  END IF;
+  IF p_actor_id IS NOT NULL AND p_actor_id IS DISTINCT FROM auth.uid() THEN
+    RAISE EXCEPTION 'ONBOARDING_ACTOR_MISMATCH' USING ERRCODE='42501';
+  END IF;
+  p_actor_id := auth.uid();
+  SELECT *
+    INTO v_req
+  FROM public.onboarding_requests
+  WHERE id = p_request_id FOR UPDATE;
+
+  IF v_req.id IS NULL THEN
+    RAISE EXCEPTION 'Pedido de onboarding não encontrado.';
+  END IF;
+
+  IF v_req.status = 'cancelado' THEN RAISE EXCEPTION 'ONBOARDING_CANCELLED' USING ERRCODE='23514'; END IF;
+  IF v_req.crm_intake_only THEN RAISE EXCEPTION 'ONBOARDING_COMMERCIAL_ACTIVATION_REQUIRED' USING ERRCODE='23514'; END IF;
+
+  SELECT * INTO v_school FROM public.escolas WHERE id=p_escola_id FOR UPDATE;
+  IF NOT FOUND OR v_school.tenant_type <> 'k12' OR v_school.status <> 'ativa' THEN
+    RAISE EXCEPTION 'Escola destino indisponível.' USING ERRCODE='23514';
+  END IF;
+  IF nullif(btrim(v_req.escola_nif),'') IS NOT NULL AND
+      regexp_replace(v_req.escola_nif,'[^0-9]','','g') IS DISTINCT FROM v_school.nif THEN
+    RAISE EXCEPTION 'NIF do pedido diverge da escola destino.' USING ERRCODE='23514';
+  END IF;
+  IF EXISTS(SELECT 1 FROM public.onboarding_requests r WHERE r.escola_id=p_escola_id AND r.id<>p_request_id AND r.status<>'cancelado') THEN
+    RAISE EXCEPTION 'Escola já vinculada a outro pedido.' USING ERRCODE='23505';
+  END IF;
+
+  SELECT count(*),
+         count(*) FILTER (WHERE status <> 'concluido')
+    INTO v_total_steps, v_pending_steps
+  FROM public.onboarding_steps
+  WHERE onboarding_id = p_request_id;
+
+  IF v_total_steps = 0 THEN
+    RAISE EXCEPTION 'Pedido de onboarding sem etapas configuradas.';
+  END IF;
+
+  IF v_pending_steps > 0 THEN
+    RAISE EXCEPTION 'Provisionamento bloqueado: ainda existem etapas pendentes.';
+  END IF;
+
+  IF v_req.escola_id IS NOT NULL AND v_req.escola_id <> p_escola_id THEN
+    RAISE EXCEPTION 'Pedido já vinculado a outra escola.';
+  END IF;
+
+  IF v_req.status = 'activo' AND v_req.escola_id = p_escola_id THEN
+    SELECT id INTO STRICT v_ano_letivo_id FROM public.anos_letivos WHERE escola_id=p_escola_id AND ano=v_req.ano_letivo::int AND ativo AND arquivado_em IS NULL;
+    RETURN jsonb_build_object(
+      'ok', true,
+      'already_provisioned', true,
+      'classes_criadas', 0,
+      'turmas_criadas', 0,
+      'ano_letivo_id', v_ano_letivo_id,
+      'academic_setup_pending', v_school.needs_academic_setup
+    );
+  END IF;
+
+  -- Preserve an existing active academic year; never reactivate an archived year.
+  SELECT id INTO v_ano_letivo_id FROM public.anos_letivos
+   WHERE escola_id=p_escola_id AND ano=v_req.ano_letivo::int AND ativo AND arquivado_em IS NULL;
+  IF v_ano_letivo_id IS NULL THEN
+    IF EXISTS(SELECT 1 FROM public.anos_letivos WHERE escola_id=p_escola_id AND (ativo OR ano=v_req.ano_letivo::int)) THEN
+      RAISE EXCEPTION 'Ano lectivo existente exige regularização.' USING ERRCODE='23514';
+    END IF;
+    SELECT * INTO v_calendar FROM public.calendarios_oficiais_anos
+      WHERE ano_base=v_req.ano_letivo::int AND estado='PUBLICADO';
+    IF NOT FOUND THEN RAISE EXCEPTION 'OFFICIAL_CALENDAR_NOT_PUBLISHED' USING ERRCODE='23514'; END IF;
+    INSERT INTO public.anos_letivos(escola_id,ano,descricao,data_inicio,data_fim,ativo)
+    VALUES(p_escola_id,v_calendar.ano_base,'Ano Lectivo '||v_calendar.ano_base,v_calendar.data_inicio,v_calendar.data_fim,true)
+    RETURNING id INTO v_ano_letivo_id;
+  END IF;
+
+  -- The intake is a declaration, not a school curriculum. Never create
+  -- unscoped classes, fees or turmas from names. The existing installer
+  -- owns courses/classes/matrices; actual group and tuition configuration
+  -- remain pending until confirmed through their canonical workflows.
+  UPDATE public.escolas SET needs_academic_setup=true
+   WHERE id=p_escola_id AND needs_academic_setup IS DISTINCT FROM true;
+
+  UPDATE public.onboarding_requests
+  SET status = 'activo',
+      escola_id = p_escola_id,
+      updated_at = now()
+  WHERE id = p_request_id;
+
+  v_result := jsonb_build_object(
+    'ok', true,
+    'already_provisioned', false,
+    'classes_criadas', v_inserted_classes,
+    'turmas_criadas', v_inserted_turmas,
+    'ano_letivo_id', v_ano_letivo_id,
+    'academic_setup_pending', true
+  );
+
+  -- The same writer is called for early commercial recovery and full provisioning.
+  PERFORM klasse_private.ensure_onboarding_subscription(p_request_id,p_escola_id,p_actor_id,NULL::date,NULL::date);
+
+  IF p_actor_id IS NOT NULL THEN
+    INSERT INTO public.audit_logs (
+      escola_id,
+      actor_id,
+      action,
+      entity,
+      entity_id,
+      portal,
+      details
+    )
+    VALUES (
+      p_escola_id,
+      p_actor_id,
+      'ONBOARDING_PROVISIONAR_ESCOLA',
+      'onboarding_requests',
+      p_request_id::text,
+      'super-admin',
+      jsonb_build_object(
+        'request_id', p_request_id,
+        'escola_id', p_escola_id,
+        'result', v_result
+      )
+    );
+  END IF;
+
+  RETURN v_result;
+END;
+$function$;
+CREATE OR REPLACE FUNCTION public.provisionar_escola_from_onboarding(
+ p_request_id uuid, p_escola_id uuid, p_actor_id uuid, p_confirmed_nif text, p_apply_first_payment boolean
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $recovery$
 DECLARE r public.onboarding_requests%ROWTYPE; e public.escolas%ROWTYPE; l public.crm_leads%ROWTYPE;
  a public.assinaturas%ROWTYPE; payment public.crm_payment_confirmations%ROWTYPE;
  terms jsonb; cal jsonb; allocations jsonb:='[]'; full_nif text; previous_nif text;
  amount integer; start_on date; due_on date; months integer; cnt integer; started jsonb;
 BEGIN
- IF NOT coalesce(klasse_private.crm_admin(),false) THEN RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
- SELECT * INTO STRICT r FROM public.onboarding_requests WHERE id=p_request FOR UPDATE;
- SELECT * INTO STRICT e FROM public.escolas WHERE id=p_school FOR UPDATE;
+ IF NOT coalesce(klasse_private.crm_admin(),false) OR p_actor_id IS DISTINCT FROM auth.uid() THEN RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ SELECT * INTO STRICT r FROM public.onboarding_requests WHERE id=p_request_id FOR UPDATE;
+ SELECT * INTO STRICT e FROM public.escolas WHERE id=p_escola_id FOR UPDATE;
  SELECT * INTO STRICT l FROM public.crm_leads WHERE id=r.crm_lead_id FOR UPDATE;
  terms:=r.condicoes_publicadas; cal:=terms->'calendario_contrato';
  full_nif:=regexp_replace(coalesce(r.escola_nif,''),'[^0-9]','','g'); previous_nif:=e.nif;
@@ -153,11 +454,8 @@ BEGIN
  END IF;
  UPDATE public.escolas SET nif=full_nif WHERE id=e.id AND nif IS DISTINCT FROM full_nif;
  UPDATE public.onboarding_requests SET escola_id=e.id WHERE id=r.id AND escola_id IS NULL;
- IF a.id IS NULL THEN
- INSERT INTO public.assinaturas(escola_id,plano,ciclo,status,metodo_pagamento,valor_kz,data_inicio,data_renovacao,notas_internas)
- VALUES(e.id,e.plano_atual,'mensal','pendente','transferencia',amount,start_on::timestamp AT TIME ZONE 'Africa/Luanda',due_on::timestamp AT TIME ZONE 'Africa/Luanda','Recuperação comercial do pedido '||r.id)
- RETURNING * INTO a;
- END IF;
+ -- The original provisioner owns contract creation, plan and commission through the shared private writer.
+ SELECT * INTO STRICT a FROM public.assinaturas WHERE id=klasse_private.ensure_onboarding_subscription(r.id,e.id,p_actor_id,start_on,due_on);
  started:=public.saas_billing_start(a.id,due_on,start_on,months,allocations);
  IF started->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'COMMERCIAL_RECOVERY_START_FAILED'; END IF;
  INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
@@ -165,7 +463,6 @@ BEGIN
  jsonb_build_object('subscription_id',a.id,'previous_nif',previous_nif,'confirmed_nif',full_nif,'onboarding_status',r.status,'billing',started));
  RETURN started||jsonb_build_object('subscription_id',a.id);
 END $recovery$;
-REVOKE ALL ON FUNCTION public.reconcile_existing_school_commercial(uuid,uuid,text,boolean) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.reconcile_existing_school_commercial(uuid,uuid,text,boolean) TO authenticated;
-
+REVOKE ALL ON FUNCTION public.provisionar_escola_from_onboarding(uuid,uuid,uuid,text,boolean) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.provisionar_escola_from_onboarding(uuid,uuid,uuid,text,boolean) TO authenticated;
 COMMIT;
