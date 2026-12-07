@@ -38,7 +38,7 @@ test("password recovery UI retains the existing rotation and logout contract", (
 });
 
 test("central login points to the canonical recovery page and recovery handles provider errors", () => {
-  const login = readFileSync(new URL("../../../../auth/app/login/LoginForm.tsx", import.meta.url), "utf8");
+  const login = readFileSync(new URL("../../../auth/app/login/LoginForm.tsx", import.meta.url), "utf8");
   const forgot = readFileSync(new URL("../../src/app/(auth)/forgot-password/page.tsx", import.meta.url), "utf8");
   assert.ok(login.includes("NEXT_PUBLIC_KLASSE_K12_URL"));
   assert.ok(login.includes("https://app.klasse.ao"));

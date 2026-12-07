@@ -19,6 +19,7 @@ const CURRICULUM_CLASS_RANGES: Record<CurriculumKey, { min: number; max: number 
   tec_informatica_gestao: { min: 10, max: 13 },
   tec_recursos_humanos: { min: 10, max: 13 },
   tec_secretariado: { min: 10, max: 13 },
+  tec_comunicacao_social: { min: 10, max: 13 },
   tec_financas: { min: 10, max: 13 },
   tec_comercio: { min: 10, max: 13 },
   tec_saude_analises: { min: 10, max: 13 },

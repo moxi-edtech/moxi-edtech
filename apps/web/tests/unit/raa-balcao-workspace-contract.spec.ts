@@ -124,11 +124,13 @@ test("Legacy onboarding and calendar copy cannot override official 2026/27 timel
   const template = source("app/api/escola/[id]/admin/calendario/aplicar-template/route.ts");
   const legacy = source("app/api/escola/[id]/admin/periodos-letivos/upsert-bulk/route.ts");
   assert.match(onboarding, /ACADEMIC_CALENDAR_TEMPLATE_MISMATCH/);
-  assert.match(onboarding, /MULTI_OFFERING_CALENDAR_REQUIRES_SCOPED_IMPORT/);
+  assert.match(onboarding, /prepareCanonicalMedCalendar\(\{/);
+  assert.doesNotMatch(onboarding, /MULTI_OFFERING_CALENDAR_REQUIRES_SCOPED_IMPORT/);
   assert.match(onboarding, /source_item_id: i.id/);
   assert.match(onboarding, /source_version: officialVersion/);
-  assert.match(rotate, /requestedYear >= 2026/);
-  assert.match(rotate, /OFFICIAL_CALENDAR_CONTROLLED_WRITE_REQUIRED/);
+  assert.match(rotate, /ACADEMIC_YEAR_CONTROLLED_WRITE_REQUIRED/);
+  assert.match(rotate, /status: 410/);
+  assert.doesNotMatch(rotate, /\.from\(|\.rpc\(/);
   assert.match(copy, /OFFICIAL_CALENDAR_COPY_NOT_ALLOWED/);
   assert.match(copy, /\.eq\('escola_id', userEscolaId\)/);
   assert.match(template, /OFFICIAL_CALENDAR_PERIODS_INCOMPLETE/);
@@ -162,7 +164,8 @@ test("The year-turn API rejects contradictory official templates before creating
 
 test("Administrative calendar UI avoids accidental edits to national events", () => {
   const page = source("app/escola/[id]/(portal)/admin/configuracoes/calendario/page.tsx");
-  assert.match(page, /anoNum >= 2026/);
+  assert.doesNotMatch(page, /handleCreateManualYear|handleSetActiveAno|handleApplyOfficialTemplate/);
+  assert.match(page, /readOnly/);
   assert.ok(page.includes("selected?.source_template_id"));
   assert.match(page, /EVENTO_ESCOLA/);
   assert.match(page, /Provas, exames e pausas oficiais/);
@@ -195,5 +198,7 @@ test("The official-year migration preserves profiles and isolates events per cou
   assert.match(migration, /NULLS NOT DISTINCT/);
   assert.match(admin, /prepareCanonicalMedCalendar/);
   assert.match(onboarding, /source: "CALENDARIO_CANONICO_MED"|calendar_source: "CALENDARIO_CANONICO_MED"/);
-  assert.match(config, /anoBase: template\.ano_base/);
+  assert.doesNotMatch(config, /anoBase: template\.ano_base|calendario_templates/);
+  assert.match(admin, /check_super_admin_role/);
+  assert.match(admin, /OFFICIAL_CALENDAR_MANAGED_BY_KLASSE/);
 });

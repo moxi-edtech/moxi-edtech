@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { isBillingCompetencyAllowed, resolveTurmaBillingWindow } from '@/lib/financeiro/turma-billing-window'
+import { requireRoleInSchool } from "@/lib/authz";
 import { resolveRegimeAcademico } from '@/lib/academico/regime-academico'
 import { resolveSchoolOperatingProfile } from '@/lib/school-profile/resolve-school-profile'
 import { requireRecurringTuition } from '@/lib/school-profile/guards'
@@ -14,11 +15,54 @@ export const dynamic = "force-dynamic"
 export const revalidate = 0
 
 const BodySchema = z.object({
+  escolaId: z.string().uuid().optional(),
+  sessionId: z.string().uuid().optional(),
   ano_letivo: z.number().min(2020).max(2050),
   mes_referencia: z.number().min(1).max(12),
   dia_vencimento: z.number().min(1).max(31).optional(),
   turma_id: z.string().uuid().optional(),
 })
+
+// Read the same effective calendar used by the generation flow, without issuing any charges.
+export async function GET(req: Request) {
+  try {
+    const db = await supabaseServerTyped<Database>();
+    const { data: { user } } = await db.auth.getUser();
+    if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
+    const query = new URL(req.url).searchParams;
+    const input = z.object({ escolaId: z.string().uuid(), sessionId: z.string().uuid(), page: z.coerce.number().int().min(0).max(1000) }).safeParse({
+      escolaId: query.get("escolaId"), sessionId: query.get("sessionId"), page: query.get("page") ?? 0,
+    });
+    if (!input.success) return NextResponse.json({ ok: false, error: "Contexto inválido" }, { status: 400 });
+    const { escolaId, sessionId, page } = input.data;
+    const access = await requireRoleInSchool({ supabase: db as any, escolaId, roles: ["admin", "admin_escola", "staff_admin", "admin_financeiro", "financeiro"], productContext: "k12" });
+    if (access.error) return access.error;
+    const { data: year, error: yearError } = await db.from("anos_letivos").select("id, ano, data_inicio, data_fim, ativo").eq("escola_id", escolaId).eq("id", sessionId).maybeSingle();
+    if (yearError || !year?.data_inicio || !year.data_fim) return NextResponse.json({ ok: false, error: "Ano lectivo sem calendário válido." }, { status: 409 });
+    const { data: turmas, error } = await db.from("turmas").select("id,nome,classe_id,curso_id").eq("escola_id", escolaId).eq("ano_letivo_id", sessionId).in("status_validacao", ["ativa","ativo"]).order("id").range(page * 25, page * 25 + 24);
+    if (error) throw error;
+    const items: Array<NonNullable<typeof turmas>[number] & ReturnType<typeof resolveTurmaBillingWindow> & { months: string[] }> = [];
+    for (const turma of turmas ?? []) {
+      const [{ data: custom, error: windowError }, regime] = await Promise.all([
+        (db as any).rpc("resolve_turma_janela_cobranca", { p_turma_id: turma.id, p_ano_letivo_id: sessionId }),
+        resolveRegimeAcademico(db as any, turma.id),
+      ]);
+      if (windowError) throw windowError;
+      const window = resolveTurmaBillingWindow({ academicStart: year.data_inicio, academicEnd: year.data_fim, customWindow: Array.isArray(custom) ? custom[0] : custom, isClasseExame: regime.eh_classe_exame });
+      const start = new Date(window.dataInicio + "T00:00:00Z"), end = new Date(window.dataFim + "T00:00:00Z");
+      if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) throw new Error("Janela de cobrança inválida.");
+      const months: string[] = [];
+      for (let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1)); cursor <= end; cursor.setUTCMonth(cursor.getUTCMonth()+1)) {
+        if (months.length > 120) throw new Error("Janela de cobrança fora do limite.");
+        if (isBillingCompetencyAllowed(window, { ano: cursor.getUTCFullYear(), mes: cursor.getUTCMonth()+1 })) months.push(cursor.toISOString().slice(0,7));
+      }
+      items.push({ ...turma, ...window, months });
+    }
+    return NextResponse.json({ ok: true, items, year, next_page: turmas?.length === 25 ? page+1 : null }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Não foi possível carregar o calendário." }, { status: 500 });
+  }
+}
 
 export async function POST(req: Request) {
   try {
@@ -39,18 +83,23 @@ export async function POST(req: Request) {
       )
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
+    const body = await req.json().catch(() => ({}))
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, body?.escolaId ?? null)
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: 'Escola não identificada' }, { status: 400 })
     }
 
+    if (body?.escolaId || body?.sessionId) {
+      const access = await requireRoleInSchool({supabase:supabase as any,escolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
+      if(access.error)return access.error;
+      if (!body.escolaId || !body.sessionId) return NextResponse.json({ok:false,error:"Informe a escola e o ano lectivo."},{status:400});
+    }
     const operatingProfile = await resolveSchoolOperatingProfile(supabase as any, escolaId)
     const financeGuard = requireRecurringTuition(operatingProfile)
     if (!financeGuard.ok) {
       return NextResponse.json(financeGuard, { status: 409 })
     }
 
-    const body = await req.json().catch(() => ({}))
     const parsed = BodySchema.safeParse(body)
     
     if (!parsed.success) {
@@ -74,14 +123,13 @@ export async function POST(req: Request) {
 
     const { ano_letivo, mes_referencia, dia_vencimento, turma_id } = parsed.data
 
-    const { data: anoLetivoConfig, error: anoLetivoError } = await supabase
+    let yearQuery = supabase
       .from("anos_letivos")
       .select("id, data_inicio, data_fim")
       .eq("escola_id", escolaId)
-      .eq("ano", ano_letivo)
-      .order("ativo", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .eq("ano", ano_letivo);
+    if(parsed.data.sessionId)yearQuery=yearQuery.eq("id",parsed.data.sessionId).eq("ativo",true);
+    const {data:anoLetivoConfig,error:anoLetivoError}=await yearQuery.maybeSingle();
 
     if (anoLetivoError) {
       return NextResponse.json({ ok: false, error: anoLetivoError.message }, { status: 500 });
@@ -102,7 +150,8 @@ export async function POST(req: Request) {
       .select("id, nome, is_classe_exame, classe_num, classes(numero, nome)")
       .eq("escola_id", escolaId)
       .eq("ano_letivo", String(ano_letivo))
-      .in("status", ["ativa", "ativo"])
+      .eq("ano_letivo_id", anoLetivoConfig.id)
+      .in("status_validacao", ["ativa", "ativo"])
       .match(turma_id ? { id: turma_id } : {});
 
     if (turmasError) {
