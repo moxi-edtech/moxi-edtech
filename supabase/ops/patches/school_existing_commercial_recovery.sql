@@ -395,7 +395,7 @@ CREATE OR REPLACE FUNCTION public.provisionar_escola_from_onboarding(
 DECLARE r public.onboarding_requests%ROWTYPE; e public.escolas%ROWTYPE; l public.crm_leads%ROWTYPE;
  a public.assinaturas%ROWTYPE; payment public.crm_payment_confirmations%ROWTYPE;
  terms jsonb; cal jsonb; allocations jsonb:='[]'; full_nif text; previous_nif text;
- amount integer; start_on date; due_on date; months integer; cnt integer; started jsonb;
+ amount integer; start_on date; due_on date; months integer; cnt integer; started jsonb; subscription_id uuid;
 BEGIN
  IF NOT coalesce(klasse_private.crm_admin(),false) OR p_actor_id IS DISTINCT FROM auth.uid() THEN RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
  SELECT * INTO STRICT r FROM public.onboarding_requests WHERE id=p_request_id FOR UPDATE;
@@ -455,7 +455,8 @@ BEGIN
  UPDATE public.escolas SET nif=full_nif WHERE id=e.id AND nif IS DISTINCT FROM full_nif;
  UPDATE public.onboarding_requests SET escola_id=e.id WHERE id=r.id AND escola_id IS NULL;
  -- The original provisioner owns contract creation, plan and commission through the shared private writer.
- SELECT * INTO STRICT a FROM public.assinaturas WHERE id=klasse_private.ensure_onboarding_subscription(r.id,e.id,p_actor_id,start_on,due_on);
+ subscription_id:=klasse_private.ensure_onboarding_subscription(r.id,e.id,p_actor_id,start_on,due_on);
+ SELECT * INTO STRICT a FROM public.assinaturas WHERE id=subscription_id;
  started:=public.saas_billing_start(a.id,due_on,start_on,months,allocations);
  IF started->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'COMMERCIAL_RECOVERY_START_FAILED'; END IF;
  INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
