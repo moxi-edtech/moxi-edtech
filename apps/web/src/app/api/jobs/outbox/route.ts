@@ -1,4 +1,4 @@
-import { markTemporaryPassword } from "@/lib/auth/temporary-password";
+import { prepareStudentAccess } from "@/lib/student-integrity/provision-access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createActivationToken } from "@/lib/activationLink";
@@ -636,28 +636,8 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
     .eq("id", escolaId)
     .maybeSingle();
   const escolaNome = escola?.nome ?? "Escola";
-  let loginDisplay = "";
-  const existingProfileId = aluno.profile_id || aluno.usuario_auth_id || null;
-  if (existingProfileId) {
-    const { data: existingProfile } = await admin
-      .from("profiles")
-      .select("numero_processo_login")
-      .eq("user_id", existingProfileId)
-      .maybeSingle();
-    loginDisplay = String(existingProfile?.numero_processo_login || "").trim();
-  }
-  if (!loginDisplay) {
-    const numeroProcessoRaw = aluno.numero_processo ? String(aluno.numero_processo).trim() : "";
-    const { data: loginLabel, error: loginError } = await (admin as any).rpc("build_numero_login", {
-      p_escola_id: escolaId,
-      p_numero_processo: numeroProcessoRaw,
-    });
-    if (loginError || !loginLabel) {
-      throw new Error(loginError?.message || "failed to generate student login");
-    }
-    loginDisplay = String(loginLabel).trim();
-  }
-  const login = `${loginDisplay}@klasse.ao`.toLowerCase();
+  if (escolaId !== event.escola_id) throw new Error("STUDENT_ACCESS_EVENT_SCOPE_MISMATCH");
+  const {login:loginDisplay}=await prepareStudentAccess(admin,escolaId,aluno.id);
   const telefone = aluno.responsavel_contato || aluno.telefone_responsavel || aluno.encarregado_telefone || null;
   const token = createActivationToken({
     escola_id: escolaId,
@@ -677,66 +657,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   if (escolaSlug) activationQuery.set("escola", escolaSlug);
   const activationLink = `${baseUrl}/ativar-acesso?${activationQuery.toString()}`;
 
-  let userId = aluno.usuario_auth_id || aluno.profile_id || null;
-  if (!userId) {
-    const senha = Math.random().toString(36).slice(-12) + "A1!";
-    const createRes = await admin.auth.admin.createUser(markTemporaryPassword({
-      email: login,
-      password: senha,
-      email_confirm: true,
-      user_metadata: {
-        nome: aluno.nome,
-        role: "aluno",
-        escola_id: escolaId,
-        aluno_id: aluno.id,
-        primeiro_acesso: true,
-        must_change_password: true,
-      },
-      app_metadata: { role: "aluno", escola_id: escolaId },
-    }));
-
-    if (createRes.error) {
-      if (createRes.error.message?.toLowerCase().includes("registered")) {
-        const { data: listUsers } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-        const existing = listUsers?.users?.find((u) => u.email === login);
-        userId = existing?.id ?? null;
-      } else {
-        throw createRes.error;
-      }
-    } else {
-      userId = createRes.data.user?.id ?? null;
-    }
-
-    if (!userId) throw new Error("failed to provision user");
-  }
-
-  await admin.from("profiles").upsert(
-    {
-      user_id: userId,
-      email: login,
-      nome: aluno.nome,
-      role: "aluno" as any,
-      escola_id: escolaId,
-      current_escola_id: escolaId,
-      numero_processo_login: loginDisplay || null,
-      email_auth: login,
-    },
-    { onConflict: "user_id" }
-  );
-
-  await admin
-    .from("escola_users")
-    .upsert({ escola_id: escolaId, user_id: userId, papel: "aluno" } as any, {
-      onConflict: "escola_id,user_id",
-    });
-
-  await admin
-    .from("alunos")
-    .update({ profile_id: userId, usuario_auth_id: userId })
-    .eq("id", aluno.id)
-    .eq("escola_id", escolaId);
-
-  const { data: outboxRows } = await admin
+  const { data: outboxRows,error: notificationError } = await admin
     .from("outbox_notificacoes")
     .select("id, request_id")
     .eq("aluno_id", aluno.id)
@@ -745,6 +666,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
     .order("created_at", { ascending: false })
     .limit(5);
 
+  if(notificationError)throw notificationError;
   const mensagem = `📚 KLASSE - ${escolaNome}\nAcesso liberado para ${aluno.nome}\nLogin: ${loginDisplay}\nCódigo: ${aluno.codigo_ativacao || ""}\nAtive em: ${activationLink}`;
 
   for (const row of outboxRows || []) {

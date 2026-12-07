@@ -5,14 +5,12 @@ import type { Database, TablesInsert } from "~types/supabase"
 import { mapPapelToGlobalRole } from "@/lib/permissions"
 import { recordAuditServer } from "@/lib/audit"
 // ❌ REMOVIDO: import { generateNumeroLogin } from "@/lib/generateNumeroLogin"
-import { buildCredentialsEmail, buildOnboardingEmail, sendMail } from "@/lib/mailer"
 import { z } from 'zod'
 import { hasPermission } from "@/lib/permissions"
 import { assertEscolaAccessAndPermissions } from "@/lib/api/assertEscolaAccessAndPermissions"
 import { invalidateEscolaSlugCache } from "@/lib/tenant/resolveEscolaParam"
 import { supabaseServerRole } from "@/lib/supabaseServerRole"
 import { buildBaseHorarioAssignments } from "@/lib/horarios/buildBaseHorarioAssignments"
-import { resolveUniversalLoginUrl } from "@/middleware"
 import { ensureCurriculumCourseOffering } from "@/lib/academico/curriculo-operacao"
 import { validPresetCohortPlan } from "@/lib/admission/curricular-cohort"
 import { prepareCanonicalMedCalendar } from "@/lib/academico/prepare-canonical-calendar"
@@ -933,81 +931,20 @@ export async function POST(
     for (const inv of invites) {
       try {
         const papel = inv.papel === 'professor' ? 'professor' : 'secretaria'
-        const roleEnum = mapPapelToGlobalRole(papel)
-        // Check if exists
-        const { data: prof } = await sserver.from('profiles').select('user_id').eq('email', inv.email).limit(1)
-        const userId = prof?.[0]?.user_id
-
-        if (!userId) {
+        const { data: profile, error: profileError } = await sserver.from('profiles')
+          .select('user_id,role,escola_id,deleted_at').eq('email', inv.email.trim().toLowerCase()).maybeSingle()
+        if (profileError || !profile || profile.deleted_at || profile.escola_id !== escolaIdResolved || profile.role !== mapPapelToGlobalRole(papel)) {
           inviteResult.failed.push(inv.email)
           continue
         }
-
-        const invited = false
-
-        // Generate temp password for newly invited users
-        let tempPassword: string | null = null
-        if (invited) {
-          tempPassword = null
+        const { data: membership, error: membershipError } = await sserver.from('escola_users')
+          .select('papel').eq('user_id',profile.user_id).eq('escola_id',escolaIdResolved).maybeSingle()
+        if (membershipError || membership?.papel !== papel) {
+          inviteResult.failed.push(inv.email)
+          continue
         }
-
-        // Ensure profile
-        const profilePayload: any = {
-          user_id: userId,
-          email: inv.email,
-          nome: inv.nome ?? papel,
-          role: roleEnum,
-          escola_id: escolaIdResolved,
-          current_escola_id: escolaIdResolved,
-        }
-
-        try {
-          await sserver.from('profiles').upsert(profilePayload)
-        } catch {}
-
-        // Link papel
-        try {
-          await sserver.from('escola_users').upsert(
-            { escola_id: escolaIdResolved, user_id: userId, papel: papel, tenant_type: 'k12' },
-            { onConflict: 'escola_id,user_id' }
-          )
-        } catch {}
-
-        // Audit
-        try {
-          recordAuditServer({
-            escolaId: escolaIdResolved,
-            portal: 'admin_escola',
-            acao: 'USUARIO_CONVIDADO',
-            entity: 'usuario',
-            entityId: userId,
-            details: {
-              email: inv.email,
-              papel: papel,
-              role: roleEnum,
-              via: 'onboarding',
-            },
-          })
-        } catch {}
-
-        // Envia email de credenciais
-        try {
-          const { data: esc2 } = await sserver.from('escolas').select('nome').eq('id', escolaIdResolved).maybeSingle()
-          const escolaNome = esc2?.nome ?? null
-          const loginUrl = resolveUniversalLoginUrl().replace(/\/$/, "");
-          const mail = buildCredentialsEmail({
-            nome: inv.nome ?? papel,
-            email: inv.email,
-            numero_processo_login: undefined,
-            senha_temp: tempPassword ?? undefined,
-            escolaNome,
-            loginUrl,
-          })
-          await sendMail({ to: inv.email, subject: mail.subject, html: mail.html, text: mail.text })
-        } catch {}
-
-        if (invited) inviteResult.sent.push(inv.email)
-        else inviteResult.updated.push(inv.email)
+        // Existing account already provisioned. Never implicitly reassign role or tenant.
+        inviteResult.updated.push(inv.email)
       } catch (_) {
         inviteResult.failed.push(inv.email)
       }

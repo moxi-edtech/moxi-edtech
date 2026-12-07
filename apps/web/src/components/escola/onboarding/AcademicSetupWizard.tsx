@@ -281,6 +281,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     { numero: 3, data_inicio: "2026-04-13", data_fim: "2026-07-31", trava_notas_em: "" },
   ]);
   const [turnos, setTurnos] = useState<TurnosState>({ "Manhã": true, "Tarde": true, "Noite": false });
+  const [sessionLoadedContext, setSessionLoadedContext] = useState<string | null>(null);
+  const [sessionLoadError, setSessionLoadError] = useState(false);
+  const [sessionRetry, setSessionRetry] = useState(0);
+  const sessionSaveInFlight = useRef(false);
   const [sessaoAtiva, setSessaoAtiva] = useState<AcademicSession | null>(null);
   const [periodos, setPeriodos] = useState<Periodo[]>([]);
   const [creatingSession, setCreatingSession] = useState(false);
@@ -475,7 +479,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     }
   }, [matrix, turnos, padraoNomenclatura, anoLetivo]);
 
-  const handleTurnoToggle = (t: keyof TurnosState) => setTurnos(p => ({ ...p, [t]: !p[t] }));
+  const handleTurnoToggle = (t: keyof TurnosState) => {
+    if (!isContextReady || sessionLoadedContext !== escolaContextId || sessionSaveInFlight.current) return;
+    setTurnos(p => ({ ...p, [t]: !p[t] }));
+  };
 
   const applyRecommendedLocks = () => {
     if (anoLetivo >= 2026) {
@@ -559,6 +566,9 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   }, [isContextReady, escolaContextId]);
 
   useEffect(() => {
+    let cancelled = false;
+    setSessionLoadedContext(null);
+    setSessionLoadError(false);
     async function loadActiveSession() {
       try {
         if (!isContextReady) return;
@@ -566,10 +576,14 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         const json = await res.json().catch(() => null);
         if (!res.ok || json?.ok === false) throw new Error(json?.error || "Falha ao carregar sessão.");
 
+        if (cancelled) return;
+        setTurnos(json.turnos ?? { "Manhã": true, "Tarde": true, "Noite": false });
         const activeSession = (json.data as AcademicSession[]).find(s => s.status === 'ativa') ?? json.data[0] ?? null;
         const loadedPeriods = (json.periodos as any[]) || [];
 
         setPeriodos(loadedPeriods);
+        setSessaoAtiva(activeSession);
+        setAnoLetivoId(activeSession?.id ?? null);
         if (activeSession) {
           setSessaoAtiva(activeSession);
           setAnoLetivoId(activeSession.id);
@@ -586,10 +600,14 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
             trava_notas_em: toDateTimeLocalInput(p.trava_notas_em),
           })));
         }
-      } catch (e) { console.error(e); }
+        if (!cancelled) setSessionLoadedContext(escolaContextId);
+      } catch (e) {
+        if (!cancelled) { setSessionLoadError(true); console.error(e); }
+      }
     }
     loadActiveSession();
-  }, [isContextReady, escolaContextId]);
+    return () => { cancelled = true; };
+  }, [isContextReady, escolaContextId, sessionRetry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -702,11 +720,16 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const handleCreateSession = async () => {
     if (!isContextReady) return false;
     const contextKey = escolaContextId;
-    if (!contextKey) return false;
+    if (!contextKey || sessionSaveInFlight.current || sessionLoadedContext !== contextKey) return false;
+    if (!Object.values(turnos).some(Boolean)) {
+      error("Seleccione pelo menos um turno.");
+      return false;
+    }
     if (anoLetivo >= 2026 && (!officialTemplate || officialPreviewId !== officialTemplate.id)) {
       error("O calendário oficial deste ano ainda não está disponível ou não foi carregado. Verifique o ano lectivo e tente novamente.");
       return false;
     }
+    sessionSaveInFlight.current = true;
     setCreatingSession(true);
     const tid = toast({ variant: "syncing", title: "Salvando sessão...", duration: 0 });
     try {
@@ -718,6 +741,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           data_inicio: officialTemplate?.data_inicio ?? dataInicio,
           data_fim: officialTemplate?.data_fim ?? dataFim,
           esquemaPeriodos: 'trimestral',
+          turnos,
           ...(anoLetivo >= 2026 ? {
             templateId: officialTemplate?.id,
           } : {
@@ -734,7 +758,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         })
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error);
+      if (!res.ok || json.ok === false) throw new Error(json.error);
+      if (!json.turnos || (["Manhã", "Tarde", "Noite"] as const).some(t => json.turnos[t] !== turnos[t])) {
+        throw new Error("Não foi possível confirmar a gravação dos turnos. Tente novamente.");
+      }
       setAnoLetivoId(json.data.id);
       setSessaoAtiva(json.data);
       if (json.periodos) {
@@ -748,7 +775,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
       dismiss(tid);
       success("Sessão configurada.");
       return true;
-    } catch (e: any) { dismiss(tid); error(e.message); return false; } finally { setCreatingSession(false); }
+    } catch (e: any) { dismiss(tid); error(e.message); return false; } finally { sessionSaveInFlight.current = false; setCreatingSession(false); }
   };
 
   const handleSavePreferences = async () => {
@@ -790,6 +817,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
   const handleGenerateTurmas = async () => {
     if (!isContextReady) return;
+    if (sessionLoadedContext !== escolaContextId || sessionLoadError) { error("Carregue a sessão antes de finalizar."); return; }
+    if (!Object.values(turnos).some(Boolean)) { error("Seleccione pelo menos um turno."); setStep(1); return; }
     if (!onboardingChoicesComplete(matrix,turnos)) { error('Seleccione as disciplinas de cada turma.'); setStep(3); return; }
     setFinalizing(true);
     try {
@@ -1025,6 +1054,11 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
       <div className="mx-auto max-w-5xl overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <div className="p-8">
+          {sessionLoadError && (
+            <div role="alert" className="mb-4 rounded-xl border border-border bg-card p-4 text-sm">
+              Não foi possível carregar a sessão. <button type="button" onClick={() => setSessionRetry(v => v + 1)} className="font-semibold underline">Tentar novamente</button>
+            </div>
+          )}
           {step === 1 && (
             <AcademicStep1
               schoolDisplayName={schoolDisplayName} schoolNif={schoolNif} schoolPlan={schoolPlan}
@@ -1033,6 +1067,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               dataInicio={dataInicio} setDataInicio={setDataInicio} dataFim={dataFim} setDataFim={setDataFim}
               periodosConfig={periodosConfig} onPeriodoChange={handlePeriodoChange}
               turnos={turnos} onTurnoToggle={handleTurnoToggle} iban={iban} onIbanChange={setIban}
+              sessionLoading={sessionLoadedContext !== escolaContextId || sessionLoadError}
               sessaoAtiva={sessaoAtiva} periodos={periodos} creatingSession={creatingSession} onCreateSession={handleCreateSession}
               templates={templates} onApplyTemplate={applyTemplate} onApplyRecommendedLocks={applyRecommendedLocks}
             />
@@ -1409,7 +1444,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               ) : null}
             </div>
           ) : (
-            <button onClick={handleNext} disabled={applyingPreset || creatingSession || savingPreferences || finalizing || !isContextReady || (step === 2 && (loadingModelosAvaliacao || evaluationLoadError || evaluationLoadedContext !== escolaContextId)) || (step === 3 && matrix.length === 0)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
+            <button onClick={handleNext} disabled={applyingPreset || creatingSession || savingPreferences || finalizing || !isContextReady || sessionLoadedContext !== escolaContextId || sessionLoadError || (step === 1 && !Object.values(turnos).some(Boolean)) || (step === 2 && (loadingModelosAvaliacao || evaluationLoadError || evaluationLoadedContext !== escolaContextId)) || (step === 3 && matrix.length === 0)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
               {applyingPreset || creatingSession || savingPreferences || finalizing ? <Loader2 className="h-4 w-4 animate-spin" /> : (step === 5 ? "Finalizar" : "Continuar")}
               <ChevronRight className="h-4 w-4" />
             </button>

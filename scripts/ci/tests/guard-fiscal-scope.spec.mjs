@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 88 previously reviewed migrations + exactly two SHA256-pinned CRM migrations.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 90);
+  // 90 previously reviewed migrations + six SHA256-pinned staff/student identity migrations.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 96);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -665,5 +665,16 @@ test("central automation policy migration is content-pinned and cannot disable R
   assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
   assert.match(checkFiscalAndSchemaScope([path],()=>"SELECT 1;")[0]??"",/differs from reviewed SQL/);
   assert.ok(checkFiscalAndSchemaScope([path],()=>"UPDATE public.pagamentos SET valor=0;").some(v=>v.includes("academic/financial")));
+ }
+});
+
+ test("School staff session and authority migrations are exact and preserve fiscal and academic writes",()=>{
+ for(const name of ["20280126000000_school_staff_authority_guard.sql","20280126000100_school_staff_lifecycle.sql","20280126000200_school_staff_effective_read_scope.sql","20280126000300_school_staff_session_guard.sql","20280126000400_student_access_identity_reconciliation.sql","20280126000500_student_registration_pending_conflict.sql"]){
+   const path="supabase/migrations/"+name;
+   const content=readFileSync(path,"utf8");
+   assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
+   assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n-- changed").some(x=>x.includes("School staff migration differs")));
+   assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nSELECT public.agt_activate();").some(x=>x.includes("Fiscal/AGT activation")));
+   assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nUPDATE public.pagamentos SET valor_pago=0;").some(x=>x.includes("cannot rewrite academic/financial records")));
  }
 });

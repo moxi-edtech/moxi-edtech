@@ -1,3 +1,4 @@
+import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { redirect } from "next/navigation";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
@@ -22,14 +23,14 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
       .single();
     
     if (isSuperAdminRole(profile?.role)) {
-      return { status: 'ativa', isSuperAdmin: true, canManageConnect: false };
+      return { status: 'ativa', isSuperAdmin: true, canManageConnect: false, canManageSecretaries: false };
     }
   }
 
   // 2. Verificar Status da Escola
   const resolved = await resolveEscolaParam(supabase as any, escolaId);
   if (!resolved.escolaId && resolved.paramType === "slug") {
-    return { status: 'not_found', canManageConnect: false };
+    return { status: 'not_found', canManageConnect: false, canManageSecretaries: false };
   }
 
   const resolvedId = resolved.escolaId ?? escolaId;
@@ -40,19 +41,21 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
     .eq("id", resolvedId)
     .single();
 
-  if (error || !escola) return { status: 'not_found', canManageConnect: false };
+  if (error || !escola) return { status: 'not_found', canManageConnect: false, canManageSecretaries: false };
 
   if (escola.status === 'suspensa') {
     redirect('/escola/suspensa');
   }
 
   let canManageConnect = false;
+  let canManageSecretaries = false;
   if (includeConnectAccess && user) {
     const { data: membership, error: membershipError } = await supabase
       .from("escola_users").select("papel,role,tenant_type")
       .eq("escola_id", resolvedId).eq("user_id", user.id).maybeSingle();
     canManageConnect = !membershipError && !!membership &&
       communicationAccess(membership.papel ?? membership.role, membership.tenant_type).smsManagement;
+    canManageSecretaries = !membershipError && canManageSchoolSecretaries(membership?.papel ?? membership?.role);
   }
-  return { status: escola.status, isSuperAdmin: false, canManageConnect };
+  return { status: escola.status, isSuperAdmin: false, canManageConnect, canManageSecretaries };
 }
