@@ -70,6 +70,7 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     { href: "/escola/[escolaId]/operacoes/professores", label: "Professores", icon: "User" },
+    { href: "/escola/[escolaId]/operacoes/funcionarios", label: "Funcionários", icon: "Users" },
     {
       href: "/escola/[escolaId]/operacoes/turmas",
       label: "Turmas & Classes",

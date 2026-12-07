@@ -4,6 +4,9 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
+import { Plus, Users, ChevronLeft, ChevronRight } from "lucide-react";
+import { ModalShell } from "@/components/ui/ModalShell";
+import NovoFuncionarioPage from "./novo/page";
 import { Button } from "@/components/ui/Button";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
@@ -33,12 +36,16 @@ const papelLabels: Record<string, string> = {
   financeiro: "Financeiro",
 };
 
-export default function FuncionariosPage({ embedded = false }: { embedded?: boolean } = {}) {
+export default function FuncionariosPage({ embedded = false, secretaryOnly = false }: { embedded?: boolean; secretaryOnly?: boolean } = {}) {
   const p = useParams() as Record<string, string | string[] | undefined>;
   const escolaId = useMemo(() => (Array.isArray(p.id) ? p.id[0] : (p.id ?? "")), [p.id]);
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
   const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [revision, setRevision] = useState(0);
   const [items, setItems] = useState<Funcionario[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,13 +58,14 @@ export default function FuncionariosPage({ embedded = false }: { embedded?: bool
         setLoading(true);
         setError(null);
         const params = new URLSearchParams();
-        if (search.trim()) params.set("q", search.trim());
+        if (secretaryOnly) { params.set("papel", "secretaria"); params.set("page", String(page)); }
+        else if (search.trim()) params.set("q", search.trim());
         const res = await fetch(`/api/escolas/${escolaId}/funcionarios?${params.toString()}`, {
           cache: "no-store",
         });
         const json = await res.json().catch(() => null);
         if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar funcionários");
-        if (active) setItems(json.items || []);
+        if (active) { setItems(json.items || []); setTotal(json.total ?? 0); }
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : "Erro ao carregar funcionários");
       } finally {
@@ -69,7 +77,31 @@ export default function FuncionariosPage({ embedded = false }: { embedded?: bool
       active = false;
       clearTimeout(timer);
     };
-  }, [escolaId, search]);
+  }, [escolaId, search, secretaryOnly, page, revision]);
+
+  if (secretaryOnly) return (
+    <div className={`${PORTAL_PAGE_INSET} space-y-5`}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2 text-2xl font-semibold text-klasse-green"><Users className="h-6 w-6" /> Funcionários</h1>
+        <Button tone="gold" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> Novo secretário</Button>
+      </div>
+      <section className="rounded-xl border border-border bg-card">
+        <div className="border-b border-border p-4"><h2 className="font-semibold">Secretaria</h2></div>
+        {loading ? <p role="status" className="p-4 text-sm text-muted-foreground">A carregar…</p> : error ? <div role="alert" className="p-4 text-sm"><p>Não foi possível carregar os funcionários.</p><Button variant="outline" tone="gray" onClick={() => setRevision(n => n + 1)}>Tentar novamente</Button></div> : !items.length ? <p className="p-6 text-sm text-muted-foreground">Nenhum secretário cadastrado.</p> : (
+          <div className="divide-y divide-border">
+            {items.map(item => <div key={item.user_id} className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+              <div className="min-w-0"><div className="font-medium break-words">{item.nome || "Sem nome"}</div><div className="break-all text-muted-foreground">{item.email || "—"}</div>{item.telefone && <div className="text-muted-foreground">{item.telefone}</div>}</div>
+              <span className="rounded-full bg-muted px-2.5 py-1 text-xs">{item.last_login ? "Já acedeu" : "Primeiro acesso pendente"}</span>
+            </div>)}
+          </div>
+        )}
+        {total > 20 && <div className="flex items-center justify-between gap-2 border-t border-border p-3 text-sm"><Button tone="gray" variant="outline" disabled={page <= 1 || loading} onClick={() => setPage(n => n - 1)}><ChevronLeft className="h-4 w-4" /> Anterior</Button><span>Página {page} de {Math.ceil(total / 20)}</span><Button tone="gray" variant="outline" disabled={page * 20 >= total || loading} onClick={() => setPage(n => n + 1)}>Seguinte <ChevronRight className="h-4 w-4" /></Button></div>}
+      </section>
+      <ModalShell open={open} title="Novo secretário" onClose={() => setOpen(false)} surfaceClassName="max-w-lg">
+        {open && <NovoFuncionarioPage embedded secretaryOnly onClose={() => setOpen(false)} onCreated={() => { setPage(1); setRevision(n => n + 1); }} />}
+      </ModalShell>
+    </div>
+  );
 
   return (
     <div className={embedded ? "" : `${PORTAL_PAGE_INSET} space-y-6`}>

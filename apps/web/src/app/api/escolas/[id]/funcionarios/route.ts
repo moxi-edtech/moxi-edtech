@@ -13,6 +13,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     const { id: escolaId } = await context.params
     const url = new URL(req.url)
     const q = (url.searchParams.get("q") || "").trim()
+    const secretaryOnly = url.searchParams.get("papel") === "secretaria"
     const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1)
     const pageSize = Math.min(50, Math.max(1, Number.parseInt(url.searchParams.get("pageSize") || "20", 10) || 20))
 
@@ -38,23 +39,23 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
 
     const papelReq = normalizePapel(vinc?.[0]?.papel ?? (vinc?.[0] as any)?.role)
     const allowed = hasAnyPermission(papelReq, ["criar_usuario", "editar_usuario"])
-    if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 })
+    if (!allowed || (secretaryOnly && papelReq !== "admin_financeiro")) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 })
 
     const queryClient = supabase as any
 
     let vinculosQuery = queryClient
       .from("escola_users")
-      .select("id, user_id, created_at, papel")
+      .select("id, user_id, created_at, papel", secretaryOnly ? { count: "exact" } : {})
       .eq("escola_id", userEscolaId)
-      .in("papel", FUNCIONARIO_PAPEIS)
+      .in("papel", secretaryOnly ? ["secretaria"] : FUNCIONARIO_PAPEIS)
 
     vinculosQuery = applyKf2ListInvariants(vinculosQuery, {
       limit: pageSize,
       offset: (page - 1) * pageSize,
-      order: [{ column: 'created_at', ascending: false }],
+      order: [{ column: 'created_at', ascending: false }, { column: 'id', ascending: false }],
     })
 
-    const { data: vinculos, error: vincErr } = await vinculosQuery
+    const { data: vinculos, error: vincErr, count } = await vinculosQuery
 
     if (vincErr) return NextResponse.json({ ok: false, error: vincErr.message }, { status: 500 })
 
@@ -82,7 +83,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       created_at: string | null
     }>
 
-    const filtered = q
+    const filtered = q && !secretaryOnly
       ? list.filter((row) => {
           const term = q.toLowerCase()
           return [row.nome, row.email, row.telefone]
@@ -99,7 +100,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     })
 
     const from = (page - 1) * pageSize
-    const paged = filtered.slice(from, from + pageSize)
+    const paged = secretaryOnly ? filtered : filtered.slice(from, from + pageSize)
     const vincMap = new Map(vincList.map((row) => [row.user_id, row]))
 
     const items = paged.map((row) => {
@@ -116,7 +117,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       }
     })
 
-    return NextResponse.json({ ok: true, items, total: filtered.length })
+    return NextResponse.json({ ok: true, items, total: secretaryOnly ? count ?? 0 : filtered.length })
   } catch (err) {
     return NextResponse.json({
       ok: false,

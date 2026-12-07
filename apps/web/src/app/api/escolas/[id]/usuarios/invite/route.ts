@@ -1,6 +1,7 @@
 // apps/web/src/app/api/escolas/[id]/usuarios/invite/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { randomInt } from 'node:crypto'
 import type { Database, TablesInsert } from '~types/supabase'
 import { createRouteClient } from '@/lib/supabase/route-client'
 import { recordAuditServer } from '@/lib/audit'
@@ -21,7 +22,7 @@ const BodySchema = z.object({
 })
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const { id: escolaId } = await context.params
+  const { id: escolaParam } = await context.params
 
   try {
     // -------------------------------
@@ -46,11 +47,12 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const requesterId = userRes?.user?.id
     if (!requesterId) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
-    const userEscolaId = await resolveEscolaIdForUser(supabase as any, requesterId, escolaId)
+    const userEscolaId = await resolveEscolaIdForUser(supabase as any, requesterId, escolaParam)
     if (!userEscolaId)
       return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
 
-    const { data: vinc } = await supabase
+    const escolaId = userEscolaId
+    const { data: vinc, error: membershipError } = await supabase
       .from('escola_users')
       .select('papel, role')
       .eq('user_id', requesterId)
@@ -67,6 +69,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
     const profCheck = profCheckRes.data as { escola_id?: string | null; role?: string | null } | null
     const profilePapel = profCheck?.escola_id === escolaId ? normalizePapel(profCheck?.role) : null
+
+    const secretaryOnly = papelReq === 'admin_financeiro'
+    // Never authorize this role from a stale global profile or administrator fallback.
+    if (membershipError || (profilePapel === 'admin_financeiro' && !secretaryOnly && !hasPermission(papelReq, 'criar_usuario')))
+      return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
+    if (secretaryOnly && papel !== 'secretaria')
+      return NextResponse.json({ ok: false, error: 'Seleccione o perfil Secretaria.' }, { status: 403 })
 
     let allowed = hasPermission(papelReq, 'criar_usuario') || hasPermission(profilePapel, 'criar_usuario')
     let adminLink: { user_id: string | null }[] | null = null
@@ -103,6 +112,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       .limit(1)
 
     const status = esc?.[0]?.status
+    if (secretaryOnly && !status)
+      return NextResponse.json({ ok: false, error: 'Escola indisponível.' }, { status: 403 })
     if (status === 'excluida')
       return NextResponse.json({ ok: false, error: 'Escola excluída não permite convites.' }, { status: 400 })
     if (status === 'suspensa')
@@ -118,6 +129,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       .limit(1)
 
     let userId = prof?.[0]?.user_id as string | undefined
+    if (secretaryOnly && userId)
+      return NextResponse.json({ ok: false, error: 'Não foi possível utilizar este e-mail.' }, { status: 409 })
     let existingNumeroLogin = prof?.[0]?.numero_processo_login ?? null
 
     // -------------------------------
@@ -129,10 +142,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       const nums = '0123456789'
       const special = '!@#$%^&*()-_=+[]{};:,.?'
       const all = upper + lower + nums + special
-      const pick = (s: string) => s[Math.floor(Math.random() * s.length)]
+      const pick = (s: string) => s[randomInt(s.length)]
       let pwd = pick(upper) + pick(lower) + pick(nums) + pick(special)
       for (let i = pwd.length; i < len; i++) pwd += pick(all)
-      return pwd.split('').sort(() => Math.random() - 0.5).join('')
+      const chars = pwd.split('')
+      for (let i = chars.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1)
+        ;[chars[i], chars[j]] = [chars[j]!, chars[i]!]
+      }
+      return chars.join('')
     }
 
     let tempPassword: string | null = null
@@ -147,7 +165,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       }
     }
 
-    if (!userId) {
+    if (!secretaryOnly && !userId) {
       const { data: adminProfile } = await supabase
         .from('profiles')
         .select('user_id, numero_processo_login')
@@ -160,7 +178,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       }
     }
 
-    if (!userId) {
+    if (!secretaryOnly && !userId) {
       userId = await resolveExistingUserId()
       userCreated = false
     }
@@ -189,6 +207,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         createError = error instanceof Error ? error.message : 'Auth admin job failed'
       }
 
+      if (!userId && secretaryOnly)
+        return NextResponse.json({ ok: false, error: 'Não foi possível criar a conta com este e-mail.' }, { status: 409 })
       if (!userId)
         return NextResponse.json({
           ok: false,
@@ -211,12 +231,17 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         .upsert(profilePayload, { onConflict: 'user_id' })
 
       if (profileError) {
+        if (secretaryOnly) {
+          await callAuthAdminJob(req, 'deleteUser', { userId }).catch(() => null)
+          return NextResponse.json({ ok: false, error: 'Não foi possível concluir o cadastro.' }, { status: 500 })
+        }
         return NextResponse.json({ ok: false, error: profileError.message }, { status: 400 })
       }
     }
 
-    // Always sync app_metadata
-    await callAuthAdminJob(req, 'updateUserById', {
+    // New Auth identities already carry the requested metadata.
+    // Do not mutate an existing identity through the restricted workflow.
+    if (!secretaryOnly) await callAuthAdminJob(req, 'updateUserById', {
       userId: userId!,
       attributes: { app_metadata: { role: roleEnum, escola_id: escolaId } },
     })
@@ -233,6 +258,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       }, { onConflict: 'escola_id,user_id' })
 
     if (escolaUsersError) {
+      if (secretaryOnly && userCreated) {
+        await callAuthAdminJob(req, 'deleteUser', { userId }).catch(() => null)
+        return NextResponse.json({ ok: false, error: 'Não foi possível concluir o cadastro.' }, { status: 500 })
+      }
       return NextResponse.json({ ok: false, error: escolaUsersError.message }, { status: 400 })
     }
 
