@@ -17,6 +17,7 @@ import {
   setupProgressFromBadges,
 } from "@/lib/setupStateClient";
 import { buildContextualPortalHref } from "@/lib/navigation";
+import { isSchoolOperational, mergeSetupBlockers, type SetupBlocker, type OperationalReadiness } from "@/lib/setupStateContract";
 
 // Definição de Props para Next.js 15
 type Props = {
@@ -64,7 +65,8 @@ export default function ConfiguracoesPage({ params }: Props) {
     percentage?: number;
     progress_percent?: number;
     next_action?: { key?: string; label?: string; href?: string };
-    blockers?: Array<{ title?: string; detail?: string; severity?: string }>;
+    blockers?: SetupBlocker[];
+    operational_readiness?: OperationalReadiness;
   } | null>(null);
 
   async function refreshSetupStatus() {
@@ -104,6 +106,7 @@ export default function ConfiguracoesPage({ params }: Props) {
           progress_percent,
           next_action: setupRes.data.next_action,
           blockers: setupRes.data.blockers,
+          operational_readiness: setupRes.data.operational_readiness,
         });
       } else {
         setPageSetupStatus(null);
@@ -156,6 +159,7 @@ export default function ConfiguracoesPage({ params }: Props) {
             progress_percent,
             next_action: setupRes.data.next_action,
             blockers: setupRes.data.blockers,
+          operational_readiness: setupRes.data.operational_readiness,
           });
         } else {
           setPageSetupStatus(null);
@@ -178,19 +182,6 @@ export default function ConfiguracoesPage({ params }: Props) {
     };
   }, [escolaParam]);
 
-  // 3. Estado de Carregamento
-  if (authRequired) {
-    const nextPath = buildContextualPortalHref(escolaParam, "/admin/configuracoes", pathname);
-    return (
-      <div className="min-h-full bg-background flex items-center justify-center px-6">
-        <AuthRequiredNotice
-          nextPath={nextPath}
-          description="Não foi possível carregar as configurações porque você não está autenticado."
-        />
-      </div>
-    );
-  }
-
   const progressPercent = pageSetupStatus?.progress_percent ?? pageSetupStatus?.percentage ?? 0;
   const cameFromPublicOnboarding = searchParams?.get("source") === "public-onboarding";
   const requestedWizardView = searchParams?.get("setup") === "wizard";
@@ -199,7 +190,9 @@ export default function ConfiguracoesPage({ params }: Props) {
     pageSetupStatus &&
       (pageSetupStatus.onboarding_finalizado || pageSetupStatus.needs_academic_setup === false)
   );
-  const primaryBlocker = pageSetupStatus?.blockers?.[0];
+  const operational = isSchoolOperational(pageSetupStatus?.operational_readiness);
+  const pending = mergeSetupBlockers(pageSetupStatus?.blockers, pageSetupStatus?.operational_readiness?.blockers);
+  const primaryBlocker = pending[0];
   const nextActionLabel = pageSetupStatus?.next_action?.label ?? "Continuar configuração";
   const nextActionHref = pageSetupStatus?.next_action?.href
     ? buildContextualPortalHref(escolaParam, pageSetupStatus.next_action.href, pathname)
@@ -210,15 +203,7 @@ export default function ConfiguracoesPage({ params }: Props) {
       : mapSetupActionKeyToWizardStep(pageSetupStatus?.next_action?.key);
   const primaryBlockerAction = getOperationalBlockerAction(
     escolaParam,
-    primaryBlocker
-      ? {
-          code: undefined,
-          area: undefined,
-          severity: primaryBlocker.severity,
-          title: primaryBlocker.title,
-          detail: primaryBlocker.detail,
-        }
-      : undefined,
+    primaryBlocker,
     pathname
   );
 
@@ -231,10 +216,23 @@ export default function ConfiguracoesPage({ params }: Props) {
   ];
 
   useEffect(() => {
-    if ((cameFromPublicOnboarding || requestedWizardView) && !setupComplete) {
+    if (pageSetupStatus && (cameFromPublicOnboarding || requestedWizardView) && !setupComplete) {
       setForceWizard(true);
     }
-  }, [cameFromPublicOnboarding, requestedWizardView, setupComplete]);
+  }, [cameFromPublicOnboarding, requestedWizardView, setupComplete, pageSetupStatus]);
+
+  // 3. Estado de Carregamento
+  if (authRequired) {
+    const nextPath = buildContextualPortalHref(escolaParam, "/admin/configuracoes", pathname);
+    return (
+      <div className="min-h-full bg-background flex items-center justify-center px-6">
+        <AuthRequiredNotice
+          nextPath={nextPath}
+          description="Não foi possível carregar as configurações porque você não está autenticado."
+        />
+      </div>
+    );
+  }
 
   // 4. MODO WIZARD (apenas quando forçado)
   if (forceWizard) {
@@ -309,6 +307,12 @@ export default function ConfiguracoesPage({ params }: Props) {
                 {statusLoading ? "A carregar progresso..." : `Setup interno: ${progressPercent}%`}
               </div>
             </div>
+          </div>
+        )}
+        {setupComplete && pageSetupStatus && !operational && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+            <div><p className="text-sm font-semibold">Operação por concluir</p><p className="text-sm text-muted-foreground">{pageSetupStatus.operational_readiness?.ok === true ? `${pending.length} pendência(s) a rever` : "Estado operacional indisponível"}</p></div>
+            <Link href={buildContextualPortalHref(escolaParam, "/admin/configuracoes/sistema", pathname)} className="inline-flex rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white">Ver pendências</Link>
           </div>
         )}
         {!setupComplete && (
