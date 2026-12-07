@@ -64,7 +64,7 @@ export async function GET(req:Request,{params}:{params:Promise<{id:string}>}){
  const parsed=provaSchema.safeParse(snapshot);
  if(!parsed.success)return fail("Conteúdo inválido.",422);
  const nonce=randomUUID();
- const logo=await loadProvaLogo(school.data.logo_url,access.escolaId,undefined,undefined,reason=>reportLogo(access.escolaId,reason));
+ const logo=parsed.data.tipo_prova==="trimestral"?null:await loadProvaLogo(school.data.logo_url,access.escolaId,undefined,undefined,reason=>reportLogo(access.escolaId,reason));
  let schedules:Record<string,{data:string;inicio:string}>|undefined;
  if(recipients?.length){
    const ids=[...new Set(recipients.map(r=>r.turma_id))];
