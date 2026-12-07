@@ -1,22 +1,12 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { Loader2 } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
+
 
 import { ModalShell } from "@/components/ui/ModalShell";
 
-const PrecosClient = dynamic(
-  () => import("@/app/escola/[id]/(portal)/financeiro/configuracoes/precos/PrecosClient"),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex min-h-64 items-center justify-center gap-3 text-sm font-semibold text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin text-emerald" />
-        A carregar configuração de preços...
-      </div>
-    ),
-  },
-);
 
 type PricingConfigurationModalProps = {
   open: boolean;
@@ -29,15 +19,17 @@ export default function PricingConfigurationModal({
   escolaId,
   onClose,
 }: PricingConfigurationModalProps) {
+  const pathname=usePathname();
+  const href=buildContextualPortalHref(getEscolaParamFromPath(pathname)??escolaId,"/financeiro/tabelas-mensalidade",pathname);
   return (
     <ModalShell
       open={open}
       onClose={onClose}
       size="wide"
       title="Configurar preços"
-      description="Defina matrícula, rematrícula e mensalidade sem sair do Radar Operacional."
+      description="Defina matrícula, rematrícula e mensalidade na área de taxas e propinas."
     >
-      <PrecosClient escolaId={escolaId} embedded showDueDate />
+      <Link href={href} onClick={onClose} className="inline-flex rounded-xl bg-klasse-gold px-4 py-2 text-sm font-medium text-white">Abrir Taxas e propinas</Link>
     </ModalShell>
   );
 }
