@@ -1,8 +1,21 @@
 -- Reuse the protected idempotency ledger; no new onboarding state table.
+DROP POLICY IF EXISTS academic_onboarding_finalize_reserved_scope ON public.idempotency_keys;
 CREATE POLICY academic_onboarding_finalize_reserved_scope ON public.idempotency_keys
  AS RESTRICTIVE FOR ALL TO anon,authenticated
  USING (scope <> 'academic_onboarding_finalize_v1')
  WITH CHECK (scope <> 'academic_onboarding_finalize_v1');
+
+-- service_role cannot read auth.users directly; expose only the minimal account check.
+CREATE OR REPLACE FUNCTION internal.onboarding_finalize_actor_active_v1(p_actor uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $
+ SELECT auth.jwt()->>'role'='service_role' AND EXISTS(
+  SELECT 1 FROM auth.users u JOIN public.profiles p ON p.user_id=u.id
+  WHERE u.id=p_actor AND p.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now())
+ )
+$;
+REVOKE ALL ON FUNCTION internal.onboarding_finalize_actor_active_v1(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION internal.onboarding_finalize_actor_active_v1(uuid) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.klasse_onboarding_finalize_v1(
  p_escola uuid,p_ano integer,p_session uuid,p_actor uuid,p_attempt uuid,p_hash text,p_action text,
@@ -20,8 +33,7 @@ BEGIN
  THEN RAISE EXCEPTION 'ONBOARDING_FORBIDDEN' USING ERRCODE='42501'; END IF;
  -- The server has authenticated the request. Independently check the current actor and tenant.
  IF p_action <> 'release' AND (
- NOT EXISTS(SELECT 1 FROM public.profiles p JOIN auth.users u ON u.id=p.user_id
-   WHERE p.user_id=p_actor AND p.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now()))
+ NOT coalesce(internal.onboarding_finalize_actor_active_v1(p_actor),false)
  OR NOT (EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=p_actor AND p.deleted_at IS NULL AND p.role::text IN ('super_admin','global_admin'))
  OR EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola AND eu.user_id=p_actor
  AND eu.papel::text IN ('admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','admin_secretario'))
@@ -65,8 +77,8 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM public.configuracoes_pedagogicas WHERE escola_id=p_escola)
  THEN RAISE EXCEPTION 'ONBOARDING_PREFERENCES_MISSING' USING ERRCODE='23514'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.periodos_letivos WHERE escola_id=p_escola AND ano_letivo_id=p_session)
- OR (p_ano>=2026 AND (SELECT count(*) FROM public.periodos_letivos WHERE escola_id=p_escola AND ano_letivo_id=p_session
-   AND tipo='TRIMESTRE' AND offering_id IS NULL AND source_template_id IS NOT NULL AND source_item_id IS NOT NULL)<>3)
+ OR (p_ano>=2026 AND NOT EXISTS(SELECT 1 FROM public.periodos_letivos WHERE escola_id=p_escola AND ano_letivo_id=p_session
+   HAVING count(*)=3 AND sum(peso)=100 AND count(*) FILTER (WHERE tipo='TRIMESTRE' AND offering_id IS NULL AND source_template_id IS NOT NULL AND source_item_id IS NOT NULL)=3))
  THEN RAISE EXCEPTION 'ONBOARDING_CALENDAR_MISSING' USING ERRCODE='23514'; END IF;
  FOR r IN SELECT * FROM jsonb_to_recordset(p_plan) AS x(curso_id uuid,classe_id uuid,turno text,quantidade integer,choices jsonb)
  LOOP
@@ -76,7 +88,11 @@ BEGIN
    THEN RAISE EXCEPTION 'ONBOARDING_CURRICULUM_MISSING' USING ERRCODE='23514'; END IF;
    SELECT count(*) INTO v_count FROM public.turmas t WHERE t.escola_id=p_escola AND t.ano_letivo_id=p_session
    AND t.curso_id=r.curso_id AND t.classe_id=r.classe_id AND t.turno=r.turno AND t.status_validacao='ativo'
-   AND t.opcoes_curriculares_turma=r.choices AND EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.escola_id=p_escola AND td.turma_id=t.id);
+   AND coalesce(t.opcoes_curriculares_turma,'{}'::jsonb)=r.choices
+   AND EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.escola_id=p_escola AND td.turma_id=t.id)
+   AND (SELECT coalesce(array_agg(td.curso_matriz_id ORDER BY td.curso_matriz_id),'{}'::uuid[])
+        FROM public.turma_disciplinas td WHERE td.escola_id=p_escola AND td.turma_id=t.id)
+       IS NOT DISTINCT FROM internal.curricular_cohort_matrix_ids_v1(p_escola,t.id,NULL);
    IF v_count<r.quantidade THEN RAISE EXCEPTION 'ONBOARDING_CLASSES_MISSING' USING ERRCODE='23514'; END IF;
    IF p_ano>=2026 AND NOT EXISTS(SELECT 1 FROM public.school_education_offerings o JOIN public.calendario_templates ct ON ct.id=o.calendar_profile_id
       WHERE o.escola_id=p_escola AND o.course_id=r.curso_id AND o.status='active'
