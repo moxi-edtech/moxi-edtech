@@ -128,8 +128,9 @@ test("Legacy onboarding and calendar copy cannot override official 2026/27 timel
   assert.doesNotMatch(onboarding, /MULTI_OFFERING_CALENDAR_REQUIRES_SCOPED_IMPORT/);
   assert.match(onboarding, /source_item_id: i.id/);
   assert.match(onboarding, /source_version: officialVersion/);
-  assert.match(rotate, /requestedYear >= 2026/);
-  assert.match(rotate, /OFFICIAL_CALENDAR_CONTROLLED_WRITE_REQUIRED/);
+  assert.match(rotate, /ACADEMIC_YEAR_CONTROLLED_WRITE_REQUIRED/);
+  assert.match(rotate, /status: 410/);
+  assert.doesNotMatch(rotate, /\.from\(|\.rpc\(/);
   assert.match(copy, /OFFICIAL_CALENDAR_COPY_NOT_ALLOWED/);
   assert.match(copy, /\.eq\('escola_id', userEscolaId\)/);
   assert.match(template, /OFFICIAL_CALENDAR_PERIODS_INCOMPLETE/);
