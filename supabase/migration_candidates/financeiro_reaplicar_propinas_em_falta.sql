@@ -345,7 +345,7 @@ DECLARE
  v_delta numeric;
  v_generate jsonb; v_pending int; v_item jsonb; v_generated int:=0; v_generation jsonb;
 BEGIN
- IF auth.uid() IS NULL OR p_escola_id IS NULL OR p_session_id IS NULL OR p_tabela_id IS NULL
+ IF auth.uid() IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false) OR p_escola_id IS NULL OR p_session_id IS NULL OR p_tabela_id IS NULL
   OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
   OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['admin','admin_escola','staff_admin','admin_financeiro','financeiro']),false)
  THEN RAISE EXCEPTION 'Sem permissão.' USING ERRCODE='42501'; END IF;
@@ -441,6 +441,8 @@ BEGIN
  WITH missing AS MATERIALIZED (
    SELECT m.id,m.aluno_id,m.data_inicio_financeiro,m.percentagem_desconto,m.bolsa_integral,
           m.bolsa_integral_inicio,m.bolsa_parcial_periodos,t.id turma_id,
+          public.is_turma_classe_exame(t.id) is_exame,
+          (SELECT jsonb_agg(to_jsonb(j) ORDER BY j.id) FROM public.turma_janelas_cobranca j WHERE j.escola_id=m.escola_id AND j.turma_id=t.id AND j.ano_letivo_id=p_session_id) janelas,
           greatest(date_trunc('month',m.data_inicio_financeiro)::date,
             CASE WHEN p_scope='future' THEN v_month ELSE date_trunc('month',v_year.data_inicio)::date END) inicio
    FROM public.matriculas m
@@ -456,6 +458,8 @@ BEGIN
  ), eligible_missing AS (
    SELECT x.* FROM missing x WHERE x.data_inicio_financeiro IS NOT NULL
      AND x.inicio BETWEEN date_trunc('month',v_year.data_inicio)::date AND date_trunc('month',v_year.data_fim)::date
+     AND (x.is_exame OR x.inicio < date_trunc('month',v_year.data_fim)::date)
+     AND coalesce(x.percentagem_desconto,0) BETWEEN 0 AND 100
      AND NOT EXISTS (SELECT 1 FROM public.financeiro_contratos c WHERE c.escola_id=p_escola_id AND c.matricula_id=x.id AND coalesce(c.desconto_percentual,0)<>0)
      AND NOT EXISTS (SELECT 1 FROM public.financeiro_lancamentos l WHERE l.escola_id=p_escola_id AND l.aluno_id=x.aluno_id
        AND l.origem='mensalidade' AND (l.ano_referencia*100+l.mes_referencia)
@@ -467,7 +471,7 @@ BEGIN
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]'::jsonb),
    (SELECT count(*) FROM missing)-count(*) INTO v_generate,v_pending FROM eligible_missing x;
  IF jsonb_array_length(v_generate)>500 THEN RAISE EXCEPTION 'A geração excede 500 matrículas; solicite uma revisão de lote.'; END IF;
- v_token:=md5(jsonb_build_array(auth.uid(),p_escola_id,p_session_id,p_tabela_id,v_price.updated_at,v_price.valor_mensalidade,p_valor,p_scope,v_ids,v_total,v_delta,v_generate,v_pending,v_year.data_inicio,v_year.data_fim,v_month)::text);
+ v_token:=md5(jsonb_build_array(auth.uid(),p_escola_id,p_session_id,p_tabela_id,v_price.updated_at,v_price.valor_mensalidade,p_valor,p_scope,v_ids,v_total,v_delta,v_generate,v_pending,v_year.data_inicio,v_year.data_fim,v_month,v_price.dia_vencimento)::text);
  IF p_confirmacao IS NULL THEN RETURN jsonb_build_object('ok',true,'token',v_token,'matched',v_count,'protected',v_total-v_count,'old_price',coalesce(v_price.valor_mensalidade,0),'new_price',p_valor,'delta',v_delta,'generation_enrollments',jsonb_array_length(v_generate),'generation_protected',v_pending); END IF;
  IF p_confirmacao IS DISTINCT FROM v_token THEN RAISE EXCEPTION 'As condições mudaram. Faça nova pré-visualização.' USING ERRCODE='40001'; END IF;
  UPDATE public.financeiro_tabelas SET valor_mensalidade=p_valor,updated_at=now() WHERE id=v_price.id AND escola_id=p_escola_id;
