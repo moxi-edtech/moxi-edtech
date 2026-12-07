@@ -62,6 +62,7 @@ export interface AcademicStep1Props {
   sessaoAtiva: AcademicSession | null;
   periodos: Periodo[];
   creatingSession: boolean;
+  sessionLoading?: boolean;
   onCreateSession: () => void;
   // Dynamic Templates
   templates?: any[];

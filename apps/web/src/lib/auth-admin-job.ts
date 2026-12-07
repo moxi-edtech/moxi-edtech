@@ -6,6 +6,8 @@ type AdminAction =
   | "inviteUserByEmail"
   | "updateUserById"
   | "updateTeacherEmail"
+  | "schoolStaffLifecycle"
+  | "completeSchoolStaffProvision"
   | "upsertProfile"
   | "upsertEscolaUser"
   | "upsertEscolaAdministrador"
