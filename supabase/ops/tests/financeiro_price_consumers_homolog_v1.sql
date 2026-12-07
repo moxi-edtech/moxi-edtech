@@ -1,7 +1,7 @@
 -- Run only inside the rollback transaction that installs the three candidates,
 -- in klasse-homologacao. No bypass of academic guards.
 DO $test$
-DECLARE a uuid; b uuid; y integer; sid uuid; c uuid:=gen_random_uuid(); l uuid:=gen_random_uuid(); l2 uuid:=gen_random_uuid(); cc uuid:=gen_random_uuid(); dd uuid:=gen_random_uuid(); t uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); m uuid:=gen_random_uuid(); actor uuid; sess uuid:=gen_random_uuid(); p uuid; v numeric; n int; d date; endd date; res jsonb; before_bills jsonb;
+DECLARE a uuid; b uuid; y integer; sid uuid; c uuid:=gen_random_uuid(); l uuid:=gen_random_uuid(); l2 uuid:=gen_random_uuid(); cc uuid:=gen_random_uuid(); dd uuid:=gen_random_uuid(); t uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); m uuid:=gen_random_uuid(); actor uuid; sess uuid:=gen_random_uuid(); p uuid; v numeric; n int; d date; endd date; res jsonb; before_bills jsonb; cand uuid:=gen_random_uuid(); admission jsonb; retry jsonb;
 BEGIN
  SELECT id INTO STRICT a FROM public.escolas WHERE nome='KLASSE Homologação Alfa';
  SELECT id INTO STRICT b FROM public.escolas WHERE nome='KLASSE Homologação Beta';
@@ -35,6 +35,13 @@ BEGIN
  res:=public.gerar_mensalidades_lote(a,y,extract(month from d)::int,10,t);
  IF res->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'BATCH_FAILED:%',res; END IF;
  IF (SELECT jsonb_agg(to_jsonb(f) ORDER BY id) FROM public.mensalidades f WHERE matricula_id=m) IS DISTINCT FROM before_bills THEN RAISE EXCEPTION 'BATCH_CHANGED_ISSUED_BILLS'; END IF;
+ INSERT INTO public.candidaturas(id,escola_id,protocolo_publico,nome_candidato,ano_letivo,curso_id,classe_id,turma_preferencial_id,status,source,dados_candidato)
+ VALUES(cand,a,'PR586-ADMISSION','PR586 Candidato sintético',y,c,l,t,'rascunho','walkin',jsonb_build_object('nome_completo','PR586 Candidato sintético','data_nascimento','2012-05-01','genero','M','bi_numero','000000000PR586','telefone','900000586'));
+ admission:=public.admissao_finalizar_matricula(a,cand,t,'{"metodo_pagamento":"CASH","parcial":true,"amount":1000}'::jsonb,'pricing-pr586-admission',NULL,false,NULL);
+ IF admission->>'ok' IS DISTINCT FROM 'true' OR (admission->>'valor_matricula')::numeric IS DISTINCT FROM 4000::numeric OR admission->>'origem_preco' IS DISTINCT FROM 'classe' THEN RAISE EXCEPTION 'ADMISSION_PRICE_WRONG:%',admission; END IF;
+ retry:=public.admissao_finalizar_matricula(a,cand,t,'{"metodo_pagamento":"CASH","parcial":true,"amount":1000}'::jsonb,'pricing-pr586-admission',NULL,false,NULL);
+ IF retry IS DISTINCT FROM admission THEN RAISE EXCEPTION 'ADMISSION_RETRY_CHANGED'; END IF;
+
 END $test$;
 SET CONSTRAINTS ALL IMMEDIATE;
-SELECT 'PASS: class over course, annual isolation, automatic enrollment billing and batch idempotency' result;
+SELECT 'PASS: class over course, annual isolation, automatic enrollment billing, batch idempotency, admission class fee and retry' result;
