@@ -790,13 +790,38 @@ async function resolveEscolaSlugMapping(
   return entry;
 }
 
+const MIDDLEWARE_RESPONSE_BUDGET_MS = 10_000;
+
 export async function middleware(request: NextRequest) {
+  const response = NextResponse.next();
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      runMiddleware(request, response),
+      new Promise<NextResponse>((resolve) => {
+        deadline = setTimeout(() => {
+          // Fail closed: never forward an unverified request or clear its session on timeout.
+          const headers = { 'Cache-Control': 'private, no-store', 'Retry-After': '30' };
+          const unavailable = isApiPath(request.nextUrl.pathname)
+            ? NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers })
+            : new NextResponse('Serviço temporariamente indisponível. Tente novamente.', { status: 503, headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' } });
+          applyResponseCookies(response, unavailable);
+          console.warn('[middleware] response budget exceeded', { path: request.nextUrl.pathname });
+          resolve(finalizeResponse(request, unavailable, resolveAllowedOrigin(request, request.headers.get('origin'))));
+        }, MIDDLEWARE_RESPONSE_BUDGET_MS);
+      }),
+    ]);
+  } finally {
+    if (deadline !== undefined) clearTimeout(deadline);
+  }
+}
+
+async function runMiddleware(request: NextRequest, response: NextResponse) {
   const { pathname } = request.nextUrl;
   const host = (request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '')
     .split(',')[0]
     .trim()
     .toLowerCase();
-  const response = NextResponse.next();
 
   // Before any signed tenant-cookie fast path or service-backed handler.
   // Internal jobs use their own secret and do not represent a browser user.

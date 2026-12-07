@@ -42,12 +42,16 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState(true);
+  const [available, setAvailable] = useState<string[]>([]);
+  const manualAfter = useRef(0);
   const inFlight = useRef<AbortController | null>(null);
   const failures = useRef(0);
   const retryAfter = useRef(0);
 
-  const load = useCallback(async (silent = false) => {
-    if (inFlight.current || document.visibilityState !== "visible" || !navigator.onLine || Date.now() < retryAfter.current) return;
+  const load = useCallback(async (silent = false, manual = false) => {
+    const now = Date.now();
+    if (inFlight.current || document.visibilityState !== "visible" || !navigator.onLine || (manual ? now < manualAfter.current : now < retryAfter.current)) return;
+    manualAfter.current = now + 15_000;
     const controller = new AbortController();
     inFlight.current = controller;
     const deadline = window.setTimeout(() => controller.abort(), 15_000);
@@ -59,6 +63,9 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
         if (response.status === 403 || response.status === 401) {
           retryAfter.current = Date.now() + 300_000;
           setAuthorized(false);
+          setSummary(EMPTY);
+          setAvailable([]);
+          manualAfter.current = retryAfter.current;
           setError(null);
           return;
         }
@@ -69,40 +76,63 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
         retryAfter.current = 0;
         setAuthorized(true);
         setSummary({ ...EMPTY, reaberturasNotas: payload.total ?? payload.items?.length ?? 0 });
+        setAvailable(["reabertura"]);
         setError(null);
         return;
       }
       const date = todayInLuanda();
-      const [aulasRes, planosRes, reaberturasRes] = await Promise.all([
-        fetch(`/api/secretaria/aulas?data=${date}`, { cache: "no-store", signal: controller.signal }),
-        fetch("/api/secretaria/planos-aula", { cache: "no-store", signal: controller.signal }),
-        fetch("/api/secretaria/notas/reabertura", { cache: "no-store", signal: controller.signal }),
+      const read = async <T extends { ok: boolean }>(url: string): Promise<T> => {
+        const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+        if (response.status === 401 || response.status === 403) throw new Error("AUTH_REQUIRED");
+        if (!response.ok) throw new Error("UPSTREAM_UNAVAILABLE");
+        const payload = await response.json() as T;
+        if (!payload.ok) throw new Error("UPSTREAM_UNAVAILABLE");
+        return payload;
+      };
+      const [aulas, planos, reaberturas] = await Promise.allSettled([
+        read<AulaResponse>(`/api/secretaria/aulas?data=${date}`),
+        read<CountResponse>("/api/secretaria/planos-aula"),
+        read<CountResponse>("/api/secretaria/notas/reabertura"),
       ]);
-      const [aulas, planos, reaberturas] = await Promise.all([
-        aulasRes.json() as Promise<AulaResponse>,
-        planosRes.json() as Promise<CountResponse>,
-        reaberturasRes.json() as Promise<CountResponse>,
-      ]);
-      if (!aulasRes.ok || !aulas.ok || !planosRes.ok || !planos.ok || !reaberturasRes.ok || !reaberturas.ok) {
-        throw new Error("Não foi possível atualizar as pendências operacionais.");
+      if (inFlight.current !== controller) return;
+      const results = [aulas, planos, reaberturas];
+      if (results.some(result => result.status === "rejected" && result.reason instanceof Error && result.reason.message === "AUTH_REQUIRED")) {
+        setSummary(EMPTY);
+        setAvailable([]);
+        retryAfter.current = Date.now() + 300_000;
+        manualAfter.current = retryAfter.current;
+        setError("Não foi possível confirmar o acesso. Tente novamente mais tarde.");
+        return;
       }
-      if (inFlight.current !== controller || controller.signal.aborted) return;
-      failures.current = 0;
-      retryAfter.current = 0;
-      const aulaSummary = aulas.summary ?? {};
+      const aulaSummary = aulas.status === "fulfilled" ? aulas.value.summary ?? {} : {};
+      const valid: string[] = [];
+      if (aulas.status === "fulfilled") valid.push("aulas");
+      if (planos.status === "fulfilled") valid.push("planos");
+      if (reaberturas.status === "fulfilled") valid.push("reabertura");
       setSummary({
         aulasAguardando: aulaSummary.aguardando_confirmacao ?? 0,
         aulasAndamento: aulaSummary.em_andamento ?? 0,
         relatoriosRecebidos: aulaSummary.finalizada ?? 0,
-        planosRevisao: planos.items?.length ?? 0,
-        reaberturasNotas: reaberturas.total ?? reaberturas.items?.length ?? 0,
+        planosRevisao: planos.status === "fulfilled" ? planos.value.items?.length ?? 0 : 0,
+        reaberturasNotas: reaberturas.status === "fulfilled" ? reaberturas.value.total ?? reaberturas.value.items?.length ?? 0 : 0,
       });
-      setError(null);
-    } catch (cause) {
+      setAvailable(valid);
+      if (valid.length === 3) {
+        failures.current = 0;
+        retryAfter.current = 0;
+        setError(null);
+      } else {
+        failures.current += 1;
+        retryAfter.current = Date.now() + Math.min(300_000, 60_000 * 2 ** Math.min(failures.current - 1, 3));
+        setError("Não foi possível atualizar todo o acompanhamento diário.");
+      }
+    } catch {
       if (inFlight.current !== controller) return;
       failures.current += 1;
       retryAfter.current = Date.now() + Math.min(300_000, 60_000 * 2 ** Math.min(failures.current - 1, 3));
-      setError(cause instanceof Error ? cause.message : "Não foi possível atualizar as pendências operacionais.");
+      setSummary(EMPTY);
+      setAvailable([]);
+      setError("Não foi possível atualizar o acompanhamento diário.");
     } finally {
       window.clearTimeout(deadline);
       if (inFlight.current === controller) {
@@ -116,6 +146,12 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
   useEffect(() => {
     failures.current = 0;
     retryAfter.current = 0;
+    manualAfter.current = 0;
+    setSummary(EMPTY);
+    setAvailable([]);
+    setError(null);
+    setLoading(true);
+    setAuthorized(true);
     const onVisible = () => { if (document.visibilityState === "visible") void load(true); };
     document.addEventListener("visibilitychange", onVisible);
     void load();
@@ -134,10 +170,11 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
 
   return {
     summary,
+    available,
     authorized,
     loading,
     refreshing,
     error,
-    refresh: () => void load(),
+    refresh: () => void load(false, true),
   };
 }
