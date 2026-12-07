@@ -5,6 +5,7 @@ import { Check, ChevronDown, GraduationCap, Pencil, RefreshCw, Search } from "lu
 import ReaplicarPrecoModal from "@/components/financeiro/ReaplicarPrecoModal";
 import CalendarioCobrancaClient from "@/components/financeiro/CalendarioCobrancaClient";
 import { ModalShell } from "@/components/ui/ModalShell";
+import { inheritedPrice, priceScopeKey } from "@/lib/financeiro/price-scope";
 import { fetchSchoolSessions } from "@/lib/schoolSessionsClient";
 import { invalidateFinanceiroTabelasCache } from "@/lib/financeiroTabelasClient";
 
@@ -118,13 +119,13 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     const courseNames = new Map(courses.map(c => [c.id, c.nome]));
     const byKey = new Map<string, Price>();
     for (const row of rows) {
-      const key = (row.curso_id ?? "") + "/" + (row.classe_id ?? "");
+      const key = priceScopeKey(row.curso_id,row.classe_id);
       if (!byKey.has(key)) byKey.set(key, row);
     }
     return classes.filter(c => !c.ano_letivo_id || c.ano_letivo_id === sessionId).map(classe => {
       const course = classe.curso_id ?? "";
-      return { classe, curso: courseNames.get(course) ?? "Ensino geral", own: byKey.get(course + "/" + classe.id),
-        inherited: (course ? byKey.get("/" + classe.id) ?? byKey.get(course + "/") : undefined) ?? byKey.get("/") };
+      return { classe, curso: courseNames.get(course) ?? "Ensino geral", own: byKey.get(priceScopeKey(course,classe.id)),
+        inherited: inheritedPrice(byKey,course,classe.id) };
     }).sort((a,b) => a.curso.localeCompare(b.curso, "pt") || a.classe.nome.localeCompare(b.classe.nome, "pt", { numeric: true }));
   }, [classes, courses, rows, sessionId]);
   const configured = targets.filter(t => Number((t.own ?? t.inherited)?.valor_mensalidade ?? 0) > 0).length;
