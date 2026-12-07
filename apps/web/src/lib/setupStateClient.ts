@@ -100,6 +100,8 @@ export function getOperationalBlockerAction(
     case "HORARIOS_SLOTS_MISSING":
     case "HORARIOS_PUBLISH_MISSING":
       return { kind: "auto", label: "Auto-gerar horários", action: "horarios" };
+    case "FINANCE_START_PENDING":
+    case "FINANCE_ZERO_PRICE_REVIEW":
     case "FINANCE_PRICING_MISSING":
       return { kind: "link", label: "Configurar taxas e propinas", href: portalHref("/financeiro/tabelas-mensalidade") };
     case "FINANCE_IBAN_MISSING":
@@ -115,6 +117,9 @@ export function getOperationalBlockerAction(
       return { kind: "link", label: "Importar alunos", href: portalHref("/admin/migracao") };
     case "ACADEMIC_COURSES_MISSING":
       return { kind: "link", label: "Gerir oferta formativa", href: portalHref("/admin/configuracoes/estrutura") };
+    case "ACADEMIC_ROOMS_REVIEW":
+      return { kind: "link", label: "Conferir turmas e salas", href: portalHref("/admin/turmas") };
+    case "ACADEMIC_OFFER_CURRICULUM_MISSING":
     case "NO_CURRICULO_DRAFT":
     case "NO_CURRICULO_PUBLISHED":
     case "NO_TURMAS":
