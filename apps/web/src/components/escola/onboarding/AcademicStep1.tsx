@@ -83,9 +83,9 @@ export default function AcademicStep1({
         <div>
            <h3 className="text-sm font-bold text-amber-700 flex items-center gap-2">
             <Wand2 className="h-4 w-4" />
-            Configuração Automática (Recomendado)
+            Calendário escolar
           </h3>
-          <p className="text-xs text-muted-foreground mt-1">Deseja preencher as datas usando o calendário oficial do Ministério da Educação?</p>
+          <p className="text-xs text-muted-foreground mt-1">O calendário oficial do Ministério da Educação é aplicado automaticamente a partir de 2026/2027.</p>
         </div>
         
         <div className="relative">
@@ -93,7 +93,7 @@ export default function AcademicStep1({
             onClick={() => setShowTemplates(!showTemplates)}
             className="inline-flex items-center gap-2 rounded-xl bg-card border border-amber/30 px-5 py-2.5 text-sm font-bold text-amber shadow-sm transition-all hover:bg-amber/5"
           >
-            Importar Modelo Oficial
+            Escolher calendário
             <ChevronDown className={`h-4 w-4 transition-transform ${showTemplates ? 'rotate-180' : ''}`} />
           </button>
 
@@ -260,11 +260,11 @@ export default function AcademicStep1({
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground">Períodos Letivos</h3>
-            <p className="text-xs text-muted-foreground">Defina as datas de cada trimestre. O bloqueio de notas é sugerido automaticamente 15 dias após cada término.</p>
+            <p className="text-xs text-muted-foreground">{anoLetivo >= 2026 ? "Datas definidas pelo calendário oficial publicado." : "Defina as datas de cada trimestre. O bloqueio de notas é sugerido automaticamente 15 dias após cada término."}</p>
           </div>
         </div>
 
-        <div className="mb-5 flex flex-col gap-3 rounded-xl border border-amber-100 bg-amber-50 p-4 md:flex-row md:items-center md:justify-between">
+        {anoLetivo < 2026 && <div className="mb-5 flex flex-col gap-3 rounded-xl border border-amber-100 bg-amber-50 p-4 md:flex-row md:items-center md:justify-between">
           <div>
             <p className="text-xs font-bold text-amber-800">Menos preenchimento manual</p>
             <p className="mt-1 text-[11px] leading-relaxed text-amber-700">
@@ -279,8 +279,11 @@ export default function AcademicStep1({
           >
             Aplicar travas recomendadas
           </button>
-        </div>
+        </div>}
 
+        {anoLetivo >= 2026 && periodosConfig.length === 0 && (
+          <p className="text-sm text-muted-foreground">A carregar o calendário oficial. Se as datas não aparecerem, verifique o ano lectivo seleccionado.</p>
+        )}
         <div className="space-y-4">
           {periodosConfig.map((periodo) => (
             <div key={periodo.numero} className="flex flex-col gap-4 rounded-xl border border-border bg-muted/50 p-4 sm:flex-row sm:items-end">
@@ -312,7 +315,7 @@ export default function AcademicStep1({
                 />
               </div>
 
-              <div className="flex-1">
+              {anoLetivo < 2026 && <div className="flex-1">
                 <label className={`${labelClass} text-amber-600`}>Travar Notas</label>
                 <input
                   type="datetime-local"
@@ -321,7 +324,7 @@ export default function AcademicStep1({
                   disabled={anoLetivo >= 2026}
                   className={`${inputClass} bg-card border-amber-200 focus:border-amber-400 focus:ring-amber-400`}
                 />
-              </div>
+              </div>}
             </div>
           ))}
         </div>
@@ -345,7 +348,7 @@ export default function AcademicStep1({
         <button
           type="button"
           onClick={onCreateSession}
-          disabled={creatingSession}
+          disabled={creatingSession || (anoLetivo >= 2026 && periodosConfig.length !== 3)}
           className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-8 py-3 text-sm font-bold text-klasse-gold-900 shadow-md shadow-orange-900/5 transition-all hover:-translate-y-0.5 hover:shadow-lg hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-70 disabled:grayscale"
         >
           {creatingSession ? (
