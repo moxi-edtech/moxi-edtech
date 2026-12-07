@@ -1,0 +1,12 @@
+-- Extends only the DDL fixture of atomic_enrollment_tuition_sync.sql, on disposable PG17.
+-- No production or historical migration replay.
+ALTER TABLE public.mensalidades ADD COLUMN ano_referencia int, ADD COLUMN mes_referencia int;
+ALTER TABLE public.financeiro_lancamentos ADD COLUMN escola_id uuid, ADD COLUMN aluno_id uuid, ADD COLUMN origem text, ADD COLUMN ano_referencia int, ADD COLUMN mes_referencia int;
+CREATE TABLE public.classes(id uuid PRIMARY KEY, escola_id uuid NOT NULL, curso_id uuid, ano_letivo_id uuid);
+CREATE TABLE internal.mensalidade_transfer_holds(escola_id uuid, mensalidade_id uuid);
+INSERT INTO public.anos_letivos VALUES('57400000-0000-4000-8000-000000000020','57400000-0000-4000-8000-000000000010',2026,true);
+INSERT INTO public.classes VALUES('57400000-0000-4000-8000-000000000030','57400000-0000-4000-8000-000000000010','57400000-0000-4000-8000-000000000040','57400000-0000-4000-8000-000000000020');
+INSERT INTO public.turmas(id,escola_id,classe_id,curso_id,ano_letivo,session_id,ano_letivo_id,status_validacao) VALUES('57400000-0000-4000-8000-000000000050','57400000-0000-4000-8000-000000000010','57400000-0000-4000-8000-000000000030','57400000-0000-4000-8000-000000000040',2026,'57400000-0000-4000-8000-000000000020','57400000-0000-4000-8000-000000000020','ativo');
+INSERT INTO public.financeiro_tabelas(id,escola_id,ano_letivo,curso_id,classe_id,session_id,valor_mensalidade,updated_at,created_at) VALUES('57400000-0000-4000-8000-000000000060','57400000-0000-4000-8000-000000000010',2026,'57400000-0000-4000-8000-000000000040','57400000-0000-4000-8000-000000000030','57400000-0000-4000-8000-000000000020',4000,now(),now());
+INSERT INTO public.matriculas(id,escola_id,aluno_id,turma_id,session_id,ano_letivo,ativo,status) VALUES('57400000-0000-4000-8000-000000000070','57400000-0000-4000-8000-000000000010','57400000-0000-4000-8000-000000000001','57400000-0000-4000-8000-000000000050','57400000-0000-4000-8000-000000000020',2026,true,'ativo');
+INSERT INTO public.mensalidades(id,escola_id,aluno_id,matricula_id,turma_id,ano_letivo,status,valor,valor_previsto,valor_original,valor_pago_total,desconto_aplicado,tabela_id,data_vencimento,ano_referencia,mes_referencia) VALUES('57400000-0000-4000-8000-000000000080','57400000-0000-4000-8000-000000000010','57400000-0000-4000-8000-000000000001','57400000-0000-4000-8000-000000000070','57400000-0000-4000-8000-000000000050','2026','pendente',4000,4000,4000,0,0,'57400000-0000-4000-8000-000000000060','2026-12-10',2026,12);

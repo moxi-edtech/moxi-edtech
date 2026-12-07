@@ -32,7 +32,7 @@ export async function POST(request: Request) {
 
     const body = parsed.data;
     if (body.onboarding_id) return NextResponse.json({ ok: false, error: "Conclua o provisionamento a partir do pedido de onboarding." }, { status: 409 });
-    if (!body.nif || !/^\d{9}$/.test(body.nif) || !body.admin?.email || !body.admin.nome?.trim() || !["admin", "admin_escola", "staff_admin", "admin_financeiro"].includes(body.admin.papel ?? "admin")) {
+    if (!body.nif || !/^\d{9,10}$/.test(body.nif) || !body.admin?.email || !body.admin.nome?.trim() || !["admin", "admin_escola", "staff_admin", "admin_financeiro"].includes(body.admin.papel ?? "admin")) {
       return NextResponse.json({ ok: false, error: "Informe o NIF e um administrador principal válido." }, { status: 400 });
     }
     const core = await createSchoolCore(supabase, body);

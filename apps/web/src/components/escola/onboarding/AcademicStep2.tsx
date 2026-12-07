@@ -59,6 +59,7 @@ const PRESET_CATEGORY_MAP: Record<CurriculumKey, CurriculumCategory> = {
   tec_informatica_gestao: "tecnico_serv",
   tec_recursos_humanos: "tecnico_serv",
   tec_secretariado: "tecnico_serv",
+  tec_comunicacao_social: "tecnico_serv",
   tec_financas: "tecnico_serv",
   tec_comercio: "tecnico_serv",
   tec_saude_analises: "tecnico_serv",

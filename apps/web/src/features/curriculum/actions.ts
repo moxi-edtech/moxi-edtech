@@ -67,6 +67,10 @@ const detectPresetByCourse = (
       keywords: ["recursos humanos", "rh", "pessoal"],
     },
     {
+      preset: "tec_comunicacao_social",
+      keywords: ["comunicação social", "comunicacao social", "coms"],
+    },
+    {
       preset: "tec_secretariado",
       keywords: ["secretariado", "secretaria"],
     },

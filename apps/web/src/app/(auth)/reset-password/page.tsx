@@ -1,18 +1,17 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { ShieldCheck, Lock, Eye, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
-import BrandPanel from "../BrandPanel";
+import { Check, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2, KeyRound } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
 
 type Status = "loading" | "ready" | "invalid";
 
 export default function ResetPasswordPage() {
-  const supabase = createClient();
-  const router = useRouter();
+  const supabase = useMemo(() => createClient(), []);
   const [status, setStatus] = useState<Status>("loading");
   const [email, setEmail] = useState<string>("");
   const [nextPwd, setNextPwd] = useState("");
@@ -75,7 +74,7 @@ export default function ResetPasswordPage() {
     { ok: /[A-Z]/.test(pwd), msg: "1 letra maiúscula" },
     { ok: /[a-z]/.test(pwd), msg: "1 letra minúscula" },
     { ok: /\d/.test(pwd), msg: "1 número" },
-    { ok: /[^A-Za-z0-9]/.test(pwd), msg: "1 caractere especial" },
+    { ok: /[^A-Za-z0-9]/.test(pwd), msg: "1 carácter especial" },
   ];
 
   const validatePassword = (pwd: string) => {
@@ -85,26 +84,8 @@ export default function ResetPasswordPage() {
 
   const strengthInfo = useMemo(() => {
     const rules = passwordRules(nextPwd);
-    const score = rules.filter((r) => r.ok).length;
-    let label = "Muito fraca";
-    let color = "bg-rose-500";
-    if (score === 2) {
-      label = "Fraca";
-      color = "bg-amber-500";
-    }
-    if (score === 3) {
-      label = "Média";
-      color = "bg-yellow-500";
-    }
-    if (score === 4) {
-      label = "Forte";
-      color = "bg-emerald-500";
-    }
-    if (score >= 5) {
-      label = "Excelente";
-      color = "bg-emerald";
-    }
-    return { score, label, color, rules };
+    const score = rules.filter(rule => rule.ok).length;
+    return { score, rules };
   }, [nextPwd]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -118,7 +99,7 @@ export default function ResetPasswordPage() {
       return;
     }
     if (nextPwd !== confirm) {
-      setError("Confirmação não confere.");
+      setError("As senhas não coincidem.");
       return;
     }
 
@@ -152,176 +133,127 @@ export default function ResetPasswordPage() {
     }
   };
 
+  const passwordsMatch = confirm.length > 0 && confirm === nextPwd;
+  const busy = loading || Boolean(ok);
+
   return (
-    <div className="min-h-screen w-full grid grid-cols-1 md:grid-cols-2 bg-slate-50">
-      <BrandPanel />
-      <div className="flex items-center justify-center p-6">
-        <div className="w-full max-w-[440px] bg-white rounded-[32px] border border-slate-200 shadow-xl shadow-slate-200/50 p-10 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-          {status === "loading" ? (
-            <div className="flex flex-col items-center justify-center py-12 space-y-4">
-              <div className="h-12 w-12 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center">
-                <ShieldCheck className="w-6 h-6 text-amber animate-pulse" />
+    <main className="min-h-dvh w-full bg-background text-foreground">
+      <section aria-labelledby="reset-title" className="mx-auto flex min-h-dvh w-full max-w-lg flex-col items-center justify-center px-4 py-8 sm:px-8">
+          <div className="mb-6 flex items-center gap-2">
+            <Image src="/logo-klasse-ui.png" width={40} height={40} alt="" className="object-contain" />
+            <span className="text-xl font-semibold tracking-tight text-klasse-green dark:text-klasse-green-300">KLASSE</span>
+          </div>
+          <div className="w-full max-w-md space-y-5 rounded-xl border border-border bg-card p-5 shadow-sm sm:p-7">
+            {status === "loading" ? (
+              <div role="status" className="space-y-4 py-8 text-center">
+                <Loader2 className="mx-auto h-7 w-7 animate-spin text-klasse-green dark:text-klasse-green-300" aria-hidden="true" />
+                <h1 id="reset-title" className="text-lg font-semibold">A verificar o link...</h1>
               </div>
-              <p className="text-sm font-black text-slate-400 uppercase tracking-widest">Validando acesso...</p>
-            </div>
-          ) : status === "invalid" ? (
-            <div className="space-y-6 text-center">
-              <div className="mx-auto h-16 w-16 rounded-3xl bg-rose-50 flex items-center justify-center text-rose-500 border border-rose-100">
-                <AlertCircle size={32} />
-              </div>
-              <div className="space-y-2">
-                <h1 className="text-2xl font-black text-slate-900 tracking-tight">Link inválido</h1>
-                <p className="text-sm text-slate-500 leading-relaxed px-4">
-                  O link de redefinição expirou ou já foi utilizado. Por segurança, solicite um novo envio.
-                </p>
-              </div>
-              <Button 
-                onClick={() => router.replace("/redirect")} 
-                fullWidth 
-                tone="blue"
-                className="h-14 rounded-2xl font-black shadow-lg shadow-slate-200"
-              >
-                Voltar ao login
-              </Button>
-            </div>
-          ) : (
-            <>
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 mb-4">
-                  <div className="h-8 w-8 rounded-lg bg-amber/10 flex items-center justify-center text-amber">
-                    <Lock size={18} />
-                  </div>
-                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Segurança</span>
+            ) : status === "invalid" ? (
+              <div className="space-y-5">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
+                  <AlertCircle size={24} aria-hidden="true" />
                 </div>
-                <h1 className="text-3xl font-black text-slate-900 tracking-tight">Definir nova senha</h1>
-                <p className="text-sm text-slate-500 leading-relaxed">
-                  Crie uma senha forte para proteger seu acesso à plataforma KLASSE.
-                </p>
-              </div>
-
-              <form onSubmit={handleSubmit} className="space-y-6">
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Usuário (E-mail)</label>
-                  <Input
-                    className="bg-slate-50 text-slate-500 font-bold border-slate-100 rounded-2xl h-14"
-                    value={email}
-                    disabled
-                  />
+                  <h1 id="reset-title" className="text-2xl font-semibold tracking-tight">Link inválido ou expirado</h1>
                 </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Nova Senha</label>
-                  <div className="relative">
-                    <Input
-                      type={showPwd ? "text" : "password"}
-                      className="rounded-2xl h-14 pr-12 font-mono font-bold border-slate-200 focus:border-slate-900 transition-all"
-                      value={nextPwd}
-                      onChange={(e) => setNextPwd(e.target.value)}
-                      required
-                      placeholder="••••••••"
-                    />
-                    <button 
-                      type="button"
-                      onClick={() => setShowPwd(!showPwd)}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
-                    >
-                      {showPwd ? <EyeOff size={20} /> : <Eye size={20} />}
-                    </button>
-                  </div>
-                  
-                  {nextPwd && (
-                    <PasswordStrength
-                      score={strengthInfo.score}
-                      label={strengthInfo.label}
-                      color={strengthInfo.color}
-                      rules={strengthInfo.rules}
-                    />
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Confirmar Senha</label>
-                  <div className="relative">
-                    <Input
-                      type={showConfirm ? "text" : "password"}
-                      className="rounded-2xl h-14 pr-12 font-mono font-bold border-slate-200 focus:border-slate-900 transition-all"
-                      value={confirm}
-                      onChange={(e) => setConfirm(e.target.value)}
-                      required
-                      placeholder="••••••••"
-                    />
-                    <button 
-                      type="button"
-                      onClick={() => setShowConfirm(!showConfirm)}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
-                    >
-                      {showConfirm ? <EyeOff size={20} /> : <Eye size={20} />}
-                    </button>
-                  </div>
-                </div>
-
-                {error && (
-                  <div className="p-4 rounded-xl bg-rose-50 border border-rose-100 flex items-center gap-3 text-rose-600 text-xs font-bold animate-in shake-1">
-                    <AlertCircle size={16} className="shrink-0" />
-                    {error}
-                  </div>
-                )}
-
-                {ok && (
-                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center gap-3 text-emerald-600 text-xs font-bold animate-in zoom-in-95">
-                    <CheckCircle2 size={16} className="shrink-0" />
-                    {ok}
-                  </div>
-                )}
-
-                <Button 
-                  type="submit" 
-                  disabled={loading || status !== "ready"} 
-                  fullWidth
-                  tone="gold"
-                  className="h-16 rounded-[20px] font-black text-base shadow-xl shadow-amber/20 hover:scale-[1.02] transition-transform"
-                >
-                  {loading ? "Processando..." : "Atualizar Senha Agora"}
+                <Button asChild fullWidth tone="gold" className="h-12 font-semibold">
+                  <Link href="/forgot-password"><KeyRound size={16} /> Solicitar novo link</Link>
                 </Button>
-              </form>
-            </>
-          )}
-        </div>
+                <Link href="/login" className="flex min-h-10 items-center justify-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+                  <ArrowLeft size={16} /> Voltar ao login
+                </Link>
+              </div>
+            ) : (
+              <>
+                <header className="space-y-2">
+                  <h1 id="reset-title" className="text-2xl font-semibold tracking-tight text-klasse-green dark:text-klasse-green-300">Definir nova senha</h1>
+                </header>
+
+                {email && (
+                  <p className="break-all text-sm text-muted-foreground">{email}</p>
+                )}
+
+                <form onSubmit={handleSubmit} className="space-y-4" aria-busy={busy}>
+                  <PasswordField id="new-password" label="Nova senha" value={nextPwd} onChange={setNextPwd}
+                    visible={showPwd} onToggle={() => setShowPwd(value => !value)} disabled={busy} describedBy="password-requirements" />
+                  <PasswordStrength score={strengthInfo.score} rules={strengthInfo.rules} />
+                  <PasswordField id="confirm-password" label="Confirmar nova senha" value={confirm} onChange={setConfirm}
+                    visible={showConfirm} onToggle={() => setShowConfirm(value => !value)} disabled={busy}
+                    describedBy={confirm ? "password-match" : undefined} invalid={Boolean(confirm && !passwordsMatch)} />
+                  {confirm && (
+                    <p id="password-match" className={passwordsMatch ? "flex items-center gap-2 text-xs text-klasse-green dark:text-klasse-green-300" : "text-xs text-destructive"}>
+                      {passwordsMatch ? <><CheckCircle2 size={14} aria-hidden="true" /> As senhas coincidem.</> : "As senhas não coincidem."}
+                    </p>
+                  )}
+                  {error && (
+                    <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+                      <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> <span>{error}</span>
+                    </div>
+                  )}
+                  {ok && (
+                    <div role="status" className="flex items-start gap-2 rounded-xl border border-klasse-green/20 bg-klasse-green/10 p-3 text-sm text-klasse-green dark:text-klasse-green-300">
+                      <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> <span>{ok}</span>
+                    </div>
+                  )}
+                  <Button type="submit" loading={loading} disabled={busy || strengthInfo.score !== 5 || !passwordsMatch}
+                    fullWidth tone="gold" className="h-12 font-semibold">
+                    {loading ? <><Loader2 size={16} className="animate-spin" /> A guardar...</> : <><Check size={16} /> Guardar nova senha</>}
+                  </Button>
+                </form>
+                <Link href="/login" className="flex min-h-10 items-center justify-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+                  <ArrowLeft size={16} /> Voltar ao login
+                </Link>
+              </>
+            )}
+          </div>
+      </section>
+    </main>
+  );
+}
+
+function PasswordField({ id, label, value, onChange, visible, onToggle, disabled, describedBy, invalid }: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  visible: boolean;
+  onToggle: () => void;
+  disabled: boolean;
+  describedBy?: string;
+  invalid?: boolean;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-sm font-medium text-foreground">{label}</label>
+      <div className="relative">
+        <Input id={id} name={id} type={visible ? "text" : "password"} autoComplete="new-password"
+          value={value} onChange={event => onChange(event.target.value)} required disabled={disabled}
+          aria-describedby={describedBy} aria-invalid={invalid} className="h-12 pr-12" />
+        <button type="button" disabled={disabled} onClick={onToggle}
+          aria-label={visible ? "Ocultar " + label.toLowerCase() : "Mostrar " + label.toLowerCase()}
+          aria-pressed={visible} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-klasse-gold">
+          {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+        </button>
       </div>
     </div>
   );
 }
 
-function PasswordStrength({
-  score,
-  label,
-  color,
-  rules,
-}: {
+function PasswordStrength({ score, rules }: {
   score: number;
-  label: string;
-  color: string;
   rules: Array<{ ok: boolean; msg: string }>;
 }) {
+  const remaining = rules.filter(rule => !rule.ok).map(rule => rule.msg.toLowerCase());
   return (
-    <div className="mt-4 p-4 rounded-2xl bg-slate-50 border border-slate-100 animate-in fade-in duration-300">
-      <div className="flex items-center justify-between text-[10px] mb-2 uppercase tracking-widest font-black">
-        <span className="text-slate-400">Força da senha:</span>
-        <span className={score > 0 ? "text-slate-900" : "text-slate-400"}>{label}</span>
-      </div>
-      <div className="flex gap-1.5 mb-4" aria-hidden>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <div key={i} className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${i < score ? color : "bg-slate-200"}`} />
-        ))}
-      </div>
-      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
-        {rules.map((r, idx) => (
-          <li key={idx} className={`flex items-center gap-2 text-[10px] font-bold transition-colors ${r.ok ? "text-emerald-600" : "text-slate-400"}`}>
-            {r.ok ? <CheckCircle2 size={12} className="shrink-0" /> : <div className="h-1.5 w-1.5 rounded-full bg-slate-300 shrink-0 ml-1" />}
-            {r.msg}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <p id="password-requirements" className="text-xs leading-relaxed text-muted-foreground">
+      {score === 5 ? (
+        <span className="flex items-center gap-1.5 text-klasse-green dark:text-klasse-green-300">
+          <CheckCircle2 size={14} aria-hidden="true" /> Requisitos cumpridos.
+        </span>
+      ) : (
+        (score === 0 ? "Use " : "Falta: ") + remaining.join(", ") + "."
+      )}
+    </p>
   );
 }

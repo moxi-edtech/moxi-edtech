@@ -64,7 +64,15 @@ export async function GET(req: Request) {
       .eq("ano_letivo", anoLetivo)
       .order("created_at", { ascending: false });
 
-    query = applyKf2ListInvariants(query, { defaultLimit: 50 });
+    // Explicit paginated catalogue for the pricing workspace; legacy callers retain their contract.
+    const pageParam = url.searchParams.get("page");
+    const page = pageParam === null ? null : Number(pageParam);
+    if (page !== null && (!Number.isSafeInteger(page) || page < 0 || page > 1000)) {
+      return NextResponse.json({ ok: false, error: "Página inválida" }, { status: 400 });
+    }
+    query = page === null
+      ? applyKf2ListInvariants(query, { defaultLimit: 50 })
+      : query.order("id", { ascending: true }).range(page * 50, page * 50 + 49);
 
     const { data, error } = await query;
 
@@ -83,7 +91,7 @@ export async function GET(req: Request) {
       } catch {}
     }
 
-    return NextResponse.json({ ok: true, items: data || [], resolved });
+    return NextResponse.json({ ok: true, items: data || [], resolved, ...(page !== null ? { next_page: data?.length === 50 ? page + 1 : null } : {}) });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
@@ -108,6 +116,7 @@ export async function POST(req: Request) {
       valor_confirmacao,
       dia_vencimento,
       multa_atraso_percentual,
+      create_only,
     } = body || {};
 
     const metaEscolaId = (user.app_metadata as { escola_id?: string | null } | null)?.escola_id ?? null;
@@ -145,9 +154,19 @@ export async function POST(req: Request) {
       if (multa !== null) payload.multa_atraso_percentual = multa;
     }
 
-    const { data, error } = await s
-      .from("financeiro_tabelas")
-      .upsert(payload, { onConflict: "escola_id, ano_letivo, curso_id, classe_id" })
+    if (create_only === true) {
+      if (!classe_id || valorMatriculaNum === null || valorMatriculaNum < 0 || valorMensalidadeNum === null || valorMensalidadeNum <= 0 || (valorConfirmacaoNum !== null && valorConfirmacaoNum < 0)) {
+        return NextResponse.json({ ok: false, error: "Informe os valores e a classe." }, { status: 400 });
+      }
+      const { data: classe, error: classeError } = await s.from("classes").select("id, curso_id").eq("escola_id", escolaId).eq("id", classe_id).maybeSingle();
+      if (classeError || !classe || (classe.curso_id ?? null) !== (curso_id ?? null)) {
+        return NextResponse.json({ ok: false, error: "Classe inválida para esta escola e curso." }, { status: 400 });
+      }
+    }
+    const writer = s.from("financeiro_tabelas");
+    const { data, error } = await (create_only === true
+      ? writer.insert(payload)
+      : writer.upsert(payload, { onConflict: "escola_id, ano_letivo, curso_id, classe_id" }))
       .select()
       .single();
 
@@ -193,7 +212,7 @@ export async function PATCH(req: Request) {
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
     const body = await req.json().catch(() => ({}));
-    const { id, ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual } = body || {};
+    const { id, ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual, expected_updated_at, escola_id } = body || {};
     if (!id) return NextResponse.json({ ok: false, error: "id é obrigatório" }, { status: 400 });
 
     const { data: existente, error: findErr } = await s
@@ -211,7 +230,7 @@ export async function PATCH(req: Request) {
       (existente as any).escola_id as string,
       metaEscolaId ? String(metaEscolaId) : null
     );
-    if (!allowedEscolaId) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    if (!allowedEscolaId || (escola_id && escola_id !== existente.escola_id)) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const updates: any = { updated_at: new Date().toISOString() };
     if (ano_letivo !== undefined) {
@@ -221,12 +240,12 @@ export async function PATCH(req: Request) {
     }
     if (valor_matricula !== undefined) {
       const v = dinheiroValido(valor_matricula);
-      if (v === null) return NextResponse.json({ ok: false, error: "Valor de matrícula inválido" }, { status: 400 });
+      if (v === null || v < 0) return NextResponse.json({ ok: false, error: "Valor de matrícula inválido" }, { status: 400 });
       updates.valor_matricula = v;
     }
     if (valor_mensalidade !== undefined) {
       const v = dinheiroValido(valor_mensalidade);
-      if (v === null) return NextResponse.json({ ok: false, error: "Valor de mensalidade inválido" }, { status: 400 });
+      if (v === null || v < 0) return NextResponse.json({ ok: false, error: "Valor de mensalidade inválido" }, { status: 400 });
       updates.valor_mensalidade = v;
     }
     if (valor_confirmacao !== undefined) {
@@ -248,12 +267,11 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ ok: false, error: "Nenhum campo para atualizar" }, { status: 400 });
     }
 
-    const { data, error } = await s
-      .from("financeiro_tabelas")
-      .update(updates)
-      .eq("id", id)
-      .select()
-      .single();
+    let updateQuery = s.from("financeiro_tabelas").update(updates).eq("id", id).eq("escola_id", allowedEscolaId);
+    if (expected_updated_at !== undefined) {
+      updateQuery = expected_updated_at === null ? updateQuery.is("updated_at", null) : updateQuery.eq("updated_at", expected_updated_at);
+    }
+    const { data, error } = await updateQuery.select().single();
 
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
 
