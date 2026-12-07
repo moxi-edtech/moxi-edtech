@@ -73,7 +73,7 @@ test("principal operational pages use the same inset", () => {
     "app/escola/[id]/(portal)/professores/page.tsx",
     "app/secretaria/(portal-secretaria)/rematricula/page.tsx",
     "app/secretaria/(portal-secretaria)/rematricula/janelas/page.tsx",
-    "app/escola/[id]/(portal)/financeiro/configuracoes/precos/page.tsx",
+    "app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx",
     "app/escola/[id]/(portal)/financeiro/relatorios/detalhados/page.tsx",
     "app/escola/[id]/(portal)/admin/avisos/novo/page.tsx",
   ]) assert.match(source(file), /PORTAL_PAGE_INSET/, file);

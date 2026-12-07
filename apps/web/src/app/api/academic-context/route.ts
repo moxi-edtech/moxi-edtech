@@ -13,10 +13,12 @@ export async function GET(req: Request) {
     const { data } = await supabase.auth.getUser();
     if (!data.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const requested = new URL(req.url).searchParams.get("ano_letivo_id");
+    const search = new URL(req.url).searchParams;
+    const requested = search.get("ano_letivo_id");
     const context = await resolveAcademicYearContext(supabase as any, {
       userId: data.user.id,
       requestedAcademicYearId: requested,
+      requestedEscolaId: search.get("escolaId") ?? search.get("escola_id"),
       operation: "READ",
     });
 
