@@ -1,0 +1,77 @@
+name: Auth Recovery — real disposable HTTP
+on:
+  pull_request:
+    paths:
+      - 'apps/web/src/app/(auth)/reset-password/page.tsx'
+      - 'apps/web/src/app/api/auth/password-rotation/route.ts'
+      - 'apps/web/src/lib/auth/recovery-fragment.ts'
+      - 'supabase/ops/tests/auth_recovery_http.py'
+      - '.github/workflows/auth-recovery-http.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - run: pnpm install --frozen-lockfile
+      - name: Start disposable Auth/PostgreSQL 17
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/recovery-http"
+          cd "$RUNNER_TEMP/recovery-http"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start
+      - name: Install only recovery and session authorities
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/recovery-http"
+          db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20280111000000_password_rotation_authority.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -c "CREATE TABLE public.recovery_probe(id int primary key); INSERT INTO public.recovery_probe VALUES(1); ALTER TABLE public.recovery_probe ENABLE ROW LEVEL SECURITY; CREATE POLICY probe_read ON public.recovery_probe FOR SELECT TO authenticated USING(true); GRANT SELECT ON public.recovery_probe TO authenticated;"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20280126000300_school_staff_session_guard.sql"
+      - name: Exercise actual KLASSE route against real Auth
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/recovery-http"
+          python3 - <<'PY'
+          import json, subprocess, os
+          from urllib.parse import urlparse
+          s=json.loads(subprocess.check_output(["supabase","status","-o","json"],text=True))
+          assert urlparse(s["API_URL"]).hostname in {"127.0.0.1","localhost"}
+          for k in ("ANON_KEY","SERVICE_ROLE_KEY"): print("::add-mask::"+s[k])
+          with open(os.environ["RUNNER_TEMP"]+"/recovery-env","w") as f:
+              for k,v in {"NEXT_PUBLIC_SUPABASE_URL":s["API_URL"],"SUPABASE_URL":s["API_URL"],"NEXT_PUBLIC_SUPABASE_ANON_KEY":s["ANON_KEY"],"SUPABASE_ANON_KEY":s["ANON_KEY"],"SUPABASE_SERVICE_ROLE_KEY":s["SERVICE_ROLE_KEY"],"RECOVERY_TEST_APP":"http://localhost:3100","NEXT_TELEMETRY_DISABLED":"1"}.items():
+                  f.write("export "+k+"="+v+"\n")
+          PY
+          source "$RUNNER_TEMP/recovery-env"
+          cd "$GITHUB_WORKSPACE/apps/web"
+          pnpm exec next dev --hostname localhost --port 3100 >"$RUNNER_TEMP/recovery-next.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; rm -f "$RUNNER_TEMP/recovery-env"' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS --max-time 2 -o /dev/null "$RECOVERY_TEST_APP/reset-password"; then break; fi
+            sleep 2
+          done
+          cd "$RUNNER_TEMP/recovery-http"
+          python3 "$GITHUB_WORKSPACE/supabase/ops/tests/auth_recovery_http.py"
+      - name: Stop disposable services
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/recovery-http"
+          supabase stop --no-backup
