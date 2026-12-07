@@ -291,7 +291,8 @@ export function useHorarioTurmaData({
   });
   const requestRef = useRef(0);
 
-  const canLoadTurmaData = Boolean(escolaId && turmaId && versaoId && Object.keys(slotLookup).length > 0);
+  // Curriculum offerings exist before timetable setup. Never gate their read on slots or a version.
+  const canLoadTurmaData = Boolean(escolaId && turmaId);
   const contextKey = JSON.stringify([escolaId, turmaId, versaoId, slotLookup, refreshToken]);
 
   useEffect(() => {
@@ -303,16 +304,16 @@ export function useHorarioTurmaData({
     const currentTurmaId = turmaId;
     const currentVersaoId = versaoId;
 
-    if (!currentEscolaId || !currentTurmaId || !currentVersaoId) {
+    if (!currentEscolaId || !currentTurmaId) {
       return;
     }
 
     const controller = new AbortController();
     const requestId = ++requestRef.current;
-    const params = new URLSearchParams({
+    const params = currentVersaoId ? new URLSearchParams({
       versao_id: currentVersaoId,
       turma_id: currentTurmaId,
-    });
+    }) : null;
 
 
     setState((prev) => ({ ...prev, loading: true }));
@@ -323,17 +324,19 @@ export function useHorarioTurmaData({
         controller.signal,
         "no-store",
       ),
-      fetchJson(`/api/escolas/${currentEscolaId}/horarios/quadro?${params.toString()}`, controller.signal, "no-store"),
+      params
+        ? fetchJson(`/api/escolas/${currentEscolaId}/horarios/quadro?${params.toString()}`, controller.signal, "no-store")
+        : Promise.resolve({ res: new Response(null, { status: 200 }), json: { ok: true, items: [] } }),
     ])
       .then(([disciplinasRes, quadroRes]) => {
         if (controller.signal.aborted || requestId !== requestRef.current) return;
 
         const disciplinasError =
-          !disciplinasRes.res.ok
+          !disciplinasRes.res.ok || !disciplinasRes.json?.ok || !Array.isArray(disciplinasRes.json?.items)
             ? disciplinasRes.json?.error ?? `Falha ao carregar disciplinas (HTTP ${disciplinasRes.res.status})`
             : null;
         const quadroError =
-          !quadroRes.res.ok
+          !quadroRes.res.ok || !quadroRes.json?.ok || !Array.isArray(quadroRes.json?.items)
             ? quadroRes.json?.error ?? `Falha ao carregar quadro (HTTP ${quadroRes.res.status})`
             : null;
 

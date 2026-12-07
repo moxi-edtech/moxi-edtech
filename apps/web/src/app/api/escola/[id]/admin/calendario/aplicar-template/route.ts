@@ -29,6 +29,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     });
     if (authz.error) return authz.error;
 
+    // Applying a centrally published calendar is not a school configuration action.
+    // School lifecycle preparation has its own canonical route; this compatibility
+    // endpoint is restricted to the authoritative global role, not local membership.
+    const { data: isSuperAdmin, error: globalRoleError } = await supabase.rpc("check_super_admin_role");
+    if (globalRoleError || isSuperAdmin !== true) {
+      return NextResponse.json({ ok: false, code: "OFFICIAL_CALENDAR_MANAGED_BY_KLASSE",
+        error: "O calendário oficial é gerido pelo KLASSE." }, { status: 403 });
+    }
+
     const body = await req.json();
     const { templateId, anoBase } = body;
 

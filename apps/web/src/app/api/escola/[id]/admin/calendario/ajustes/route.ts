@@ -75,11 +75,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const context = await resolveAcademicYearContext(supabase, {
       userId: auth.user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: body.ano_letivo_id,
       operation: "READ",
     });
-    if (context.status === "CLOSED") {
-      return NextResponse.json({ ok: false, error: "O ano letivo encerrado não pode ser alterado.", code: "ACADEMIC_YEAR_CLOSED" }, { status: 409 });
+    if (context.status !== "ACTIVE") {
+      return NextResponse.json({ ok: false, error: "Só é possível alterar prazos do ano lectivo activo.", code: "ACADEMIC_YEAR_CLOSED" }, { status: 409 });
     }
 
     let periodsForWrite: Array<Record<string, unknown>> = body.periodos;
@@ -132,15 +133,34 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       periodsForWrite = validated.periods;
     }
 
+    // School settings never write the academic-year identity or official dates.
     const { data: year, error: yearError } = await supabase
       .from("anos_letivos")
-      .update({ data_inicio: body.data_inicio, data_fim: body.data_fim })
+      .select("id, data_inicio, data_fim, ativo")
       .eq("id", body.ano_letivo_id)
       .eq("escola_id", escolaId)
-      .select("id, data_inicio, data_fim")
       .maybeSingle();
     if (yearError) throw yearError;
     if (!year) return NextResponse.json({ ok: false, error: "Ano letivo não encontrado nesta escola." }, { status: 404 });
+
+    if (!year.ativo || year.data_inicio !== body.data_inicio || year.data_fim !== body.data_fim) {
+      return NextResponse.json({ ok: false, code: "ACADEMIC_YEAR_CONTROLLED_WRITE_REQUIRED", error: "As datas do ano lectivo são definidas pelo KLASSE." }, { status: 409 });
+    }
+    if (yearNumber < 2026) {
+      const { data: existing, error: readError } = await supabase.from("periodos_letivos")
+        .select("id,numero,tipo,data_inicio,data_fim,peso,trava_notas_em")
+        .eq("escola_id", escolaId).eq("ano_letivo_id", year.id);
+      if (readError) throw readError;
+      if (!existing || existing.length !== body.periodos.length ||
+          new Set(body.periodos.map(p => p.id)).size !== existing.length ||
+          body.periodos.some(p => !existing.some(e => e.id === p.id && e.numero === p.numero &&
+            e.tipo === p.tipo && e.data_inicio === p.data_inicio && e.data_fim === p.data_fim &&
+            (e.peso ?? null) === (p.peso ?? null)))) {
+        return NextResponse.json({ ok: false, code: "ACADEMIC_YEAR_CONTROLLED_WRITE_REQUIRED", error: "As datas e pesos dos períodos não podem ser alterados." }, { status: 409 });
+      }
+      const director = await requireRoleInSchool({ supabase, escolaId, roles: ["admin", "admin_escola", "diretor"] });
+      if (director.error) return director.error;
+    }
 
     const { error: periodsError } = await supabase.rpc("upsert_bulk_periodos_letivos", {
       p_escola_id: escolaId,
