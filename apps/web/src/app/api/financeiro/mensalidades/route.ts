@@ -1,6 +1,8 @@
 // apps/web/src/app/api/financeiro/mensalidades/route.ts
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { requireRoleInSchool } from '@/lib/authz';
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles';
 import { loadLegacyCompetencies } from '@/lib/financeiro/legacy-competencies';
 import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
@@ -38,6 +40,7 @@ export async function GET(request: Request) {
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
       requestedAcademicYearId: searchParams.get('ano_letivo_id'),
+      requestedEscolaId: escolaId,
       operation: 'READ',
     });
     const academicYear = Number(academicContext.anoLetivoLabel.slice(0, 4));
@@ -124,8 +127,10 @@ export async function GET(request: Request) {
     });
 
     if (alunoId && searchParams.get('include_legacy') === '1') {
+      const access = await requireRoleInSchool({ supabase: supabase as any, escolaId, roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP] });
+      if (access.error) return access.error;
       const competenciasLegadas = await loadLegacyCompetencies(supabase, { escolaId, alunoId, selectedYear: academicYear });
-      return NextResponse.json({ mensalidades: formattedData, competencias_legadas: competenciasLegadas }, { headers: { 'Cache-Control': 'private, no-store' } });
+      return NextResponse.json({ mensalidades: formattedData, competencias_legadas: competenciasLegadas, ano_letivo_id: academicContext.anoLetivoId, ano_activo: academicContext.status === 'ACTIVE' }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
     return NextResponse.json(formattedData);
   } catch (e: any) {
@@ -154,6 +159,8 @@ export async function POST(request: Request) {
     const input = parsed.data;
     const escolaId = await resolveEscolaIdForUser(supabase, user.id, input.escola_id);
     if (!escolaId) return NextResponse.json({ error: 'Escola não autorizada.' }, { status: 403 });
+    const academicContext = await resolveAcademicYearContext(supabase, { userId: user.id, requestedEscolaId: escolaId, requestedAcademicYearId: input.ano_letivo_id, operation: 'WRITE' });
+    if (academicContext.escolaId !== escolaId) return NextResponse.json({ error: 'Ano lectivo não autorizado.' }, { status: 403 });
     const { data: enrollment, error: enrollmentError } = await supabase.from('matriculas')
       .select('id').eq('escola_id', escolaId).eq('aluno_id', input.aluno_id)
       .eq('session_id', input.ano_letivo_id).not('import_id','is',null).maybeSingle();
