@@ -29,7 +29,7 @@ export default function PricingConfigurationModal({
       title="Configurar preços"
       description="Defina matrícula, rematrícula e mensalidade na área de taxas e propinas."
     >
-      <Link href={href} onClick={onClose} className="inline-flex rounded-xl bg-klasse-gold px-4 py-2 text-sm font-medium text-white">Abrir Taxas e propinas</Link>
+      <Link href={href} onClick={onClose} className="inline-flex rounded-xl bg-amber px-4 py-2 text-sm font-medium text-amber-900">Abrir Taxas e propinas</Link>
     </ModalShell>
   );
 }
