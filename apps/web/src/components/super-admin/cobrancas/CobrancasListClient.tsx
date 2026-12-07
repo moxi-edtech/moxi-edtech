@@ -37,6 +37,7 @@ type AssinaturaPendente = {
   billing_proof_path?: string;
   pagamento_status?: string;
   managed?: boolean;
+  tenant_type?: string;
   referencia_ext?: string;
   created_at: string;
 };
@@ -132,7 +133,7 @@ export default function CobrancasListClient() {
         .from('assinaturas')
         .select(`
           *,
-          escolas:escola_id (nome),
+          escolas:escola_id (nome, tenant_type),
           pagamentos:pagamentos_saas (
             id,
             status,
@@ -167,6 +168,7 @@ export default function CobrancasListClient() {
           pagamento_status: ultimoPg?.status,
           billing_proof_path: ultimoPg?.billing_proof_path,
           managed: Boolean(row.billing_first_due_on),
+          tenant_type: row.escolas?.tenant_type,
           comprovativo_url: ultimoPg?.comprovativo_url || undefined,
           referencia_ext: ultimoPg?.referencia_ext,
           created_at: row.created_at
@@ -413,7 +415,7 @@ export default function CobrancasListClient() {
                   </td>
                   <td className="py-4 px-6">
                     <p className="text-xs text-muted-foreground">
-                      {format(new Date(item.data_renovacao), "dd 'de' MMM, yyyy", { locale: pt })}
+                      {item.tenant_type==="k12"&&!item.managed&&item.status!=="cancelada"?"Por configurar":format(new Date(item.data_renovacao), "dd 'de' MMM, yyyy", { locale: pt })}
                     </p>
                   </td>
                   <td className="py-4 px-6">
@@ -431,7 +433,7 @@ export default function CobrancasListClient() {
                         onClick={() => setSelectedId(item.id)}
                         className="px-3 py-1.5 rounded-xl bg-card border border-border hover:bg-muted text-muted-foreground text-xs font-medium transition-colors"
                       >
-                        Detalhes
+                        {item.tenant_type==="k12"&&!item.managed&&["activa","pendente"].includes(item.status)&&item.valor_kz>0?"Configurar calendário":"Detalhes"}
                       </button>
                     </div>
                   </td>
