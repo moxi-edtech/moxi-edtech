@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Eye, Save } from "lucide-react";
+import { Eye, Save, Plus, Trash2, Upload } from "lucide-react";
+import { emptyWebsiteContent, websiteContentSchema, type WebsiteContent } from "@/lib/school-website-content";
 import { normalizePublicColor, resolvePublicSchoolTheme, type WebsitePalette } from "@/lib/school-public-theme";
 
 type Palette = WebsitePalette & { revision: number };
@@ -15,6 +16,9 @@ export function WebsitePaletteSettings({ escolaParam }: { escolaParam: string })
   const [palette, setPalette] = useState<Palette | null>(null);
   const [saved, setSaved] = useState<Palette | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [content, setContent] = useState<WebsiteContent>(emptyWebsiteContent);
+  const [savedContent, setSavedContent] = useState<WebsiteContent>(emptyWebsiteContent);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
@@ -23,6 +27,8 @@ export function WebsitePaletteSettings({ escolaParam }: { escolaParam: string })
     const controller = new AbortController();
     setPalette(null);
     setSaved(null);
+    setContent(emptyWebsiteContent());
+    setSavedContent(emptyWebsiteContent());
     setMessage("");
     setFailed(false);
     void (async () => {
@@ -33,6 +39,8 @@ export function WebsitePaletteSettings({ escolaParam }: { escolaParam: string })
         if (!res.ok || !data.palette) throw new Error(data.error || "Não foi possível carregar as cores.");
         setPalette(data.palette);
         setSaved(data.palette);
+        setContent(data.content ?? emptyWebsiteContent());
+        setSavedContent(data.content ?? emptyWebsiteContent());
       } catch (err) {
         if (!controller.signal.aborted) {
           setFailed(true);
@@ -44,17 +52,19 @@ export function WebsitePaletteSettings({ escolaParam }: { escolaParam: string })
   }, [endpoint, reload]);
 
   async function save() {
-    if (!palette || busy || !fields.every(([key]) => normalizePublicColor(palette[key]))) return;
+    if (!palette || busy || uploading || !fields.every(([key]) => normalizePublicColor(palette[key])) || !websiteContentSchema.safeParse(content).success) return;
     setBusy(true);
     setMessage("");
     setFailed(false);
     try {
-      const res = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(palette) });
+      const res = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...palette, content }) });
       const data = await res.json();
       if (!res.ok || !data.palette) throw new Error(data.error || "Não foi possível guardar as cores.");
       setPalette(data.palette);
       setSaved(data.palette);
-      setMessage("Cores do website actualizadas.");
+      setContent(data.content);
+      setSavedContent(data.content);
+      setMessage("Website actualizado.");
     } catch (err) {
       setFailed(true);
       setMessage(err instanceof Error ? err.message : "Não foi possível guardar as cores.");
@@ -62,14 +72,27 @@ export function WebsitePaletteSettings({ escolaParam }: { escolaParam: string })
       setBusy(false);
     }
   }
-  const valid = !!palette && fields.every(([key]) => normalizePublicColor(palette[key]));
-  const dirty = !!palette && !!saved && fields.some(([key]) => palette[key] !== saved[key]);
+  async function upload(file: File) {
+    if (uploading || busy || content.gallery.length >= 12) return;
+    setUploading(true); setFailed(false); setMessage("");
+    try {
+      const body = new FormData(); body.set("photo", file);
+      const res = await fetch(endpoint, { method: "POST", body });
+      const data = await res.json();
+      if (!res.ok || typeof data.file !== "string") throw new Error(data.error || "Falha no envio da fotografia.");
+      setContent(prev => ({ ...prev, gallery: [...prev.gallery, { file: data.file, caption: "" }] }));
+      setMessage("Fotografia carregada. Publique as alterações para a mostrar na galeria.");
+    } catch (err) { setFailed(true); setMessage(err instanceof Error ? err.message : "Falha no envio da fotografia."); }
+    finally { setUploading(false); }
+  }
+  const valid = !!palette && fields.every(([key]) => normalizePublicColor(palette[key])) && websiteContentSchema.safeParse(content).success;
+  const dirty = !!palette && !!saved && (fields.some(([key]) => palette[key] !== saved[key]) || JSON.stringify(content) !== JSON.stringify(savedContent));
   const preview = palette && resolvePublicSchoolTheme(null, palette);
   return (
     <section className="space-y-5 rounded-xl border border-border bg-card p-5 shadow-sm">
       <div>
         <h3 className="font-semibold text-foreground">Website da escola</h3>
-        <p className="mt-1 text-sm text-muted-foreground">Personalize as cores do website público.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Personalize a aparência e publique as informações da escola.</p>
       </div>
       {!palette ? <p className="text-sm text-muted-foreground">{failed ? "Não foi possível carregar as cores." : "A carregar cores..."}</p> : <>
         <div className="grid gap-4 sm:grid-cols-3">
@@ -89,13 +112,28 @@ export function WebsitePaletteSettings({ escolaParam }: { escolaParam: string })
           </div>
           <div className="px-5 py-3 text-sm" style={{ backgroundColor: preview.footer, color: preview.footerForeground }}>Contactos · KLASSE</div>
         </div>}
+        <fieldset disabled={busy || uploading} className="space-y-4 border-t border-border pt-5">
+          <legend className="text-base font-semibold text-foreground">Sobre a escola</legend>
+          {([["about", "Apresentação", 4000], ["mission", "Missão", 1000], ["values", "Valores", 1000]] as const).map(([key,label,max]) => <label key={key} className="block space-y-2 text-sm font-medium text-foreground">{label}
+            <textarea rows={key === "about" ? 5 : 3} maxLength={max} value={content[key]} onChange={e => setContent(p => ({ ...p, [key]: e.target.value }))} className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm font-normal focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20" />
+          </label>)}
+          <div className="space-y-3 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold text-foreground">Galeria de fotografias</h4><label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Upload size={16} /> {uploading ? "A carregar..." : "Carregar fotografia"}<input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={uploading || busy || content.gallery.length >= 12} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void upload(file); }} /></label></div>
+            <p className="text-sm text-muted-foreground">Até 12 fotografias públicas, de 2 MB cada. Utilize apenas imagens autorizadas para divulgação.</p>
+            {content.gallery.map((photo,i) => <div key={photo.file} className="flex items-center gap-2 rounded-xl border border-border p-3"><label className="min-w-0 flex-1 space-y-1 text-sm text-foreground">Fotografia {i+1}<input value={photo.caption} maxLength={160} placeholder="Legenda da fotografia" onChange={e => setContent(p => ({ ...p, gallery: p.gallery.map(x => x.file === photo.file ? { ...x, caption: e.target.value } : x) }))} className="w-full rounded-xl border border-border bg-background px-3 py-2" /></label><button type="button" onClick={() => setContent(p => ({ ...p, gallery: p.gallery.filter(x => x.file !== photo.file) }))} className="inline-flex items-center gap-1 text-sm text-destructive"><Trash2 size={16} /> Remover</button></div>)}
+          </div>
+          <div className="space-y-3 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold text-foreground">Notícias e comunicados</h4><button type="button" disabled={content.news.length >= 8} onClick={() => setContent(p => ({ ...p, news: [...p.news, { title: "", body: "" }] }))} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50"><Plus size={16} /> Adicionar</button></div>
+            {content.news.map((item,i) => <div key={i} className="space-y-3 rounded-xl border border-border p-4"><label className="block space-y-1 text-sm font-medium text-foreground">Título<input value={item.title} maxLength={120} onChange={e => setContent(p => ({ ...p, news: p.news.map((x,j) => j === i ? { ...x, title: e.target.value } : x) }))} className="w-full rounded-xl border border-border bg-background px-3 py-2" /></label><label className="block space-y-1 text-sm font-medium text-foreground">Comunicado<textarea rows={4} value={item.body} maxLength={2000} onChange={e => setContent(p => ({ ...p, news: p.news.map((x,j) => j === i ? { ...x, body: e.target.value } : x) }))} className="w-full rounded-xl border border-border bg-background px-3 py-2" /></label><button type="button" className="inline-flex items-center gap-2 text-sm text-destructive" onClick={() => setContent(p => ({ ...p, news: p.news.filter((_,j) => j !== i) }))}><Trash2 size={16} /> Remover comunicado</button></div>)}
+          </div>
+        </fieldset>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" disabled={!valid || !dirty || busy} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50"><Save size={16} /> {busy ? "A guardar..." : "Guardar cores"}</button>
-          <button type="button" disabled={busy || !dirty} onClick={() => { setPalette(saved); setMessage(""); setFailed(false); }} className="rounded-xl border border-border px-4 py-2.5 text-sm font-medium text-foreground disabled:opacity-50">Cancelar alterações</button>
+          <button type="button" disabled={!valid || !dirty || busy || uploading} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50"><Save size={16} /> {busy ? "A guardar..." : "Publicar alterações"}</button>
+          <button type="button" disabled={busy || uploading || !dirty} onClick={() => { setPalette(saved); setContent(savedContent); setMessage(""); setFailed(false); }} className="rounded-xl border border-border px-4 py-2.5 text-sm font-medium text-foreground disabled:opacity-50">Cancelar alterações</button>
         </div>
       </>}
       {message && <p role={failed ? "alert" : "status"} className="text-sm text-foreground">{message}</p>}
-      {failed && <button type="button" disabled={busy} onClick={() => setReload(x => x + 1)} className="text-sm font-medium text-foreground underline">Recarregar cores</button>}
+      {failed && <button type="button" disabled={busy} onClick={() => setReload(x => x + 1)} className="text-sm font-medium text-foreground underline">Recarregar website</button>}
     </section>
   );
 }
