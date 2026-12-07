@@ -66,7 +66,7 @@ export default function CalendarioCobrancaClient({ escolaId, sessionId }: { esco
       </div>)}
       {!rows.length&&<p>Nenhuma turma activa neste ano.</p>}
     </>}
-    <ModalShell open={!!edit} title="Ajustar período de cobrança" onClose={()=>{if(!busy)setEdit(null);}} mobileFullscreen footer={<button type="button" disabled={busy||!edit||!year?.ativo} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" onClick={save}>{busy?"A guardar…":"Guardar período"}</button>}>
+    <ModalShell open={!!edit} title="Ajustar período de cobrança" onClose={()=>{if(!busy)setEdit(null);}} mobileFullscreen footer={<button type="button" disabled={busy||!edit||!year?.ativo} className="rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-amber-900 disabled:opacity-50" onClick={save}>{busy?"A guardar…":"Guardar período"}</button>}>
       {edit&&<div className="space-y-4"><p className="font-semibold">{edit.turma.nome}</p><label className="block space-y-1">Início<input type="date" className={control+" block w-full"} value={edit.inicio} min={year?.data_inicio} max={year?.data_fim} onChange={e=>setEdit({...edit,inicio:e.target.value})} disabled={busy}/></label><label className="block space-y-1">Fim<input type="date" className={control+" block w-full"} value={edit.fim} min={year?.data_fim} onChange={e=>setEdit({...edit,fim:e.target.value})} disabled={busy}/></label><p className="text-xs text-muted-foreground">Alterar o período não gera novas propinas automaticamente.</p>{editError&&<p role="alert" className="text-red-600">{editError}</p>}</div>}
     </ModalShell>
   </section>;
