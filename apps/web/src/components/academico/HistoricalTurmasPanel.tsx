@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BookOpen, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Search } from "lucide-react";
 import ArchiveTurmaRecordsPanel from "@/components/academico/ArchiveTurmaRecordsPanel";
+import { formatTurmaNomeHumano } from "@/utils/formatters";
 
 type TurmaHistorica = {
   id: string;
@@ -141,7 +142,7 @@ export default function HistoricalTurmasPanel({
                   <BookOpen className="h-4 w-4 text-klasse-green" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">{turma.codigo || turma.nome}</p>
+                  <p className="text-sm font-semibold text-foreground">{formatTurmaNomeHumano({ ...turma, classe_nome: turma.classe, curso_nome: turma.curso })}</p>
                   <p className="text-xs text-muted-foreground">
                     {[turma.classe, turma.curso, turma.turno].filter(Boolean).join(" · ") || "Informações da turma"}
                   </p>

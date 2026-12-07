@@ -14,7 +14,8 @@ import {
 } from "@/lib/server/whatsappUtility";
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import { requireFinanceChargeMessages } from "@/lib/school-profile/guards";
-import { sendMail } from "@/lib/mailer";
+import { sendMail, buildLifecycleReminderEmail } from "@/lib/mailer";
+import { billingEmailCopy } from "@/lib/billing/subscription-email";
 import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
 import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
@@ -857,6 +858,19 @@ async function sendManualTuitionConfirmation(admin: NonNullable<ReturnType<typeo
   if(!result.ok)throw new Error("MANUAL_PAYMENT_EMAIL_FAILED");
 }
 
+async function sendSaasBillingEmail(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent) {
+  const context = await admin.rpc("saas_billing_email_context", { p_event: event.id });
+  if (context.error) throw new Error("SAAS_BILLING_EMAIL_CONTEXT_FAILED");
+  if (context.data?.skip === true) return;
+  const c=context.data;
+  if(!c || c.school_id!==event.escola_id || c.idempotency_key!==event.idempotency_key || typeof c.to!=="string") throw new Error("SAAS_BILLING_EMAIL_CONTEXT_INVALID");
+  const copy=billingEmailCopy(c.kind,c.data);
+  const link="https://app.klasse.ao/escola/"+encodeURIComponent(c.school_id)+"/admin/configuracoes/assinatura";
+  const mail=await buildLifecycleReminderEmail({subject:"KLASSE · "+copy.title,title:copy.title,previewText:copy.preview,centroNome:c.school_name,organizationLabel:"Escola",message:copy.message,actionUrl:link,actionLabel:"Consultar assinatura"});
+  const result=await sendMail({to:c.to,subject:mail.subject,html:mail.html,text:mail.text,idempotencyKey:c.idempotency_key});
+  if(!result.ok)throw new Error("SAAS_BILLING_EMAIL_DELIVERY_FAILED");
+}
+
 async function runOutboxWorker(req: Request) {
   if (!isAuthorizedJobRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
@@ -901,6 +915,11 @@ async function runOutboxWorker(req: Request) {
     return results;
   };
 
+  // Reuse the registered daily worker; never introduce a second billing-email scheduler.
+  const queuedBillingReminders=await admin.rpc("saas_billing_queue_reminders");
+  if(queuedBillingReminders.error)console.error("SAAS_BILLING_REMINDERS_QUEUE_FAILED",{code:queuedBillingReminders.error.code});
+  const billingEmailResults=await processTopic("saas_billing_email",event=>sendSaasBillingEmail(admin,event));
+
   const authResults = await processTopic("auth_provision_student", (event) =>
     provisionStudent(admin, event)
   );
@@ -913,14 +932,15 @@ async function runOutboxWorker(req: Request) {
 
   const expedienteEmailResults = await processTopic("secretaria_expediente_email", event => sendExpedienteSummary(admin,event));
   const tuitionEmailResults = await processTopic("financeiro_propina_validada_email", event=>sendManualTuitionConfirmation(admin,event));
-  const results = [...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults];
+  const results = [...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults];
   return NextResponse.json({
-    ok: true,
+    ok: !queuedBillingReminders.error,
+    billingReminders: { queued: Number(queuedBillingReminders.data??0), ok: !queuedBillingReminders.error },
     processed: results.length + whatsappResults.length + communicationWhatsappResults.length,
     results,
     whatsapp: whatsappResults,
     communicationWhatsapp: communicationWhatsappResults,
-  });
+  }, { status: queuedBillingReminders.error ? 503 : 200 });
 }
 
 export async function GET(req: Request) {

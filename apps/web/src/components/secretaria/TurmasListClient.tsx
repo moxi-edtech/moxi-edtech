@@ -10,7 +10,7 @@ import {
   Search, X, UsersRound, CalendarCheck, Eye, Pencil, Plus,
   AlertTriangle, CheckCircle2, GraduationCap, UserCheck, UserX,
   BookOpen, BookX, ChevronDown, LayoutGrid, List, MapPin,
-  Printer, Lock, ArrowUpDown, Calendar, Clock, Copy
+  Printer, Lock, ArrowUpDown, Calendar, Clock, Copy, Filter
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { recordAuditClient } from "@/lib/auditClient";
@@ -70,6 +70,7 @@ type ActiveFilters = {
   turno:      string;
   status:     string;
   curso:      string;
+  classe:     string;
   professor:  "todos" | "com" | "sem";
   vagas:      "todos" | "com" | "sem";
   curriculo:  "todos" | "ok" | "pendente";
@@ -88,6 +89,7 @@ const DEFAULT_FILTERS: ActiveFilters = {
   turno:      "todos",
   status:     "todos",
   curso:      "todos",
+  classe:     "todos",
   professor:  "todos",
   vagas:      "todos",
   curriculo:  "todos",
@@ -131,136 +133,112 @@ const HEALTH_CONFIG: Record<HealthSignal, { label: string; dot: string; ring: st
 // ─── Filter bar ───────────────────────────────────────────────────────────────
 // All operationally useful filters in one bar. Admin sees all; secretary sees subset.
 
+type FilterCatalogItem = { id: string; nome: string; curso_id?: string | null };
+
 function FilterBar({
-  filters, onChange, adminMode, cursos, search, onSearch, viewMode, onViewModeChange,
+  filters, onChange, adminMode, cursos, classes, catalogLoading, catalogError, onRetryCatalog, search, onSearch, viewMode, onViewModeChange,
 }: {
-  filters:   ActiveFilters;
-  onChange:  (next: Partial<ActiveFilters>) => void;
+  filters: ActiveFilters;
+  onChange: (next: Partial<ActiveFilters>) => void;
   adminMode: boolean;
-  cursos:    Array<{ id: string; nome: string }>
-  search:    string;
-  onSearch:  (value: string) => void;
-  viewMode:  "table" | "cards";
+  cursos: FilterCatalogItem[];
+  classes: FilterCatalogItem[];
+  catalogLoading: boolean;
+  catalogError: boolean;
+  onRetryCatalog: () => void;
+  search: string;
+  onSearch: (value: string) => void;
+  viewMode: "table" | "cards";
   onViewModeChange: (mode: "table" | "cards") => void;
 }) {
-  const activeCount = Object.entries(filters).filter(
-    ([k, v]) => v !== "todos" && v !== DEFAULT_FILTERS[k as keyof ActiveFilters]
-  ).length + (search.trim() ? 1 : 0);
-
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const advancedKeys = ["vagas", "professor", "espera", ...(adminMode ? ["curriculo", "financeiro", "status"] : [])] as (keyof ActiveFilters)[];
+  const advancedCount = advancedKeys.filter(key => filters[key] !== "todos").length;
+  const activeCount = Object.values(filters).filter(value => value !== "todos").length + Number(Boolean(search.trim()));
   const select = (key: keyof ActiveFilters) => (e: React.ChangeEvent<HTMLSelectElement>) =>
-    onChange({ [key]: e.target.value });
+    onChange(key === "curso" ? { curso: e.target.value, classe: "todos" } : { [key]: e.target.value });
+  const fieldClass = "min-h-10 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+  const classOptions = classes.filter(classe => filters.curso === "todos" || classe.curso_id === filters.curso);
+  const courseNames = new Map(cursos.map(curso => [curso.id, curso.nome]));
+  const advancedFields: { key: keyof ActiveFilters; label: string; options: [string, string][] }[] = [
+    { key: "vagas", label: "Vagas", options: [["todos", "Todas"], ["com", "Com vagas"], ["sem", "Sem vagas"]] },
+    { key: "professor", label: "Professor", options: [["todos", "Todos"], ["com", "Com professor"], ["sem", "Sem professor"]] },
+    { key: "espera", label: "Lista de espera", options: [["todos", "Todas"], ["com", "Com candidatos"]] },
+    ...(adminMode ? [
+      { key: "curriculo", label: "Currículo", options: [["todos", "Todos"], ["ok", "Completo"], ["pendente", "Pendente"]] },
+      { key: "financeiro", label: "Pagamentos", options: [["todos", "Todos"], ["inadimplentes", "Com atrasos"]] },
+      { key: "status", label: "Estado da turma", options: [["todos", "Todos"], ["rascunho", "Pendentes"], ["ativos", "Activas"]] },
+    ] as { key: keyof ActiveFilters; label: string; options: [string, string][] }[] : []),
+  ];
 
   return (
-    <div className="flex flex-wrap items-center gap-2 p-4 border-b border-border bg-muted/50">
-      {/* Search */}
-      <div className="relative flex-1 min-w-[200px] max-w-xs">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-        <input
-          type="text"
-          placeholder="Buscar turma…"
-          value={search}
-          onChange={(e) => onSearch(e.target.value)}
-          className="w-full pl-9 pr-3 py-2 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-klasse-gold/30 focus:border-klasse-gold placeholder:text-muted-foreground"
-        />
+    <div className="space-y-3 border-b border-border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[180px] flex-1">
+          <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input type="search" aria-label="Pesquisar turma" placeholder="Pesquisar turma..." value={search}
+            onChange={e => onSearch(e.target.value)} maxLength={80} className={fieldClass + " pl-9"} />
+        </div>
+        <button type="button" aria-expanded={advancedOpen} aria-controls={advancedOpen ? "turmas-filtros-avancados" : undefined}
+          onClick={() => setAdvancedOpen(value => !value)}
+          className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 text-sm font-medium ${advancedCount ? "border-klasse-gold/50 text-foreground" : "border-border text-muted-foreground"}`}>
+          <Filter size={16} aria-hidden="true" /> Mais filtros {advancedCount > 0 && <span className="rounded-full bg-muted px-1.5 text-xs">{advancedCount}</span>}
+          <ChevronDown size={14} aria-hidden="true" className={advancedOpen ? "rotate-180" : ""} />
+        </button>
+        <div className="flex items-center gap-1 rounded-xl border border-border p-1" aria-label="Visualização">
+          {(["cards", "table"] as const).map(mode => {
+            const Icon = mode === "cards" ? LayoutGrid : List;
+            return <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => onViewModeChange(mode)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-medium ${viewMode === mode ? "bg-klasse-gold/15 text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+              <Icon size={16} aria-hidden="true" />{mode === "cards" ? "Cartões" : "Tabela"}
+            </button>;
+          })}
+        </div>
       </div>
-
-      {/* Turno */}
-      <select value={filters.turno} onChange={select("turno")}
-        className="px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-gold cursor-pointer">
-        <option value="todos">Todos os turnos</option>
-        {Object.entries(TURNO_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-      </select>
-
-      {/* Nível / Curso */}
-      {cursos.length > 0 && (
-        <select value={filters.curso} onChange={select("curso")}
-          className="px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-gold cursor-pointer">
-          <option value="todos">Todos os cursos</option>
-          {cursos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-        </select>
-      )}
-
-      {/* Vagas */}
-      <select value={filters.vagas} onChange={select("vagas")}
-        className="px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-gold cursor-pointer">
-        <option value="todos">Vagas: todas</option>
-        <option value="com">Com vagas</option>
-        <option value="sem">Sem vagas</option>
-      </select>
-
-      {/* Professor */}
-      <select value={filters.professor} onChange={select("professor")}
-        className="px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-gold cursor-pointer">
-        <option value="todos">Professor: todos</option>
-        <option value="com">Com professor</option>
-        <option value="sem">Sem professor</option>
-      </select>
-
-      {/* Currículo (admin) */}
-      {adminMode && (
-        <select value={filters.curriculo} onChange={select("curriculo")}
-          className="px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-gold cursor-pointer">
-          <option value="todos">Currículo: todos</option>
-          <option value="ok">Currículo OK</option>
-          <option value="pendente">Currículo pendente</option>
-        </select>
-      )}
-
-      {/* Financeiro (admin) */}
-      {adminMode && (
-        <select value={filters.financeiro} onChange={select("financeiro")}
-          className="px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-gold cursor-pointer">
-          <option value="todos">Financeiro: todos</option>
-          <option value="inadimplentes">Com atraso</option>
-        </select>
-      )}
-
-      {/* Candidatos em Espera */}
-      <select value={filters.espera} onChange={select("espera")}
-        className="px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-gold cursor-pointer">
-        <option value="todos">Candidatos: todos</option>
-        <option value="com">Com espera</option>
-      </select>
-
-      {/* Status (admin) */}
-      {adminMode && (
-        <select value={filters.status} onChange={select("status")}
-          className="px-3 py-2 bg-card border border-border rounded-xl text-sm text-foreground outline-none focus:border-klasse-gold cursor-pointer">
-          <option value="todos">Status: todos</option>
-          <option value="rascunho">Pendentes</option>
-          <option value="ativos">Ativos</option>
-        </select>
-      )}
-
-      {/* Clear */}
-      {activeCount > 0 && (
-        <button
-          onClick={() => { onChange(DEFAULT_FILTERS); onSearch(""); }}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors"
-        >
-          <X size={14} /> Limpar ({activeCount})
-        </button>
-      )}
-
-      {/* View Mode Toggle */}
-      <div className="flex items-center gap-1 border border-border rounded-xl p-1 bg-card ml-auto">
-        <button
-          type="button"
-          onClick={() => onViewModeChange("cards")}
-          className={`p-1.5 rounded-lg transition-colors ${viewMode === "cards" ? "bg-klasse-green text-white" : "text-muted-foreground hover:text-foreground"}`}
-          title="Exibição em Cartões"
-        >
-          <LayoutGrid size={15} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onViewModeChange("table")}
-          className={`p-1.5 rounded-lg transition-colors ${viewMode === "table" ? "bg-klasse-green text-white" : "text-muted-foreground hover:text-foreground"}`}
-          title="Exibição em Tabela"
-        >
-          <List size={15} />
-        </button>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <label className="min-w-0 space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">Curso / Nível</span>
+          <select aria-label="Curso / Nível" value={filters.curso} onChange={select("curso")} className={fieldClass} disabled={catalogLoading || catalogError}>
+            <option value="todos">Todos os cursos</option>
+            {cursos.map(curso => <option key={curso.id} value={curso.id}>{curso.nome}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">Classe</span>
+          <select aria-label="Classe" value={filters.classe} onChange={select("classe")} className={fieldClass} disabled={catalogLoading || catalogError}>
+            <option value="todos">Todas as classes</option>
+            {classOptions.map(classe => <option key={classe.id} value={classe.id}>{classe.nome}{filters.curso === "todos" && classe.curso_id && courseNames.has(classe.curso_id) ? ` — ${courseNames.get(classe.curso_id)}` : ""}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">Turno</span>
+          <select aria-label="Turno" value={filters.turno} onChange={select("turno")} className={fieldClass}>
+            <option value="todos">Todos os turnos</option>
+            {Object.entries(TURNO_LABELS).filter(([key]) => ["manha", "tarde", "noite"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
       </div>
+      {catalogError && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
+        Não foi possível carregar cursos e classes.
+        <button type="button" className="font-semibold text-klasse-green dark:text-klasse-green-300" onClick={onRetryCatalog}>Tentar novamente</button>
+      </div>}
+      {advancedOpen && (
+        <div id="turmas-filtros-avancados" className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/30 p-3 sm:grid-cols-3">
+          {advancedFields.map(field => <label key={field.key} className="min-w-0 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">{field.label}</span>
+            <select value={filters[field.key]} onChange={select(field.key)} className={fieldClass}>
+              {field.options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>)}
+        </div>
+      )}
+      {activeCount > 0 && <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">{activeCount} {activeCount === 1 ? "filtro activo" : "filtros activos"}</span>
+        <button type="button" onClick={() => { onChange(DEFAULT_FILTERS); onSearch(""); }}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <X size={14} aria-hidden="true" /> Limpar filtros
+        </button>
+      </div>}
     </div>
   );
 }
@@ -401,7 +379,7 @@ function SecretaryCardView({
               const signal = computeHealth(turma, null, ped);
               const isDraft = turma.status_validacao === "rascunho";
               const isSelected = selectedIds.has(turma.id);
-              const displayNome = formatTurmaNomeHumano(turma.nome ?? turma.turma_codigo, turma.curso_nome);
+              const displayNome = formatTurmaNomeHumano({ ...turma, compact: Boolean(turma.curso_nome && turma.turno && turma.turno !== "sem_turno") });
 
               return (
                 <div key={turma.id} className={`
@@ -422,7 +400,7 @@ function SecretaryCardView({
                   <div className="flex items-start justify-between gap-2 mb-3 ml-6">
                     <div className="min-w-0">
                       <p
-                        className="max-w-[calc(100%-2rem)] truncate text-sm font-bold text-foreground"
+                        className="whitespace-normal [overflow-wrap:anywhere] text-sm font-bold text-foreground"
                         title={displayNome}
                       >
                         {displayNome}
@@ -554,7 +532,7 @@ function TurmaRow({
   turma, isExpanded, onToggleExpand, onEdit, onAssignProfessors, onManageCurriculum, onOpenHorario, canManagePedagogy, style,
   detailHrefBase, secretariaBase, financeiro, pedagogico,
   editingCell, onStartEdit, onCancelEdit, onSaveEdit, loadingCell,
-  isSelected, onToggleSelect, canPrint, nominalOrder,
+  isSelected, onToggleSelect, canPrint, nominalOrder, rowIndex, measureRow,
 }: {
   turma:          TurmaItem;
   isExpanded:     boolean;
@@ -567,6 +545,8 @@ function TurmaRow({
   canPrint: boolean;
   nominalOrder: NominalNameOrder;
   style?:         CSSProperties;
+  rowIndex: number;
+  measureRow: (node: HTMLTableRowElement | null) => void;
   detailHrefBase: string;
   secretariaBase: string;
   financeiro?:    FinanceiroTurmaStat | null;
@@ -579,7 +559,7 @@ function TurmaRow({
   isSelected:     boolean;
   onToggleSelect: (id: string) => void;
 }) {
-  const safeNome  = formatTurmaNomeHumano(turma.nome ?? turma.turma_codigo, turma.curso_nome);
+  const safeNome  = formatTurmaNomeHumano({ ...turma, compact: Boolean(turma.curso_nome && turma.turno && turma.turno !== "sem_turno") });
   const iniciais  = safeNome.substring(0, 2).toUpperCase();
   const isDraft   = turma.status_validacao === "rascunho";
   const signal    = computeHealth(turma, financeiro, pedagogico);
@@ -591,6 +571,8 @@ function TurmaRow({
 
   return (
     <tr
+      ref={measureRow}
+      data-index={rowIndex}
       className={`border-b border-border transition-colors group ${
         isSelected ? "bg-amber-50/50" : isDraft ? "bg-amber-50/30" : isExpanded ? "bg-muted" : "hover:bg-muted"
       }`}
@@ -615,10 +597,10 @@ function TurmaRow({
           </div>
           <div className="min-w-0 max-w-[260px] flex-1">
             {isDraft ? (
-              <span className="font-bold text-sm text-foreground block truncate">{safeNome}</span>
+              <span className="font-bold text-sm text-foreground block whitespace-normal [overflow-wrap:anywhere]">{safeNome}</span>
             ) : (
               <Link href={`${detailHrefBase}/${turma.id}`}
-                className="font-bold text-sm text-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:underline decoration-klasse-green/30 underline-offset-4 transition-colors block truncate"
+                className="font-bold text-sm text-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:underline decoration-klasse-green/30 underline-offset-4 transition-colors block whitespace-normal [overflow-wrap:anywhere]"
                 title={safeNome}
               >
                 {safeNome}
@@ -637,7 +619,7 @@ function TurmaRow({
       {/* Curso + Turno */}
       <td className="px-5 py-4">
         <div className="space-y-1">
-          <p className="text-sm font-medium text-foreground truncate">{turma.curso_nome || "Ensino Geral"}</p>
+          <p className="text-sm font-medium text-foreground whitespace-normal [overflow-wrap:anywhere]">{turma.curso_nome || "Ensino Geral"}</p>
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-muted-foreground">{turma.classe_nome || "—"}</span>
             <span className="text-muted-foreground">·</span>
@@ -1209,6 +1191,7 @@ export default function TurmasListClient({
         params.set("status", filters.status === "ativos" ? "ativo" : filters.status);
       }
       if (filters.curso !== "todos") params.set("curso_id", filters.curso);
+      if (filters.classe !== "todos") params.set("classe_id", filters.classe);
       if (busca.trim()) params.set("busca", busca.trim());
       params.set("limit", "100");
       if (academicYearId) params.set(ACADEMIC_YEAR_PARAM, academicYearId);
@@ -1336,8 +1319,10 @@ export default function TurmasListClient({
     const query = parseTurmaSearch(busca).value.toLowerCase();
     return items.filter((t) => {
       if (filters.curso !== "todos" && t.curso_id !== filters.curso) return false;
+      if (filters.classe !== "todos" && t.classe_id !== filters.classe) return false;
       if (query) {
         const haystack = [
+          formatTurmaNomeHumano(t),
           t.nome,
           t.turma_codigo,
           t.curso_nome,
@@ -1378,16 +1363,39 @@ export default function TurmasListClient({
 
   const filteredIds = useMemo(() => filteredItems.map(t => t.id), [filteredItems]);
 
-  // ── Cursos for filter dropdown ────────────────────────────────────────────
-  const cursos = useMemo(() => {
-    const map = new Map<string, string>();
-    items.forEach((t) => {
-      if (t.curso_id && t.curso_nome && !map.has(t.curso_id)) {
-        map.set(t.curso_id, t.curso_nome);
-      }
-    });
-    return Array.from(map.entries()).map(([id, nome]) => ({ id, nome }));
-  }, [items]);
+  // Catalogs are independent of the current turma filters and result page.
+  const [catalog, setCatalog] = useState<{ escolaId: string; cursos: FilterCatalogItem[]; classes: FilterCatalogItem[] } | null>(null);
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogRetry, setCatalogRetry] = useState(0);
+  useEffect(() => {
+    if (!escolaId) return;
+    const controller = new AbortController();
+    setCatalog(null);
+    setCatalogError(false);
+    const loadCatalog = async (endpoint: string) => {
+      const byId = new Map<string, FilterCatalogItem>();
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({ limit: "50" });
+        if (cursor) params.set("cursor", cursor);
+        const response = await fetch(buildEscolaUrl(escolaId, endpoint, params), { signal: controller.signal, cache: "no-store" });
+        const json = await response.json();
+        if (!response.ok || !json.ok || !Array.isArray(json.data)) throw new Error("Catálogo indisponível");
+        for (const item of json.data) if (item.id && item.nome) byId.set(item.id, item);
+        cursor = json.next_cursor || null;
+        if (cursor && seen.has(cursor)) throw new Error("Paginação do catálogo não avançou");
+        if (cursor) seen.add(cursor);
+      } while (cursor && !controller.signal.aborted);
+      return Array.from(byId.values());
+    };
+    void Promise.all([loadCatalog("/cursos"), loadCatalog("/classes")])
+      .then(([cursos, classes]) => { if (!controller.signal.aborted) setCatalog({ escolaId, cursos, classes }); })
+      .catch(() => { if (!controller.signal.aborted) setCatalogError(true); });
+    return () => controller.abort();
+  }, [escolaId, catalogRetry]);
+  const cursos = catalog && catalog.escolaId === escolaId ? catalog.cursos : [];
+  const classes = catalog && catalog.escolaId === escolaId ? catalog.classes : [];
 
   // ── Virtual rows (admin table only) ──────────────────────────────────────
   const displayRows = useMemo(() => {
@@ -1406,6 +1414,7 @@ export default function TurmasListClient({
     count:            displayRows.length,
     getScrollElement: () => scrollParentRef.current,
     estimateSize:     (i) => (displayRows[i]?.type === "expanded" ? 220 : 96),
+    getItemKey:       (index) => displayRows[index]?.key ?? index,
     overscan:         6,
   });
 
@@ -1448,6 +1457,10 @@ export default function TurmasListClient({
           onChange={handleFilterChange}
           adminMode={adminMode}
           cursos={cursos}
+          classes={classes}
+          catalogLoading={!catalog || catalog.escolaId !== escolaId}
+          catalogError={catalogError}
+          onRetryCatalog={() => setCatalogRetry(value => value + 1)}
           search={busca}
           onSearch={setBusca}
           viewMode={viewMode}
@@ -1585,7 +1598,7 @@ export default function TurmasListClient({
                         const inadimplencia = Number(fin?.inadimplenciaPct ?? 0);
 
                         return (
-                          <tr key={row.key} className="bg-muted/50" style={vs}>
+                          <tr key={row.key} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} className="bg-muted/50" style={vs}>
                             <td colSpan={7} className="px-5 py-4">
                               <div className="ml-11 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                                 {/* Status Operacional */}
@@ -1778,6 +1791,8 @@ export default function TurmasListClient({
                           financeiro={financeiroStats[row.turma.id]}
                           pedagogico={pedagogicoStats[row.turma.id]}
                           style={vs}
+                          rowIndex={virtualRow.index}
+                          measureRow={rowVirtualizer.measureElement}
                           editingCell={editingCell}
                           onStartEdit={(id, field) => setEditingCell({ id, field })}
                           onCancelEdit={() => setEditingCell(null)}
@@ -1835,7 +1850,7 @@ export default function TurmasListClient({
             </div>
             <div className="p-6">
               {escolaId ? (
-                <TurmaForm escolaId={escolaId} initialData={editingTurma}
+                <TurmaForm escolaId={escolaId} initialData={editingTurma} academicYearId={academicYearId}
                   onSuccess={() => { setShowForm(false); fetchData(); }} />
               ) : (
                 <p className="text-sm text-muted-foreground text-center py-4">
@@ -1854,7 +1869,7 @@ export default function TurmasListClient({
               <div>
                 <h3 className="font-bold text-lg text-foreground">Transferir alunos entre turmas</h3>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Origem: <span className="font-semibold text-foreground">{selectedTurmaForTransfer.nome ?? selectedTurmaForTransfer.turma_codigo}</span>
+                  Origem: <span className="font-semibold text-foreground">{formatTurmaNomeHumano(selectedTurmaForTransfer)}</span>
                   {" "}· {selectedTurmaForTransfer.ocupacao_atual ?? "—"} matrícula(s)
                 </p>
               </div>
@@ -1877,7 +1892,7 @@ export default function TurmasListClient({
                   <option value="">{transferCandidatesLoading ? "A carregar destinos..." : "Selecione a turma destino"}</option>
                   {transferTargetOptions.map((turma) => (
                     <option key={turma.id} value={turma.id}>
-                      {turma.nome ?? turma.turma_codigo}
+                      {formatTurmaNomeHumano(turma)}
                     </option>
                   ))}
                 </select>

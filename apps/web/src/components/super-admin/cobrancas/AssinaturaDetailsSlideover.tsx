@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { PLAN_NAMES, type PlanTier } from "@/config/plans";
 import { Spinner } from "@/components/ui/Spinner";
 import { Button } from "@/components/ui/Button";
+import SaasBillingWorkspace from "@/components/escola/configuracoes/SaasBillingWorkspace";
 import { X, Mail, CreditCard, AlertTriangle, FileText, Send } from "lucide-react";
 
 interface Props {
@@ -37,7 +38,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
         setLoading(true);
         const { data: ass, error } = await supabase
           .from("assinaturas")
-          .select("*, escolas:escola_id(nome, nif)")
+          .select("*, escolas:escola_id(nome, nif, tenant_type)")
           .eq("id", assinaturaId)
           .single();
 
@@ -62,7 +63,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
       setSaving(true);
       const res = await fetch(`/api/super-admin/billing/assinaturas/${assinaturaId}`, {
         method: "PATCH",
-        body: JSON.stringify({ plano, ciclo, valor_kz: valor, notas_internas: notas }),
+        body: JSON.stringify({ ...(plano !== data.plano || ciclo !== data.ciclo || valor !== data.valor_kz ? { plano, ciclo, valor_kz: valor } : {}), notas_internas: notas }),
       });
       if (!res.ok) throw new Error("Falha ao salvar");
       toast.success("Assinatura actualizada");
@@ -146,6 +147,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-6 space-y-8">
             
+            {data.escolas?.tenant_type === "k12" && <SaasBillingWorkspace key={assinaturaId} escolaId={data.escola_id} subscriptionId={assinaturaId} admin onUpdated={() => { setData((prev: any) => ({ ...prev, billing_first_due_on: prev.billing_first_due_on ?? true })); onUpdated(); }} />}
             {/* Secção 1: Comunicação */}
             <div className="space-y-3">
               <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-tight flex items-center gap-2">
@@ -177,7 +179,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-muted-foreground uppercase">Plano</label>
                   <select 
-                    value={plano} 
+                    value={plano} disabled={Boolean(data.billing_first_due_on)}
                     onChange={(e) => setPlano(e.target.value as any)}
                     className="w-full text-xs rounded-xl border-border bg-card p-2 focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold"
                   >
@@ -189,7 +191,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-muted-foreground uppercase">Ciclo</label>
                   <select 
-                    value={ciclo} 
+                    value={ciclo} disabled={Boolean(data.billing_first_due_on)}
                     onChange={(e) => setCiclo(e.target.value as any)}
                     className="w-full text-xs rounded-xl border-border bg-card p-2 focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold"
                   >
@@ -203,7 +205,7 @@ export default function AssinaturaDetailsSlideover({ assinaturaId, onClose, onUp
                 <label className="text-xs font-bold text-muted-foreground uppercase">Valor Customizado (Kz)</label>
                 <input 
                   type="number" 
-                  value={valor} 
+                  value={valor} disabled={Boolean(data.billing_first_due_on)}
                   onChange={(e) => setValor(Number(e.target.value))}
                   className="w-full text-sm font-mono font-bold rounded-xl border-border bg-card p-2 text-foreground"
                 />

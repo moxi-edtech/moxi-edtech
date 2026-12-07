@@ -18,6 +18,7 @@ type KlasseLifecycleReminderEmailProps = {
   title: string;
   previewText: string;
   centroNome: string;
+  organizationLabel?: string;
   message: string;
   actionUrl?: string | null;
   actionLabel?: string | null;
@@ -31,6 +32,7 @@ export function KlasseLifecycleReminderEmail({
   title,
   previewText,
   centroNome,
+  organizationLabel = "Centro",
   message,
   actionUrl,
   actionLabel = "Entrar no KLASSE",
@@ -60,7 +62,7 @@ export function KlasseLifecycleReminderEmail({
           </Heading>
 
           <Text style={{ color: "#475569", fontSize: "14px", lineHeight: "24px" }}>
-            Centro: <strong>{centroNome}</strong>
+            {organizationLabel}: <strong>{centroNome}</strong>
           </Text>
 
           <Section style={{ backgroundColor: "#f8fafc", padding: "16px", borderRadius: "12px", margin: "20px 0", border: "1px solid #f1f5f9" }}>

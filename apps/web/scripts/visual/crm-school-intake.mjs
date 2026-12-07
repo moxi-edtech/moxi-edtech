@@ -149,8 +149,16 @@ for(const viewport of [{width:390,height:844},{width:1280,height:900}]){
  await page.getByLabel("Escolher ficheiro").setInputFiles({name:"alunos-qa.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4 synthetic fixture")});
  await page.getByRole("button",{name:"Enviar ficheiro"}).click();
  await page.getByText("alunos-qa.pdf",{exact:true}).first().waitFor();
+ // The upload response renders the filename before handleUpload's finally clears
+ // uploading. Focus refresh deliberately ignores busy uploads; wait for the
+ // actual idle control, not just the filename, before simulating an external review.
+ await page.locator('button[aria-label="Actualizar acompanhamento"]:not(:disabled)').waitFor({state:"visible"});
+ assert.equal(uploads.length,1);
  uploads[0].status="rejeitado";uploads[0].rejection_reason="Envie a lista actualizada";
- await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+ await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).pathname==="/api/onboarding/acompanhar/"+a && response.request().method()==="GET" && response.ok()),
+   page.evaluate(()=>window.dispatchEvent(new Event("focus"))),
+ ]);
  await page.getByText("Tem 1 documento por corrigir",{exact:true}).waitFor();
  const docsPanel=page.locator("#documentos-implementacao");
  await docsPanel.getByText("Envie a lista actualizada",{exact:true}).waitFor();
