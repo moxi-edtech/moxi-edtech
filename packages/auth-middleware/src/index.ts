@@ -1,4 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
+import { createAuthRefreshFetch } from "./refresh-singleflight";
+export { createAuthRefreshFetch } from "./refresh-singleflight";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../../../types/supabase";
 
@@ -468,6 +470,9 @@ export function resolveSharedCookieOptions(params: {
   };
 }
 
+// Reuse a client only for the same request and response; never cache authorization across requests.
+const middlewareClients = new WeakMap<MiddlewareRequestLike, { response: MiddlewareResponseLike; client: SupabaseClient<Database>; url: string; key: string }>();
+
 export function createMiddlewareSupabaseClient(params: {
   request: MiddlewareRequestLike;
   response: MiddlewareResponseLike;
@@ -480,6 +485,8 @@ export function createMiddlewareSupabaseClient(params: {
   const url = String(params.supabaseUrl ?? "").trim();
   const key = String(params.supabaseAnonKey ?? "").trim();
   if (!url || !key) return null;
+  const existing = middlewareClients.get(params.request);
+  if (existing && existing.response === params.response && existing.url === url && existing.key === key) return existing.client;
 
   const cookieOptions = resolveSharedCookieOptions({
     nodeEnv: params.nodeEnv,
@@ -495,14 +502,14 @@ export function createMiddlewareSupabaseClient(params: {
     cookies: requestCookies,
   });
 
-  return createServerClient<Database>(url, key, {
+  const client = createServerClient<Database>(url, key, {
     cookieOptions,
     global: {
-      fetch: createSupabaseDebugFetch({
+      fetch: createAuthRefreshFetch(url, createSupabaseDebugFetch({
         label: "middleware_supabase_client",
         requestPath: params.request.nextUrl.pathname,
         cookies: requestCookies,
-      }),
+      })),
     },
     cookies: {
       getAll() {
@@ -515,6 +522,8 @@ export function createMiddlewareSupabaseClient(params: {
       },
     },
   });
+  middlewareClients.set(params.request, { response: params.response, client, url, key });
+  return client;
 }
 
 function normalizeTenantType(value: unknown): TenantType | null {
@@ -702,6 +711,12 @@ export async function readBearerPasswordRotationStatus(url: string, key: string,
   }));
 }
 
+export function isTransientAuthError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { status?: number; name?: string; code?: string };
+  return e.name === "AuthRetryableFetchError" || e.code === "conflict" || e.status === 409 || e.status === 429 || (typeof e.status === "number" && e.status >= 500);
+}
+
 export function passwordRotationBlocked(status: PasswordRotationStatus) {
   return status.required || status.session_stale;
 }
@@ -715,15 +730,21 @@ export async function checkPasswordRotationRequest(params: {
   supabaseAnonKey?: string;
 }): Promise<PasswordRotationStatus | null> {
   let result: PasswordRotationStatus | null = null;
+  // Only an explicitly checked JWT may satisfy both identities.
+  const token = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(params.authorization ?? "")?.[1];
   if (params.hasAuthCookie) {
     if (!params.cookieClient) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     const { data, error } = await params.cookieClient.auth.getSession();
+    if (error && isTransientAuthError(error)) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     if (error || !data.session) throw new Error("PASSWORD_ROTATION_SESSION_UNAVAILABLE");
+    // getSession supplies a token only. PostgREST validates the exact JWT.
+    if (token && token === data.session.access_token) {
+      if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+      return readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token);
+    }
     result = await readPasswordRotationStatus(params.cookieClient);
   }
-  // Opaque internal credentials are not Supabase JWTs; those endpoints must
-  // still validate their own credential. Never trust unverified token claims.
-  const token = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(params.authorization ?? "")?.[1];
+  // A different bearer must be checked independently of the cookie.
   if (token) {
     if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     const bearer = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token);

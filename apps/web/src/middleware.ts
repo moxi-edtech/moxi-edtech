@@ -790,13 +790,38 @@ async function resolveEscolaSlugMapping(
   return entry;
 }
 
+const MIDDLEWARE_RESPONSE_BUDGET_MS = 10_000;
+
 export async function middleware(request: NextRequest) {
+  const response = NextResponse.next();
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      runMiddleware(request, response),
+      new Promise<NextResponse>((resolve) => {
+        deadline = setTimeout(() => {
+          // Fail closed: never forward an unverified request or clear its session on timeout.
+          const headers = { 'Cache-Control': 'private, no-store', 'Retry-After': '30' };
+          const unavailable = isApiPath(request.nextUrl.pathname)
+            ? NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers })
+            : new NextResponse('Serviço temporariamente indisponível. Tente novamente.', { status: 503, headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' } });
+          applyResponseCookies(response, unavailable);
+          console.warn('[middleware] response budget exceeded', { path: request.nextUrl.pathname });
+          resolve(finalizeResponse(request, unavailable, resolveAllowedOrigin(request, request.headers.get('origin'))));
+        }, MIDDLEWARE_RESPONSE_BUDGET_MS);
+      }),
+    ]);
+  } finally {
+    if (deadline !== undefined) clearTimeout(deadline);
+  }
+}
+
+async function runMiddleware(request: NextRequest, response: NextResponse) {
   const { pathname } = request.nextUrl;
   const host = (request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '')
     .split(',')[0]
     .trim()
     .toLowerCase();
-  const response = NextResponse.next();
 
   // Before any signed tenant-cookie fast path or service-backed handler.
   // Internal jobs use their own secret and do not represent a browser user.
@@ -831,7 +856,9 @@ export async function middleware(request: NextRequest) {
           if (pathname.startsWith('/api/')) return finalizeResponse(request, NextResponse.json({ error: 'UNAUTHENTICATED' }, { status: 401 }), cors);
           return finalizeResponse(request, redirectToCentralAuthAfterCookieReset(request, response), cors);
         }
-        return finalizeResponse(request, NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } }), cors);
+        const unavailable = NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'private, no-store', 'Retry-After': '30' } });
+        applyResponseCookies(response, unavailable);
+        return finalizeResponse(request, unavailable, cors);
       }
     }
   }
@@ -846,13 +873,17 @@ export async function middleware(request: NextRequest) {
       const dest = !isRedirectPath(requestedUrl.pathname) && requestedUrl.pathname !== '/login'
         ? `${requestedUrl.pathname}${requestedUrl.search}`
         : getLandingPathByContext(fastAuthContext);
-      return NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      const redirectResponse = NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      applyResponseCookies(response, redirectResponse);
+      return redirectResponse;
     }
 
     console.info(`[Middleware:Web] Intercepted ${pathname} for host ${host}. Redirecting to Central Auth.`);
     const centralLogin = new URL(resolveUniversalLoginUrl(host));
     centralLogin.searchParams.set('redirect', resolveRequestedLoginReturnTo(request));
-    return NextResponse.redirect(centralLogin);
+    const redirectResponse = NextResponse.redirect(centralLogin);
+    applyResponseCookies(response, redirectResponse);
+    return redirectResponse;
   }
 
   if (isRedirectPath(pathname)) {
@@ -877,7 +908,9 @@ export async function middleware(request: NextRequest) {
               timestamp: new Date().toISOString(),
             })
           );
-          return NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+          const redirectResponse = NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      applyResponseCookies(response, redirectResponse);
+      return redirectResponse;
         }
       }
 
