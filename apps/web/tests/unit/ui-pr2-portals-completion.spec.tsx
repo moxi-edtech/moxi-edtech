@@ -63,6 +63,17 @@ test("financial workspace uses a single class-first pricing experience", () => {
   assert.match(pricing, /expected_updated_at/);
   assert.match(pricing, /create_only: true/);
   assert.doesNotMatch(pricing, /tabelas-mensalidade\/apply/);
+  assert.match(pricing, /<ReaplicarPrecoModal/);
+  assert.match(pricing, /<CalendarioCobrancaClient/);
+  const reprice = code("components/financeiro/ReaplicarPrecoModal.tsx");
+  assert.match(reprice, /token:preview\?\.token/);
+  const policy = code("app/escola/[id]/(portal)/admin/configuracoes/financeiro/page.tsx");
+  assert.match(policy, /Descontos e famílias/);
+  assert.match(policy, /Atrasos e acesso/);
+  assert.match(policy, /saveDisabled=\{saving \|\| loading \|\| !!loadError/);
+  const policyRoute = code("app/api/escola/[id]/admin/configuracoes/financeiro/route.ts");
+  assert.doesNotMatch(policyRoute, /valor_mensalidade:\s*0/);
+  assert.doesNotMatch(policyRoute, /valor_matricula:\s*0/);
 });
 
 test("admin communications retains provider actions and pairs every form label with its control", () => {
