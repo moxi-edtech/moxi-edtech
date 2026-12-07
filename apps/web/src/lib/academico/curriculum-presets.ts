@@ -28,6 +28,7 @@ export type CurriculumKey =
   | "tec_informatica_gestao"
   | "tec_recursos_humanos"
   | "tec_secretariado"
+  | "tec_comunicacao_social"
   | "tec_financas"
   | "tec_comercio"
   | "tec_saude_analises"
@@ -412,6 +413,22 @@ export const CURRICULUM_PRESETS: Record<CurriculumKey, CurriculumDisciplineBluep
     d("Org. e Gestão de RH", "12ª Classe", 4, "TECNICA"),
     d("Projecto Tecnológico", "12ª Classe", 4, "TECNICA", { tipo: "projeto" }),
 
+    d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
+    d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
+  ],
+
+  // Modelo parcial declarado pelo Colégio Zinga; horas/componentes provisórios.
+  // PAP é um acto de conclusão profissional, não uma disciplina da matriz.
+  tec_comunicacao_social: [
+    d("Geografia", "12ª Classe", 2, "CIENTIFICA"),
+    d("Legislação, Ética e Deontologia Profissional", "12ª Classe", 3, "TECNICA"),
+    d("Teoria e Prática de Jornalismo", "12ª Classe", 4, "TECNICA"),
+    d("Laboratório Multimédia", "12ª Classe", 4, "TECNICA"),
+    d("Design e Comunicação Visual", "12ª Classe", 3, "TECNICA"),
+    d("Teoria e Técnicas de Comunicação", "12ª Classe", 3, "TECNICA"),
+    d("Assessoria de Comunicação e Imagem", "12ª Classe", 3, "TECNICA"),
+    d("Arte e Literatura Angolana", "12ª Classe", 2, "SOCIO_CULTURAL"),
+    d("Atelier de Jornalismo", "12ª Classe", 2, "TECNICA", { tipo: "eletivo" }),
     d("Projecto Tecnológico", "13ª Classe", 8, "TECNICA", { tipo: "projeto" }),
     d("Estágio Curricular", "13ª Classe", 20, "TECNICA", { tipo: "estagio" }),
   ],
@@ -1472,6 +1489,14 @@ const META_INFO: Record<CurriculumKey, Omit<CurriculumPresetMeta, "classes" | "s
     course_code: "TRH",
     badge: "Técnico",
     description: "Gestão de pessoas",
+  },
+  tec_comunicacao_social: {
+    key: "tec_comunicacao_social",
+    label: "Médio Técnico de Comunicação Social",
+    course_code: "COMS",
+    badge: "Provisório",
+    description: "Modelo provisório: 12ª e 13ª classes declaradas; cargas e componentes de formação por confirmar. 10ª e 11ª ainda sem matriz.",
+    recommended: false,
   },
   tec_secretariado: {
     key: "tec_secretariado",
