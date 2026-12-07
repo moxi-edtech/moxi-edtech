@@ -412,7 +412,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
   return (
     <div className="pt-5 sm:pt-8">
-<div id="admissao-formulario" className="mx-3 max-w-4xl overflow-hidden rounded-[1.5rem] border border-emerald-950/10 bg-white shadow-[0_24px_60px_rgba(45,34,12,0.1)] sm:mx-4 sm:rounded-[2rem] lg:mx-auto">
+      <div id="admissao-formulario" className="mx-3 max-w-4xl overflow-hidden rounded-xl border border-border bg-card shadow-sm sm:mx-4 lg:mx-auto">
         {/* Header */}
         <div className="relative overflow-hidden bg-[#092617] px-5 py-6 text-white sm:px-8 sm:py-10">
           <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full opacity-30 blur-3xl" style={{ backgroundColor: primaryColor }} />
