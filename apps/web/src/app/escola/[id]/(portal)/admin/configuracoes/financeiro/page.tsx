@@ -1,19 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ModalShell } from "@/components/ui/ModalShell";
 import { useParams, usePathname } from "next/navigation";
 import { 
   Wallet, 
   CalendarClock, 
   Percent, 
   AlertTriangle, 
-  Landmark, 
   Lock 
 } from "lucide-react";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 import { useToast } from "@/components/feedback/FeedbackSystem";
-import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
 
 // --- TYPES ---
@@ -44,8 +44,7 @@ const DEFAULT_CONFIG: FinanceiroConfig = {
 export default function FinanceiroConfiguracoesPage() {
   const params = useParams() as { id?: string };
   const escolaId = params?.id;
-  const { escolaSlug } = useEscolaId();
-  const escolaParam = escolaSlug || escolaId;
+  const escolaParam = escolaId;
   const baseRaw = "/admin/configuracoes";
   const pathname = usePathname();
   const base = buildContextualPortalHref(escolaParam, baseRaw, pathname);
@@ -56,6 +55,14 @@ export default function FinanceiroConfiguracoesPage() {
   // --- STATE ---
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [familyError, setFamilyError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [saved, setSaved] = useState<FinanceiroConfig | null>(null);
+  const [tab, setTab] = useState<"cobranca" | "descontos" | "atrasos">("cobranca");
+  const [familyModal, setFamilyModal] = useState(false);
+  const dirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(config);
+  const valid = [config.multa_atraso_percent, config.juros_diarios_percent, config.desconto_familiar_2_filhos, config.desconto_familiar_3_filhos].every(n=>Number.isFinite(n)&&n>=0&&n<=100);
   const [config, setConfig] = useState<FinanceiroConfig>(DEFAULT_CONFIG);
   const [familyGroups, setFamilyGroups] = useState<FamilyGroup[]>([]);
   const [familyStudents, setFamilyStudents] = useState<FamilyStudent[]>([]);
@@ -70,10 +77,10 @@ export default function FinanceiroConfiguracoesPage() {
     if (!escolaParam) return;
     const response = await fetch(`/api/escola/${escolaParam}/admin/financeiro/agregados-familiares`, { cache: "no-store" });
     const json = await response.json().catch(() => null);
-    if (response.ok && json?.ok) {
-      setFamilyGroups(json.agregados ?? []);
-      setFamilyStudents(json.alunos ?? []);
-    }
+    if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível carregar as famílias.");
+    setFamilyGroups(json.agregados ?? []);
+    setFamilyStudents(json.alunos ?? []);
+    setFamilyError("");
   };
 
   // --- FETCH ---
@@ -81,6 +88,7 @@ export default function FinanceiroConfiguracoesPage() {
     let cancelled = false;
     async function load() {
       if (!escolaParam) return;
+      setLoading(true); setLoadError(""); setSaved(null);
       try {
         const res = await fetch(`/api/escola/${escolaParam}/admin/configuracoes/financeiro`, {
           cache: "no-store",
@@ -90,25 +98,22 @@ export default function FinanceiroConfiguracoesPage() {
         if (cancelled) return;
 
         if (!res.ok) {
-          if (res.status === 404) {
-            setLoading(false);
-            return;
-          }
           throw new Error(json?.error || "Falha ao carregar financeiro");
         }
 
-        if (json?.data) setConfig(json.data);
+        if (!json?.ok || !json?.data) throw new Error("Política financeira indisponível.");
+        setConfig(json.data); setSaved(json.data);
       } catch (error) {
-        console.error("Erro ao carregar financeiro", error);
-        // Mantém default silenciosamente ou avisa
+        if (!cancelled) setLoadError(error instanceof Error ? error.message : "Não foi possível carregar a política.");
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
     load();
-    void loadFamilyGroups();
+    setFamilyGroups([]); setFamilyStudents([]); setFamilyError("");
+    void loadFamilyGroups().catch(e => { if (!cancelled) setFamilyError(String(e.message ?? e)); });
     return () => { cancelled = true; };
-  }, [escolaParam]);
+  }, [escolaParam, reload]);
 
   const handleFamilySave = async () => {
     if (!escolaParam || !familyStudentId || (!familyGroupId && !familyName.trim())) return;
@@ -124,6 +129,7 @@ export default function FinanceiroConfiguracoesPage() {
       setFamilyName("");
       setFamilyPhone("");
       setFamilyStudentId("");
+      setFamilyModal(false);
       await loadFamilyGroups();
       const applied = Number(json.aplicacao?.mensalidades_atualizadas ?? 0);
       setFamilyFeedback(applied > 0 ? `${applied} mensalidade(s) pendente(s) recalculada(s).` : "Associação guardada; não havia mensalidades pendentes para recalcular.");
@@ -161,7 +167,7 @@ export default function FinanceiroConfiguracoesPage() {
 
   // --- HANDLERS ---
   const handleSave = async () => {
-    if (!escolaParam) return;
+    if (!escolaParam || !saved || !dirty || !valid || saving || loadError) return;
     setSaving(true);
     
     const promise = fetch(`/api/escola/${escolaParam}/admin/configuracoes/financeiro`, {
@@ -170,7 +176,7 @@ export default function FinanceiroConfiguracoesPage() {
       body: JSON.stringify(config),
     }).then(async (res) => {
       const json = await res.json().catch(() => null);
-      if (!res.ok) {
+      if (!res.ok || !json?.ok) {
         const detail = json?.error || (res.status === 404
           ? "Endpoint financeiro indisponível."
           : "Falha ao salvar");
@@ -197,10 +203,11 @@ export default function FinanceiroConfiguracoesPage() {
     try {
       await promise;
       dismiss(tid);
-      success("Política financeira atualizada.");
+      setSaved(config);
+      success("Política financeira actualizada.");
     } catch (err) {
       dismiss(tid);
-      error("Erro ao salvar regras.");
+      error(err instanceof Error ? err.message : "Erro ao guardar regras.");
       console.error(err);
     } finally {
       setSaving(false);
@@ -210,32 +217,33 @@ export default function FinanceiroConfiguracoesPage() {
   return (
     <ConfigSystemShell
       escolaId={escolaParam ?? ""}
-      title="Financeiro · Políticas de Cobrança"
-      subtitle="Defina as regras globais de pagamentos, multas e restrições."
+      title="Política financeira"
+      subtitle="Defina quando cobrar, os descontos para famílias e como tratar atrasos."
       menuItems={menuItems}
       showInternalMenu={false}
       embedded
       backHref={base}
-      prevHref={buildContextualPortalHref(escolaParam, `${baseRaw}/turmas`, pathname)}
-      nextHref={buildContextualPortalHref(escolaParam, `${baseRaw}/fluxos`, pathname)}
-      testHref={buildContextualPortalHref(escolaParam, `${baseRaw}/sandbox`, pathname)}
       onSave={handleSave}
-      saveDisabled={saving}
+      customSaveLabel={saving ? "A guardar…" : "Guardar política"}
+      saveDisabled={saving || loading || !!loadError || !dirty || !valid}
     >
       {loading ? (
          <div className="py-12 text-center text-sm text-muted-foreground">Carregando dados financeiros...</div>
-      ) : (
-        <div className="space-y-6">
+      ) : loadError ? (<div role="alert" className="space-y-3"><p className="text-red-600">{loadError}</p><button type="button" onClick={()=>setReload(n=>n+1)} className="rounded-xl border border-border px-4 py-2 text-sm">Tentar novamente</button></div>) : (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-muted-foreground">{dirty ? "Alterações por guardar" : "Política guardada"}</span><Link className="rounded-xl border border-border px-3 py-2 text-sm font-medium" href={buildContextualPortalHref(escolaParam, "/financeiro/tabelas-mensalidade", pathname)}>Ver propinas e preços</Link></div>
+          <nav aria-label="Política financeira" className="flex flex-wrap gap-2 border-b border-border pb-3">{([{id:"cobranca",label:"Cobrança"},{id:"descontos",label:"Descontos e famílias"},{id:"atrasos",label:"Atrasos e acesso"}] as const).map(t=><button key={t.id} type="button" aria-pressed={tab===t.id} onClick={()=>setTab(t.id)} className={tab===t.id?"rounded-xl border border-klasse-gold/40 bg-klasse-gold/10 px-3 py-2 text-sm font-semibold":"rounded-xl border border-border px-3 py-2 text-sm"}>{t.label}</button>)}</nav>
+          {tab==="cobranca" && <>
           
           {/* CARD 1: REGRAS GERAIS */}
           <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
             <div className="flex items-center gap-2 mb-6 border-b border-border pb-4">
-              <div className="rounded-lg bg-emerald-100 p-2 text-emerald-700">
+              <div className="rounded-xl bg-emerald-100 p-2 text-emerald-700">
                 <Wallet className="h-5 w-5" />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-foreground">Regras de Cobrança</h3>
-                <p className="text-xs text-muted-foreground">Padrões aplicados a todas as mensalidades.</p>
+                <p className="text-xs text-muted-foreground">Valores padrão da escola; uma regra específica de classe pode ter condições próprias.</p>
               </div>
             </div>
 
@@ -250,9 +258,9 @@ export default function FinanceiroConfiguracoesPage() {
                 <select
                   value={config.dia_vencimento_padrao}
                   onChange={(e) => setConfig({ ...config, dia_vencimento_padrao: Number(e.target.value) })}
-                  className="w-full rounded-lg border-border bg-muted text-sm font-medium text-foreground focus:border-amber focus:ring-amber"
+                  className="w-full rounded-xl border-border bg-muted text-sm font-medium text-foreground focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
                 >
-                  {[1, 5, 10, 15, 20, 25, 30].map(d => (
+                  {Array.from({length:31},(_,i)=>i+1).map(d => (
                     <option key={d} value={d}>Dia {d}</option>
                   ))}
                 </select>
@@ -269,10 +277,10 @@ export default function FinanceiroConfiguracoesPage() {
                 </label>
                 <div className="relative">
                   <input
-                    type="number"
+                    type="number" min="0" max="100" step="0.01"
                     value={config.multa_atraso_percent}
                     onChange={(e) => setConfig({ ...config, multa_atraso_percent: Number(e.target.value) })}
-                    className="w-full rounded-lg border-border pl-3 pr-8 text-sm font-semibold text-foreground focus:border-amber focus:ring-amber"
+                    className="w-full rounded-xl border-border pl-3 pr-8 text-sm font-semibold text-foreground focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
                   />
                   <span className="absolute right-3 top-2.5 text-xs font-bold text-muted-foreground">%</span>
                 </div>
@@ -290,10 +298,10 @@ export default function FinanceiroConfiguracoesPage() {
                 <div className="relative">
                   <input
                     type="number"
-                    step="0.01"
+                    step="0.01" min="0" max="100"
                     value={config.juros_diarios_percent}
                     onChange={(e) => setConfig({ ...config, juros_diarios_percent: Number(e.target.value) })}
-                    className="w-full rounded-lg border-border pl-3 pr-8 text-sm font-semibold text-foreground focus:border-amber focus:ring-amber"
+                    className="w-full rounded-xl border-border pl-3 pr-8 text-sm font-semibold text-foreground focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
                   />
                   <span className="absolute right-3 top-2.5 text-xs font-bold text-muted-foreground">%</span>
                 </div>
@@ -304,7 +312,8 @@ export default function FinanceiroConfiguracoesPage() {
             </div>
           </div>
 
-          {/* CARD 2: POLÍTICA DE INADIMPLÊNCIA */}
+          <div className="rounded-xl border border-border bg-muted p-4 text-sm"><p className="font-semibold">Resumo da cobrança</p><p className="mt-1">Vencimento: dia {config.dia_vencimento_padrao} · Multa: {config.multa_atraso_percent}% · Juros diários: {config.juros_diarios_percent}%</p><p className="mt-2 text-xs text-muted-foreground">Zero desactiva a respectiva taxa. Os valores específicos continuam na área Propinas e preços.</p></div></>}
+          {tab==="descontos" && <>
           <div className="rounded-xl border border-emerald-100 bg-emerald-50/30 p-6">
             <div className="flex items-start gap-4">
               <div className="rounded-full bg-emerald-100 p-2 text-emerald-700">
@@ -313,8 +322,7 @@ export default function FinanceiroConfiguracoesPage() {
               <div className="flex-1">
                 <h3 className="text-sm font-bold text-foreground">Benefício para irmãos</h3>
                 <p className="mt-1 text-xs text-foreground/80">
-                  Identifica irmãos pelo telefone do encarregado e aplica a maior faixa configurada às mensalidades pendentes.
-                  Descontos manuais e pagamentos já feitos são preservados.
+                  Aplica o benefício aos alunos associados explicitamente à mesma família. O telefone não activa descontos sozinho.
                 </p>
                 <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
                   {[2, 3].map((minimum) => {
@@ -330,7 +338,7 @@ export default function FinanceiroConfiguracoesPage() {
                             step="0.5"
                             value={config[key]}
                             onChange={(e) => setConfig({ ...config, [key]: Number(e.target.value) })}
-                            className="w-full rounded-lg border-border bg-card pl-3 pr-8 text-sm font-semibold text-foreground focus:border-ring focus:ring-ring"
+                            className="w-full rounded-xl border-border bg-card pl-3 pr-8 text-sm font-semibold text-foreground focus:border-ring focus:ring-ring"
                           />
                           <span className="absolute right-3 top-2.5 text-xs font-bold text-muted-foreground">%</span>
                         </div>
@@ -338,7 +346,7 @@ export default function FinanceiroConfiguracoesPage() {
                     );
                   })}
                 </div>
-                <p className="mt-3 text-[10px] text-muted-foreground">Exemplo: 5% para duas crianças e 10% para três ou mais.</p>
+                <p className="mt-3 text-[10px] text-muted-foreground">Zero desactiva o benefício da faixa. Guardar a política pode recalcular mensalidades elegíveis.</p>
               </div>
             </div>
           </div>
@@ -351,25 +359,28 @@ export default function FinanceiroConfiguracoesPage() {
               </div>
               <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-bold text-muted-foreground">{familyGroups.length} agregado(s)</span>
             </div>
-            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-              <select value={familyGroupId} onChange={(e) => setFamilyGroupId(e.target.value)} className="rounded-lg border-border text-sm">
+            {familyError && <p role="alert" className="mt-3 text-sm text-red-600">{familyError}</p>}
+            <button type="button" disabled={!!familyError || familySaving} onClick={()=>{setFamilyGroupId("");setFamilyStudentId("");setFamilyName("");setFamilyPhone("");setFamilyModal(true);}} className="mt-4 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Associar aluno</button>
+            <ModalShell open={familyModal} title="Associar aluno à família" onClose={()=>{if(!familySaving)setFamilyModal(false);}} mobileFullscreen>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <select aria-label="Família" value={familyGroupId} onChange={(e) => setFamilyGroupId(e.target.value)} className="rounded-xl border-border text-sm">
                 <option value="">Novo agregado familiar</option>
                 {familyGroups.map((group) => <option key={group.id} value={group.id}>{group.nome}</option>)}
               </select>
-              <select value={familyStudentId} onChange={(e) => setFamilyStudentId(e.target.value)} className="rounded-lg border-border text-sm">
+              <select aria-label="Aluno" value={familyStudentId} onChange={(e) => setFamilyStudentId(e.target.value)} className="rounded-xl border-border text-sm">
                 <option value="">Selecionar aluno</option>
                 {familyStudents.filter((student) => !assignedStudentIds.has(student.id)).map((student) => <option key={student.id} value={student.id}>{student.nome_completo || student.nome}</option>)}
               </select>
-              {!familyGroupId && <input value={familyName} onChange={(e) => setFamilyName(e.target.value)} placeholder="Nome do encarregado / família" className="rounded-lg border-border text-sm" />}
-              {!familyGroupId && <input value={familyPhone} onChange={(e) => setFamilyPhone(e.target.value)} placeholder="Telefone de referência (opcional)" className="rounded-lg border-border text-sm" />}
+              {!familyGroupId && <input value={familyName} onChange={(e) => setFamilyName(e.target.value)} placeholder="Nome do encarregado / família" className="rounded-xl border-border text-sm" />}
+              {!familyGroupId && <input value={familyPhone} onChange={(e) => setFamilyPhone(e.target.value)} placeholder="Telefone de referência (opcional)" className="rounded-xl border-border text-sm" />}
             </div>
-            <button type="button" onClick={() => void handleFamilySave()} disabled={familySaving || !familyStudentId || (!familyGroupId && !familyName.trim())} className="mt-4 rounded-lg bg-emerald px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+            <button type="button" onClick={() => void handleFamilySave()} disabled={familySaving || !familyStudentId || (!familyGroupId && !familyName.trim())} className="mt-4 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
               {familySaving ? "A associar..." : "Associar aluno ao agregado"}
-            </button>
+            </button></ModalShell>
             {familyFeedback ? <p className="mt-3 text-xs font-semibold text-emerald-700">{familyFeedback}</p> : null}
             <div className="mt-5 grid gap-3 md:grid-cols-2">
               {familyGroups.map((group) => (
-                <div key={group.id} className="rounded-lg border border-border bg-muted p-3">
+                <div key={group.id} className="rounded-xl border border-border bg-muted p-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-bold text-foreground">{group.nome}</p>
                     {group.telefone ? <span className="text-[10px] text-muted-foreground">{group.telefone}</span> : null}
@@ -378,7 +389,7 @@ export default function FinanceiroConfiguracoesPage() {
                     {(group.financeiro_agregados_membros ?? []).map((member) => (
                       <div key={member.aluno_id} className="flex items-center justify-between gap-2 text-[11px] text-foreground/80">
                         <span>{member.alunos?.nome_completo || member.alunos?.nome || "Aluno"}</span>
-                        <button type="button" onClick={() => void handleFamilyRemove(group.id, member.aluno_id)} className="font-semibold text-rose-600 hover:text-rose-700">Remover</button>
+                        <button type="button" disabled={familySaving} onClick={() => {if(window.confirm("Remover este aluno da família e recalcular o benefício?")) void handleFamilyRemove(group.id, member.aluno_id);}} className="font-semibold text-rose-600 hover:text-rose-700">Remover</button>
                       </div>
                     ))}
                     {!group.financeiro_agregados_membros?.length ? <p className="text-[10px] text-muted-foreground">Sem alunos associados.</p> : null}
@@ -388,7 +399,8 @@ export default function FinanceiroConfiguracoesPage() {
             </div>
           </div>
 
-          {/* CARD 3: POLÍTICA DE INADIMPLÊNCIA */}
+          </>}
+          {tab==="atrasos" && <>
           <div className="rounded-xl border border-red-100 bg-red-50/30 p-6">
             <div className="flex items-start gap-4">
               <div className="rounded-full bg-red-100 p-2 text-red-600">
@@ -401,7 +413,7 @@ export default function FinanceiroConfiguracoesPage() {
                   {/* Toggle Switch */}
                   <label className="relative inline-flex cursor-pointer items-center">
                     <input 
-                      type="checkbox" 
+                      type="checkbox" aria-label="Restringir acesso por atraso superior a 30 dias"
                       className="peer sr-only"
                       checked={config.bloquear_inadimplentes}
                       onChange={(e) => setConfig({ ...config, bloquear_inadimplentes: e.target.checked })}
@@ -414,29 +426,16 @@ export default function FinanceiroConfiguracoesPage() {
                   Se ativado, alunos com mensalidades vencidas há mais de 30 dias terão o acesso ao Portal do Aluno bloqueado automaticamente.
                 </p>
                 {config.bloquear_inadimplentes && (
-                  <div className="mt-3 inline-flex items-center gap-2 rounded-md bg-red-100 px-3 py-1.5 text-xs font-medium text-red-800">
+                  <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-red-100 px-3 py-1.5 text-xs font-medium text-red-800">
                     <AlertTriangle className="h-3 w-3" />
-                    Modo rigoroso ativado. Certifique-se que isso está no contrato.
+                    Restrição de acesso activada.
                   </div>
                 )}
               </div>
             </div>
           </div>
 
-          {/* CARD 3: INFO SOBRE MENSALIDADES */}
-          <div className="rounded-xl border border-border bg-muted p-6">
-            <div className="flex items-center gap-4">
-              <div className="rounded-lg bg-card p-2 shadow-sm ring-1 ring-ring text-foreground/80">
-                <Landmark className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-foreground">Mensalidades & Emolumentos</h3>
-                <p className="text-xs text-muted-foreground">
-                  Configure preços e catálogo na aba dedicada do menu.
-                </p>
-              </div>
-            </div>
-          </div>
+          </>}
 
         </div>
       )}
