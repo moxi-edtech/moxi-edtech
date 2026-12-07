@@ -28,7 +28,15 @@ export async function POST(request: Request) {
     const user = auth.user;
     if (authError || !user?.email) return reply(401, { error: "Sessão inválida. Entre novamente." });
     const state = await readPasswordRotationStatus(supabase);
-    if (!state.required) return reply(200, { ok: true, notRequired: true, sessionStale: state.session_stale });
+    if (state.session_stale) return reply(401, { error: "Sessão inválida. Solicite um novo link." });
+    if (!state.required) {
+      if (input.mode !== "recovery") return reply(200, { ok: true, notRequired: true, sessionStale: false });
+      const changed = await supabase.auth.updateUser({ password: input.next });
+      if (changed.error) return reply(400, { error: "Não foi possível alterar a senha. Verifique os requisitos ou solicite um novo link." });
+      const revoked = await supabase.auth.signOut({ scope: "global" }).catch(() => null);
+      if (!revoked || revoked.error) return reply(503, { passwordChanged: true, error: "A senha foi alterada, mas não foi possível confirmar o encerramento das sessões. Entre novamente ou contacte o suporte." });
+      return reply(200, { ok: true, reauthenticate: true });
+    }
     if (!state.generation) return reply(503, { error: "Não foi possível validar o acesso." });
 
     const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
