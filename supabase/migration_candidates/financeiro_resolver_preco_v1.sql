@@ -12,7 +12,20 @@ BEGIN
  END IF;
  IF EXISTS(SELECT 1 FROM public.financeiro_tabelas f JOIN public.classes c ON c.id=f.classe_id
  JOIN public.anos_letivos y ON y.id=c.ano_letivo_id
- WHERE y.escola_id IS DISTINCT FROM f.escola_id OR y.ano IS DISTINCT FROM f.ano_letivo) THEN
+ WHERE (y.escola_id IS DISTINCT FROM f.escola_id OR y.ano IS DISTINCT FROM f.ano_letivo)
+ AND NOT (
+   y.escola_id=f.escola_id AND y.ano>f.ano_letivo
+   AND c.escola_id=f.escola_id AND c.curso_id=f.curso_id
+   AND EXISTS (
+     SELECT 1 FROM public.anos_letivos old_y
+     JOIN public.turmas t ON t.escola_id=old_y.escola_id AND t.ano_letivo=old_y.ano AND t.session_id=old_y.id
+     JOIN public.matriculas m ON m.escola_id=t.escola_id AND m.turma_id=t.id AND m.session_id=old_y.id AND m.ano_letivo=old_y.ano
+     JOIN public.candidaturas a ON a.escola_id=m.escola_id AND a.matricula_id=m.id AND a.ano_letivo=old_y.ano
+     WHERE old_y.id=f.session_id AND old_y.escola_id=f.escola_id AND old_y.ano=f.ano_letivo AND old_y.ativo=false
+       AND t.curso_id=f.curso_id AND t.classe_id=f.classe_id AND a.classe_id=f.classe_id
+       AND a.status='matriculado' AND a.dados_candidato->'pagamento'->>'financeiro_tabela_id'=f.id::text
+   )
+ )) THEN
   RAISE EXCEPTION 'PRICING_CLASS_YEAR_RECONCILIATION_REQUIRED' USING ERRCODE='23514';
  END IF;
 END $$;
@@ -28,7 +41,20 @@ AS $resolver$
  AND (f.classe_id=p_classe_id OR f.classe_id IS NULL)
  AND EXISTS (SELECT 1 FROM public.anos_letivos y WHERE y.escola_id=f.escola_id AND y.ano=f.ano_letivo AND y.id=f.session_id)
  AND (p_curso_id IS NULL OR EXISTS(SELECT 1 FROM public.cursos c WHERE c.id=p_curso_id AND c.escola_id=p_escola_id))
- AND (p_classe_id IS NULL OR EXISTS(SELECT 1 FROM public.classes c WHERE c.id=p_classe_id AND c.escola_id=p_escola_id AND (p_curso_id IS NULL OR c.curso_id=p_curso_id) AND (c.ano_letivo_id IS NULL OR c.ano_letivo_id=f.session_id)))
+ -- Historical classes were sometimes reused in a later session. The old
+ -- exact price remains readable only in its original, now inactive year,
+ -- with an actual matching historical turma. Never fall back across years
+ -- or relax the guard on new writes.
+ AND (p_classe_id IS NULL OR EXISTS(
+   SELECT 1 FROM public.classes c
+   WHERE c.id=p_classe_id AND c.escola_id=p_escola_id AND (p_curso_id IS NULL OR c.curso_id=p_curso_id)
+   AND (c.ano_letivo_id IS NULL OR c.ano_letivo_id=f.session_id OR (
+      f.classe_id=p_classe_id AND f.curso_id=p_curso_id AND c.curso_id=f.curso_id
+      AND EXISTS(SELECT 1 FROM public.anos_letivos cy WHERE cy.id=c.ano_letivo_id AND cy.escola_id=f.escola_id AND cy.ano>f.ano_letivo)
+      AND EXISTS(SELECT 1 FROM public.anos_letivos old_y JOIN public.turmas t ON t.escola_id=old_y.escola_id AND t.ano_letivo=old_y.ano AND t.session_id=old_y.id
+        WHERE old_y.id=f.session_id AND old_y.escola_id=f.escola_id AND old_y.ano=f.ano_letivo AND old_y.ativo=false AND t.curso_id=f.curso_id AND t.classe_id=f.classe_id)
+   ))
+ ))
  ORDER BY CASE WHEN f.curso_id IS NOT NULL AND f.classe_id IS NOT NULL THEN 1
  WHEN f.classe_id IS NOT NULL THEN 2 WHEN f.curso_id IS NOT NULL THEN 3 ELSE 4 END
  LIMIT 1
