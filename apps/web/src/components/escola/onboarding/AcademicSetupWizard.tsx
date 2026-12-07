@@ -284,6 +284,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const [sessaoAtiva, setSessaoAtiva] = useState<AcademicSession | null>(null);
   const [periodos, setPeriodos] = useState<Periodo[]>([]);
   const [creatingSession, setCreatingSession] = useState(false);
+  const [savingPreferences, setSavingPreferences] = useState(false);
+  const preferencesInFlight = useRef(false);
 
   // --- TEMPLATES ---
   const [templates, setTemplates] = useState<Database['public']['Tables']['calendario_templates']['Row'][]>([]);
@@ -336,7 +338,20 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   }, [supabase]);
 
   useEffect(() => {
-    if (anoLetivo < 2026) return;
+    if (anoLetivo < 2026) {
+      if (officialPreviewId || periodosConfig.length === 0) {
+        setOfficialPreviewId(null);
+        setSelectedTemplateId(null);
+        setDataInicio(`${anoLetivo}-09-01`);
+        setDataFim(`${anoLetivo + 1}-07-31`);
+        setPeriodosConfig([
+          { numero: 1, data_inicio: `${anoLetivo}-09-01`, data_fim: `${anoLetivo}-12-19`, trava_notas_em: "" },
+          { numero: 2, data_inicio: `${anoLetivo + 1}-01-05`, data_fim: `${anoLetivo + 1}-04-10`, trava_notas_em: "" },
+          { numero: 3, data_inicio: `${anoLetivo + 1}-04-13`, data_fim: `${anoLetivo + 1}-07-31`, trava_notas_em: "" },
+        ]);
+      }
+      return;
+    }
     let cancelled = false;
     setOfficialPreviewId(null);
     setPeriodosConfig([]);
@@ -724,21 +739,25 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   };
 
   const handleSavePreferences = async () => {
-    if (!isContextReady) return false;
+    if (!isContextReady || preferencesInFlight.current) return false;
     const contextKey = escolaContextId;
     if (!contextKey) return false;
-    const tid = toast({ variant: "syncing", title: "Salvando regras...", duration: 0 });
+    preferencesInFlight.current = true;
+    setSavingPreferences(true);
+    const tid = toast({ variant: "syncing", title: "A guardar regras...", duration: 0 });
     try {
       const r = await fetch(`/api/escola/${escolaParam}/admin/configuracoes/avaliacao-frequencia`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ frequencia_modelo: frequenciaModelo, frequencia_min_percent: frequenciaMinPercent, modelo_avaliacao: modeloAvaliacao, avaliacao_config: avaliacaoConfig })
       });
-      if (!r.ok) throw new Error("Erro");
+      const result = await r.json().catch(() => null);
+      if (!r.ok || result?.ok !== true) throw new Error(result?.error || "Não foi possível guardar as regras.");
       await refreshSetupGuide(contextKey);
       dismiss(tid);
       success("Regras salvas.");
       return true;
-    } catch (e: any) { dismiss(tid); error("Falha ao salvar"); return false; }
+    } catch (e: any) { dismiss(tid); error(e?.message || "Não foi possível guardar as regras."); return false; }
+    finally { preferencesInFlight.current = false; setSavingPreferences(false); }
   };
 
   const handleApplyCurriculumPreset = async () => {
@@ -1357,7 +1376,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         </div>
 
         <div className="flex items-center justify-between border-t border-border bg-muted px-8 py-5">
-          <button onClick={() => step > 1 && setStep(p => p - 1)} disabled={step === 1 || applyingPreset || finalizing || showFinalSuccess} className="flex items-center gap-2 text-sm font-semibold text-foreground/80 hover:text-foreground disabled:opacity-30">
+          <button onClick={() => step > 1 && setStep(p => p - 1)} disabled={step === 1 || applyingPreset || savingPreferences || finalizing || showFinalSuccess} className="flex items-center gap-2 text-sm font-semibold text-foreground/80 hover:text-foreground disabled:opacity-30">
             <ArrowLeft className="h-4 w-4" /> Voltar
           </button>
           {showFinalSuccess && finalSummary ? (
@@ -1372,8 +1391,8 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               ) : null}
             </div>
           ) : (
-            <button onClick={handleNext} disabled={applyingPreset || creatingSession || finalizing || !isContextReady || (step === 3 && matrix.length === 0)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
-              {applyingPreset || creatingSession || finalizing ? <Loader2 className="h-4 w-4 animate-spin" /> : (step === 5 ? "Finalizar" : "Continuar")}
+            <button onClick={handleNext} disabled={applyingPreset || creatingSession || savingPreferences || finalizing || !isContextReady || (step === 3 && matrix.length === 0)} className="inline-flex items-center gap-2 rounded-xl bg-amber px-8 py-3 text-sm font-bold text-amber-900 shadow-md transition-all hover:brightness-105 disabled:opacity-50">
+              {applyingPreset || creatingSession || savingPreferences || finalizing ? <Loader2 className="h-4 w-4 animate-spin" /> : (step === 5 ? "Finalizar" : "Continuar")}
               <ChevronRight className="h-4 w-4" />
             </button>
           )}
