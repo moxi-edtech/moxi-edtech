@@ -1041,7 +1041,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.get_school_operational_readiness(p_escola_id uuid, p_ano_letivo integer)
+CREATE OR REPLACE FUNCTION public.get_school_operational_readiness(p_escola_id uuid, p_ano_letivo integer DEFAULT NULL::integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''
 AS $guarded$
 BEGIN
