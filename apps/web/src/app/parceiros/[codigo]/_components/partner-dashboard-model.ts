@@ -1,6 +1,6 @@
 import { Megaphone, School, Send, Target, Users } from "lucide-react";
 import type { Database, Json } from "~types/supabase";
-import type { OperationalReadiness } from "@/lib/setupStateClient";
+import { isSchoolOperational, type OperationalReadiness } from "@/lib/setupStateContract";
 
 export interface OnboardingStep {
   code: string;
@@ -105,7 +105,7 @@ export function isSchoolSetupCompleted(escola: OnboardingEscola) {
 }
 
 export function isSchoolOperational(escola: OnboardingEscola) {
-  return Boolean(escola.operational_readiness?.summary?.operational_ok);
+  return isSchoolOperational(escola.operational_readiness);
 }
 
 export type PartnerCommissionSummary = {
