@@ -771,7 +771,7 @@ export function passwordRotationRecoveryPath(state: PasswordRotationStatus) {
 export function isPasswordRotationExemptPath(pathname: string) {
   return [
     "/mudar-senha", "/reset-password", "/forgot-password", "/auth-recover",
-    "/api/auth/password-rotation", "/api/auth/logout", "/api/auth/handoff",
+    "/api/auth/password-rotation", "/api/auth/logout", "/api/auth/handoff", "/api/auth/recovery/verify",
     "/logout",
   ].includes(pathname);
 }
