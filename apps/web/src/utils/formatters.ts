@@ -215,10 +215,10 @@ export const formatTurmaNomeHumano = (
   const raw = name && name !== "Sem Nome" && name !== "Sem nome" ? name : "";
   const candidate = (raw || code).replace(/^Turma\s+(?=[A-Z0-9]+-)/i, "");
   const parts = candidate.split("-").map(cleanTurmaToken);
-  const prefix = parts[0]?.toUpperCase();
-  const shift = TURMA_TURNO_LABELS[parts[parts.length - 2]?.toUpperCase()];
+  const prefix = (parts[0] ?? "").toUpperCase();
+  const shift = TURMA_TURNO_LABELS[(parts[parts.length - 2] ?? "").toUpperCase()];
   const level = parts.slice(1, -2).join("-");
-  const group = parts[parts.length - 1];
+  const group = parts[parts.length - 1] ?? "";
   const isLegacyCode = parts.length >= 4 && !!shift &&
     /^[A-Z0-9]{2,}$/.test(prefix) &&
     /^(?:\d{1,2}(?:\s*\.?\s*[ªº°]?\s*(?:Classe)?)?|Pré[ -]Escolar|Iniciação)$/iu.test(level) &&
@@ -230,12 +230,12 @@ export const formatTurmaNomeHumano = (
     const courseLabel = ["PRE", "EP", "ESG"].includes(prefix)
       ? ""
       : course || TURMA_CURSO_LABELS[prefix] || "";
-    const turno = formatTurnoDisplay(turma.turno ?? turma.turma_turno) || shift;
+    const turno = TURMA_TURNO_LABELS[cleanTurmaToken(turma.turno ?? turma.turma_turno ?? "").toUpperCase()] || shift;
     return [courseLabel, classLabel, `Turma ${group} (${turno})`].filter(Boolean).join(" — ");
   }
 
   // Preserve custom names, even when a separate internal code exists.
   // Missing names or opaque legacy codes must not be rendered as identifiers.
-  if (!raw || (code && (raw === code || raw === `Turma ${code}`))) return "Nome não definido";
+  if (!raw || (code && (raw === code || raw === `Turma ${code}`) && /^[A-Z0-9]+(?:[-_][A-Z0-9]+)*$/i.test(code))) return "Nome não definido";
   return raw;
 };
