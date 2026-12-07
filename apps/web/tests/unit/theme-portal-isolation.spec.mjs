@@ -26,3 +26,24 @@ test("the teacher/student topbar does not offer unsupported theme controls", () 
   assert.match(topbar, /showThemeControls && <ThemeToggle/);
   assert.match(topbar, /showThemeControls && \(/);
 });
+
+
+test("institutional landing is isolated from private session providers", () => {
+  const wrapper = source("components/providers/AppRouteProviders.tsx");
+  assert.match(wrapper, /if \(schoolPublic\) return <ThemeProvider>\{children\}<\/ThemeProvider>/);
+  assert.match(wrapper, /<UserRoleProvider>\s*<SessionLockProvider>/);
+  const landing = source("app/(publico)/escolas/[escolaSlug]/page.tsx");
+  assert.match(landing, /\.eq\("slug", slug\)\.eq\("status", "ativa"\)/);
+  assert.doesNotMatch(landing, /\.from\("turmas"\)|admissao_turma_ocupacao_reservada/);
+});
+
+test("admission page avoids per-turma capacity requests but submit retains the check", () => {
+  const page = source("app/(publico)/admissoes/[escolaSlug]/page.tsx");
+  const form = source("app/(publico)/admissoes/[escolaSlug]/AdmissionForm.tsx");
+  const submit = source("app/api/public/admissoes/[escolaSlug]/candidatar/route.ts");
+  assert.doesNotMatch(page, /admissao_turma_ocupacao_reservada/);
+  assert.doesNotMatch(form, /<PublicHero|<CourseCatalog/);
+  assert.match(submit, /admissao_turma_ocupacao_reservada/);
+  assert.match(submit, /p_escola_id: escolaId/);
+  assert.match(submit, /p_turma_id: data\.turma_preferencial_id/);
+});
