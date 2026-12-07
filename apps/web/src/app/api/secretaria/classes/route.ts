@@ -36,6 +36,14 @@ export async function GET(req: NextRequest) {
       const classIds = [...new Set((curriculos ?? []).map(c => c.classe_id).filter((id): id is string => Boolean(id)))]
       if (!classIds.length) return NextResponse.json({ ok: true, items: [] }, { headers })
       query = query.in('id', classIds)
+    } else if (cursoId) {
+      // Preserve the legacy admission selector's preference for offered classes.
+      // A genuine empty offering can fall back to its course catalogue, never an error.
+      const { data: offered, error: offeringError } = await s.from('vw_turmas_para_matricula')
+        .select('classe_id').eq('escola_id', escolaId).eq('curso_id', cursoId).not('classe_id', 'is', null)
+      if (offeringError) throw offeringError
+      const ids = [...new Set((offered ?? []).map(row => row.classe_id).filter((id): id is string => Boolean(id)))]
+      if (ids.length) query = query.in('id', ids)
     }
     query = applyKf2ListInvariants(query, { defaultLimit: 50, order: [{ column: 'nome', ascending: true }, { column: 'id', ascending: true }] })
     const { data, error } = await query
