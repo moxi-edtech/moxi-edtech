@@ -360,6 +360,14 @@ BEGIN
 
   -- The same writer is called for early commercial recovery and full provisioning.
   PERFORM klasse_private.ensure_onboarding_subscription(p_request_id,p_escola_id,p_actor_id,NULL::date,NULL::date);
+  -- Initialize a new subscription once, before leaving the canonical transaction.
+  -- An existing CRM payment or incomplete terms remain explicit review cases.
+  BEGIN
+    v_result:=v_result||jsonb_build_object('billingProvisioning',
+      public.saas_billing_start_from_onboarding(p_request_id,p_escola_id));
+  EXCEPTION WHEN check_violation OR invalid_parameter_value OR invalid_datetime_format OR invalid_text_representation OR datetime_field_overflow OR numeric_value_out_of_range THEN
+    v_result:=v_result||jsonb_build_object('billingProvisioning',jsonb_build_object('status','pending_review'));
+  END;
 
   IF p_actor_id IS NOT NULL THEN
     INSERT INTO public.audit_logs (
