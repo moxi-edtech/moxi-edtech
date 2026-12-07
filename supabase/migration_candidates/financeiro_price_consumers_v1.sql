@@ -2,6 +2,12 @@
 -- Replace only the resolution blocks of the installed functions. Keep existing
 -- authorization, transaction, scholarships, payments, fiscal and idempotency logic.
 -- Exact source fingerprints and anchor checks fail closed on drift.
+-- Rebased on installed 2026-12-07 generation functions: the batch suffix
+-- retains imported enrollment start-date gating, month lower/upper limits,
+-- scholarship effective dates, exam exception and both duplicate guards.
+-- The trigger prefix retains the CRM capability and import deferral gates.
+-- Its suffix retains the financial start date and no-price early return.
+-- Do not replace those sections with definitions from earlier migrations.
 DO $patch$
 DECLARE v_oid oid; v_def text; v_source text; v_digest text; v_start integer; v_end integer;
 BEGIN
@@ -28,7 +34,7 @@ BEGIN
  SELECT p.oid,p.prosrc,md5(p.prosrc) INTO STRICT v_oid,v_source,v_digest
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
  WHERE n.nspname='public' AND p.proname='gerar_mensalidades_lote' AND p.pronargs=5;
- IF v_digest<>'57cb929f4ece322acf215d54e119b128' THEN RAISE EXCEPTION 'PRICE_CONSUMER_DRIFT: gerar_mensalidades_lote'; END IF;
+ IF v_digest<>'bbfd963232b2497e3d12685ff3829be5' THEN RAISE EXCEPTION 'PRICE_CONSUMER_DRIFT: gerar_mensalidades_lote'; END IF;
  v_def:=pg_get_functiondef(v_oid);
  v_start:=strpos(v_def,$anchor$WITH regras AS ($anchor$);
  IF v_start=0 THEN RAISE EXCEPTION 'PRICE_START_ANCHOR_MISSING: gerar_mensalidades_lote'; END IF;
@@ -39,7 +45,7 @@ BEGIN
  m.bolsa_integral_inicio,COALESCE(m.percentagem_desconto,0) AS percentagem_desconto,
  m.aluno_id,m.turma_id,t.curso_id,t.classe_id,
  public.is_turma_classe_exame(t.id) AS is_classe_exame,
- f.id AS tabela_id,f.valor_mensalidade,
+ f.id AS tabela_id,coalesce(f.valor_mensalidade,0) AS valor_mensalidade,
  coalesce(f.dia_vencimento,p_dia_vencimento_default) AS dia_vencimento_resolvido
  FROM public.matriculas m JOIN public.turmas t ON t.id=m.turma_id AND t.escola_id=m.escola_id
  LEFT JOIN LATERAL public.financeiro_resolver_preco_v1(m.escola_id,p_ano_letivo,t.curso_id,t.classe_id) f ON true
@@ -51,7 +57,7 @@ BEGIN
  SELECT p.oid,p.prosrc,md5(p.prosrc) INTO STRICT v_oid,v_source,v_digest
  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
  WHERE n.nspname='public' AND p.proname='gerar_mensalidades_nova_matricula' AND p.pronargs=0;
- IF v_digest<>'a1145ddff4519fd1826fd86164c7ce3e' THEN RAISE EXCEPTION 'PRICE_CONSUMER_DRIFT: gerar_mensalidades_nova_matricula'; END IF;
+ IF v_digest<>'1df89a50307bf3de6df46bf51219803b' THEN RAISE EXCEPTION 'PRICE_CONSUMER_DRIFT: gerar_mensalidades_nova_matricula'; END IF;
  v_def:=pg_get_functiondef(v_oid);
  v_start:=strpos(v_def,$anchor$select valor_mensalidade, dia_vencimento$anchor$);
  IF v_start=0 THEN RAISE EXCEPTION 'PRICE_START_ANCHOR_MISSING: gerar_mensalidades_nova_matricula'; END IF;
