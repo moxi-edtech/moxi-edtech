@@ -3,7 +3,7 @@ import type { PrintRecipient } from "./distribution";
 import { formatClasseProva, turmaProvaLabels } from "./academicLabels";
 import { mathMarkup } from "./math";
 import { PROVA_FOOTER,safeLogoData,quarterlyInstitutionLines,type ProvaInstitution } from "./branding";
-import { PROVA_PAPER as P,respostaLayout,chooseComposicao,COMPOSICAO,alternativesInColumns } from "./layout";
+import { PROVA_PAPER as P,respostaLayout,chooseComposicao,COMPOSICAO,alternativesInColumns,singlePageEstimatedPages,SINGLE_PAGE_MESSAGE } from "./layout";
 import { formatCotacao,blockNumbering,groupSummaries,groupTitleInput } from "./questionTemplates";
 import { safeProvaFigure,figureDimensions } from "./figures";
 const esc=(s:unknown)=>String(s??"").replace(/[&<>"']/g,c=>(({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"} as Record<string,string>)[c]!));
@@ -19,7 +19,7 @@ export function blocoHtml(b:Bloco):string{
   return text;
  }).join("");
 }
-export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:string;draft?:boolean;recipients?:readonly PrintRecipient[];includeName?:boolean;logo?:string|null;institution?:ProvaInstitution|null;blankSheet?:boolean;historical?:boolean;schedules?:Record<string,{data:string;inicio:string}>}={}){
+export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:string;draft?:boolean;recipients?:readonly PrintRecipient[];includeName?:boolean;logo?:string|null;institution?:ProvaInstitution|null;singlePage?:boolean;blankSheet?:boolean;historical?:boolean;schedules?:Record<string,{data:string;inicio:string}>}={}){
  const figureIds=new Map<string,{id:string;width:number;height:number}>();
  const figuresHtml=(b:Bloco)=>{
   const figures=(b.figuras??[]).slice(0,6).flatMap(value=>{
@@ -67,7 +67,8 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  const institutionLines=quarterly?quarterlyInstitutionLines(options.institution):[];
  const officialHeader=institutionLines.map(line=>'<p class="institution-line">'+esc(line)+'</p>').join("");
  // One profile for all copies; nominal data never changes the chosen composition.
- const composition=chooseComposicao(prova.conteudo,prova.apresentacao,Boolean(logo),institutionLines.length*4);
+ const onePage=options.singlePage===true&&!options.blankSheet;
+ const composition=onePage?"compacta":chooseComposicao(prova.conteudo,prova.apresentacao,Boolean(logo),institutionLines.length*4);
  const spacing=COMPOSICAO[composition];
  const singleLogo=Boolean(logo&&recipients.length===1);
  const logoDefs=logo&&!singleLogo?'<svg class="logo-defs" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true"><defs><symbol id="prova-school-logo" viewBox="0 0 100 100"><image width="100" height="100" preserveAspectRatio="xMidYMid meet" href="'+esc(logo)+'"/></symbol></defs></svg>':'';
@@ -92,8 +93,9 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
     '<h2 class="title">'+esc(documentTitle)+'</h2>'+(subtitle?'<p class="subtitle">'+esc(subtitle)+'</p>':'')+
     '<div class="meta academic-meta"><span>'+esc(formatClasseProva(prova.classe))+'</span>'+(showTrim?'<span>'+tr+' Trimestre</span>':'')+'<span>Série '+esc(prova.serie)+'</span><span>Duração: '+esc(prova.duracao)+' min.</span>'+(examDate?'<span>Data: '+esc(examDate.split("-").reverse().join("/"))+'</span>':'')+(examTime?'<span>Hora: '+esc(examTime.slice(0,5))+'</span>':'')+'</div><div class="meta distribution-meta">'+turma+room+course+'</div><div class="student"><span>Nome do aluno:</span>'+student+'</div>'+(process||call?'<div class="meta student-meta">'+process+call+'</div>':'')+'</header>';
  };
+ const fitNotice=onePage&&singlePageEstimatedPages(prova.conteudo,quarterly)>1?'<p class="fit-notice" role="status">'+esc(SINGLE_PAGE_MESSAGE)+'</p>':"";
  const controls=options.nonce?'<div class="controls"><button id="print">Imprimir / Guardar PDF</button><span>Use papel A4. '+(options.recipients?esc(recipients.length)+' prova(s) neste lote. Imprima uma cópia do lote.':'Defina o número de cópias na impressora.')+'</span></div><script nonce="'+esc(options.nonce)+'">document.getElementById("print").addEventListener("click",()=>window.print());</script>':"";
- const sheets=recipients.map(recipient=>'<article class="paper" data-layout="'+composition+'">'+(options.draft?'<p class="draft">RASCUNHO — NÃO DISTRIBUIR</p>':options.historical?'<p class="draft">REIMPRESSÃO HISTÓRICA</p>':'')+header(recipient)+blocks+'<footer class="screen-footer">'+esc(PROVA_FOOTER)+'</footer></article>').join("");
+ const sheets=recipients.map(recipient=>'<article class="paper'+(onePage?' single-page':'')+'" data-layout="'+composition+'">'+(options.draft?'<p class="draft">RASCUNHO — NÃO DISTRIBUIR</p>':options.historical?'<p class="draft">REIMPRESSÃO HISTÓRICA</p>':'')+header(recipient)+blocks+'<footer class="screen-footer">'+esc(PROVA_FOOTER)+'</footer></article>').join("");
  return '<!doctype html><html lang="pt-AO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(prova.titulo)+'</title><style>'+
  `@page{size:A4;margin:${P.marginTop}mm ${P.marginRight}mm ${P.marginBottom}mm ${P.marginLeft}mm}\n @page{@bottom-left{content:"${PROVA_FOOTER}";font:8pt Arial,sans-serif;color:#555;vertical-align:middle}@bottom-right{content:"${recipients.length>1?"Página do lote ":"Página "}" counter(page) " de " counter(pages);font:8pt Arial,sans-serif;color:#555;vertical-align:middle}}
  *{box-sizing:border-box}body{margin:0;background:#eeeeee;color:#171717;font:12pt/1.5 Arial,"Liberation Sans",sans-serif}
@@ -122,12 +124,26 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  .resposta{margin-top:var(--answer-gap);break-before:avoid-page}.linha,.espaco{break-inside:avoid-page;page-break-inside:avoid}
  .linha{height:${P.lineHeight}mm;border-bottom:0.2mm solid #777}
  .espaco{border:0.25mm solid #777;max-width:100%}
+ .single-page{--question-gap:2mm!important;--answer-gap:1.5mm!important;--header-gap:3mm!important;--group-top:3mm!important;--group-bottom:2mm!important}
+ .single-page .school-logo{width:13mm;height:13mm;margin-bottom:1mm}
+ .single-page .institution{padding-bottom:1mm}
+ .single-page .institution-line{font-size:9pt;line-height:1.1}
+ .single-page .school{font-size:11pt;line-height:1.2}
+ .single-page .school-year{margin:0;font-size:9pt}
+ .single-page .title{font-size:13pt;margin:1.5mm 0 1mm}
+ .single-page .subtitle{margin:0 0 1mm}
+ .single-page .meta{font-size:9pt;column-gap:3mm;row-gap:.5mm}
+ .single-page .distribution-meta,.single-page .student-meta{margin-top:1mm}
+ .single-page .student{margin-top:1mm;min-height:7mm;font-size:10pt}
+ .single-page .cabecalho{padding-bottom:1mm}
+ .single-page .draft{margin:0 0 1mm;font-size:9pt}
+ .fit-notice{font:14px/1.4 system-ui;text-align:center;background:#fff;padding:8px;margin:0;color:#854d0e}
  .controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:center;padding:12px;background:#fff;font:14px system-ui}
  .controls button{border:0;background:#222;color:#fff;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
  .draft{text-align:center;color:#555;font-size:10pt;letter-spacing:.1em}
  @media screen and (max-width:600px){.paper{min-height:0;margin:0 auto;padding:16px 12px}.meta{gap:6px}.school{font-size:12pt}.title{font-size:13pt}.student{flex-wrap:wrap}.student-line{min-width:50px}.alternativas.duas-colunas{grid-template-columns:1fr}}
- @media print{body{background:#fff}.paper{display:block;width:auto;margin:0;padding:0;max-width:none;min-height:0}.screen-footer{display:none}.controls{display:none}.paper+.paper{break-before:page;page-break-before:always}}`+
- '</style></head><body>'+controls+logoDefs+figureDefs+'<main>'+sheets+'</main></body></html>';
+ @media print{body{background:#fff}.paper{display:block;width:auto;margin:0;padding:0;max-width:none;min-height:0}.screen-footer{display:none}.controls,.fit-notice{display:none}.paper+.paper{break-before:page;page-break-before:always}}`+
+ '</style></head><body>'+controls+fitNotice+logoDefs+figureDefs+'<main>'+sheets+'</main></body></html>';
 }
 
 /** Independent writing sheet: no assessment, enrollment or academic snapshot is persisted. */
