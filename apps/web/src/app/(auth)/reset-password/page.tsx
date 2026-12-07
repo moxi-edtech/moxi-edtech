@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabaseClient";
+import { readRecoveryFragment, RECOVERY_TOKEN_HASH_PATTERN } from "@/lib/auth/recovery-fragment";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Check, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2, KeyRound } from "lucide-react";
@@ -35,13 +36,13 @@ export default function ResetPasswordPage() {
 
   useEffect(() => {
     // Fragments are not sent in HTTP requests. A scanner visiting the page cannot redeem this token.
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
-    if (fragment.has("token_hash")) {
-      recoveryToken.current = fragment.get("token_hash") ?? "";
+    const fragment = readRecoveryFragment(window.location.hash);
+    if (fragment.present) {
+      recoveryToken.current = fragment.token ?? "";
       window.history.replaceState(window.history.state, "", "/reset-password?recovery=1");
     }
     if (recoveryToken.current !== null || new URLSearchParams(window.location.search).has("recovery")) {
-      setStatus(recoveryToken.current && /^[A-Za-z0-9_-]{32,128}$/.test(recoveryToken.current) ? "ready" : "invalid");
+      setStatus(recoveryToken.current && RECOVERY_TOKEN_HASH_PATTERN.test(recoveryToken.current) ? "ready" : "invalid");
       return;
     }
     let unsub: (() => void) | null = null;
