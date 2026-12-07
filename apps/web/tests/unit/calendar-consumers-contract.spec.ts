@@ -53,13 +53,16 @@ test("Onboarding does not reweight official periods and later binds events to co
   assert.doesNotMatch(helper, /\.from\("calendario_eventos"\)\.upsert\(/);
 });
 
-test("Archived MED years cannot be force-deleted and legacy rotation is denied", () => {
+test("All legacy session mutation endpoints are retired without writes", () => {
   const deletion = read("app/api/escolas/[id]/onboarding/session/[sessionId]/route.ts");
   const rotation = read("app/api/escolas/[id]/onboarding/session/rotate/route.ts");
-  assert.match(deletion, /found.ano >= 2026 && force/);
-  assert.match(deletion, /OFFICIAL_CALENDAR_DESTRUCTIVE_DELETE_BLOCKED/);
-  assert.match(rotation, /requestedYear >= 2026/);
-  assert.match(rotation, /OFFICIAL_CALENDAR_CONTROLLED_WRITE_REQUIRED/);
+  const repair = read("app/api/escolas/[id]/onboarding/session/repair-names/route.ts");
+  const reassign = read("app/api/escolas/[id]/onboarding/session/[sessionId]/reassign/route.ts");
+  for (const route of [deletion, rotation, repair, reassign]) {
+    assert.match(route, /ACADEMIC_YEAR_CONTROLLED_WRITE_REQUIRED/);
+    assert.match(route, /status: 410/);
+    assert.doesNotMatch(route, /\.from\(|\.rpc\(/);
+  }
 });
 
 test("Atomicity is enforced by PostgreSQL with rollback and source tests in CI", () => {
