@@ -98,3 +98,23 @@ test("P0 middleware and operational panel fail closed with bounded response and 
   assert.match(panel, /available\.includes\(id\)/);
   assert.match(panel, /key=\{\`\$\{props\.escolaId\}/);
 });
+
+
+test("P0 secondary financial reads and dossier distinguish unavailability without weakening authorization", () => {
+  const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const actions = read("features/financeiro/actions.ts");
+  const count = actions.slice(actions.indexOf("export async function getManualReceivingCount"), actions.indexOf("export async function gerarMensalidadesLoteAction"));
+  assert.match(count, /requireFinanceiroAccess\(supabase, escolaId\)/);
+  assert.match(count, /error \|\| count === null/);
+  assert.match(count, /count: null/);
+  const badge = read("hooks/useManualReceivingBadge.ts");
+  assert.match(badge, /result.count===null/);
+  assert.match(badge, /Date.now\(\)<retryAfter/);
+  const dossier = read("lib/aluno/load-dossier-data.ts");
+  assert.match(dossier, /if \(error\) throw new DossierReadError/);
+  const route = read("app/api/secretaria/alunos/[id]/dossier/route.ts");
+  assert.match(route, /requireRoleInSchool/);
+  assert.match(route, /Aluno não encontrado nesta escola/);
+  assert.match(route, /status: 503/);
+  assert.match(read("hooks/useGlobalSearch.ts"), /error\?\.code === "57014"/);
+});

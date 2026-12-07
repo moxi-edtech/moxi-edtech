@@ -844,7 +844,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse) {
             ? new URL(passwordRotationRecoveryPath(state), request.nextUrl.origin)
             : new URL('/logout', resolveUniversalLoginUrl(host));
           const denied = pathname.startsWith('/api/')
-            ? NextResponse.json({ error: 'PASSWORD_ROTATION_REQUIRED' }, { status: 403 })
+            ? NextResponse.json(state.required ? { ok: false, error: 'Actualize a sua palavra-passe.', code: 'PASSWORD_ROTATION_REQUIRED' } : { ok: false, error: 'A sessão expirou. Entre novamente.', code: 'SESSION_REVOKED' }, { status: state.required ? 403 : 401 })
             : NextResponse.redirect(dest, 303);
           applyResponseCookies(response, denied);
           denied.headers.set('Cache-Control', 'private, no-store');

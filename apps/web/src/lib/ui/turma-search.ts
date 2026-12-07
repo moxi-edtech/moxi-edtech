@@ -4,6 +4,7 @@
  */
 export function parseTurmaSearch(raw: string | null): { value: string; valid: boolean } {
   const original = (raw ?? "").trim();
-  const value = original.replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/\s+/g, " ").trim();
+  const normalizedOrdinal = original.replace(/(\d+)\s*\.?\s*[ªº](?=\s|$)/gu, "$1ª");
+  const value = normalizedOrdinal.replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/\s+/g, " ").trim();
   return { value, valid: original.length <= 80 && (!original || Boolean(value)) };
 }

@@ -8,19 +8,27 @@ export function useManualReceivingBadge(school: string | null, user: string | nu
   const [state,setState]=useState<{scope:string;count:number;schoolId:string}|null>(null);
   useEffect(()=>{
     if(!scope||!school)return;
-    let live=false,lastRefresh=0,disposed=false, running=false, pending=false, canonicalId:string|null=null, lastCount:number|null=null;
+    let live=false,lastRefresh=0,disposed=false, running=false, pending=false, canonicalId:string|null=null, lastCount:number|null=null, failures=0, retryAfter=0;
     let client:ReturnType<typeof createClient>|null=null;
     let channel:ReturnType<ReturnType<typeof createClient>["channel"]>|null=null;
     let timer:ReturnType<typeof setTimeout>|null=null;
     const signal=()=>{if(canonicalId)window.dispatchEvent(new CustomEvent("klasse:manual-receivings-signal",{detail:canonicalId}));};
     const schedule=()=>{if(disposed)return;if(timer)clearTimeout(timer);timer=setTimeout(()=>void refresh(),500);};
+    function markUnavailable(){
+      failures++;
+      retryAfter=Date.now()+Math.min(300000,60000*2**Math.min(failures-1,3));
+      lastCount=null;
+      if(!disposed)setState(null);
+    }
     async function refresh(){
-      if(disposed||document.visibilityState!=="visible")return;
+      if(disposed||document.visibilityState!=="visible"||!navigator.onLine||Date.now()<retryAfter)return;
       if(running){pending=true;return;}
       running=true;
       try{
         const result=await getManualReceivingCount(school!);
         if(disposed)return;
+        if(result.count===null){markUnavailable();return;}
+        failures=0;retryAfter=0;
         if(lastCount!==null&&lastCount!==result.count)signal();
         lastCount=result.count;lastRefresh=Date.now();
         setState({scope:scope!,count:result.count,schoolId:result.schoolId});
@@ -37,7 +45,7 @@ export function useManualReceivingBadge(school: string | null, user: string | nu
             }catch{ /* bounded polling remains active */ }
           }
         }
-      }catch{if(!disposed)setState(null);}
+      }catch{if(!disposed)markUnavailable();}
       finally{running=false;if(pending&&!disposed){pending=false;schedule();}}
     }
     const local=(event:Event)=>{if((event as CustomEvent<string>).detail===canonicalId)schedule();};
@@ -45,7 +53,7 @@ export function useManualReceivingBadge(school: string | null, user: string | nu
     window.addEventListener("klasse:manual-receivings",local);
     window.addEventListener("focus",focus);
     document.addEventListener("visibilitychange",focus);
-    const interval=window.setInterval(()=>{if(!live||Date.now()-lastRefresh>=60000)focus();},20000);
+    const interval=window.setInterval(()=>{if(!live||Date.now()-lastRefresh>=60000)focus();},60000);
     void refresh();
     return()=>{disposed=true;window.clearInterval(interval);if(timer)clearTimeout(timer);window.removeEventListener("klasse:manual-receivings",local);window.removeEventListener("focus",focus);document.removeEventListener("visibilitychange",focus);if(client&&channel)void client.removeChannel(channel);};
   },[scope,school]);
