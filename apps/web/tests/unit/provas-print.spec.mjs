@@ -850,3 +850,26 @@ test("explicit contextual prompt allocates all scoring to its children without c
  assert.equal(cotacaoStatus([legacy,a,b],2000).ready,false);
  assert.equal(cotacaoStatus([parent,{...a,cotacao_cent:undefined},{...b,cotacao_cent:undefined}],0).ready,true);
 });
+
+test("quarterly proof uses national insignia and tenant-specific letterhead in the same renderer",()=>{
+ const p={...base,tipo_prova:"trimestral"};
+ const insignia="data:image/png;base64,AAAA";
+ const institution={provincia:"Luanda",municipio:"Cazenga",insignia};
+ const html=provaHtml(p,"Curtume",{institution,logo:"data:image/png;base64,BBBB",draft:true});
+ const expected=["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE LUANDA","ADMINISTRAÇÃO MUNICIPAL DO CAZENGA","DIRECÇÃO DA EDUCAÇÃO"];
+ let previous=-1;
+ for(const line of expected){const index=html.indexOf(line);assert.ok(index>previous);previous=index;}
+ assert.ok(html.includes(insignia));assert.ok(!html.includes("BBBB"));
+ assert.match(html,/Insígnia da República de Angola/);
+ const other=provaHtml(p,"Outra Escola",{institution:{...institution,provincia:"Benguela",municipio:"Benguela"}});
+ assert.match(other,/GOVERNO PROVINCIAL DE BENGUELA/);
+ assert.match(other,/ADMINISTRAÇÃO MUNICIPAL DE BENGUELA/);
+ assert.doesNotMatch(other,/CAZENGA|LUANDA/);
+ const unknown=provaHtml(p,"Escola");
+ assert.doesNotMatch(unknown,/GOVERNO PROVINCIAL DE |ADMINISTRAÇÃO MUNICIPAL /);
+ const nonQuarterly=provaHtml({...p,tipo_prova:"professor"},"Escola",{institution,logo:"data:image/png;base64,BBBB"});
+ assert.doesNotMatch(nonQuarterly,/GOVERNO PROVINCIAL DE |DIRECÇÃO DA EDUCAÇÃO/);
+ assert.match(nonQuarterly,/BBBB/);
+ const unsafe=provaHtml(p,"Escola",{institution:{...institution,provincia:"<script>alert(1)</script>"}});
+ assert.doesNotMatch(unsafe,/<script>/i);assert.match(unsafe,/&lt;SCRIPT&gt;/);
+});
