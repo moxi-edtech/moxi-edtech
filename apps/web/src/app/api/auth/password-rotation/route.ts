@@ -5,13 +5,14 @@ import { z } from "zod";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { readPasswordRotationStatus } from "@moxi/auth-middleware";
 import { readJsonWithLimit } from "@/lib/http/readJsonWithLimit";
+import { RECOVERY_TOKEN_HASH_PATTERN } from "@/lib/auth/recovery-fragment";
 
 export const dynamic = "force-dynamic";
 const password = z.string().min(8).max(72).regex(/[A-Z]/).regex(/[a-z]/).regex(/\d/).regex(/[^A-Za-z0-9]/)
   .refine(value => Buffer.byteLength(value, "utf8") <= 72);
 const schema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("temporary"), current: z.string().min(1).max(1024), next: password }),
-  z.object({ mode: z.literal("recovery"), next: password, tokenHash: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).optional() }),
+  z.object({ mode: z.literal("recovery"), next: password, tokenHash: z.string().regex(RECOVERY_TOKEN_HASH_PATTERN).optional() }),
 ]);
 const reply = (status: number, data: Record<string, unknown>) => NextResponse.json(data, {
   status, headers: { "Cache-Control": "private, no-store" },
