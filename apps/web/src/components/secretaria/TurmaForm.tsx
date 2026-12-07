@@ -219,14 +219,6 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
     setClasseId(initialData?.classe_id || "");
     setIsClasseExame(initialData?.is_classe_exame || false);
     setExamBillingEnd("");
-    if (initialData?.metadata?.importacao_config) {
-      setSkipMatricula(Boolean(initialData.metadata.importacao_config.skip_matricula));
-      const mes = Number(initialData.metadata.importacao_config.mes_inicio);
-      setStartMonth(Number.isFinite(mes) ? mes : new Date().getMonth() + 1);
-    } else {
-      setSkipMatricula(false);
-      setStartMonth(new Date().getMonth() + 1);
-    }
     setAutoFilled(false);
     setInitialAutoFillAttempted(false);
     lastAutofillCodigoRef.current = "";
