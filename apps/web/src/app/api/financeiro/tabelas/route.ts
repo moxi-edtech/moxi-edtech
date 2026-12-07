@@ -158,6 +158,8 @@ export async function POST(req: Request) {
       if (multa !== null) payload.multa_atraso_percentual = multa;
     }
 
+    // All price creation uses the same explicit INSERT contract. Old clients must refresh.
+    if (create_only !== true) return NextResponse.json({ok:false,error:"Abra Taxas e propinas para criar uma regra completa."},{status:409});
     if (create_only === true) {
       if (valorMatriculaNum === null || valorMatriculaNum < 0 || valorMensalidadeNum === null || valorMensalidadeNum <= 0 || (valorConfirmacaoNum !== null && valorConfirmacaoNum < 0) ||
           !Number.isInteger(dia_vencimento) || dia_vencimento < 1 || dia_vencimento > 31 ||
@@ -183,12 +185,7 @@ export async function POST(req: Request) {
       if(scopeError)return NextResponse.json({ok:false,error:"Não foi possível verificar a regra."},{status:503});
       if(matches?.length)return NextResponse.json({ok:false,error:"Já existe uma regra para este âmbito. Actualize a lista."},{status:409});
     }
-    const writer = s.from("financeiro_tabelas");
-    const { data, error } = await (create_only === true
-      ? writer.insert(payload)
-      : writer.upsert(payload, { onConflict: "escola_id, ano_letivo, curso_id, classe_id" }))
-      .select()
-      .single();
+    const {data,error}=await s.from("financeiro_tabelas").insert(payload).select().single();
 
     if (error) return NextResponse.json({ ok: false, error: error.code==="23505"?"Já existe uma regra para este âmbito. Actualize a lista.":error.message }, { status: error.code==="23505"?409:400 });
 
@@ -237,7 +234,7 @@ export async function PATCH(req: Request) {
 
     const { data: existente, error: findErr } = await s
       .from("financeiro_tabelas")
-      .select("id, escola_id")
+      .select("id, escola_id, ano_letivo")
       .eq("id", id)
       .maybeSingle();
     if (findErr) return NextResponse.json({ ok: false, error: findErr.message }, { status: 400 });
@@ -258,7 +255,7 @@ export async function PATCH(req: Request) {
     if (ano_letivo !== undefined) {
       const parsedAno = parseAnoLetivo(ano_letivo);
       if (!parsedAno) return NextResponse.json({ ok: false, error: "Ano letivo inválido" }, { status: 400 });
-      updates.ano_letivo = parsedAno;
+      if(parsedAno!==existente.ano_letivo)return NextResponse.json({ok:false,error:"Crie uma regra no ano lectivo de destino."},{status:409});
     }
     if (valor_matricula !== undefined) {
       const v = dinheiroValido(valor_matricula);
