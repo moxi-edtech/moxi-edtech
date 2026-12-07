@@ -93,8 +93,18 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
     '<h2 class="title">'+esc(documentTitle)+'</h2>'+(subtitle?'<p class="subtitle">'+esc(subtitle)+'</p>':'')+
     '<div class="meta academic-meta"><span>'+esc(formatClasseProva(prova.classe))+'</span>'+(showTrim?'<span>'+tr+' Trimestre</span>':'')+'<span>Série '+esc(prova.serie)+'</span><span>Duração: '+esc(prova.duracao)+' min.</span>'+(examDate?'<span>Data: '+esc(examDate.split("-").reverse().join("/"))+'</span>':'')+(examTime?'<span>Hora: '+esc(examTime.slice(0,5))+'</span>':'')+'</div><div class="meta distribution-meta">'+turma+room+course+'</div><div class="student"><span>Nome do aluno:</span>'+student+'</div>'+(process||call?'<div class="meta student-meta">'+process+call+'</div>':'')+'</header>';
  };
- const fitNotice=onePage&&singlePageEstimatedPages(prova.conteudo,quarterly)>1?'<p class="fit-notice" role="status">'+esc(SINGLE_PAGE_MESSAGE)+'</p>':"";
- const controls=options.nonce?'<div class="controls"><button id="print">Imprimir / Guardar PDF</button><span>Use papel A4. '+(options.recipients?esc(recipients.length)+' prova(s) neste lote. Imprima uma cópia do lote.':'Defina o número de cópias na impressora.')+'</span></div><script nonce="'+esc(options.nonce)+'">document.getElementById("print").addEventListener("click",()=>window.print());</script>':"";
+ const estimateOverflow=onePage&&singlePageEstimatedPages(prova.conteudo,quarterly)>1;
+ const fitNotice=onePage?'<p id="fit-notice" class="fit-notice" role="status"'+(estimateOverflow?'':' hidden')+'>'+esc(SINGLE_PAGE_MESSAGE)+'</p>':"";
+ // Measure the actual laid-out content at A4 body width before opening the native print dialog.
+ // Historical copies remain accessible; no content is ever hidden in print.
+ const printHandler=onePage&&!options.historical?`const button=document.getElementById("print"),notice=document.getElementById("fit-notice");
+ const fits=()=>{for(const paper of document.querySelectorAll("main > .paper")){
+ const probe=paper.cloneNode(true);probe.classList.add("fit-probe");document.body.appendChild(probe);
+ const overflow=probe.getBoundingClientRect().height>${(P.height-P.marginTop-P.marginBottom)*96/25.4}-2||probe.scrollWidth>probe.clientWidth+1;probe.remove();if(overflow)return false;}return true;};
+ const check=()=>{const ok=fits();notice.hidden=ok;return ok;};
+ button.addEventListener("click",()=>{if(check())window.print();});
+ window.addEventListener("load",()=>{if(document.fonts)document.fonts.ready.then(check);else check();});`:'document.getElementById("print").addEventListener("click",()=>window.print());';
+ const controls=options.nonce?'<div class="controls"><button id="print">Imprimir / Guardar PDF</button><span>Use papel A4. '+(options.recipients?esc(recipients.length)+' prova(s) neste lote. Imprima uma cópia do lote.':'Defina o número de cópias na impressora.')+'</span></div><script nonce="'+esc(options.nonce)+'">'+printHandler+'</script>':"";
  const sheets=recipients.map(recipient=>'<article class="paper'+(onePage?' single-page':'')+'" data-layout="'+composition+'">'+(options.draft?'<p class="draft">RASCUNHO — NÃO DISTRIBUIR</p>':options.historical?'<p class="draft">REIMPRESSÃO HISTÓRICA</p>':'')+header(recipient)+blocks+'<footer class="screen-footer">'+esc(PROVA_FOOTER)+'</footer></article>').join("");
  return '<!doctype html><html lang="pt-AO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(prova.titulo)+'</title><style>'+
  `@page{size:A4;margin:${P.marginTop}mm ${P.marginRight}mm ${P.marginBottom}mm ${P.marginLeft}mm}\n @page{@bottom-left{content:"${PROVA_FOOTER}";font:8pt Arial,sans-serif;color:#555;vertical-align:middle}@bottom-right{content:"${recipients.length>1?"Página do lote ":"Página "}" counter(page) " de " counter(pages);font:8pt Arial,sans-serif;color:#555;vertical-align:middle}}
@@ -137,6 +147,9 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  .single-page .student{margin-top:1mm;min-height:7mm;font-size:10pt}
  .single-page .cabecalho{padding-bottom:1mm}
  .single-page .draft{margin:0 0 1mm;font-size:9pt}
+ .fit-probe{position:absolute!important;left:-20000px!important;top:0!important;visibility:hidden!important;display:flow-root!important;width:${P.width-P.marginLeft-P.marginRight}mm!important;min-height:0!important;max-width:none!important;padding:0!important;margin:0!important}
+ .fit-probe .screen-footer{display:none}.fit-probe .student{flex-wrap:nowrap}.fit-probe .alternativas.duas-colunas{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .fit-notice[hidden]{display:none}
  .fit-notice{font:14px/1.4 system-ui;text-align:center;background:#fff;padding:8px;margin:0;color:#854d0e}
  .controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:center;padding:12px;background:#fff;font:14px system-ui}
  .controls button{border:0;background:#222;color:#fff;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
