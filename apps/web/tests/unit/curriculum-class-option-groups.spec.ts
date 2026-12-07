@@ -100,6 +100,16 @@ test("class route exposes class choices and gates apply on every turma", () => {
   assert.match(source, /CURRICULAR_COHORT_SCHEMA_UNAVAILABLE/);
 });
 
+test("class choice state uses the same active and open scope as curriculum reconciliation", () => {
+  const route = readFileSync("src/app/api/escolas/[id]/turmas/[turmaId]/curriculo/classe/route.ts", "utf8");
+  const section = route.split("async function getClassCohortState(")[1]?.split("async function resolveDefaultWeeklyHours(")[0];
+  assert.ok(section, "class choice query must exist");
+  assert.match(section, /\.eq\("status_validacao",\s*"ativo"\)/);
+  assert.match(section, /\.eq\("status_fecho",\s*"ABERTO"\)/);
+  const sql = readFileSync("../../supabase/migration_candidates/curricular_cohort_resolution_v1.sql", "utf8");
+  assert.match(sql, /t\.status_validacao='ativo' AND t\.status_fecho='ABERTO'/);
+});
+
 test("modal edits existing groups and saves one choice per turma", () => {
   const source = readFileSync("src/components/secretaria/TurmaCurriculoModal.tsx", "utf8");
   assert.match(source, /cohortGroupsForClass/);

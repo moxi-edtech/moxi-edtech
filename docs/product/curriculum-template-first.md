@@ -2,6 +2,11 @@
 
 ## Contrato de produto
 
+**Divergência aberta:** o pedido de preservar personalizações legítimas de cada
+turma na duplicação não é satisfeito pela simplificação actualmente implementada.
+Ver [divergência de produto](../curricular-cohort-integrity.md#divergência-de-produto--personalizações-de-turma).
+As afirmações históricas que dispensam essa preservação não encerram o requisito.
+
 A escola selecciona um modelo do catálogo KLASSE e confirma a matriz herdada.
 Só edita diferenças; não inicia um currículo existente em branco. Curso sem modelo
 requer modelo central validado. O catálogo global não é alterado pela escola.

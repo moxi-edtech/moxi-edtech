@@ -108,7 +108,8 @@ async function getClassCohortState(
   const turmasResponse = await supabase.from("turmas")
     .select("id, nome, turno, opcoes_curriculares_turma")
     .eq("escola_id", escolaId).eq("curso_id", scope.turma.curso_id).eq("classe_id", scope.turma.classe_id)
-    .eq("ano_letivo_id", scope.anoLetivoId).order("nome", { ascending: true });
+    .eq("ano_letivo_id", scope.anoLetivoId).eq("status_validacao", "ativo").eq("status_fecho", "ABERTO")
+    .order("nome", { ascending: true });
   if (turmasResponse.error && isMissingColumn(turmasResponse.error, "opcoes_curriculares_turma")) {
     return { supported: false, turmas: [] as any[] };
   }

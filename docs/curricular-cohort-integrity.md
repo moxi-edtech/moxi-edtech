@@ -341,6 +341,26 @@ Catálogo posterior confirma ambas as assinaturas de `aprovar_turmas` sem EXECUT
 
 Consulta somente leitura no PostgreSQL 17.6 de produção: 86 turmas activas em anos activos, 774 linhas previstas e 774 ofertas exactas, zero diferenças e zero currículos por classe ausentes. As 43 divergências inicialmente contabilizadas pertencem exclusivamente a anos inactivos (2025); há ainda 9 turmas arquivadas em ano activo com 18 ofertas históricas adicionais. No total, 53 turmas históricas, 702 ofertas, 585 matrículas, 3249 avaliações e 4 pautas oficiais; nenhuma oferta sem contexto escola/curso/classe válido. Sete matrículas ainda activas em ano inactivo ficam para o processo próprio de fecho, não para esta PR. Não reactivar anos, remover ofertas, gerar notas ou reclassificar matrículas para impor a matriz corrente.
 
+### Divergência de produto — personalizações de turma
+
+O pedido explícito de preservar disciplinas e ajustes legítimos de cada turma
+na duplicação não é cumprido pela simplificação documentada acima. A matriz comum
+continua a reger as alternativas exclusivas: a cópia nunca deve incluir uma
+alternativa rejeitada. A preservação individual solicitada permanece **pendente**;
+não deve ser marcada como implementada nem considerada dispensada por esta nota.
+
+Os candidatos anteriores de oferta adicional foram retirados da linha activa e
+não devem ser instalados ou reintroduzidos sem reconciliação técnica. A solução
+deve distinguir alterações legítimas de vínculos históricos, preservar identidade
+e metadados curriculares sem copiar docentes, matrículas, avaliações ou notas,
+e integrar matrícula, horários, avaliação, pautas e publicação. Exige testes de
+isolamento, rollback, concorrência e validação no esquema efectivo. A autorização
+anterior da coluna `personalizada_turma` não certifica esses demais contratos.
+
+O filtro da API de escolhas considera apenas turmas `ativo` e `ABERTO`, como o
+sincronizador. Turmas arquivadas ou fechadas não bloqueiam a aplicação pelas suas
+escolhas, nem são apagadas ou modificadas por esse filtro.
+
 Alteração proposta: restringir sincronização, escolhas e criação de avaliações a turmas activas abertas, sem eliminar a protecção de identidade da publicação nem os vínculos históricos. Adicionado cenário de republicação com turma arquivada à fixture. O candidato complementar de avaliações foi derivado da função efectiva de produção; instalar após os candidatos curriculares. Validar em homologação antes da publicação. Sem alteração persistente de produção.
 
 ### Evidência de preservação histórica em homologação
