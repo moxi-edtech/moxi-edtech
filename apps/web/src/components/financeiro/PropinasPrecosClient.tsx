@@ -1,0 +1,235 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, GraduationCap, Pencil, RefreshCw, Search } from "lucide-react";
+import { ModalShell } from "@/components/ui/ModalShell";
+import { fetchSchoolSessions } from "@/lib/schoolSessionsClient";
+import { invalidateFinanceiroTabelasCache } from "@/lib/financeiroTabelasClient";
+
+type Session = { id: string; nome?: string | null; status?: string | null; ano_letivo?: number | null; data_inicio?: string | null };
+type Classe = { id: string; nome: string; curso_id?: string | null; ano_letivo_id?: string | null };
+type Curso = { id: string; nome: string };
+type Price = { id: string; ano_letivo: number; curso_id: string | null; classe_id: string | null; valor_mensalidade: number | null; valor_matricula: number | null; valor_confirmacao: number | null; dia_vencimento: number | null; multa_atraso_percentual?: number | null; updated_at?: string | null };
+type Tab = "propinas" | "matriculas" | "cobranca";
+type Target = { classe: Classe; curso: string; own: Price | undefined; inherited: Price | undefined };
+type Edit = { ids: string[]; tab: Tab; propina: string; matricula: string; confirmacao: string; dia: string; multa: string };
+const field = "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95 disabled:opacity-50";
+const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50";
+const money = (n: number | null | undefined) => n == null ? "Não definido" : new Intl.NumberFormat("pt-AO", { maximumFractionDigits: 2 }).format(n) + " Kz";
+const raw = (n: number | null | undefined) => n == null ? "" : String(n);
+const yearOf = (s: Session | undefined) => {
+  const value = s?.ano_letivo ?? s?.nome ?? s?.data_inicio;
+  const match = String(value ?? "").match(/(?:19|20)\d{2}/);
+  return match ? Number(match[0]) : null;
+};
+async function json(url: string, init?: RequestInit) {
+  const res = await fetch(url, { cache: "no-store", ...init });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.ok) throw new Error(body?.error || "Não foi possível concluir a operação.");
+  return body;
+}
+async function catalogue<T>(path: string): Promise<T[]> {
+  const rows: T[] = [];
+  let cursor: string | null = null;
+  const seen = new Set<string>();
+  do {
+    const query = new URLSearchParams({ limit: "50" });
+    if (cursor) query.set("cursor", cursor);
+    const result = await json(path + "?" + query);
+    if (!Array.isArray(result.data)) throw new Error("Catálogo indisponível.");
+    rows.push(...result.data);
+    cursor = result.next_cursor ?? null;
+    if (cursor && seen.has(cursor)) throw new Error("Não foi possível carregar o catálogo completo.");
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return rows;
+}
+async function prices(escolaId: string, year: number): Promise<Price[]> {
+  const rows: Price[] = [];
+  let page: number | null = 0;
+  while (page !== null) {
+    const query = new URLSearchParams({ escola_id: escolaId, ano_letivo: String(year), page: String(page) });
+    const result = await json("/api/financeiro/tabelas?" + query);
+    if (!Array.isArray(result.items)) throw new Error("Preços indisponíveis.");
+    rows.push(...result.items);
+    if (result.next_page !== null && result.next_page !== page + 1) throw new Error("Lista de preços incompleta.");
+    page = result.next_page;
+  }
+  return rows;
+}
+function decimal(value: string, min: number, max = Number.MAX_SAFE_INTEGER) {
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(value.trim())) return null;
+  const n = Number(value.replace(",", "."));
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+
+export default function PropinasPrecosClient({ escolaId, initialTab = "propinas" }: { escolaId: string; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [sessionId, setSessionId] = useState("");
+  const [classes, setClasses] = useState<Classe[]>([]);
+  const [courses, setCourses] = useState<Curso[]>([]);
+  const [rows, setRows] = useState<Price[]>([]);
+  const [loadedYear, setLoadedYear] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [search, setSearch] = useState("");
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const [notice, setNotice] = useState("");
+  const [editError, setEditError] = useState("");
+  const year = yearOf(sessions.find(s => s.id === sessionId));
+  const ambiguous = year !== null && sessions.filter(s => yearOf(s) === year).length > 1;
+  useEffect(() => {
+    let live = true;
+    setLoading(true); setFailure(""); setLoadedYear(null);
+    Promise.all([fetchSchoolSessions(escolaId), catalogue<Classe>("/api/escolas/" + escolaId + "/classes"), catalogue<Curso>("/api/escolas/" + escolaId + "/cursos")])
+      .then(([ss, cs, cr]) => {
+        if (!ss.ok) throw new Error(ss.error || "Não foi possível carregar o ano lectivo.");
+        if (!live) return;
+        const list = ss.data ?? [];
+        setSessions(list); setClasses(cs); setCourses(cr);
+        setSessionId(old => list.some(s => s.id === old) ? old : (list.find(s => s.status === "ativa")?.id ?? list[0]?.id ?? ""));
+      }).catch(e => { if (live) setFailure(String(e.message ?? e)); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [escolaId, refresh]);
+  useEffect(() => {
+    let live = true;
+    setLoadedYear(null); setRows([]); setSelected([]);
+    if (year !== null && !ambiguous && !loading) {
+      prices(escolaId, year).then(data => { if (live) { setRows(data); setLoadedYear(year); } })
+        .catch(e => { if (live) setFailure(String(e.message ?? e)); });
+    }
+    return () => { live = false; };
+  }, [escolaId, year, ambiguous, loading, refresh]);
+  const ready = !loading && !failure && year !== null && loadedYear === year && !ambiguous;
+  const targets = useMemo(() => {
+    const courseNames = new Map(courses.map(c => [c.id, c.nome]));
+    const byKey = new Map<string, Price>();
+    for (const row of rows) {
+      const key = (row.curso_id ?? "") + "/" + (row.classe_id ?? "");
+      if (!byKey.has(key)) byKey.set(key, row);
+    }
+    return classes.filter(c => !c.ano_letivo_id || c.ano_letivo_id === sessionId).map(classe => {
+      const course = classe.curso_id ?? "";
+      return { classe, curso: courseNames.get(course) ?? "Ensino geral", own: byKey.get(course + "/" + classe.id),
+        inherited: (course ? byKey.get("/" + classe.id) ?? byKey.get(course + "/") : undefined) ?? byKey.get("/") };
+    }).sort((a,b) => a.curso.localeCompare(b.curso, "pt") || a.classe.nome.localeCompare(b.classe.nome, "pt", { numeric: true }));
+  }, [classes, courses, rows, sessionId]);
+  const configured = targets.filter(t => Number((t.own ?? t.inherited)?.valor_mensalidade ?? 0) > 0).length;
+  const visible = targets.filter(t => (!onlyMissing || Number((t.own ?? t.inherited)?.valor_mensalidade ?? 0) <= 0) && (t.curso + " " + t.classe.nome).toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+  const groups = new Map<string, Target[]>();
+  for (const t of visible) { const key = t.classe.curso_id ?? ""; groups.set(key, [...(groups.get(key) ?? []), t]); }
+  function toggle(ids: string[], checked: boolean) {
+    setSelected(old => checked ? [...new Set([...old, ...ids])] : old.filter(id => !ids.includes(id)));
+  }
+  function open(ids: string[]) {
+    if (!ready || !ids.length) return;
+    const target = ids.length === 1 ? targets.find(t => t.classe.id === ids[0]) : undefined;
+    const p = target?.own ?? target?.inherited;
+    setEditError(""); setNotice("");
+    setEdit({ ids, tab, propina: raw(p?.valor_mensalidade), matricula: raw(p?.valor_matricula), confirmacao: raw(p?.valor_confirmacao), dia: raw(p?.dia_vencimento), multa: raw(p?.multa_atraso_percentual) });
+  }
+  const editTargets = targets.filter(t => edit?.ids.includes(t.classe.id));
+  const needsNew = editTargets.some(t => !t.own);
+  function updateEdit(key: "propina" | "matricula" | "confirmacao" | "dia" | "multa", value: string) {
+    setEdit(old => old ? { ...old, [key]: value } : old);
+  }
+  async function save() {
+    if (!edit || !ready || year === null || saving.current) return;
+    const propina = decimal(edit.propina, 0.01), matricula = decimal(edit.matricula, 0), confirmacao = edit.confirmacao === "" ? null : decimal(edit.confirmacao, 0);
+    const dia = Number(edit.dia), multa = edit.multa === "" ? null : decimal(edit.multa, 0, 100);
+    if ((edit.tab === "propinas" || needsNew) && propina === null ||
+        (edit.tab === "matriculas" || needsNew) && (matricula === null || (edit.confirmacao !== "" && confirmacao === null)) ||
+        (edit.tab === "cobranca" || needsNew) && (!Number.isInteger(dia) || dia < 1 || dia > 31 || (edit.multa !== "" && multa === null))) {
+      setEditError("Verifique os valores e o dia de vencimento."); return;
+    }
+    saving.current = true; setBusy(true); setEditError("");
+    const succeeded: string[] = [], failed: string[] = [];
+    try {
+      // Sequential requests reuse existing authorization and audit paths. Never reprice issued charges.
+      for (const t of editTargets) {
+        const payload: Record<string, unknown> = { escola_id: escolaId };
+        if (t.own) {
+          payload.id = t.own.id; payload.expected_updated_at = t.own.updated_at ?? null;
+          if (edit.tab === "propinas") payload.valor_mensalidade = propina;
+          if (edit.tab === "matriculas") {
+            payload.valor_matricula = matricula;
+            if (confirmacao !== null) payload.valor_confirmacao = confirmacao;
+          }
+          if (edit.tab === "cobranca") {
+            payload.dia_vencimento = dia;
+            if (multa !== null) payload.multa_atraso_percentual = multa;
+          }
+        } else {
+          Object.assign(payload, { create_only: true, ano_letivo: year, curso_id: t.classe.curso_id ?? null, classe_id: t.classe.id,
+            valor_mensalidade: propina, valor_matricula: matricula, valor_confirmacao: confirmacao, dia_vencimento: dia, multa_atraso_percentual: multa ?? t.inherited?.multa_atraso_percentual ?? 0 });
+        }
+        try { await json("/api/financeiro/tabelas", { method: t.own ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); succeeded.push(t.classe.id); }
+        catch { failed.push(t.curso + " · " + t.classe.nome); }
+      }
+      invalidateFinanceiroTabelasCache(escolaId);
+      setNotice(succeeded.length + " classe(s) guardada(s)." + (failed.length ? " Não confirmadas: " + failed.join("; ") + ". Actualize antes de tentar novamente." : ""));
+      setEdit(null); setSelected([]); setRefresh(n => n + 1);
+    } finally { saving.current = false; setBusy(false); }
+  }
+  const tabs: { id: Tab; label: string }[] = [{ id: "propinas", label: "Propinas" }, { id: "matriculas", label: "Matrículas e rematrículas" }, { id: "cobranca", label: "Regras de cobrança" }];
+  return <div className="space-y-5 text-sm">
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <label className="block min-w-48 space-y-1 font-medium">Ano lectivo
+        <select className={field} value={sessionId} disabled={loading || busy} onChange={e => { setSessionId(e.target.value); setNotice(""); setEdit(null); }}>
+          {!sessions.length && <option value="">Sem ano lectivo</option>}
+          {sessions.map(s => <option key={s.id} value={s.id}>{s.nome || yearOf(s) || "Ano sem identificação"}{s.status === "ativa" ? " · Actual" : ""}</option>)}
+        </select>
+      </label>
+      <button type="button" className={secondary} disabled={loading || busy} onClick={() => setRefresh(n => n+1)}><RefreshCw size={16}/> Actualizar</button>
+    </div>
+    <nav aria-label="Configuração de preços" className="flex flex-wrap gap-2 border-b border-border pb-2">
+      {tabs.map(t => <button key={t.id} type="button" aria-pressed={tab === t.id} className={tab === t.id ? "rounded-xl border border-klasse-gold/40 bg-klasse-gold/10 px-3 py-2 font-semibold text-foreground" : secondary} onClick={() => { setTab(t.id); setSelected([]); setOnlyMissing(false); }}>{t.label}</button>)}
+    </nav>
+    {failure ? <p role="alert" className="rounded-xl border border-border p-4 text-red-600">{failure}</p> : ambiguous ? <p role="alert">Há mais de uma sessão para este ano. Resolva a configuração académica antes de definir preços.</p> : loading || year !== null && !ready ? <p role="status" className="rounded-xl border border-border p-5">A carregar preços e classes…</p> : !ready ? <p>Configure primeiro o ano lectivo da escola.</p> : <>
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        {[["Classes", targets.length], ["Com preço no ano", configured], ["Sem preço no ano", targets.length-configured]].map(([label,value]) => <div key={label} className="rounded-xl border border-border bg-card p-3 sm:p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-bold text-foreground">{value}</p></div>)}
+      </div>
+      {notice && <p role="status" className="rounded-xl border border-border bg-card p-3">{notice}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-3 text-muted-foreground" size={16}/><input aria-label="Pesquisar curso ou classe" placeholder="Pesquisar curso ou classe" value={search} onChange={e=>setSearch(e.target.value)} className={field+" pl-9"}/></div>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={onlyMissing} onChange={e=>setOnlyMissing(e.target.checked)}/> Sem propina no ano</label>
+        <button type="button" className={primary} disabled={!selected.length} onClick={()=>open(selected)}><Pencil size={16}/> Definir valores{selected.length ? " ("+selected.length+")" : ""}</button>
+      </div>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={visible.length>0 && visible.every(t=>selected.includes(t.classe.id))} disabled={!visible.length} onChange={e=>toggle(visible.map(t=>t.classe.id),e.target.checked)}/> Seleccionar classes visíveis</label>
+      {groups.size === 0 && <p className="rounded-xl border border-border p-5">Nenhuma classe encontrada.</p>}
+      {[...groups.entries()].map(([id, items])=><details key={id} open className="rounded-xl border border-border bg-card">
+        <summary className="flex cursor-pointer list-none items-center gap-2 p-4 font-semibold text-foreground"><GraduationCap size={20}/><span className="flex-1">{items[0].curso}</span><span className="text-xs font-normal text-muted-foreground">{items.length} classes</span><ChevronDown size={16}/></summary>
+        <div className="border-t border-border px-3 py-2">
+          <label className="flex items-center gap-2 p-2 text-xs text-muted-foreground"><input type="checkbox" checked={items.every(t=>selected.includes(t.classe.id))} onChange={e=>toggle(items.map(t=>t.classe.id),e.target.checked)}/> Seleccionar curso</label>
+          {items.map(t=>{ const p=t.own??t.inherited; return <div key={t.classe.id} className="flex flex-wrap items-center gap-3 border-t border-border py-3">
+            <input type="checkbox" aria-label={"Seleccionar "+t.curso+" "+t.classe.nome} checked={selected.includes(t.classe.id)} onChange={e=>toggle([t.classe.id],e.target.checked)}/>
+            <div className="min-w-24 flex-1"><p className="font-medium">{t.classe.nome}</p><p className="text-xs text-muted-foreground">{t.own ? "Preço próprio" : p ? "Herdado no ano" : "Sem regra no ano"}</p></div>
+            <div className="text-right font-semibold">{tab==="propinas" ? money(p?.valor_mensalidade) : tab==="matriculas" ? <><div>{money(p?.valor_matricula)}</div><div className="text-xs font-normal text-muted-foreground">Rematrícula: {p?.valor_confirmacao == null ? "Não definida" : money(p.valor_confirmacao)}</div></> : <><div>{p?.dia_vencimento ? "Dia "+p.dia_vencimento : "Não definido"}</div><div className="text-xs font-normal text-muted-foreground">Multa: {p?.multa_atraso_percentual == null ? "Não definida" : p.multa_atraso_percentual+"%"}</div></>}</div>
+            <button type="button" className={secondary} onClick={()=>open([t.classe.id])}><Pencil size={16}/> Editar</button>
+          </div>;})}
+        </div>
+      </details>)}
+      <p className="text-xs text-muted-foreground">Os valores apresentados correspondem às regras do ano seleccionado. Regras de outros anos não contam como configuração deste ano.</p>
+    </>}
+    <ModalShell open={!!edit} title={edit?.ids.length===1 ? "Editar preços da classe" : "Definir valores em massa"} onClose={()=>{if(!busy)setEdit(null);}} mobileFullscreen footer={<div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button><button type="button" className={primary} disabled={busy || !ready} onClick={save}><Check size={16}/>{busy?"A guardar…":"Guardar valores"}</button></div>}>
+      {edit && <div className="space-y-4">
+        <p className="font-medium">{edit.ids.length} classe(s) · {year}</p>
+        <div className="max-h-32 overflow-auto rounded-xl border border-border p-3 text-xs">{editTargets.map(t=><p key={t.classe.id}>{t.curso} · {t.classe.nome}</p>)}</div>
+        {needsNew && <p className="text-sm text-muted-foreground">Há classes sem preço próprio. Preencha os valores completos para não substituir taxas herdadas por valores implícitos.</p>}
+        {(edit.tab==="propinas" || needsNew) && <label className="block space-y-1 font-medium">Propina mensal (Kz)<input className={field} inputMode="decimal" value={edit.propina} disabled={busy} onChange={e=>updateEdit("propina",e.target.value)}/></label>}
+        {(edit.tab==="matriculas" || needsNew) && <><label className="block space-y-1 font-medium">Matrícula (Kz)<input className={field} inputMode="decimal" value={edit.matricula} disabled={busy} onChange={e=>updateEdit("matricula",e.target.value)}/></label><label className="block space-y-1 font-medium">Rematrícula (Kz)<input className={field} inputMode="decimal" placeholder="Em branco: manter / valor padrão" value={edit.confirmacao} disabled={busy} onChange={e=>updateEdit("confirmacao",e.target.value)}/></label></>}
+        {(edit.tab==="cobranca" || needsNew) && <><label className="block space-y-1 font-medium">Dia de vencimento<select className={field} value={edit.dia} disabled={busy} onChange={e=>updateEdit("dia",e.target.value)}><option value="">Seleccionar</option>{Array.from({length:31},(_,i)=><option key={i+1} value={i+1}>Dia {i+1}</option>)}</select></label><label className="block space-y-1 font-medium">Multa por atraso (%)<input className={field} inputMode="decimal" value={edit.multa} disabled={busy} onChange={e=>updateEdit("multa",e.target.value)}/></label></>}
+        <p className="text-xs text-muted-foreground">Guardar preços não altera propinas já emitidas.</p>
+        {editError && <p role="alert" className="text-red-600">{editError}</p>}
+      </div>}
+    </ModalShell>
+  </div>;
+}
