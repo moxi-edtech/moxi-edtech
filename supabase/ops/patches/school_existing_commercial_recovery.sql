@@ -454,10 +454,10 @@ BEGIN
  -- Only an explicitly selected first full payment (or no prior payments).
  -- Multi-payment, activation-fee or partial-payment cases retain manual review.
  SELECT count(*) INTO cnt FROM public.crm_payment_confirmations WHERE crm_lead_id=l.id AND kind='mensalidade' AND voided_at IS NULL;
- IF cnt>1 OR (cnt=1 AND p_apply_first_payment IS DISTINCT FROM true) THEN RAISE EXCEPTION 'COMMERCIAL_RECOVERY_PAYMENT_REVIEW' USING ERRCODE='23514'; END IF;
+ IF p_apply_first_payment IS NULL OR cnt>1 OR (cnt=1 AND p_apply_first_payment IS DISTINCT FROM true) THEN RAISE EXCEPTION 'COMMERCIAL_RECOVERY_PAYMENT_REVIEW' USING ERRCODE='23514'; END IF;
  IF cnt=1 THEN
  SELECT * INTO STRICT payment FROM public.crm_payment_confirmations WHERE crm_lead_id=l.id AND kind='mensalidade' AND voided_at IS NULL FOR UPDATE;
- IF payment.amount_kz<>amount OR payment.paid_on>due_on THEN RAISE EXCEPTION 'COMMERCIAL_RECOVERY_PAYMENT_REVIEW' USING ERRCODE='23514'; END IF;
+ IF payment.amount_kz IS DISTINCT FROM amount OR payment.paid_on IS NULL OR payment.paid_on>due_on THEN RAISE EXCEPTION 'COMMERCIAL_RECOVERY_PAYMENT_REVIEW' USING ERRCODE='23514'; END IF;
  allocations:=jsonb_build_array(jsonb_build_object('payment_id',payment.id,'allocations',jsonb_build_array(jsonb_build_object('sequence_no',0,'amount_kz',amount))));
  END IF;
  UPDATE public.escolas SET nif=full_nif WHERE id=e.id AND nif IS DISTINCT FROM full_nif;
