@@ -304,7 +304,7 @@ DECLARE item record; n integer:=0; today date:=(now() AT TIME ZONE 'Africa/Luand
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.super_admin_commercial_settings WHERE id=true AND auto_reminders_enabled) THEN RETURN 0; END IF;
  FOR item IN SELECT a.id,a.escola_id,a.billing_contract_end_on,c.id charge_id,c.due_on,c.reserved
- FROM public.assinaturas a JOIN public.escolas e ON e.id=a.escola_id AND e.tenant_type='k12' AND e.deleted_at IS NULL
+ FROM public.assinaturas a JOIN public.escolas e ON e.id=a.escola_id AND e.tenant_type='k12' AND e.status IS DISTINCT FROM 'excluida'
  LEFT JOIN LATERAL(
    SELECT c.id,c.due_on,b.reserved FROM public.saas_billing_charges c CROSS JOIN LATERAL klasse_private.saas_billing_balance(c.id)b
    WHERE c.assinatura_id=a.id AND c.escola_id=a.escola_id AND b.confirmed<c.amount_kz ORDER BY c.sequence_no LIMIT 1
@@ -333,7 +333,7 @@ BEGIN
  kind:=ev.payload->>'kind'; entity_id:=(ev.payload->>'entity_id')::uuid; milestone:=(ev.payload->>'milestone')::integer;
  expected:='saas-billing:'||kind||':'||entity_id::text||':'||coalesce(milestone::text,'event');
  IF ev.dedupe_key IS DISTINCT FROM expected OR ev.idempotency_key IS DISTINCT FROM expected OR kind NOT IN ('confirmed','rejected','charge','renewal') THEN RAISE EXCEPTION 'SAAS_BILLING_EMAIL_EVENT_INVALID'; END IF;
- SELECT e.nome INTO school_name FROM public.escolas e WHERE id=ev.escola_id AND tenant_type='k12' AND deleted_at IS NULL;
+ SELECT e.nome INTO school_name FROM public.escolas e WHERE id=ev.escola_id AND tenant_type='k12' AND status IS DISTINCT FROM 'excluida';
  IF NOT FOUND THEN RETURN jsonb_build_object('skip',true); END IF;
  IF kind IN ('confirmed','rejected') THEN
    SELECT * INTO p FROM public.pagamentos_saas WHERE id=entity_id AND escola_id=ev.escola_id;
