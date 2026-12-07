@@ -17,8 +17,6 @@ export default function ResetPasswordPage() {
   const recoveryToken = useRef<string | null>(null);
   const [email, setEmail] = useState<string>("");
   const [nextPwd, setNextPwd] = useState("");
-  const [mfaCode, setMfaCode] = useState("");
-  const [showMfa, setShowMfa] = useState(false);
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>("");
@@ -122,15 +120,11 @@ export default function ResetPasswordPage() {
       const token = recoveryToken.current;
       const rotationResponse = await fetch("/api/auth/password-rotation", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "recovery", next: nextPwd, ...(token ? { tokenHash: token } : {}), ...(mfaCode ? { mfaCode } : {}) }), cache: "no-store",
+        body: JSON.stringify(token ? { mode: "recovery", next: nextPwd, tokenHash: token } : { mode: "recovery", next: nextPwd }), cache: "no-store",
       });
       const rotation = await rotationResponse.json();
-      if (!rotationResponse.ok) {
-        if (rotation.code === "MFA_REQUIRED" || rotation.code === "MFA_INVALID") setShowMfa(true);
-        setError(rotation.error || "Não foi possível alterar a senha.");
-        return;
-      }
-      if (token || rotation.reauthenticate === true) {
+      if (!rotationResponse.ok) { setError(rotation.error || "Não foi possível alterar a senha."); return; }
+      if (token) {
         if (rotation.reauthenticate !== true) { setError("Não foi possível confirmar a alteração."); return; }
         recoveryToken.current = null;
         // Clear browser cookies only; the server revokes the recovered account, not any unrelated browser identity.
@@ -214,21 +208,9 @@ export default function ResetPasswordPage() {
                       {passwordsMatch ? <><CheckCircle2 size={14} aria-hidden="true" /> As senhas coincidem.</> : "As senhas não coincidem."}
                     </p>
                   )}
-                  <div className="space-y-2">
-                    <button type="button" aria-expanded={showMfa} disabled={busy} onClick={() => { setShowMfa(value => !value); setMfaCode(""); }} className="text-sm font-medium text-klasse-green underline-offset-4 hover:underline dark:text-klasse-green-300">
-                      Tenho autenticação de dois factores
-                    </button>
-                    {showMfa && (
-                      <div className="space-y-1.5">
-                        <label htmlFor="mfa-code" className="block text-sm font-medium">Código do autenticador</label>
-                        <Input id="mfa-code" inputMode="numeric" autoComplete="one-time-code" value={mfaCode} onChange={event => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))} maxLength={6} disabled={busy} className="h-12" />
-                        <p className="text-xs text-muted-foreground">Use o código de seis dígitos da aplicação autenticadora.</p>
-                      </div>
-                    )}
-                  </div>
                   {error && (
                     <div role="alert" className="flex items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-                      <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> <span>{error}{recoveryToken.current && <> <Link href="/forgot-password" className="underline">Solicitar novo link</Link></>}</span>
+                      <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> <span>{error}</span>
                     </div>
                   )}
                   {ok && (
@@ -236,7 +218,7 @@ export default function ResetPasswordPage() {
                       <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> <span>{ok}</span>
                     </div>
                   )}
-                  <Button type="submit" loading={loading} disabled={busy || strengthInfo.score !== 5 || !passwordsMatch || (showMfa && mfaCode.length !== 6)}
+                  <Button type="submit" loading={loading} disabled={busy || strengthInfo.score !== 5 || !passwordsMatch}
                     fullWidth tone="gold" className="h-12 font-semibold">
                     {loading ? <><Loader2 size={16} className="animate-spin" /> A guardar...</> : <><Check size={16} /> Guardar nova senha</>}
                   </Button>

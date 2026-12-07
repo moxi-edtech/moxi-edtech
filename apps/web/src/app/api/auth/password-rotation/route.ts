@@ -12,7 +12,7 @@ const password = z.string().min(8).max(72).regex(/[A-Z]/).regex(/[a-z]/).regex(/
   .refine(value => Buffer.byteLength(value, "utf8") <= 72);
 const schema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("temporary"), current: z.string().min(1).max(1024), next: password }),
-  z.object({ mode: z.literal("recovery"), next: password, tokenHash: z.string().regex(RECOVERY_TOKEN_HASH_PATTERN).optional(), mfaCode: z.string().regex(/^\d{6}$/).optional() }),
+  z.object({ mode: z.literal("recovery"), next: password, tokenHash: z.string().regex(RECOVERY_TOKEN_HASH_PATTERN).optional() }),
 ]);
 const reply = (status: number, data: Record<string, unknown>) => NextResponse.json(data, {
   status, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" },
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     const { data: auth, error: authError } = await supabase.auth.getUser();
     const user = auth.user;
     if (authError || !user?.email) return reply(401, { error: "Sessão inválida. Entre novamente." });
-    let state = await readPasswordRotationStatus(supabase);
+    const state = await readPasswordRotationStatus(supabase);
     if (state.session_stale) {
       if (!state.required && !tokenHash) return reply(200, { ok: true, notRequired: true, sessionStale: true });
       return reply(403, { error: "Solicite um novo link de recuperação." });
@@ -54,26 +54,10 @@ export async function POST(request: Request) {
     const factors = await admin.auth.admin.mfa.listFactors({ userId: user.id });
     if (factors.error) return reply(503, { error: "Não foi possível validar o acesso." });
     const verifiedFactors = factors.data.factors.filter(factor => factor.status === "verified");
+    // Do not downgrade accounts that already have a verified factor.
+    // Enrollment and interactive MFA recovery are outside this release.
     if (verifiedFactors.length && !state.aal2) {
-      if (input.mode !== "recovery" || !input.mfaCode) {
-        return reply(403, { code: "MFA_REQUIRED", error: tokenHash
-          ? "Solicite um novo link e informe o código do autenticador."
-          : "Informe o código do autenticador." });
-      }
-      // Supabase verifies the actual second factor, never an untrusted client claim.
-      // Only TOTP is supported by this UI; other factor types fail closed.
-      const totp = verifiedFactors.filter(factor => factor.factor_type === "totp");
-      let verified = false;
-      for (const factor of totp) {
-        const challenge = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code: input.mfaCode });
-        if (!challenge.error) { verified = true; break; }
-        if (challenge.error.code !== "mfa_verification_failed") break;
-      }
-      if (!verified) return reply(403, { code: "MFA_INVALID", error: tokenHash
-        ? "Código inválido ou indisponível. Solicite um novo link."
-        : "Código inválido ou indisponível." });
-      state = await readPasswordRotationStatus(supabase);
-      if (!state.aal2 || state.session_stale) return reply(403, { error: "Não foi possível confirmar o segundo factor." });
+      return reply(403, { code: "MFA_REQUIRED", error: "Não foi possível confirmar o acesso. Contacte o suporte." });
     }
     if (!state.required && !tokenHash && !verifiedFactors.length) {
       return reply(200, { ok: true, notRequired: true, sessionStale: state.session_stale });

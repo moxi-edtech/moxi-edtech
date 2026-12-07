@@ -64,12 +64,11 @@ def generate(email):
     assert code==200, ("generate",code)
     return (data.get("properties") or data)["hashed_token"]
 
-def submit(token,pw,origin=app,cookie=None,mfa_code=None):
+def submit(token,pw,origin=app,cookie=None):
     headers={"Origin":origin}
     if cookie: headers["Cookie"]=cookie
     body={"mode":"recovery","next":pw}
     if token is not None: body["tokenHash"]=token
-    if mfa_code is not None: body["mfaCode"]=mfa_code
     code,data,_=req(app+"/api/auth/password-rotation","POST",body,headers)
     return code,data
 
@@ -218,7 +217,7 @@ assert invite["user"]["email"]==invite_email, "invite identity mismatch"
 assert probe(invite["access_token"])[0]==200, "invited session is not valid"
 print("PASS HTTP: existing invite ConfirmationURL redirects to /redirect and creates valid Auth session",flush=True)
 
-# Real TOTP enrollment + recovery, with no synthetic AAL claim or bypass.
+# Real TOTP enrollment is test-only: verify neither recovery path downgrades an existing verified factor.
 def totp(secret):
     key=base64.b32decode(secret.upper()+"="*((-len(secret))%8))
     digest=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
@@ -248,15 +247,10 @@ code,data=submit(None,newpw,cookie=cookie)
 assert code==403 and data.get("code")=="MFA_REQUIRED", ("legacy MFA missing",code)
 code,data=submit(generate(email),newpw)
 assert code==403 and data.get("code")=="MFA_REQUIRED", ("branded MFA missing",code)
-bad=str((int(totp(secret))+1)%1000000).zfill(6)
-code,data=submit(generate(email),newpw,mfa_code=bad)
-assert code==403 and data.get("code")=="MFA_INVALID", ("bad MFA proof",code)
 assert login(email,pw)[0]==200
-# GoTrue may reject reuse of an enrollment TOTP within the same time step.
-time.sleep(31-(int(time.time())%30))
-token=generate(email)
-good(submit(token,newpw,mfa_code=totp(secret)))
-assert login(email,pw)[0] in (400,401,403)
-assert login(email,newpw)[0]==200
-denied(submit(token,newpw,mfa_code=totp(secret)))
-print("PASS HTTP: real verified TOTP, legacy and branded MFA bypass denied, valid MFA recovery succeeds",flush=True)
+assert login(email,newpw)[0] in (400,401,403)
+# Also confirm GoTrue itself denies direct password changes at AAL1, since
+# a client must not bypass the KLASSE route through the existing Auth API.
+code,_=auth("user",{"password":newpw},legacy["access_token"],method="PUT")
+assert 400<=code<500, ("direct AAL1 password change",code)
+print("PASS HTTP: existing verified MFA factor cannot be bypassed in legacy or branded recovery",flush=True)
