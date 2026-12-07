@@ -151,7 +151,8 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
           {pending.map((blocker, index) => {
             const action = getOperationalBlockerAction(escolaParam, blocker, pathname);
             // Preserve the existing automatic actions only for their previously exposed codes.
-            const auto = blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY" ? "teachers" : blocker.code === "HORARIOS_PUBLISH_MISSING" ? "horarios" : null;
+            const existingAuto = state.blockers?.some(item => "code" in item && item.code === blocker.code);
+            const auto = existingAuto && blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY" ? "teachers" : existingAuto && blocker.code === "HORARIOS_PUBLISH_MISSING" ? "horarios" : null;
             const link = action?.kind === "link" && action.href !== href("/admin/configuracoes/sistema")
               ? action : action?.kind === "auto"
                 ? { href: href(action.action === "teachers" ? "/admin/professores" : "/horarios"), label: action.action === "teachers" ? "Gerir professores" : "Gerir horários" }
