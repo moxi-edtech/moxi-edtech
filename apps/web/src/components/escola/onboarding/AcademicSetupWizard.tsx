@@ -268,7 +268,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const [schoolPlan, setSchoolPlan] = useState<string | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [iban, setIban] = useState<string>("");
-  const [anoLetivo, setAnoLetivo] = useState<number>(2025);
+  const [anoLetivo, setAnoLetivo] = useState<number>(() => {
+    const now = new Date();
+    return now.getUTCFullYear() - (now.getUTCMonth() < 8 ? 1 : 0);
+  });
   const [anoLetivoId, setAnoLetivoId] = useState<string | null>(null);
   const [dataInicio, setDataInicio] = useState<string>("2025-09-01");
   const [dataFim, setDataFim] = useState<string>("2026-07-31");
@@ -284,8 +287,9 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
   // --- TEMPLATES ---
   const [templates, setTemplates] = useState<Database['public']['Tables']['calendario_templates']['Row'][]>([]);
-  const [showTemplates, setShowTemplates] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+  const officialTemplate = anoLetivo >= 2026 ? templates.find(t => t.ano_base === anoLetivo && t.is_oficial && t.estado === "PUBLICADO") : undefined;
+  const [officialPreviewId, setOfficialPreviewId] = useState<string | null>(null);
 
   const supabase = useMemo(() => createClient(), []);
   const presetCacheRef = useRef<Record<string, Array<{ nome: string; classe: string; horas: number }>>>({});
@@ -331,7 +335,38 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     loadTemplates();
   }, [supabase]);
 
+  useEffect(() => {
+    if (anoLetivo < 2026) return;
+    let cancelled = false;
+    setOfficialPreviewId(null);
+    setPeriodosConfig([]);
+    setDataInicio(officialTemplate?.data_inicio ?? "");
+    setDataFim(officialTemplate?.data_fim ?? "");
+    if (!officialTemplate) return;
+    const templateId = officialTemplate.id;
+    void (async () => {
+      const { data, error: loadError } = await supabase.from("calendario_template_items")
+        .select("numero,data_inicio,data_fim").eq("template_id", templateId)
+        .eq("tipo", "PERIODO_LETIVO").order("numero", { ascending: true });
+      if (cancelled || loadError || !data || data.length !== 3 ||
+          new Set(data.map(item => item.numero)).size !== 3 ||
+          data.some(item => ![1, 2, 3].includes(Number(item.numero)))) return;
+      setPeriodosConfig(data.map(item => ({
+        numero: Number(item.numero),
+        data_inicio: item.data_inicio,
+        data_fim: item.data_fim,
+        trava_notas_em: "",
+      })));
+      setOfficialPreviewId(templateId);
+    })();
+    return () => { cancelled = true; };
+  }, [anoLetivo, officialTemplate, supabase]);
+
   const applyTemplate = async (t: Database['public']['Tables']['calendario_templates']['Row']) => {
+    if (t.ano_base >= 2026) {
+      setAnoLetivo(t.ano_base);
+      return;
+    }
     const ok = await confirm({
       title: "Aplicar modelo oficial",
       message: `Deseja aplicar o '${t.nome}'? Esta acção irá preencher automaticamente as datas dos trimestres e feriados base para o novo Ano Lectivo.`,
@@ -358,7 +393,6 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           trava_notas_em: t.ano_base >= 2026 ? "" : buildRecommendedLock(i.data_fim)
         })));
       }
-      setShowTemplates(false);
       success("Modelo aplicado", "As datas do calendário foram actualizadas com base no modelo seleccionado.");
     }
     fillPeriods();
@@ -641,6 +675,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     if (!isContextReady) return false;
     const contextKey = escolaContextId;
     if (!contextKey) return false;
+    if (anoLetivo >= 2026 && (!officialTemplate || officialPreviewId !== officialTemplate.id)) {
+      error("O calendário oficial deste ano ainda não está disponível ou não foi carregado. Verifique o ano lectivo e tente novamente.");
+      return false;
+    }
     setCreatingSession(true);
     const tid = toast({ variant: "syncing", title: "Salvando sessão...", duration: 0 });
     try {
@@ -649,25 +687,35 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
           anoLetivo,
-          data_inicio: dataInicio,
-          data_fim: dataFim,
+          data_inicio: officialTemplate?.data_inicio ?? dataInicio,
+          data_fim: officialTemplate?.data_fim ?? dataFim,
           esquemaPeriodos: 'trimestral',
-          templateId: selectedTemplateId || undefined,
-          periodosConfig: periodosConfig.map((periodo) => ({
-            numero: periodo.numero,
-            data_inicio: periodo.data_inicio,
-            data_fim: periodo.data_fim,
-            trava_notas_em: periodo.trava_notas_em
-              ? new Date(periodo.trava_notas_em).toISOString()
-              : "",
-          })),
+          ...(anoLetivo >= 2026 ? {
+            templateId: officialTemplate?.id,
+          } : {
+            templateId: templates.find(t => t.id === selectedTemplateId && t.ano_base === anoLetivo)?.id,
+            periodosConfig: periodosConfig.map((periodo) => ({
+              numero: periodo.numero,
+              data_inicio: periodo.data_inicio,
+              data_fim: periodo.data_fim,
+              trava_notas_em: periodo.trava_notas_em
+                ? new Date(periodo.trava_notas_em).toISOString()
+                : "",
+            })),
+          }),
         })
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       setAnoLetivoId(json.data.id);
       setSessaoAtiva(json.data);
-      if (json.periodos) setPeriodos(json.periodos);
+      if (json.periodos) {
+        setPeriodos(json.periodos);
+        if (anoLetivo >= 2026) setPeriodosConfig(json.periodos.map((p: Periodo) => ({
+          numero: Number(p.numero), data_inicio: toDateInput(p.data_inicio),
+          data_fim: toDateInput(p.data_fim), trava_notas_em: "",
+        })));
+      }
       await refreshSetupGuide(contextKey);
       dismiss(tid);
       success("Sessão configurada.");

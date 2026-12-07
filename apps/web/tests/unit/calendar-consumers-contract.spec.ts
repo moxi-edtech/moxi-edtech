@@ -184,3 +184,15 @@ test("Balcão grade modal recovers year, trimester and pauta inline with the sam
   assert.match(modal, /anoLetivoId: academicYearId,\s*alunoId,/);
   assert.doesNotMatch(modal, /window\.location|location\.href/);
 });
+
+test("Initial academic setup uses the published official calendar without sending editable periods", () => {
+  const wizard = read("components/escola/onboarding/AcademicSetupWizard.tsx");
+  const step = read("components/escola/onboarding/AcademicStep1.tsx");
+  const initializer = read("app/api/escolas/[id]/onboarding/core/session/route.ts");
+  assert.match(wizard, /templates\.find\(t => t\.ano_base === anoLetivo && t\.is_oficial && t\.estado === "PUBLICADO"\)/);
+  assert.match(wizard, /officialPreviewId !== officialTemplate\.id/);
+  assert.match(wizard, /data_inicio: officialTemplate\?\.data_inicio \?\? dataInicio/);
+  assert.match(wizard, /\.\.\.\(anoLetivo >= 2026 \? \{\s*templateId: officialTemplate\?\.id,\s*\} : \{[\s\S]*?periodosConfig: periodosConfig\.map/);
+  assert.match(step, /anoLetivo < 2026 && <div[\s\S]*?Travar Notas/);
+  assert.match(initializer, /\(periodosConfig\?\.length \?\? 0\) > 0/);
+});
