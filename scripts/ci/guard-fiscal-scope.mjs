@@ -11,6 +11,11 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  // PR #576: exact installed and independently tested auth-only candidates.
+  "20280126000000_school_staff_authority_guard.sql",
+  "20280126000100_school_staff_lifecycle.sql",
+  "20280126000200_school_staff_effective_read_scope.sql",
+  "20280126000300_school_staff_session_guard.sql",
   // CRM-only reviewed migrations, exact content checked below.
   "20280122000000_school_tracking_public_portal.sql",
   "20280123000000_crm_admin_lifecycle_and_proposal_history.sql",
@@ -398,6 +403,25 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) violations.push("CRM migration cannot modify academic/financial records or disable RLS: " + path);
     }
     let sqlForFiscalScan = executableSql;
+    const reviewedStaff = {
+      "20280126000000_school_staff_authority_guard.sql": "36ef70c4456fcd59afd24cbdf81fe6d84933e9fd17fdfe04ef579d8a9b4b2e91",
+      "20280126000100_school_staff_lifecycle.sql": "b6fabd2ad58f6cec0382f0b4e29b4a720fbdbed3ad6951b5d34664508bf03eb0",
+      "20280126000200_school_staff_effective_read_scope.sql": "14051f08f6cc805fb9901182833932a8191ff87a966c54cb21f4ec9a39d3dd35",
+      "20280126000300_school_staff_session_guard.sql": "687e80e1b0525a27c6c282b7aa27d94a185db369dd239af9a53d5dd2adee9980"
+    };
+    if (Object.hasOwn(reviewedStaff,name)) {
+      const pinned = createHash("sha256").update(content,"utf8").digest("hex") === reviewedStaff[name];
+      if (!pinned) violations.push("School staff migration differs from reviewed SQL: " + path);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
+        violations.push("School staff migration cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+      // Sole exception: a read-only dependency check prevents school staff from
+      // globally suspending an identity that has an independent fiscal membership.
+      // It applies only to the exact hash-pinned SQL and never to altered content.
+      if (pinned && name === "20280126000100_school_staff_lifecycle.sql") {
+        sqlForFiscalScan = sqlForFiscalScan.replace("public.fiscal_empresa_users e WHERE e.user_id=uid", "public.reviewed_read_only_dependency e WHERE e.user_id=uid");
+      }
+    }
     if (name === "20280103000000_atomic_enrollment_tuition_sync.sql") {
       if (createHash("sha256").update(content, "utf8").digest("hex") !== "2a59ff89fe4fc217c9088aa21069e1f013490e2f2d92c8db46ba45517393d037") {
         violations.push("Tuition integrity migration differs from reviewed candidate: " + path);
