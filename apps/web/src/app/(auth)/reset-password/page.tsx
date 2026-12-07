@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { ShieldCheck, LockKeyhole, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2, Circle, KeyRound } from "lucide-react";
+import { Check, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2, KeyRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -138,38 +138,16 @@ export default function ResetPasswordPage() {
 
   return (
     <main className="min-h-dvh w-full bg-background text-foreground">
-      <div className="mx-auto grid min-h-dvh max-w-screen-2xl lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <aside className="relative hidden flex-col justify-between overflow-hidden bg-klasse-green p-12 text-white lg:flex xl:p-16">
-          <div className="relative flex items-center gap-3">
-            <Image src="/logo-klasse-ui.png" width={48} height={48} alt="" className="object-contain" />
-            <div>
-              <p className="text-xl font-semibold tracking-tight">KLASSE</p>
-              <p className="text-sm text-white/80">Gestão escolar</p>
-            </div>
-          </div>
-          <div className="relative max-w-md space-y-6">
-            <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-white/25 bg-white/10">
-              <ShieldCheck size={32} strokeWidth={1.5} aria-hidden="true" />
-            </div>
-            <h2 className="text-3xl font-semibold leading-tight xl:text-4xl">O seu acesso, protegido.</h2>
-            <p className="max-w-sm text-sm leading-relaxed text-white/80">
-              Defina uma nova senha para voltar a gerir a sua vida escolar com segurança.
-            </p>
-          </div>
-          <p className="relative border-t border-white/20 pt-6 text-xs text-white/80">KLASSE · Tecnologia para a educação em Angola</p>
-        </aside>
-
-        <section aria-labelledby="reset-title" className="flex min-w-0 flex-col items-center justify-center px-4 py-8 sm:px-8 sm:py-12">
-          <div className="mb-6 flex items-center gap-2 lg:hidden">
-            <Image src="/logo-klasse-ui.png" width={36} height={36} alt="" className="object-contain" />
-            <span className="text-lg font-semibold tracking-tight text-klasse-green dark:text-klasse-green-300">KLASSE</span>
+      <section aria-labelledby="reset-title" className="mx-auto flex min-h-dvh w-full max-w-lg flex-col items-center justify-center px-4 py-8 sm:px-8">
+          <div className="mb-6 flex items-center gap-2">
+            <Image src="/logo-klasse-ui.png" width={40} height={40} alt="" className="object-contain" />
+            <span className="text-xl font-semibold tracking-tight text-klasse-green dark:text-klasse-green-300">KLASSE</span>
           </div>
           <div className="w-full max-w-md space-y-5 rounded-xl border border-border bg-card p-5 shadow-sm sm:p-7">
             {status === "loading" ? (
               <div role="status" className="space-y-4 py-8 text-center">
                 <Loader2 className="mx-auto h-7 w-7 animate-spin text-klasse-green dark:text-klasse-green-300" aria-hidden="true" />
-                <h1 id="reset-title" className="text-lg font-semibold">A verificar o seu acesso</h1>
-                <p className="text-sm text-muted-foreground">Estamos a validar o link de recuperação.</p>
+                <h1 id="reset-title" className="text-lg font-semibold">A verificar o link...</h1>
               </div>
             ) : status === "invalid" ? (
               <div className="space-y-5">
@@ -178,7 +156,6 @@ export default function ResetPasswordPage() {
                 </div>
                 <div className="space-y-2">
                   <h1 id="reset-title" className="text-2xl font-semibold tracking-tight">Link inválido ou expirado</h1>
-                  <p className="text-sm leading-relaxed text-muted-foreground">Solicite um novo link para definir a sua senha.</p>
                 </div>
                 <Button asChild fullWidth tone="gold" className="h-12 font-semibold">
                   <Link href="/forgot-password"><KeyRound size={16} /> Solicitar novo link</Link>
@@ -190,18 +167,11 @@ export default function ResetPasswordPage() {
             ) : (
               <>
                 <header className="space-y-2">
-                  <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300">
-                    <LockKeyhole size={22} aria-hidden="true" />
-                  </div>
                   <h1 id="reset-title" className="text-2xl font-semibold tracking-tight text-klasse-green dark:text-klasse-green-300">Definir nova senha</h1>
-                  <p className="text-sm leading-relaxed text-muted-foreground">Crie uma senha segura para recuperar o acesso à sua conta.</p>
                 </header>
 
                 {email && (
-                  <div className="min-w-0 rounded-xl border border-border bg-muted/40 px-3 py-2">
-                    <p className="text-xs text-muted-foreground">Conta</p>
-                    <p className="mt-1 break-all text-sm font-medium text-foreground">{email}</p>
-                  </div>
+                  <p className="break-all text-sm text-muted-foreground">{email}</p>
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-4" aria-busy={busy}>
@@ -213,7 +183,7 @@ export default function ResetPasswordPage() {
                     describedBy={confirm ? "password-match" : undefined} invalid={Boolean(confirm && !passwordsMatch)} />
                   {confirm && (
                     <p id="password-match" className={passwordsMatch ? "flex items-center gap-2 text-xs text-klasse-green dark:text-klasse-green-300" : "text-xs text-destructive"}>
-                      {passwordsMatch ? <><CheckCircle2 size={14} aria-hidden="true" /> As senhas coincidem.</> : "As senhas ainda não coincidem."}
+                      {passwordsMatch ? <><CheckCircle2 size={14} aria-hidden="true" /> As senhas coincidem.</> : "As senhas não coincidem."}
                     </p>
                   )}
                   {error && (
@@ -228,7 +198,7 @@ export default function ResetPasswordPage() {
                   )}
                   <Button type="submit" loading={loading} disabled={busy || strengthInfo.score !== 5 || !passwordsMatch}
                     fullWidth tone="gold" className="h-12 font-semibold">
-                    {loading ? <><Loader2 size={16} className="animate-spin" /> A guardar...</> : <><ShieldCheck size={16} /> Guardar nova senha</>}
+                    {loading ? <><Loader2 size={16} className="animate-spin" /> A guardar...</> : <><Check size={16} /> Guardar nova senha</>}
                   </Button>
                 </form>
                 <Link href="/login" className="flex min-h-10 items-center justify-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
@@ -237,9 +207,7 @@ export default function ResetPasswordPage() {
               </>
             )}
           </div>
-          <p className="mt-5 text-center text-xs text-muted-foreground">Precisa de ajuda? Contacte a secretaria da sua escola.</p>
-        </section>
-      </div>
+      </section>
     </main>
   );
 }
@@ -276,25 +244,16 @@ function PasswordStrength({ score, rules }: {
   score: number;
   rules: Array<{ ok: boolean; msg: string }>;
 }) {
+  const remaining = rules.filter(rule => !rule.ok).map(rule => rule.msg.toLowerCase());
   return (
-    <div id="password-requirements" className="space-y-2 rounded-xl border border-border bg-muted/30 p-3">
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="font-medium text-foreground">Requisitos da senha</span>
-        <span className="tabular-nums text-muted-foreground">{score}/5</span>
-      </div>
-      <div className="flex gap-1" aria-hidden="true">
-        {Array.from({ length: 5 }, (_, index) => (
-          <div key={index} className={"h-1 flex-1 rounded-full " + (index < score ? "bg-klasse-green dark:bg-klasse-green-400" : "bg-border")} />
-        ))}
-      </div>
-      <ul className="grid grid-cols-1 gap-1.5 text-xs sm:grid-cols-2">
-        {rules.map(rule => (
-          <li key={rule.msg} className={"flex items-center gap-1.5 " + (rule.ok ? "text-klasse-green dark:text-klasse-green-300" : "text-muted-foreground")}>
-            {rule.ok ? <CheckCircle2 size={13} className="shrink-0" aria-hidden="true" /> : <Circle size={13} className="shrink-0" aria-hidden="true" />}
-            <span className="sr-only">{rule.ok ? "Cumprido: " : "Pendente: "}</span>{rule.msg}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <p id="password-requirements" className="text-xs leading-relaxed text-muted-foreground">
+      {score === 5 ? (
+        <span className="flex items-center gap-1.5 text-klasse-green dark:text-klasse-green-300">
+          <CheckCircle2 size={14} aria-hidden="true" /> Requisitos cumpridos.
+        </span>
+      ) : (
+        (score === 0 ? "Use " : "Falta: ") + remaining.join(", ") + "."
+      )}
+    </p>
   );
 }
