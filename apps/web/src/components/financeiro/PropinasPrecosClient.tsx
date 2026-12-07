@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, GraduationCap, Pencil, RefreshCw, Search } from "lucide-react";
+import CalendarioCobrancaClient from "@/components/financeiro/CalendarioCobrancaClient";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { fetchSchoolSessions } from "@/lib/schoolSessionsClient";
 import { invalidateFinanceiroTabelasCache } from "@/lib/financeiroTabelasClient";
@@ -11,6 +12,7 @@ type Classe = { id: string; nome: string; curso_id?: string | null; ano_letivo_i
 type Curso = { id: string; nome: string };
 type Price = { id: string; ano_letivo: number; curso_id: string | null; classe_id: string | null; valor_mensalidade: number | null; valor_matricula: number | null; valor_confirmacao: number | null; dia_vencimento: number | null; multa_atraso_percentual?: number | null; updated_at?: string | null };
 type Tab = "propinas" | "matriculas" | "cobranca";
+type WorkspaceTab = Tab | "calendario";
 type Target = { classe: Classe; curso: string; own: Price | undefined; inherited: Price | undefined };
 type Edit = { ids: string[]; tab: Tab; propina: string; matricula: string; confirmacao: string; dia: string; multa: string };
 const field = "w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
@@ -65,7 +67,7 @@ function decimal(value: string, min: number, max = Number.MAX_SAFE_INTEGER) {
 }
 
 export default function PropinasPrecosClient({ escolaId, initialTab = "propinas" }: { escolaId: string; initialTab?: Tab }) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [tab, setTab] = useState<WorkspaceTab>(initialTab);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionId, setSessionId] = useState("");
   const [classes, setClasses] = useState<Classe[]>([]);
@@ -130,7 +132,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     setSelected(old => checked ? [...new Set([...old, ...ids])] : old.filter(id => !ids.includes(id)));
   }
   function open(ids: string[]) {
-    if (!ready || !ids.length) return;
+    if (!ready || !ids.length || tab === "calendario") return;
     const target = ids.length === 1 ? targets.find(t => t.classe.id === ids[0]) : undefined;
     const p = target?.own ?? target?.inherited;
     setEditError(""); setNotice("");
@@ -179,7 +181,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
       setEdit(null); setSelected([]); setRefresh(n => n + 1);
     } finally { saving.current = false; setBusy(false); }
   }
-  const tabs: { id: Tab; label: string }[] = [{ id: "propinas", label: "Propinas" }, { id: "matriculas", label: "Matrículas e rematrículas" }, { id: "cobranca", label: "Regras de cobrança" }];
+  const tabs: { id: WorkspaceTab; label: string }[] = [{ id: "propinas", label: "Propinas" }, { id: "matriculas", label: "Matrículas e rematrículas" }, { id: "cobranca", label: "Regras de cobrança" }, { id: "calendario", label: "Calendário" }];
   return <div className="space-y-5 text-sm">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <label className="block min-w-48 space-y-1 font-medium">Ano lectivo
@@ -193,7 +195,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     <nav aria-label="Configuração de preços" className="flex flex-wrap gap-2 border-b border-border pb-2">
       {tabs.map(t => <button key={t.id} type="button" aria-pressed={tab === t.id} className={tab === t.id ? "rounded-xl border border-klasse-gold/40 bg-klasse-gold/10 px-3 py-2 font-semibold text-foreground" : secondary} onClick={() => { setTab(t.id); setSelected([]); setOnlyMissing(false); }}>{t.label}</button>)}
     </nav>
-    {failure ? <p role="alert" className="rounded-xl border border-border p-4 text-red-600">{failure}</p> : ambiguous ? <p role="alert">Há mais de uma sessão para este ano. Resolva a configuração académica antes de definir preços.</p> : loading || year !== null && !ready ? <p role="status" className="rounded-xl border border-border p-5">A carregar preços e classes…</p> : !ready ? <p>Configure primeiro o ano lectivo da escola.</p> : <>
+    {failure ? <p role="alert" className="rounded-xl border border-border p-4 text-red-600">{failure}</p> : ambiguous ? <p role="alert">Há mais de uma sessão para este ano. Resolva a configuração académica antes de definir preços.</p> : loading || year !== null && !ready ? <p role="status" className="rounded-xl border border-border p-5">A carregar preços e classes…</p> : !ready ? <p>Configure primeiro o ano lectivo da escola.</p> : tab === "calendario" ? <CalendarioCobrancaClient key={sessionId} escolaId={escolaId} sessionId={sessionId}/> : <>
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {[["Classes", targets.length], ["Com preço no ano", configured], ["Sem preço no ano", targets.length-configured]].map(([label,value]) => <div key={label} className="rounded-xl border border-border bg-card p-3 sm:p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-bold text-foreground">{value}</p></div>)}
       </div>
