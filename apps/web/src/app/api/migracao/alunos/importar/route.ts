@@ -146,6 +146,9 @@ export async function POST(request: Request) {
   const modoFinal: ImportModo = skipMatricula || body.modo === "onboarding" ? "onboarding" : "migracao";
 
   const dataInicioFinal = body.dataInicioFinanceiro || null;
+  if (modoFinal === "migracao" && !dataInicioFinal) {
+    return NextResponse.json({ error: "Seleccione o início da gestão financeira." }, { status: 400 });
+  }
   if (dataInicioFinal !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(dataInicioFinal) || !Number.isFinite(Date.parse(dataInicioFinal)) || new Date(dataInicioFinal).toISOString().slice(0,10) !== dataInicioFinal)) return NextResponse.json({error:"Data de início inválida."},{status:400});
 
   const params = {
@@ -192,7 +195,7 @@ export async function POST(request: Request) {
 
   const { data: importErrors, error: importErrorsErr } = await supabase
     .from("import_errors")
-    .select("id, message, raw_value")
+    .select("id, row_number, column_name, message, raw_value")
     .eq("import_id", importId)
     .order("created_at", { ascending: false })
     .limit(50);
@@ -204,6 +207,8 @@ export async function POST(request: Request) {
   const bloqueiosImportacao = (importErrors ?? []).map((item) => ({
     id: item.id,
     mensagem: item.message,
+    row_number: item.row_number,
+    column_name: item.column_name,
     raw_value: item.raw_value,
   }));
 
@@ -212,9 +217,8 @@ export async function POST(request: Request) {
   let financeResult: FinanceContextResult = { activeMatriculas: 0, pendencias: [] };
   let financeErrorMessage: string | null = null;
   try {
-    // Never apply batch financial exemptions after a partial or rejected import.
-    if (!okImportacao) throw new Error("Importação com bloqueios; contexto financeiro não aplicado.");
-    if (modoFinal === "migracao") financeResult = await aplicarContextoFinanceiro({
+    // This function only reads pricing/enrollment context; financial writes are atomic in SQL.
+    if (result.ok && result.imported > 0 && modoFinal === "migracao") financeResult = await aplicarContextoFinanceiro({
       supabase,
       escolaId,
       importId,
@@ -292,8 +296,9 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({
-    ok: okImportacao,
+    ok: result.ok,
     ok_importacao: okImportacao,
+    parcial: result.ok && result.imported > 0 && result.errors > 0,
     ok_financeiro: okFinanceiro,
     mensagem_resumo: mensagemResumo,
     resumo: {
@@ -307,6 +312,7 @@ export async function POST(request: Request) {
     bloqueios_importacao: {
       total: result.errors ?? 0,
       itens: bloqueiosImportacao,
+      relatorio_url: `/api/migracao/${importId}/erros?format=csv&escola_id=${escolaId}`,
     },
     pendencias_financeiras: {
       total: pendenciasTotal,

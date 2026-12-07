@@ -40,11 +40,11 @@ export default function ConfirmarRematriculaPage() {
     total_inserted: number;
     total_skipped: number;
     total_finalizados: number;
+    pendencias_financeiras: Array<{ matricula_id: string | null; motivo: string }>;
     items: Array<{ origem: string; destino: string; inserted: number; skipped: number; blocked: BlockedItem[] }>;
     conclusoes: Array<{ origem: string; finalizados: number; blocked: BlockedItem[] }>;
   } | null>(null);
   const [gerarMensalidades, setGerarMensalidades] = useState(false);
-  const [gerarTodas, setGerarTodas] = useState(true);
 
   // In a real implementation, the suggestions would be passed as props or fetched from a shared state
   const [sugestoes, setSugestoes] = useState<SuggestaoTurma[]>([]);
@@ -78,7 +78,6 @@ export default function ConfirmarRematriculaPage() {
           promocoes,
           concluir_turmas,
           gerar_mensalidades: gerarMensalidades,
-          gerar_todas: gerarTodas,
         }),
       });
 
@@ -102,6 +101,7 @@ export default function ConfirmarRematriculaPage() {
         total_inserted: json.results?.total_inserted ?? 0,
         total_skipped: json.results?.total_skipped ?? 0,
         total_finalizados: json.results?.total_finalizados ?? 0,
+        pendencias_financeiras: Array.isArray(json.results?.pendencias_financeiras) ? json.results.pendencias_financeiras : [],
         items,
         conclusoes,
       })
@@ -259,10 +259,7 @@ export default function ConfirmarRematriculaPage() {
             <input type="checkbox" checked={gerarMensalidades} onChange={(e)=>setGerarMensalidades(e.target.checked)} />
             Gerar mensalidades
           </label>
-          <label className="flex items-center gap-2 text-sm text-foreground">
-            <input type="checkbox" checked={gerarTodas} onChange={(e)=>setGerarTodas(e.target.checked)} disabled={!gerarMensalidades} />
-            Para todo o ano letivo
-          </label>
+
         </div>
         <div className="flex gap-2">
           <button

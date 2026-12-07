@@ -1,3 +1,4 @@
+import { loadLegacyCompetencies } from "@/lib/financeiro/legacy-competencies";
 import { loadCurricularSelection } from "@/lib/academico/matricula-curricular";
 import type { supabaseServer } from "@/lib/supabaseServer";
 import { readStudentRecord, studentRecordPatchSchema, studentRecordChanges } from "@/lib/student-records/contract";
@@ -79,6 +80,9 @@ export async function loadAlunoDossierData({
 
   const aluno = normalizeDossier(alunoId, enrichedRaw, selectedYear);
   if (!aluno) return null;
+  if (aluno.perfil.escola_id === resolvedEscolaId) {
+    aluno.financeiro.competencias_legadas = await loadLegacyCompetencies(supabase, { escolaId: resolvedEscolaId, alunoId, selectedYear });
+  }
   const curricularMatricula = aluno.matricula_atual;
   if (aluno.perfil.escola_id === resolvedEscolaId && curricularMatricula?.matricula_id &&
     (selectedYear == null || String(selectedYear) === curricularMatricula.ano_letivo)) {

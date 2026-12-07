@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle2, FileText, TrendingDown, Wallet, Printer } from "lucide-react";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { formatDate, formatKwanza, monthName } from "@/lib/formatters";
+import { competenceLabel } from "@/lib/financeiro/payment-priority";
 import { mensalidadeDueState } from "@/lib/aluno/mensalidade-due";
 import type { AlunoNormalizado, DossierMensalidade } from "@/lib/aluno/types";
 import type { AlunoServicoFinanceiro } from "@/lib/financeiro/servicosPagamento";
@@ -358,6 +359,15 @@ export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [] 
           </div>
         )}
       </div>
+      {!!f.competencias_legadas?.length && (
+        <details className="rounded-xl border border-border bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">Registos anteriores ao KLASSE ({f.competencias_legadas.length})</summary>
+          <p className="mt-2 text-xs text-muted-foreground">Situação a confirmar pela escola. Não integra o saldo a cobrar.</p>
+          <div className="mt-2 divide-y divide-border">
+            {f.competencias_legadas.map(mes => <div key={mes} className="flex items-center justify-between gap-2 py-2 text-sm"><span>{competenceLabel(mes)}</span><span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">Registo legado</span></div>)}
+          </div>
+        </details>
+      )}
       {canReprint && (
         <StudentReceiptHistory key={escolaId + ":" + aluno.id} alunoId={aluno.id} escolaId={escolaId} />
       )}

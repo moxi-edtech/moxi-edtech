@@ -103,8 +103,6 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
   const [cursoId, setCursoId] = useState(initialData?.curso_id || "");
   const [classeId, setClasseId] = useState(initialData?.classe_id || "");
   const [isClasseExame, setIsClasseExame] = useState(initialData?.is_classe_exame || false);
-  const [skipMatricula, setSkipMatricula] = useState(false);
-  const [startMonth, setStartMonth] = useState<number>(new Date().getMonth() + 1);
   const [examBillingEnd, setExamBillingEnd] = useState("");
 
   // Estados de UI
@@ -174,10 +172,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
 
     const calendarStartIndex = calendarStartYear * 12 + calendarStart - 1;
     const calendarEndIndex = calendarEndYear * 12 + calendarEnd - 1;
-    const migrationStartIndex = startMonth >= calendarStart
-      ? calendarStartYear * 12 + startMonth - 1
-      : calendarEndYear * 12 + startMonth - 1;
-    const firstIndex = isDraft ? Math.max(calendarStartIndex, migrationStartIndex) : calendarStartIndex;
+    const firstIndex = calendarStartIndex;
     const lastIndex = isClasseExame ? calendarEndIndex : calendarEndIndex - 1;
     const months = firstIndex <= lastIndex
       ? Array.from({ length: lastIndex - firstIndex + 1 }, (_, index) => monthName((firstIndex + index) % 12 + 1))
@@ -197,7 +192,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
         && examBillingEnd !== selectedSession?.data_fim?.slice(0, 10)
       ),
     };
-  }, [examBillingEnd, isClasseExame, isDraft, selectedSession, startMonth]);
+  }, [examBillingEnd, isClasseExame, selectedSession]);
 
   const changedExamRule = Boolean(
     initialData && initialData.is_classe_exame !== isClasseExame
@@ -224,14 +219,6 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
     setClasseId(initialData?.classe_id || "");
     setIsClasseExame(initialData?.is_classe_exame || false);
     setExamBillingEnd("");
-    if (initialData?.metadata?.importacao_config) {
-      setSkipMatricula(Boolean(initialData.metadata.importacao_config.skip_matricula));
-      const mes = Number(initialData.metadata.importacao_config.mes_inicio);
-      setStartMonth(Number.isFinite(mes) ? mes : new Date().getMonth() + 1);
-    } else {
-      setSkipMatricula(false);
-      setStartMonth(new Date().getMonth() + 1);
-    }
     setAutoFilled(false);
     setInitialAutoFillAttempted(false);
     lastAutofillCodigoRef.current = "";
@@ -607,12 +594,6 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
             }
           : undefined,
 
-        migracao_financeira: isDraft
-          ? {
-              skip_matricula: skipMatricula,
-              mes_inicio: startMonth,
-            }
-          : undefined,
       };
 
       await saveAndValidateTurma(payload);
@@ -962,21 +943,6 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
             <p className="text-xs text-amber-800">A regra abaixo acompanha o calendário do ano letivo selecionado.</p>
           </div>
 
-          {isDraft && (
-            <label className="flex items-start gap-2 text-sm text-amber-900">
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500"
-              checked={skipMatricula}
-              onChange={(e) => setSkipMatricula(e.target.checked)}
-            />
-            <span className="leading-tight">
-              Considerar matrícula já paga (migração)
-              <span className="block text-xs text-amber-700">Abona/zera a taxa de matrícula para alunos existentes.</span>
-            </span>
-            </label>
-          )}
-
           <label className="flex items-start gap-2 text-sm text-amber-900">
             <input
               type="checkbox"
@@ -1012,23 +978,8 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
             </div>
           )}
 
-          {isDraft && (
-            <div className="space-y-1">
-            <label className="text-sm font-semibold text-amber-900 block">Mês de início da mensalidade</label>
-            <select
-              className="w-full rounded-lg border border-amber-200 bg-card px-3 py-2 text-sm text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
-              value={startMonth}
-              onChange={(e) => setStartMonth(Number(e.target.value) || new Date().getMonth() + 1)}
-            >
-              {[1,2,3,4,5,6,7,8,9,10,11,12].map((mes) => (
-                <option key={mes} value={mes}>{new Date(0, mes - 1).toLocaleString('pt-PT', { month: 'long' })}</option>
-              ))}
-            </select>
-            </div>
-          )}
-
           <div className="rounded-lg border border-border/80 bg-card/70 p-3 text-xs text-amber-900 space-y-1">
-            <p className="font-semibold">Resumo que será aplicado</p>
+            <p className="font-semibold">Previsão do calendário</p>
             {billingPreview ? (
               <>
                 <p>
@@ -1036,8 +987,8 @@ export default function TurmaForm({ escolaId, onSuccess, initialData, academicYe
                 </p>
                 <p>
                   {billingPreview.months.length > 0
-                    ? `Mensalidades previstas: ${billingPreview.months.join(", ")}.`
-                    : "Não há meses elegíveis com o início selecionado."}
+                    ? `Competências do calendário: ${billingPreview.months.join(", ")}.`
+                    : "Não há meses elegíveis neste calendário."}
                 </p>
                 <p className="text-amber-700">
                   {isClasseExame

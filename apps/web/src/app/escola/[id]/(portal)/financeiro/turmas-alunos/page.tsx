@@ -2,7 +2,7 @@
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import Link from 'next/link';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Search, Eye, AlertCircle, 
   CheckCircle, Clock, ChevronDown, ChevronUp, Mail, 
@@ -100,7 +100,9 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   const [data, setData] = useState<{ turmas: Turma[], alunos: Aluno[] }>({ turmas: [], alunos: [] });
   const [loading, setLoading] = useState(true);
   const [paymentRevision, setPaymentRevision] = useState(0);
-  const [mensalidadesByAluno, setMensalidadesByAluno] = useState<Record<string, MensalidadeAluno[]>>({});
+  const [extrato, setExtrato] = useState<{ key: string; mensalidades: MensalidadeAluno[]; legados: string[]; anoId: string; activo: boolean; loading: boolean; error?: string }>({ key: '', mensalidades: [], legados: [], anoId: '', activo: false, loading: false });
+  const extractRequest = useRef(0);
+  const scopeKey = (alunoId: string) => `${escolaParam}:${anoLetivoId}:${alunoId}`;
   
   // UX States
   const [expandedTurmas, setExpandedTurmas] = useState<string[]>([]);
@@ -180,27 +182,32 @@ const TurmasAlunosFinanceiro: React.FC = () => {
     );
   };
 
-  const openExtrato = async (aluno: Aluno) => {
-    setModalExtrato({ show: true, aluno });
-    if (mensalidadesByAluno[aluno.id]) return;
+  useEffect(() => {
+    extractRequest.current++;
+    setModalExtrato({ show: false, aluno: null });
+  }, [escolaParam, anoLetivoId]);
 
+  const loadExtrato = async (aluno: Aluno) => {
+    const key = scopeKey(aluno.id);
+    const requestId = ++extractRequest.current;
+    setExtrato({ key, mensalidades: [], legados: [], anoId: '', activo: false, loading: true });
     try {
       const response = await fetch(
-        `/api/financeiro/mensalidades?alunoId=${encodeURIComponent(aluno.id)}&escola_id=${encodeURIComponent(escolaParam)}&ano_letivo_id=${encodeURIComponent(anoLetivoId)}`,
+        `/api/financeiro/mensalidades?alunoId=${encodeURIComponent(aluno.id)}&escola_id=${encodeURIComponent(escolaParam)}&ano_letivo_id=${encodeURIComponent(anoLetivoId)}&include_legacy=1`,
         { cache: 'no-store' }
       );
       const payload = await response.json();
-      setMensalidadesByAluno(prev => ({
-        ...prev,
-        [aluno.id]: Array.isArray(payload) ? payload : [],
-      }));
-    } catch (error) {
-      console.error("Erro ao carregar extrato do aluno", error);
-      setMensalidadesByAluno(prev => ({
-        ...prev,
-        [aluno.id]: [],
-      }));
+      if (!response.ok || !Array.isArray(payload.mensalidades)) throw new Error('Não foi possível consultar o extrato.');
+      if (requestId !== extractRequest.current) return;
+      setExtrato({ key, mensalidades: payload.mensalidades, legados: Array.isArray(payload.competencias_legadas) ? payload.competencias_legadas : [], anoId: payload.ano_letivo_id ?? '', activo: payload.ano_activo === true, loading: false });
+    } catch {
+      if (requestId !== extractRequest.current) return;
+      setExtrato({ key, mensalidades: [], legados: [], anoId: '', activo: false, loading: false, error: 'Não foi possível consultar o extrato.' });
     }
+  };
+  const openExtrato = async (aluno: Aluno) => {
+    setModalExtrato({ show: true, aluno });
+    await loadExtrato(aluno);
   };
 
   const getResumoFinanceiro = (turmaId: string) => {
@@ -678,16 +685,21 @@ const TurmasAlunosFinanceiro: React.FC = () => {
             nome: modalExtrato.aluno.nome, 
             turma: modalExtrato.aluno.turmaNome 
           }}
-          mensalidades={mensalidadesByAluno[modalExtrato.aluno.id] ?? []}
-          onPaymentConfirmed={(mensalidadeId) => {
-            const alunoId = modalExtrato.aluno!.id;
-            setMensalidadesByAluno(prev => ({
-              ...prev,
-              [alunoId]: (prev[alunoId] ?? []).map(item => item.id === mensalidadeId ? { ...item, status: 'paga' as const } : item),
-            }));
+          key={scopeKey(modalExtrato.aluno.id)}
+          mensalidades={extrato.key === scopeKey(modalExtrato.aluno.id) ? extrato.mensalidades : []}
+          competenciasLegadas={extrato.key === scopeKey(modalExtrato.aluno.id) ? extrato.legados : []}
+          anoLetivoId={extrato.key === scopeKey(modalExtrato.aluno.id) && extrato.activo ? extrato.anoId : ''}
+          loading={extrato.key !== scopeKey(modalExtrato.aluno.id) || extrato.loading}
+          loadError={extrato.key === scopeKey(modalExtrato.aluno.id) ? extrato.error : undefined}
+          onLegacyConfirmed={() => {
+            void loadExtrato(modalExtrato.aluno!);
             setPaymentRevision(value => value + 1);
           }}
-          onClose={() => setModalExtrato({ show: false, aluno: null })}
+          onPaymentConfirmed={() => {
+            void loadExtrato(modalExtrato.aluno!);
+            setPaymentRevision(value => value + 1);
+          }}
+          onClose={() => { extractRequest.current++; setModalExtrato({ show: false, aluno: null }); }}
         />
       )}
       {/* Modal de Cobrança em Massa */}
