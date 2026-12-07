@@ -124,7 +124,8 @@ test("Legacy onboarding and calendar copy cannot override official 2026/27 timel
   const template = source("app/api/escola/[id]/admin/calendario/aplicar-template/route.ts");
   const legacy = source("app/api/escola/[id]/admin/periodos-letivos/upsert-bulk/route.ts");
   assert.match(onboarding, /ACADEMIC_CALENDAR_TEMPLATE_MISMATCH/);
-  assert.match(onboarding, /MULTI_OFFERING_CALENDAR_REQUIRES_SCOPED_IMPORT/);
+  assert.match(onboarding, /prepareCanonicalMedCalendar\(\{/);
+  assert.doesNotMatch(onboarding, /MULTI_OFFERING_CALENDAR_REQUIRES_SCOPED_IMPORT/);
   assert.match(onboarding, /source_item_id: i.id/);
   assert.match(onboarding, /source_version: officialVersion/);
   assert.match(rotate, /requestedYear >= 2026/);
