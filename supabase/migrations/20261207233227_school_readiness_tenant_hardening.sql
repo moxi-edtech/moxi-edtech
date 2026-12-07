@@ -10,6 +10,48 @@ BEGIN
 END;
 $guard$;
 
+-- A confirmed free offer is explicit intent, not a default or an individual scholarship.
+-- Do not backfill confirmation or generate/reprice a charge.
+ALTER TABLE public.financeiro_tabelas ADD COLUMN propina_zero_confirmada boolean NOT NULL DEFAULT false;
+ALTER TABLE public.financeiro_tabelas ADD CONSTRAINT financeiro_tabelas_zero_confirmado_check
+  CHECK (NOT propina_zero_confirmada OR valor_mensalidade=0);
+
+CREATE FUNCTION klasse_private.guard_confirmed_zero_price()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path TO ''
+AS $zero$
+BEGIN
+  IF TG_OP='INSERT' THEN
+    IF NEW.propina_zero_confirmada THEN
+      RAISE EXCEPTION 'Confirme a propina a zero na regra criada.' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.valor_mensalidade IS DISTINCT FROM OLD.valor_mensalidade
+     OR NEW.escola_id IS DISTINCT FROM OLD.escola_id
+     OR NEW.ano_letivo IS DISTINCT FROM OLD.ano_letivo
+     OR NEW.curso_id IS DISTINCT FROM OLD.curso_id
+     OR NEW.classe_id IS DISTINCT FROM OLD.classe_id
+     OR NEW.session_id IS DISTINCT FROM OLD.session_id THEN
+    NEW.propina_zero_confirmada:=false;
+    RETURN NEW;
+  END IF;
+  IF NEW.propina_zero_confirmada AND NOT OLD.propina_zero_confirmada THEN
+    IF NEW.valor_mensalidade IS DISTINCT FROM 0::numeric THEN
+      RAISE EXCEPTION 'A regra não tem propina a zero.' USING ERRCODE='23514';
+    END IF;
+    IF auth.uid() IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false)
+       OR NEW.escola_id IS DISTINCT FROM public.current_tenant_escola_id()
+       OR NOT coalesce(public.user_has_role_in_school(NEW.escola_id,ARRAY['admin','admin_escola','staff_admin','admin_financeiro','financeiro']),false) THEN
+      RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$zero$;
+REVOKE ALL ON FUNCTION klasse_private.guard_confirmed_zero_price() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER trg_financeiro_confirmed_zero_guard BEFORE INSERT OR UPDATE ON public.financeiro_tabelas
+FOR EACH ROW EXECUTE FUNCTION klasse_private.guard_confirmed_zero_price();
+
 CREATE OR REPLACE FUNCTION klasse_private.school_operational_readiness_core(p_escola_id uuid, p_ano_letivo integer DEFAULT NULL::integer)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -315,12 +357,12 @@ BEGIN
       FROM public.turmas t
       WHERE t.escola_id=p_escola_id AND t.ano_letivo=v_ano_letivo
     ), resolved AS (
-      SELECT o.*, f.id, f.valor_mensalidade, f.dia_vencimento
+      SELECT o.*, f.id, f.valor_mensalidade, f.dia_vencimento, f.propina_zero_confirmada
       FROM offers o
       LEFT JOIN LATERAL public.financeiro_resolver_preco_v1(p_escola_id,v_ano_letivo,o.curso_id,o.classe_id) f ON true
     )
     SELECT count(*) FILTER (WHERE id IS NULL OR valor_mensalidade IS NULL OR valor_mensalidade < 0 OR dia_vencimento IS NULL OR dia_vencimento NOT BETWEEN 1 AND 31),
-           count(*) FILTER (WHERE id IS NOT NULL AND valor_mensalidade=0 AND dia_vencimento BETWEEN 1 AND 31)
+           count(*) FILTER (WHERE id IS NOT NULL AND valor_mensalidade=0 AND dia_vencimento BETWEEN 1 AND 31 AND NOT coalesce(propina_zero_confirmada,false))
     INTO v_price_missing,v_zero_review FROM resolved;
 
     SELECT count(*) INTO v_finance_start_pending
