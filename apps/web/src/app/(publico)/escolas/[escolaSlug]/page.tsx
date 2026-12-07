@@ -68,7 +68,10 @@ export default async function SchoolPublicPage({ params }: Props) {
   const phone = rawPhone.replace(/\D/g, "");
   const whatsapp = /^[1-9]\d{7,14}$/.test(phone) ? "https://wa.me/" + phone : null;
   const logo = safeLogo(school.logo_url);
-  const theme = resolvePublicSchoolTheme(school.slug, school.cor_primaria);
+  const { data: palette, error: paletteError } = await db.from("school_website_theme")
+    .select("primary_color, accent_color, footer_color").eq("escola_id", school.id).maybeSingle();
+  if (paletteError) throw paletteError;
+  const theme = resolvePublicSchoolTheme(school.cor_primaria, palette);
   const brandStyle = {
     "--school-primary": theme.primary,
     "--school-primary-fg": theme.primaryForeground,
