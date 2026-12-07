@@ -551,8 +551,8 @@ function AlunoMigrationWizardContent() {
                         <div className="grid grid-cols-2 gap-4">
                            <label className="block">
                               <span className="text-xs text-muted-foreground">Mês de entrada no KLASSE</span>
-                              <input type="month" value={dataInicioFinanceiro?.slice(0,7) || ''} onChange={(e) => setDataInicioFinanceiro(e.target.value ? `${e.target.value}-01` : null)} disabled={skipMatricula || modo === 'onboarding'} className="w-full mt-1 border-slate-300 rounded-xl text-sm" />
-                              <p className="mt-2 text-xs text-slate-500">Os meses anteriores serão registos legados, sem cobrança automática.</p>
+                              <input type="month" value={dataInicioFinanceiro?.slice(0,7) || ''} onChange={(e) => setDataInicioFinanceiro(e.target.value ? `${e.target.value}-01` : null)} disabled={skipMatricula || modo === 'onboarding'} className="w-full mt-1 border-border bg-background text-foreground rounded-xl text-sm" />
+                              <p className="mt-2 text-xs text-muted-foreground">Os meses anteriores serão registos legados, sem cobrança automática.</p>
                            </label>
                         </div>
                      </div>
