@@ -71,6 +71,16 @@ function buildLoginIdentifierCandidates(value: string) {
   return Array.from(new Set(candidates.filter(Boolean)));
 }
 
+async function assertStudentAccessOperator(admin:NonNullable<ReturnType<typeof getAdminClient>>,actorId:string,escolaId:string) {
+  const [member,profile]=await Promise.all([
+    admin.from("escola_users").select("papel,tenant_type").eq("escola_id",escolaId).eq("user_id",actorId).maybeSingle(),
+    admin.from("profiles").select("deleted_at").eq("user_id",actorId).maybeSingle(),
+  ]);
+  if(member.error||profile.error||!profile.data||profile.data.deleted_at||member.data?.tenant_type!=="k12"||
+    !["admin","admin_escola","staff_admin","secretaria","secretaria_financeiro","admin_financeiro","admin_secretaria","admin_secretario"].includes(member.data?.papel??""))
+    throw new Error("STUDENT_ACCESS_FORBIDDEN");
+}
+
 export async function POST(req: Request) {
   const token = normalizeToken(resolveJobToken(req));
   const expected = normalizeToken(process.env.AUTH_ADMIN_JOB_TOKEN || process.env.CRON_SECRET);
@@ -423,48 +433,29 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, data });
       }
       case "activateStudentAccess": {
-        const { codigo, bi, resetExistingPassword } = payload as any;
+        const { codigo, bi, actorId, escolaId, alunoId, resetExistingPassword } = payload as any;
+        if(typeof actorId==="string"&&typeof escolaId==="string"&&typeof alunoId==="string") {
+          await assertStudentAccessOperator(admin,actorId,escolaId);
+          const result=await provisionStudentAccess(admin,escolaId,alunoId,resetExistingPassword===true);
+          return NextResponse.json({ok:true,data:result});
+        }
         const code=String(codigo??"").trim(), biInput=String(bi??"").trim();
-        if(!code) return NextResponse.json({ok:false,error:"Código inválido"},{status:400});
+        if(!code||!biInput) return NextResponse.json({ok:false,error:"Código ou BI inválido."},{status:400});
         const {data:aluno,error}=await admin.from("alunos")
           .select("id,escola_id,bi_numero,acesso_liberado").eq("codigo_ativacao",code).is("deleted_at",null).maybeSingle();
         if(error||!aluno||!aluno.acesso_liberado||!aluno.bi_numero||aluno.bi_numero.trim().toLowerCase()!==biInput.toLowerCase())
           return NextResponse.json({ok:false,error:"Código ou BI inválido."},{status:403});
-        const result=await provisionStudentAccess(admin,aluno.escola_id,aluno.id,resetExistingPassword===true);
+        // The public code is not a password-reset authority for an existing account.
+        const result=await provisionStudentAccess(admin,aluno.escola_id,aluno.id,false);
         return NextResponse.json({ok:true,data:result});
       }
       case "resetStudentPassword": {
-        const { userId, login } = payload as any;
-        const targetUserId = String(userId || "").trim();
-        if (!targetUserId) {
-          return NextResponse.json({ ok: false, error: "Missing userId" }, { status: 400 });
-        }
-
-        const { data: userData, error: userError } = await admin.auth.admin.getUserById(targetUserId);
-        if (userError || !userData?.user) {
-          return NextResponse.json({ ok: false, error: userError?.message || "User not found" }, { status: 404 });
-        }
-
-        const senha = generateFriendlyPassword();
-        const metadata = userData.user.user_metadata || {};
-        const { error: updateError } = await admin.auth.admin.updateUserById(targetUserId, markTemporaryPassword({
-          password: senha,
-          user_metadata: { ...metadata, must_change_password: true, primeiro_acesso: false },
-        }));
-
-        if (updateError) {
-          return NextResponse.json({ ok: false, error: updateError.message }, { status: 400 });
-        }
-
-        const { data: profile } = await admin
-          .from("profiles")
-          .select("numero_processo_login")
-          .eq("user_id", targetUserId)
-          .maybeSingle();
-        const loginResposta =
-          profile?.numero_processo_login ||
-          String(login || userData.user.email || "").split("@")[0];
-        return NextResponse.json({ ok: true, data: { login: loginResposta, senha } });
+        const {actorId,escolaId,alunoId,userId}=payload as any;
+        if([actorId,escolaId,alunoId,userId].some(value=>typeof value!=="string"||!value))
+          return NextResponse.json({ok:false,error:"Dados inválidos"},{status:400});
+        await assertStudentAccessOperator(admin,actorId,escolaId);
+        const result=await provisionStudentAccess(admin,escolaId,alunoId,true,userId);
+        return NextResponse.json({ok:true,data:result});
       }
       case "seedSuperAdmin": {
         const { email, password, nome } = payload as any;

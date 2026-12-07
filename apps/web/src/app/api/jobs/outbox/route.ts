@@ -1,4 +1,4 @@
-import { provisionStudentAccess } from "@/lib/student-integrity/provision-access";
+import { prepareStudentAccess } from "@/lib/student-integrity/provision-access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createActivationToken } from "@/lib/activationLink";
@@ -637,7 +637,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
     .maybeSingle();
   const escolaNome = escola?.nome ?? "Escola";
   if (escolaId !== event.escola_id) throw new Error("STUDENT_ACCESS_EVENT_SCOPE_MISMATCH");
-  const {login:loginDisplay}=await provisionStudentAccess(admin,escolaId,aluno.id);
+  const {login:loginDisplay}=await prepareStudentAccess(admin,escolaId,aluno.id);
   const telefone = aluno.responsavel_contato || aluno.telefone_responsavel || aluno.encarregado_telefone || null;
   const token = createActivationToken({
     escola_id: escolaId,
