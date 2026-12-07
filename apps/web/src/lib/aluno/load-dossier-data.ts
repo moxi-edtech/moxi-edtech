@@ -1,3 +1,4 @@
+import { loadLegacyCompetencies } from "@/lib/financeiro/legacy-competencies";
 import { loadCurricularSelection } from "@/lib/academico/matricula-curricular";
 import type { supabaseServer } from "@/lib/supabaseServer";
 import { readStudentRecord, studentRecordPatchSchema, studentRecordChanges } from "@/lib/student-records/contract";
@@ -12,6 +13,13 @@ import { extractServicosFromPagamentos, extractServicosFromPedidos } from "@/lib
  * Command Center's inline profile. No edit-only model or separate
  * student-finance implementation.
  */
+export class DossierReadError extends Error {
+  constructor(public readonly status: 403 | 503) {
+    super("Não foi possível carregar a ficha integral. Tente novamente.");
+    this.name = "DossierReadError";
+  }
+}
+
 export async function loadAlunoDossierData({
   supabase,
   escolaId: resolvedEscolaId,
@@ -28,7 +36,7 @@ export async function loadAlunoDossierData({
     p_aluno_id: alunoId,
     ...(selectedYear != null ? { p_ano_letivo: selectedYear } : {}),
   });
-  if (error) return null;
+  if (error) throw new DossierReadError(error.code === "42501" ? 403 : 503);
 
   const dossier = raw as RawDossier | null;
   let enrichedRaw: RawDossier | unknown = raw;
@@ -79,6 +87,9 @@ export async function loadAlunoDossierData({
 
   const aluno = normalizeDossier(alunoId, enrichedRaw, selectedYear);
   if (!aluno) return null;
+  if (aluno.perfil.escola_id === resolvedEscolaId) {
+    aluno.financeiro.competencias_legadas = await loadLegacyCompetencies(supabase, { escolaId: resolvedEscolaId, alunoId, selectedYear });
+  }
   const curricularMatricula = aluno.matricula_atual;
   if (aluno.perfil.escola_id === resolvedEscolaId && curricularMatricula?.matricula_id &&
     (selectedYear == null || String(selectedYear) === curricularMatricula.ano_letivo)) {

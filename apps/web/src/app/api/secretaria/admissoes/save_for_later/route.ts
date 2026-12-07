@@ -1,3 +1,4 @@
+import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 // apps/web/src/app/api/secretaria/admissoes/save_for_later/route.ts
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
@@ -160,16 +161,7 @@ export async function POST(request: Request) {
           kwik_chave: typeof rawPagamento.kwik_chave === 'string' ? rawPagamento.kwik_chave : undefined,
         } : null;
 
-        const { data: preco } = candidateYear
-          ? await supabase
-            .from("financeiro_tabelas")
-            .select("valor_matricula")
-            .eq("escola_id", cand.escola_id)
-            .eq("ano_letivo", candidateYear)
-            .is("curso_id", null)
-            .is("classe_id", null)
-            .maybeSingle()
-          : { data: null };
+        const {tabela:preco}=candidateYear ? await resolveTabelaPreco(supabase,{escolaId:cand.escola_id,anoLetivo:candidateYear,cursoId:cand.curso_id,classeId:cand.classe_id}) : {tabela:null};
 
         // This request won the race. Generate and upload the PDF.
         const pdfComponent = createElement(

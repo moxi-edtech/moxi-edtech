@@ -1,3 +1,4 @@
+import { choosePrice,indexPriceScopes } from "@/lib/financeiro/price-scope";
 // apps/web/src/app/api/secretaria/admissoes/vagas/route.ts
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
@@ -161,45 +162,23 @@ export async function GET(request: Request) {
       }
     }
 
-    const cursoIds = Array.from(new Set(turmaRows.map((row) => row.curso_id).filter(Boolean))) as string[];
-
-    const { data: tabelas } = cursoIds.length
-      ? await (() => {
-          let tabelasQuery = supabase
-            .from('financeiro_tabelas')
-            .select('curso_id, classe_id, valor_matricula, ano_letivo')
-            .eq('escola_id', escolaId)
-            .in('curso_id', cursoIds)
-
-          if (effectiveAno) tabelasQuery = tabelasQuery.eq('ano_letivo', effectiveAno)
-
-          tabelasQuery = applyKf2ListInvariants(tabelasQuery, {
-            defaultLimit: 50,
-            order: [{ column: 'ano_letivo', ascending: false }],
-          })
-
-          return tabelasQuery
-        })()
-      : { data: [] };
-
-    const tabelaRows = (tabelas || []) as Array<{
-      curso_id: string | null;
-      classe_id: string | null;
-      valor_matricula: number | null;
-      ano_letivo: number | null;
-    }>;
-
-    const findTabela = (cursoIdValue: string | null, classeIdValue: string | null) => {
-      if (!cursoIdValue) return null;
-      const exact = tabelaRows.find(
-        (row) => row.curso_id === cursoIdValue && row.classe_id === classeIdValue
-      );
-      if (exact) return exact;
-      return tabelaRows.find(
-        (row) => row.curso_id === cursoIdValue && row.classe_id === null
-      );
-    };
-
+    // One paginated school/year catalogue, including general and class-only rules.
+    // No N+1 calls and no fallback from another year.
+    const tabelaRows: {curso_id:string|null;classe_id:string|null;valor_matricula:number|null;ano_letivo:number}[]=[];
+    if(!effectiveAno)return NextResponse.json({ok:false,error:"Ano lectivo de admissões indisponível."},{status:409});
+    for(let page=0;;page++){
+      const {data,error}=await supabase.from("financeiro_tabelas")
+       .select("curso_id,classe_id,valor_matricula,ano_letivo")
+       .eq("escola_id",escolaId).eq("ano_letivo",effectiveAno)
+       .order("id",{ascending:true}).range(page*100,page*100+99);
+      if(error)throw error;
+      if(!data)throw new Error("Preçário indisponível.");
+      tabelaRows.push(...data);
+      if(data.length<100)break;
+    }
+    const priceIndex=indexPriceScopes(tabelaRows);
+    const findTabela=(curso:string|null,classe:string|null)=>choosePrice(priceIndex,curso,classe);
+ 
     const turmasComVagas = turmaRows
       .filter((turma) => {
         if (curricular && cursoId && classeId && (!turma.id || !opcoesPorTurma.has(turma.id))) return false;

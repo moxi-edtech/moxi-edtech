@@ -1,3 +1,5 @@
+import { academicReadError } from "@/lib/academic-year/read-error";
+import { resolveAcademicYearScope, AcademicYearContextError } from "@/lib/academic-year/context";
 //app/api/escolas/[id]/classes/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseServer } from '@/lib/supabaseServer'
@@ -7,116 +9,52 @@ import { applyKf2ListInvariants } from '@/lib/kf2'
 
 export const dynamic = 'force-dynamic'
 
-// Helper para listar classes (mantido igual)
-async function listarClassesBase(client: any, escolaId: string) {
-  let query = client
-    .from('classes')
-    .select('id, nome, curso_id, numero, ano_letivo_id')
-    .eq('escola_id', escolaId)
-    .order('nome')
-
-  query = applyKf2ListInvariants(query, { defaultLimit: 50 })
-
-  const { data, error } = await query
-
-  if (error) throw new Error(error.message)
-  return data || []
-}
-
+// The catalogue is scoped by school and course. When a year is supplied,
+ // use curriculum identity rather than classes.ano_letivo_id (legacy classes can be timeless).
 export async function GET(req: NextRequest) {
   try {
     const s = await supabaseServer()
-    const headers = new Headers()
     const { data: userRes } = await s.auth.getUser()
     const user = userRes?.user
     if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
-
-    const escolaId = await resolveEscolaIdForUser(s as any, user.id)
-    if (!escolaId) return NextResponse.json({ ok: true, items: [] }, { headers })
-
+    const { searchParams } = new URL(req.url)
+    const escolaId = await resolveEscolaIdForUser(s as any, user.id, searchParams.get('escola_id'))
+    if (!escolaId) return NextResponse.json({ ok: false, error: 'Sem permissão' }, { status: 403 })
     const authz = await authorizeEscolaAction(s as any, escolaId, user.id, [])
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
-
-    headers.set('Deprecation', 'true')
-    headers.set('Link', `</api/escolas/${escolaId}/classes>; rel="successor-version"`)
-
-    const { searchParams } = new URL(req.url)
+    const headers = new Headers({ Deprecation: 'true', Link: `</api/escolas/${escolaId}/classes>; rel="successor-version"` })
     const cursoId = searchParams.get('curso_id')
-
-    // Lógica complexa de filtro por curso (Mantida original)
-    if (cursoId) {
-      try {
-        const classeIdsSet = new Set<string>()
-
-        const { data: viewData } = await s
-          .from('vw_turmas_para_matricula')
-          .select('classe_id')
-          .eq('escola_id', escolaId)
-          .eq('curso_id', cursoId)
-          .not('classe_id', 'is', null)
-
-        ;(viewData || []).forEach((row: any) => {
-          if (row?.classe_id) classeIdsSet.add(row.classe_id)
-        })
-
-        if (classeIdsSet.size === 0) {
-            // Se a lógica complexa não achou nada, tentamos buscar direto na tabela classes
-            // Caso as classes tenham sido criadas mas ainda não tenham turmas/ofertas
-            let directQuery = s
-                .from('classes')
-                .select('id, nome, curso_id, numero, ano_letivo_id')
-                .eq('escola_id', escolaId)
-                .eq('curso_id', cursoId)
-                .order('nome');
-
-            directQuery = applyKf2ListInvariants(directQuery, { defaultLimit: 50 });
-
-            const { data: directClasses } = await directQuery;
-            
-            if (directClasses && directClasses.length > 0) {
-                return NextResponse.json({ ok: true, items: directClasses })
-            }
-            return NextResponse.json({ ok: true, items: [] })
-        }
-
-        const classeIds = Array.from(classeIdsSet)
-
-        let classesQuery = s
-          .from('classes')
-          .select('id, nome, curso_id, numero, ano_letivo_id')
-          .in('id', classeIds)
-          .eq('escola_id', escolaId)
-          .eq('curso_id', cursoId)
-          .order('nome')
-
-        classesQuery = applyKf2ListInvariants(classesQuery, { defaultLimit: 50 });
-
-        const { data, error } = await classesQuery
-
-        if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400, headers })
-        return NextResponse.json({ ok: true, items: data || [] }, { headers })
-      } catch (err: any) {
-        try {
-          const items = await listarClassesBase(s as any, escolaId)
-          return NextResponse.json({ ok: true, items }, { headers })
-        } catch (fallbackErr: any) {
-          const message = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
-          return NextResponse.json({ ok: false, error: message }, { status: 400, headers })
-        }
-      }
+    const requestedYear = searchParams.get('ano_letivo_id')
+    let query = s.from('classes').select('id, nome, curso_id, numero, ano_letivo_id').eq('escola_id', escolaId)
+    if (cursoId) query = query.eq('curso_id', cursoId)
+    if (requestedYear) {
+      const year = await resolveAcademicYearScope(s as any, { escolaId, requestedAcademicYearId: requestedYear })
+      let offers = s.from('curso_curriculos').select('classe_id, curso_id').eq('escola_id', escolaId).eq('ano_letivo_id', year.id).eq('status', 'published')
+      if (cursoId) offers = offers.eq('curso_id', cursoId)
+      const { data: curriculos, error: curriculumError } = await offers
+      if (curriculumError) throw curriculumError
+      const classIds = [...new Set((curriculos ?? []).map(c => c.classe_id).filter((id): id is string => Boolean(id)))]
+      if (!classIds.length) return NextResponse.json({ ok: true, items: [] }, { headers })
+      query = query.in('id', classIds)
+    } else if (cursoId) {
+      // Preserve the legacy admission selector's preference for offered classes.
+      // A genuine empty offering can fall back to its course catalogue, never an error.
+      const { data: offered, error: offeringError } = await s.from('vw_turmas_para_matricula')
+        .select('classe_id').eq('escola_id', escolaId).eq('curso_id', cursoId).not('classe_id', 'is', null)
+      if (offeringError) throw offeringError
+      const ids = [...new Set((offered ?? []).map(row => row.classe_id).filter((id): id is string => Boolean(id)))]
+      if (ids.length) query = query.in('id', ids)
     }
-
-    // Listagem padrão
-    try {
-      const data = await listarClassesBase(s as any, escolaId)
-      return NextResponse.json({ ok: true, items: data }, { headers })
-    } catch (error: any) {
-      const message = error instanceof Error ? error.message : String(error)
-      return NextResponse.json({ ok: false, error: message }, { status: 400, headers })
-    }
+    query = applyKf2ListInvariants(query, { defaultLimit: 50, order: [{ column: 'nome', ascending: true }, { column: 'id', ascending: true }] })
+    const { data, error } = await query
+    if (error) throw error
+    return NextResponse.json({ ok: true, items: data ?? [] }, { headers })
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ ok: false, error: message }, { status: 500 })
+    if (e instanceof AcademicYearContextError) return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status })
+    const failure = academicReadError(e);
+    if (failure) return NextResponse.json({ ok: false, error: failure.message, code: failure.code }, { status: failure.status });
+    console.error('Erro ao consultar classes', e)
+    return NextResponse.json({ ok: false, error: 'Não foi possível consultar as classes.' }, { status: 503 })
   }
 }
 
