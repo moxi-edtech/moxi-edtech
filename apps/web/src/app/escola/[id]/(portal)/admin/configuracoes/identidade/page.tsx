@@ -4,7 +4,7 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import { IdentitySettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { Badge } from "@/components/ui/Badge";
@@ -252,6 +252,11 @@ export default function IdentidadePage({ params }: Props) {
               solicite ao suporte.
             </p>
           </div>
+          {!loading && escolaSlug && formData.status === "ativa" && (
+            <Link href={`/escolas/${encodeURIComponent(escolaSlug)}`} target="_blank" rel="noopener noreferrer" prefetch={false} className="inline-flex items-center gap-2 self-start rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted">
+              <ExternalLink size={16} aria-hidden="true" /> Ver portal da escola
+            </Link>
+          )}
         </div>
 
       {loading ? (
