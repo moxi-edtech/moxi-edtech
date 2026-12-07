@@ -8,7 +8,7 @@ import { Check, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2, KeyR
 import Image from "next/image";
 import Link from "next/link";
 
-type Status = "loading" | "ready" | "invalid";
+type Status = "loading" | "confirm-link" | "ready" | "invalid";
 
 export default function ResetPasswordPage() {
   const supabase = useMemo(() => createClient(), []);
@@ -21,6 +21,22 @@ export default function ResetPasswordPage() {
   const [ok, setOk] = useState<string>("");
   const [showPwd, setShowPwd] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+
+  const confirmRecoveryLink = async () => {
+    const token_hash = new URLSearchParams(window.location.hash.slice(1)).get("token_hash");
+    if (!token_hash || loading) return;
+    setLoading(true);
+    window.history.replaceState(null, "", window.location.pathname);
+    try {
+      const result = await fetch("/api/auth/recovery/verify", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token_hash }), cache: "no-store",
+      });
+      if (result.ok) { window.location.replace("/reset-password"); return; }
+      setStatus("invalid");
+    } catch { setStatus("invalid"); }
+    finally { setLoading(false); }
+  };
 
   const redirectWithSettledSession = useCallback(async () => {
     for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -35,6 +51,11 @@ export default function ResetPasswordPage() {
   useEffect(() => {
     let unsub: (() => void) | null = null;
     let timeout: NodeJS.Timeout | null = null;
+
+    if (new URLSearchParams(window.location.hash.slice(1)).has("token_hash")) {
+      setStatus("confirm-link");
+      return;
+    }
 
     const resolveSession = async () => {
       const { data } = await supabase.auth.getSession();
@@ -148,6 +169,14 @@ export default function ResetPasswordPage() {
               <div role="status" className="space-y-4 py-8 text-center">
                 <Loader2 className="mx-auto h-7 w-7 animate-spin text-klasse-green dark:text-klasse-green-300" aria-hidden="true" />
                 <h1 id="reset-title" className="text-lg font-semibold">A verificar o link...</h1>
+              </div>
+            ) : status === "confirm-link" ? (
+              <div className="space-y-5">
+                <h1 id="reset-title" className="text-2xl font-semibold tracking-tight text-klasse-green">Recuperar acesso</h1>
+                <Button type="button" fullWidth tone="gold" loading={loading} disabled={loading} onClick={confirmRecoveryLink} className="h-12 font-semibold">
+                  <KeyRound size={16} /> Continuar
+                </Button>
+                <Link href="/login" className="block text-center text-sm text-muted-foreground">Voltar ao login</Link>
               </div>
             ) : status === "invalid" ? (
               <div className="space-y-5">
