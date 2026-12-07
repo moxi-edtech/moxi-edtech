@@ -1850,7 +1850,7 @@ export default function TurmasListClient({
             </div>
             <div className="p-6">
               {escolaId ? (
-                <TurmaForm escolaId={escolaId} initialData={editingTurma}
+                <TurmaForm escolaId={escolaId} initialData={editingTurma} academicYearId={academicYearId}
                   onSuccess={() => { setShowForm(false); fetchData(); }} />
               ) : (
                 <p className="text-sm text-muted-foreground text-center py-4">
