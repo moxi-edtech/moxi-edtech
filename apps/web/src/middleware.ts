@@ -831,7 +831,9 @@ export async function middleware(request: NextRequest) {
           if (pathname.startsWith('/api/')) return finalizeResponse(request, NextResponse.json({ error: 'UNAUTHENTICATED' }, { status: 401 }), cors);
           return finalizeResponse(request, redirectToCentralAuthAfterCookieReset(request, response), cors);
         }
-        return finalizeResponse(request, NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } }), cors);
+        const unavailable = NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'private, no-store', 'Retry-After': '30' } });
+        applyResponseCookies(response, unavailable);
+        return finalizeResponse(request, unavailable, cors);
       }
     }
   }
@@ -846,13 +848,17 @@ export async function middleware(request: NextRequest) {
       const dest = !isRedirectPath(requestedUrl.pathname) && requestedUrl.pathname !== '/login'
         ? `${requestedUrl.pathname}${requestedUrl.search}`
         : getLandingPathByContext(fastAuthContext);
-      return NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      const redirectResponse = NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      applyResponseCookies(response, redirectResponse);
+      return redirectResponse;
     }
 
     console.info(`[Middleware:Web] Intercepted ${pathname} for host ${host}. Redirecting to Central Auth.`);
     const centralLogin = new URL(resolveUniversalLoginUrl(host));
     centralLogin.searchParams.set('redirect', resolveRequestedLoginReturnTo(request));
-    return NextResponse.redirect(centralLogin);
+    const redirectResponse = NextResponse.redirect(centralLogin);
+    applyResponseCookies(response, redirectResponse);
+    return redirectResponse;
   }
 
   if (isRedirectPath(pathname)) {
@@ -877,7 +883,9 @@ export async function middleware(request: NextRequest) {
               timestamp: new Date().toISOString(),
             })
           );
-          return NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+          const redirectResponse = NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      applyResponseCookies(response, redirectResponse);
+      return redirectResponse;
         }
       }
 

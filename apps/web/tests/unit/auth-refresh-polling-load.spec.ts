@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { createAuthRefreshFetch } from "../../../../packages/auth-middleware/src/refresh-singleflight";
+import { checkPasswordRotationRequest, isTransientAuthError } from "../../../../packages/auth-middleware/src/index";
+
+const origin = "https://synthetic.supabase.co";
+const url = origin + "/auth/v1/token?grant_type=refresh_token";
+const request = (token: string, apiKey = "synthetic-key"): RequestInit => ({
+  method: "POST", body: JSON.stringify({ refresh_token: token }), headers: { apikey: apiKey }
+});
+
+test("concurrent identical refreshes share one fetch, separate bodies; settled results are not cached", async () => {
+  let calls = 0;
+  const wrapped = createAuthRefreshFetch(origin, async () => {
+    calls++;
+    await delay(80);
+    return Response.json({ result: "synthetic" });
+  });
+  const [a,b] = await Promise.all([wrapped(url, request("a")), wrapped(url, request("a"))]);
+  assert.deepEqual(await a.json(), { result: "synthetic" });
+  assert.deepEqual(await b.json(), { result: "synthetic" });
+  assert.equal(calls, 1);
+  await wrapped(url, request("a"));
+  assert.equal(calls, 2);
+});
+
+test("different token, project credential, password grant and foreign host are never coalesced", async () => {
+  let calls = 0;
+  const wrapped = createAuthRefreshFetch(origin, async () => { calls++; await delay(60); return Response.json({ ok: true }); });
+  await Promise.all([
+    wrapped(url, request("b")),
+    wrapped(url, request("c")),
+    wrapped(url, request("b","different")),
+    wrapped(origin + "/auth/v1/token?grant_type=password", request("b")),
+    wrapped("https://other.supabase.co/auth/v1/token?grant_type=refresh_token", request("b")),
+  ]);
+  assert.equal(calls, 5);
+});
+test("failed refresh flight is discarded; caller-abort requests bypass coalescing", async () => {
+  let calls = 0;
+  const wrapped = createAuthRefreshFetch(origin, async () => {
+    calls++;
+    if (calls === 1) throw new Error("temporary upstream failure");
+    return Response.json({ ok: true });
+  });
+  await assert.rejects(wrapped(url, request("d")));
+  assert.equal((await wrapped(url, request("d"))).ok, true);
+  const signal = new AbortController().signal;
+  await Promise.all([wrapped(url, { ...request("d"), signal }), wrapped(url, { ...request("d"), signal })]);
+  assert.equal(calls, 4);
+});
+test("transient refresh failures remain unavailable, not revoked; missing sessions still fail closed", async () => {
+  for (const status of [409,429,504]) {
+    assert.equal(isTransientAuthError({ status }), true);
+    let rpcCalls = 0;
+    const cookieClient = { auth: { getSession: async () => ({ data: { session: null }, error: { status } }) }, rpc: async () => { rpcCalls++; } } as any;
+    await assert.rejects(checkPasswordRotationRequest({ cookieClient, hasAuthCookie: true, authorization: null }), /PASSWORD_ROTATION_STATUS_UNAVAILABLE/);
+    assert.equal(rpcCalls, 0);
+  }
+  const cookieClient = { auth: { getSession: async () => ({ data: { session: null }, error: null }) } } as any;
+  await assert.rejects(checkPasswordRotationRequest({ cookieClient, hasAuthCookie: true, authorization: null }), /PASSWORD_ROTATION_SESSION_UNAVAILABLE/);
+});
+test("middleware still checks the database; pollers have active-scope, visibility, abort and backoff guards", () => {
+  const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const middleware = read("middleware.ts");
+  assert.match(middleware, /await checkPasswordRotationRequest/);
+  assert.match(middleware, /passwordRotationBlocked\(state\)/);
+  assert.match(middleware, /AUTHORIZATION_UNAVAILABLE/);
+  const section = read("components/layout/escola-admin/OperationalFeedSection.tsx");
+  assert.match(section, /useAdminActivityFeed\(escolaId, 20, portalBase === "admin"\)/);
+  assert.match(section, /useOperationalActivityFeed\(escolaId, 20, portalBase === "operacoes"\)/);
+  for (const path of ["hooks/useNotificacoes.ts", "components/layout/escola-admin/useAdminActivityFeed.ts", "components/layout/escola-admin/useOperationalActivityFeed.ts", "components/layout/operacoes/useOperacoesPendencias.ts"]) {
+    const source = read(path);
+    assert.match(source, /inFlight\.current/);
+    assert.match(source, /visibilityState/);
+    assert.match(source, /retryAfter\.current/);
+    assert.match(source, /AbortController/);
+    assert.match(source, /300_000/);
+  }
+});

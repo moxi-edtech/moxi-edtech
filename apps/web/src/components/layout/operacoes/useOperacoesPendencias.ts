@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type AulaResponse = { ok: boolean; items?: Array<{ status: string | null }>; summary?: Record<string, number> };
 type CountResponse = { ok: boolean; items?: unknown[]; total?: number };
@@ -42,19 +42,31 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState(true);
+  const inFlight = useRef<AbortController | null>(null);
+  const failures = useRef(0);
+  const retryAfter = useRef(0);
 
   const load = useCallback(async (silent = false) => {
+    if (inFlight.current || document.visibilityState !== "visible" || !navigator.onLine || Date.now() < retryAfter.current) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    const deadline = window.setTimeout(() => controller.abort(), 15_000);
     if (!silent) setRefreshing(true);
     try {
       if (onlyReopen) {
-        const response = await fetch("/api/secretaria/notas/reabertura", { cache: "no-store" });
+        const response = await fetch("/api/secretaria/notas/reabertura", { cache: "no-store", signal: controller.signal });
+        if (inFlight.current !== controller) return;
         if (response.status === 403 || response.status === 401) {
+          retryAfter.current = Date.now() + 300_000;
           setAuthorized(false);
           setError(null);
           return;
         }
         const payload = await response.json() as CountResponse;
         if (!response.ok || !payload.ok) throw new Error("Não foi possível carregar os pedidos académicos.");
+        if (inFlight.current !== controller || controller.signal.aborted) return;
+        failures.current = 0;
+        retryAfter.current = 0;
         setAuthorized(true);
         setSummary({ ...EMPTY, reaberturasNotas: payload.total ?? payload.items?.length ?? 0 });
         setError(null);
@@ -62,9 +74,9 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
       }
       const date = todayInLuanda();
       const [aulasRes, planosRes, reaberturasRes] = await Promise.all([
-        fetch(`/api/secretaria/aulas?data=${date}`, { cache: "no-store" }),
-        fetch("/api/secretaria/planos-aula", { cache: "no-store" }),
-        fetch("/api/secretaria/notas/reabertura", { cache: "no-store" }),
+        fetch(`/api/secretaria/aulas?data=${date}`, { cache: "no-store", signal: controller.signal }),
+        fetch("/api/secretaria/planos-aula", { cache: "no-store", signal: controller.signal }),
+        fetch("/api/secretaria/notas/reabertura", { cache: "no-store", signal: controller.signal }),
       ]);
       const [aulas, planos, reaberturas] = await Promise.all([
         aulasRes.json() as Promise<AulaResponse>,
@@ -74,6 +86,9 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
       if (!aulasRes.ok || !aulas.ok || !planosRes.ok || !planos.ok || !reaberturasRes.ok || !reaberturas.ok) {
         throw new Error("Não foi possível atualizar as pendências operacionais.");
       }
+      if (inFlight.current !== controller || controller.signal.aborted) return;
+      failures.current = 0;
+      retryAfter.current = 0;
       const aulaSummary = aulas.summary ?? {};
       setSummary({
         aulasAguardando: aulaSummary.aguardando_confirmacao ?? 0,
@@ -84,20 +99,37 @@ export function useOperacoesPendencias({ onlyReopen = false }: { onlyReopen?: bo
       });
       setError(null);
     } catch (cause) {
+      if (inFlight.current !== controller) return;
+      failures.current += 1;
+      retryAfter.current = Date.now() + Math.min(300_000, 60_000 * 2 ** Math.min(failures.current - 1, 3));
       setError(cause instanceof Error ? cause.message : "Não foi possível atualizar as pendências operacionais.");
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      window.clearTimeout(deadline);
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [onlyReopen]);
 
   useEffect(() => {
+    failures.current = 0;
+    retryAfter.current = 0;
+    const onVisible = () => { if (document.visibilityState === "visible") void load(true); };
+    document.addEventListener("visibilitychange", onVisible);
     void load();
     const timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       void load(true);
     }, POLL_MS);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      const current = inFlight.current;
+      inFlight.current = null;
+      current?.abort();
+    };
   }, [load]);
 
   return {
