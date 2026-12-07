@@ -31,9 +31,9 @@ function textLines(text:string,width=82){
 }
 /** A bounded, conservative estimate, not a physical page count. Native paged media
  * performs real wrapping and fragmentation, including long questions and formulae. */
-export function estimatedPages(blocks:readonly Bloco[],mode:Composicao,hasLogo=false){
+export function estimatedPages(blocks:readonly Bloco[],mode:Composicao,hasLogo=false,extraHeaderMm=0){
  const p=COMPOSICAO[mode], line=12*25.4/72*p.lineHeight;
- let pages=1, used=70+(hasLogo?25:0)+(mode==="espacosa"?2:mode==="compacta"?-2:0);
+ let pages=1, used=70+extraHeaderMm+(hasLogo?25:0)+(mode==="espacosa"?2:mode==="compacta"?-2:0);
  for(const b of blocks){
   const answer=respostaLayout(b.tipo,b.linhas,b.resposta_formato);
   const maths=b.rich?.segments.filter(s=>s.kind==="math").length??0;
@@ -50,7 +50,7 @@ export function estimatedPages(blocks:readonly Bloco[],mode:Composicao,hasLogo=f
  }
  return pages;
 }
-export function chooseComposicao(blocks:readonly Bloco[],mode:Apresentacao|undefined,hasLogo=false):Composicao{
+export function chooseComposicao(blocks:readonly Bloco[],mode:Apresentacao|undefined,hasLogo=false,extraHeaderMm=0):Composicao{
  if(mode==="compacta"||mode==="espacosa")return mode;
- return estimatedPages(blocks,"compacta",hasLogo)<estimatedPages(blocks,"normal",hasLogo)?"compacta":"normal";
+ return estimatedPages(blocks,"compacta",hasLogo,extraHeaderMm)<estimatedPages(blocks,"normal",hasLogo,extraHeaderMm)?"compacta":"normal";
 }
