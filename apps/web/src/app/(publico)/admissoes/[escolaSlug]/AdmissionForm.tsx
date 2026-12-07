@@ -18,8 +18,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
-import { PublicHero } from "./components/PublicHero";
-import { CourseCatalog } from "./components/CourseCatalog";
 import { DocumentUpload } from "./DocumentUpload";
 import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
 import { v4 as uuidv4 } from "uuid";
@@ -152,11 +150,6 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
   const isPreCandidatura = config.escola.config_portal?.modo_portal_admissoes === "pre_candidatura_proximo_ano";
 
   const whatsappNumber = config.escola.config_portal?.whatsapp_suporte;
-  const disponibilidadeLabel: Record<NonNullable<AdmissionConfig["turmas"][number]["disponibilidade"]>, string> = {
-    disponivel: "Disponível",
-    ultimas_vagas: "Últimas vagas",
-    lista_espera: "Lista de espera",
-  };
 
   // Cada turma real permanece visível: turmas paralelas não podem ser colapsadas.
   const turmasDoCurso = formData.curso_id
@@ -164,7 +157,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
     : [];
   const turmaOptions = turmasDoCurso.map((turma) => ({
     id: turma.id,
-    label: `${turma.nome} · ${formatTurnoDisplay(turma.turno)} · ${disponibilidadeLabel[turma.disponibilidade ?? "disponivel"]}`,
+    label: `${turma.nome} · ${formatTurnoDisplay(turma.turno)}`,
   }));
   const classesDoCurso = config.classes.filter((item) => item.curso_id === formData.curso_id);
 
@@ -209,8 +202,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
   const missingRequiredDocuments = Array.from(requiredDocumentIds).filter((id) => !formData.documentos[id]);
 
   const step1Validation = () => {
-    if (!formData.curso_id) return "Selecione o nível de ensino pretendido.";
-    if (!isPreCandidatura && !formData.turma_preferencial_id) return "Selecione a classe pretendida.";
+    if (!formData.curso_id) return "Seleccione o curso pretendido.";
+    if (!isPreCandidatura && !formData.turma_preferencial_id) return "Seleccione a turma pretendida.";
     if (formData.nome_completo.trim().length < 5) return "Informe o nome completo do estudante.";
     if (!formData.tipo_documento) return "Selecione o tipo de documento.";
     if (isDocumentNumberRequired && formData.numero_documento.trim().length < 3) {
@@ -270,19 +263,6 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
     }
     setError(null);
     nextStep();
-  };
-
-  const selectCourseFromLanding = (cursoId: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      curso_id: cursoId,
-      classe_id: "",
-      turma_preferencial_id: "",
-      turno: "",
-    }));
-    setError(null);
-    setStep(1);
-    document.getElementById("admissao-formulario")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -431,15 +411,8 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
   }
 
   return (
-    <div className="space-y-4 sm:space-y-8">
-      <PublicHero config={config} />
-
-      <CourseCatalog
-        config={config}
-        onSelectCourse={selectCourseFromLanding}
-      />
-
-      <div id="admissao-formulario" className="mx-3 max-w-4xl overflow-hidden rounded-[1.5rem] border border-emerald-950/10 bg-white shadow-[0_24px_60px_rgba(45,34,12,0.1)] sm:mx-4 sm:rounded-[2rem] lg:mx-auto">
+    <div className="pt-5 sm:pt-8">
+<div id="admissao-formulario" className="mx-3 max-w-4xl overflow-hidden rounded-[1.5rem] border border-emerald-950/10 bg-white shadow-[0_24px_60px_rgba(45,34,12,0.1)] sm:mx-4 sm:rounded-[2rem] lg:mx-auto">
         {/* Header */}
         <div className="relative overflow-hidden bg-[#092617] px-5 py-6 text-white sm:px-8 sm:py-10">
           <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full opacity-30 blur-3xl" style={{ backgroundColor: primaryColor }} />
@@ -455,7 +428,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
               )}
               <div>
                 <p className="text-xs font-black uppercase tracking-widest text-white/60">{isPreCandidatura ? "Pré-candidatura" : "Formulário de Candidatura"}</p>
-                <h2 className="text-2xl font-black tracking-tight">Insira seus dados</h2>
+                <h2 className="text-2xl font-black tracking-tight">Preencha os seus dados</h2>
               </div>
             </div>
 
@@ -470,7 +443,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           <p className="relative z-10 mt-4 max-w-lg text-sm font-medium leading-relaxed text-white/72">
             {isPreCandidatura
               ? <>Passo {step} de {TOTAL_STEPS} para demonstrar interesse no próximo período de admissões.</>
-              : <>Passo {step} de {TOTAL_STEPS} para garantir sua vaga no ano letivo <span className="text-white font-bold">{config.ano_letivo?.ano || "vigente"}</span>.</>}
+              : <>Passo {step} de {TOTAL_STEPS} para submeter a candidatura ao ano lectivo <span className="text-white font-bold">{config.ano_letivo?.ano || "vigente"}</span>.</>}
           </p>
 
           {/* Progress Bar */}
@@ -528,7 +501,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                 <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
                   <label>
                     <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
-                      Nível de ensino <span className="text-red-500">*</span>
+                      Curso <span className="text-red-500">*</span>
                     </span>
                     <select
                       required
@@ -546,7 +519,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
                   <label>
                     <span className="mb-1.5 block text-xs font-bold uppercase tracking-widest text-slate-500">
-                      {isPreCandidatura ? "Classe de interesse" : "Classe pretendida"} <span className="text-red-500">*</span>
+                      {isPreCandidatura ? "Classe de interesse" : "Turma pretendida"} <span className="text-red-500">*</span>
                     </span>
                     <select
                       required
