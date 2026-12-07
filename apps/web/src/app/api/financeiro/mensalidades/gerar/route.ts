@@ -41,7 +41,7 @@ export async function GET(req: Request) {
     if (yearError || !year?.data_inicio || !year.data_fim) return NextResponse.json({ ok: false, error: "Ano lectivo sem calendário válido." }, { status: 409 });
     const { data: turmas, error } = await db.from("turmas").select("id,nome,classe_id,curso_id").eq("escola_id", escolaId).eq("ano_letivo_id", sessionId).in("status", ["ativa","ativo"]).order("id").range(page * 25, page * 25 + 24);
     if (error) throw error;
-    const items = [];
+    const items: Array<NonNullable<typeof turmas>[number] & ReturnType<typeof resolveTurmaBillingWindow> & { months: string[] }> = [];
     for (const turma of turmas ?? []) {
       const [{ data: custom, error: windowError }, regime] = await Promise.all([
         (db as any).rpc("resolve_turma_janela_cobranca", { p_turma_id: turma.id, p_ano_letivo_id: sessionId }),
