@@ -30,6 +30,10 @@ const bodySchema = z.object({
       matrix: z.record(z.boolean()),
       turnos: z.object({ manha: z.boolean(), tarde: z.boolean(), noite: z.boolean() }),
       cargaByClass: z.record(z.number()).optional(),
+      subjectOptionsByPresetId: z.record(z.object({
+        classification: z.enum(['core', 'complementar', 'optativa']),
+        group: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).nullable().optional(),
+      }).strict()).optional(),
     })
     .optional(),
   options: z
@@ -121,17 +125,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: 'Preset inválido.', message: 'Preset inválido.' }, { status: 400 });
     }
 
-    const { error: lockError } = await supabase
-      .rpc('lock_curriculo_install', {
-        p_escola_id: resolvedEscolaId,
-        p_preset_key: presetKey,
-        p_ano_letivo_id: anoLetivo.id,
-      });
-
-    if (lockError) {
-      return NextResponse.json({ ok: false, error: 'Falha ao iniciar instalação.', message: 'Falha ao iniciar instalação.' }, { status: 500 });
-    }
-
+    // The installer holds its transaction-scoped lock inside the RPC.
+    // A separate REST request cannot retain that lock.
     const orchestratorIdempotencyKey = req.headers.get('Idempotency-Key') ?? randomUUID();
     const { data: orchestratedDataRaw, error: orchestratedError } = await (supabase as any).rpc(
       'curriculo_install_orchestrated',
@@ -159,6 +154,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     if (!orchestratedError) {
       const orchestrated = Array.isArray(orchestratedDataRaw) ? orchestratedDataRaw[0] : orchestratedDataRaw;
+      if (orchestrated?.ok === false && orchestrated?.step === 'already_configured') {
+        return NextResponse.json({ ...orchestrated, recommended_action: { type: 'review_publish_flow', label: 'Abrir currículo escolar', path: `/escola/${resolvedEscolaId}/admin/configuracoes/turmas` } }, { status: 409 });
+      }
       if (orchestrated?.ok === false && orchestrated?.step === 'already_published') {
         const cursoId = orchestrated?.applied?.curso_id;
         if (cursoId) {

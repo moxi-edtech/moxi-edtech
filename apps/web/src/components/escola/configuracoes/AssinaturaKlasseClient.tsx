@@ -10,8 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Spinner } from "@/components/ui/Spinner";
-import { Building2, CreditCard, ArrowUpRight, FileText, CheckCircle2, AlertCircle, ShieldCheck } from "lucide-react";
+import { Building2, CreditCard, ArrowUpRight, FileText, CheckCircle2, AlertCircle, ShieldCheck, Copy } from "lucide-react";
 import { useEscolaId } from "@/hooks/useEscolaId";
+import type { BillingBankDetails } from "@/lib/billing/bank-details";
 
 interface AssinaturaKlasseClientProps {
   escolaId: string;
@@ -62,6 +63,11 @@ export default function AssinaturaKlasseClient({ escolaId }: AssinaturaKlasseCli
   const [actionLoading, setActionLoading] = useState<null | "upgrade" | "annual" | "portal">(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [planoLimites, setPlanoLimites] = useState<PlanoLimites | null>(null);
+  const [bankData, setBankData] = useState<{ school: string; bank: BillingBankDetails | null; reference: string } | null>(null);
+  const [bankLoading, setBankLoading] = useState(true);
+  const [bankError, setBankError] = useState(false);
+  const bank = bankData?.school === escolaParam ? bankData.bank : null;
+  const reference = bankData?.school === escolaParam ? bankData.reference : "";
 
   const supabase = createClient();
   const valorPlano = assinatura?.valor_kz ?? planoLimites?.price_mensal_kz ?? null;
@@ -136,6 +142,26 @@ export default function AssinaturaKlasseClient({ escolaId }: AssinaturaKlasseCli
   useEffect(() => {
     if (escolaParam) loadData();
   }, [escolaParam]);
+
+  useEffect(() => {
+    if (!escolaParam) return;
+    const controller = new AbortController();
+    setBankData(null); setBankError(false); setBankLoading(true);
+    fetch(`/api/escola/${encodeURIComponent(escolaParam)}/billing/bank-details`, { cache: "no-store", signal: controller.signal })
+      .then(async res => {
+        const body = await res.json();
+        if (!res.ok || body.ok !== true) throw new Error("Dados bancários indisponíveis.");
+        if (!controller.signal.aborted) setBankData({ school: escolaParam, bank: body.bank, reference: body.reference });
+      })
+      .catch(() => { if (!controller.signal.aborted) setBankError(true); })
+      .finally(() => { if (!controller.signal.aborted) setBankLoading(false); });
+    return () => controller.abort();
+  }, [escolaParam]);
+
+  async function copyBankValue(value: string) {
+    try { await navigator.clipboard.writeText(value); toast.success("Copiado."); }
+    catch { toast.error("Não foi possível copiar. Seleccione e copie o valor."); }
+  }
 
   const handleBillingAction = async (action: "upgrade" | "annual" | "portal", payload?: Record<string, unknown>) => {
     try {
@@ -326,22 +352,17 @@ export default function AssinaturaKlasseClient({ escolaId }: AssinaturaKlasseCli
               <div className="flex flex-col md:flex-row gap-8">
                 <div className="flex-1 space-y-4">
                   <div className="bg-muted p-4 rounded-xl border border-border">
-                    <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest mb-3">Coordenadas Moxi Soluções</p>
-                    <div className="space-y-2 font-geist text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Banco:</span>
-                        <span className="font-semibold text-foreground">BFA Angola</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">IBAN:</span>
-                        <span className="font-bold text-klasse-green dark:text-klasse-green-300 tracking-wide">AO06.0000.1234.5678.9012.3</span>
-                      </div>
-                      <div className="flex justify-between pt-2 mt-2 border-t border-border">
-                        <span className="text-muted-foreground">Ref (Descritivo):</span>
-                        <span className="font-semibold text-foreground bg-card px-2 py-0.5 rounded border border-border">
-                          {escolaId.slice(0, 8).toUpperCase()}
-                        </span>
-                      </div>
+                    <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest mb-3">Dados bancários do KLASSE</p>
+                    <div className="space-y-3 text-sm">
+                      {bankLoading ? <p className="text-muted-foreground">A carregar dados bancários…</p> : bankError ? <p role="alert" className="text-muted-foreground">Não foi possível consultar os dados bancários. Actualize a página antes de efectuar a transferência.</p> : !bank ? <p className="text-muted-foreground">Dados bancários ainda não disponibilizados.</p> : Object.entries({
+                        Banco: bank.banco, Titular: bank.titular_conta, IBAN: bank.iban, Conta: bank.numero_conta, KWIK: bank.kwik_chave, Referência: reference,
+                      }).filter(([,value]) => value).map(([label,value]) => (
+                        <div key={label} className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-muted-foreground">{label}</span>
+                          <span className="min-w-0 flex-1 break-all text-right font-mono font-medium text-foreground">{value}</span>
+                          {["IBAN","Conta","KWIK","Referência"].includes(label) && <Button size="sm" variant="outline" onClick={() => copyBankValue(value)}><Copy className="mr-1 h-4 w-4" /> Copiar</Button>}
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>

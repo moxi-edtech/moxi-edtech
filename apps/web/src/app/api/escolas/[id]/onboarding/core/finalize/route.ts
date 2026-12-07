@@ -14,6 +14,7 @@ import { supabaseServerRole } from "@/lib/supabaseServerRole"
 import { buildBaseHorarioAssignments } from "@/lib/horarios/buildBaseHorarioAssignments"
 import { resolveUniversalLoginUrl } from "@/middleware"
 import { ensureCurriculumCourseOffering } from "@/lib/academico/curriculo-operacao"
+import { validPresetCohortPlan } from "@/lib/admission/curricular-cohort"
 import { prepareCanonicalMedCalendar } from "@/lib/academico/prepare-canonical-calendar"
 
 type FinalizePendingAction = {
@@ -390,6 +391,9 @@ export async function POST(
       noite: z.number().int().min(0).optional().default(0),
       cursoKey: z.string().trim().min(1),
       cursoNome: z.string().trim().min(1).optional(),
+      opcoes_curriculares_turma: z.record(z.string().uuid()).optional(),
+      subjectOptionsByPresetId: z.record(z.object({classification:z.enum(['core','complementar','optativa']),group:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).nullable().optional()}).strict()).optional(),
+      turmaChoices:z.object({manha:z.array(z.record(z.string().uuid())).max(26).optional(),tarde:z.array(z.record(z.string().uuid())).max(26).optional(),noite:z.array(z.record(z.string().uuid())).max(26).optional()}).strict().optional(),
     })
 
     const TurnosSchema = z.object({
@@ -411,6 +415,7 @@ export async function POST(
       anoLetivo: z.number().optional(),
       pricingRules: z.array(PricingRuleSchema).optional(),
       matrix: z.array(MatrixRowSchema).optional(),
+      curriculumOverrides:z.record(z.number().int().min(0).max(100)).optional(),
       turnos: TurnosSchema.optional(),
 
       // 🔹 Campos antigos (modo “onboarding geral”)
@@ -466,11 +471,40 @@ export async function POST(
         nome: row.nome.trim(),
         cursoKey: row.cursoKey.trim(),
         cursoNome: row.cursoNome?.trim() || row.cursoKey.trim(),
-        manha: Number(row.manha ?? 0),
-        tarde: Number(row.tarde ?? 0),
-        noite: Number(row.noite ?? 0),
+        manha: turnos?.['Manhã']===false?0:Number(row.manha ?? 0),
+        tarde: turnos?.['Tarde']===false?0:Number(row.tarde ?? 0),
+        noite: turnos?.['Noite']===false?0:Number(row.noite ?? 0),
+        opcoes_curriculares_turma: row.opcoes_curriculares_turma,
+        subjectOptionsByPresetId:row.subjectOptionsByPresetId,
+        turmaChoices:row.turmaChoices,
       }))
       .filter((row) => row.nome && row.cursoKey)
+    // Validate the complete plan and stable model identities before provisioning.
+    const requestedSubjects=new Map<string,{course:string;grade:string}>();
+    const requestedClasses=new Set<string>();
+    for(const row of normalizedMatrix){
+      const rowKey=row.cursoKey+"::"+row.nome;
+      if(requestedClasses.has(rowKey))return NextResponse.json({ok:false,error:'Classe repetida na preparação.'},{status:422});
+      requestedClasses.add(rowKey);
+      for(const shift of ['manha','tarde','noite'] as const) {
+        if(!validPresetCohortPlan(row.subjectOptionsByPresetId??{},row.turmaChoices?.[shift],row[shift]))return NextResponse.json({ok:false,error:'Seleccione as disciplinas de cada turma.'},{status:422});
+      }
+      for(const id of Object.keys(row.subjectOptionsByPresetId??{})){
+        if(requestedSubjects.has(id))return NextResponse.json({ok:false,error:'Disciplina repetida na preparação.'},{status:422});
+        requestedSubjects.set(id,{course:row.cursoKey,grade:row.nome});
+      }
+    }
+    if(requestedSubjects.size>0){
+      if(requestedSubjects.size>1000)return NextResponse.json({ok:false,error:'Demasiadas disciplinas na preparação.'},{status:422});
+      const ids=[...requestedSubjects.keys()];
+      // Bounded batches avoid oversized PostgREST URLs.
+      for(let i=0;i<ids.length;i+=100){
+        const batch=ids.slice(i,i+100);
+        const {data:subjects,error:subjectsError}=await (sserver as any).from('curriculum_preset_subjects').select('id,preset_id,grade_level,is_active').in('id',batch);
+        if(subjectsError||subjects?.length!==batch.length||subjects.some((subject:any)=>{const expected=requestedSubjects.get(subject.id);return !expected||subject.is_active!==true||subject.preset_id!==expected.course||String(subject.grade_level).trim()!==expected.grade;}))
+          return NextResponse.json({ok:false,error:'As disciplinas do modelo mudaram. Reveja a classe.'},{status:422});
+      }
+    }
     let finalizeSummary: FinalizeSummary | null = null
     let nextPathResolved = nextPath ?? `/escola/${escolaParam}/admin/dashboard`
 
@@ -585,86 +619,19 @@ export async function POST(
 
       for (const [cursoKey, courseRows] of rowsByCourse.entries()) {
         const cursoNome = courseRows[0]?.cursoNome || cursoKey
-        const { data: presetRow, error: presetError } = await admin
-          .from('curriculum_presets')
-          .select('course_code, name')
-          .eq('id', cursoKey)
-          .maybeSingle()
-
-        if (presetError || !presetRow?.course_code) {
-          throw new Error(`Preset curricular inválido para ${cursoNome}.`)
-        }
-
-        const presetCourseCode = String(presetRow.course_code).trim().toUpperCase()
-        const { data: existingByKey } = await admin
-          .from('cursos')
-          .select('id, nome, codigo, course_code, curriculum_key')
-          .eq('escola_id', escolaIdResolved)
-          .eq('curriculum_key', cursoKey)
-          .maybeSingle()
-
-        const existingCourse =
-          existingByKey ??
-          (
-            await admin
-              .from('cursos')
-              .select('id, nome, codigo, course_code, curriculum_key')
-              .eq('escola_id', escolaIdResolved)
-              .eq('nome', cursoNome)
-              .maybeSingle()
-          ).data ??
-          null
-
-        if (existingCourse) {
-          const { data: conflictingCodeCourse } = await admin
-            .from('cursos')
-            .select('id, nome')
-            .eq('escola_id', escolaIdResolved)
-            .eq('course_code', presetCourseCode)
-            .neq('id', String((existingCourse as any).id))
-            .maybeSingle()
-
-          if (conflictingCodeCourse) {
-            throw new Error(
-              `Já existe outro curso com o código ${presetCourseCode} (${String((conflictingCodeCourse as any).nome)}).`,
-            )
-          }
-
-          const { error: existingCourseUpdateError } = await admin
-            .from('cursos')
-            .update({
-              nome: cursoNome,
-              codigo: presetCourseCode,
-              course_code: presetCourseCode,
-              curriculum_key: cursoKey,
-              status_aprovacao: 'aprovado',
-            })
-            .eq('id', String((existingCourse as any).id))
-            .eq('escola_id', escolaIdResolved)
-
-          if (existingCourseUpdateError) {
-            throw new Error(
-              `Erro ao alinhar curso existente ${cursoNome}: ${existingCourseUpdateError.message}`,
-            )
-          }
-        }
-
+        // Resolve and install the course only inside the canonical RPC.
+        // Never rewrite an existing school course by name or by preset.
+        const subjectOptionsByPresetId=Object.assign({},...courseRows.map(row=>row.subjectOptionsByPresetId??{}));
+        const cargaByClass=Object.fromEntries(Object.entries(payload.curriculumOverrides??{}).filter(([key])=>key.startsWith(cursoKey+'::')).map(([key,value])=>{const [grade,...name]=key.slice(cursoKey.length+2).split('::');return [name.join('::')+'::'+grade,value];}));
         const advancedConfig = {
+          subjectOptionsByPresetId,
+          cargaByClass,
           classes: Array.from(new Set(courseRows.map((row) => row.nome))),
           turnos: {
             manha: courseRows.some((row) => row.manha > 0) || Boolean(turnos?.["Manhã"]),
             tarde: courseRows.some((row) => row.tarde > 0) || Boolean(turnos?.["Tarde"]),
             noite: courseRows.some((row) => row.noite > 0) || Boolean(turnos?.["Noite"]),
           },
-        }
-
-        const { error: installLockError } = await (sserver as any).rpc('lock_curriculo_install', {
-          p_escola_id: escolaIdResolved,
-          p_preset_key: cursoKey,
-          p_ano_letivo_id: anoLetivoRow.id,
-        })
-        if (installLockError) {
-          throw new Error(`Erro ao iniciar instalação do currículo de ${cursoNome}: ${installLockError.message}`)
         }
 
         const { data: installRaw, error: installError } = await (sserver as any).rpc(
@@ -686,7 +653,7 @@ export async function POST(
         }
 
         const installResult = Array.isArray(installRaw) ? installRaw[0] : installRaw
-        if (installResult?.ok === false && installResult?.step !== 'already_published') {
+        if (installResult?.ok !== true && installResult?.step !== 'already_published') {
           throw new Error(
             installResult?.error ||
               installResult?.message ||
@@ -734,18 +701,35 @@ export async function POST(
           resolvedClassIds.set(pricingClassKey(cursoNome, className), classId)
         }
 
-        const turmasPayload = courseRows.flatMap((row) => {
-          const classeId = classIdByName.get(row.nome)
-          if (!classeId) {
-            throw new Error(`Classe ${row.nome} não encontrada para o curso ${cursoNome}.`)
-          }
-
-          const payload: Array<{ classeId: string; nome: string; turno: 'M' | 'T' | 'N'; quantidade: number }> = []
-          if (row.manha > 0) payload.push({ classeId, nome: row.nome, turno: 'M', quantidade: row.manha })
-          if (row.tarde > 0) payload.push({ classeId, nome: row.nome, turno: 'T', quantidade: row.tarde })
-          if (row.noite > 0) payload.push({ classeId, nome: row.nome, turno: 'N', quantidade: row.noite })
-          return payload
-        })
+        // Translate preset identities to the school catalog through the published matrix.
+        const {data:published,error:publishedError}=await (sserver as any).from('curso_curriculos').select('id').eq('escola_id',escolaIdResolved).eq('curso_id',cursoId).eq('ano_letivo_id',anoLetivoRow.id).eq('status','published');
+        if(publishedError||!published?.length)throw new Error('Currículo publicado indisponível.');
+        const {data:groupRows,error:groupError}=await (sserver as any).from('curso_matriz').select('classe_id,preset_subject_id,disciplina_id,grupo_opcao_turma').eq('escola_id',escolaIdResolved).eq('curso_id',cursoId).eq('ativo',true).in('curso_curriculo_id',published.map((c:any)=>c.id)).not('grupo_opcao_turma','is',null).limit(1001);
+        if(groupError||groupRows?.length>1000)throw new Error('Não foi possível carregar as escolhas curriculares.');
+        const turmasPayload=courseRows.flatMap(row=>{
+          const classeId=classIdByName.get(row.nome);
+          if(!classeId)throw new Error('Classe não encontrada.');
+          const entries=(groupRows??[]).filter((g:any)=>g.classe_id===classeId);
+          const groups=[...new Set<string>(entries.map((g:any)=>g.grupo_opcao_turma))];
+          return (['manha','tarde','noite'] as const).flatMap(shift=>{
+            const turno=shift==='manha'?'M':shift==='tarde'?'T':'N';
+            if(!row[shift])return [];
+            if(!groups.length){
+              if(Object.values(row.subjectOptionsByPresetId??{}).some(o=>o.group))throw new Error('O currículo já existente tem escolhas diferentes. Reveja o currículo da escola.');
+              return [{classeId,nome:row.nome,turno,quantidade:row[shift],opcoes_curriculares_turma:row.opcoes_curriculares_turma}];
+            }
+            return Array.from({length:row[shift]},(_,i)=>{
+              const input=row.turmaChoices?.[shift]?.[i];
+              const choices:Record<string,string>={};
+              for(const group of groups){
+                const matching=entries.filter((g:any)=>g.grupo_opcao_turma===group&&(input?g.preset_subject_id===input[group]:g.disciplina_id===row.opcoes_curriculares_turma?.[group]));
+                if(matching.length!==1)throw new Error('Seleccione as disciplinas do currículo publicado de '+row.nome+'.');
+                choices[group]=matching[0].disciplina_id;
+              }
+              return {classeId,nome:row.nome,turno,quantidade:1,opcoes_curriculares_turma:choices};
+            });
+          });
+        });
 
         if (turmasPayload.length === 0) {
           continue

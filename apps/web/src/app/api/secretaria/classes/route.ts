@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 async function listarClassesBase(client: any, escolaId: string) {
   let query = client
     .from('classes')
-    .select('id, nome')
+    .select('id, nome, curso_id, numero, ano_letivo_id')
     .eq('escola_id', escolaId)
     .order('nome')
 
@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
             // Caso as classes tenham sido criadas mas ainda não tenham turmas/ofertas
             let directQuery = s
                 .from('classes')
-                .select('id, nome')
+                .select('id, nome, curso_id, numero, ano_letivo_id')
                 .eq('escola_id', escolaId)
                 .eq('curso_id', cursoId)
                 .order('nome');
@@ -83,8 +83,10 @@ export async function GET(req: NextRequest) {
 
         let classesQuery = s
           .from('classes')
-          .select('id, nome')
+          .select('id, nome, curso_id, numero, ano_letivo_id')
           .in('id', classeIds)
+          .eq('escola_id', escolaId)
+          .eq('curso_id', cursoId)
           .order('nome')
 
         classesQuery = applyKf2ListInvariants(classesQuery, { defaultLimit: 50 });

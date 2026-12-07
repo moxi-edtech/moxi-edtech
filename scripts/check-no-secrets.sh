@@ -75,6 +75,10 @@ while read -r commit; do
       # Already-committed CI-only local Postgres fixture. Do not permit
       # any other host, database, password, key or non-fixture file.
       fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/postgres[[:space:]]*$'
+    elif [[ "$path" == ".github/workflows/curriculum-assessment-install-ssot.yml" ]]; then
+      # Same already-committed CI-only fixture in this workflow. Only the
+      # literal PGURL placeholder line; nothing else in the file is exempt.
+      fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/postgres[[:space:]]*$'
     fi
     if git show "${commit}:${path}" | LC_ALL=C grep -nE "$SECRET_REGEX" | LC_ALL=C grep -Ev "$ALLOWLIST_REGEX" | LC_ALL=C grep -Ev "$fixture_allowlist" >"$tmpdir/current.txt"; then
       while read -r line; do

@@ -10,7 +10,7 @@ import {
   Search, X, UsersRound, CalendarCheck, Eye, Pencil, Plus,
   AlertTriangle, CheckCircle2, GraduationCap, UserCheck, UserX,
   BookOpen, BookX, ChevronDown, LayoutGrid, List, MapPin,
-  Printer, Lock, ArrowUpDown, Calendar, Clock
+  Printer, Lock, ArrowUpDown, Calendar, Clock, Copy
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { recordAuditClient } from "@/lib/auditClient";
@@ -908,6 +908,30 @@ export default function TurmasListClient({
 
   // Selection state (Fase 3)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const canDuplicate = canManagePedagogy;
+  const [duplicateRows, setDuplicateRows] = useState<{origem_id:string; origem:string; nome:string; codigo:string; letra:string}[] | null>(null);
+  const [duplicateYear, setDuplicateYear] = useState("");
+  const [duplicateBusy, setDuplicateBusy] = useState(false);
+  const duplicateLock = useRef(false);
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  const duplicateDialog = useRef<HTMLDialogElement>(null);
+  const openDuplicate = () => {
+    const rows = items.filter(t => selectedIds.has(t.id));
+    const year = rows[0]?.session_id;
+    if (!canDuplicate || !year || rows.length !== selectedIds.size || rows.length < 1 || rows.length > 26 ||
+        rows.some(t => t.session_id !== year || t.status_validacao !== "ativo")) {
+      error("Seleccione até 26 turmas activas do mesmo ano lectivo.");
+      return;
+    }
+    setDuplicateError(null);
+    setDuplicateYear(year);
+    setDuplicateRows(rows.map(t => ({origem_id:t.id, origem:t.nome, nome:"", codigo:"", letra:""})));
+  };
+  useEffect(() => {
+    if (duplicateRows && duplicateDialog.current && !duplicateDialog.current.open) duplicateDialog.current.showModal();
+  }, [duplicateRows]);
+  useEffect(() => { setDuplicateRows(null); }, [escolaId, academicYearId]);
+
   const [nominalOrder, setNominalOrder] = useState<NominalNameOrder>("nome_asc");
   const [bulkPrinting, setBulkPrinting] = useState(false);
   const bulkPrintingLock = useRef(false);
@@ -1354,14 +1378,6 @@ export default function TurmasListClient({
 
   const filteredIds = useMemo(() => filteredItems.map(t => t.id), [filteredItems]);
 
-  const rascunhos    = useMemo(() => items.filter((t) => t.status_validacao === "rascunho").length, [items]);
-  const pendingItems = useMemo(() =>
-    adminMode && filters.status === "rascunho"
-      ? filteredItems.filter((t) => t.status_validacao === "rascunho")
-      : [],
-    [adminMode, filters.status, filteredItems]
-  );
-
   // ── Cursos for filter dropdown ────────────────────────────────────────────
   const cursos = useMemo(() => {
     const map = new Map<string, string>();
@@ -1393,24 +1409,6 @@ export default function TurmasListClient({
     overscan:         6,
   });
 
-  // ── Approve pending ───────────────────────────────────────────────────────
-  const handleApproveConfirmed = useCallback(async () => {
-    if (!escolaId) return;
-    try {
-      const res  = await fetch(buildEscolaUrl(escolaId, "/admin/turmas/aprovar"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ turma_ids: pendingItems.map((t) => t.id) }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao aprovar turmas");
-      success("Turmas aprovadas", `${pendingItems.length} turma(s) aprovada(s)`);
-      await fetchData();
-    } catch (err: any) {
-      error("Falha na aprovação", err?.message || "Falha ao aprovar turmas");
-    }
-  }, [escolaId, pendingItems, fetchData]);
-
   const detailHrefBase = adminMode && escolaParam
     ? `/escola/${escolaParam}/admin/turmas`
     : `${secretariaBase}/turmas`;
@@ -1423,7 +1421,14 @@ export default function TurmasListClient({
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-6 pb-24`}>
 
-      {/* ... (Header, KPIs, Pending banner) ... */}
+      {canManagePedagogy && (
+        <div className="flex justify-end">
+          <button type="button" onClick={()=>{setEditingTurma(null);setShowForm(true);}}
+            className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 hover:brightness-95">
+            <Plus size={16}/> Nova turma
+          </button>
+        </div>
+      )}
 
       {!roleLoading && !canManagePedagogy && (userRole === "secretaria" || userRole === "financeiro") && (
         <div className="flex items-start gap-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
@@ -1818,7 +1823,7 @@ export default function TurmasListClient({
       {/* ── Form modal ──────────────────────────────────────────────────────── */}
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-card rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200">
+          <div className="bg-card rounded-xl shadow-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto animate-in zoom-in-95 duration-200">
             <div className="px-6 py-4 border-b border-border flex justify-between items-center bg-muted">
               <h3 className="font-bold text-lg text-foreground">
                 {editingTurma ? "Editar Turma" : "Nova Turma"}
@@ -1990,9 +1995,59 @@ export default function TurmasListClient({
         />
       )}
 
+      {duplicateRows && escolaId && (
+        <dialog ref={duplicateDialog} onCancel={e=>{e.preventDefault(); if(!duplicateLock.current)setDuplicateRows(null);}}
+          className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-klasse-dark/70">
+          <form className="space-y-4 p-4 sm:p-6" onSubmit={async e=>{
+            e.preventDefault();
+            if(duplicateLock.current || !canDuplicate) return;
+            duplicateLock.current=true; setDuplicateBusy(true); setDuplicateError(null);
+            try {
+              const res=await fetch(buildEscolaUrl(escolaId,"/turmas/duplicar"),{method:"POST",headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({ano_letivo_id:duplicateYear,turmas:duplicateRows.map(({origem_id,nome,codigo,letra})=>({origem_id,nome,codigo,letra}))})});
+              const result=await res.json().catch(()=>null);
+              if(!res.ok || result?.ok!==true) throw new Error(result?.error || "Não foi possível duplicar as turmas.");
+              success(`${result.total} turma(s) criada(s).`);
+              setDuplicateRows(null); setSelectedIds(new Set()); void fetchData();
+            } catch(cause) { setDuplicateError(cause instanceof Error ? cause.message : "Não foi possível duplicar as turmas."); }
+            finally { duplicateLock.current=false; setDuplicateBusy(false); }
+          }}>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-lg font-bold">Duplicar turmas</h3>
+              <button type="button" disabled={duplicateBusy} onClick={()=>setDuplicateRows(null)} aria-label="Fechar" className="rounded-xl p-2 hover:bg-muted"><X size={18}/></button>
+            </div>
+            <p className="text-sm text-muted-foreground">As novas turmas herdam as disciplinas e escolhas das turmas seleccionadas.</p>
+            {duplicateRows.map((row,index)=>(
+              <fieldset key={row.origem_id} disabled={duplicateBusy} className="space-y-2 rounded-xl border border-border p-3 disabled:opacity-60">
+                <legend className="px-1 text-sm font-semibold">{row.origem}</legend>
+                <label className="block text-xs font-medium">Novo nome
+                  <input required maxLength={120} value={row.nome} onChange={e=>setDuplicateRows(prev=>prev?.map((r,i)=>i===index?{...r,nome:e.target.value}:r)??null)}
+                    className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:ring-4 focus:ring-klasse-gold/20"/>
+                </label>
+                <div className="grid grid-cols-[2fr_1fr] gap-2">
+                  <label className="text-xs font-medium">Novo código
+                    <input required maxLength={80} value={row.codigo} onChange={e=>setDuplicateRows(prev=>prev?.map((r,i)=>i===index?{...r,codigo:e.target.value}:r)??null)}
+                      className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:ring-4 focus:ring-klasse-gold/20"/>
+                  </label>
+                  <label className="text-xs font-medium">Letra
+                    <input required pattern="[A-Z]{1,3}" maxLength={3} value={row.letra} onChange={e=>setDuplicateRows(prev=>prev?.map((r,i)=>i===index?{...r,letra:e.target.value.toUpperCase()}:r)??null)}
+                      className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:ring-4 focus:ring-klasse-gold/20"/>
+                  </label>
+                </div>
+              </fieldset>
+            ))}
+            {duplicateError && <p role="alert" className="text-sm text-red-600">{duplicateError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" disabled={duplicateBusy} onClick={()=>setDuplicateRows(null)} className="rounded-xl border border-border px-4 py-2 text-sm font-semibold">Cancelar</button>
+              <button type="submit" disabled={duplicateBusy} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-60">{duplicateBusy?"A duplicar...":`Duplicar ${duplicateRows.length} turma(s)`}</button>
+            </div>
+          </form>
+        </dialog>
+      )}
+
       {/* ── Bulk Actions Bar (Fase 3) ────────────────────────────────────────── */}
       {selectedIds.size > 0 && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-klasse-dark text-white px-6 py-4 rounded-xl shadow-2xl flex items-center gap-8 animate-in slide-in-from-bottom-8 duration-300 z-40 border border-border backdrop-blur-md">
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 bg-klasse-dark text-white px-4 py-3 rounded-xl shadow-2xl flex flex-wrap items-center gap-3 max-w-[calc(100%-2rem)] w-max animate-in slide-in-from-bottom-8 duration-300 z-40 border border-border backdrop-blur-md">
           <div className="flex items-center gap-3 border-r border-border pr-8">
             <div className="w-6 h-6 rounded-full bg-amber-500 text-foreground flex items-center justify-center text-xs font-bold">
               {selectedIds.size}
@@ -2000,7 +2055,11 @@ export default function TurmasListClient({
             <span className="text-sm font-semibold text-muted-foreground">Selecionadas</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canDuplicate && <button type="button" onClick={openDuplicate} disabled={selectedIds.size>26}
+              className="flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold hover:bg-muted/20 disabled:opacity-50">
+              <Copy size={16}/> Duplicar
+            </button>}
             {selectedIds.size === 1 && (
               <button
                 onClick={handleTransferSelectedTurma}
