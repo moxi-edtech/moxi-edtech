@@ -29,6 +29,7 @@ interface TurmaFormProps {
   escolaId: string;
   onSuccess: () => void;
   initialData?: TurmaItem | null;
+  academicYearId?: string | null;
 }
 
 function normalizeCodigo(input: string) {
@@ -88,10 +89,12 @@ function useDebouncedEffect(effect: () => void, deps: Array<unknown>, delayMs: n
   }, [effect, delayMs, deps]);
 }
 
-export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFormProps) {
+export default function TurmaForm({ escolaId, onSuccess, initialData, academicYearId }: TurmaFormProps) {
   const { success, error: toastError, warning, toast: rawToast } = useToast();
   // Estados do Formulário
   const [nome, setNome] = useState(initialData?.nome || "");
+  const [section, setSection] = useState("A");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [turmaCodigo, setTurmaCodigo] = useState(initialData?.turma_codigo || "");
   const [turno, setTurno] = useState(initialData?.turno || "");
   const [sessionId, setSessionId] = useState(initialData?.session_id || "");
@@ -116,7 +119,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
   const [cursos, setCursos] = useState<ItemSelect[]>([]);
   const [classes, setClasses] = useState<ItemSelect[]>([]);
   const isNew = !initialData?.id;
-  const selectedClass = classes.find(c => c.id === classeId);
+  const selectedClass = classes.find(c => c.id === classeId && (!isNew || (c.curso_id === cursoId && (!c.ano_letivo_id || c.ano_letivo_id === sessionId))));
   const inheritedCourse = selectedClass?.curso_id ?? "";
   const cohortKey = isNew && inheritedCourse && classeId && sessionId ? [inheritedCourse, classeId, sessionId].join(":") : "";
   const [cohort, setCohort] = useState<{key: string; groups: CohortGroup[]; choices: CohortChoices; error?: string} | null>(null);
@@ -212,7 +215,9 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
     setNome(initialData?.nome || "");
     setTurmaCodigo(initialData?.turma_codigo || "");
     setTurno(initialData?.turno || "");
-    setSessionId(initialData?.session_id || "");
+    setSessionId(initialData?.session_id || academicYearId || "");
+    setSection("A");
+    setAdvancedOpen(false);
     setSala(initialData?.sala || "");
     setCapacidade(initialData?.capacidade_maxima || 70);
     setCursoId(initialData?.curso_id || "");
@@ -230,7 +235,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
     setAutoFilled(false);
     setInitialAutoFillAttempted(false);
     lastAutofillCodigoRef.current = "";
-  }, [initialData]);
+  }, [initialData, academicYearId]);
 
   useEffect(() => {
     if (!examBillingEnd && selectedSession?.data_fim) {
@@ -257,25 +262,26 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
   useEffect(() => {
     let mounted = true;
 
+    const controller = new AbortController();
     async function fetchJson(url: string): Promise<ItemSelect[]> {
-      const res = await fetch(url);
-      let json: Record<string, unknown> | null = null;
-      try {
-        const parsed = await res.json();
-        if (typeof parsed === "object" && parsed !== null) {
-          json = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // se não for json, lança erro com status
-        throw new Error(`Resposta inválida (não-JSON) em ${url} (HTTP ${res.status})`);
-      }
-      if (!res.ok) {
-        const msg = (json?.error as string) || (json?.message as string) || `HTTP ${res.status}`;
-        throw new Error(`Falha ao carregar ${url}: ${msg}`);
-      }
-      // aceita formatos comuns: {data}, {items}, array direto
-      const payload = Array.isArray(json) ? json : (json?.data ?? json?.items ?? []);
-      return Array.isArray(payload) ? (payload as ItemSelect[]) : [];
+      const rows = new Map<string, ItemSelect>();
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const [path, initialQuery] = url.split("?");
+        const params = new URLSearchParams(initialQuery);
+        params.set("limit", "50");
+        if (cursor) params.set("cursor", cursor);
+        const res = await fetch(`${path}?${params}`, { signal: controller.signal, cache: "no-store" });
+        const json = await res.json();
+        const payload = json?.data ?? json?.items ?? [];
+        if (!res.ok || json?.ok !== true || !Array.isArray(payload)) throw new Error("Não foi possível carregar os dados da escola.");
+        for (const row of payload) if (row.id && row.nome) rows.set(row.id, row);
+        cursor = json.next_cursor ?? null;
+        if (cursor && seen.has(cursor)) throw new Error("Não foi possível carregar todos os dados.");
+        if (cursor) seen.add(cursor);
+      } while (cursor && !controller.signal.aborted);
+      return Array.from(rows.values());
     }
 
     const loadAll = async () => {
@@ -283,15 +289,21 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
         setLoadingData(true);
 
         const [sessionsData, cursosData, classesData] = await Promise.all([
-          fetchJson("/api/secretaria/school-sessions"),
-          fetchJson("/api/secretaria/cursos"),
-          fetchJson("/api/secretaria/classes"),
+          fetchJson(`/api/secretaria/school-sessions?escola_id=${encodeURIComponent(escolaId)}`),
+          fetchJson(`/api/escolas/${encodeURIComponent(escolaId)}/cursos`),
+          fetchJson(`/api/escolas/${encodeURIComponent(escolaId)}/classes`),
         ]);
 
         if (!mounted) return;
         setSessions(sessionsData);
         setCursos(cursosData);
         setClasses(classesData);
+        if (isNew) {
+          const active = sessionsData.filter(s => ["ativa", "active"].includes(s.status ?? ""));
+          const selected = academicYearId ? active.find(s => s.id === academicYearId) : active.length === 1 ? active[0] : undefined;
+          setSessionId(selected?.id ?? "");
+          if (!selected) setError("Seleccione um ano lectivo activo antes de criar a turma.");
+        }
       } catch (e: unknown) {
         console.error("Erro loading lists:", e);
         const message = e instanceof Error ? e.message : "Erro de conexão ao carregar listas.";
@@ -304,8 +316,9 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
     loadAll();
     return () => {
       mounted = false;
+      controller.abort();
     };
-  }, []);
+  }, [escolaId, academicYearId, isNew]);
 
   // Mapa de turno robusto
   const turnoMap = useMemo(() => {
@@ -466,7 +479,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
 
   // --- 3) Trigger automático: quando listas carregam + quando código muda (debounced) ---
   useEffect(() => {
-    if (loadingData) return;
+    if (loadingData || isNew) return;
     if (initialAutoFillAttempted) return;
 
     if (!codigoReferencia) return;
@@ -481,7 +494,7 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
 
   useDebouncedEffect(
     () => {
-      if (loadingData) return;
+      if (loadingData || isNew) return;
       if (!turmaCodigo) return;
       // Para novas turmas ou rascunhos, deixa a IA atuar ao digitar o código
       if (isDraft) {
@@ -499,6 +512,21 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
     setError(null);
 
     try {
+      if (isNew) {
+        if (!selectedSession || !selectedClass || !inheritedCourse || !cohortReady) throw new Error("Seleccione a classe e as disciplinas da turma.");
+        if (!["Manhã", "Tarde", "Noite"].includes(turno)) throw new Error("Seleccione um turno.");
+        if (!Number.isInteger(capacidade) || capacidade < 1) throw new Error("Informe uma capacidade válida.");
+        await saveAndValidateTurma({
+          escola_id: escolaId, curso_id: inheritedCourse, classe_id: selectedClass.id,
+          ano_letivo_id: selectedSession.id, ano_letivo: String(selectedSession.ano_letivo ?? extractAnoLetivoFromSessionName(selectedSession.nome)),
+          letra: section, turno: turno.charAt(0).toUpperCase(), sala: sala.trim(), capacidade,
+          opcoes_curriculares_turma: cohort?.choices ?? {},
+          is_classe_exame: isClasseExame,
+        });
+        success("Turma criada com sucesso.");
+        onSuccess();
+        return;
+      }
       const codigoNorm = normalizeCodigo(turmaCodigo);
       if (!codigoNorm) throw new Error("Informe o código da turma.");
       if (!turno) throw new Error("Selecione um turno.");
@@ -606,6 +634,86 @@ export default function TurmaForm({ escolaId, onSuccess, initialData }: TurmaFor
       <div className="p-12 flex justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-amber" />
       </div>
+    );
+  }
+
+  if (isNew) {
+    const fieldClass = "min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+    const labelClass = "block space-y-1 text-sm font-medium text-foreground";
+    const availableClasses = classes.filter(c => c.curso_id === cursoId && (!c.ano_letivo_id || c.ano_letivo_id === sessionId));
+    const availableCourses = cursos.filter(c => classes.some(cl => cl.curso_id === c.id && (!cl.ano_letivo_id || cl.ano_letivo_id === sessionId)));
+    return (
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="rounded-xl border border-border bg-muted/30 px-3 py-2">
+          <span className="block text-xs text-muted-foreground">Ano lectivo</span>
+          <span className="text-sm font-semibold text-foreground">{selectedSession?.nome ?? "Sem ano lectivo activo"}</span>
+        </div>
+        <label className={labelClass}>Curso / Nível
+          <select required value={cursoId} disabled={!selectedSession} onChange={e => { setCursoId(e.target.value); setClasseId(""); }} className={fieldClass}>
+            <option value="">Seleccione o curso</option>
+            {availableCourses.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+          </select>
+        </label>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className={labelClass}>Classe
+            <select required value={classeId} disabled={!cursoId || !selectedSession} onChange={e => setClasseId(e.target.value)} className={fieldClass}>
+              <option value="">Seleccione a classe</option>
+              {availableClasses.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+            </select>
+          </label>
+          <label className={labelClass}>Turma
+            <select value={section} onChange={e => setSection(e.target.value)} className={fieldClass}>
+              {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(letter => <option key={letter} value={letter}>Turma {letter}</option>)}
+            </select>
+          </label>
+        </div>
+        {cohortKey && (cohort?.key !== cohortKey ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 size={16} className="animate-spin" /> A carregar disciplinas...</p>
+          : cohort.error ? <p role="alert" className="text-sm text-destructive">{cohort.error}</p>
+          : cohort.groups.map(group => (
+            <label key={group.key} className={labelClass}>{cohortGroupLabel(group.key)}
+              <select required value={cohort.choices[group.key] ?? ""} onChange={e => {
+                const value = e.target.value;
+                setCohort(prev => prev?.key === cohortKey ? {...prev, choices: {...prev.choices, [group.key]: value}} : prev);
+              }} className={fieldClass}>
+                <option value="">Seleccione...</option>
+                {group.options.map(option => <option key={option.id} value={option.id}>{option.nome}</option>)}
+              </select>
+            </label>
+          )))}
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium text-foreground">Turno</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {["Manhã", "Tarde", "Noite"].map(value => <label key={value} className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border px-2 text-sm ${turno === value ? "border-klasse-gold bg-klasse-gold/10 text-foreground" : "border-border text-muted-foreground"}`}>
+              <input type="radio" name="novo-turno" value={value} required checked={turno === value} onChange={() => setTurno(value)} className="accent-klasse-gold" />{value}
+            </label>)}
+          </div>
+        </fieldset>
+        <div className="grid grid-cols-2 gap-3">
+          <label className={labelClass}>Sala <input value={sala} onChange={e => setSala(e.target.value)} placeholder="Ex.: 04" className={fieldClass} /></label>
+          <label className={labelClass}>Capacidade <input type="number" min={1} step={1} required value={capacidade} onChange={e => setCapacidade(Number(e.target.value))} className={fieldClass} /></label>
+        </div>
+        <button type="button" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(value => !value)}
+          className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <span>{advancedOpen ? "−" : "+"}</span> Opções avançadas
+        </button>
+        {advancedOpen && <label className="flex items-center gap-2 rounded-xl border border-border p-3 text-sm">
+          <input type="checkbox" checked={isClasseExame} onChange={e => setIsClasseExame(e.target.checked)} className="accent-klasse-gold" />
+          Incluir o mês final de exames na cobrança
+        </label>}
+        {selectedClass && <div className="rounded-xl border border-border bg-muted/30 p-3">
+          <p className="text-xs text-muted-foreground">Nome da turma</p>
+          <p className="mt-1 text-sm font-semibold text-klasse-green dark:text-klasse-green-300">{selectedClass.nome} — Turma {section}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{[turno, ...(cohort?.key === cohortKey ? cohort.groups.flatMap(g => g.options.filter(o => o.id === cohort.choices[g.key]).map(o => o.nome)) : [])].filter(Boolean).join(" · ")}</p>
+        </div>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+          <button type="button" disabled={loading} onClick={onSuccess} className="rounded-xl border border-border px-4 py-2 text-sm font-medium">Cancelar</button>
+          <button type="submit" disabled={loading || !cohortReady || !selectedSession || !turno || !Number.isInteger(capacidade) || capacidade < 1}
+            className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50">
+            {loading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} {loading ? "A criar..." : "Criar turma"}
+          </button>
+        </div>
+      </form>
     );
   }
 
