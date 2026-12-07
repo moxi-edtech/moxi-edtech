@@ -736,13 +736,14 @@ export async function checkPasswordRotationRequest(params: {
     if (!params.cookieClient) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     const { data, error } = await params.cookieClient.auth.getSession();
     if (error && isTransientAuthError(error)) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
-    if (error || !data.session) throw new Error("PASSWORD_ROTATION_SESSION_UNAVAILABLE");
+    if (error || !data?.session || typeof data.session !== "object" || typeof data.session.access_token !== "string" || !data.session.access_token) throw new Error("PASSWORD_ROTATION_SESSION_UNAVAILABLE");
     // getSession supplies a token only. PostgREST validates the exact JWT.
     if (token && token === data.session.access_token) {
       if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
       return readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token);
     }
-    result = await readPasswordRotationStatus(params.cookieClient);
+    if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
+    result = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, data.session.access_token);
   }
   // A different bearer must be checked independently of the cookie.
   if (token) {
