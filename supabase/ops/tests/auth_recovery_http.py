@@ -1,7 +1,11 @@
 """HTTP recovery gate against disposable local GoTrue, PostgREST and the KLASSE Next app.
 No hosted project, actual recipient, production key or historical migration replay.
 """
+import base64
 import concurrent.futures
+import hashlib
+import hmac
+import struct
 import json
 import os
 import secrets
@@ -9,7 +13,7 @@ import subprocess
 import time
 import uuid
 from urllib import error, request
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 s = json.loads(subprocess.check_output(["supabase","status","-o","json"], text=True))
 base, db = s["API_URL"], s["DB_URL"]
@@ -60,10 +64,13 @@ def generate(email):
     assert code==200, ("generate",code)
     return (data.get("properties") or data)["hashed_token"]
 
-def submit(token,pw,origin=app,cookie=None):
+def submit(token,pw,origin=app,cookie=None,mfa_code=None):
     headers={"Origin":origin}
     if cookie: headers["Cookie"]=cookie
-    code,data,_=req(app+"/api/auth/password-rotation","POST",{"mode":"recovery","next":pw,"tokenHash":token},headers)
+    body={"mode":"recovery","next":pw}
+    if token is not None: body["tokenHash"]=token
+    if mfa_code is not None: body["mfaCode"]=mfa_code
+    code,data,_=req(app+"/api/auth/password-rotation","POST",body,headers)
     return code,data
 
 def good(result):
@@ -150,3 +157,106 @@ sql("update auth.users set recovery_sent_at=now()-interval '2 days' where id='"+
 denied(submit(token,secrets.token_urlsafe(24)+"Aa!1"))
 assert login(email,pw)[0]==200
 print("PASS HTTP: expired recovery token leaves old password intact",flush=True)
+
+# ConfirmationURL compatibility: actual GoTrue verification redirect, then the
+# legacy SSR cookie contract and existing password update fallback.
+class NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def legacy_session(email,kind="recovery",target="/reset-password"):
+    code,data=auth("admin/generate_link",{"type":kind,"email":email,"redirect_to":app+target},service,service)
+    assert code==200, ("legacy generation",kind,code)
+    props=data.get("properties") or data
+    link=props["action_link"]
+    assert urlparse(link).hostname in {"127.0.0.1","localhost"}, "unexpected verification host"
+    try:
+        request.build_opener(NoRedirect()).open(request.Request(link),timeout=30)
+        raise AssertionError("missing legacy redirect")
+    except error.HTTPError as exc:
+        assert exc.code in (302,303,307), ("legacy status",exc.code)
+        location=exc.headers.get("Location","")
+    dest=urlparse(location)
+    assert dest.hostname=="localhost" and dest.port==3100 and dest.path==target, "legacy redirect mismatch"
+    values=parse_qs(dest.fragment)
+    assert "access_token" in values and "refresh_token" in values, "legacy session fragment missing"
+    access=values["access_token"][0]
+    code,info=auth("user",token=access,method="GET")
+    assert code==200, ("legacy session identity",code)
+    session={"access_token":access,"refresh_token":values["refresh_token"][0],
+             "expires_in":int(values.get("expires_in",["3600"])[0]),
+             "expires_at":int(values.get("expires_at",[str(int(time.time())+3600)])[0]),
+             "token_type":"bearer","user":info}
+    encoded="base64-"+base64.urlsafe_b64encode(json.dumps(session,separators=(",",":")).encode()).decode().rstrip("=")
+    key="sb-"+urlparse(base).hostname.split(".")[0]+"-auth-token"
+    chunks=[encoded[i:i+3000] for i in range(0,len(encoded),3000)]
+    cookie=key+"="+encoded if len(chunks)==1 else "; ".join(f"{key}.{i}={chunk}" for i,chunk in enumerate(chunks))
+    return session,cookie
+
+uid,email,pw=user()
+legacy,cookie=legacy_session(email)
+newpw=secrets.token_urlsafe(24)+"Aa!1"
+code,data=submit(None,newpw,cookie=cookie)
+assert code==200 and data.get("notRequired") is True and not data.get("sessionStale"), ("legacy ordinary recovery",code)
+code,_=auth("user",{"password":newpw},legacy["access_token"],method="PUT")
+assert code==200, ("legacy browser update",code)
+assert login(email,newpw)[0]==200
+print("PASS HTTP: existing ConfirmationURL recovery redirect, SSR session and browser fallback",flush=True)
+
+uid,email,pw=user(True)
+legacy,cookie=legacy_session(email)
+newpw=secrets.token_urlsafe(24)+"Aa!1"
+code,data=submit(None,newpw,cookie=cookie)
+assert code==200 and data.get("reauthenticate") is True, ("legacy rotation recovery",code)
+assert login(email,newpw)[0]==200
+stale(legacy["access_token"])
+print("PASS HTTP: existing ConfirmationURL compulsory recovery",flush=True)
+
+invite_email="invite-"+uuid.uuid4().hex+"@example.invalid"
+invite,cookie=legacy_session(invite_email,"invite","/redirect")
+assert invite["user"]["email"]==invite_email, "invite identity mismatch"
+assert probe(invite["access_token"])[0]==200, "invited session is not valid"
+print("PASS HTTP: existing invite ConfirmationURL redirects to /redirect and creates valid Auth session",flush=True)
+
+# Real TOTP enrollment + recovery, with no synthetic AAL claim or bypass.
+def totp(secret):
+    key=base64.b32decode(secret.upper()+"="*((-len(secret))%8))
+    digest=hmac.new(key,struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+    offset=digest[-1]&15
+    return str((struct.unpack(">I",digest[offset:offset+4])[0]&0x7fffffff)%1000000).zfill(6)
+
+def enroll(email,pw):
+    code,session=login(email,pw)
+    assert code==200, ("MFA login",code)
+    access=session["access_token"]
+    code,factor=auth("factors",{"factor_type":"totp","friendly_name":"Synthetic authenticator"},access)
+    assert code in (200,201), ("MFA enroll",code)
+    fid=factor["id"]
+    secret=factor["totp"]["secret"]
+    code,challenge=auth("factors/"+fid+"/challenge",{},access)
+    assert code==200, ("MFA challenge",code)
+    code,_=auth("factors/"+fid+"/verify",{"challenge_id":challenge["id"],"code":totp(secret)},access)
+    assert code==200, ("MFA enrollment verification",code)
+    return secret
+
+uid,email,pw=user()
+secret=enroll(email,pw)
+newpw=secrets.token_urlsafe(24)+"Aa!1"
+# Verify both legacy and branded paths cannot bypass a verified factor.
+legacy,cookie=legacy_session(email)
+code,data=submit(None,newpw,cookie=cookie)
+assert code==403 and data.get("code")=="MFA_REQUIRED", ("legacy MFA missing",code)
+code,data=submit(generate(email),newpw)
+assert code==403 and data.get("code")=="MFA_REQUIRED", ("branded MFA missing",code)
+bad=str((int(totp(secret))+1)%1000000).zfill(6)
+code,data=submit(generate(email),newpw,mfa_code=bad)
+assert code==403 and data.get("code")=="MFA_INVALID", ("bad MFA proof",code)
+assert login(email,pw)[0]==200
+# GoTrue may reject reuse of an enrollment TOTP within the same time step.
+time.sleep(31-(int(time.time())%30))
+token=generate(email)
+good(submit(token,newpw,mfa_code=totp(secret)))
+assert login(email,pw)[0] in (400,401,403)
+assert login(email,newpw)[0]==200
+denied(submit(token,newpw,mfa_code=totp(secret)))
+print("PASS HTTP: real verified TOTP, legacy and branded MFA bypass denied, valid MFA recovery succeeds",flush=True)

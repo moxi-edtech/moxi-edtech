@@ -99,3 +99,12 @@ test("password recovery security headers cannot be weakened by the generic middl
   const route = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
   assert.ok(route.includes('"Referrer-Policy": "no-referrer"'));
 });
+
+test("verified MFA is checked before legacy fallback and recovery completion", () => {
+  const route = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
+  assert.ok(route.indexOf("mfa.listFactors") < route.indexOf("!verifiedFactors.length"));
+  assert.ok(route.includes("mfa.challengeAndVerify"));
+  assert.ok(route.includes("!state.aal2 || state.session_stale"));
+  assert.ok(page.includes('autoComplete="one-time-code"'));
+});

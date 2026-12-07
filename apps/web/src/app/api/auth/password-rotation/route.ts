@@ -12,7 +12,7 @@ const password = z.string().min(8).max(72).regex(/[A-Z]/).regex(/[a-z]/).regex(/
   .refine(value => Buffer.byteLength(value, "utf8") <= 72);
 const schema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("temporary"), current: z.string().min(1).max(1024), next: password }),
-  z.object({ mode: z.literal("recovery"), next: password, tokenHash: z.string().regex(RECOVERY_TOKEN_HASH_PATTERN).optional() }),
+  z.object({ mode: z.literal("recovery"), next: password, tokenHash: z.string().regex(RECOVERY_TOKEN_HASH_PATTERN).optional(), mfaCode: z.string().regex(/^\d{6}$/).optional() }),
 ]);
 const reply = (status: number, data: Record<string, unknown>) => NextResponse.json(data, {
   status, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" },
@@ -43,23 +43,48 @@ export async function POST(request: Request) {
     const { data: auth, error: authError } = await supabase.auth.getUser();
     const user = auth.user;
     if (authError || !user?.email) return reply(401, { error: "Sessão inválida. Entre novamente." });
-    const state = await readPasswordRotationStatus(supabase);
-    if (!state.required && !tokenHash) return reply(200, { ok: true, notRequired: true, sessionStale: state.session_stale });
+    let state = await readPasswordRotationStatus(supabase);
+    if (state.session_stale) {
+      if (!state.required && !tokenHash) return reply(200, { ok: true, notRequired: true, sessionStale: true });
+      return reply(403, { error: "Solicite um novo link de recuperação." });
+    }
     if (state.required && !state.generation) return reply(503, { error: "Não foi possível validar o acesso." });
-    if (tokenHash && state.session_stale) return reply(403, { error: "Solicite um novo link de recuperação." });
     if (!url || !anon || !serviceKey) return reply(503, { error: "Serviço temporariamente indisponível." });
     const admin = createClient(url, serviceKey, options);
     const factors = await admin.auth.admin.mfa.listFactors({ userId: user.id });
     if (factors.error) return reply(503, { error: "Não foi possível validar o acesso." });
-    if (factors.data.factors.some(factor => factor.status === "verified") && !state.aal2) {
-      return reply(403, { error: "Confirme o segundo factor de autenticação antes de alterar a senha." });
+    const verifiedFactors = factors.data.factors.filter(factor => factor.status === "verified");
+    if (verifiedFactors.length && !state.aal2) {
+      if (input.mode !== "recovery" || !input.mfaCode) {
+        return reply(403, { code: "MFA_REQUIRED", error: tokenHash
+          ? "Solicite um novo link e informe o código do autenticador."
+          : "Informe o código do autenticador." });
+      }
+      // Supabase verifies the actual second factor, never an untrusted client claim.
+      // Only TOTP is supported by this UI; other factor types fail closed.
+      const totp = verifiedFactors.filter(factor => factor.factor_type === "totp");
+      let verified = false;
+      for (const factor of totp) {
+        const challenge = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code: input.mfaCode });
+        if (!challenge.error) { verified = true; break; }
+        if (challenge.error.code !== "mfa_verification_failed") break;
+      }
+      if (!verified) return reply(403, { code: "MFA_INVALID", error: tokenHash
+        ? "Código inválido ou indisponível. Solicite um novo link."
+        : "Código inválido ou indisponível." });
+      state = await readPasswordRotationStatus(supabase);
+      if (!state.aal2 || state.session_stale) return reply(403, { error: "Não foi possível confirmar o segundo factor." });
     }
-    if (recoveryClient && !state.required) {
-      const updated = await recoveryClient.auth.updateUser({ password: input.next });
+    if (!state.required && !tokenHash && !verifiedFactors.length) {
+      return reply(200, { ok: true, notRequired: true, sessionStale: state.session_stale });
+    }
+    if (input.mode === "recovery" && !state.required) {
+      const updated = await supabase.auth.updateUser({ password: input.next });
       if (updated.error) return reply(409, { error: "Não foi possível alterar a senha. Solicite um novo link." });
-      const revoked = await recoveryClient.auth.signOut({ scope: "global" }).catch(() => null);
+      const revoked = await supabase.auth.signOut({ scope: "global" }).catch(() => null);
       return reply(200, { ok: true, reauthenticate: true, revocationConfirmed: Boolean(revoked && !revoked.error) });
     }
+    if (!state.required || !state.generation) return reply(403, { error: "Solicite um novo link de recuperação." });
     const verifier = createClient(url, anon, options);
     if (input.mode === "temporary") {
       if (input.current === input.next) return reply(400, { error: "Escolha uma senha diferente da actual." });

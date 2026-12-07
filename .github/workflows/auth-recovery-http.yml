@@ -39,6 +39,15 @@ jobs:
           cd "$RUNNER_TEMP/recovery-http"
           supabase init
           sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          python3 - <<'PYCONFIG'
+          from pathlib import Path
+          import re
+          p=Path("supabase/config.toml")
+          s=p.read_text()
+          s=re.sub(r'^site_url = .*$', 'site_url = "http://localhost:3100"', s, flags=re.M)
+          s=re.sub(r'^additional_redirect_urls = .*$', 'additional_redirect_urls = ["http://localhost:3100/reset-password", "http://localhost:3100/redirect"]', s, flags=re.M)
+          p.write_text(s)
+          PYCONFIG
           supabase start
       - name: Install only recovery and session authorities
         run: |
