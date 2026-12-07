@@ -40,6 +40,7 @@ export default function AcademicStep1({
   sessaoAtiva,
   periodos,
   creatingSession,
+  sessionLoading = false,
   onCreateSession,
   templates = [],
   onApplyTemplate,
@@ -235,6 +236,8 @@ export default function AcademicStep1({
                   key={t}
                   type="button"
                   onClick={() => onTurnoToggle(t)}
+                  disabled={sessionLoading || creatingSession}
+                  aria-pressed={active}
                   className={`
                     flex items-center gap-2 rounded-xl border px-5 py-2.5 text-sm font-bold transition-all
                     ${active
@@ -348,7 +351,7 @@ export default function AcademicStep1({
         <button
           type="button"
           onClick={onCreateSession}
-          disabled={creatingSession || (anoLetivo >= 2026 && periodosConfig.length !== 3)}
+          disabled={sessionLoading || creatingSession || !Object.values(turnos).some(Boolean) || (anoLetivo >= 2026 && periodosConfig.length !== 3)}
           className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-8 py-3 text-sm font-bold text-klasse-gold-900 shadow-md shadow-orange-900/5 transition-all hover:-translate-y-0.5 hover:shadow-lg hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-70 disabled:grayscale"
         >
           {creatingSession ? (

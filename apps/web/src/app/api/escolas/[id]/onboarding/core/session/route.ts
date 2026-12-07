@@ -14,6 +14,8 @@ const postBodySchema = z.object({
   data_fim: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   esquemaPeriodos: z.enum(["trimestral", "semestral", "bimestral"]),
   templateId: z.string().uuid().optional(),
+  turnos: z.object({ "Manhã": z.boolean(), Tarde: z.boolean(), Noite: z.boolean() })
+    .strict().refine(value => Object.values(value).some(Boolean), "Seleccione pelo menos um turno.").optional(),
   periodosConfig: z.array(
     z.object({
       numero: z.number().int().min(1).max(4),
@@ -84,7 +86,7 @@ export async function POST(
       return NextResponse.json({ ok: false, error: "Dados inválidos.", issues: parseResult.error.issues }, { status: 400 });
     }
 
-    const { anoLetivo, data_inicio, data_fim, esquemaPeriodos, templateId, periodosConfig } = parseResult.data;
+    const { anoLetivo, data_inicio, data_fim, esquemaPeriodos, templateId, periodosConfig, turnos } = parseResult.data;
 
     let officialVersion: string | null = null;
     if (anoLetivo >= 2026) {
@@ -167,10 +169,11 @@ export async function POST(
         p_ano_data: { id: prepared.target_session.id, ano: anoLetivo, data_inicio, data_fim, ativo: true },
       });
       if (activationError) throw activationError;
-      const { error: configError } = await supabase.from("configuracoes_escola").upsert({
+      const { data: savedConfig, error: configError } = await supabase.from("configuracoes_escola").upsert({
         escola_id: userEscolaId, periodo_tipo: "trimestre",
         autogerar_periodos: true, estrutura: "cursos", tipo_presenca: "curso",
-      }, { onConflict: "escola_id" });
+        ...(turnos ? { turnos_operacionais: turnos } : {}),
+      }, { onConflict: "escola_id" }).select("turnos_operacionais").single();
       if (configError) throw configError;
       const { data: appliedPeriods, error: appliedPeriodsError } = await supabase
         .from("periodos_letivos")
@@ -185,6 +188,7 @@ export async function POST(
           data_inicio, data_fim, status: "ativa", ano_letivo: String(anoLetivo),
         },
         periodos: appliedPeriods ?? [],
+        turnos: (savedConfig as unknown as { turnos_operacionais: unknown } | null)?.turnos_operacionais ?? null,
         calendar_source: "CALENDARIO_CANONICO_MED",
       });
     }
@@ -320,16 +324,17 @@ export async function POST(
     }
 
     // 3. School configuration
-    const { error: legacyConfigError } = await supabase.from("configuracoes_escola").upsert(
+    const { data: savedLegacyConfig, error: legacyConfigError } = await supabase.from("configuracoes_escola").upsert(
         {
           escola_id: userEscolaId,
           periodo_tipo: configurationPeriodType,
           autogerar_periodos: true,
           estrutura: 'cursos',
           tipo_presenca: 'curso',
+          ...(turnos ? { turnos_operacionais: turnos } : {}),
         },
         { onConflict: "escola_id" }
-    );
+    ).select("turnos_operacionais").single();
       
     if (legacyConfigError) throw legacyConfigError;
 
@@ -346,6 +351,7 @@ export async function POST(
         ano_letivo: String(anoLetivo),
       },
       periodos,
+      turnos: (savedLegacyConfig as unknown as { turnos_operacionais: unknown } | null)?.turnos_operacionais ?? null,
     });
 
   } catch (e) {
@@ -437,7 +443,12 @@ export async function GET(
       }));
     }
 
-    return NextResponse.json({ ok: true, data: list, periodos });
+    const { data: config, error: configError } = await supabase
+      .from("configuracoes_escola").select("turnos_operacionais")
+      .eq("escola_id", userEscolaId).maybeSingle();
+    if (configError) throw new Error("Não foi possível carregar os turnos operacionais.");
+    const persistedShifts = (config as unknown as { turnos_operacionais?: unknown } | null)?.turnos_operacionais ?? null;
+    return NextResponse.json({ ok: true, data: list, periodos, turnos: persistedShifts });
 
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Erro inesperado';
