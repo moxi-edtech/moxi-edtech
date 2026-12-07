@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { createHash } from "crypto"
+import { createHash, randomUUID } from "crypto"
 import { supabaseServer } from "@/lib/supabaseServer"
 import type { Database, TablesInsert } from "~types/supabase"
 import { mapPapelToGlobalRole } from "@/lib/permissions"
@@ -269,6 +269,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id: escolaId } = await context.params;
+  let releaseAttempt: (() => Promise<void>) | undefined;
 
   try {
     // 1) Get current user via RLS-safe server client
@@ -481,6 +482,52 @@ export async function POST(
             periodo.offering_id !== null || !periodo.source_template_id || !periodo.source_item_id))) {
         throw new Error('Os três trimestres devem estar sincronizados com o calendário oficial antes de finalizar.')
       }
+      const requestedTurmas = normalizedMatrix.reduce(
+        (sum, row) => sum + row.manha + row.tarde + row.noite,
+        0,
+      )
+
+      if (normalizedMatrix.length === 0 || requestedTurmas <= 0) {
+        throw new Error('Defina pelo menos uma turma na matriz antes de finalizar.')
+      }
+
+      const priceKeys = new Set<string>();
+      const availablePrices = new Set(normalizedMatrix.map(row => row.cursoNome.trim().toLowerCase() + "::" + row.nome.trim().toLowerCase()));
+      for (const rule of normalizedPricingRules) {
+        const key = rule.cursoNome.trim().toLowerCase() + "::" + rule.classeNome.trim().toLowerCase();
+        if (priceKeys.has(key) || !availablePrices.has(key)) return NextResponse.json({ ok: false, error: 'Reveja os preços por curso e classe.' }, { status: 422 });
+        priceKeys.add(key);
+      }
+      const stableKey = (operation: string, course: string, params: unknown) =>
+        createHash('sha256').update(JSON.stringify([operation, escolaIdResolved, anoParaSetup, course, params])).digest('hex');
+      if (sessionId && sessionId !== anoLetivoRow.id) {
+        return NextResponse.json({ ok: false, error: 'O ano lectivo mudou. Volte ao primeiro passo.' }, { status: 409 })
+      }
+      const attemptId = randomUUID()
+      const planHash = stableKey('finalize', anoLetivoRow.id, payload)
+      const finalizeArgs = {
+        p_escola: escolaIdResolved, p_ano: anoParaSetup, p_session: anoLetivoRow.id,
+        p_actor: user.id, p_attempt: attemptId, p_hash: planHash,
+      }
+      const { data: rotation, error: rotationError } = await (sserver as any).rpc('klasse_password_rotation_status')
+      if (rotationError || !rotation || rotation.required !== false || rotation.session_stale !== false) {
+        return NextResponse.json({ ok: false, error: 'Confirme o seu acesso antes de continuar.' }, { status: 403 })
+      }
+      const { data: started, error: beginError } = await (admin as any).rpc('klasse_onboarding_finalize_v1', { ...finalizeArgs, p_action: 'begin' })
+      if (beginError || started?.ok !== true) {
+        console.error('Onboarding begin failed:', beginError)
+        return NextResponse.json({ ok: false, error: beginError?.code === '55P03'
+          ? 'A configuração já está em processamento. Tente novamente.'
+          : beginError?.message === 'ONBOARDING_ALREADY_COMPLETED'
+            ? 'A escola já foi configurada. Utilize as configurações da escola para fazer alterações.'
+            : 'Não foi possível iniciar a finalização.' }, { status: beginError?.code === '42501' ? 403 : 409 })
+      }
+      if (started.completed) return NextResponse.json({ ok: true, nextPath, summary: started.summary, invites: { sent: [], updated: [], failed: [] } })
+      releaseAttempt = async () => {
+        const { error } = await (admin as any).rpc('klasse_onboarding_finalize_v1', { ...finalizeArgs, p_action: 'release' })
+        if (error) console.error('Onboarding attempt release failed:', error)
+      }
+      const completionPlan = new Map<string, {curso_id:string;classe_id:string;turno:string;quantidade:number;choices:Record<string,string>}>()
       // Historical setup may normalize legacy weights; the published MED
       // weights must never be silently recalculated during finalization.
       if (anoParaSetup < 2026 && periodos.length > 0 && totalPeso !== 100) {
@@ -501,24 +548,6 @@ export async function POST(
         }
       }
 
-      const requestedTurmas = normalizedMatrix.reduce(
-        (sum, row) => sum + row.manha + row.tarde + row.noite,
-        0,
-      )
-
-      if (normalizedMatrix.length === 0 || requestedTurmas <= 0) {
-        throw new Error('Defina pelo menos uma turma na matriz antes de finalizar.')
-      }
-
-      const priceKeys = new Set<string>();
-      const availablePrices = new Set(normalizedMatrix.map(row => row.cursoNome.trim().toLowerCase() + "::" + row.nome.trim().toLowerCase()));
-      for (const rule of normalizedPricingRules) {
-        const key = rule.cursoNome.trim().toLowerCase() + "::" + rule.classeNome.trim().toLowerCase();
-        if (priceKeys.has(key) || !availablePrices.has(key)) return NextResponse.json({ ok: false, error: 'Reveja os preços por curso e classe.' }, { status: 422 });
-        priceKeys.add(key);
-      }
-      const stableKey = (operation: string, course: string, params: unknown) =>
-        createHash('sha256').update(JSON.stringify([operation, escolaIdResolved, anoParaSetup, course, params])).digest('hex');
       const rowsByCourse = new Map<string, typeof normalizedMatrix>()
       const resolvedCourseIds = new Map<string, string>()
       const resolvedClassIds = new Map<string, string>()
@@ -591,7 +620,7 @@ export async function POST(
         resolvedCourseIds.set(cursoNome.trim().toLowerCase(), cursoId)
 
         const offering = await ensureCurriculumCourseOffering(sserver, escolaIdResolved, cursoId, cursoKey)
-        if (offering.error) {
+        if (offering.error || !offering.offeringId) {
           throw new Error(`Currículo publicado, mas o calendário não foi associado para ${cursoNome}: ${offering.error}`)
         }
 
@@ -644,6 +673,13 @@ export async function POST(
           });
         });
 
+        for (const planned of turmasPayload) {
+          const choices = Object.fromEntries(Object.entries(planned.opcoes_curriculares_turma ?? {}).sort(([a],[b]) => a.localeCompare(b))) as Record<string,string>
+          const key = JSON.stringify([cursoId,planned.classeId,planned.turno,choices])
+          const existing = completionPlan.get(key)
+          if (existing) existing.quantidade += planned.quantidade
+          else completionPlan.set(key,{curso_id:cursoId,classe_id:planned.classeId,turno:planned.turno,quantidade:planned.quantidade,choices})
+        }
         if (turmasPayload.length === 0) {
           continue
         }
@@ -668,7 +704,7 @@ export async function POST(
         }
 
         const turmasResult = Array.isArray(turmasRaw) ? turmasRaw[0] : turmasRaw
-        if (turmasResult?.ok === false) {
+        if (turmasResult?.ok !== true) {
           throw new Error(
             turmasResult?.message ||
               turmasResult?.error ||
@@ -733,18 +769,6 @@ export async function POST(
         }
       }
 
-      const { data: financeResult, error: financeError } = await (admin as any).rpc('klasse_onboarding_finance_v1', {
-        p_escola_id: escolaIdResolved, p_ano: anoParaSetup, p_iban: iban?.trim() || null,
-        p_matricula: valorMatricula ?? null, p_mensalidade: valorMensalidade ?? null,
-        p_dia: diaVencimento ?? null, p_prices: pricingRows,
-      })
-      if (financeError || financeResult?.ok !== true) {
-        console.error('Onboarding finance save failed:', financeError)
-        throw new Error(financeError?.message === 'PRICING_RECONCILIATION_REQUIRED'
-          ? 'Existem preços gerais duplicados. É necessário conciliá-los antes de finalizar.'
-          : 'Não foi possível guardar as condições financeiras. Tente novamente.')
-      }
-
       try {
         await (sserver as any).rpc('refresh_mv_turmas_para_matricula')
       } catch {
@@ -797,6 +821,35 @@ export async function POST(
           'Siga para o dashboard e acompanhe os primeiros lançamentos da escola.',
         ],
       }
+      // Recheck session immediately before the privileged commit.
+      const { data: finalRotation, error: finalRotationError } = await (sserver as any).rpc('klasse_password_rotation_status')
+      const { data: finalUser } = await sserver.auth.getUser()
+      if (finalRotationError || finalRotation?.required !== false || finalRotation?.session_stale !== false || finalUser?.user?.id !== user.id) {
+        return NextResponse.json({ ok: false, error: 'A sessão expirou. Entre novamente para finalizar.' }, { status: 403 })
+      }
+      const { data: committed, error: commitError } = await (admin as any).rpc('klasse_onboarding_finalize_v1', {
+        ...finalizeArgs, p_action:'commit', p_plan:[...completionPlan.values()],
+        p_finance:{iban:iban?.trim()||null,matricula:valorMatricula??null,mensalidade:valorMensalidade??null,dia:diaVencimento??null,prices:pricingRows},
+        p_summary:finalizeSummary,
+      })
+      if (commitError || committed?.ok !== true || committed?.completed !== true) {
+        console.error('Onboarding commit failed:', commitError)
+        const errors: Record<string,string> = {
+          PRICING_RECONCILIATION_REQUIRED:'Existem preços gerais duplicados. Reveja os preços antes de finalizar.',
+          ONBOARDING_PREFERENCES_MISSING:'Guarde primeiro as regras de avaliação e frequência.',
+          ONBOARDING_CALENDAR_MISSING:'Confirme o calendário lectivo antes de finalizar.',
+          ONBOARDING_CURRICULUM_MISSING:'Reveja os currículos publicados.',
+          ONBOARDING_CLASSES_MISSING:'Algumas turmas ainda não estão prontas. Reveja a matriz e tente novamente.',
+          ONBOARDING_OFFERING_CALENDAR_MISSING:'Confirme o calendário dos cursos.',
+          ONBOARDING_YEAR_NOT_ACTIVE:'O ano lectivo mudou. Volte ao primeiro passo.',
+          ONBOARDING_ATTEMPT_EXPIRED:'A operação expirou. Tente novamente.',
+        }
+        return NextResponse.json({ ok:false,error:errors[commitError?.message??''] || 'Não foi possível concluir a configuração. Tente novamente.' },
+          { status: commitError?.code === '42501' ? 403 : 409 })
+      }
+      invalidateEscolaSlugCache(oldSlug)
+      return NextResponse.json({ok:true,nextPath:nextPathResolved,summary:committed.summary,invites:{sent:[],updated:[],failed:[]}})
+
     }
 
     // 4) Atualizações via RLS (user context)
@@ -829,28 +882,6 @@ export async function POST(
 
     invalidateEscolaSlugCache(oldSlug)
     invalidateEscolaSlugCache(newSlug)
-
-    if (tipo === 'academico') {
-      recordAuditServer({
-        escolaId: escolaIdResolved,
-        portal: 'admin_escola',
-        acao: 'ONBOARDING_FINALIZADO',
-        entity: 'escolas',
-        entityId: escolaIdResolved,
-        details: {
-          tipo: 'academico',
-          sessionId: sessionId ?? null,
-          pricingRulesCount: pricingRules?.length ?? 0,
-        },
-      }).catch(() => null)
-
-      return NextResponse.json({
-        ok: true,
-        nextPath: nextPathResolved ?? `/escola/${escolaParam}/admin/dashboard`,
-        summary: finalizeSummary,
-        invites: { sent: [], updated: [], failed: [] },
-      })
-    }
 
     // 3.2) Lógica de criação de turma legada removida pois não está em conformidade com o novo modelo acadêmico.
     // A criação de turmas deve ser feita via fluxo de configuração acadêmica, que exige mais contexto (currículo, ano letivo).
@@ -999,6 +1030,9 @@ export async function POST(
     })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
+    console.error('Onboarding finalization error:', err)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
+  } finally {
+    if (releaseAttempt) { try { await releaseAttempt() } catch (error) { console.error('Onboarding release error:', error) } }
   }
 }
