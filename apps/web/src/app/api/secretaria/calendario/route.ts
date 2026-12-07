@@ -33,6 +33,7 @@ export async function GET(req: Request) {
 
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: url.searchParams.get("ano_letivo_id"),
       operation: "READ",
     });
@@ -209,6 +210,7 @@ export async function POST(req: Request) {
 
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: ano_letivo_id,
       operation: "WRITE",
     });
