@@ -93,7 +93,7 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
   try {
     const { data: { user } } = await supabase.auth.getUser();
     const schoolId = user ? await resolveEscolaIdForUser(supabase as any, user.id, payload.escola_id) : null;
-    if (!user || schoolId !== payload.escola_id || !(await authorizeTurmasManage(supabase as any, schoolId, user.id)).allowed) {
+    if (!user || !schoolId || schoolId !== payload.escola_id || !(await authorizeTurmasManage(supabase as any, schoolId, user.id)).allowed) {
       throw new Error("Sem permissão para gerir turmas.");
     }
     if (!["M", "T", "N"].includes(payload.turno)) throw new Error("Seleccione um turno válido.");
@@ -117,7 +117,7 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
         throw new Error("Seleccione uma classe válida para este curso e ano letivo.");
       }
       finalCursoId = classe.curso_id;
-      classIdentity = { nome: classe.nome, numero: classe.numero };
+      classIdentity = { nome: classe.nome ?? "", numero: classe.numero };
     }
     if (payload.id) {
       const { data: existing, error } = await supabase.from("turmas")
@@ -160,10 +160,11 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
       if (courseError) throw courseError;
       if (!course || !classIdentity?.nome) throw new Error("Seleccione uma classe válida.");
       classeNumeroNormalizado = classIdentity.numero ?? parseAcademicClassNumber(classIdentity.nome);
-      const courseCode = resolveCourseCode(course.course_code || course.codigo || course.nome.slice(0, 3));
+      const courseCode = resolveCourseCode(course.course_code || course.codigo || (course.nome ?? "").slice(0, 3));
       if (!courseCode) throw new Error("O curso precisa de estar configurado antes de criar turmas.");
       // The existing generator also supports non-numeric class names (e.g. Pré-Escolar).
-      const classToken = classIdentity.nome.toUpperCase().replace(/\\s+/g, "").replace(/[^\\p{L}\\p{N}-]/gu, "");
+      const classToken = classIdentity.nome.toUpperCase().replace(/\s+/g, "").replace(/[^\p{L}\p{N}-]/gu, "");
+      if (!classToken) throw new Error("A classe precisa de estar configurada antes de criar turmas.");
       turmaCodigo = classeNumeroNormalizado !== null && classeNumeroNormalizado >= 1 && classeNumeroNormalizado <= 13
         ? buildTurmaCode({ courseCode, classNum: classeNumeroNormalizado, shift: payload.turno, section: letraNormalizada })
         : `${courseCode}-${classToken}-${payload.turno}-${letraNormalizada}`;
