@@ -5,6 +5,7 @@ import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
+import { WebsitePaletteSettings } from "@/components/escola/settings/WebsitePaletteSettings";
 import { IdentitySettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { Badge } from "@/components/ui/Badge";
@@ -264,6 +265,7 @@ export default function IdentidadePage({ params }: Props) {
         ) : (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.2fr_0.8fr]">
             <div className="space-y-6">
+              <WebsitePaletteSettings key={escolaParam} escolaParam={escolaParam} />
               <div className="rounded-xl border border-border bg-card p-6 space-y-4 shadow-sm">
                 <div className="flex items-center justify-between border-b border-border pb-4 mb-2">
                   <h3 className="text-xs font-black text-foreground uppercase tracking-widest">Identidade Oficial</h3>
