@@ -154,8 +154,8 @@ export function provaHtml(prova:ProvaPrintInput,escola:string,options:{nonce?:st
  .controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:center;padding:12px;background:#fff;font:14px system-ui}
  .controls button{border:0;background:#222;color:#fff;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
  .draft{text-align:center;color:#555;font-size:10pt;letter-spacing:.1em}
- @media screen and (max-width:600px){.paper{min-height:0;margin:0 auto;padding:16px 12px}.meta{gap:6px}.school{font-size:12pt}.title{font-size:13pt}.student{flex-wrap:wrap}.student-line{min-width:50px}.alternativas.duas-colunas{grid-template-columns:1fr}}
- @media print{body{background:#fff}.paper{display:block;width:auto;margin:0;padding:0;max-width:none;min-height:0}.screen-footer{display:none}.controls,.fit-notice{display:none}.paper+.paper{break-before:page;page-break-before:always}}`+
+ @media screen and (max-width:600px){.paper:not(.fit-probe){min-height:0;margin:0 auto;padding:16px 12px}.paper:not(.fit-probe) .meta{gap:6px}.paper:not(.fit-probe):not(.single-page) .school{font-size:12pt}.paper:not(.fit-probe) .title{font-size:13pt}.paper:not(.fit-probe) .student{flex-wrap:wrap}.paper:not(.fit-probe) .student-line{min-width:50px}.paper:not(.fit-probe) .alternativas.duas-colunas{grid-template-columns:1fr}}
+ @media print{body{background:#fff}.paper{display:block;width:auto;margin:0;padding:0;max-width:none;min-height:0}.paper.single-page{display:flow-root}.screen-footer{display:none}.controls,.fit-notice{display:none}.paper+.paper{break-before:page;page-break-before:always}}`+
  '</style></head><body>'+controls+fitNotice+logoDefs+figureDefs+'<main>'+sheets+'</main></body></html>';
 }
 
