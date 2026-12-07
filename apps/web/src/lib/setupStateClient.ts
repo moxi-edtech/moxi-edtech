@@ -2,39 +2,9 @@
 
 import { buildContextualPortalHref } from "@/lib/navigation";
 
-export type SetupBadges = {
-  ano_letivo_ok?: boolean;
-  periodos_ok?: boolean;
-  avaliacao_ok?: boolean;
-  curriculo_draft_ok?: boolean;
-  curriculo_published_ok?: boolean;
-  turmas_ok?: boolean;
-};
-
-export type OperationalReadiness = {
-  ok?: boolean;
-  ano_letivo?: number | null;
-  summary?: {
-    school_status_ok?: boolean;
-    onboarding_setup_ok?: boolean;
-    academico_ok?: boolean;
-    financeiro_ok?: boolean;
-    equipe_ok?: boolean;
-    horarios_ok?: boolean;
-    portais_ok?: boolean;
-    operational_ok?: boolean;
-  };
-  badges?: Record<string, boolean | undefined>;
-  metrics?: Record<string, number | null | undefined>;
-  blockers?: Array<{
-    code?: string;
-    area?: string;
-    severity?: string;
-    title?: string;
-    detail?: string;
-    fix_cta?: { label?: string; href?: string };
-  }>;
-};
+import type { SetupBadges, OperationalReadiness, SetupBlocker } from "@/lib/setupStateContract";
+export type { SetupBadges, OperationalReadiness } from "@/lib/setupStateContract";
+export { setupProgressFromBadges } from "@/lib/setupStateContract";
 
 export type OperationalBlockerAction =
   | { kind: "link"; label: string; href: string }
@@ -45,7 +15,8 @@ type SetupStateResponse = {
   data?: {
     stage?: string;
     next_action?: { key?: string; label?: string; href?: string };
-    blockers?: Array<{ title?: string; detail?: string; severity?: string }>;
+    blockers?: SetupBlocker[];
+    ano_letivo?: number | null;
     badges?: SetupBadges;
     completion_percent?: number;
     onboarding_finalizado?: boolean;
@@ -75,15 +46,15 @@ export async function fetchSetupState(escolaIdOrSlug: string): Promise<SetupStat
       if (res.status === 401) return { ok: false, error: "UNAUTHORIZED" };
       if (!res.ok) {
         const result = { ok: false, error: json?.error ?? "Erro ao carregar setup" } as SetupStateResponse;
-        cache.set(key, { value: result, expiresAt: Date.now() + 1_000 });
+        if (inFlight.get(key) === request) cache.set(key, { value: result, expiresAt: Date.now() + 1_000 });
         return result;
       }
       const result = { ok: true, data: json?.data } as SetupStateResponse;
-      cache.set(key, { value: result, expiresAt: Date.now() + SETUP_STATE_TTL_MS });
+      if (inFlight.get(key) === request) cache.set(key, { value: result, expiresAt: Date.now() + SETUP_STATE_TTL_MS });
       return result;
     })
     .finally(() => {
-      inFlight.delete(key);
+      if (inFlight.get(key) === request) inFlight.delete(key);
     });
 
   inFlight.set(key, request);
@@ -99,17 +70,6 @@ export function invalidateSetupStateCache(escolaIdOrSlug?: string) {
   }
   cache.delete(key);
   inFlight.delete(key);
-}
-
-export function setupProgressFromBadges(badges?: SetupBadges) {
-  const steps = [
-    Boolean(badges?.ano_letivo_ok),
-    Boolean(badges?.periodos_ok),
-    Boolean(badges?.avaliacao_ok),
-    Boolean(badges?.curriculo_published_ok),
-    Boolean(badges?.turmas_ok),
-  ];
-  return Math.round((steps.filter(Boolean).length / steps.length) * 100);
 }
 
 export function getOperationalBlockerAction(
@@ -138,8 +98,10 @@ export function getOperationalBlockerAction(
     case "HORARIOS_SLOTS_MISSING":
     case "HORARIOS_PUBLISH_MISSING":
       return { kind: "auto", label: "Auto-gerar horários", action: "horarios" };
-    case "FINANCE_IBAN_MISSING":
     case "FINANCE_PRICING_MISSING":
+      return { kind: "link", label: "Configurar taxas e propinas", href: portalHref("/financeiro/tabelas-mensalidade") };
+    case "FINANCE_IBAN_MISSING":
+      return { kind: "link", label: "Configurar dados bancários", href: portalHref("/admin/configuracoes/identidade") };
     case "FINANCE_CONFIG_MISSING":
       return { kind: "link", label: "Abrir financeiro", href: portalHref("/admin/configuracoes/financeiro") };
     case "PORTAL_ALUNO_DISABLED":
@@ -150,11 +112,12 @@ export function getOperationalBlockerAction(
     case "ACADEMIC_CURRICULUM_UNPUBLISHED":
     case "ACADEMIC_TURMAS_INVALID":
       return { kind: "link", label: "Abrir turmas e currículo", href: portalHref("/admin/configuracoes/turmas") };
+    case "CONFIGURE_ANO_LETIVO":
     case "ACADEMIC_YEAR_MISSING":
     case "ACADEMIC_PERIODS_INVALID":
       return { kind: "link", label: "Abrir calendário", href: portalHref("/admin/configuracoes/calendario") };
     case "ACADEMIC_EVALUATION_MISSING":
-      return { kind: "link", label: "Abrir avaliação", href: portalHref("/admin/configuracoes/avaliacao-frequencia") };
+      return { kind: "link", label: "Abrir avaliação", href: portalHref("/admin/configuracoes/avaliacao") };
     default:
       return { kind: "link", label: "Ver painel do sistema", href: portalHref("/admin/configuracoes/sistema") };
   }
