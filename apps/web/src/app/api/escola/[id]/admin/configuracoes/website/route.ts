@@ -20,20 +20,20 @@ function reply(body: object, status = 200) {
 async function context(requestedId: string) {
   const db = await createClient();
   const { data: { user }, error } = await db.auth.getUser();
-  if (error || !user) return { error: reply({ error: "Não autenticado." }, 401) } as const;
+  if (error || !user) return { ok: false, error: reply({ error: "Não autenticado." }, 401) } as const;
   const escolaId = await resolveEscolaIdForUser(db, user.id, requestedId);
-  if (!escolaId) return { error: reply({ error: "Acesso negado." }, 403) } as const;
+  if (!escolaId) return { ok: false, error: reply({ error: "Acesso negado." }, 403) } as const;
   const { data: authorized, error: roleError } = await db.rpc("user_has_role_in_school", { p_escola_id: escolaId, p_roles: roles });
-  if (roleError) return { error: reply({ error: "Não foi possível verificar permissões." }, 503) } as const;
-  if (!authorized) return { error: reply({ error: "Acesso negado." }, 403) } as const;
-  return { db, escolaId } as const;
+  if (roleError) return { ok: false, error: reply({ error: "Não foi possível verificar permissões." }, 503) } as const;
+  if (!authorized) return { ok: false, error: reply({ error: "Acesso negado." }, 403) } as const;
+  return { ok: true, db, escolaId } as const;
 }
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_: Request, { params }: Params) {
   const ctx = await context((await params).id);
-  if ("error" in ctx) return ctx.error;
+  if (!ctx.ok) return ctx.error;
   const { db, escolaId } = ctx;
   const [school, palette] = await Promise.all([
     db.from("escolas").select("cor_primaria").eq("id", escolaId).maybeSingle(),
@@ -47,7 +47,7 @@ export async function GET(_: Request, { params }: Params) {
 
 export async function PUT(request: Request, { params }: Params) {
   const ctx = await context((await params).id);
-  if ("error" in ctx) return ctx.error;
+  if (!ctx.ok) return ctx.error;
   const parsed = payload.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return reply({ error: "Informe três cores HEX válidas." }, 400);
   const { revision, ...colors } = parsed.data;
