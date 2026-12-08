@@ -27,6 +27,8 @@ interface RequireRoleInSchoolParams {
   escolaId: string;
   roles: Role[];
   productContext?: ProductContext;
+  /** Only pass a user verified by auth.getUser() on this same client and request. */
+  verifiedUser?: User;
 }
 
 /**
@@ -39,9 +41,11 @@ export async function requireRoleInSchool({
   escolaId,
   roles,
   productContext,
+  verifiedUser,
 }: RequireRoleInSchoolParams): Promise<{ user: User | null; error?: NextResponse }> {
-  const { data, error: authError } = await supabase.auth.getUser();
-  const user = data?.user ?? null;
+  const verified = verifiedUser ? { data: { user: verifiedUser }, error: null } : await supabase.auth.getUser();
+  const authError = verified.error;
+  const user = verified.data?.user ?? null;
 
   if (authError || !user) {
     return {

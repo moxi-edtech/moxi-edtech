@@ -517,6 +517,85 @@ if rollback.is_file():
     rollback.unlink()
 manifest.append({"original": rollback.name, "staged": None, "reason": "rollback-not-forward", "sha256": rollback_digest})
 print("STAGED-COMPAT excluded explicit rollback artifact", rollback.name)
+# September 2026 hotfixes were written for psql against a particular live
+# school, not the SQL-only CLI on an empty database. Preserve the exact
+# function bodies and schema assertions. Do not fabricate historical payments
+# or weaken a production assertion: exclude the live-data-only probes solely
+# from the disposable staged copies, after checking the original byte hashes.
+def stage_september_hotfix(filename, expected_sha, kind):
+    path = root / filename
+    original = path.read_bytes()
+    if hashlib.sha256(original).hexdigest() != expected_sha:
+        raise RuntimeError(f"historical hotfix changed; review CI compatibility: {filename}")
+    sql = original.decode("utf-8")
+    lines = sql.splitlines(keepends=True)
+    directives = [line for line in lines if line.startswith("\\")]
+    expected_count = 3 if kind == "ledger" else 1
+    assert len(directives) == expected_count
+    assert all(line.startswith(("\\set ON_ERROR_STOP on", "\\echo ")) for line in directives)
+    sql = "".join(line for line in lines if not line.startswith("\\"))
+    # Never execute production-specific assertions or writes against a populated
+    # copy of the original school's database. No test data or identities are imported.
+    guard = """DO $ci_empty_hotfix$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.escolas WHERE id='f406f5a7-a077-431c-b118-297224925726')
+     OR EXISTS (SELECT 1 FROM public.mensalidades WHERE id IN (
+       '701f821d-555e-459f-9d78-70ac050ba726',
+       'e5326df5-ad49-407e-9bc2-2453afab7458',
+       '99e4827a-747f-4ed2-b9a8-00df21a8dc4b')) THEN
+    RAISE EXCEPTION 'CI_REPLAY_REQUIRES_EMPTY_HISTORICAL_SCHOOL';
+  END IF;
+END $ci_empty_hotfix$;
+"""
+    if kind == "ledger":
+        # Keep backup-table DDL (empty in CI), exact function, and all
+        # conservation checks. No historical row may be changed.
+        anchor = "CREATE TABLE IF NOT EXISTS public._bk_20260924_mensalidades_caroline AS"
+        assert sql.count(anchor) == 1
+        sql = sql.replace(anchor, guard + "\n" + anchor, 1)
+        for old, new in (
+            ("IF n <> 2 THEN RAISE EXCEPTION", "IF n <> 0 THEN RAISE EXCEPTION"),
+            ("(SELECT n_pago FROM _verif_20260924) + 2", "(SELECT n_pago FROM _verif_20260924)"),
+            ("(SELECT n_pendente FROM _verif_20260924) - 2", "(SELECT n_pendente FROM _verif_20260924)"),
+            ("o número de mensalidades pagas não subiu exatamente 2", "CI: unexpected paid-row mutation"),
+            ("o número de mensalidades pendentes não desceu exatamente 2", "CI: unexpected pending-row mutation"),
+            ("só % de 2 mensalidades viraram", "CI: unexpected historical rows (%)"),
+        ):
+            assert sql.count(old) == 1, (filename, old)
+            sql = sql.replace(old, new, 1)
+        start_marker = "-- ------------------------------------------------------ TESTE DE COMPORTAMENTO"
+        assert sql.count(start_marker) == 1
+        start = sql.index(start_marker)
+        end = sql.index("\nCOMMIT;", start)
+        sql = sql[:start] + "-- CI only: historical payment probe requires real records; not executed.\n" + sql[end:]
+    else:
+        anchor = "BEGIN;\n\nCREATE OR REPLACE FUNCTION"
+        assert sql.count(anchor) == 1
+        sql = sql.replace(anchor, "BEGIN;\n\n" + guard + "\nCREATE OR REPLACE FUNCTION", 1)
+        start_marker = "  -- --------------------------------- PROVA A: turma sem preco nao gera nada --"
+        end_marker = "  SELECT count(*), COALESCE(sum(valor_pago_total), 0) INTO n_depois, v_depois"
+        assert sql.count(start_marker) == 1 and sql.count(end_marker) == 1
+        start = sql.index(start_marker)
+        end = sql.index(end_marker, start)
+        sql = sql[:start] + "  -- CI only: live-school probes A/B require historical enrolments; not executed.\n" + sql[end:]
+        sql = sql.replace("guarda de preco activa, provas A e B conformes, mensalidades intactas", "CI: guarda de preco activa, mensalidades intactas")
+    # The deployed business logic must remain byte-for-byte equivalent.
+    def function_definition(text):
+        start = text.index("CREATE OR REPLACE FUNCTION public.")
+        end = text.index("\n$function$;", start) + len("\n$function$;")
+        return text[start:end]
+    assert function_definition(sql) == function_definition(original.decode("utf-8"))
+    path.write_text(sql)
+    manifest.append({"original": filename, "staged": filename,
+                     "reason": "psql directives and live-data probes on empty CI only",
+                     "sha256": expected_sha, "staged_sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+    print("STAGED-COMPAT historical hotfix, exact function preserved", filename)
+
+stage_september_hotfix("20260924000000_fix_registrar_pagamento_ledger_pago.sql",
+                      "a945e4ddf154794ede2113afa89826de1dd5a3fbfd79f22e50cec18f2dd409f6", "ledger")
+stage_september_hotfix("20260924010000_fix_gerar_mensalidades_preco_zero.sql",
+                      "73fa338127b46a0682583b6e1178be9e7cf217bb20e69920561a7dcb9d38788a", "zero-price")
+
 manifest_path = root.parent / "balcao_replay_manifest.json"
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
 

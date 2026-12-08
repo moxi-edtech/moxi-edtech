@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePageVisible } from "@/hooks/usePageVisible";
 import { createClient } from "@/lib/supabase/client";
 import type { ActivityFeedItem } from "@/lib/admin/activityFeed";
 
@@ -37,10 +38,11 @@ const isAbortLikeError = (error: unknown) => {
 
 export function useAdminActivityFeed(escolaId: string, limit = 20, enabled = true) {
   const supabase = useMemo(() => createClient(), []);
+  const pageVisible = usePageVisible();
   const [items, setItems] = useState<ActivityFeedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [realtimeState, setRealtimeState] = useState<RealtimeState>("live");
+  const [realtimeState, setRealtimeState] = useState<RealtimeState>("polling");
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
   const lastRealtimeFetchRef = useRef(0);
   const inFlight = useRef<AbortController | null>(null);
@@ -118,12 +120,17 @@ export function useAdminActivityFeed(escolaId: string, limit = 20, enabled = tru
   }, [enabled, fetchBootstrap]);
 
   useEffect(() => {
-    if (!enabled || !escolaId) return;
+    if (!enabled || !escolaId || !pageVisible) {
+      setRealtimeState("polling");
+      return;
+    }
     if (!REALTIME_ENABLED) {
       setRealtimeState("polling");
       return;
     }
 
+    let disposed = false;
+    setRealtimeState("polling");
     const channel = supabase
       .channel(`admin-activity-${escolaId}`)
       .on(
@@ -135,13 +142,16 @@ export function useAdminActivityFeed(escolaId: string, limit = 20, enabled = tru
           filter: `escola_id=eq.${escolaId}`,
         },
         () => {
+          if (disposed) return;
           setRealtimeState("live");
           void handleRealtimeUpdate();
         }
       )
       .subscribe((status) => {
+        if (disposed) return;
         if (status === "SUBSCRIBED") {
           setRealtimeState("live");
+          void handleRealtimeUpdate();
           return;
         }
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
@@ -150,16 +160,17 @@ export function useAdminActivityFeed(escolaId: string, limit = 20, enabled = tru
       });
 
     return () => {
+      disposed = true;
       void supabase.removeChannel(channel).catch((error) => {
         if (!isAbortLikeError(error)) {
           console.warn("[useAdminActivityFeed] removeChannel error:", error);
         }
       });
     };
-  }, [enabled, escolaId, handleRealtimeUpdate, supabase]);
+  }, [enabled, escolaId, handleRealtimeUpdate, supabase, pageVisible]);
 
   useEffect(() => {
-    if (!enabled || realtimeState !== "polling") {
+    if (!enabled || !pageVisible || realtimeState !== "polling") {
       if (pollingRef.current) {
         clearInterval(pollingRef.current);
         pollingRef.current = null;
@@ -177,7 +188,7 @@ export function useAdminActivityFeed(escolaId: string, limit = 20, enabled = tru
         pollingRef.current = null;
       }
     };
-  }, [enabled, pollIncremental, realtimeState, pollingMs]);
+  }, [enabled, pageVisible, pollIncremental, realtimeState, pollingMs]);
 
   return {
     items,
