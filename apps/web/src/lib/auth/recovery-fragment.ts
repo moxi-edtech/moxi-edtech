@@ -34,3 +34,12 @@ export function isPublicRecoveryResource(pathname: string, method: string): bool
     path.startsWith("/_next/static/") || path === "/_next/image" ||
     ["/manifest.json", "/fonts/sora-variable.ttf", "/logo-klasse-ui.png", "/favicon.ico", "/favicon-32x32.png", "/favicon-16x16.png", "/apple-touch-icon.png"].includes(path);
 }
+
+// UX cooldown only; the provider remains the authority for all rate limits.
+export const RECOVERY_RETRY_SECONDS = 60;
+export function isRecoveryRateLimited(error: { status?: number; code?: string } | null | undefined): boolean {
+  return Boolean(error && (error.status === 429 || error.code === "over_email_send_rate_limit" || error.code === "over_request_rate_limit"));
+}
+export function recoveryRetryRemaining(deadline: number, now: number): number {
+  return Math.max(0, Math.ceil((deadline - now) / 1000));
+}

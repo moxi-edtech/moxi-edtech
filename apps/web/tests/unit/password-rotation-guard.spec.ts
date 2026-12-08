@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readFileSync } from "node:fs";
-import { readRecoveryFragment, isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName } from "../../src/lib/auth/recovery-fragment";
+import { readRecoveryFragment, isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName, isRecoveryRateLimited, recoveryRetryRemaining, RECOVERY_RETRY_SECONDS } from "../../src/lib/auth/recovery-fragment";
 import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
 
 const clear = { required: false, generation: null, session_stale: false, can_recover: false, aal2: false };
@@ -170,4 +170,22 @@ test("PKCE verifier is not a session and recovery assets bypass auth without exe
   const worker = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
   assert.ok(worker.includes("!networkResponse.redirected"));
   assert.ok(worker.includes('!contentType.includes("text/html")'));
+});
+
+test("recovery rate limits use a neutral acknowledgement and bounded retry countdown", () => {
+  assert.equal(isRecoveryRateLimited({ status: 429 }), true);
+  assert.equal(isRecoveryRateLimited({ code: "over_email_send_rate_limit" }), true);
+  assert.equal(isRecoveryRateLimited({ code: "over_request_rate_limit" }), true);
+  assert.equal(isRecoveryRateLimited({ status: 503 }), false);
+  assert.equal(isRecoveryRateLimited({ code: "user_not_found" }), false);
+  assert.equal(isRecoveryRateLimited(null), false);
+  assert.equal(RECOVERY_RETRY_SECONDS, 60);
+  assert.equal(recoveryRetryRemaining(60000, 1001), 59);
+  assert.equal(recoveryRetryRemaining(60000, 62000), 0);
+  const page = readFileSync(new URL("../../src/app/(auth)/forgot-password/page.tsx", import.meta.url), "utf8");
+  assert.ok(page.includes("isRecoveryRateLimited(recoveryError)"));
+  assert.ok(page.includes("recoveryRetryRemaining(retryDeadline.current, Date.now()) > 0"));
+  assert.ok(page.includes("disabled={loading || retrySeconds > 0}"));
+  assert.ok(page.includes("window.clearTimeout(timer)"));
+  assert.ok(page.includes("Se já solicitou um link"));
 });
