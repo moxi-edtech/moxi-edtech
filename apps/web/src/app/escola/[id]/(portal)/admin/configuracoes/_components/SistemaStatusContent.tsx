@@ -138,9 +138,11 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   }
 
   const readiness = state?.operational_readiness;
-  const { pending: sortedPending, advisory } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
+  const { pending: sortedPending, advisory, academic } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
   const ready = isSchoolOperational(readiness) && sortedPending.length === 0;
   const readinessReported = readiness?.ok === true;
+  const academicReported=readinessReported&&Array.isArray(readiness?.resolution?.academic_followups);
+  const showAcademic=state?.onboarding_finalizado===true||academic.length>0;
   const stepSummary = setupStepSummary(state?.badges);
   const areas = operationalAreaStates(readiness);
   const conflictDescription = confirmAuto === "teachers"
@@ -221,10 +223,15 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
         </section>
         {state.next_action?.href && !state.onboarding_finalizado && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
         {sortedPending.length > 0 && <section className="space-y-3">
-          <h3 className="text-base font-semibold text-foreground">O que falta fazer <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>
+          <h3 className="text-base font-semibold text-foreground">O que falta configurar <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">{sortedPending.map((blocker,index)=>renderBlocker(blocker,index))}</ul>
         </section>}
-        {ready && <p className="text-sm text-muted-foreground">Não há tarefas obrigatórias por concluir.</p>}
+        {ready && <p className="text-sm text-muted-foreground">Não há configurações obrigatórias por concluir.</p>}
+        {showAcademic && <section aria-label="Acompanhamento académico" className="space-y-2 rounded-xl border border-border bg-card p-4">
+          <h3 className="text-base font-semibold text-foreground">Acompanhamento académico {academic.length>0&&<span className="text-sm font-normal text-muted-foreground">({academic.length})</span>}</h3>
+          <p className="text-sm text-muted-foreground">Actividades do ano lectivo. Não fazem parte da configuração inicial.</p>
+          {academic.length>0?<ul className="divide-y divide-border">{academic.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul>:<p className="text-sm text-muted-foreground">{academicReported?"Nenhuma avaliação publicada por confirmar neste momento.":"Acompanhamento por verificar."}</p>}
+        </section>}
         {advisory.length > 0 && <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões opcionais ({advisory.length})</summary><ul className="mt-3 divide-y divide-border">{advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul></details>}
         <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Todas as configurações</summary><section aria-label="Configurações da escola" className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {STATUS_MODULES.map(mod => {

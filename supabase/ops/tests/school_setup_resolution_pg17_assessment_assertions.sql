@@ -16,7 +16,12 @@ BEGIN
  (future_e,s,y,p,t,td,'Teste',today+1,'08:00','09:00','publicado'),
  (draft_e,s,y,p,t,td,'Trabalho',today-1,'10:00','11:00','rascunho');
  v:=klasse_private.school_operational_readiness_core(s,2025,true);
- IF (v->'metrics'->>'assessment_realization_pending')::int<>1 THEN RAISE EXCEPTION 'DUE_COUNT_MISMATCH %',v; END IF;
+ IF (v->'resolution'->>'assessment_realization_pending')::int<>1 THEN RAISE EXCEPTION 'DUE_COUNT_MISMATCH %',v; END IF;
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v->'resolution'->'academic_followups') f WHERE f->>'code'='ASSESSMENT_REALIZATION_PENDING')
+ OR EXISTS(SELECT 1 FROM jsonb_array_elements(v->'blockers') f WHERE f->>'code'='ASSESSMENT_REALIZATION_PENDING')
+ OR (klasse_private.school_operational_readiness_core(s,2025,false) ? 'resolution')
+ OR (klasse_private.school_operational_readiness_core(s,2025,false)->'summary') IS DISTINCT FROM v->'summary'
+ THEN RAISE EXCEPTION 'ACTIVITY_MIXED_WITH_SETUP'; END IF;
  SET LOCAL ROLE authenticated;
  PERFORM set_config('fixture.role','professor',true);
  UPDATE public.calendario_avaliacoes SET realizacao_confirmada_em=now() WHERE id=e;
@@ -47,7 +52,7 @@ BEGIN
  RESET ROLE;
  UPDATE public.turmas SET status_fecho='ABERTO' WHERE id=t;
  v:=klasse_private.school_operational_readiness_core(s,2025,true);
- IF (v->'metrics'->>'assessment_realization_pending')::int<>1 THEN RAISE EXCEPTION 'REVISION_NOT_REOPENED'; END IF;
+ IF (v->'resolution'->>'assessment_realization_pending')::int<>1 THEN RAISE EXCEPTION 'REVISION_NOT_REOPENED'; END IF;
  IF EXISTS(SELECT 1 FROM public.notas n WHERE n.escola_id=s) OR EXISTS(SELECT 1 FROM public.avaliacoes a WHERE a.escola_id=s) THEN RAISE EXCEPTION 'GRADES_MUTATED'; END IF;
 END $test$;
 ROLLBACK;

@@ -138,6 +138,7 @@ DECLARE
   v_teacher_unassigned integer := 0;
   v_teacher_conflicting integer := 0;
   v_assessment_realization_pending integer:=0;
+  v_academic_followups jsonb:='[]'::jsonb;
   v_professor_consistency_ok boolean := false;
   v_horario_required_disciplinas integer := 0;
   v_horario_required_turmas integer := 0;
@@ -811,8 +812,9 @@ BEGIN
     END IF;
   END IF;
 
-  -- Operational advisory only; no new school/grade/portal activation gate.
-  IF v_ano_letivo_id IS NOT NULL AND v_ano_ativo THEN
+  -- Academic follow-up belongs exclusively to the opt-in resolution snapshot.
+  -- Never mix ongoing activity with readiness/onboarding blockers.
+  IF p_include_resolution AND v_ano_letivo_id IS NOT NULL AND v_ano_ativo THEN
     SELECT count(*)::int INTO v_assessment_realization_pending
     FROM public.calendario_avaliacoes e JOIN public.turmas t ON t.id=e.turma_id AND t.escola_id=e.escola_id
     WHERE e.escola_id=p_escola_id AND e.ano_letivo_id=v_ano_letivo_id AND e.estado='publicado'
@@ -822,7 +824,7 @@ BEGIN
       AND t.session_id=v_ano_letivo_id AND t.ano_letivo_id=v_ano_letivo_id
       AND t.status_validacao='ativo' AND t.status_fecho='ABERTO';
     IF v_assessment_realization_pending>0 THEN
-      v_blockers:=v_blockers||jsonb_build_array(jsonb_build_object('code','ASSESSMENT_REALIZATION_PENDING','area','academico','severity','medium','title','Realização das avaliações por confirmar','detail',format('%s avaliações publicadas aguardam confirmação de realização.',v_assessment_realization_pending)));
+      v_academic_followups:=v_academic_followups||jsonb_build_array(jsonb_build_object('code','ASSESSMENT_REALIZATION_PENDING','area','academico','severity','medium','title','Realização das avaliações por confirmar','detail',format('%s avaliações publicadas aguardam confirmação de realização.',v_assessment_realization_pending)));
     END IF;
   END IF;
   IF v_teacher_unassigned>0 THEN
@@ -949,7 +951,6 @@ BEGIN
       'admin_count', v_admin_count,
       'professores_count', v_professores_count,
       'professor_consistency_high', v_professor_consistency_high,
-      'assessment_realization_pending',v_assessment_realization_pending,
       'teacher_unassigned',v_teacher_unassigned,'teacher_conflicting',v_teacher_conflicting,
       'horario_required_disciplinas', v_horario_required_disciplinas,
       'horario_required_turmas', v_horario_required_turmas,
@@ -960,6 +961,8 @@ BEGIN
   ) || CASE WHEN p_include_resolution THEN jsonb_build_object('resolution',jsonb_build_object(
     'session_id',v_ano_letivo_id,'active',coalesce(v_ano_ativo,false),'prices',v_price_targets,
     'curricula',v_curriculum_targets,'calendar',v_calendar_snapshot,'official_profiles',v_med_profile_targets,
+    'academic_followups',v_academic_followups,
+    'assessment_realization_pending',v_assessment_realization_pending,
     'financial_start',v_finance_start_targets,'teachers',jsonb_build_object('registered',v_professores_count,'checks',v_teacher_checks,'classes',v_teacher_targets)
   )) ELSE '{}'::jsonb END;
 END;

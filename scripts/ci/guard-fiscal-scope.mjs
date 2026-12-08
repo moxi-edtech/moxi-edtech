@@ -430,7 +430,7 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       }
     }
     if (name === "20280128000300_school_setup_resolution_snapshot.sql") {
-      if (createHash("sha256").update(content, "utf8").digest("hex") !== "1f4350880bfc49b2b90c8a90d616719b231ae224664d4442b243bf755d048fc0") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "59d9a0c69425c4f1ea79d45e9115440eb0b34fe1d2fb24d2bf596a94e9314881") {
         violations.push("School setup migration differs from reviewed SQL: " + path);
       }
       for (const token of ["ACADEMIC_DEADLINE_CONFLICT", "ACADEMIC_MED_PROFILE_NOT_RECONCILED", "annual_med_portal_reader", "REVOKE ALL ON FUNCTION internal.med_class_profile_id", "public.klasse_auth_session_live()"]) {

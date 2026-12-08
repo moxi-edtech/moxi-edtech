@@ -1,4 +1,5 @@
 "use client";
+import {isAcademicFollowup} from "@/lib/setupStateContract";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -960,7 +961,7 @@ export default function TurmasConfiguracoesPage() {
     : setupReadiness
       ? "Existem pendências"
       : "A consultar estado";
-  const readinessBlockers = setupReadiness?.operational_readiness?.blockers ?? [];
+  const readinessBlockers = (setupReadiness?.operational_readiness?.blockers ?? []).filter(b=>!isAcademicFollowup(b));
 
 
   if (authRequired) {

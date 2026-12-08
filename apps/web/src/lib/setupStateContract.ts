@@ -75,6 +75,8 @@ export type SetupResolutionSnapshot = {
   official_profiles?: SetupMedProfile[];
   financial_start?: SetupFinancialStartTarget[];
   teachers?:SetupTeacherSnapshot;
+  academic_followups?:SetupBlocker[];
+  assessment_realization_pending?:number;
 };
 
 export type OperationalReadiness = {
@@ -113,7 +115,7 @@ export type SetupStepKey =
 export const SETUP_STEPS: ReadonlyArray<{ key: SetupStepKey; label: string }> = [
   { key: "ano_letivo_ok", label: "Ano lectivo" },
   { key: "periodos_ok", label: "Calendário" },
-  { key: "avaliacao_ok", label: "Avaliação" },
+  { key: "avaliacao_ok", label: "Modelo de avaliação" },
   { key: "curriculo_published_ok", label: "Currículos publicados" },
   { key: "turmas_ok", label: "Turmas" },
 ];
@@ -259,9 +261,14 @@ export function isSchoolOperational(readiness?: OperationalReadiness | null): bo
   return readiness?.ok === true && readiness.summary?.operational_ok === true;
 }
 
+/** Legacy deployments may still send the activity as an advisory blocker. */
+export function isAcademicFollowup(blocker:SetupBlocker):boolean{
+  return blocker.code==="ASSESSMENT_REALIZATION_PENDING";
+}
+
 /** Advisory findings do not make a school unready; all unknown findings remain pending. */
 export function isSetupAdvisory(blocker: SetupBlocker): boolean {
-  return blocker.code === "ASSESSMENT_REALIZATION_PENDING" || blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY";
+  return isAcademicFollowup(blocker) || blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY";
 }
 
 const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {
@@ -328,5 +335,6 @@ export function schoolStatusFindings(badges?: SetupBadges, setup: SetupBlocker[]
     const [dependent] = pending.splice(portalIndex,1);
     pending.push(dependent);
   }
-  return { pending, advisory: findings.filter(isSetupAdvisory) };
+  const academic=sortSetupBlockers(mergeSetupBlockers(findings.filter(isAcademicFollowup),readiness?.ok===true?readiness.resolution?.academic_followups??[]:[])).map(schoolFacingBlocker);
+  return { pending, advisory: findings.filter(item=>isSetupAdvisory(item)&&!isAcademicFollowup(item)), academic };
 }
