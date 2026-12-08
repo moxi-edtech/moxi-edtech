@@ -107,6 +107,11 @@ BEGIN
  IF (SELECT count(*) FROM public.list_class_director_candidates(s,'',1))<>1 THEN RAISE EXCEPTION 'candidate pagination failed'; END IF;
  r:=public.set_class_director_atomic(s,y,t,p,null);
  IF r->>'changed'<>'true' THEN RAISE EXCEPTION 'initial assignment failed'; END IF;
+ r:=public.list_teacher_class_direction(s,'00000000-0000-0000-0000-000000000012','',0);
+ IF r->>'professor_id'<>p::text OR jsonb_array_length(r->'items')<>1 OR r->'items'->0->>'assigned'<>'true'
+ THEN RAISE EXCEPTION 'teacher profile did not reflect canonical assignment: %',r; END IF;
+ BEGIN PERFORM public.list_teacher_class_direction(s,'00000000-0000-0000-0000-000000000014','',0); RAISE EXCEPTION 'foreign teacher listed'; EXCEPTION WHEN no_data_found THEN NULL; END;
+
  r:=public.set_class_director_atomic(s,y,t,p,null);
  IF r->>'changed'<>'false' THEN RAISE EXCEPTION 'retry was not idempotent'; END IF;
  BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,null); RAISE EXCEPTION 'stale CAS accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
@@ -124,6 +129,7 @@ BEGIN
  BEGIN PERFORM public.class_timetable_proposals(s,y,t,'decide',req,p_decision=>'accepted'); RAISE EXCEPTION 'director decided own proposal'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.class_timetable_proposals(s,y,t,'submit',stale_req,v,msg,p_published_at=>ts-interval '1 day'); RAISE EXCEPTION 'stale publication accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
  BEGIN PERFORM public.class_timetable_proposals(s,y,'00000000-0000-0000-0000-000000000042','list'); RAISE EXCEPTION 'foreign class proposals visible'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.list_teacher_class_direction(s,'00000000-0000-0000-0000-000000000012','',0); RAISE EXCEPTION 'teacher accessed manager profile assignments'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.list_class_director_candidates(s,'',0); RAISE EXCEPTION 'teacher accessed manager list'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>1 THEN RAISE EXCEPTION 'director cannot see own class'; END IF;
  IF (SELECT count(*) FROM public.read_directed_student_grades(s,y,t,m,term))<>1 THEN RAISE EXCEPTION 'grade eligibility failed'; END IF;
@@ -157,6 +163,10 @@ BEGIN
  BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'revoked session accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.live','true',false);
  PERFORM public.set_class_director_atomic(s,y,t,q,p);
+ r:=public.list_teacher_class_direction(s,'00000000-0000-0000-0000-000000000012','',0);
+ IF r->'items'->0->>'assigned'<>'false' OR r->'items'->0->>'diretor_turma_id'<>q::text THEN RAISE EXCEPTION 'replacement not reflected in old profile'; END IF;
+ r:=public.list_teacher_class_direction(s,'00000000-0000-0000-0000-000000000013','',0);
+ IF r->'items'->0->>'assigned'<>'true' THEN RAISE EXCEPTION 'replacement not reflected in new profile'; END IF;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>0 THEN RAISE EXCEPTION 'previous director retained access'; END IF;
  BEGIN PERFORM public.read_directed_student_grades(s,y,t,m,term); RAISE EXCEPTION 'previous director retained grades'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
@@ -174,6 +184,7 @@ RESET ROLE;
 DO $$ BEGIN
  IF (SELECT count(*) FROM public.horario_eventos)<>2 THEN RAISE EXCEPTION 'proposal/decision duplicate'; END IF;
  IF (SELECT count(*) FROM public.horario_versoes WHERE status='publicada')<>2 OR EXISTS(SELECT 1 FROM public.horario_versoes WHERE publicado_em<>'2026-12-01T10:00:00Z'::timestamptz) THEN RAISE EXCEPTION 'official timetable mutated'; END IF;
+ IF has_function_privilege('anon','public.list_teacher_class_direction(uuid,uuid,text,integer)','EXECUTE') THEN RAISE EXCEPTION 'anon teacher direction lookup granted'; END IF;
  IF has_table_privilege('authenticated','public.horario_eventos','INSERT') THEN RAISE EXCEPTION 'event direct insert granted'; END IF;
  IF has_function_privilege('anon','public.class_timetable_proposals(uuid,uuid,uuid,text,uuid,uuid,text,text,timestamptz,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'anon proposal RPC granted'; END IF;
  IF (SELECT count(*) FROM public.audit_logs)<>3 THEN RAISE EXCEPTION 'expected precisely three audit rows'; END IF;

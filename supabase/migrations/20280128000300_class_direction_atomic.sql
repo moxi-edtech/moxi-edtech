@@ -46,7 +46,7 @@ BEGIN
  FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'CLASS_DIRECTION_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;
  SELECT t.diretor_turma_id,t.status_fecho INTO v_previous,v_state
- FROM public.turmas t WHERE t.id=p_turma_id AND t.escola_id=p_escola_id AND t.ano_letivo_id=p_ano_letivo_id
+ FROM public.turmas t WHERE t.id=p_turma_id AND t.escola_id=p_escola_id AND t.ano_letivo_id=p_ano_letivo_id AND t.session_id=p_ano_letivo_id
  FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'CLASS_DIRECTION_NOT_FOUND' USING ERRCODE='P0002'; END IF;
  IF v_state IS DISTINCT FROM 'ABERTO' THEN RAISE EXCEPTION 'CLASS_DIRECTION_CLASS_CLOSED' USING ERRCODE='23514'; END IF;
@@ -91,7 +91,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
  JOIN public.escola_users eu ON eu.escola_id=p.escola_id AND eu.user_id=p.profile_id AND eu.papel='professor'
  JOIN public.anos_letivos y ON y.escola_id=t.escola_id AND y.id=t.ano_letivo_id AND y.ativo AND y.arquivado_em IS NULL
  WHERE t.escola_id=p_escola_id AND p_escola_id=public.current_tenant_escola_id()
- AND t.ano_letivo_id=p_ano_letivo_id AND p.profile_id=auth.uid()
+ AND t.ano_letivo_id=p_ano_letivo_id AND t.session_id=p_ano_letivo_id AND p.profile_id=auth.uid()
  AND public.klasse_auth_session_live()
  ORDER BY t.nome,t.id LIMIT 201
 $$;
@@ -125,6 +125,47 @@ BEGIN
 END $candidate$;
 REVOKE ALL ON FUNCTION public.list_class_director_candidates(uuid,text,integer) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.list_class_director_candidates(uuid,text,integer) TO authenticated;
+
+-- Manager lookup from the existing teacher profile; no new assignment writer.
+CREATE OR REPLACE FUNCTION public.list_teacher_class_direction(
+ p_escola_id uuid,p_profile_id uuid,p_query text,p_offset integer
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $teacher_direction$
+DECLARE v_professor uuid; v_items jsonb; v_more boolean;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.klasse_auth_session_live()
+ OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+ OR NOT EXISTS(SELECT 1 FROM public.escola_users eu JOIN public.profiles pr ON pr.user_id=eu.user_id AND pr.deleted_at IS NULL
+ WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid()
+ AND eu.papel IN ('admin','admin_escola','admin_financeiro','admin_secretaria','admin_secretario','diretor','staff_admin'))
+ THEN RAISE EXCEPTION 'CLASS_DIRECTION_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF p_offset IS NULL OR p_offset<0 OR p_offset>100000 OR pg_catalog.length(coalesce(p_query,''))>100
+ THEN RAISE EXCEPTION 'CLASS_DIRECTION_INVALID_INPUT' USING ERRCODE='22023'; END IF;
+ SELECT p.id INTO v_professor FROM public.professores p
+ JOIN public.teachers te ON te.escola_id=p.escola_id AND te.profile_id=p.profile_id
+ JOIN public.escola_users eu ON eu.escola_id=p.escola_id AND eu.user_id=p.profile_id AND eu.papel='professor'
+ JOIN public.profiles pr ON pr.user_id=p.profile_id AND pr.deleted_at IS NULL
+ JOIN auth.users au ON au.id=p.profile_id AND au.deleted_at IS NULL AND (au.banned_until IS NULL OR au.banned_until<=pg_catalog.now())
+ WHERE p.escola_id=p_escola_id AND p.profile_id=p_profile_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'CLASS_DIRECTION_TEACHER_INVALID' USING ERRCODE='P0002'; END IF;
+ WITH page AS MATERIALIZED (
+ SELECT t.id,t.nome,t.turno,t.diretor_turma_id,
+ (t.diretor_turma_id IS NOT DISTINCT FROM v_professor) AS assigned,
+ te.nome_completo AS diretor_nome
+ FROM public.turmas t JOIN public.anos_letivos y
+ ON y.id=t.ano_letivo_id AND y.escola_id=t.escola_id AND y.ativo AND y.arquivado_em IS NULL
+ LEFT JOIN public.professores p ON p.id=t.diretor_turma_id AND p.escola_id=t.escola_id
+ LEFT JOIN public.teachers te ON te.escola_id=p.escola_id AND te.profile_id=p.profile_id
+ WHERE t.escola_id=p_escola_id AND t.session_id=y.id AND t.status_fecho='ABERTO'
+ AND (coalesce(pg_catalog.btrim(p_query),'')='' OR pg_catalog.strpos(pg_catalog.lower(t.nome),pg_catalog.lower(pg_catalog.btrim(p_query)))>0)
+ ORDER BY assigned DESC,t.nome,t.id LIMIT 31 OFFSET p_offset
+ )
+ SELECT coalesce((SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(a) ORDER BY a.assigned DESC,a.nome,a.id) FROM
+ (SELECT * FROM page ORDER BY assigned DESC,nome,id LIMIT 30) a),'[]'::jsonb),
+ (SELECT count(*)>30 FROM page) INTO v_items,v_more;
+ RETURN pg_catalog.jsonb_build_object('professor_id',v_professor,'items',v_items,'has_more',v_more);
+END $teacher_direction$;
+REVOKE ALL ON FUNCTION public.list_teacher_class_direction(uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.list_teacher_class_direction(uuid,uuid,text,integer) TO authenticated;
 
 -- Dedicated read-only boundary for the existing private grade projection.
 -- Do not grant access to the underlying MV or expand subject-write policies.

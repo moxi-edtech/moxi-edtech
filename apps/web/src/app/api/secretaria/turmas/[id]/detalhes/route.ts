@@ -430,6 +430,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       disciplinas,
       canEmitLista: true, // A rota já exigiu authorizeTurmasManage.
       canManageDesistencia,
+      canManageClassDirection: !memberError && ["admin","admin_escola","admin_financeiro","admin_secretaria","admin_secretario","diretor","staff_admin"].includes(String(member?.papel ?? "")),
     };
 
     console.log('API response prepared for turma:', turmaId);

@@ -18,6 +18,7 @@ import {
   UserCheck, UserX, LayoutGrid, List,
   X, AlertCircle, CheckCircle2, ChevronLeft, RefreshCw, Eye, Pencil, KeyRound,
 } from "lucide-react"
+import TeacherClassDirection from "@/components/secretaria/TeacherClassDirection"
 import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuirProfessoresModal"
 import type { TurmaItem } from "~/types/turmas"
 
@@ -383,6 +384,8 @@ function ProfDetailDrawer({ prof, pendenciasState, onClose, onEdit, escolaId, on
             <p className="text-sm text-muted-foreground">{cargaLabel}</p>
             <TeacherWorkloadEditor key={prof.user_id} escolaId={escolaId} profileId={prof.user_id} onSaved={onWorkloadSaved}/>
           </section>
+
+          <TeacherClassDirection key={prof.user_id} escolaId={escolaId} profileId={prof.user_id} nome={prof.nome || prof.email}/>
 
           {/* Dados pessoais + formação */}
           <section>
@@ -1447,12 +1450,7 @@ export default function ProfessoresPage() {
                     </div>
                 }
               </div>
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <input type="checkbox" className="accent-klasse-gold"
-                  checked={teacherForm.is_diretor_turma}
-                  onChange={(e) => updateTeacher("is_diretor_turma", e.target.checked)} />
-                Professor pode ser Diretor de Turma
-              </label>
+              <p className="text-xs text-muted-foreground">A direcção de turma é atribuída no perfil do professor ou na gestão de turmas.</p>
             </div>
           )}
 
@@ -2068,13 +2066,7 @@ export default function ProfessoresPage() {
                   ))}
                 </div>
               </div>
-
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <input type="checkbox" className="accent-klasse-gold"
-                  checked={editForm.is_diretor_turma}
-                  onChange={(e) => setEditForm((p) => ({ ...p, is_diretor_turma: e.target.checked }))} />
-                Professor pode ser Diretor de Turma
-              </label>
+              <p className="text-xs text-muted-foreground">A direcção de turma é atribuída no perfil do professor ou na gestão de turmas.</p>
             </div>
 
             <div className="flex justify-end gap-3 px-6 py-4 border-t border-border bg-muted">

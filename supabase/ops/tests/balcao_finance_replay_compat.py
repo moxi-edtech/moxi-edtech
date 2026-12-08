@@ -613,3 +613,13 @@ pedagogical_version = root / "20260815215900_ci_only_early_pedagogical_config.sq
 assert not pedagogical_version.exists()
 pedagogical_version.write_text(pedagogical_start + pedagogical_ddl)
 print("STAGED-COMPAT exact historical pedagogical configuration prelude before RAA policy")
+
+# SQLSTATE 22025 under standard_conforming_strings=on: the historical
+# patterns use two backslashes as the ESCAPE character. Only the disposable
+# copy is repaired. The intended literal underscores and wildcard stay intact.
+for old, new in (
+    (r"c.relname not like '\\_bk\\_%' escape '\\'", "c.relname not like '!_bk!_%' escape '!'"),
+    (r"c.relname not like '%\\_archive' escape '\\'", "c.relname not like '%!_archive' escape '!'"),
+    (r"c.relname not like '%\\_audit' escape '\\'", "c.relname not like '%!_audit' escape '!'"),
+):
+    once("20261006205358_standardize_updated_by_and_full_audit_history.sql", old, new)

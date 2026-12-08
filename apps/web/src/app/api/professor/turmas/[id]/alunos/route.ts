@@ -181,6 +181,16 @@ export async function GET(
       }
       attendancePayload = { assiduidade: { periodoId: period?.id ?? null, periodos: periods.map(p => ({ id: p.id, numero: p.numero })), resumo } };
     }
+    // A reassignment may commit while the roster/attendance queries are running.
+    // Recheck immediately before returning any directed class data; no cached grant.
+    if (direction) {
+      const { data: directed, error: permissionError } = await (supabase as any).rpc("read_my_directed_classes", {
+        p_escola_id: escolaId, p_ano_letivo_id: academicContext.anoLetivoId,
+      });
+      if (permissionError) throw permissionError;
+      if (!Array.isArray(directed) || directed.length > 200 || !directed.some((row: {id:string})=>row.id===turmaId))
+        return NextResponse.json({ok:false,error:"Sem permissão"},{status:403,headers:{"Cache-Control":"private, no-store"}});
+    }
     return NextResponse.json({ ok: true, context: academicContext, turmaId, items: sortProfessorStudentRoster(items), ...attendancePayload }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     if (e instanceof CanonicalPeriodReadError) return NextResponse.json({ ok: false, error: e.message }, { status: e.status });
