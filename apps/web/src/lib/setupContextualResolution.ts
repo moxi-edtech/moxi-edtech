@@ -37,3 +37,16 @@ export function academicResolutionStep(code?: string): number {
     default: return 1;
   }
 }
+
+/** Mirrors readiness: missing/invalid price or due day takes precedence over zero review. */
+export function priceResolutionReason(price?: {
+  valor_mensalidade: number | null;
+  dia_vencimento: number | null;
+  propina_zero_confirmada?: boolean;
+}): "preco" | "gratuidade" | null {
+  if (!price || price.valor_mensalidade === null || !Number.isFinite(price.valor_mensalidade) ||
+      price.valor_mensalidade < 0 || !Number.isInteger(price.dia_vencimento) ||
+      Number(price.dia_vencimento) < 1 || Number(price.dia_vencimento) > 31) return "preco";
+  if (price.valor_mensalidade === 0 && price.propina_zero_confirmada !== true) return "gratuidade";
+  return null;
+}
