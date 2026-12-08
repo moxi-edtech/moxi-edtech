@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { useProfessorDirection } from "@/components/professor/layout/ProfessorDirectionContext";
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
@@ -98,6 +100,7 @@ const dayLabel = (day: number) => {
 type OperationKind = "exams" | "attendance" | "plans" | "materials" | "grades" | "calendar" | "assessments" | "periods";
 
 export default function Page() {
+  const { state: direction, reload: reloadDirection } = useProfessorDirection();
   const [historical, setHistorical] = useState(false);
   const [loadedLessonScope, setLoadedLessonScope] = useState<string | null>(null);
   const [lessonYearId, setLessonYearId] = useState<string | null>(null);
@@ -379,7 +382,7 @@ export default function Page() {
   const faltasALancar = pendenciasResumo?.faltas_a_lancar ?? null;
 
   return (
-    <PortalPullToRefresh onRefresh={() => { if (!pollingInFlight.current && !lessonWriteLock.current) loadAgain(); }} busy={loading} disabled={Boolean(activeOperation || selectedTurma || selectedLesson || startingKey || finalizingKey || finalizing)} className="min-w-0 text-foreground">
+    <PortalPullToRefresh onRefresh={() => { if (!pollingInFlight.current && !lessonWriteLock.current) { loadAgain(); reloadDirection(); } }} busy={loading} disabled={Boolean(activeOperation || selectedTurma || selectedLesson || startingKey || finalizingKey || finalizing)} className="min-w-0 text-foreground">
       <div className="mx-auto w-full min-w-0 max-w-6xl space-y-6 sm:space-y-8">
         
         <PortalWelcomeCard
@@ -389,6 +392,14 @@ export default function Page() {
           date={new Date(nowTick)}
           loading={loading}
         />
+
+        {direction.status === "ready" && direction.items.length > 0 && !historical && (
+          <Link href={professorHref("/professor/direccao-turma")} className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-card p-4 hover:border-klasse-gold focus-visible:ring-4 focus-visible:ring-klasse-gold/20">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-klasse-green"><UsersRound className="h-5 w-5" aria-hidden /></span>
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-klasse-green">Direcção de turma</span><span className="block text-xs text-muted-foreground">{direction.items.length} {direction.items.length === 1 ? "turma sob a sua direcção" : "turmas sob a sua direcção"}</span></span>
+            <span className="text-sm font-semibold text-klasse-green">Ver turmas</span>
+          </Link>
+        )}
 
         {loadError && (
           <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">

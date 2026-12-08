@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { formatHorarioTurmaNome } from "@/utils/formatters";
 import { useParams, useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Save, WifiOff, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
+import { TimetableProposals } from "@/components/shared/TimetableProposals";
 import { SchedulerBoard } from "@/components/escola/horarios/SchedulerBoard";
 import { HorariosWorkspace } from "@/components/escola/horarios/HorariosWorkspace";
 import { ImportHorarioDialog } from "@/components/escola/horarios/ImportHorarioDialog";
@@ -107,6 +108,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [publishing, setPublishing] = useState(false);
   const [validating,setValidating]=useState(false);
   const [historyOpen,setHistoryOpen]=useState(false);
+  const [proposalScope,setProposalScope]=useState<string|null>(null);
   const [historyLoading,setHistoryLoading]=useState(false);
   const [historyError,setHistoryError]=useState<string|null>(null);
   const [versionHistory,setVersionHistory]=useState<Array<{id:string;status:string;created_at?:string|null;publicado_em?:string|null}>>([]);
@@ -1520,6 +1522,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       </div>
       {[baseError,turmaError,versionError,saveError].filter(Boolean).map((message,index)=><p key={index} role="alert" className="mb-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive">{message}</p>)}
 
+      {selectedTurma && (selectedTurma.ano_letivo_id ?? selectedTurma.session_id) && <div className="mb-3 space-y-2">
+        <Button type="button" variant="outline" aria-expanded={proposalScope===versionScope} onClick={()=>setProposalScope(v=>v===versionScope?null:versionScope)}>Propostas do director de turma</Button>
+        {proposalScope===versionScope && <TimetableProposals key={versionScope} school={escolaId} year={(selectedTurma.ano_letivo_id ?? selectedTurma.session_id)!} turma={selectedTurma.id} mode="manager"/>}
+      </div>}
       <details className="mb-2 rounded-xl border border-border bg-card">
         <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Mais opções</summary>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-3 pb-3">

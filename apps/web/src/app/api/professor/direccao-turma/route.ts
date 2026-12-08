@@ -1,0 +1,37 @@
+import { NextResponse } from "next/server";
+import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+function reply(body: object, status = 200) {
+  return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+}
+
+// This endpoint intentionally returns only the teacher's directed classes in
+// the active year. The teacher identity is never accepted from the client.
+export async function GET(req: Request) {
+  try {
+    const db = await supabaseServerTyped<any>();
+    const { data: { user }, error: authError } = await db.auth.getUser();
+    if (authError || !user) return reply({ ok: false, error: "Não autenticado" }, 401);
+    const school = new URL(req.url).searchParams.get("escola_id");
+    if (!school) return reply({ ok: false, error: "Escola não indicada" }, 400);
+    const context = await resolveAcademicYearContext(db, {
+      userId: user.id, requestedEscolaId: school, operation: "READ",
+    });
+    if (context.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS"))
+      return reply({ ok: false, error: "Ano lectivo por confirmar" }, 409);
+    const { data, error } = await db.rpc("read_my_directed_classes", {
+      p_escola_id: context.escolaId, p_ano_letivo_id: context.anoLetivoId,
+    });
+    if (error) throw error;
+    if ((data ?? []).length > 200) return reply({ ok: false, error: "Lista de turmas incompleta" }, 409);
+    return reply({ ok: true, actorId: user.id, anoLetivo: context.anoLetivoLabel, anoLetivoId: context.anoLetivoId, items: data ?? [] });
+  } catch (error) {
+    if (error instanceof AcademicYearContextError)
+      return reply({ ok: false, error: error.message }, error.status);
+    return reply({ ok: false, error: "Não foi possível carregar a direcção de turma" }, 500);
+  }
+}

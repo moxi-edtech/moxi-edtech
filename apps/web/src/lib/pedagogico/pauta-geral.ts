@@ -343,15 +343,16 @@ async function buildPautaGeralBase({
   let diretorNome: string | null = null
   if (turma.diretor_turma_id) {
     const { data: diretor } = await supabase
-      .from("escola_users")
-      .select("user_id")
+      .from("professores")
+      .select("profile_id")
       .eq("id", turma.diretor_turma_id)
+        .eq("escola_id", escolaId)
       .maybeSingle()
-    if (diretor?.user_id) {
+    if (diretor?.profile_id) {
       const { data: profile } = await supabase
         .from("profiles")
         .select("nome")
-        .eq("user_id", diretor.user_id)
+        .eq("user_id", diretor.profile_id)
         .maybeSingle()
       diretorNome = (profile as any)?.nome ?? null
     }

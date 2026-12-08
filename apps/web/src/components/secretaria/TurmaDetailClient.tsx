@@ -20,6 +20,7 @@ import { downloadHorarioTurmaPdf } from "@/lib/horarios/downloadHorarioTurmaPdf"
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import { gradePeriodState } from "@/lib/academico/grade-period-context";
 import { ImprimirListaTurmaButton } from "@/components/secretaria/ImprimirListaTurmaButton";
+import DiretorForm from "@/components/secretaria/DiretorForm";
 import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuirProfessoresModal";
 import type { NominalNameOrder } from "@/lib/documentos/nominalExportOptions";
 import { DesistenciaMatriculaAction } from "@/components/matriculas/DesistenciaMatriculaAction";
@@ -43,6 +44,7 @@ const EMPTY_ALUNOS: Aluno[] = [];
 type TurmaData = {
   canEmitLista?: boolean;
   canManageDesistencia?: boolean;
+  canManageClassDirection?: boolean;
   turma: {
     id:          string;
     escola_id:   string;
@@ -546,6 +548,7 @@ export default function TurmaDetailClient({
   const [alunoSearch, setAlunoSearch] = useState("");
   const [estadoFilter, setEstadoFilter] = useState<"ativos" | "desistentes" | "todos">("ativos");
   const [rosterRevision, setRosterRevision] = useState(0);
+  const [directorOpen, setDirectorOpen] = useState(false);
   const [teacherModal, setTeacherModal] = useState<{ matrizId: string | null } | null>(null);
   const [alunoFinanceiroFilter, setAlunoFinanceiroFilter] = useState<"todos" | "em_dia" | "atraso">("todos");
   const [selectedProfessorUserId, setSelectedProfessorUserId] = useState("");
@@ -1499,11 +1502,11 @@ export default function TurmaDetailClient({
                     <p className="text-[10px] text-muted-foreground truncate">{turma.diretor.email}</p>
                   </div>
                 </div>
-              ) : (
-                <button className="text-xs font-bold text-klasse-gold-700 dark:text-klasse-gold-300 hover:underline flex items-center gap-1.5 mt-1">
-                  <UserPlus size={12} /> Atribuir professor
-                </button>
-              )}
+              ) : <p className="text-sm text-muted-foreground">Sem director atribuído</p>}
+              {data?.canManageClassDirection && escolaId && <div className="mt-3 space-y-3">
+                <button type="button" aria-expanded={directorOpen} onClick={()=>setDirectorOpen(v=>!v)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold"><UserCheck size={16}/>{turma.diretor ? "Alterar director" : "Atribuir director"}</button>
+                {directorOpen && <DiretorForm key={turmaId} escolaId={escolaId} turmaId={turmaId} currentName={turma.diretor?.nome} onCancel={()=>setDirectorOpen(false)} onSuccess={()=>{setDirectorOpen(false);setRosterRevision(v=>v+1);}}/>}
+              </div>}
             </div>
 
             {/* Ano letivo */}
