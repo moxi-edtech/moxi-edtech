@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const bodySchema = z.object({
+  confirmado: z.literal(true),
   agregado_id: z.string().uuid().optional(),
   aluno_id: z.string().uuid().optional(),
   nome: z.string().trim().min(2).max(160).optional(),
@@ -76,43 +77,33 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (error || !escolaId) return error;
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success || !parsed.data.aluno_id) return NextResponse.json({ ok: false, error: "Aluno obrigatório." }, { status: 400 });
-  let agregadoId = parsed.data.agregado_id;
-  if (!agregadoId) {
-    if (!parsed.data.nome) return NextResponse.json({ ok: false, error: "Nome do agregado obrigatório." }, { status: 400 });
-    const { data, error: insertError } = await (supabase as any).from("financeiro_agregados_familiares").insert({ escola_id: escolaId, nome: parsed.data.nome, telefone: parsed.data.telefone || null }).select("id").single();
-    if (insertError) return NextResponse.json({ ok: false, error: insertError.message }, { status: 400 });
-    agregadoId = data.id;
+  const { data, error: mutationError } = await (supabase as any).rpc("klasse_alterar_agregado_v1", {
+    p_escola_id: escolaId, p_aluno_id: parsed.data.aluno_id,
+    p_agregado_id: parsed.data.agregado_id ?? null, p_confirmado: parsed.data.confirmado,
+    p_nome: parsed.data.nome ?? null, p_telefone: parsed.data.telefone ?? null,
+  });
+  if (mutationError) {
+    console.error("family association failed", mutationError);
+    const status = mutationError.code === "42501" ? 403 : mutationError.code === "23505" ? 409 : mutationError.code === "22023" ? 400 : 500;
+    return NextResponse.json({ ok: false, error: status === 409 ? "Este aluno já pertence a um agregado familiar." : status === 400 ? "Confirme os dados da família." : "Não foi possível associar o aluno." }, { status });
   }
-  const { error: memberError } = await (supabase as any).from("financeiro_agregados_membros").insert({ agregado_id: agregadoId, aluno_id: parsed.data.aluno_id });
-  if (memberError) return NextResponse.json({ ok: false, error: memberError.code === "23505" ? "Este aluno já pertence a um agregado familiar." : memberError.message }, { status: 400 });
-  const { data: year } = await supabase.from("anos_letivos").select("id").eq("escola_id", escolaId).eq("ativo", true).maybeSingle();
-  let aplicacao = null;
-  if (year) {
-    const { data, error: applyError } = await (supabase as any).rpc("aplicar_desconto_familiar", { p_escola_id: escolaId, p_ano_letivo_id: year.id });
-    if (applyError) return NextResponse.json({ ok: false, error: `Aluno associado, mas o desconto não foi recalculado: ${applyError.message}`, agregado_id: agregadoId }, { status: 500 });
-    aplicacao = data;
-  }
-  return NextResponse.json({ ok: true, agregado_id: agregadoId, aplicacao });
+  return NextResponse.json(data);
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { supabase, escolaId, error } = await context(id);
   if (error || !escolaId) return error;
-  const parsed = z.object({ agregado_id: z.string().uuid(), aluno_id: z.string().uuid() }).safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ ok: false, error: "Agregado e aluno são obrigatórios." }, { status: 400 });
-  const { error: removeError } = await (supabase as any)
-    .from("financeiro_agregados_membros")
-    .delete()
-    .eq("agregado_id", parsed.data.agregado_id)
-    .eq("aluno_id", parsed.data.aluno_id);
-  if (removeError) return NextResponse.json({ ok: false, error: removeError.message }, { status: 400 });
-  const { data: year } = await supabase.from("anos_letivos").select("id").eq("escola_id", escolaId).eq("ativo", true).maybeSingle();
-  let aplicacao = null;
-  if (year) {
-    const { data, error: applyError } = await (supabase as any).rpc("aplicar_desconto_familiar", { p_escola_id: escolaId, p_ano_letivo_id: year.id });
-    if (applyError) return NextResponse.json({ ok: false, error: `Aluno removido, mas o desconto não foi recalculado: ${applyError.message}` }, { status: 500 });
-    aplicacao = data;
+  const parsed = z.object({ agregado_id: z.string().uuid(), aluno_id: z.string().uuid(), confirmado: z.literal(true) }).safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ ok: false, error: "Confirme a remoção do aluno." }, { status: 400 });
+  const { data, error: mutationError } = await (supabase as any).rpc("klasse_alterar_agregado_v1", {
+    p_escola_id: escolaId, p_aluno_id: parsed.data.aluno_id, p_agregado_id: parsed.data.agregado_id,
+    p_confirmado: parsed.data.confirmado, p_remover: true,
+  });
+  if (mutationError) {
+    console.error("family removal failed", mutationError);
+    const status = mutationError.code === "42501" ? 403 : mutationError.code === "23505" ? 409 : mutationError.code === "22023" ? 400 : 500;
+    return NextResponse.json({ ok: false, error: "Não foi possível remover o aluno do agregado." }, { status });
   }
-  return NextResponse.json({ ok: true, aplicacao });
+  return NextResponse.json(data);
 }
