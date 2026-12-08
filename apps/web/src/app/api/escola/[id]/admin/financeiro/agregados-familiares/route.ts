@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { suggestFamilyMembers } from "@/lib/aluno/family-suggestions";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -30,10 +31,11 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (error || !escolaId) return error;
   const [{ data: agregados, error: groupError }, { data: alunos, error: studentError }] = await Promise.all([
     (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros(aluno_id, alunos(id, nome, nome_completo))").eq("escola_id", escolaId).order("nome"),
-    supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone").eq("escola_id", escolaId).is("deleted_at", null).order("nome"),
+    supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, pai_nome, mae_nome").eq("escola_id", escolaId).is("deleted_at", null).order("nome"),
   ]);
   if (groupError || studentError) return NextResponse.json({ ok: false, error: groupError?.message || studentError?.message }, { status: 500 });
-  return NextResponse.json({ ok: true, agregados: agregados ?? [], alunos: alunos ?? [] }, { headers: { "Cache-Control": "no-store" } });
+  const students = alunos ?? [];
+  return NextResponse.json({ ok: true, agregados: agregados ?? [], alunos: students.map(({ id, nome, nome_completo }) => ({ id, nome, nome_completo })), sugestoes: suggestFamilyMembers(students) }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
