@@ -3,6 +3,13 @@ on:
   pull_request:
     paths:
       - "apps/web/src/lib/academico/curriculum-apply.ts"
+      - "apps/web/src/app/api/escolas/**/disciplinas/**"
+      - "apps/web/src/components/escola/settings/_components/CurriculumBatchEditor.tsx"
+      - "apps/web/src/app/escola/**/admin/configuracoes/turmas/page.tsx"
+      - "apps/web/src/lib/escola/disciplinas.ts"
+      - "apps/web/tests/unit/curriculo-operacao.spec.ts"
+      - "supabase/migration_candidates/curriculum_self_service_batch_v1.sql"
+      - "supabase/ops/tests/curriculum_self_service_batch_fixture.sql"
       - "apps/web/src/lib/curriculo/ensureEditableCurriculoForClass.ts"
       - "apps/web/tests/unit/curriculum-template-first.spec.ts"
       - "apps/web/tests/unit/academic-course-class-linkage.spec.ts"
@@ -64,7 +71,7 @@ jobs:
       - run: node --test --import tsx apps/web/tests/unit/curriculum-assessment-install-root-cause.spec.ts
       - name: Template-first curriculum contracts
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/curriculum-template-first.spec.ts tests/unit/academic-course-class-linkage.spec.ts tests/unit/curriculum-class-option-groups.spec.ts
+        run: node --test --import tsx tests/unit/curriculum-template-first.spec.ts tests/unit/academic-course-class-linkage.spec.ts tests/unit/curriculum-class-option-groups.spec.ts tests/unit/curriculo-operacao.spec.ts
       - run: pnpm -C apps/web typecheck
 
   template-first-postgres:
@@ -90,3 +97,27 @@ jobs:
       - uses: actions/checkout@v4
       - name: Execute actual candidate with isolated schema and concurrent sessions
         run: bash supabase/ops/tests/curriculum_template_first_atomic_concurrency.sh
+
+  self-service-postgres:
+    name: PostgreSQL 17 · multi-course curriculum transaction
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate batch candidate against disposable fixture
+        run: psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_self_service_batch_fixture.sql
