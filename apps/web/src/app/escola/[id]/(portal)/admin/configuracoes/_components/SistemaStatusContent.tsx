@@ -251,7 +251,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
     <ConfirmDialog title="Atribuir professores automaticamente?" desc={conflictDescription} confirmLabel="Atribuir professores" onCancel={()=>setConfirmAuto(null)} onConfirm={()=>{setConfirmAuto(null);void resolve("teachers");}} />
   ) : null;
 
-  const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} year={contextual.year} onSaved={refresh} onComplete={closeContextual} /> : null;
+  const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} year={contextual.year} expectedCount={contextual.code === "FINANCE_ZERO_PRICE_REVIEW" ? readiness?.metrics?.ofertas_preco_zero_revisao : readiness?.metrics?.ofertas_sem_preco} onSaved={refresh} onComplete={closeContextual} /> : null;
   const contextualBody = contextual ? <div className="space-y-3"><button type="button" onClick={closeContextual} className="rounded-xl border border-border px-3 py-2 text-sm">Voltar às pendências</button><h2 className="text-lg font-semibold">{contextual.title}</h2>{resolutionBody}</div> : null;
   if (embedded) return contextualBody ?? <>{body}{dialog}</>;
   return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="Veja o que está pronto e o que ainda precisa de atenção." menuItems={buildConfigMenuItems(base)} showInternalMenu={false} saveDisabled>
