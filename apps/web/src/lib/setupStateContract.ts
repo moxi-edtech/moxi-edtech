@@ -30,10 +30,24 @@ export type SetupPriceTarget = {
   missing_due: boolean;
   rule: SetupPriceRule | null;
 };
+export type SetupCurriculumTarget = {
+  curso_id: string | null; classe_id: string | null; curso_nome: string | null; classe_nome: string | null;
+  turmas_count: number; draft_version: number | null;
+};
+export type SetupCalendarPeriod = {
+  id: string; ano_letivo_id: string; tipo: string; numero: number; data_inicio: string; data_fim: string;
+  peso: number | null; trava_notas_em: string | null; offering_id: string | null;
+  scope_weight: number; invalid_lock: boolean; overlap: boolean;
+};
+export type SetupCalendarSnapshot = {
+  data_inicio: string; data_fim: string; periods: SetupCalendarPeriod[];
+};
 export type SetupResolutionSnapshot = {
   session_id: string | null;
   active: boolean;
   prices: SetupPriceTarget[];
+  curricula?: SetupCurriculumTarget[];
+  calendar?: SetupCalendarSnapshot | null;
 };
 
 export type OperationalReadiness = {
@@ -257,6 +271,15 @@ export function schoolFacingBlocker(blocker: SetupBlocker): SetupBlocker {
 export function schoolStatusFindings(badges?: SetupBadges, setup: SetupBlocker[] = [], readiness?: OperationalReadiness | null) {
   const findings = sortSetupBlockers(mergeSetupBlockers(setup, readiness?.blockers))
     .filter(item => !(item.code === "NO_CURRICULO_DRAFT" && badges?.curriculo_published_ok === true))
+    .filter(item => {
+      if (readiness?.ok !== true) return true;
+      const codes = new Set(readiness.blockers?.map(b=>b.code));
+      if (readiness.resolution?.curricula?.length && codes.has("ACADEMIC_OFFER_CURRICULUM_MISSING") &&
+          ["NO_CURRICULO_DRAFT","NO_CURRICULO_PUBLISHED","ACADEMIC_CURRICULUM_UNPUBLISHED"].includes(item.code ?? "")) return false;
+      if (readiness.resolution?.calendar && codes.has("ACADEMIC_PERIODS_INVALID") &&
+          ["PERIODOS_INVALID","PERIODOS_OVERLAP","PESOS_NOT_100"].includes(item.code ?? "")) return false;
+      return true;
+    })
     .map(item => {
       const blocker = schoolFacingBlocker(item);
       const metrics = readiness?.ok === true ? readiness.metrics : undefined;

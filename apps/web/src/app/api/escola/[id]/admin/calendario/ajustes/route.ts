@@ -130,7 +130,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         });
         if (director.error) return director.error;
       }
-      periodsForWrite = validated.periods;
+      const editedNumbers = new Set(body.periodos.filter(p=>p.trava_notas_em !== undefined).map(p=>p.numero));
+      periodsForWrite = validated.periods.filter(p=>editedNumbers.has(p.numero));
     }
 
     // School settings never write the academic-year identity or official dates.

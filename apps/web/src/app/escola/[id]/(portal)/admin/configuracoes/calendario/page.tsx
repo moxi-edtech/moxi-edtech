@@ -12,6 +12,8 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { fetchPeriodosLetivos } from "@/lib/periodosLetivosClient";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { createClient } from "@/lib/supabaseClient";
+import { CalendarDeadlineField } from "@/components/escola/settings/CalendarDeadlineField";
+import { saveCalendarDeadlines } from "@/lib/academico/calendar-deadline-client";
 import { ModalShell } from "@/components/ui/ModalShell";
 import type { Database } from "~types/supabase";
 
@@ -41,18 +43,6 @@ type EventoCalendario = {
 
 type Props = {
   params: Promise<{ id: string }>;
-};
-
-const toInputDate = (isoString?: string | null) => {
-  if (!isoString) return "";
-  const date = new Date(isoString);
-  if (!Number.isFinite(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Africa/Luanda", year: "numeric", month: "2-digit",
-    day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(date);
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value;
-  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 };
 
 export default function CalendarioConfigPage({ params }: Props) {
@@ -134,20 +124,11 @@ export default function CalendarioConfigPage({ params }: Props) {
     const tid = toast({ variant: "syncing", title: "A guardar alterações...", duration: 0 });
     try {
       if (!anoLetivo) throw new Error("Selecione um ano letivo antes de guardar.");
-      const res = await fetch(`/api/escola/${escolaParam}/admin/calendario/ajustes`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ano_letivo_id: anoLetivo.id,
-          data_inicio: anoLetivo.data_inicio,
-          data_fim: anoLetivo.data_fim,
-          periodos: periodos.map((periodo) => ({ ...periodo, ano_letivo_id: periodo.ano_letivo_id || anoLetivo.id })),
-          motivo: "Ajuste manual no calendário escolar",
-        }),
-      });
-      const payload = await res.json().catch(() => null);
-      if (!res.ok || !payload?.ok) throw new Error(payload?.error ?? "Erro ao salvar o calendário");
-      
+      await saveCalendarDeadlines(escolaParam, anoLetivo, periodos.map(periodo=>({
+        ...periodo, ano_letivo_id: periodo.ano_letivo_id || anoLetivo.id,
+        // Omit unedited deadlines; the canonical writer preserves them.
+        trava_notas_em: (periodo.trava_notas_em ?? null) === (originalPeriodos.find(o=>o.id===periodo.id)?.trava_notas_em ?? null) ? undefined : periodo.trava_notas_em,
+      })), "Ajuste manual no calendário escolar");
       success("Configurações guardadas.");
       await loadData();
     } catch (err) {
@@ -360,14 +341,8 @@ export default function CalendarioConfigPage({ params }: Props) {
                           <p className="text-sm font-semibold text-foreground">{p.peso == null ? "—" : `${p.peso}%`}</p>
                         </div>
                         <div className="md:col-span-4">
-                          <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block flex items-center gap-1"><Lock className="h-3 w-3" /> Prazo de lançamento de notas (Luanda)</label>
-                          <input 
-                            type="datetime-local" 
-                            className="w-full rounded-lg border-border text-xs"
-                            value={toInputDate(p.trava_notas_em)}
-                            disabled={!anoLetivo?.ativo || saving || loading}
-                            onChange={(e) => setPeriodos(prev => prev.map(item => item.id === p.id ? { ...item, trava_notas_em: e.target.value ? new Date(e.target.value + "+01:00").toISOString() : null } : item))}
-                          />
+                          <CalendarDeadlineField value={p.trava_notas_em} disabled={!anoLetivo?.ativo || saving || loading}
+                            onChange={value=>setPeriodos(prev=>prev.map(item=>item.id===p.id?{...item,trava_notas_em:value}:item))}/>
                         </div>
                       </div>
                     ))}

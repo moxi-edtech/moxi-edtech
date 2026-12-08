@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import { invalidateSetupStateCache } from "@/lib/setupStateClient";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 export type BankingData = { banco: string; titular_conta: string; iban: string; numero_conta: string; kwik_chave: string };
 export default function BankingDataForm({ escolaParam, data, onChange, onSaved, compact = false }: { escolaParam: string; data: BankingData; onChange: (data: BankingData) => void; onSaved?: () => void; compact?: boolean }) {
@@ -12,11 +13,14 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
     saving.current=true;setSavingBanking(true);
     try {
       const fd = new FormData();
+      if (compact) fd.set("resolver_iban_em_falta", "true");
+      else {
       fd.set("banco", data.banco);
       fd.set("titular_conta", data.titular_conta);
-      fd.set("iban", data.iban);
       fd.set("numero_conta", data.numero_conta);
       fd.set("kwik_chave", data.kwik_chave);
+      }
+      fd.set("iban", data.iban);
       const res = await fetch(`/api/escola/${escolaParam}/admin/configuracoes/identidade`, {
         method: "PUT",
         body: fd,
@@ -33,6 +37,7 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
           numero_conta: json.data?.dados_pagamento?.numero_conta ?? "",
           kwik_chave: json.data?.dados_pagamento?.kwik_chave ?? "",
       });
+      invalidateSetupStateCache(escolaParam);
       success("Dados bancários actualizados com sucesso.");
       onSaved?.();
     } catch {
@@ -46,7 +51,7 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
                 {!compact&&<div><h3 className="text-sm font-semibold">Dados bancários</h3><p className="mt-1 text-xs text-muted-foreground">Usados em documentos e instruções de pagamento da escola.</p></div>}
                 {compact&&<p className="text-sm text-muted-foreground">Indique a conta utilizada para receber pagamentos.</p>}
 
-                <div>
+                {!compact && <><div>
                   <label className="text-sm font-medium text-foreground">Banco</label>
                   <input
                     disabled={savingBanking} className={inputClass}
@@ -70,6 +75,7 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
                   />
                 </div>
 
+                </>}
                 <div>
                   <label className="text-sm font-medium text-foreground">IBAN</label>
                   <input
@@ -82,7 +88,7 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
                   />
                 </div>
 
-                <details open={compact?undefined:true} className="space-y-3"><summary className="cursor-pointer text-sm font-medium text-muted-foreground">Outros dados (opcional)</summary>
+                {!compact && <details open={true} className="space-y-3"><summary className="cursor-pointer text-sm font-medium text-muted-foreground">Outros dados (opcional)</summary>
                 <div>
                   <label className="text-sm font-medium text-foreground">Chave KWIK</label>
                   <input
@@ -106,7 +112,7 @@ export default function BankingDataForm({ escolaParam, data, onChange, onSaved, 
                     placeholder="Opcional"
                   />
                 </div>
-                </details>
+                </details>}
                 <div className="flex justify-end"><button type="button" className="rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50" disabled={savingBanking||(compact&&!data.iban.trim())} onClick={()=>void saveBankingData()}>{savingBanking?"A guardar…":"Guardar dados bancários"}</button></div>
               </div>);
 }

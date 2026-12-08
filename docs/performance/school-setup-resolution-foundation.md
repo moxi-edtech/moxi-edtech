@@ -39,3 +39,23 @@ identity read because its writer currently submits the entire banking form;
 academic, staff, timetable and financial-start resolution remain to be
 adapted without duplicating their domain rules. Do not hide an unverified
 diagnosis or automatically re-open the onboarding wizard.
+
+## Banking, curriculum and calendar extension
+
+- Missing IBAN: the shared banking form submits only IBAN, without a GET.
+  Existing identity writer merges provided keys into the current JSON object
+  and compares the original document on update. A stale missing-IBAN action
+  cannot replace a newly registered IBAN.
+- Curriculum: same readiness snapshot carries affected course/class pairs,
+  affected turma count and latest draft version. Existing publication API
+  handles one class at a time, additive sync only, with no automatic turma
+  generation. Draft creation and discipline editing use the existing targeted
+  course/class editor; this is not yet embedded in the System tab.
+- Calendar: compare dates and weights only within the same offering scope.
+  Return affected periods and use the same deadline field and canonical
+  adjustments API as the full calendar. Dates/weights and offering-scoped
+  adjustments remain under the existing official authority; don't bypass it.
+  Only edited deadlines are included in writes. Deadline conflict on the same
+  edited period still requires a future optimistic concurrency contract.
+- No new endpoints, libraries, polling or Realtime. SQL change extends the
+  unapplied draft migration only. Re-run on a disposable PG17 database.

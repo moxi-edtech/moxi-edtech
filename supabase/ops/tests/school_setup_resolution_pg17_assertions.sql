@@ -28,6 +28,20 @@ BEGIN
  IF r->'rule' IS DISTINCT FROM 'null'::jsonb OR r->>'missing_amount'<>'true' OR r->>'missing_due'<>'true' THEN RAISE EXCEPTION 'missing rule: %',r; END IF;
  IF klasse_private.school_operational_readiness_core(a,2026) ? 'resolution' THEN RAISE EXCEPTION 'summary wrapper leaked details'; END IF;
  IF has_function_privilege('authenticated','klasse_private.school_operational_readiness_core(uuid,integer,boolean)','EXECUTE') OR has_function_privilege('anon','public.get_school_setup_overview(uuid,integer)','EXECUTE') THEN RAISE EXCEPTION 'ACL regression'; END IF;
+ -- A second offering can have the same dates and weights without conflict.
+ INSERT INTO public.periodos_letivos(id,escola_id,ano_letivo_id,data_inicio,data_fim,peso,offering_id,tipo,numero)
+ VALUES(gen_random_uuid(),a,sid,'2026-09-01','2026-12-20',100,NULL,'TRIMESTRE',1),
+       (gen_random_uuid(),a,sid,'2026-09-01','2026-12-20',100,gen_random_uuid(),'TRIMESTRE',1);
+ UPDATE public.anos_letivos SET data_inicio='2026-09-01',data_fim='2027-08-31' WHERE id=sid;
+ INSERT INTO public.curso_curriculos(escola_id,ano_letivo_id,curso_id,classe_id,status,version) VALUES(a,sid,c,l1,'published',1),(a,sid,c,l2,'draft',2);
+ j:=klasse_private.school_operational_readiness_core(a,2026,true);
+ IF (j->'badges'->>'periodos_ok')::boolean IS DISTINCT FROM true OR j->'resolution'->'calendar' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'separate calendar scopes conflict: %',j; END IF;
+ IF jsonb_array_length(j->'resolution'->'curricula')<>4 OR NOT EXISTS(
+   SELECT 1 FROM jsonb_array_elements(j->'resolution'->'curricula') x WHERE x->>'classe_id'=l2::text AND (x->>'draft_version')::int=2 AND (x->>'turmas_count')::int=1
+ ) THEN RAISE EXCEPTION 'curriculum targets mismatch: %',j; END IF;
+ UPDATE public.periodos_letivos SET trava_notas_em='2026-12-18 10:00:00+01' WHERE escola_id=a AND offering_id IS NULL;
+ j:=klasse_private.school_operational_readiness_core(a,2026,true);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(j->'resolution'->'calendar'->'periods') x WHERE x->>'invalid_lock'='true' AND x->'offering_id'='null'::jsonb) THEN RAISE EXCEPTION 'missing deadline detail: %',j; END IF;
  PERFORM set_config('fixture.tenant',a::text,false);
  PERFORM set_config('fixture.other',b::text,false);
  PERFORM set_config('fixture.actor',gen_random_uuid()::text,false);

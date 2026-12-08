@@ -24,7 +24,8 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
-import { getOperationalBlockerLink } from "@/lib/setupStateClient";
+import { publishCurriculum } from "@/lib/academico/curriculum-publication-client";
+import { invalidateSetupStateCache, getOperationalBlockerLink } from "@/lib/setupStateClient";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
 type Curso = { id: string; nome: string };
@@ -392,7 +393,7 @@ export default function TurmasConfiguracoesPage() {
     setDisciplinaModalOpen(false);
   };
 
-  const openModal = async (cursoId: string, key: ModalKey) => {
+  const openModal = async (cursoId: string, key: ModalKey, requestedClassId?: string) => {
     if (!escolaId) return;
     const request = ++modalRequest.current;
     setSelectedCursoId(cursoId);
@@ -420,8 +421,9 @@ export default function TurmasConfiguracoesPage() {
         throw new Error("Publique o currículo das classes antes de criar turmas.");
       }
       if (request !== modalRequest.current) return;
+      if (requestedClassId && !classesBase?.some(c=>c.id===requestedClassId)) throw new Error("A classe já não está disponível. Actualize o estado da escola.");
       setCtx({ cursoId, classesBase, disciplinas });
-      setDisciplineClassId(classesBase?.[0]?.id ?? null);
+      setDisciplineClassId(classesBase?.find(c=>c.id===requestedClassId)?.id ?? classesBase?.[0]?.id ?? null);
 
       if (classesBase) {
         setClassesDrafts(
@@ -455,6 +457,13 @@ export default function TurmasConfiguracoesPage() {
   useEffect(()=>{
     if (autoOpen.current || loading || !anoLetivo?.id) return;
     const query = new URLSearchParams(window.location.search);
+    const editCourse=query.get("editarCurso");
+    const editClass=query.get("editarClasse");
+    if(editCourse&&editClass&&cursos.some(c=>c.id===editCourse)){
+      autoOpen.current=true;
+      void openModal(editCourse,"disciplinas",editClass);
+      return;
+    }
     const requested = query.get("criarTurmas");
     if (!requested || !cursos.some(c=>c.id===requested)) return;
     autoOpen.current=true;
@@ -541,19 +550,14 @@ export default function TurmasConfiguracoesPage() {
     try {
       const idempotencyKey = publishIdempotencyKey ?? crypto.randomUUID();
       if (!publishIdempotencyKey) setPublishIdempotencyKey(idempotencyKey);
-      const res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-        body: JSON.stringify({
+      const {res,json} = await publishCurriculum(escolaParam, {
           cursoId: selectedCursoId,
           anoLetivoId: selectedCurriculo.ano_letivo_id,
           version: selectedCurriculo.version,
           rebuildTurmas: publishRebuild,
           confirmNoRebuildWithExistingTurmas: publishNoRebuildAcknowledge,
           bulk: true,
-        }),
-      });
-      const json = await res.json().catch(() => null);
+        }, idempotencyKey);
       if (!res.ok || json?.ok === false) {
         if (json?.code === "CURRICULO_REBUILD_CONFIRM_REQUIRED") {
           const existing = Number(json?.details?.existing_turmas ?? 0);
@@ -847,6 +851,7 @@ export default function TurmasConfiguracoesPage() {
 
       const disciplinas = await fetchCourseDisciplinas(selectedCursoId);
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
+      invalidateSetupStateCache(escolaId);
       success("Disciplina salva.");
     } catch (e: any) {
       error(e?.message || "Falha ao salvar disciplina.");
@@ -1098,12 +1103,7 @@ export default function TurmasConfiguracoesPage() {
                     bulk: true,
                   });
 
-                  let res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-                    body: JSON.stringify(buildPublishBody(false)),
-                  });
-                  let json = await res.json().catch(() => null);
+                  let {res,json} = await publishCurriculum(escolaParam, buildPublishBody(false), idempotencyKey);
                   if (json?.code === "CURRICULO_REBUILD_CONFIRM_REQUIRED") {
                     const existing = Number(json?.details?.existing_turmas ?? 0);
                     const confirmed = await confirm({
@@ -1114,12 +1114,7 @@ export default function TurmasConfiguracoesPage() {
                       confirmLabel: "Publicar e sincronizar",
                     });
                     if (!confirmed) return;
-                    res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-                      body: JSON.stringify(buildPublishBody(true)),
-                    });
-                    json = await res.json().catch(() => null);
+                    ({res,json}=await publishCurriculum(escolaParam,buildPublishBody(true),idempotencyKey));
                   }
                   if (!res.ok || json?.ok === false) {
                     throw new Error(json?.error || "Falha ao publicar currículo.");

@@ -1,4 +1,4 @@
-export type ResolutionKind = "prices" | "banking" | "evaluation" | "academic";
+export type ResolutionKind = "prices" | "banking" | "evaluation" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
   switch (code) {
     case "FINANCE_START_PENDING":
@@ -13,13 +13,13 @@ export function contextualResolution(code?: string): ResolutionKind | null {
     case "PERIODOS_OVERLAP":
     case "PESOS_NOT_100":
     case "ACADEMIC_YEAR_MISSING":
-    case "ACADEMIC_PERIODS_INVALID":
+    case "ACADEMIC_PERIODS_INVALID": return "calendar";
     case "NO_CURRICULO_DRAFT":
     case "NO_CURRICULO_PUBLISHED":
+    case "ACADEMIC_OFFER_CURRICULUM_MISSING":
+    case "ACADEMIC_CURRICULUM_UNPUBLISHED": return "curriculum";
     case "NO_TURMAS":
     case "TURMAS_MISSING_DISCIPLINAS":
-    case "ACADEMIC_OFFER_CURRICULUM_MISSING":
-    case "ACADEMIC_CURRICULUM_UNPUBLISHED":
     case "ACADEMIC_TURMAS_INVALID":
     case "ONBOARDING_NOT_FINISHED": return "academic";
     default: return null;

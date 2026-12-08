@@ -61,6 +61,8 @@ DECLARE
   v_blockers jsonb := '[]'::jsonb;
   v_price_missing integer := 0;
   v_price_targets jsonb := '[]'::jsonb;
+  v_curriculum_targets jsonb := '[]'::jsonb;
+  v_calendar_snapshot jsonb;
   v_zero_review integer := 0;
   v_finance_start_pending integer := 0;
   v_rooms_pending integer := 0;
@@ -121,15 +123,15 @@ BEGIN
        AND p2.escola_id = p_escola_id
        AND p1.ano_letivo_id = v_ano_letivo_id
        AND p2.ano_letivo_id = v_ano_letivo_id
+       AND p1.offering_id IS NOT DISTINCT FROM p2.offering_id
        AND daterange(p1.data_inicio, p1.data_fim, '[]') && daterange(p2.data_inicio, p2.data_fim, '[]')
     ) INTO v_periodos_overlap;
 
-    SELECT COALESCE(SUM(peso), 0)::int
-      INTO v_periodos_peso_total
-    FROM public.periodos_letivos
-    WHERE escola_id = p_escola_id
-      AND ano_letivo_id = v_ano_letivo_id
-      AND peso IS NOT NULL;
+    SELECT CASE WHEN EXISTS (
+      SELECT 1 FROM public.periodos_letivos p
+      WHERE p.escola_id=p_escola_id AND p.ano_letivo_id=v_ano_letivo_id
+      GROUP BY p.offering_id HAVING coalesce(sum(p.peso),0) NOT IN (0,100)
+    ) THEN -1 ELSE 100 END INTO v_periodos_peso_total;
 
     SELECT EXISTS (
       SELECT 1
@@ -137,7 +139,7 @@ BEGIN
       WHERE pl.escola_id = p_escola_id
         AND pl.ano_letivo_id = v_ano_letivo_id
         AND pl.trava_notas_em IS NOT NULL
-        AND pl.trava_notas_em::date < pl.data_fim
+        AND (pl.trava_notas_em AT TIME ZONE 'Africa/Luanda')::date < pl.data_fim
     ) INTO v_periodos_trava_invalid;
 
     v_periodos_ok := v_periodos_count > 0
@@ -354,14 +356,53 @@ BEGIN
     WHERE t.escola_id=p_escola_id AND t.ano_letivo=v_ano_letivo
       AND nullif(btrim(t.sala),'') IS NULL;
 
-    SELECT count(*) INTO v_curriculum_pending
-    FROM public.turmas t
-    WHERE t.escola_id=p_escola_id AND t.ano_letivo=v_ano_letivo
-      AND NOT EXISTS (
-        SELECT 1 FROM public.curso_curriculos cc
-        WHERE cc.escola_id=t.escola_id AND cc.ano_letivo_id=v_ano_letivo_id
-          AND cc.curso_id=t.curso_id AND cc.classe_id=t.classe_id AND cc.status='published'
-      );
+    WITH missing AS (
+      SELECT t.curso_id,t.classe_id,count(*)::int AS turmas_count
+      FROM public.turmas t
+      WHERE t.escola_id=p_escola_id AND t.ano_letivo=v_ano_letivo
+        AND NOT EXISTS (
+          SELECT 1 FROM public.curso_curriculos cc
+          WHERE cc.escola_id=t.escola_id AND cc.ano_letivo_id=v_ano_letivo_id
+            AND cc.curso_id=t.curso_id AND cc.classe_id=t.classe_id AND cc.status='published'
+        )
+      GROUP BY t.curso_id,t.classe_id
+    )
+    SELECT coalesce(sum(o.turmas_count),0)::int,
+      CASE WHEN p_include_resolution THEN coalesce(jsonb_agg(jsonb_build_object(
+        'curso_id',o.curso_id,'classe_id',o.classe_id,'curso_nome',c.nome,'classe_nome',cl.nome,
+        'turmas_count',o.turmas_count,'draft_version',draft.version
+      ) ORDER BY c.nome,cl.nome,o.curso_id,o.classe_id),'[]'::jsonb) ELSE '[]'::jsonb END
+    INTO v_curriculum_pending,v_curriculum_targets
+    FROM missing o
+    LEFT JOIN public.cursos c ON p_include_resolution AND c.escola_id=p_escola_id AND c.id=o.curso_id
+    LEFT JOIN public.classes cl ON p_include_resolution AND cl.escola_id=p_escola_id AND cl.id=o.classe_id
+    LEFT JOIN LATERAL (
+      SELECT cc.version FROM public.curso_curriculos cc
+      WHERE p_include_resolution AND cc.escola_id=p_escola_id AND cc.ano_letivo_id=v_ano_letivo_id
+        AND cc.curso_id=o.curso_id AND cc.classe_id=o.classe_id AND cc.status='draft'
+      ORDER BY cc.version DESC LIMIT 1
+    ) draft ON true;
+
+    IF p_include_resolution AND NOT v_periodos_ok THEN
+      WITH periods AS (
+        SELECT p.*, coalesce(sum(p.peso) OVER (PARTITION BY p.offering_id),0) AS scope_weight
+        FROM public.periodos_letivos p
+        WHERE p.escola_id=p_escola_id AND p.ano_letivo_id=v_ano_letivo_id
+      ), issues AS (
+        SELECT p.*, (p.trava_notas_em IS NOT NULL AND (p.trava_notas_em AT TIME ZONE 'Africa/Luanda')::date < p.data_fim) AS invalid_lock,
+          EXISTS(SELECT 1 FROM periods q WHERE q.id<>p.id AND q.offering_id IS NOT DISTINCT FROM p.offering_id
+            AND daterange(q.data_inicio,q.data_fim,'[]') && daterange(p.data_inicio,p.data_fim,'[]')) AS overlap
+        FROM periods p
+      )
+      SELECT jsonb_build_object('data_inicio',y.data_inicio,'data_fim',y.data_fim,
+        'periods',coalesce((SELECT jsonb_agg(jsonb_build_object(
+          'id',i.id,'ano_letivo_id',i.ano_letivo_id,'tipo',i.tipo,'numero',i.numero,
+          'data_inicio',i.data_inicio,'data_fim',i.data_fim,'peso',i.peso,'trava_notas_em',i.trava_notas_em,
+          'offering_id',i.offering_id,'scope_weight',i.scope_weight,'invalid_lock',i.invalid_lock,'overlap',i.overlap
+        ) ORDER BY i.offering_id,i.numero,i.id) FROM issues i),'[]'::jsonb))
+      INTO v_calendar_snapshot
+      FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.id=v_ano_letivo_id;
+    END IF;
   END IF;
 
   -- The academic checklist owns the no-offer case.
@@ -651,7 +692,8 @@ BEGIN
     ),
     'blockers', v_blockers
   ) || CASE WHEN p_include_resolution THEN jsonb_build_object('resolution',jsonb_build_object(
-    'session_id',v_ano_letivo_id,'active',coalesce(v_ano_ativo,false),'prices',v_price_targets
+    'session_id',v_ano_letivo_id,'active',coalesce(v_ano_ativo,false),'prices',v_price_targets,
+    'curricula',v_curriculum_targets,'calendar',v_calendar_snapshot
   )) ELSE '{}'::jsonb END;
 END;
 $function$;
@@ -728,22 +770,21 @@ BEGIN
          AND p2.escola_id = p_escola_id
          AND p1.ano_letivo_id = v_ano_letivo_id
          AND p2.ano_letivo_id = v_ano_letivo_id
+         AND p1.offering_id IS NOT DISTINCT FROM p2.offering_id
          AND daterange(p1.data_inicio, p1.data_fim, '[]') && daterange(p2.data_inicio, p2.data_fim, '[]')
       ),
-      COALESCE((
-        SELECT SUM(pl.peso)
-        FROM public.periodos_letivos pl
-        WHERE pl.escola_id = p_escola_id
-          AND pl.ano_letivo_id = v_ano_letivo_id
-          AND pl.peso IS NOT NULL
-      ), 0)::integer,
+      CASE WHEN EXISTS (
+        SELECT 1 FROM public.periodos_letivos pl
+        WHERE pl.escola_id=p_escola_id AND pl.ano_letivo_id=v_ano_letivo_id
+        GROUP BY pl.offering_id HAVING coalesce(sum(pl.peso),0) NOT IN (0,100)
+      ) THEN -1 ELSE 100 END,
       EXISTS (
         SELECT 1
         FROM public.periodos_letivos pl
         WHERE pl.escola_id = p_escola_id
           AND pl.ano_letivo_id = v_ano_letivo_id
           AND pl.trava_notas_em IS NOT NULL
-          AND pl.trava_notas_em::date < pl.data_fim
+          AND (pl.trava_notas_em AT TIME ZONE 'Africa/Luanda')::date < pl.data_fim
       )
     INTO v_periodos_overlap, v_periodos_peso_total, v_periodos_trava_invalid;
 
