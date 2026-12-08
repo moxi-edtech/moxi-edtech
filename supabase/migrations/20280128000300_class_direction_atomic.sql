@@ -196,11 +196,20 @@ BEGIN
    FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
    JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id
    WHERE td.escola_id=p_escola_id AND td.turma_id=p_turma_id
+ ), verified_enrolled AS MATERIALIZED (
+   -- The canonical predicate validates the entire selection context before
+   -- returning eligibility for its requested offering. Probe once per
+   -- enrollment; either true or false is valid, a stale selection raises.
+   SELECT e.* FROM enrolled e
+   CROSS JOIN (SELECT id FROM offered ORDER BY id LIMIT 1) probe
+   WHERE internal.matricula_curricular_eligible_v1(p_escola_id,e.id,probe.id) IS NOT NULL
  ), eligible AS MATERIALIZED (
    SELECT e.id AS matricula_id,e.aluno_id,e.ano_letivo,o.disciplina_id,
      bool_or(o.counts) AS counts
-   FROM enrolled e CROSS JOIN offered o
-   WHERE internal.matricula_curricular_eligible_v1(p_escola_id,e.id,o.id)
+   FROM verified_enrolled e
+   CROSS JOIN LATERAL internal.matricula_curricular_offers_v1(p_escola_id,e.id) f
+   JOIN offered o ON o.id=f.offering_id
+   WHERE f.selected
    GROUP BY e.id,e.aluno_id,e.ano_letivo,o.disciplina_id
  ), rows AS MATERIALIZED (
    SELECT e.matricula_id,e.disciplina_id,e.counts,b.nota_final,
