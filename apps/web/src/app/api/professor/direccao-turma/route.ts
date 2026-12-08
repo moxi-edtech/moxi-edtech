@@ -27,10 +27,9 @@ export async function GET(req: Request) {
     if (!teacher) return reply({ ok: false, error: "Professor não encontrado" }, 403);
     if (context.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS"))
       return reply({ ok: false, error: "Ano lectivo por confirmar" }, 409);
-    const { data, error } = await db.from("turmas")
-      .select("id,nome,turno,sala")
-      .eq("escola_id", context.escolaId).eq("ano_letivo_id", context.anoLetivoId)
-      .eq("diretor_turma_id", teacher.id).order("nome").order("id").limit(201);
+    const { data, error } = await db.rpc("read_my_directed_classes", {
+      p_escola_id: context.escolaId, p_ano_letivo_id: context.anoLetivoId,
+    });
     if (error) throw error;
     if ((data ?? []).length > 200) return reply({ ok: false, error: "Lista de turmas incompleta" }, 409);
     return reply({ ok: true, actorId: user.id, anoLetivo: context.anoLetivoLabel, items: data ?? [] });
