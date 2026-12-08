@@ -96,11 +96,13 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const modalClosingRef = useRef(false);
   const editorTriggerRef = useRef<HTMLElement | null>(null);
   const setupTriggerRef = useRef<HTMLElement | null>(null);
-  const [versaoId, setVersaoId] = useState<string | null>(null);
+  const [version, setVersion] = useState<{ scope: string; id: string | null } | null>(null);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [versionError, setVersionError] = useState<string | null>(null);
   const [horarioStatus, setHorarioStatus] = useState<TimetablePublicationState>("sem_horario");
   const [turmaId, setTurmaId] = useState<string | null>(initialTurmaId ?? null);
+  const versionScope = JSON.stringify([escolaId, turmaId]);
+  const versaoId = version?.scope === versionScope ? version.id : null;
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [validating,setValidating]=useState(false);
@@ -173,6 +175,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     grid,
     existingAssignments,
     loading: turmaLoading,
+    disciplinasLoading,
+    quadroLoading,
+    disciplinasError,
     error: turmaError,
     setAulas,
     setGrid,
@@ -254,11 +259,12 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if (!escolaId || !turmaId) return;
     setHorarioStatus("sem_horario");
     const key = `horarios:versao:${escolaId}:${turmaId}`;
-    setVersaoId(null);
+    setVersion(null);
     setVersionError(null);
     setHasSavedDraft(false);
     let active = true;
-    fetch(`/api/secretaria/turmas/${turmaId}/horario/versao?escola_id=${encodeURIComponent(escolaId)}`, { cache: "no-store" })
+    const controller = new AbortController();
+    fetch(`/api/secretaria/turmas/${turmaId}/horario/versao?escola_id=${encodeURIComponent(escolaId)}`, { cache: "no-store", signal: controller.signal })
       .then(async (res) => {
         const json = await res.json();
         if (!active) return;
@@ -268,9 +274,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           setHorarioStatus(json.horario_status as TimetablePublicationState);
         }
         setHasSavedDraft(Boolean(json.tem_rascunho_nao_publicado));
+        setVersion({ scope: versionScope, id: versaoPreferida ?? null });
         if (versaoPreferida) {
-          window.sessionStorage.setItem(key, versaoPreferida);
-          setVersaoId(versaoPreferida);
+          try { window.sessionStorage.setItem(key, versaoPreferida); } catch {}
         }
       })
       .catch((err) => {
@@ -280,8 +286,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [escolaId, turmaId]);
+  }, [escolaId, turmaId, versionScope]);
 
   useEffect(() => {
     if (embedded || dashboardModal || baseLoading || baseError) return;
@@ -463,9 +470,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   }, [escolaParam]);
 
   useEffect(() => {
-    if (!selectedTurma?.curso_id || !selectedTurma?.classe_id) return;
+    if (disciplinasLoading || disciplinasError || !selectedTurma?.curso_id || !selectedTurma?.classe_id) return;
     loadCurriculoStatus().catch(() => null);
-  }, [loadCurriculoStatus, selectedTurma?.classe_id, selectedTurma?.curso_id]);
+  }, [loadCurriculoStatus, selectedTurma?.classe_id, selectedTurma?.curso_id, disciplinasLoading, disciplinasError]);
 
   const selectedCurriculoStatus = useMemo(() => {
     if (!selectedTurma?.curso_id || !selectedTurma?.classe_id) return null;
@@ -760,7 +767,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     }
     setAutoDraftDirty(false); setValidated(false); setUndoStack([]); setRedoStack([]); setImportOpen(false); setCopyOpen(false); setCopySource(""); setHistoryOpen(false); setVersionHistory([]); setCurriculoModalOpen(false);
     setAutoProposalSummary(null); setConflictSlots({}); setConflictReasons({}); setSaveError(null);
-    setVersaoId(null); setHasSavedDraft(false); setVersionError(null); setHorarioStatus("sem_horario");
+    setVersion(null); setHasSavedDraft(false); setVersionError(null); setHorarioStatus("sem_horario");
     if (nextTurmaId && !turmaId) editorTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (embedded && nextTurmaId === null) { onClose?.(); return; }
     setTurmaId(nextTurmaId);
@@ -975,7 +982,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       setAutoDraftDirty(false);
       const persistedVersion = json?.versao_id;
       if (typeof persistedVersion === "string") {
-        setVersaoId(persistedVersion);
+        setVersion({ scope: versionScope, id: persistedVersion });
         window.sessionStorage.setItem(`horarios:versao:${escolaId}:${turmaId}`, persistedVersion);
       }
       setHasSavedDraft(mode === "draft" && horarioStatus === "publicado");
@@ -1574,6 +1581,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             diasSemana={DIAS_SEMANA}
             tempos={horariosDisponiveis}
             aulas={aulasWithAllocations}
+            disciplinasLoading={disciplinasLoading}
+            disciplinasError={disciplinasError}
+            quadroLoading={baseLoading || quadroLoading || (version?.scope !== versionScope && !versionError)}
+            quadroUnavailable={Boolean(baseError || turmaError || versionError)}
             onSalvar={handleSalvar}
             grid={grid}
             onGridChange={editGrid}

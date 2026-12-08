@@ -1,0 +1,75 @@
+name: Infrastructure reliability — installed PostgreSQL 17 (no replay)
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*secretaria_productivity_projection.sql'
+      - 'supabase/migrations/*school_catalog_skip_unchanged.sql'
+      - 'supabase/migrations/20280127000600_dashboard_scoped_reads.sql'
+      - 'supabase/ops/tests/infrastructure_reliability_*'
+      - 'supabase/ops/tests/render_dashboard_*.py'
+      - 'supabase/ops/tests/render_infrastructure_reliability_installed_matrix.py'
+      - 'supabase/ops/tests/test_render_dashboard_canonical.py'
+      - 'scripts/ci/verify_infrastructure_incremental_scope.py'
+      - '.github/workflows/infrastructure-reliability-incremental.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installed-infrastructure-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: klasse_infra_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture
+      PGDATABASE: klasse_infra_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Guard exact forward migration scope
+        if: github.event.pull_request.number == 592
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify_infrastructure_incremental_scope.py
+      - name: Verify canonical renderer and rollback preservation
+        run: python3 -B supabase/ops/tests/test_render_dashboard_canonical.py
+      - name: Install real pg_cron in disposable service (no historical migration replay)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -u root "$PG_CONTAINER" sh -ec 'apt-get update -qq && apt-get install -y -qq postgresql-17-cron'
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET shared_preload_libraries='pg_cron'"
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET cron.database_name='klasse_infra_fixture'"
+          psql -X -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET cron.launch_active_jobs='off'"
+          docker restart "$PG_CONTAINER"
+          for attempt in $(seq 1 30); do if pg_isready; then break; fi; sleep 2; done
+          psql -X -v ON_ERROR_STOP=1 -c 'SELECT version()'
+      - name: Install synthetic projection of current schema and real reader functions
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/infrastructure_reliability_installed_fixture.sql
+      - name: Apply only two exact new phase-one migrations
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280128000100_secretaria_productivity_projection.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280128000200_school_catalog_skip_unchanged.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/infrastructure_reliability_phase1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/infrastructure_reliability_installed_phase1.sql
+      - name: Verify installed canonical dashboard SQL in rollback — two tenants and revoked session
+        run: |
+          set -euo pipefail
+          python3 supabase/ops/tests/render_dashboard_rls_statement_scope.py | psql -X -v ON_ERROR_STOP=1
+      - name: 22 authenticated profiles, 6504 current-year fees and nonempty academic indicators
+        run: |
+          set -euo pipefail
+          python3 supabase/ops/tests/render_infrastructure_reliability_installed_matrix.py | psql -X -v ON_ERROR_STOP=1
