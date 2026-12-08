@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   Play,
+  Search,
   Wand2,
 } from "lucide-react";
 import {
@@ -17,6 +18,7 @@ import {
   configModulePath,
   getConfigModules,
   type ConfigModule,
+  type ConfigModuleArea,
 } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "./configModuleIcons";
 import type { LucideIcon } from "lucide-react";
@@ -35,12 +37,37 @@ type QuickCard = {
   highlight?: boolean;
 };
 
+const MODULE_GROUP_ORDER = ["estado", "academico", "financeiro", "operacao", "conta"] as const;
+type ModuleGroupKey = (typeof MODULE_GROUP_ORDER)[number];
+
+const MODULE_GROUP_LABELS: Record<ModuleGroupKey, string> = {
+  estado: "Visão geral",
+  academico: "Acadêmico",
+  financeiro: "Financeiro",
+  operacao: "Operação e avançado",
+  conta: "Conta e comunicação",
+};
+
+function moduleGroupKey(area: ConfigModuleArea): ModuleGroupKey {
+  if (area === "operacao" || area === "avancado") return "operacao";
+  if (area === "comunicacao" || area === "conta") return "conta";
+  if (area === "financeiro") return "financeiro";
+  if (area === "academico") return "academico";
+  return "estado";
+}
+
+function matchesQuery(module: { label: string; description: string }, query: string) {
+  if (!query) return true;
+  return `${module.label} ${module.description}`.toLowerCase().includes(query);
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps) {
   const escolaParam = escolaId;
   const pathname = usePathname();
   const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
   const [dangerOpen, setDangerOpen] = useState(false);
+  const [query, setQuery] = useState("");
 
   const hrefFor = (module: ConfigModule) => {
     const href = portalHref(configModulePath(module));
@@ -53,6 +80,7 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
     id: module.id,
     label: module.label,
     description: module.description,
+    area: module.area,
     icon: CONFIG_MODULE_ICONS[module.icon],
     href: portalHref(configModulePath(module)),
   }));
@@ -73,24 +101,21 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
     })),
   ];
 
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredModules = configModules.filter((module) => matchesQuery(module, normalizedQuery));
+  const sandboxModule = CONFIG_MODULES.find((module) => module.id === "sandbox");
+  const showSandbox = Boolean(sandboxModule && matchesQuery(sandboxModule, normalizedQuery));
+  const moduleGroups = MODULE_GROUP_ORDER.map((key) => ({
+    key,
+    label: MODULE_GROUP_LABELS[key],
+    items: filteredModules.filter((module) => moduleGroupKey(module.area) === key),
+  })).filter((group) => group.items.length > 0 || (group.key === "operacao" && showSandbox));
+
   // ─── Render ──────────────────────────────────────────────────────────────────
   return (
     <div className={`${PORTAL_PAGE_INSET} min-h-full space-y-8 bg-background sm:space-y-10`}>
 
-      {/* ── 1. PAGE HEADER ───────────────────────────────────────────────────── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground tracking-tight">
-            Configurações
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Gestão global da estrutura acadêmica e operacional.
-          </p>
-        </div>
-
-      </div>
-
-      {/* ── 3. QUICK CARDS ───────────────────────────────────────────────────── */}
+      {/* ── 1. QUICK CARDS ───────────────────────────────────────────────────── */}
       <div>
         <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-4">
           Acesso rápido
@@ -147,49 +172,69 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
         </div>
       </div>
 
-      {/* ── 4. FULL SCREEN MODULES ───────────────────────────────────────────── */}
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Configurações</h2>
+      {/* ── 3. FULL SCREEN MODULES ───────────────────────────────────────────── */}
+      <div className="space-y-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">Todos os módulos</h2>
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Procurar configuração"
+              aria-label="Procurar configuração"
+              className="w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-klasse-gold/60 focus:outline-none"
+            />
+          </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {configModules.map((item) => (
-            <Link
-              key={item.id}
-              href={item.href}
-              className="rounded-xl border border-border bg-card p-4 hover:border-klasse-gold/50 hover:shadow-sm transition-all"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2">
-                  <item.icon className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
-                  <div>
-                    <span className="text-sm font-semibold text-foreground">{item.label}</span>
-                    <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{item.description}</p>
+        {moduleGroups.map((group) => (
+          <div key={group.key} className="space-y-2">
+            <h3 className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.label}</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {group.items.map((item) => (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  className="rounded-xl border border-border bg-card p-4 hover:border-klasse-gold/50 hover:shadow-sm transition-all"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2">
+                      <item.icon className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
+                      <div>
+                        <span className="text-sm font-semibold text-foreground">{item.label}</span>
+                        <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{item.description}</p>
+                      </div>
+                    </div>
+                    <ChevronRight className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
                   </div>
-                </div>
-                <ChevronRight className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
-              </div>
-            </Link>
-          ))}
-          {CONFIG_MODULES.filter((module) => module.id === "sandbox").map((module) => (
-            <Link
-              key={module.id}
-              href={portalHref(configModulePath(module))}
-              className="rounded-xl border border-border bg-muted p-4 hover:bg-muted transition-colors"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2">
-                  <Play className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
-                  <div>
-                    <span className="text-sm font-semibold text-foreground">{module.label}</span>
-                    <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{module.description}</p>
+                </Link>
+              ))}
+              {group.key === "operacao" && showSandbox && sandboxModule && (
+                <Link
+                  href={portalHref(configModulePath(sandboxModule))}
+                  className="rounded-xl border border-border bg-muted p-4 hover:bg-muted transition-colors"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2">
+                      <Play className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
+                      <div>
+                        <span className="text-sm font-semibold text-foreground">{sandboxModule.label}</span>
+                        <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{sandboxModule.description}</p>
+                      </div>
+                    </div>
+                    <ChevronRight className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
                   </div>
-                </div>
-                <ChevronRight className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
-              </div>
-            </Link>
-          ))}
-        </div>
+                </Link>
+              )}
+            </div>
+          </div>
+        ))}
+        {filteredModules.length === 0 && !showSandbox && (
+          <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
+            Nenhuma configuração encontrada.
+          </p>
+        )}
       </div>
 
       {/* ── 5. DANGER ZONE (collapsible, isolated) ───────────────────────────── */}

@@ -28,7 +28,6 @@ import { buildConfigMenuItems } from "../_shared/menuItems";
 
 type State = NonNullable<Awaited<ReturnType<typeof fetchSetupState>>["data"]>;
 type Blocker = NonNullable<State["blockers"]>[number];
-type Impact = { counts?: { alunos_afetados?: number; turmas_afetadas?: number; professores_afetados?: number } };
 
 const STATUS_MODULES = CONFIG_MODULES.filter((module) => module.statusGrid);
 
@@ -43,7 +42,6 @@ export function SistemaStatusContent({ embedded = false }: { embedded?: boolean 
 
 function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string; pathname: string | null; embedded: boolean }) {
   const [state, setState] = useState<State | null>(null);
-  const [impact, setImpact] = useState<Impact | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<"auth" | "load" | null>(null);
   const [revision, setRevision] = useState(0);
@@ -55,11 +53,9 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
 
   useEffect(() => {
     let active = true;
-    const abort = new AbortController();
     setLoading(true);
     setError(null);
     setState(null);
-    setImpact(null);
     async function load() {
       try {
         const result = await fetchSetupState(escolaParam);
@@ -69,25 +65,6 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
           return;
         }
         setState(result.data);
-        // The modal never displayed impact. Only the full page needs it.
-        if (!embedded) {
-          try {
-            const response = await fetch(`/api/escola/${encodeURIComponent(escolaParam)}/admin/setup/impact`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({}),
-              signal: abort.signal,
-            });
-            const json = await response.json().catch(() => null);
-            if (active && response.ok && json?.ok) setImpact(json.data);
-            if (active && response.status === 401) {
-              setState(null);
-              setError("auth");
-            }
-          } catch {
-            // Impact is supplementary; never replace a valid readiness result.
-          }
-        }
       } catch {
         if (active) setError("load");
       } finally {
@@ -95,8 +72,8 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
       }
     }
     void load();
-    return () => { active = false; abort.abort(); };
-  }, [escolaParam, embedded, revision]);
+    return () => { active = false; };
+  }, [escolaParam, revision]);
 
   function refresh() {
     invalidateSetupStateCache(escolaParam);
@@ -141,20 +118,9 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
     financeiro: summary?.financeiro_ok === true,
   };
 
-  const conflictDescription = (() => {
-    if (!confirmAuto) return "";
-    const counts = impact?.counts;
-    const parts: string[] = [];
-    if (confirmAuto === "teachers") {
-      if (typeof counts?.professores_afetados === "number") parts.push(`${counts.professores_afetados} professor(es)`);
-      if (typeof counts?.turmas_afetadas === "number") parts.push(`${counts.turmas_afetadas} turma(s)`);
-      const impactText = parts.length ? ` Impacto estimado: ${parts.join(" e ")}.` : "";
-      return `Vai vincular professores às disciplinas das turmas existentes.${impactText} Confirme apenas se a estrutura de turmas e disciplinas estiver correcta.`;
-    }
-    if (typeof counts?.turmas_afetadas === "number") parts.push(`${counts.turmas_afetadas} turma(s)`);
-    const impactText = parts.length ? ` Impacto estimado: ${parts.join(" e ")}.` : "";
-    return `Vai gerar e publicar o quadro de horários das turmas que ainda não têm versão publicada.${impactText} A revisão humana continua recomendada.`;
-  })();
+  const conflictDescription = confirmAuto === "teachers"
+    ? "Vai distribuir professores pelas disciplinas das turmas."
+    : "Vai gerar e publicar os horários das turmas que ainda não têm versão publicada.";
 
   const renderBlocker = (blocker: Blocker, index: number, showArea: boolean) => {
     const action = getOperationalBlockerLink(escolaParam, blocker, pathname);
@@ -206,7 +172,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
               Configuração: {stepSummary.completed} de {stepSummary.total} passos
             </span>
           </div>
-          <ol aria-label="Passos da configuração académica" className="grid grid-cols-5 gap-1.5">
+          <ol aria-label="Passos da configuração académica" className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-1.5">
             {stepSummary.steps.map((step) => (
               <li key={step.key}>
                 <div className={`h-2 rounded-full ${step.ok ? "bg-klasse-green" : "bg-muted"}`} />
@@ -291,8 +257,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   ) : null;
 
   if (embedded) return <>{body}{dialog}</>;
-  return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="Configuração académica e pendências operacionais." menuItems={buildConfigMenuItems(base)} showInternalMenu={false} nextHref={`${base}/calendario`} testHref={`${base}/sandbox`} saveDisabled
-    impact={{ alunos: impact?.counts?.alunos_afetados, turmas: impact?.counts?.turmas_afetadas, professores: impact?.counts?.professores_afetados }}>
+  return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="Configuração académica e pendências operacionais." menuItems={buildConfigMenuItems(base)} showInternalMenu={false} saveDisabled>
     {body}
     {dialog}
   </ConfigSystemShell>;

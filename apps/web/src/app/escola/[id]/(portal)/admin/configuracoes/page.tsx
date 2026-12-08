@@ -43,7 +43,7 @@ function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
     case "GENERATE_TURMAS":
       return 5;
     default:
-      return 1;
+      return null;
   }
 }
 
@@ -189,10 +189,15 @@ export default function ConfiguracoesPage({ params }: Props) {
   );
   const primaryBlocker = pending[0];
   const nextActionLabel = pageSetupStatus?.next_action?.label ?? "Continuar configuração";
+  const nextActionWizardStep = mapSetupActionKeyToWizardStep(pageSetupStatus?.next_action?.key);
   const suggestedWizardStep =
     Number.isFinite(requestedStep) && requestedStep >= 1 && requestedStep <= 5
       ? requestedStep
-      : mapSetupActionKeyToWizardStep(pageSetupStatus?.next_action?.key);
+      : nextActionWizardStep ?? 1;
+  const nextActionHref = pageSetupStatus?.next_action?.href
+    ? buildContextualPortalHref(escolaParam, pageSetupStatus.next_action.href, pathname)
+    : null;
+  const primaryOpensWizard = !pageSetupStatus?.next_action?.key || nextActionWizardStep !== null;
   const stepSummary = setupStepSummary({
     ano_letivo_ok: pageSetupStatus?.has_ano_letivo_ativo,
     periodos_ok: pageSetupStatus?.has_3_trimestres,
@@ -277,6 +282,10 @@ export default function ConfiguracoesPage({ params }: Props) {
   return (
     <div className="min-h-full bg-muted">
       <div className={`${PORTAL_PAGE_HORIZONTAL_INSET} pt-6`}>
+        <header className="mb-4">
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Configurações</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Configuração académica, operação e políticas da escola.</p>
+        </header>
         {cameFromPublicOnboarding && (
           <div className="mb-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-5 text-foreground shadow-sm">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -314,29 +323,31 @@ export default function ConfiguracoesPage({ params }: Props) {
                   </span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {operationAreas.map((area) => (
-                    <span
-                      key={area.key}
-                      aria-label={`${area.label}: ${
-                        area.ok === true ? "pronta" : area.ok === false ? "pendente" : "sem dados"
-                      }`}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
-                        area.ok === true
-                          ? "border-emerald/20 bg-emerald/10 text-foreground"
-                          : area.ok === false
-                            ? "border-amber-200 bg-amber-50 text-foreground dark:border-amber-500/30 dark:bg-amber-500/10"
-                            : "border-border bg-muted text-muted-foreground"
-                      }`}
-                    >
+                  {operationAreas.map((area) => {
+                    const statusLabel = area.ok === true ? "pronta" : area.ok === false ? "pendente" : "sem dados";
+                    return (
                       <span
-                        aria-hidden="true"
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          area.ok === true ? "bg-emerald" : area.ok === false ? "bg-amber-500" : "bg-border"
+                        key={area.key}
+                        aria-label={`${area.label}: ${statusLabel}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+                          area.ok === true
+                            ? "border-emerald/20 bg-emerald/10 text-foreground"
+                            : area.ok === false
+                              ? "border-amber-200 bg-amber-50 text-foreground dark:border-amber-500/30 dark:bg-amber-500/10"
+                              : "border-border bg-muted text-muted-foreground"
                         }`}
-                      />
-                      {area.label}
-                    </span>
-                  ))}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            area.ok === true ? "bg-emerald" : area.ok === false ? "bg-amber-500" : "bg-border"
+                          }`}
+                        />
+                        {area.label}
+                        <span className="font-normal opacity-70">· {statusLabel}</span>
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
               {pending.length > 0 && (
@@ -377,13 +388,22 @@ export default function ConfiguracoesPage({ params }: Props) {
                 )}
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={() => setForceWizard(true)}
-                  className="inline-flex items-center justify-center rounded-xl bg-emerald px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-                >
-                  {nextActionLabel}
-                </button>
+                {primaryOpensWizard || !nextActionHref ? (
+                  <button
+                    type="button"
+                    onClick={() => setForceWizard(true)}
+                    className="inline-flex items-center justify-center rounded-xl bg-emerald px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                  >
+                    {nextActionLabel}
+                  </button>
+                ) : (
+                  <Link
+                    href={nextActionHref}
+                    className="inline-flex items-center justify-center rounded-xl bg-emerald px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                  >
+                    {nextActionLabel}
+                  </Link>
+                )}
                 {pending.length > 0 && (
                   <Link
                     href={buildContextualPortalHref(escolaParam, "/admin/configuracoes/sistema", pathname)}
