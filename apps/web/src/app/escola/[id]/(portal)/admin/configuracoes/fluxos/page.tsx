@@ -8,17 +8,21 @@ import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { buildContextualPortalHref, buildPortalHref } from "@/lib/navigation";
-import { isFormalAdmissionYearOpen, type ModoPortalAdmissoes } from "@/lib/admissoes/reserva";
+import { admissionLocalDay, type PublicAdmissionCutover, type ModoPortalAdmissoes } from "@/lib/admissoes/reserva";
 
 type Rules = {
   ano_letivo_admissoes_efetivo: number | null;
   ano_letivo_admissoes_efetivo_label: string | null;
   ano_letivo_formais_aberto: number | null;
+  public_admission_cutover: PublicAdmissionCutover | null;
+  public_admissions_open: boolean;
   modo_portal_admissoes: ModoPortalAdmissoes;
   reserva_expiracao_horas: number;
   pendencia_sla_horas: number;
   documentos_admissao_catalogo: Array<{ id: string; label: string }>;
 };
+type Action = "save" | "open" | "schedule" | "cancel";
+
 type PortalConfig = {
   escola_id: string;
   portal_publico_ativo: boolean;
@@ -38,16 +42,20 @@ export default function FluxosConfiguracaoPage() {
   const [loaded, setLoaded] = useState<{ param: string; config: PortalConfig } | null>(null);
   const [draft, setDraft] = useState<Rules | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<{ action: "save" | "open"; message: string } | null>(null);
+  const [actionError, setActionError] = useState<{ action: Action; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [busy, setBusy] = useState<"save" | "open" | null>(null);
+  const [startDate, setStartDate] = useState("");
+  const [busy, setBusy] = useState<Action | null>(null);
   const config = loaded?.param === escolaParam ? loaded.config : null;
   const saved = config?.admissoes;
   const activeYear = config?.anos_letivos.find(year => year.ativo)?.ano ?? null;
   const year = saved?.ano_letivo_admissoes_efetivo ?? null;
   const pre = saved?.modo_portal_admissoes === "pre_candidatura_proximo_ano";
-  const formalOpen = !!config?.portal_publico_ativo && !pre &&
-    isFormalAdmissionYearOpen(year, saved?.ano_letivo_formais_aberto ?? null, activeYear);
+  const formalOpen = !!config?.portal_publico_ativo && saved?.public_admissions_open === true;
+  const nextYear = activeYear === null ? null : activeYear + 1;
+  const scheduled = saved?.public_admission_cutover?.year === nextYear ? saved?.public_admission_cutover ?? null : null;
+  const receivingNext = formalOpen && nextYear !== null && year === nextYear;
+  const preparingDate = !!config?.portal_publico_ativo && nextYear !== null && !receivingNext;
   const canOpenHere = !!config?.portal_publico_ativo && year !== null && year === activeYear && !formalOpen;
   const dirty = Boolean(config && draft && JSON.stringify(saved) !== JSON.stringify(draft));
 
@@ -66,6 +74,7 @@ export default function FluxosConfiguracaoPage() {
         if (!abort.signal.aborted) {
           setLoaded({ param: escolaParam, config: data });
           setDraft(data.admissoes);
+          setStartDate(data.admissoes.public_admission_cutover?.starts_on || "");
         }
       } catch (err) {
         if (!abort.signal.aborted) setFailed(err instanceof Error ? err.message : "Não foi possível carregar as regras.");
@@ -77,12 +86,15 @@ export default function FluxosConfiguracaoPage() {
 
   const editDraft = (patch: Partial<Rules>) => setDraft(prev => prev ? { ...prev, ...patch } : prev);
 
-  async function applyRules(action: "save" | "open") {
+  async function applyRules(action: Action) {
     if (!config || !draft || busy) return;
     let payload: Record<string, unknown> = { escolaId: config.escola_id };
     if (action === "open") {
       if (!canOpenHere || !year) return;
       payload = { ...payload, modo_portal_admissoes: "ingresso_imediato", abrir_admissoes_formais: true, ano_confirmado_abertura: year };
+    } else if (action === "schedule" || action === "cancel") {
+      if (!preparingDate || (action === "schedule" && !startDate)) return;
+      payload = { ...payload, agendar_proximo_ano: action === "schedule" ? startDate : null };
     } else {
       if (!dirty) return;
       if (pre && draft.modo_portal_admissoes === "ingresso_imediato") return;
@@ -119,7 +131,7 @@ export default function FluxosConfiguracaoPage() {
       }
       setLoaded(prev => prev?.param === escolaParam ? { ...prev, config: { ...prev.config, admissoes: data.admissoes } } : prev);
       setDraft(previous => {
-        if (action !== "open" || !previous || !dirty) return data.admissoes;
+        if (action === "save" || !previous || !dirty) return data.admissoes;
         return {
           ...data.admissoes,
           reserva_expiracao_horas: previous.reserva_expiracao_horas,
@@ -129,7 +141,10 @@ export default function FluxosConfiguracaoPage() {
             ? data.admissoes.modo_portal_admissoes : previous.modo_portal_admissoes,
         };
       });
-      success(action === "open" ? "Matrículas abertas" : "Regras de matrícula guardadas");
+      if (action === "schedule" || action === "cancel") setStartDate(data.admissoes.public_admission_cutover?.starts_on || "");
+      success(action === "schedule" ? "Mudança de ano agendada"
+        : action === "cancel" ? "Agendamento cancelado"
+        : action === "open" ? "Matrículas abertas" : "Regras de matrícula guardadas");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Não foi possível guardar as alterações.";
       setActionError({ action, message });
@@ -170,8 +185,22 @@ export default function FluxosConfiguracaoPage() {
                 {busy === "open" ? "A abrir..." : `Abrir matrículas ${saved?.ano_letivo_admissoes_efetivo_label || year}`}
               </button>}
             </div>
-            {actionError?.action === "open" && <p role="alert" className="text-sm text-foreground">{actionError.message}</p>}
+            {actionError && actionError.action !== "save" && <p role="alert" className="text-sm text-foreground">{actionError.message}</p>}
             {canOpenHere && dirty && <p className="text-xs text-muted-foreground">A abertura usa as regras guardadas.</p>}
+            {preparingDate && (
+              <form className="flex flex-wrap items-end gap-3 rounded-xl border border-border p-4" onSubmit={e => { e.preventDefault(); void applyRules("schedule"); }}>
+                <label className="text-sm font-semibold text-foreground">
+                  Começar a receber pedidos para {nextYear}/{(nextYear ?? 0) + 1}
+                  <input type="date" min={admissionLocalDay()} value={startDate} required onChange={e => setStartDate(e.target.value)} className={inputClass} />
+                </label>
+                <button type="submit" disabled={!!busy || !startDate || startDate === scheduled?.starts_on}
+                  className="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                  {busy === "schedule" ? "A agendar..." : "Agendar mudança"}
+                </button>
+                {scheduled && <button type="button" disabled={!!busy} onClick={() => void applyRules("cancel")}
+                  className="min-h-11 px-2 text-sm font-semibold text-muted-foreground hover:underline">Cancelar agendamento</button>}
+              </form>
+            )}
             <div className="flex flex-wrap gap-x-5 gap-y-1">
               <Link prefetch={false} href={buildPortalHref(escolaParam, "/admin/operacoes-academicas/wizard")} className={linkClass}>
                 Calendário e próximo ano <ArrowRight size={16} />
@@ -185,7 +214,7 @@ export default function FluxosConfiguracaoPage() {
                 <legend className="mb-3 text-sm font-bold text-foreground">Regras de matrícula</legend>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <label className="text-sm text-foreground">Pedidos online
-                    <select className={inputClass} value={draft.modo_portal_admissoes} onChange={e => editDraft({ modo_portal_admissoes: e.target.value as ModoPortalAdmissoes })}>
+                    <select className={inputClass} disabled={!!scheduled || receivingNext} value={draft.modo_portal_admissoes} onChange={e => editDraft({ modo_portal_admissoes: e.target.value as ModoPortalAdmissoes })}>
                       <option value="ingresso_imediato" disabled={pre}>Matrículas</option>
                       <option value="pre_candidatura_proximo_ano">Pré-inscrições</option>
                     </select>

@@ -22,6 +22,7 @@ export type AcademicWorkspaceContext = {
 export type ResolveAcademicYearContextInput = {
   userId: string;
   requestedAcademicYearId?: string | null;
+  requestedYear?: number | null;
   requestedEscolaId?: string | null;
   operation: "READ" | "WRITE";
 };
@@ -174,6 +175,7 @@ async function resolveAcademicYearContextUnbounded(
   const scope = await resolveAcademicYearScope(supabase, {
     escolaId,
     requestedAcademicYearId: requestedId,
+    requestedYear: input.operation === "READ" ? input.requestedYear : null,
     operation: input.operation,
   });
 
@@ -184,7 +186,7 @@ async function resolveAcademicYearContextUnbounded(
     status: scope.status,
     mode: scope.status === "ACTIVE" ? "CURRENT" : "HISTORICAL_READ",
     timezone: DEFAULT_SCHOOL_TIMEZONE,
-    resolvedFrom: requestedId ? "URL" : "ACTIVE_DEFAULT",
+    resolvedFrom: requestedId || Number.isInteger(input.requestedYear) ? "URL" : "ACTIVE_DEFAULT",
     warnings: scope.warnings,
   };
 }

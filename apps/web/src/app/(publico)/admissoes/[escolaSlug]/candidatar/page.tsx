@@ -10,9 +10,7 @@ import { publicAcademicOptions } from "@/lib/admissoes/public-academic-options";
 import { resolvePublicSchoolTheme } from "@/lib/school-public-theme";
 import type { Json } from "~types/supabase";
 import {
-  getAnoLetivoAdmissoesFromConfig,
-  getAnoLetivoFormaisAbertasFromConfig,
-  isFormalAdmissionYearOpen,
+  resolvePublicAdmissionCycle,
   getDocumentosAdmissaoCatalogoFromConfig,
   getModoPortalAdmissoesFromConfig,
 } from "@/lib/admissoes/reserva";
@@ -101,7 +99,7 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
   }
 
   // 2. Fetch public config and data in parallel
-  const [escolaRes, anosRes, cursosRes, classesRes, turmasRes, paletteRes] = await Promise.all([
+  const [escolaRes, anosRes, cursosRes, classesRes, paletteRes] = await Promise.all([
     supabase
       .from("escolas")
       .select("id, nome, logo_url, cor_primaria, status, config_portal_admissao")
@@ -123,11 +121,6 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
       .select("id, nome, curso_id")
       .eq("escola_id", escolaId)
       .order("nome", { ascending: true }),
-    supabase
-      .from("turmas")
-      .select("curso_id, classe_id, turno, ano_letivo")
-      .eq("escola_id", escolaId)
-      .eq("status_validacao", "ativo"),
     supabase.from("school_website_theme").select("primary_color, accent_color, footer_color").eq("escola_id", escolaId).maybeSingle(),
   ]);
 
@@ -155,14 +148,12 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
   }
 
   const anosLetivos = Array.isArray(anosRes.data) ? anosRes.data : [];
-  const fallbackAno = Number(anosLetivos.find((ano) => ano.ativo)?.ano ?? anosLetivos[0]?.ano);
-  const configuredAno = getAnoLetivoAdmissoesFromConfig(escolaRes.data.config_portal_admissao, fallbackAno);
-  const activeAno = Number(configuredAno);
-  const selectedAnoLetivo = anosLetivos.find((ano) => Number(ano.ano) === activeAno) ?? anosLetivos[0] ?? null;
-  const isPreCandidatura = getModoPortalAdmissoesFromConfig(escolaRes.data.config_portal_admissao) === "pre_candidatura_proximo_ano";
-  const anoFormaisAberto = getAnoLetivoFormaisAbertasFromConfig(escolaRes.data.config_portal_admissao);
-  const anoAtivoReal = Number(anosLetivos.find((ano) => ano.ativo)?.ano);
-  const candidaturasFormaisAbertas = isPreCandidatura || isFormalAdmissionYearOpen(activeAno, anoFormaisAberto, anoAtivoReal);
+  const actualYear = anosLetivos.find((ano) => ano.ativo)?.ano ?? null;
+  const intake = resolvePublicAdmissionCycle(escolaRes.data.config_portal_admissao, actualYear, actualYear ?? anosLetivos[0]?.ano ?? null);
+  const activeAno = intake.year;
+  const selectedAnoLetivo = anosLetivos.find((ano) => ano.ano === activeAno) ?? null;
+  const isPreCandidatura = intake.pre;
+  const candidaturasFormaisAbertas = intake.pre || (intake.open && selectedAnoLetivo !== null);
   if (!isPreCandidatura && !candidaturasFormaisAbertas) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center p-8 text-center">
@@ -176,14 +167,14 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
       </div>
     );
   }
-  if (anosRes.error || cursosRes.error || classesRes.error || turmasRes.error || paletteRes.error) {
+  if (anosRes.error || cursosRes.error || classesRes.error || paletteRes.error) {
     throw new Error("Não foi possível carregar a configuração de matrículas.");
   }
-  const turmasAtivas = (turmasRes.data || []).filter((turma) => {
-    if (isPreCandidatura) return false;
-    if (!Number.isFinite(activeAno)) return true;
-    return Number(turma.ano_letivo) === activeAno;
-  });
+  const turmasRes = !isPreCandidatura && activeAno !== null
+    ? await supabase.from("turmas").select("curso_id, classe_id, turno")
+        .eq("escola_id", escolaId).eq("ano_letivo", activeAno).eq("status_validacao", "ativo")
+    : { data: [], error: null };
+  if (turmasRes.error) throw turmasRes.error;
   const config: AdmissionConfig = {
     escola: {
       id: escolaRes.data.id,
@@ -192,16 +183,17 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
       cor_primaria: escolaRes.data.cor_primaria,
       website_palette: paletteRes.data ?? undefined,
       slug: slug || escolaSlug,
-      config_portal: parseConfigPortal(escolaRes.data.config_portal_admissao) ?? undefined,
+      config_portal: { ...parseConfigPortal(escolaRes.data.config_portal_admissao), modo_portal_admissoes: intake.pre ? "pre_candidatura_proximo_ano" : "ingresso_imediato" },
     },
     ano_letivo: selectedAnoLetivo || null,
     candidaturas_formais_abertas: candidaturasFormaisAbertas,
+    cycle_scheduled: intake.cutover !== null,
     cursos: cursosRes.data || [],
     classes: (classesRes.data || []).filter(
       (item): item is { id: string; nome: string; curso_id: string } => Boolean(item.curso_id)
     ),
     turmas: [],
-    oferta: publicAcademicOptions(turmasAtivas),
+    oferta: publicAcademicOptions(turmasRes.data ?? []),
   };
 
   if (!config.ano_letivo || config.cursos.length === 0) {

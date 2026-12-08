@@ -79,7 +79,8 @@ test("public candidate choice exposes only academic groups and resolves official
   const form = source("app/(publico)/admissoes/[escolaSlug]/AdmissionForm.tsx");
   const submit = source("app/api/public/admissoes/[escolaSlug]/candidatar/route.ts");
   assert.match(page, /oferta: publicAcademicOptions/);
-  assert.match(api, /publicAcademicOptions\(turmasAtivas\)/);
+  assert.match(api, /publicAcademicOptions\(turmasRes\.data \?\? \[\]\)/);
+  assert.match(api, /\.eq\("ano_letivo", intake\.year\)/);
   assert.doesNotMatch(api, /admissao_turma_ocupacao_reservada/);
   assert.match(form, /const TOTAL_STEPS = 5/);
   assert.match(form, /name="classe_id"/);

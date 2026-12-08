@@ -16,8 +16,8 @@ test('existing active-year and explicit future openings are represented without 
   assert.equal(isFormalAdmissionYearOpen(2026, 2027, 2026), false);
   assert.equal(isFormalAdmissionYearOpen(null, null, null), false);
   assert.equal(isFormalAdmissionYearOpen(Number.NaN, null, 2026), false);
-  for (const path of [fluxos, 'app/(publico)/admissoes/[escolaSlug]/candidatar/page.tsx', 'app/api/public/admissoes/[escolaSlug]/candidatar/route.ts']) {
-    assert.match(read(path), /isFormalAdmissionYearOpen\(/);
+  for (const path of ['app/(publico)/admissoes/[escolaSlug]/candidatar/page.tsx', 'app/api/public/admissoes/[escolaSlug]/candidatar/route.ts']) {
+    assert.match(read(path), /resolvePublicAdmissionCycle\(/);
   }
 });
 
@@ -39,6 +39,7 @@ test('the screen points to existing operations in admin and operations contexts'
 
 test('viewing rules skips the grade workflow API and academic catalogue; saving cannot rewrite the school year', () => {
   assert.match(page, /contexto=regras/);
+  assert.match(page, /saved\?\.public_admissions_open/);
   assert.match(config, /contexto === 'regras' \? null : applyKf2ListInvariants/g);
   assert.doesNotMatch(page, /ano_letivo_admissoes:\s|operacoes-academicas\/proximo-ano|new Date\(/);
   assert.match(config, /resolveEscolaIdForUser\(supabase, user\.id, escolaId\)/);

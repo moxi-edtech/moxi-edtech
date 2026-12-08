@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
-import { getAnoLetivoAdmissoesFromConfig, getAnoLetivoFormaisAbertasFromConfig, getModoPortalAdmissoesFromConfig } from "@/lib/admissoes/reserva";
+import { resolvePublicAdmissionCycle } from "@/lib/admissoes/reserva";
 import { publicAcademicOptions } from "@/lib/admissoes/public-academic-options";
 import { formatAnoLetivoDisplay } from "@/utils/formatters";
 
@@ -24,7 +24,7 @@ export async function GET(
     }
 
     // 2. Fetch public config and data in parallel
-    const [escolaRes, anosRes, cursosRes, classesRes, turmasRes] = await Promise.all([
+    const [escolaRes, anosRes, cursosRes, classesRes] = await Promise.all([
       supabase
         .from("escolas")
         .select("id, nome, logo_url, cor_primaria, status, config_portal_admissao")
@@ -46,11 +46,6 @@ export async function GET(
         .select("id, nome, curso_id")
         .eq("escola_id", escolaId)
         .order("nome", { ascending: true }),
-      supabase
-        .from("turmas")
-        .select("curso_id, classe_id, turno, ano_letivo")
-        .eq("escola_id", escolaId)
-        .eq("status_validacao", "ativo"),
     ]);
 
     if (escolaRes.error || !escolaRes.data) {
@@ -61,27 +56,18 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Escola não está aceitando novas inscrições no momento" }, { status: 403 });
     }
 
-    if (anosRes.error || cursosRes.error || classesRes.error || turmasRes.error) throw new Error("Oferta académica indisponível");
+    if (anosRes.error || cursosRes.error || classesRes.error) throw new Error("Oferta académica indisponível");
     const anosLetivos = Array.isArray(anosRes.data) ? anosRes.data : [];
-    const fallbackAno = Number(anosLetivos.find((ano) => ano.ativo)?.ano ?? anosLetivos[0]?.ano);
-    const configuredAno = getAnoLetivoAdmissoesFromConfig(
-      escolaRes.data.config_portal_admissao,
-      fallbackAno
-    );
-    const activeAno = Number(configuredAno);
-    const selectedAnoLetivo = anosLetivos.find((ano) => Number(ano.ano) === activeAno) ?? anosLetivos[0] ?? null;
-    const modoPortalAdmissoes = getModoPortalAdmissoesFromConfig(escolaRes.data.config_portal_admissao);
-    const anoFormaisAberto = getAnoLetivoFormaisAbertasFromConfig(escolaRes.data.config_portal_admissao);
-    const anoAtivoReal = Number(anosLetivos.find((ano) => ano.ativo)?.ano);
-    const formalAberto = modoPortalAdmissoes !== "ingresso_imediato"
-      || anoFormaisAberto === activeAno
-      || (anoFormaisAberto === null && anoAtivoReal === activeAno);
-    const isPreCandidatura = modoPortalAdmissoes === "pre_candidatura_proximo_ano";
-    const turmasAtivas = (turmasRes.data || []).filter((turma) => {
-      if (isPreCandidatura) return false;
-      if (!Number.isFinite(activeAno)) return true;
-      return Number(turma.ano_letivo) === activeAno;
-    });
+    const active = anosLetivos.find(ano => ano.ativo)?.ano ?? null;
+    const intake = resolvePublicAdmissionCycle(escolaRes.data.config_portal_admissao, active, active ?? anosLetivos[0]?.ano ?? null);
+    const selectedAnoLetivo = anosLetivos.find(ano => ano.ano === intake.year) ?? null;
+    const modoPortalAdmissoes = intake.pre ? "pre_candidatura_proximo_ano" : "ingresso_imediato";
+    const formalAberto = intake.pre || (intake.open && selectedAnoLetivo !== null);
+    const turmasRes = intake.open && intake.year !== null
+      ? await supabase.from("turmas").select("curso_id, classe_id, turno")
+          .eq("escola_id", escolaId).eq("ano_letivo", intake.year).eq("status_validacao", "ativo")
+      : { data: [], error: null };
+    if (turmasRes.error) throw turmasRes.error;
     return NextResponse.json({
       ok: true,
       config: {
@@ -100,7 +86,7 @@ export async function GET(
       cursos: cursosRes.data || [],
       classes: classesRes.data || [],
         turmas: [], // Legacy field retained without internal data.
-        oferta: formalAberto ? publicAcademicOptions(turmasAtivas) : [],
+        oferta: formalAberto ? publicAcademicOptions(turmasRes.data ?? []) : [],
       },
     });
   } catch (err) {

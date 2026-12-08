@@ -1,3 +1,4 @@
+import { readPublicAdmissionCutover, resolvePublicAdmissionCycle } from "@/lib/admissoes/reserva";
 import { NextResponse } from "next/server";
 import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -73,14 +74,9 @@ export async function GET() {
     const config = school?.config_portal_admissao && typeof school.config_portal_admissao === "object"
       ? school.config_portal_admissao as Record<string, unknown>
       : {};
-    const mode = config.modo_portal_admissoes === "ingresso_imediato"
-      ? "ingresso_imediato"
-      : "pre_candidatura_proximo_ano";
-    const configuredAdmissionsYear = Number(config.ano_letivo_admissoes);
-    const formalAdmissionsOpen = Boolean(
-      nextYear && Number.isInteger(configuredAdmissionsYear) && configuredAdmissionsYear === nextYear
-        && (config.ano_letivo_formais_aberto === nextYear || mode === "ingresso_imediato"),
-    );
+    const publicCycle = resolvePublicAdmissionCycle(config, currentYear || null);
+    const mode = publicCycle.pre ? "pre_candidatura_proximo_ano" : "ingresso_imediato";
+    const formalAdmissionsOpen = publicCycle.open && publicCycle.year === nextYear;
     const readiness = readinessResult?.data ?? null;
     const readinessOk = Boolean(readiness?.ok && readiness?.badges?.curriculo_published_ok && readiness?.badges?.turmas_ok && readiness?.badges?.precos_ok);
     const rematriculaWindowOpen = Boolean(windowResult?.data);
@@ -153,8 +149,11 @@ export async function POST(request: Request) {
     const currentConfig = school?.config_portal_admissao && typeof school.config_portal_admissao === "object"
       ? school.config_portal_admissao as Record<string, unknown>
       : {};
-    const nextConfig = {
+    const scheduledPublicCutover = readPublicAdmissionCutover(currentConfig);
+    // A janela de rematrícula não antecipa o agendamento público já escolhido.
+    const nextConfig = scheduledPublicCutover?.year === ano_letivo ? currentConfig : {
       ...currentConfig,
+      public_admission_cutover: null,
       ano_letivo_admissoes: ano_letivo,
       ano_letivo_formais_aberto: ano_letivo,
       modo_portal_admissoes: "ingresso_imediato",
@@ -171,7 +170,8 @@ export async function POST(request: Request) {
     if (windowError) throw windowError;
 
     recordAuditServer({ escolaId, portal: "secretaria", acao: "ABRIR_INSCRICOES_E_REMATRICULAS", entity: "anos_letivos", entityId: targetYear.id, details: { ano_letivo, data_inicio, data_fim } }).catch(() => null);
-    return NextResponse.json({ ok: true, ano_letivo, data_inicio, data_fim, candidaturas_formais_abertas: true, rematriculas_abertas: true });
+    const publicCycle = resolvePublicAdmissionCycle(nextConfig, activeYear?.ano ?? null);
+    return NextResponse.json({ ok: true, ano_letivo, data_inicio, data_fim, candidaturas_formais_abertas: publicCycle.open && publicCycle.year === ano_letivo, rematriculas_abertas: true });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Erro interno" }, { status: 500 });
   }
