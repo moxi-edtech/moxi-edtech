@@ -138,11 +138,13 @@ test("Reconciliação Histórica aparece dentro de Operações Académicas nos t
     secretaria: "/escola/[escolaId]/secretaria/operacoes-academicas/reconciliacao-historica",
   } as const;
   for (const [role, expectedHref] of Object.entries(routes)) {
+    const expectedGroup = expectedHref.slice(0, -"/reconciliacao-historica".length);
     const item = sidebarConfig[role as keyof typeof routes]?.find(
-      (entry) => entry.label === "Operações Académicas" || entry.label === "Operações Acadêmicas"
+      (entry) => entry.href === expectedGroup
     );
     assert.ok(item, `grupo académico não encontrado no sidebar ${role}`);
-    const child = item.children?.find((entry) => entry.label === "Reconciliação Histórica");
+    assert.equal(item.label, role === "admin" ? "Académico" : role === "operacoes" ? "Operações Académicas" : "Operações Acadêmicas");
+    const child = item.children?.find((entry) => entry.label.toLocaleLowerCase("pt") === "reconciliação histórica");
     assert.ok(child, `subitem ausente no sidebar ${role}`);
     assert.equal(child.href, expectedHref);
     assert.equal(item.children?.filter((entry) => entry.href === expectedHref).length, 1);

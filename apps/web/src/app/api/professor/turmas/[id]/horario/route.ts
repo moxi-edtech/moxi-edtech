@@ -24,7 +24,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         p_escola_id: escolaId, p_ano_letivo_id: academicContext.anoLetivoId,
       });
       if (error) throw error;
-      return Array.isArray(data) && data.length <= 200 && data.some((row: {id:string})=>row.id===turmaId);
+      return Array.isArray(data) && data.length <= 200 && data.some((row: { id: string }) => row.id === turmaId);
     };
     const directionReply = async (body:object) => {
       if (direction && !(await stillDirected())) return NextResponse.json({ok:false,error:"Sem permissão"},{status:403,headers:{"Cache-Control":"private, no-store"}});
