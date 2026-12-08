@@ -27,7 +27,7 @@ const normalizeRole = (raw: unknown): UserRole | null => {
     admin_financeiro: "operacoes",
     admin_secretaria: "operacoes",
     admin_secretario: "operacoes",
-    diretor: "admin",
+    // Dedicated server-authorized director workspace; never infer an admin shell.
     secretaria: "secretaria",
     secretaria_financeiro: "secretaria",
     financeiro: "financeiro",

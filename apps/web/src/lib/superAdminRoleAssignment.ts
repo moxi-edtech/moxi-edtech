@@ -10,7 +10,7 @@ type EscolaUserPapel = Exclude<
 type ProfileRole = Database["public"]["Enums"]["user_role"];
 
 const LEGACY_PAPEL_MAP: Record<string, EscolaUserPapel> = {
-  diretor: "admin_escola",
+  // Director identities must use the canonical staff writer, not a legacy alias.
   administrador: "admin",
   secretario: "secretaria",
   coordenador: "admin_escola",
