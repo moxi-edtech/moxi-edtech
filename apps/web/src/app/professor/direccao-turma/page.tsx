@@ -5,15 +5,17 @@ import { useState } from "react";
 import { PortalDrawerNavigator } from "@/components/portal/ui/PortalDrawerNavigator";
 import { ProfessorTurmaRoster } from "@/components/professor/ProfessorTurmaRoster";
 import { usePathname } from "next/navigation";
-import { CalendarDays, MapPin, UsersRound } from "lucide-react";
+import { CalendarDays, CalendarCheck, MapPin, UsersRound } from "lucide-react";
 import { useProfessorDirection } from "@/components/professor/layout/ProfessorDirectionContext";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 
 export default function ProfessorDirectionPage() {
   const { state, reload } = useProfessorDirection();
   const escola = getEscolaParamFromPath(usePathname());
-  const [selected, setSelected] = useState<string | null>(null);
-  const turmaSeleccionada = state.status === "ready" ? state.items.find(item => item.id === selected) : undefined;
+  const [selected, setSelected] = useState<{ id: string; attendance: boolean } | null>(null);
+  const [open, setOpen] = useState(false);
+  const openClass = (id: string, attendance = false) => { setSelected({ id, attendance }); setOpen(true); };
+  const turmaSeleccionada = state.status === "ready" ? state.items.find(item => item.id === selected?.id) : undefined;
   const yearId = state.status === "ready" ? state.anoLetivoId : "";
   return <section className="space-y-5">
     <header>
@@ -35,11 +37,12 @@ export default function ProfessorDirectionPage() {
         {state.items.map(turma => <article key={turma.id} className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center gap-3"><UsersRound className="h-5 w-5 shrink-0 text-klasse-green" aria-hidden /><h2 className="text-base font-semibold">{turma.nome}</h2></div>
           <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><MapPin className="h-4 w-4" aria-hidden />{[turma.turno, turma.sala].filter(Boolean).join(" · ") || "Turno e sala por definir"}</p>
-          <button type="button" aria-haspopup="dialog" onClick={() => setSelected(turma.id)} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900"><UsersRound className="h-4 w-4" aria-hidden />Ver alunos</button>
+          <button type="button" aria-haspopup="dialog" onClick={() => openClass(turma.id)} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900"><UsersRound className="h-4 w-4" aria-hidden />Ver alunos</button>
+          <button type="button" aria-haspopup="dialog" onClick={() => openClass(turma.id, true)} className="ml-2 mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-medium"><CalendarCheck className="h-4 w-4" aria-hidden />Assiduidade</button>
         </article>)}
       </div>
       <Link href={buildPortalHref(escola, "/professor/calendario")} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium"><CalendarDays className="h-4 w-4" aria-hidden />Consultar calendário</Link>
       </>)}
-    {escola && turmaSeleccionada && <PortalDrawerNavigator key={JSON.stringify([escola, yearId, turmaSeleccionada.id])} open={true} onClose={() => setSelected(null)} onReopen={() => setSelected(turmaSeleccionada.id)} root={{ id: `direction:${escola}:${yearId}:${turmaSeleccionada.id}`, title: turmaSeleccionada.nome, description: "Alunos da turma", content: <ProfessorTurmaRoster turmaId={turmaSeleccionada.id} academicYearId={yearId} directionSchool={escola} /> }} />}
+    {escola && turmaSeleccionada && <PortalDrawerNavigator key={JSON.stringify([escola, yearId, turmaSeleccionada.id, selected?.attendance])} open={open} onClose={() => setOpen(false)} onReopen={() => setOpen(true)} root={{ id: `direction:${escola}:${yearId}:${turmaSeleccionada.id}:${selected?.attendance}`, title: turmaSeleccionada.nome, description: selected?.attendance ? "Assiduidade" : "Alunos da turma", content: <ProfessorTurmaRoster turmaId={turmaSeleccionada.id} academicYearId={yearId} directionSchool={escola} attendance={selected?.attendance} /> }} />}
   </section>;
 }
