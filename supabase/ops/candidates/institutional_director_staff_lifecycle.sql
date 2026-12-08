@@ -32,7 +32,7 @@ ALTER TABLE klasse_presence_private.institutional_staff_rollout ENABLE ROW LEVEL
 REVOKE ALL ON TABLE klasse_presence_private.institutional_staff_rollout FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION klasse_presence_private.require_institutional_staff_rollout_v1(p_school uuid,p_role text)
-RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $rollout$
 DECLARE allowed boolean;
 BEGIN
  IF p_role NOT IN ('diretor','diretor_pedagogico') OR p_role IS NULL THEN RETURN; END IF;
@@ -41,7 +41,7 @@ BEGIN
  IF allowed IS DISTINCT FROM true THEN
   RAISE EXCEPTION 'INSTITUTIONAL_STAFF_ROLLOUT_CLOSED' USING ERRCODE='42501';
  END IF;
-END $;
+END $rollout$;
 REVOKE ALL ON FUNCTION klasse_presence_private.require_institutional_staff_rollout_v1(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION klasse_presence_private.school_staff_authorized_v1(
