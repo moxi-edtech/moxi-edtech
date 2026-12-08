@@ -4,6 +4,7 @@ import { filterCurricularRoster } from "@/lib/academico/matricula-curricular";
 import { sortProfessorStudentRoster } from "@/lib/professor/sort-student-roster";
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
@@ -52,6 +53,8 @@ export async function GET(
 
     const direction = searchParams.get("scope") === "direccao";
     const attendance = searchParams.get("view") === "assiduidade";
+    const grades = searchParams.get("view") === "notas";
+    if (grades && !direction) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     if (attendance && !direction) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     // Direction grants only the generic class roster, never subject operations.
     if (direction && (disciplinaId || academicContext.status !== "ACTIVE" || academicContext.warnings?.length)) {
@@ -70,6 +73,33 @@ export async function GET(
 
     if (!direction && !hasAccess) {
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    }
+
+    // Individual grade projection: same class read boundary, no raw grade access.
+    if (grades) {
+      const matricula = z.string().uuid().safeParse(searchParams.get("matricula_id"));
+      if (!matricula.success) return NextResponse.json({ ok: false, error: "Matrícula inválida" }, { status: 400 });
+      const periods = await readVerifiedAcademicTrimesters(supabase, {
+        escolaId, anoLetivoId: academicContext.anoLetivoId,
+        yearBase: Number(academicContext.anoLetivoLabel.split("/")[0]),
+      });
+      const requested = searchParams.get("periodo_letivo_id");
+      const today = new Intl.DateTimeFormat("sv-SE", { timeZone: academicContext.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const period = requested ? requireVerifiedTrimester(periods, { id: requested })
+        : periods.find(p => Boolean(p.data_inicio && p.data_fim && today >= p.data_inicio && today <= p.data_fim));
+      const periodos = periods.map(p => ({ id: p.id, numero: p.numero }));
+      if (!period) return NextResponse.json({ ok: true, turmaId, matriculaId: matricula.data, periodoId: null, periodos, items: [] }, { headers: { "Cache-Control": "private, no-store" } });
+      const { data, error } = await (supabase as any).rpc("read_directed_student_grades", {
+        p_escola_id: escolaId, p_ano_letivo_id: academicContext.anoLetivoId,
+        p_turma_id: turmaId, p_matricula_id: matricula.data, p_periodo_letivo_id: period.id,
+      });
+      if (error) {
+        const status = error.code === "42501" ? 403 : error.code === "P0002" ? 404 : error.code === "22023" ? 400 : error.code === "40001" ? 409 : 503;
+        return NextResponse.json({ ok: false, error: "Não foi possível consultar as classificações." }, { status });
+      }
+      if (!Array.isArray(data) || data.length > 200)
+        return NextResponse.json({ ok: false, error: "Classificações incompletas." }, { status: 503 });
+      return NextResponse.json({ ok: true, turmaId, matriculaId: matricula.data, periodoId: period.id, periodos, items: data }, { headers: { "Cache-Control": "private, no-store" } });
     }
 
     let query = supabase
