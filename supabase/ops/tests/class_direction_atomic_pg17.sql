@@ -134,7 +134,7 @@ BEGIN
  IF has_column_privilege('authenticated','public.turmas','diretor_turma_id','UPDATE') THEN RAISE EXCEPTION 'direct write allowed'; END IF;
  IF has_function_privilege('anon','public.read_directed_class_overview(uuid,uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'anon overview RPC allowed'; END IF;
  IF has_function_privilege('anon','public.read_directed_student_grades(uuid,uuid,uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'anon grade RPC allowed'; END IF;
- IF has_table_privilege('authenticated','internal.mv_boletim_por_matricula','SELECT') THEN RAISE EXCEPTION 'private projection granted'; END IF;
+ IF has_table_privilege('authenticated',(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='internal' AND c.relname='mv_boletim_por_matricula'),'SELECT') THEN RAISE EXCEPTION 'private projection granted'; END IF;
  IF has_function_privilege('anon','public.set_class_director_atomic(uuid,uuid,uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'anon RPC allowed'; END IF;
 END $$;
 RESET ROLE;
