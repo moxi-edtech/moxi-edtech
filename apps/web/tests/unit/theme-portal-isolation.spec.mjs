@@ -109,7 +109,11 @@ test("legacy admissions URL opens institutional website and explicit CTA opens a
   assert.match(entry, /redirect\("\/escolas\/" \+ encodeURIComponent\(escolaSlug\)\)/);
   assert.doesNotMatch(entry, /AdmissionForm/);
   assert.match(landing, /const application = admission \+ "\/candidatar"/);
-  assert.match(landing, /href=\{application\}/);
+  assert.match(landing, /title: "Admissões",[^\n]+href: application/);
+  assert.match(landing, /href=\{href\} prefetch=\{false\}/);
+  assert.ok(landing.indexOf('id="instituicao"') < landing.indexOf('id="servicos"'));
+  assert.ok(landing.indexOf('id="oferta"') < landing.indexOf('id="servicos"'));
+  assert.match(landing, /href="#instituicao" className=\{primary\}/);
   assert.match(landing, /admission \+ "\/consultar"/);
 });
 
