@@ -5,6 +5,7 @@ import { assertEscolaAccessAndPermissions } from '@/lib/api/assertEscolaAccessAn
 import { PAPEL_GROUP_ESCOLA_ADMIN_SETUP } from '@/lib/permissions';
 import { buildBaseHorarioAssignments } from '@/lib/horarios/buildBaseHorarioAssignments';
 import type { Database } from '~types/supabase';
+import { instrumentSupabaseClient, withRequestTelemetry } from '@/lib/perf/requestTelemetry';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -31,26 +32,36 @@ const BodySchema = z.object({
   action: z.enum(['teachers', 'horarios']),
 });
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+type RouteContext = { params: Promise<{ id: string }> };
+
+export const POST = withRequestTelemetry<RouteContext>(
+  'setup/auto-resolve',
+  async (req, { params }, telemetry) => {
   try {
     const { id: requestedEscolaId } = await params;
-    const supabase = await supabaseServerTyped<Database>();
-    const { data: { user } } = await supabase.auth.getUser();
+    const supabase = instrumentSupabaseClient(await supabaseServerTyped<Database>(), telemetry);
 
-    if (!user) {
-      return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 });
-    }
-
-    const access = await assertEscolaAccessAndPermissions({
-      client: supabase as any,
-      userId: user.id,
-      requestedEscolaId,
-      allowedPapels: PAPEL_GROUP_ESCOLA_ADMIN_SETUP,
-      route: '/api/escola/[id]/admin/setup/auto-resolve',
+    telemetry.count('auth');
+    const auth = await telemetry.measure('auth', async (): Promise<{ response: Response } | { user: { id: string } }> => {
+      const { data: { user } } = await supabase.auth.getUser();
+      return user ? { user } : { response: NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 }) };
     });
-    if (!access.ok) {
-      return NextResponse.json({ ok: false, error: access.error, code: access.code }, { status: access.status });
-    }
+    if ('response' in auth) return auth.response;
+
+    const access = await telemetry.measure('access', async (): Promise<{ response: Response } | { escolaId: string }> => {
+      const result = await assertEscolaAccessAndPermissions({
+        client: supabase as any,
+        userId: auth.user.id,
+        requestedEscolaId,
+        allowedPapels: PAPEL_GROUP_ESCOLA_ADMIN_SETUP,
+        route: '/api/escola/[id]/admin/setup/auto-resolve',
+      });
+      if (!result.ok) {
+        return { response: NextResponse.json({ ok: false, error: result.error, code: result.code }, { status: result.status }) };
+      }
+      return { escolaId: result.escolaId };
+    });
+    if ('response' in access) return access.response;
     const escolaId = access.escolaId;
 
     const body = await req.json().catch(() => ({}));
@@ -60,6 +71,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const { action } = parsed.data;
+    telemetry.setMeta('action', action);
 
     if (action === 'teachers') {
       const { data, error } = await (supabase as any).rpc('auto_assign_school_teachers_by_specialty', {
@@ -84,6 +96,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         .eq('escola_id', escolaId);
 
       if (turmasErr) return NextResponse.json({ ok: false, error: turmasErr.message }, { status: 400 });
+      telemetry.setMeta('turmas', (turmas || []).length);
 
       let createdCount = 0;
       const details: string[] = [];
@@ -245,4 +258,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const message = err instanceof Error ? err.message : 'Erro interno';
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
-}
+  },
+);
