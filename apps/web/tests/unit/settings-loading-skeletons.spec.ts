@@ -58,7 +58,7 @@ test("four settings routes render skeletons instead of tiny spinners while loadi
     assert.ok(code.includes("loading ? ("), path);
   }
   const calendar = source(base + "calendario/page.tsx");
-  assert.match(calendar, /disabled=\{loading \|\| saving\}/);
+  assert.match(calendar, /disabled=\{loading \|\| saving \|\| !anoLetivo\?\.ativo \|\| !hasDeadlineChanges\}/);
   assert.match(calendar, /loading \? \(\s*<CalendarSettingsSkeleton/);
   assert.match(calendar, /periodos\.length === 0 \? \(/);
   assert.doesNotMatch(calendar, /handleCloneStructure|handleCreateManualYear|handleApplyOfficialTemplate/);

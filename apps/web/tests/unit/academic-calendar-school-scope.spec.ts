@@ -32,3 +32,19 @@ test("selector rejects unavailable URL ids and never reuses options from a diffe
   assert.match(selector, /controller\.abort\(\)/);
   assert.doesNotMatch(selector, /currentLabel|calendario_templates/);
 });
+
+test("calendar settings only display the active year and save changed deadlines", () => {
+  const calendar = source("app/escola/[id]/(portal)/admin/configuracoes/calendario/page.tsx");
+  assert.match(calendar, /\.eq\("escola_id", escolaUuid\)\.eq\("ativo", true\)\.maybeSingle\(\)/);
+  assert.match(calendar, /fetchPeriodosLetivos\(escolaParam, activeYear.id\)/);
+  assert.doesNotMatch(calendar, /selectedAnoId|anosDisponiveis|handleAnoChange/);
+  assert.match(calendar, /!hasDeadlineChanges/);
+  assert.match(calendar, /Guardar prazos de lançamento de notas/);
+});
+
+test("retired year upsert cannot invoke the generic setup writer", () => {
+  const route = source("app/api/escola/[id]/admin/ano-letivo/upsert/route.ts");
+  assert.match(route, /ACADEMIC_YEAR_CONTROLLED_WRITE_REQUIRED/);
+  assert.match(route, /status: 410/);
+  assert.doesNotMatch(route, /\.rpc\(|\.from\(|setup_active_ano_letivo/);
+});
