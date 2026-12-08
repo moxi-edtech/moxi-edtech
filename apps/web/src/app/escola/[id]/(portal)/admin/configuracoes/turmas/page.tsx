@@ -25,6 +25,7 @@ import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLo
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { getOperationalBlockerLink } from "@/lib/setupStateClient";
+import { buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
 type Curso = { id: string; nome: string };
@@ -158,7 +159,7 @@ export default function TurmasConfiguracoesPage() {
   const pathname = usePathname();
   const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
   const base = portalHref(baseRaw);
-  const { success, error, warning, toast: rawToast, dismiss } = useToast();
+  const { success, error, toast: rawToast, dismiss } = useToast();
   const confirm = useConfirm();
   const menuItems = buildConfigMenuItems(base);
 
@@ -478,7 +479,6 @@ export default function TurmasConfiguracoesPage() {
 
   const buildPublishSyncMessage = (json: any) => {
     const syncInfo = json?.sync_turmas;
-    const turmasAfetadas = Number(syncInfo?.turmas_afetadas ?? 0);
     const existingSync = json?.sync_existing_turmas;
     const existingSyncExecuted = Boolean(existingSync?.executed);
     const existingSyncInserted = Number(existingSync?.inserted ?? 0);
@@ -487,10 +487,10 @@ export default function TurmasConfiguracoesPage() {
     const draftScheduleCount = Number(json?.silent_schedule?.draft_turmas?.length ?? 0);
 
     const baseMessage = syncInfo
-      ? `Sincronização: ${syncInfo?.rebuild_executado ? "rebuild executado" : "sem rebuild"} · turmas afetadas: ${turmasAfetadas}.`
+      ? "As turmas existentes foram preservadas."
       : "";
     const syncMessage = existingSyncExecuted
-      ? `${baseMessage}${baseMessage ? " " : ""}Turmas existentes: ${existingSyncInserted} vínculo(s) criado(s), ${existingSyncUpdated} actualizado(s).`
+      ? `${baseMessage}${baseMessage ? " " : ""}Disciplinas nas turmas: ${existingSyncInserted} adicionada(s), ${existingSyncUpdated} actualizada(s).`
       : baseMessage;
     const scheduleMessage = draftScheduleCount > 0
       ? `${syncMessage ? `${syncMessage} ` : ""}Proposta de horário criada para ${draftScheduleCount} turma(s); revise antes de publicar.`
@@ -529,15 +529,11 @@ export default function TurmasConfiguracoesPage() {
       const res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-        body: JSON.stringify({
+        body: JSON.stringify(buildSelfServicePublicationRequest({
           cursoId: selectedCursoId,
           anoLetivoId: selectedCurriculo.ano_letivo_id,
           version: selectedCurriculo.version,
-          rebuildTurmas: false,
-          confirmNoRebuildWithExistingTurmas: true,
-          autoGenerateTurmas: false,
-          bulk: true,
-        }),
+        })),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.ok === false) {
@@ -1065,38 +1061,16 @@ export default function TurmasConfiguracoesPage() {
                 setModalActionLoading(true);
                 const idempotencyKey = crypto.randomUUID();
                 try {
-                  const buildPublishBody = (confirmNoRebuildWithExistingTurmas: boolean) => ({
-                    cursoId: selectedCursoId,
-                    anoLetivoId: selectedCurriculo.ano_letivo_id,
-                    version: selectedCurriculo.version,
-                    rebuildTurmas: false,
-                    confirmNoRebuildWithExistingTurmas,
-                    bulk: true,
-                  });
-
-                  let res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
+                  const res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-                    body: JSON.stringify(buildPublishBody(false)),
+                    body: JSON.stringify(buildSelfServicePublicationRequest({
+                      cursoId: selectedCursoId,
+                      anoLetivoId: selectedCurriculo.ano_letivo_id,
+                      version: selectedCurriculo.version,
+                    })),
                   });
-                  let json = await res.json().catch(() => null);
-                  if (json?.code === "CURRICULO_REBUILD_CONFIRM_REQUIRED") {
-                    const existing = Number(json?.details?.existing_turmas ?? 0);
-                    const confirmed = await confirm({
-                      title: "Publicar sem reconstruir turmas",
-                      message: existing > 0
-                        ? `Existem ${existing} turma(s) já criada(s). A publicação irá sincronizar novas disciplinas sem apagar ou reconstruir as turmas existentes. Deseja continuar?`
-                        : "Existem turmas já criadas. A publicação irá sincronizar novas disciplinas sem reconstruir as turmas. Deseja continuar?",
-                      confirmLabel: "Publicar e sincronizar",
-                    });
-                    if (!confirmed) return;
-                    res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-                      body: JSON.stringify(buildPublishBody(true)),
-                    });
-                    json = await res.json().catch(() => null);
-                  }
+                  const json = await res.json().catch(() => null);
                   if (!res.ok || json?.ok === false) {
                     throw new Error(json?.error || "Falha ao publicar currículo.");
                   }
@@ -1411,20 +1385,6 @@ export default function TurmasConfiguracoesPage() {
               <p className="font-semibold">Horários</p>
               <p className="mt-1">Se houver alterações nos horários, reveja as propostas antes de as publicar.</p>
             </div>
-            <div className="rounded-xl border border-border bg-card p-4 text-xs">
-              <p className="font-semibold text-foreground">Impacto estimado</p>
-              <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div className="rounded-lg border border-border px-3 py-2">
-                  Turmas afetadas: {impact.turmas ?? "-"}
-                </div>
-                <div className="rounded-lg border border-border px-3 py-2">
-                  Alunos afetados: {impact.alunos ?? "-"}
-                </div>
-                <div className="rounded-lg border border-border px-3 py-2">
-                  Professores: {impact.professores ?? "-"}
-                </div>
-              </div>
-            </div>
           </div>
         </ModalShell>
       )}
@@ -1674,7 +1634,6 @@ export default function TurmasConfiguracoesPage() {
         onClose={() => setDisciplinaModalOpen(false)}
         onSave={handleSaveDisciplina}
         onQuickSave={handleQuickSaveDisciplina}
-        onDelete={disciplinaModalMode === "edit" ? handleDeleteDisciplina : undefined}
       />
     </ConfigSystemShell>
   );
