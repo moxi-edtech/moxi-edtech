@@ -82,12 +82,14 @@ export default function AppShell({
   hideSidebarOnMobile = false,
   canManageConnect = false,
   canManageSecretaries = false,
+  canDirectClass = false,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
   hideSidebarOnMobile?: boolean;
   canManageConnect?: boolean;
   canManageSecretaries?: boolean;
+  canDirectClass?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -190,6 +192,11 @@ export default function AppShell({
       (item.href !== "/escola/[escolaId]/operacoes/funcionarios" || canManageSecretaries)
     );
     
+    if (navRole === "professor" && canDirectClass) {
+      const direction: NavItem = { href: "/escola/[escolaId]/professor/direccao-turma", label: "Direcção de turma", icon: "UsersRound" };
+      items = [...items.slice(0, -1), direction, ...items.slice(-1)];
+    }
+
     if (
       navRole === "admin" ||
       navRole === "operacoes" ||
@@ -251,7 +258,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, showReceivingBadge, receivingCount, receivingPath]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canDirectClass, showReceivingBadge, receivingCount, receivingPath]);
 
   useEffect(() => {
     if (!navEscolaId) return;
@@ -381,7 +388,9 @@ export default function AppShell({
   }, [navRole]);
 
 
-  const topbarLabels = navRole ? TOPBAR_LABELS[navRole] : null;
+  const topbarLabels = navRole === "professor" && canDirectClass
+    ? { title: "Professor", subtitle: "Director de turma" }
+    : navRole ? TOPBAR_LABELS[navRole] : null;
   const isPrintView = safePathname.includes("/print");
   const isWidePage = isWidePortalPage(safePathname);
   // Operations is a portal, not an authorization role. The client-side
