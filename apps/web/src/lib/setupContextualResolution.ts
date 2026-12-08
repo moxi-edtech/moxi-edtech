@@ -1,0 +1,39 @@
+export type ResolutionKind = "prices" | "banking" | "evaluation" | "academic";
+export function contextualResolution(code?: string): ResolutionKind | null {
+  switch (code) {
+    case "FINANCE_START_PENDING":
+    case "FINANCE_ZERO_PRICE_REVIEW":
+    case "FINANCE_PRICING_MISSING": return "prices";
+    case "FINANCE_IBAN_MISSING": return "banking";
+    case "NO_AVALIACAO_MODEL":
+    case "ACADEMIC_EVALUATION_MISSING": return "evaluation";
+    case "CONFIGURE_ANO_LETIVO":
+    case "NO_ACTIVE_ANO_LETIVO":
+    case "PERIODOS_INVALID":
+    case "PERIODOS_OVERLAP":
+    case "PESOS_NOT_100":
+    case "ACADEMIC_YEAR_MISSING":
+    case "ACADEMIC_PERIODS_INVALID":
+    case "NO_CURRICULO_DRAFT":
+    case "NO_CURRICULO_PUBLISHED":
+    case "NO_TURMAS":
+    case "TURMAS_MISSING_DISCIPLINAS":
+    case "ACADEMIC_OFFER_CURRICULUM_MISSING":
+    case "ACADEMIC_CURRICULUM_UNPUBLISHED":
+    case "ACADEMIC_TURMAS_INVALID":
+    case "ONBOARDING_NOT_FINISHED": return "academic";
+    default: return null;
+  }
+}
+export function academicResolutionStep(code?: string): number {
+  switch (code) {
+    case "NO_CURRICULO_DRAFT":
+    case "NO_CURRICULO_PUBLISHED":
+    case "ACADEMIC_OFFER_CURRICULUM_MISSING":
+    case "ACADEMIC_CURRICULUM_UNPUBLISHED": return 3;
+    case "NO_TURMAS":
+    case "TURMAS_MISSING_DISCIPLINAS":
+    case "ACADEMIC_TURMAS_INVALID": return 5;
+    default: return 1;
+  }
+}

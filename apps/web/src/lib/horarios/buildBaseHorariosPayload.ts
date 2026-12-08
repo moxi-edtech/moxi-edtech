@@ -129,3 +129,15 @@ export function buildBaseHorariosPayload(
 
   return { turmas };
 }
+
+/** Preparation is not a publication guarantee: the writer revalidates the plan. */
+export function summarizeBaseHorarios(prepared: PreparedBaseHorarios, payload: BaseHorariosBulkPayload) {
+  const published = new Set(prepared.published_turma_ids ?? []);
+  const candidates = (prepared.turmas ?? []).filter(t => !published.has(t.id));
+  const generated = new Set(payload.turmas.map(t => t.turma_id));
+  return {
+    pending: candidates.length,
+    prepared: candidates.filter(t => generated.has(t.id)).length,
+    review: candidates.filter(t => !generated.has(t.id)).map(t => ({ id: t.id, nome: t.nome })),
+  };
+}
