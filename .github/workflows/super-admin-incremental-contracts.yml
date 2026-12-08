@@ -13,6 +13,9 @@ on:
       - 'supabase/ops/tests/crm_email_notifications_contract.sql'
       - 'supabase/ops/tests/run_crm_email_notifications_contract.sh'
       - 'scripts/ci/verify-crm-email-incremental-scope.py'
+      - '.githooks/pre-push'
+      - 'scripts/check-no-secrets.sh'
+      - 'scripts/check-no-secrets.test.mjs'
       - '.github/workflows/klasse-connect-full-schema.yml'
       - '.github/workflows/super-admin-diagnostics-full-schema.yml'
       - 'supabase/ops/tests/run_crm_commercial_workflow_contract.sh'
@@ -210,5 +213,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci/verify-crm-email-incremental-scope.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify secret scanner including merge resolutions
+        run: node --test scripts/check-no-secrets.test.mjs
       - name: Verify transactional CRM email queue and concurrent claim
         run: bash supabase/ops/tests/run_crm_email_notifications_contract.sh

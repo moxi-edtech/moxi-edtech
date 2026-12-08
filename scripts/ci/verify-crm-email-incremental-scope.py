@@ -20,6 +20,9 @@ allowed = set([
     "apps/web/tests/unit/crm-email-notifications.spec.ts",
     "docs/crm-email-notifications.md",
     "scripts/ci/verify-crm-email-incremental-scope.py",
+    ".githooks/pre-push",
+    "scripts/check-no-secrets.sh",
+    "scripts/check-no-secrets.test.mjs",
     "supabase/migrations/20280125000300_crm_email_notifications.sql",
     "supabase/ops/tests/crm_email_notifications_contract.sql",
     "supabase/ops/tests/run_crm_email_notifications_contract.sh"

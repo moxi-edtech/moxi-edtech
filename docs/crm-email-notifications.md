@@ -42,3 +42,7 @@ e provisionamento não fazem parte desta primeira entrega.
 
 A integração com o fornecedor e a entrega na caixa real exigem homologação
 após configuração. Não criar nova conta, credencial ou subscrição.
+
+### Reconciliação com main
+
+O hook de segurança valida a ponta de main anunciada pelo próprio destino do push antes de excluir histórico comum já publicado. O diff da resolução do merge continua a ser inspeccionado, sem alterar regex nem allowlists. Se a verificação remota falhar, permanece a varredura original. Testes de segredos sintéticos novos e de resoluções de merge são obrigatórios no CI.
