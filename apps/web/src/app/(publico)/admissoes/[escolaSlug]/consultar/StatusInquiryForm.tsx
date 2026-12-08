@@ -411,7 +411,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
                   <div className="h-12 w-12 rounded-full bg-slate-200 flex items-center justify-center text-slate-500">
                     <Lock size={20} />
                   </div>
-                  <h4 className="font-black text-slate-900">Confirme o contacto do encarregado</h4>
+                  <h4 className="font-black text-foreground">Confirme o contacto do encarregado</h4>
                   <p className="text-sm text-slate-500 max-w-xs">
                     {basicData.email_mask
                       ? "Use o telefone ou e-mail indicado no pedido."
