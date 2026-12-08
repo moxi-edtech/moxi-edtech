@@ -140,19 +140,24 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
           })
         : Promise.resolve([]),
       disciplinaCatalogIdsFromDiscRes.length
-        ? supabase
-            .from('turma_disciplinas_professores')
-            .select(timetableView ? 'turma_id, disciplina_id, professor_id' : 'turma_id, disciplina_id, professor_id, horarios, planejamento')
-            .eq('escola_id', escolaId)
-            .eq('turma_id', turmaId)
-            .in('disciplina_id', disciplinaCatalogIdsFromDiscRes)
+        ? timetableView
+          ? supabase
+              .from('turma_disciplinas_professores')
+              .select('turma_id, disciplina_id, professor_id')
+              .eq('escola_id', escolaId)
+              .eq('turma_id', turmaId)
+              .in('disciplina_id', disciplinaCatalogIdsFromDiscRes)
+          : supabase
+              .from('turma_disciplinas_professores')
+              .select('turma_id, disciplina_id, professor_id, horarios, planejamento')
+              .eq('escola_id', escolaId)
+              .eq('turma_id', turmaId)
+              .in('disciplina_id', disciplinaCatalogIdsFromDiscRes)
         : Promise.resolve({
             data: [] as Array<{
               turma_id: string | null
               disciplina_id: string | null
               professor_id: string | null
-              horarios: any
-              planejamento: any
             }>,
           }),
     ])
@@ -263,19 +268,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const unresolvedCount = professorIds.filter(id => !profRowById.has(id)).length
     if (unresolvedCount) console.warn({ event: 'academico.disciplinas_read', request_id: requestId, ...scope, stage: 'professor_enrichment', error_code: 'PROFESSOR_METADATA_UNAVAILABLE', count: unresolvedCount })
 
-    const assignmentByDisciplina = new Map<
-      string,
-      { professor_id: string | null; horarios: any; planejamento: any }
-    >()
-    for (const row of (tdpRows || [])) {
-      if (!row.turma_id || !row.disciplina_id) continue
-      assignmentByDisciplina.set(`${row.turma_id}:${row.disciplina_id}`, {
-        professor_id: row.professor_id ?? null,
-        horarios: (row as any).horarios ?? null,
-        planejamento: (row as any).planejamento ?? null,
-      })
-    }
-
     // Occupancy belongs to the scoped offering, not to the optional profile lookup.
     // A historic matrix attached to the same class must not hide an existing owner.
     const { owners: ownersBySubject, conflicts } = resolveSubjectOwners([
@@ -332,6 +324,19 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       // No linkage counts, grades, attendance or extra timetable scan on this read.
       const items = filteredRows.map(projectAssignment)
       return NextResponse.json({ ok: true, items, total: items.length }, { headers })
+    }
+
+    const assignmentByDisciplina = new Map<
+      string,
+      { professor_id: string | null; horarios: unknown; planejamento: unknown }
+    >()
+    for (const row of (tdpRows || [])) {
+      if (!row.turma_id || !row.disciplina_id) continue
+      assignmentByDisciplina.set(`${row.turma_id}:${row.disciplina_id}`, {
+        professor_id: row.professor_id ?? null,
+        horarios: 'horarios' in row ? row.horarios ?? null : null,
+        planejamento: 'planejamento' in row ? row.planejamento ?? null : null,
+      })
     }
 
     // Simple linkage checks per assignment (prefer FK columns when available)
