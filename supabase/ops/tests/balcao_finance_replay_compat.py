@@ -713,3 +713,24 @@ stage_profile_return_contract("20261128020002_fix_tenant_profiles_by_ids_role_ca
 stage_profile_return_contract("20280126000200_school_staff_effective_read_scope.sql",
     "14051f08f6cc805fb9901182833932a8191ff87a966c54cb21f4ec9a39d3dd35",
     "numero_login", "numero_processo_login")
+
+# The timetable synchronization migration was versioned before its declared
+# dependencies. Move the WHOLE, unmodified migration in the disposable
+# directory, after publication guards and workload accounting and before
+# the January advisory-workload successor. Do not manufacture tables, skip
+# the prerequisite DO, or install partial/disabled triggers or policies.
+sync_source = root / "20261130181901_teacher_timetable_sync.sql"
+sync_target = root / "20271204034100_ci_only_teacher_timetable_sync.sql"
+sync_digest = "50e1d1f3eb0c9ee211fab2096763f37d8267f845646a3a497dfee87e13003742"
+sync_dependencies = {
+    "20271204031100_horarios_publication_guard.sql": "40c42b1eca6b16fa831e440583a769fc335ecf56d2b27f73b907b3913dda3fb7",
+    "20271204034000_teacher_workload_docencia.sql": "89966583903bd6858ade95c69190422079c610d973325754d12b4c218e18192c",
+}
+assert hashlib.sha256(sync_source.read_bytes()).hexdigest() == sync_digest
+for dependency, digest in sync_dependencies.items():
+    assert hashlib.sha256((root / dependency).read_bytes()).hexdigest() == digest, dependency
+assert not list(root.glob("20271204034100_*")), "Disposable timetable version collision"
+assert "20271204034000" < "20271204034100" < "20280108000000"
+sync_source.rename(sync_target)
+assert hashlib.sha256(sync_target.read_bytes()).hexdigest() == sync_digest
+print("STAGED-COMPAT timetable synchronization deferred byte-for-byte until publication and workload prerequisites")
