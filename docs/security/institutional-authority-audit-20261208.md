@@ -113,3 +113,61 @@ SELECT count(*),count(*) FILTER (WHERE active) FROM cron.job;
 ```
 
 Veredicto: GO para reconciliação técnica de #550 e desenho de gates, NO-GO para activação dos cargos ou alterações de grants em produção. Auditoria não exaustiva: falta inventário integral das rotas/RPCs e políticas, comparação de corpos/hashes das migrations, schema de homologação, teste autenticado real, Storage/Realtime, cron detalhado, CI e desempenho. Nenhuma mutação funcional efectuada.
+
+
+## 8. Segunda revisão independente — 08/12/2026
+
+Baseline main e produção reconfirmados, sem mudança de SHA. Apenas SELECT e leitura GitHub. Esta revisão complementa e qualifica o veredicto anterior; não constitui homologação de segurança.
+
+### Achados novos e prioridade
+
+| ID | Prioridade | Evidência observada | Acção/gate |
+|---|---|---|---|
+| IA-01 | P0 | `formacao-comprovativos`: bucket public=true, 6 objectos, política INSERT anon/authenticated sem filtro de escola; DELETE por membership sem papel. | Tratar em frente de privacidade própria. Classificar objectos sem divulgar conteúdo; validar clientes, trocar para acesso privado autorizado e upload com escopo/rate limit; considerar URLs já divulgadas e cache. Não assumir incidente confirmado. |
+| IA-02 | P0 | `candidaturas`: bucket privado, 10 objectos; SELECT e DELETE TO public aceitam membership escolar sem cargo; INSERT público apenas por bucket. | Testar aluno/professor/secretaria, paths e políticas combinadas; upload público deve ter contrato de candidatura, limite, validação e prevenção de abuso. Não quebrar página pública. |
+| IA-03 | P0 | `has_access_to_escola_fast` usa membership OU profiles.current_escola_id/escola_id. `current_tenant_escola_id` retorna claim antes de validar vínculo. | Remover uso como autorização viva, preservar resolução de contexto. Testar perfil órfão, sessão antiga, troca de tenant, revogação e reads baseados apenas em tenant. |
+| IA-04 | P0 | #550 candidato de lifecycle adiciona enum `diretor` e `diretor_pedagogico`, não `diretor_geral`. `institutional-staff.ts` usa os mesmos nomes. | Decisão de produto pendente: recomendação de identificador explícito diretor_geral; não redefinir silenciosamente o alias legado nem introduzir um terceiro cargo institucional. Reconciliar enum, CHECK, normalização, Auth, writers, UI e RLS. |
+| IA-05 | P0 | 659 funções SECURITY DEFINER em public; 421 com EXECUTE efectivo para authenticated; 47 para anon (incluindo RPCs públicas legítimas e funções trigger). | Inventário por assinatura, tipo de retorno, owner, search_path, grants directos/herdados, exposição API, chamadas encadeadas, autoridade de actor e escola, sessão e efeito. Contagem não equivale a 47 vulnerabilidades. |
+| IA-06 | P0 | Única view public com SELECT concedido a anon/authenticated sem security_invoker=true: vw_boletim_por_matricula (authenticated, security_invoker=false, security_barrier=true). Tem filtros explícitos de escola e helpers de grade; lê MV interna. | Não mudar para invoker cegamente. Homologar fronteira da view, helpers, grants da MV e sessão revogada; distinguir consulta agregada, nominal, publicação e export. Helper grade_staff inclui diretor_pedagogico e papéis legados, não diretor_geral. |
+| IA-07 | P0 | Homologação PG17.12, 45 entradas ledger, última 20280127000600; produção PG17.6, 893 entradas, última 20280128000200. Ambas têm 362 políticas klasse_live_session_guard e não têm RPC public.klasse_institutional_membership_authority(uuid). | Verificar baseline/manifest da homologação, reconciliar incrementalmente definições, grants e migrations recentes; contagem diferente não demonstra schema incompleto por si só. Nunca replay histórico. |
+| IA-08 | P1 | Oito tabelas em supabase_realtime: admin_activity_events, atividade_entregas, atividades_pedagogicas, aula_eventos, aulas, notificacoes, outbox_notificacoes, planos_aula. Todas têm RLS e guarda de sessão restritiva. | Testar socket já aberto após revogação, mudança de escola e cargo; eventos DELETE, canais broadcast/presence e payload mínimo. Não adicionar subscrições; medir custo. |
+| IA-09 | P1 | RPC curriculo_create_avaliacoes_for_turmas é INVOKER e verifica tenant, user_has_role_in_school, ano activo; EXECUTE anon permanece, mas corpo rejeita ausência de contexto/autorização normal. | Reclassificar achado original: grant excessivo a rever, não bypass anónimo confirmado; testar chamada anónima e remover grant se não necessário. Guard continua amplo para papéis administrativos. |
+| IA-10 | P1 | Cron: 52 jobs, 46 activos, 2 activos com schedule a cada minuto/segundos segundo filtro textual. | Inventariar actors/owners e funções dos jobs, idempotência, limites de tenant, sobreposição e latência real; sem alterar frequência nesta revisão. |
+
+### Controlos positivos
+
+- Nenhuma tabela regular/particionada no schema public com SELECT para anon/authenticated e RLS desactivado foi encontrada. Nenhuma tabela public com RLS e SELECT para authenticated sem política denominada klasse_live_session_guard foi encontrada; a consulta por nome não comprova semântica/restritividade de todas as políticas.
+- Storage.objects possui guarda de sessão RESTRICTIVE para authenticated; isso não torna buckets públicos privados. Há guardas adicionais para comprovativos de propinas/assinatura e pautas oficiais. Rever composição permissiva/restritiva por bucket, não apenas política individual.
+- `escola_usuarios` é uma view de `escola_users` filtrada pelo membership do actor. Logo não é uma segunda tabela de vínculos; corrigir interpretação do caminho legado. `is_membro_escola` consulta essa view; rever semântica e permissões, sem duplicar fonte.
+- `is_super_admin` e `is_global_admin` instalados verificam profiles.role e deleted_at por auth.uid(), não apenas claims. A cobertura de sessão dos consumidores ainda precisa de teste.
+- #550 candidato authority.server.ts declara sem cache, sem fallback de profile e usa RPC de projecção. Lifecycle candidato reutiliza writers, tem gate por escola, revoga sessões em troca de papel/suspensão. Validar limites de actor e caminhos de serviço antes de integrar.
+
+### Gates adicionais de aceitação
+
+1. Matriz de operações por cargo e domínio, incluindo leitura nominal/agregada, CSV/PDF, pesquisa, signed URL, notificações, storage, Realtime, jobs e RPCs indirectas; instituição K12 e Formação não podem herdar permissões inadvertidamente.
+2. Verificar actor no servidor antes de service_role; testar escalada via argumentos p_actor_id, autoridade de delegação, destino do cargo, chamadas internas e mudança concorrente. Não confiar em flag de sessão manipulável.
+3. Provar revogação de sessão e vínculo em REST, Next.js, RPC, view, Storage e conexão Realtime já aberta; considerar validade residual de signed URLs e caches HTTP.
+4. Usar homologação incremental reconciliada e duas escolas de teste; comparar esquema efectivo, função por assinatura e grants, não só nomes no ledger.
+5. Separar contenção de privacidade IA-01/IA-02 da evolução institucional. Não atrasar triagem de exposição potencial até o merge #550; qualquer alteração funcional exige validação dos consumidores e autorização.
+6. Verificar a autoridade real de cada rota e escritor, role transitions/rollback e CI integral. Nenhum resultado de teste HTTP/Storage/socket, advisors ou benchmark foi produzido nesta revisão.
+
+### Consultas de reprodução adicionais
+
+```sql
+SELECT count(*) AS total,
+ count(*) FILTER(WHERE has_function_privilege('anon',p.oid,'EXECUTE')) AS anon,
+ count(*) FILTER(WHERE has_function_privilege('authenticated',p.oid,'EXECUTE')) AS authenticated
+FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='public' AND p.prosecdef;
+SELECT id,public FROM storage.buckets ORDER BY id;
+SELECT bucket_id,count(*) FROM storage.objects
+WHERE bucket_id IN ('formacao-comprovativos','candidaturas') GROUP BY bucket_id;
+SELECT policyname,cmd,permissive,roles,qual,with_check
+FROM pg_policies WHERE schemaname='storage' AND tablename='objects';
+SELECT schemaname,tablename FROM pg_publication_tables WHERE pubname='supabase_realtime';
+SELECT pg_get_viewdef('public.vw_boletim_por_matricula'::regclass,true);
+SELECT current_setting('server_version'),max(version),count(*)
+FROM supabase_migrations.schema_migrations;
+```
+
+Veredicto revisto: GO para reconciliação da #550 com gates fechados e triagem de privacidade; NO-GO para activação institucional ou declaração de auditoria completa. Não foi alterado código funcional, dados, schema, políticas, buckets ou produção. Não foram acedidos ficheiros de alunos/financeiros. A revisão é de catálogo e código dirigido, não pentest exaustivo.
