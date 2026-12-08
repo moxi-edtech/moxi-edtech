@@ -2,6 +2,7 @@
 
 import { CheckCircle2, ChevronRight, GraduationCap, LockKeyhole, CalendarDays } from "lucide-react";
 import type { RematriculaCardState, TurmaOption } from "@/hooks/useRematriculaBalcao";
+import { MedActivityPlanDetails } from "@/components/portal/ui/MedActivityPlanDetails";
 import type { RaaBalcaoTimeline } from "@/lib/rematricula/raa-balcao-timeline";
 import { nextAcademicActionForBalcao, pendingSubjectsActionForBalcao } from "@/lib/rematricula/raa-balcao-next-action";
 import { raaBalcaoPlan, raaBalcaoEffectiveStatus } from "@/lib/rematricula/raa-balcao-resolution";
@@ -214,6 +215,7 @@ export function RematriculaWorkspaceHeader({
               </p>
             )}
           </div>
+          {timeline.planoActividades&&<div className="mt-3"><MedActivityPlanDetails plans={[timeline.planoActividades]}/></div>}
         </details>
       )}
 

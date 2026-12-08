@@ -1,3 +1,4 @@
+import { projectMedActivityPlan } from "@/lib/academic-calendar/med-activity-plan";
 import { printAssessmentCalendar,parseAssessmentPrintTerm,assessmentPrintError } from "@/lib/academico/assessment-calendar-print-server";
 import { NextResponse } from "next/server";
 import { readPublishedAssessmentEvents } from "@/lib/academico/published-assessment-events";
@@ -126,7 +127,7 @@ export async function GET(req: Request) {
     const merged = [...visible, ...assessments]
       .sort((a, b) => a.data_inicio.localeCompare(b.data_inicio) || a.id.localeCompare(b.id));
 
-    return NextResponse.json({ ok: true, items: merged.slice(0, 100) }, {
+    return NextResponse.json({ ok: true, items: merged.slice(0, 100), plano_actividades:annualProfile?projectMedActivityPlan(annualProfile,{gradeCode:turmaGrade,isExamClass}):null }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (cause: unknown) {

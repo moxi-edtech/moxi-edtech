@@ -1,3 +1,4 @@
+import { projectMedActivityPlan, type MedActivityPlan } from "@/lib/academic-calendar/med-activity-plan";
 import { readAnnualMedCalendarProfiles, selectAnnualMedEvents } from "@/lib/academic-calendar/annual-med-profile-reader";
 import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
 import { readTeacherAssignments } from "@/lib/professor/read-teacher-assignments";
@@ -200,6 +201,7 @@ export async function GET(req: Request) {
     }>;
     if(scopedEvents.length>=500)throw new CalendarEventScopeError("CALENDAR_INVALID_SCOPE","Lista de eventos incompleta.");
     const acceptedIds=new Set<string>();
+    const activityPlans:MedActivityPlan[]=[];
     if(profiles){
       const distinctClasses=new Map<string,{curso_id:string;classe_num:number|null;is_classe_exame:boolean|null}>();
       for(const turma of teacherClasses)distinctClasses.set(JSON.stringify([turma.curso_id,turma.classe_num,turma.is_classe_exame]),turma);
@@ -207,6 +209,7 @@ export async function GET(req: Request) {
       for(const turma of distinctClasses.values()){
         const row=profiles.get(turma.curso_id);
         if(!row)throw new CalendarEventScopeError("CALENDAR_COURSE_NOT_MAPPED","Perfil oficial não encontrado.");
+        activityPlans.push(projectMedActivityPlan(row,{gradeCode:turma.classe_num==null?null:String(turma.classe_num),isExamClass:turma.is_classe_exame===true},today));
         for(const event of selectAnnualMedEvents(official,row,turma.classe_num==null?null:String(turma.classe_num),turma.is_classe_exame===true))acceptedIds.add(event.id);
       }
     }
@@ -258,6 +261,7 @@ export async function GET(req: Request) {
         .map(({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso }) =>
           ({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso, prazo_efectivo_em:effectiveGradeDeadline({data_fim,trava_notas_em}) })),
       items,
+      planos_actividades:activityPlans,
     });
   } catch (err) {
     if (err instanceof CanonicalPeriodReadError) {

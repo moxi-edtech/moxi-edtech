@@ -12,7 +12,7 @@ type Profile = {
 };
 type Offering = {
   id:string;course_id:string;education_subsystem:string;education_level:string;cycle:string|null;
-  escola_id:string;course:{tipo:string|null;escola_id:string}|null;
+  escola_id:string;course:{tipo:string|null;escola_id:string;nome?:string|null}|null;
 };
 export type AnnualMedCourse = {
   offering_id:string;calendar_profile_id:string;offering:Offering;profile:Profile;
@@ -51,7 +51,7 @@ export async function readAnnualMedCalendarProfiles(db:any,input:{escolaId:strin
   if(!cursoIds.length)return new Map<string,AnnualMedCourse>();
   const activities=input.includeActivities===false?"":",items:calendario_template_items(id,numero,nome,tipo,data_inicio,data_fim,applies_to_all_offerings,grade_codes,education_subsystems,education_levels,cycles,course_types)";
   let query=db.from("school_offering_med_year_profiles")
-    .select(`offering_id,calendar_profile_id,year:anos_letivos!annual_med_school_year_fk!inner(ano,escola_id,data_inicio,data_fim),offering:school_education_offerings!annual_med_school_offering_fk!inner(id,course_id,escola_id,education_subsystem,education_level,cycle,course:cursos!school_education_offerings_course_id_fkey(tipo,escola_id)),profile:calendario_templates!school_offering_med_year_profiles_calendar_profile_id_fkey!inner(id,ano_base,calendario_canonico_ano,subsistema,estado,is_oficial,versao_documento,data_inicio,data_fim,official:calendarios_oficiais_anos!calendario_templates_calendario_canonico_ano_fkey!inner(ano_base,estado,versao_documento,data_inicio,data_fim)${activities})`,{count:"exact"})
+    .select(`offering_id,calendar_profile_id,year:anos_letivos!annual_med_school_year_fk!inner(ano,escola_id,data_inicio,data_fim),offering:school_education_offerings!annual_med_school_offering_fk!inner(id,course_id,escola_id,education_subsystem,education_level,cycle,course:cursos!school_education_offerings_course_id_fkey(tipo,escola_id,nome)),profile:calendario_templates!school_offering_med_year_profiles_calendar_profile_id_fkey!inner(id,ano_base,calendario_canonico_ano,subsistema,estado,is_oficial,versao_documento,data_inicio,data_fim,official:calendarios_oficiais_anos!calendario_templates_calendario_canonico_ano_fkey!inner(ano_base,estado,versao_documento,data_inicio,data_fim)${activities})`,{count:"exact"})
     .eq("escola_id",input.escolaId).eq("ano_letivo_id",input.anoLetivoId)
     .in("offering.course_id",cursoIds).limit(500);
   if(input.includeActivities!==false)query=query.limit(500,{referencedTable:"profile.items"});

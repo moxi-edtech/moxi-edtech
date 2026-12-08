@@ -86,3 +86,21 @@ As orientações descrevem classificação/conselhos durante as pausas pedagógi
 Verificação somente leitura da produção em 08/12/2026: 74 turmas em 3 escolas activas, todas com oferta e vínculo anual únicos; 222 pares turma/trimestre sem divergência de proveniência (pré-escolar 2 turmas/6 pares, regular 58/174, técnico 14/42). Sem turmas pedagógicas activas nesse universo. Os quatro perfis são testados com dados descartáveis, não com sessões reais de produção. Os valores existentes de cursos.tipo são genéricos (por exemplo tecnico, geral, puniv), não provam a área Saúde ou a especialidade de língua. Não publicar filtros de área sem associação canónica demonstrada.
 
 Critério de liberação: confirmação da versão oficial, revisão de escopos por actividade, homologação dos quatro perfis e RLS/HTTP com sessões de teste reais, CI integral e avaliação de impacto/concorrência. Até lá não alterar perfis publicados, não activar restrições temporais e não aplicar a migração à produção.
+
+## Projecção das sete actividades (contrato de leitura)
+
+O resolvedor server-side `med-activity-plan.ts` projecta os itens do perfil anual já autorizado; não cria novas tabelas, consultas SQL nem rotas. O contrato de nomes das fases é partilhado com o componente de calendário. Os portais professor/aluno e Balcão RAA consomem o mesmo resultado nas respostas existentes. Não converter a lista ordenada em máquina de estados linear: as janelas sobrepõem-se, algumas não existem para uma classe, e exames especiais podem ocorrer depois do encerramento ordinário.
+
+| Actividade | Origem existente | Interpretação e consumidor |
+|---|---|---|
+| Lectivas | PERIODO_LETIVO | Referência do agrupamento; não conta dias/aulas efectivos. Horário e frequência continuam próprios. |
+| Avaliações | PROVA_TRIMESTRAL | Data planeada, distinta das avaliações escolares efectivamente publicadas. Avaliação contínua profissional ainda por tipificar. |
+| Classificação | Item regular agregado de classificação/conselhos; item técnico de exame especial | Janela conjunta, não é deadline universal de lançamento. Mantêm-se escritores de notas e reabertura auditada. |
+| Conselhos | CONSELHO_CLASSE; evento agregado específico | Data prevista, não deliberação/acta. Não há autorização automática. |
+| Pautas | PUBLICACAO_PAUTA | Distingue publicação ordinária conhecida, exame especial e modalidade indeterminada. Evidência continua PDF oficial SUCCESS. |
+| Exames/recursos | EXAME_* e item legado exacto de recurso | Classe e modalidade próprias. Recurso genérico requer conciliação documental, não se infere de nomes arbitrários. |
+| Encerramento | ENCERRAMENTO_ANO_LETIVO | Marco previsto, não fecho de matrícula; GradeEngine/RAA continuam fonte do resultado. |
+
+Os itens legados que não têm tipificação suficientemente granular são reconhecidos apenas pela identidade publicada, versão, subsistema, tipo e datas observadas. Se qualquer dado mudar, a interpretação especial deixa de valer. O mapa é temporário até a publicação oficial dos tipos/escopos correctos. Datas não são copiadas para um calendário paralelo. Os itens não tipificados (p. ex. estágio/PAP sem precisão ou âmbito completo) ficam fora de regras de prazo e continuam na agenda existente. Sem janela específica = informação não confirmada, não "não se aplica" nem bloqueio. Estados temporais: prevista, janela em curso, data decorrida, sempre em data civil de Luanda. Nunca "concluída" por passagem do tempo.
+
+Esta entrega é leitura e planeamento, não homologação dos novos escritores por actividade. As janelas de classificação/avaliações especiais e recursos, conselhos e publicações distintas exigem confirmação documental e integração dos respectivos escritores PostgreSQL, com sessões autenticadas reais. A classificação de actos não deve avançar com base em evidências meramente temporais. A PR #612 mantém os novos bloqueios fora de produção.

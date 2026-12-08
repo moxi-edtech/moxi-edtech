@@ -1,3 +1,4 @@
+import { projectMedActivityPlan } from "@/lib/academic-calendar/med-activity-plan";
 import { readAnnualMedCalendarProfiles, selectAnnualMedEvents, type AnnualMedCourse } from "@/lib/academic-calendar/annual-med-profile-reader";
 import { selectApplicableCalendarRecords, selectApplicablePeriods, summarizeRaaBalcaoTimeline, type RaaBalcaoTimeline } from "@/lib/rematricula/raa-balcao-timeline";
 
@@ -73,9 +74,11 @@ export async function loadRaaBalcaoAcademicTimeline(
               .in("exame_sessao_id", sessoes.map((sessao: any) => sessao.id)).limit(200)
           : { data: [], error: null };
         if (!resultsError) {
+          const now=new Date();
           academicTimeline = summarizeRaaBalcaoTimeline({
-            hoje: new Date().toLocaleDateString("sv-SE", { timeZone: "Africa/Luanda" }),
-            periodos: selectApplicablePeriods((periodsResult.data ?? []) as PeriodRecord[], sourceOfferingId),
+            hoje: now.toLocaleDateString("sv-SE", { timeZone: "Africa/Luanda" }),
+            planoActividades:annualProfile?projectMedActivityPlan(annualProfile,{gradeCode:sourceClass.classe_num==null?null:String(sourceClass.classe_num),isExamClass:sourceClass.is_classe_exame===true},now):undefined,
+            periodos: annualProfile ? (periodsResult.data??[] as PeriodRecord[]).filter((p:PeriodRecord)=>p.offering_id===null) : selectApplicablePeriods((periodsResult.data ?? []) as PeriodRecord[], sourceOfferingId),
             eventos: selectApplicableCalendarRecords(annualProfile ? selectAnnualMedEvents((eventsResult.data ?? []) as EventRecord[],annualProfile,sourceClass.classe_num==null?null:String(sourceClass.classe_num),sourceClass.is_classe_exame===true) : (eventsResult.data ?? []) as EventRecord[], sourceOfferingId),
             sessoes,
             resultados: resultados ?? [],

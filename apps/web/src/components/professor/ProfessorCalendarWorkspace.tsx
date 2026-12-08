@@ -1,4 +1,7 @@
 "use client";
+import { MedActivityPlanDetails } from "@/components/portal/ui/MedActivityPlanDetails";
+import type { MedActivityPlan } from "@/lib/academic-calendar/med-activity-plan";
+import { schoolCalendarDate } from "@/lib/academico/grade-period-context";
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
@@ -62,6 +65,7 @@ type CalendarioResponse = {
   ano_letivo: AnoLetivo | null;
   periodos: PeriodoLetivo[];
   items: EventoCalendario[];
+  planos_actividades?: MedActivityPlan[];
 };
 
 type EventGroup = {
@@ -76,13 +80,6 @@ const shortDateFormatter = new Intl.DateTimeFormat(locale, { day: "2-digit", mon
 const longDateFormatter = new Intl.DateTimeFormat(locale, { day: "2-digit", month: "long", year: "numeric" });
 
 const parseLocalDate = (value: string) => new Date(`${value}T12:00:00`);
-
-const toIsoDate = (date: Date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
 
 const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
@@ -135,7 +132,7 @@ const getRelativeLabel = (start: string, end: string, todayIso: string) => {
     if (diffDays <= 1) return "Amanhã";
     return `Em ${diffDays} dias`;
   }
-  return "Concluído";
+  return "Data decorrida";
 };
 
 export function ProfessorCalendarWorkspace({ embedded = false, initialView = "calendar", academicYearId = "" }: { embedded?: boolean; initialView?: "calendar" | "assessments" | "periods"; academicYearId?: string }) {
@@ -146,6 +143,7 @@ export function ProfessorCalendarWorkspace({ embedded = false, initialView = "ca
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<EventoCalendario[]>([]);
+  const [activityPlans,setActivityPlans]=useState<MedActivityPlan[]>([]);
   const [periodos, setPeriodos] = useState<PeriodoLetivo[]>([]);
   const [anoLetivo, setAnoLetivo] = useState<AnoLetivo | null>(null);
   const [showPeriodsOnMobile, setShowPeriodsOnMobile] = useState(false);
@@ -159,7 +157,7 @@ export function ProfessorCalendarWorkspace({ embedded = false, initialView = "ca
   const { escolaId, escolaSlug } = useEscolaId();
   const escolaParam = getEscolaParamFromPath(pathname) ?? escolaSlug ?? escolaId;
   const professorHref = (path: string) => buildPortalHref(escolaParam, path);
-  const todayIso = useMemo(() => toIsoDate(new Date()), []);
+  const todayIso = schoolCalendarDate(new Date());
 
   useEffect(() => {
     let active = true;
@@ -169,6 +167,7 @@ export function ProfessorCalendarWorkspace({ embedded = false, initialView = "ca
       try {
         setLoading(true);
         setError(null);
+        setActivityPlans([]);
 
         const params = new URLSearchParams(); if (academicYearId) params.set("ano_letivo_id", academicYearId);
         const res = await (read ? read(`/api/professor/calendario${params.size ? "?" + params.toString() : ""}`, { signal: controller.signal, fresh: retry > 0 }) : fetch(`/api/professor/calendario${params.size ? "?" + params.toString() : ""}`, { cache: "no-store", signal: controller.signal }));
@@ -182,6 +181,7 @@ export function ProfessorCalendarWorkspace({ embedded = false, initialView = "ca
         setAnoLetivo(json.ano_letivo ?? null);
         setPeriodos(Array.isArray(json.periodos) ? json.periodos : []);
         setItems(Array.isArray(json.items) ? json.items : []);
+        setActivityPlans(Array.isArray(json.planos_actividades)?json.planos_actividades:[]);
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : "Falha ao carregar calendário académico.");
@@ -398,6 +398,7 @@ export function ProfessorCalendarWorkspace({ embedded = false, initialView = "ca
                 <PortalSheet open={showPeriodsOnMobile} onClose={() => setShowPeriodsOnMobile(false)} title="Períodos lectivos" description={anoLetivo ? `Ano lectivo ${anoLetivo.data_inicio.slice(0,4)}/${anoLetivo.data_fim.slice(0,4)}` : "Calendário académico"} size="expanded">{periodContent}</PortalSheet>
               </aside>}
             </div>}
+            {(!embedded || view === "calendar" || view === "periods") && <MedActivityPlanDetails plans={activityPlans}/>}
             {embedded && view === "periods" && <section aria-label="Períodos lectivos" className="min-w-0">{periodContent}</section>}
 
             {(!embedded || view === "assessments") && <section id="avaliacoes" className="space-y-3 rounded-xl border border-border bg-card p-4">

@@ -1,9 +1,11 @@
+import type { MedActivityPlan } from "../academic-calendar/med-activity-plan";
 /**
  * Informational academic timeline for the source enrolment. No phase or
  * published document ever authorizes rematrícula: only the RAA does that.
  * Date inputs are official Angola-local YYYY-MM-DD calendar values.
  */
 export type RaaBalcaoTimeline = {
+  planoActividades?: MedActivityPlan;
   fase: "primeiro" | "segundo" | "terceiro" | "intervalo" | "antes_inicio" | "apos_fim" | "desconhecida";
   faseLabel: string;
   proximaEtapa: string;
@@ -77,6 +79,7 @@ function displayDate(date: string): string {
 
 export function summarizeRaaBalcaoTimeline(input: {
   hoje: string;
+  planoActividades?: MedActivityPlan;
   periodos: readonly Periodo[];
   eventos: readonly Evento[];
   sessoes: readonly Sessao[];
@@ -110,7 +113,7 @@ export function summarizeRaaBalcaoTimeline(input: {
     desconhecida: "Período por confirmar",
   } as const;
   const provas = input.eventos
-    .filter((e) => PROVAS.has(e.tipo) && e.data_inicio && e.data_fim)
+    .filter((e) => (input.planoActividades ? e.tipo==="PROVA_TRIMESTRAL" : PROVAS.has(e.tipo)) && e.data_inicio && e.data_fim)
     .sort((a, b) => a.data_inicio.localeCompare(b.data_inicio));
   const provaAtual = provas.find((e) => e.data_inicio <= hoje && hoje <= e.data_fim);
   const provaFutura = provas.find((e) => e.data_inicio > hoje);
@@ -134,19 +137,23 @@ export function summarizeRaaBalcaoTimeline(input: {
   const upcoming = [
     ...(seguinte ? [{ date: seguinte.data_inicio, label: "Início do " + seguinte.numero + ".º trimestre" }] : []),
     ...(provaFutura ? [{ date: provaFutura.data_inicio, label: "Próxima prova" }] : []),
-    ...input.eventos.filter((e) => e.data_inicio > hoje &&
-      (e.tipo === "PUBLICACAO_PAUTA" || e.tipo === "CONSELHO_CLASSE"))
-      .map((e) => ({ date: e.data_inicio, label: e.tipo === "PUBLICACAO_PAUTA"
-        ? "Publicação da pauta prevista" : "Conselho de classe previsto" })),
+    ...(input.planoActividades ? input.planoActividades.fases
+      .filter(f=>f.atividade==="PAUTAS"||f.atividade==="CONSELHOS")
+      .flatMap(f=>f.janelas.filter(w=>w.data_inicio>hoje&&!w.por_conciliar&&w.modalidade==="ordinaria")
+        .map(w=>({date:w.data_inicio,label:f.atividade==="PAUTAS"?"Publicação ordinária prevista":"Conselho de notas previsto"})))
+      : input.eventos.filter(e=>e.data_inicio>hoje&&(e.tipo==="PUBLICACAO_PAUTA"||e.tipo==="CONSELHO_CLASSE"))
+        .map(e=>({date:e.data_inicio,label:e.tipo==="PUBLICACAO_PAUTA"?"Publicação da pauta prevista":"Conselho de classe previsto"}))),
     ...input.sessoes
       .filter((s) => s.data_inicio > hoje)
       .map((s) => ({ date: s.data_inicio, label: "Próximo exame" })),
   ].sort((a, b) => a.date.localeCompare(b.date))[0];
 
-  const publicacaoPautaPrevistaEm = input.eventos
-    .filter((event) => event.tipo === "PUBLICACAO_PAUTA" && event.data_inicio > hoje)
-    .map((event) => event.data_inicio)
-    .sort()[0] ?? null;
+  const publicacaoPautaPrevistaEm = input.planoActividades
+    ? input.planoActividades.fases.find(f=>f.atividade==="PAUTAS")?.janelas
+      .filter(w=>w.modalidade==="ordinaria"&&!w.por_conciliar&&w.data_inicio>hoje)
+      .map(w=>w.data_inicio).sort()[0]??null
+    : input.eventos.filter(event=>event.tipo==="PUBLICACAO_PAUTA"&&event.data_inicio>hoje)
+      .map(event=>event.data_inicio).sort()[0]??null;
 
   const proximaEtapa = activePeriods.length > 1 ? "Confirmar as datas do calendário"
     : provaAtual ? "Provas em curso · acompanhar resultados"
@@ -158,6 +165,7 @@ export function summarizeRaaBalcaoTimeline(input: {
     : "Consultar calendário da turma";
 
   return {
+    ...(input.planoActividades?{planoActividades:input.planoActividades}:{}),
     fase, faseLabel: labels[fase], proximaEtapa,
     provas: estadoProvas, proximaProvaEm: provaAtual?.data_inicio ?? provaFutura?.data_inicio ?? null,
     pautaFinalPublicada, publicacaoPautaPrevistaEm, exames, notasExameRegistadas,
