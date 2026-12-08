@@ -76,6 +76,15 @@ assert sql(f"select papel from public.escola_users where user_id='{u}'")=="admin
 assert sql(f"select papel from public.escola_users where user_id='{v}'")=="secretaria"
 assert sql(f"select role from public.profiles where user_id='{u}'")=="admin_financeiro"
 print("PASS signed JWT direct RLS and authority-field guards")
+# The same authenticated HTTP fixture must resolve institutional authority
+# exclusively from a live membership, without approving any domain routes.
+code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school":a})
+assert code==200 and res["membership_role"]=="secretaria" and res["school_id"]==a and res["user_id"]==v,(code,res)
+assert set(res["capabilities"])=={"dashboard.read","operations.summary"} and res["approved_route_templates"]==[]
+code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school":b})
+assert code==200 and res is None,(code,res)
+print("PASS institutional authority with a signed JWT and exact school membership")
+
 # Newly created Auth identity carries a trusted pending marker, no school association.
 f,fpw=create(emails["new"],pending={"school_staff_pending_actor_id":u,"school_staff_pending_school_id":a,"school_staff_pending_papel":"secretaria"})
 assert sql(f"select (escola_id is null and current_escola_id is null) from public.profiles where user_id='{f}'")=="t"
@@ -101,6 +110,7 @@ code,res=rpc("klasse_password_rotation_status",target_token,{})
 assert code==200 and res["session_stale"] is True,(code,res)
 deny(*http(f"/rest/v1/profiles?user_id=eq.{v}",target_token,method="GET"))
 deny(*rpc("tenant_profiles_by_ids",target_token,{"p_user_ids":[v]}))
+deny(*rpc("klasse_institutional_membership_authority",target_token,{"p_school":a}))
 # A new session after changing role is legitimate; the old one is not.
 changed_token=login(emails["target"],vpw)
 code,res=rpc("school_staff_lifecycle_v1",service,{**life,"p_action":"deactivate","p_papel":None},service)

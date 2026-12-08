@@ -1,6 +1,10 @@
 -- Disposable, incremental fixture. Auth schema is real local Supabase.
 -- Models the inspected production contracts for these tables, not the full schema.
 CREATE SCHEMA IF NOT EXISTS klasse_presence_private;
+-- Match the existing private schema contract installed by internal CRM.
+CREATE SCHEMA IF NOT EXISTS klasse_private;
+REVOKE ALL ON SCHEMA klasse_private FROM PUBLIC;
+GRANT USAGE ON SCHEMA klasse_private TO authenticated;
 CREATE TYPE public.user_role AS ENUM ('super_admin','global_admin','admin','professor','aluno','secretaria','financeiro','encarregado','secretaria_financeiro','admin_financeiro','admin_escola','staff_admin','formacao_admin','formacao_secretaria','formacao_financeiro','formador','formando');
 CREATE TABLE public.escolas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),nome text NOT NULL,status text NOT NULL DEFAULT 'ativa',tenant_type text NOT NULL DEFAULT 'k12');
 CREATE TABLE public.profiles(user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,nome text NOT NULL,email text,telefone text,role public.user_role NOT NULL DEFAULT 'aluno',global_role text,escola_id uuid REFERENCES public.escolas(id),current_escola_id uuid REFERENCES public.escolas(id),deleted_at timestamptz,numero_processo_login text,created_at timestamptz DEFAULT now());
