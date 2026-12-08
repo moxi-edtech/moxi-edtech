@@ -21,6 +21,8 @@ import {
   type SchedulerDisciplineRulesInput,
 } from "@/lib/rules/scheduler-rules";
 
+import { cohortGroupLabel, cohortGroupsFromDisciplines, newCohortGroupKey } from "@/lib/admission/curricular-cohort";
+
 export type AvaliacaoMode = "inherit_school" | "custom" | "inherit_disciplina";
 
 export type DisciplinaForm = {
@@ -32,6 +34,7 @@ export type DisciplinaForm = {
   periodo_mode: "ano" | "custom";
   carga_horaria_semanal: number;
   classificacao: "core" | "complementar" | "optativa";
+  grupo_opcao_turma?: string | null;
   entra_no_horario: boolean;
   is_avaliavel: boolean;
   conta_para_media_med: boolean;
@@ -49,6 +52,8 @@ type DisciplineOption = {
   id: string;
   nome: string;
   codigo?: string;
+  catalogId?: string;
+  grupo_opcao_turma?: string | null;
 };
 
 type ClassOption = {
@@ -184,12 +189,19 @@ export function DisciplinaModal({
       : emptyDisciplina.periodos_ativos,
     periodo_mode: initial?.periodo_mode ?? emptyDisciplina.periodo_mode,
   }));
+  const [groupTouched, setGroupTouched] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const groups = useMemo(() => cohortGroupsFromDisciplines(existingDisciplines), [existingDisciplines]);
   const [applyScope, setApplyScope] = useState<"all" | "selected">("all");
   const [classIds, setClassIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) return;
     setSaving(false);
+    setGroupTouched(false);
+    setNewGroupName("");
+    setCreatingGroup(false);
     setDeleting(false);
     setAutoFillFeedback(null);
     setForm(
@@ -239,6 +251,13 @@ export function DisciplinaModal({
     if (codeCollides) nextErrors.codigo = "Este código já existe no curso.";
     if (nameCollides) nextErrors.nome = "Esta disciplina já existe no curso.";
 
+    if (groupTouched && form.grupo_opcao_turma != null) {
+      if (creatingGroup) {
+        const key = newCohortGroupKey(newGroupName);
+        if (!key) nextErrors.grupo_opcao_turma = "Dê um nome à escolha.";
+        else if (groups.some(group => group.key === key)) nextErrors.grupo_opcao_turma = "Esta escolha já existe. Seleccione-a na lista.";
+      } else if (!form.grupo_opcao_turma) nextErrors.grupo_opcao_turma = "Seleccione uma escolha.";
+    }
     if (form.periodo_mode === "custom" && form.periodos_ativos.length === 0) {
       nextErrors.periodos_ativos = "Selecione ao menos um período.";
     }
@@ -260,7 +279,7 @@ export function DisciplinaModal({
     }
 
     return nextErrors;
-  }, [applyScope, classIds, classOptions.length, existingCodes, existingDisciplines, existingNames, form, initial?.codigo, initial?.id, initial?.nome, mode]);
+  }, [applyScope, classIds, classOptions.length, existingCodes, existingDisciplines, existingNames, form, groupTouched, creatingGroup, newGroupName, groups, initial?.codigo, initial?.id, initial?.nome, mode]);
 
   const canSave = Object.keys(errors).length === 0;
   const blockingMessages = useMemo(() => Array.from(new Set(Object.values(errors))), [errors]);
@@ -324,6 +343,7 @@ export function DisciplinaModal({
     const scopedClassIds = applyScope === "all" ? allClassIds : classIds;
     const payload: DisciplinaForm = {
       ...form,
+      grupo_opcao_turma: groupTouched ? (form.grupo_opcao_turma == null ? null : creatingGroup ? newCohortGroupKey(newGroupName) : form.grupo_opcao_turma) : undefined,
       nome: normalizeName(form.nome),
       codigo: normalizeCode(form.codigo),
       area: form.area?.trim() ? form.area.trim() : null,
@@ -338,6 +358,8 @@ export function DisciplinaModal({
     try {
       await onSave(payload);
       onClose();
+    } catch {
+      // The caller displays the error; keep edits open for correction.
     } finally {
       setSaving(false);
     }
@@ -348,6 +370,7 @@ export function DisciplinaModal({
     const scopedClassIds = applyScope === "all" ? allClassIds : classIds;
     const payload: DisciplinaForm = {
       ...form,
+      grupo_opcao_turma: undefined,
       nome: normalizeName(initial?.nome ?? form.nome),
       codigo: normalizeCode(initial?.codigo ?? form.codigo),
       area: initial?.area ?? form.area ?? null,
@@ -780,23 +803,25 @@ export function DisciplinaModal({
 
           <section className="bg-card p-5 rounded-xl border border-border shadow-sm">
             <h3 className="text-sm font-bold text-foreground uppercase flex items-center gap-2 mb-4">
-              <Shield className="w-4 h-4 text-klasse-green dark:text-klasse-green-300" /> Classificação
+              <Shield className="w-4 h-4 text-klasse-green dark:text-klasse-green-300" /> Como os alunos frequentam esta disciplina
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {[
-                { id: "core", label: "Nuclear", icon: Shield, desc: "Obrigatória p/ média" },
-                { id: "complementar", label: "Complementar", icon: Award, desc: "Enriquecimento" },
-                { id: "optativa", label: "Opção", icon: LayoutGrid, desc: "Extra-curricular" },
+                { id: "core", label: "Obrigatória", icon: Shield, desc: "Todos os alunos" },
+                { id: "complementar", label: "Complementar", icon: Award, desc: "Complementa o ensino" },
+                { id: "optativa", label: "À escolha", icon: LayoutGrid, desc: "Por aluno ou por turma" },
               ].map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    if (opt.id !== "optativa" && form.grupo_opcao_turma != null) { setGroupTouched(true); setCreatingGroup(false); }
                     setForm((prev) => ({
                       ...prev,
                       classificacao: opt.id as DisciplinaForm["classificacao"],
-                    }))
-                  }
+                      ...(opt.id !== "optativa" ? { grupo_opcao_turma: null } : {}),
+                    }));
+                  }}
                   className={`p-3 rounded-xl border text-left transition-all hover:shadow-md ${
                     form.classificacao === opt.id
                       ? "bg-klasse-gold/10 border-klasse-gold ring-1 ring-klasse-gold/40"
@@ -823,6 +848,46 @@ export function DisciplinaModal({
                 </button>
               ))}
             </div>
+            {form.classificacao === "optativa" && (
+              <div className="mt-4 space-y-3">
+                <label className="block text-sm font-medium text-foreground">Quem escolhe?</label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {[
+                    { value: "individual", label: "Cada aluno", detail: "Disciplina facultativa" },
+                    { value: "turma", label: "A escola, por turma", detail: "Cada turma frequenta uma alternativa" },
+                  ].map(option => {
+                    const active = option.value === "turma" ? form.grupo_opcao_turma != null : form.grupo_opcao_turma == null;
+                    return <button key={option.value} type="button" aria-pressed={active}
+                      onClick={() => { setGroupTouched(true); setCreatingGroup(false); setForm(prev => ({ ...prev, grupo_opcao_turma: option.value === "turma" ? prev.grupo_opcao_turma ?? "" : null })); }}
+                      className={`rounded-xl border p-3 text-left text-sm ${active ? "border-klasse-gold bg-klasse-gold/10" : "border-border bg-card"}`}>
+                      <span className="block font-semibold">{option.label}</span><span className="text-xs text-muted-foreground">{option.detail}</span>
+                    </button>;
+                  })}
+                </div>
+                {form.grupo_opcao_turma != null && (
+                  <div className="space-y-2">
+                    <label className="block text-sm font-medium">Escolha da turma</label>
+                    <select value={creatingGroup ? "__new" : form.grupo_opcao_turma}
+                      onChange={event => { const value = event.target.value; setGroupTouched(true); setCreatingGroup(value === "__new"); setNewGroupName(""); setForm(prev => ({ ...prev, grupo_opcao_turma: value === "__new" ? "" : value })); }}
+                      className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20">
+                      <option value="">Seleccionar escolha</option>
+                      {form.grupo_opcao_turma && !groups.some(group => group.key === form.grupo_opcao_turma) && <option value={form.grupo_opcao_turma}>{cohortGroupLabel(form.grupo_opcao_turma)}</option>}
+                      {groups.map(group => <option key={group.key} value={group.key}>{group.label} · {group.names.join(" / ")}</option>)}
+                      <option value="__new">Criar nova escolha</option>
+                    </select>
+                    {creatingGroup && <label className="block text-sm">Nome da escolha
+                      <input value={newGroupName} onChange={event => setNewGroupName(event.target.value)}
+                        placeholder="Ex.: Língua estrangeira" maxLength={64}
+                        className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20" />
+                    </label>}
+                    {!creatingGroup && form.grupo_opcao_turma && groups.some(group => group.key === form.grupo_opcao_turma) && <div className="flex flex-wrap gap-2">
+                      {groups.find(group => group.key === form.grupo_opcao_turma)?.names.map(name => <span key={name} className="rounded-full bg-muted px-3 py-1 text-xs">{name}</span>)}
+                    </div>}
+                    {errors.grupo_opcao_turma && <p className="text-xs text-red-600">{errors.grupo_opcao_turma}</p>}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="bg-card p-5 rounded-xl border border-border shadow-sm">
@@ -896,7 +961,7 @@ export function DisciplinaModal({
                 >
                   <option value="">Selecione uma disciplina</option>
                   {existingDisciplines.map((disc) => (
-                    <option key={disc.id} value={disc.id}>
+                    <option key={disc.id} value={disc.catalogId ?? disc.id}>
                       {disc.nome}
                     </option>
                   ))}

@@ -9,11 +9,13 @@ export const dynamic = 'force-dynamic';
 
 const turmaSchema = z.object({
   classeId: z.string().uuid(),
+  opcoes_curriculares_turma: z.record(z.string().uuid()).optional(),
   quantidade: z.number().int().min(1).max(10).optional().default(1),
 });
 
 const turmaTurnoSchema = z.object({
   classeId: z.string().uuid(),
+  opcoes_curriculares_turma: z.record(z.string().uuid()).optional(),
   turno: z.enum(['M', 'T', 'N']),
   quantidade: z.number().int().min(1).max(10).optional().default(1),
 });

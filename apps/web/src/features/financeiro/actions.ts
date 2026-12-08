@@ -179,8 +179,9 @@ export async function getManualReceivingCount(escolaId: string) {
   const { count, error } = await (supabase as any).from("vw_recebimentos_manuais")
     .select("pagamento_id", { count: "exact", head: true }).eq("escola_id", schoolId)
     .eq("estado_operacional", "comprovativo_enviado");
-  if (error) throw new Error("Não foi possível consultar os recebimentos.");
-  return { schoolId, count: count ?? 0 };
+  // A secondary badge must never report an unavailable count as zero or throw on database failure.
+  if (error || count === null) return { schoolId, count: null };
+  return { schoolId, count };
 }
 
 /**

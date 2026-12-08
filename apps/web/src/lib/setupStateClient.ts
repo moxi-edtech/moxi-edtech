@@ -2,39 +2,9 @@
 
 import { buildContextualPortalHref } from "@/lib/navigation";
 
-export type SetupBadges = {
-  ano_letivo_ok?: boolean;
-  periodos_ok?: boolean;
-  avaliacao_ok?: boolean;
-  curriculo_draft_ok?: boolean;
-  curriculo_published_ok?: boolean;
-  turmas_ok?: boolean;
-};
-
-export type OperationalReadiness = {
-  ok?: boolean;
-  ano_letivo?: number | null;
-  summary?: {
-    school_status_ok?: boolean;
-    onboarding_setup_ok?: boolean;
-    academico_ok?: boolean;
-    financeiro_ok?: boolean;
-    equipe_ok?: boolean;
-    horarios_ok?: boolean;
-    portais_ok?: boolean;
-    operational_ok?: boolean;
-  };
-  badges?: Record<string, boolean | undefined>;
-  metrics?: Record<string, number | null | undefined>;
-  blockers?: Array<{
-    code?: string;
-    area?: string;
-    severity?: string;
-    title?: string;
-    detail?: string;
-    fix_cta?: { label?: string; href?: string };
-  }>;
-};
+import type { SetupBadges, OperationalReadiness, SetupBlocker } from "@/lib/setupStateContract";
+export type { SetupBadges, OperationalReadiness } from "@/lib/setupStateContract";
+export { setupProgressFromBadges } from "@/lib/setupStateContract";
 
 export type OperationalBlockerAction =
   | { kind: "link"; label: string; href: string }
@@ -43,14 +13,17 @@ export type OperationalBlockerAction =
 type SetupStateResponse = {
   ok: boolean;
   data?: {
+    escola_id?: string;
     stage?: string;
     next_action?: { key?: string; label?: string; href?: string };
-    blockers?: Array<{ title?: string; detail?: string; severity?: string }>;
+    blockers?: SetupBlocker[];
+    ano_letivo?: number | null;
     badges?: SetupBadges;
     completion_percent?: number;
     onboarding_finalizado?: boolean;
     needs_academic_setup?: boolean;
-    operational_readiness?: OperationalReadiness;
+    operational_readiness?: OperationalReadiness | null;
+    operational_readiness_unavailable?: boolean;
   };
   error?: string;
 };
@@ -69,21 +42,21 @@ export async function fetchSetupState(escolaIdOrSlug: string): Promise<SetupStat
   const current = inFlight.get(key);
   if (current) return current;
 
-  const request = fetch(`/api/escola/${encodeURIComponent(key)}/admin/setup/state`, { cache: "no-store" })
+  const request: Promise<SetupStateResponse> = fetch(`/api/escola/${encodeURIComponent(key)}/admin/setup/state`, { cache: "no-store" })
     .then(async (res) => {
       const json = (await res.json().catch(() => null)) as SetupStateResponse | null;
       if (res.status === 401) return { ok: false, error: "UNAUTHORIZED" };
       if (!res.ok) {
         const result = { ok: false, error: json?.error ?? "Erro ao carregar setup" } as SetupStateResponse;
-        cache.set(key, { value: result, expiresAt: Date.now() + 1_000 });
+        if (inFlight.get(key) === request) cache.set(key, { value: result, expiresAt: Date.now() + 1_000 });
         return result;
       }
       const result = { ok: true, data: json?.data } as SetupStateResponse;
-      cache.set(key, { value: result, expiresAt: Date.now() + SETUP_STATE_TTL_MS });
+      if (inFlight.get(key) === request) cache.set(key, { value: result, expiresAt: Date.now() + SETUP_STATE_TTL_MS });
       return result;
     })
     .finally(() => {
-      inFlight.delete(key);
+      if (inFlight.get(key) === request) inFlight.delete(key);
     });
 
   inFlight.set(key, request);
@@ -99,17 +72,6 @@ export function invalidateSetupStateCache(escolaIdOrSlug?: string) {
   }
   cache.delete(key);
   inFlight.delete(key);
-}
-
-export function setupProgressFromBadges(badges?: SetupBadges) {
-  const steps = [
-    Boolean(badges?.ano_letivo_ok),
-    Boolean(badges?.periodos_ok),
-    Boolean(badges?.avaliacao_ok),
-    Boolean(badges?.curriculo_published_ok),
-    Boolean(badges?.turmas_ok),
-  ];
-  return Math.round((steps.filter(Boolean).length / steps.length) * 100);
 }
 
 export function getOperationalBlockerAction(
@@ -129,6 +91,8 @@ export function getOperationalBlockerAction(
   }
 
   switch (blocker.code) {
+    case "TEAM_ADMIN_MISSING":
+      return { kind: "link", label: "Gerir funcionários", href: portalHref("/admin/funcionarios") };
     case "TEAM_TEACHERS_MISSING":
       return { kind: "link", label: "Cadastrar professores", href: portalHref("/admin/professores") };
     case "TEAM_TEACHER_CONSISTENCY":
@@ -138,24 +102,54 @@ export function getOperationalBlockerAction(
     case "HORARIOS_SLOTS_MISSING":
     case "HORARIOS_PUBLISH_MISSING":
       return { kind: "auto", label: "Auto-gerar horários", action: "horarios" };
-    case "FINANCE_IBAN_MISSING":
+    case "FINANCE_START_PENDING":
+    case "FINANCE_ZERO_PRICE_REVIEW":
     case "FINANCE_PRICING_MISSING":
+      return { kind: "link", label: "Configurar taxas e propinas", href: portalHref("/financeiro/tabelas-mensalidade") };
+    case "FINANCE_IBAN_MISSING":
+      return { kind: "link", label: "Configurar dados bancários", href: portalHref("/admin/configuracoes/identidade") };
     case "FINANCE_CONFIG_MISSING":
       return { kind: "link", label: "Abrir financeiro", href: portalHref("/admin/configuracoes/financeiro") };
     case "PORTAL_ALUNO_DISABLED":
-      return { kind: "link", label: "Revisar sistema", href: portalHref("/admin/configuracoes/sistema") };
+    case "SCHOOL_STATUS_BLOCKED":
+      return null; // School-wide enablement remains a platform-admin action.
+    case "ONBOARDING_NOT_FINISHED":
+      return { kind: "link", label: "Concluir configuração", href: portalHref("/admin/configuracoes?setup=wizard") };
     case "STUDENTS_MISSING":
       return { kind: "link", label: "Importar alunos", href: portalHref("/admin/migracao") };
     case "ACADEMIC_COURSES_MISSING":
+      return { kind: "link", label: "Gerir oferta formativa", href: portalHref("/admin/configuracoes/estrutura") };
+    case "ACADEMIC_ROOMS_REVIEW":
+      return { kind: "link", label: "Conferir turmas e salas", href: portalHref("/admin/turmas") };
+    case "ACADEMIC_OFFER_CURRICULUM_MISSING":
+    case "NO_CURRICULO_DRAFT":
+    case "NO_CURRICULO_PUBLISHED":
+    case "NO_TURMAS":
+    case "TURMAS_MISSING_DISCIPLINAS":
     case "ACADEMIC_CURRICULUM_UNPUBLISHED":
     case "ACADEMIC_TURMAS_INVALID":
       return { kind: "link", label: "Abrir turmas e currículo", href: portalHref("/admin/configuracoes/turmas") };
+    case "CONFIGURE_ANO_LETIVO":
+    case "NO_ACTIVE_ANO_LETIVO":
+    case "PERIODOS_INVALID":
+    case "PERIODOS_OVERLAP":
+    case "PESOS_NOT_100":
     case "ACADEMIC_YEAR_MISSING":
     case "ACADEMIC_PERIODS_INVALID":
       return { kind: "link", label: "Abrir calendário", href: portalHref("/admin/configuracoes/calendario") };
+    case "NO_AVALIACAO_MODEL":
     case "ACADEMIC_EVALUATION_MISSING":
-      return { kind: "link", label: "Abrir avaliação", href: portalHref("/admin/configuracoes/avaliacao-frequencia") };
+      return { kind: "link", label: "Abrir avaliação", href: portalHref("/admin/configuracoes/avaliacao") };
     default:
       return { kind: "link", label: "Ver painel do sistema", href: portalHref("/admin/configuracoes/sistema") };
   }
+}
+
+/** Navigation for a blocker, without triggering any write or auto-resolution. */
+export function getOperationalBlockerLink(escolaParam: string | null | undefined, blocker: SetupBlocker, pathname?: string | null) {
+  const action = getOperationalBlockerAction(escolaParam, blocker, pathname);
+  if (action?.kind === "link") return action;
+  if (action?.kind !== "auto") return null;
+  const path = action.action === "teachers" ? "/admin/professores" : blocker.code === "HORARIOS_SLOTS_MISSING" ? "/horarios/slots" : "/horarios/quadro";
+  return { kind: "link" as const, label: action.action === "teachers" ? "Gerir professores" : "Gerir horários", href: buildContextualPortalHref(escolaParam, path, pathname) };
 }

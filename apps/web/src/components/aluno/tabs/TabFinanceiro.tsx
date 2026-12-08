@@ -49,6 +49,7 @@ type DadosPagamento = {
 type ApiResponse = {
   ok: boolean;
   mensalidades: Array<Omit<Item, "status"> & { status: string }>;
+  competencias_legadas?: string[];
   bolsas?: Array<{ ano_letivo: number; vigencia_inicio: string | null; percentagem?: number }>;
   ano_letivo_atual?: number | null;
   servicos?: AlunoServicoFinanceiro[];
@@ -95,6 +96,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
 
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState<Item[]>([]);
+  const [competenciasLegadas, setCompetenciasLegadas] = useState<string[]>([]);
   const [bolsas, setBolsas] = useState<Array<{ ano_letivo: number; vigencia_inicio: string | null; percentagem?: number }>>([]);
   const [anoLetivoAtual, setAnoLetivoAtual] = useState<number | null>(null);
   const bolsaVigente = bolsas.find(bolsa => bolsa.ano_letivo === anoLetivoAtual);
@@ -153,6 +155,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       }
       const mapped = (json.mensalidades ?? []).map(m => ({ ...m, status: normalizeStatus(m.status) }));
       setRows(mapped);
+      setCompetenciasLegadas(json.competencias_legadas ?? []);
       setBolsas(json.bolsas ?? []);
       setAnoLetivoAtual(json.ano_letivo_atual ?? null);
       setSelectedIds(ids => ids.filter(id => mapped.some(row => row.id === id && row.valor > 0 && ["pendente","atrasado","pago_parcial"].includes(row.status))));
@@ -411,12 +414,21 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
                 </li>
                 </Fragment>
               ))}
-              {!sortedMensalidades.length ? (
+              {!sortedMensalidades.length && !competenciasLegadas.length ? (
                 <li className="rounded-xl border border-border p-4 text-sm text-muted-foreground">
                   {bolsaVigente ? "Nenhuma propina lançada neste intervalo. A bolsa do ano atual está registada." : "Sem mensalidades no intervalo selecionado."}
                 </li>
               ) : null}
             </ul>
+          )}
+          {!loading && loadedQuery === query && competenciasLegadas.length > 0 && (
+            <details className="mt-3 rounded-xl border border-border p-3">
+              <summary className="cursor-pointer text-sm font-semibold text-foreground">Registos anteriores ao KLASSE ({competenciasLegadas.length})</summary>
+              <p className="mt-2 text-xs text-muted-foreground">Sem cobrança no KLASSE. Situação a confirmar pela escola.</p>
+              <div className="mt-2 divide-y divide-border">
+                {competenciasLegadas.map(mes => <div key={mes} className="flex items-center justify-between gap-2 py-2 text-sm"><span>{competenceLabel(mes)}</span><span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">Registo legado</span></div>)}
+              </div>
+            </details>
           )}
         </section>
 

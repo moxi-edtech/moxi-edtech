@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import {
@@ -18,11 +18,14 @@ import {
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import { buildConfigMenuItems } from "../_shared/menuItems";
+import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
+import { getOperationalBlockerLink } from "@/lib/setupStateClient";
+import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
 type Curso = { id: string; nome: string };
 type Classe = { id: string; curso_id?: string; nome: string; turno?: string | null };
@@ -58,6 +61,8 @@ type ReadinessBlocker = { code?: string; title?: string; detail?: string; severi
 
 type DisciplinaItem = {
   id: string;
+  catalogId: string;
+  curriculoId: string;
   nome: string;
   codigo: string;
   carga_horaria_semanal: number;
@@ -68,6 +73,7 @@ type DisciplinaItem = {
   avaliacao_mode: "herdar_escola" | "personalizada";
   area?: string | null;
   classificacao?: "core" | "complementar" | "optativa" | null;
+  grupo_opcao_turma?: string | null;
   periodos_ativos?: number[] | null;
   entra_no_horario?: boolean | null;
   avaliacao_mode_key?: "inherit_school" | "custom" | "inherit_disciplina" | null;
@@ -99,6 +105,8 @@ type GenerateRow = {
   turno: "M" | "T" | "N";
   quantidade: number;
   enabled: boolean;
+  groups: CohortGroup[];
+  choices: CohortChoices[];
 };
 
 const getDefaultTurno = (turno?: string | null): "M" | "T" | "N" => {
@@ -179,6 +187,10 @@ export default function TurmasConfiguracoesPage() {
 
   const [classesDrafts, setClassesDrafts] = useState<ClassDraft[]>([]);
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
+  const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
+  const [disciplineClassId,setDisciplineClassId] = useState<string | null>(null);
+  const autoOpen = useRef(false);
+  const modalRequest = useRef(0);
 
   const [disciplinaModalOpen, setDisciplinaModalOpen] = useState(false);
   const [disciplinaModalMode, setDisciplinaModalMode] = useState<"create" | "edit">("create");
@@ -273,21 +285,39 @@ export default function TurmasConfiguracoesPage() {
 
   const fetchCourseDisciplinas = useCallback(
     async (cursoId: string): Promise<DisciplinaItem[]> => {
-      const res = await fetch(`/api/escolas/${escolaId}/disciplinas?curso_id=${cursoId}&limit=200`, {
-        cache: "no-store",
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.ok === false) {
-        throw new Error(json?.error || "Falha ao carregar disciplinas.");
+      if (!anoLetivo?.id) throw new Error("Seleccione o ano lectivo.");
+      const rows: any[] = [];
+      const seen = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const query = new URLSearchParams({curso_id:cursoId,curriculum_year_id:anoLetivo.id,limit:"200"});
+        if (cursor) query.set("cursor",cursor);
+        const res = await fetch(`/api/escolas/${escolaId}/disciplinas?${query}`,{cache:"no-store"});
+        const json = await res.json();
+        if (!res.ok || json?.ok !== true || !Array.isArray(json.data)) throw new Error("Falha ao carregar disciplinas.");
+        rows.push(...json.data);
+        cursor = json.next_cursor ?? null;
+        if (cursor && (seen.has(cursor)||seen.size>=99)) throw new Error("Não foi possível carregar todas as disciplinas.");
+        if(cursor) seen.add(cursor);
+      } while(cursor);
+      const draftVersions = new Map<string,Set<string>>();
+      for (const row of rows.filter(row=>row.curriculo_status==="draft")) {
+        const versions = draftVersions.get(row.classe_id) ?? new Set<string>();
+        versions.add(row.curriculo_id);
+        draftVersions.set(row.classe_id,versions);
       }
-
+      if ([...draftVersions.values()].some(versions=>versions.size>1)) throw new Error("Existe mais de um rascunho para uma classe. Reveja o currículo.");
+      const draftClasses = new Set(draftVersions.keys());
+      const effectiveRows = rows.filter(row=>draftClasses.has(row.classe_id)?row.curriculo_status==="draft":row.curriculo_status==="published");
       const map = new Map<string, DisciplinaItem>();
-      (json?.data ?? []).forEach((item: any) => {
-        const key = item.disciplina_id ?? item.nome ?? item.id;
+      effectiveRows.forEach((item: any) => {
+        const key = item.id;
         const existing = map.get(key);
         const incomingStatus = item.curriculo_status ?? null;
         const base = existing ?? {
           id: key,
+          catalogId: item.disciplina_id,
+          curriculoId: item.curriculo_id,
           nome: item.nome,
           codigo: item.sigla ?? item.codigo ?? item.nome?.slice(0, 6)?.toUpperCase() ?? "",
           carga_horaria_semanal: Number(item.carga_horaria_semanal ?? item.carga_horaria ?? 0),
@@ -298,6 +328,8 @@ export default function TurmasConfiguracoesPage() {
           avaliacao_mode: item.avaliacao_mode === "custom" ? "personalizada" : "herdar_escola",
           area: item.area ?? null,
           classificacao: item.classificacao ?? null,
+
+          grupo_opcao_turma: item.grupo_opcao_turma ?? null,
           periodos_ativos: item.periodos_ativos ?? null,
           entra_no_horario: item.entra_no_horario ?? null,
           avaliacao_mode_key: item.avaliacao_mode ?? null,
@@ -340,7 +372,7 @@ export default function TurmasConfiguracoesPage() {
 
       return Array.from(map.values());
     },
-    [escolaId]
+    [escolaId,anoLetivo?.id]
   );
 
   const closeModal = () => {
@@ -353,12 +385,16 @@ export default function TurmasConfiguracoesPage() {
     setPublishExistingTurmasCount(0);
     setPublishIdempotencyKey(null);
     setClassesDrafts([]);
+    modalRequest.current += 1;
     setGenerateRows([]);
+    setDisciplineClassId(null);
+    setChoiceEditorOpen(false);
     setDisciplinaModalOpen(false);
   };
 
   const openModal = async (cursoId: string, key: ModalKey) => {
     if (!escolaId) return;
+    const request = ++modalRequest.current;
     setSelectedCursoId(cursoId);
     setModal(key);
     setModalLoading(true);
@@ -379,7 +415,13 @@ export default function TurmasConfiguracoesPage() {
         disciplinas = await fetchCourseDisciplinas(cursoId);
       }
 
+      const publishedGroups = key === "generate" && anoLetivo?.id ? await loadPublishedCohortGroups(escolaId,cursoId,anoLetivo.id) : null;
+      if (key === "generate" && (!publishedGroups || classesBase?.some(c => !Object.prototype.hasOwnProperty.call(publishedGroups,c.id)))) {
+        throw new Error("Publique o currículo das classes antes de criar turmas.");
+      }
+      if (request !== modalRequest.current) return;
       setCtx({ cursoId, classesBase, disciplinas });
+      setDisciplineClassId(classesBase?.[0]?.id ?? null);
 
       if (classesBase) {
         setClassesDrafts(
@@ -396,16 +438,28 @@ export default function TurmasConfiguracoesPage() {
             turno: getDefaultTurno(c.turno),
             quantidade: 1,
             enabled: true,
+            groups: publishedGroups?.[c.id] ?? [],
+            choices: resizeCohortChoices(publishedGroups?.[c.id] ?? [],[],1),
           }))
         );
       }
     } catch (e: any) {
+      if (request !== modalRequest.current) return;
       error(e?.message || "Falha ao carregar dados do curso.");
       setModal(null);
     } finally {
-      setModalLoading(false);
+      if (request === modalRequest.current) setModalLoading(false);
     }
   };
+
+  useEffect(()=>{
+    if (autoOpen.current || loading || !anoLetivo?.id) return;
+    const query = new URLSearchParams(window.location.search);
+    const requested = query.get("criarTurmas");
+    if (!requested || !cursos.some(c=>c.id===requested)) return;
+    autoOpen.current=true;
+    void openModal(requested,"generate");
+  },[loading,anoLetivo?.id,cursos]);
 
   const selectedCurso = useMemo(
     () => cursos.find((curso) => curso.id === selectedCursoId) ?? null,
@@ -618,13 +672,15 @@ export default function TurmasConfiguracoesPage() {
       return;
     }
 
+    if (generateRows.some(row=>row.enabled && (row.choices.length !== row.quantidade || row.choices.some(choice=>!validCohortChoices(row.groups,choice))))) {
+      error("Seleccione as disciplinas de cada turma.");
+      return;
+    }
     const payload = generateRows
-      .filter((row) => row.enabled)
-      .map((row) => ({
-        classeId: row.classId,
-        turno: row.turno,
-        quantidade: row.quantidade,
-      }));
+      .filter(row=>row.enabled)
+      .flatMap(row=>row.groups.length ? row.choices.map(choice=>({
+        classeId:row.classId,turno:row.turno,quantidade:1,opcoes_curriculares_turma:choice,
+      })) : [{classeId:row.classId,turno:row.turno,quantidade:row.quantidade}]);
 
     if (!payload.length) {
       error("Selecione ao menos uma classe.");
@@ -675,6 +731,8 @@ export default function TurmasConfiguracoesPage() {
       periodo_mode: disciplina.periodos_ativos?.length ? "custom" : "ano",
       carga_horaria_semanal: disciplina.carga_horaria_semanal,
       classificacao: disciplina.classificacao ?? (disciplina.is_core ? "core" : "complementar"),
+
+      grupo_opcao_turma: disciplina.grupo_opcao_turma ?? null,
       entra_no_horario: disciplina.entra_no_horario ?? disciplina.participa_horario,
       is_avaliavel: disciplina.is_avaliavel ?? true,
       conta_para_media_med: disciplina.conta_para_media_med ?? true,
@@ -720,6 +778,7 @@ export default function TurmasConfiguracoesPage() {
                 carga_horaria_semanal: payload.carga_horaria_semanal,
                 carga_horaria: payload.carga_horaria_semanal,
                 classificacao: payload.classificacao,
+                grupo_opcao_turma: payload.grupo_opcao_turma,
                 is_avaliavel: payload.is_avaliavel ?? true,
                 conta_para_media_med: payload.conta_para_media_med ?? true,
                 area: payload.area ?? null,
@@ -764,6 +823,7 @@ export default function TurmasConfiguracoesPage() {
                 carga_horaria_semanal: payload.carga_horaria_semanal,
                 carga_horaria: payload.carga_horaria_semanal,
                 classificacao: payload.classificacao,
+                grupo_opcao_turma: payload.grupo_opcao_turma,
                 is_avaliavel: payload.is_avaliavel ?? true,
                 conta_para_media_med: payload.conta_para_media_med ?? true,
                 area: payload.area ?? null,
@@ -790,6 +850,7 @@ export default function TurmasConfiguracoesPage() {
       success("Disciplina salva.");
     } catch (e: any) {
       error(e?.message || "Falha ao salvar disciplina.");
+      throw e;
     }
   };
 
@@ -917,6 +978,8 @@ export default function TurmasConfiguracoesPage() {
     }
   };
 
+  const visibleDisciplines = useMemo(()=> (ctx?.disciplinas ?? []).filter(d=>d.class_ids?.includes(disciplineClassId ?? "")),[ctx?.disciplinas,disciplineClassId]);
+  const disciplineClassOptions = useMemo(()=> (ctx?.classesBase ?? []).filter(c=>c.id===disciplineClassId),[ctx?.classesBase,disciplineClassId]);
   const totalGeneratePreview = generateRows
     .filter((row) => row.enabled)
     .reduce((acc, row) => acc + row.quantidade, 0);
@@ -928,24 +991,7 @@ export default function TurmasConfiguracoesPage() {
       ? "Existem pendências"
       : "A consultar estado";
   const readinessBlockers = setupReadiness?.operational_readiness?.blockers ?? [];
-  const blockerHref = (code?: string) => {
-    const hrefByCode: Record<string, string> = {
-      ACADEMIC_YEAR_MISSING: `${baseRaw}/estrutura`,
-      ACADEMIC_PERIODS_INVALID: `${baseRaw}/calendario`,
-      ACADEMIC_EVALUATION_MISSING: `${baseRaw}/avaliacao`,
-      ACADEMIC_COURSES_MISSING: `${baseRaw}/estrutura`,
-      ACADEMIC_CURRICULUM_UNPUBLISHED: `${baseRaw}/turmas`,
-      ACADEMIC_TURMAS_INVALID: `${baseRaw}/turmas`,
-      TEAM_TEACHERS_MISSING: "/admin/professores",
-      TEAM_TEACHER_CONSISTENCY: "/admin/professores",
-      HORARIOS_SLOTS_MISSING: "/horarios/slots",
-      HORARIOS_PUBLISH_MISSING: "/horarios/quadro",
-      PORTAL_ALUNO_DISABLED: "/operacoes/acesso-alunos",
-      PORTAL_PROFESSOR_BLOCKED: "/admin/professores",
-      STUDENTS_MISSING: "/admin/alunos",
-    };
-    return hrefByCode[code ?? ""] ?? `${baseRaw}/sistema`;
-  };
+
 
   if (authRequired) {
     return (
@@ -1299,7 +1345,7 @@ export default function TurmasConfiguracoesPage() {
               <button type="button" onClick={() => setActiveReadinessBlocker(null)} className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted">
                 Voltar à revisão
               </button>
-              <Link href={portalHref(blockerHref(activeReadinessBlocker.code))} onClick={() => setActiveReadinessBlocker(null)} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95">
+              <Link href={getOperationalBlockerLink(escolaParam, activeReadinessBlocker, pathname)?.href ?? portalHref(`${baseRaw}/sistema`)} onClick={() => setActiveReadinessBlocker(null)} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95">
                 Abrir configuração completa <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
@@ -1544,22 +1590,22 @@ export default function TurmasConfiguracoesPage() {
 
       {modal === "generate" && (
         <ModalShell
-          title="Gerar turmas"
-          subtitle="Configure quantidades por classe."
+          title="Criar turmas"
+          subtitle="Indique quantas turmas tem cada classe e as disciplinas que frequentam."
           onClose={closeModal}
           footer={
             <div className="flex items-center justify-between">
               <div className="text-xs text-muted-foreground">
-                Estimativa: {totalGeneratePreview} turmas
+                {totalGeneratePreview} turmas
               </div>
               <button
                 type="button"
                 onClick={handleGenerateTurmas}
-                disabled={modalActionLoading}
+                disabled={modalActionLoading || modalLoading || !generateRows.some(row=>row.enabled) || generateRows.some(row=>row.enabled && row.choices.some(choice=>!validCohortChoices(row.groups,choice)))}
                 className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-60"
               >
                 {modalActionLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-                Gerar turmas
+                Criar turmas
               </button>
             </div>
           }
@@ -1571,7 +1617,8 @@ export default function TurmasConfiguracoesPage() {
           ) : (
             <div className="space-y-3">
               {generateRows.map((row) => (
-                <div key={row.classId} className="flex flex-wrap items-center gap-2">
+                <div key={row.classId} className="rounded-xl border border-border bg-card p-3 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <input
                       type="checkbox"
@@ -1593,19 +1640,33 @@ export default function TurmasConfiguracoesPage() {
                   </span>
                   <input
                     type="number"
+                    aria-label={`Quantidade de turmas de ${row.nome}`}
                     min={1}
+                    max={10}
                     value={row.quantidade}
                     onChange={(e) =>
                       setGenerateRows((prev) =>
                         prev.map((item) =>
                           item.classId === row.classId
-                            ? { ...item, quantidade: Number(e.target.value || 1) }
+                            ? { ...item, quantidade: Math.min(10,Math.max(1,Math.trunc(Number(e.target.value)) || 1)), choices: resizeCohortChoices(item.groups,item.choices,Number(e.target.value)) }
                             : item
                         )
                       )
                     }
                     className="w-24 rounded-xl border border-border px-3 py-2 text-sm"
                   />
+                  </div>
+                  {row.enabled && row.groups.length > 0 && row.choices.map((choices,index)=>(
+                    <div key={index} className="rounded-xl border border-border p-3 space-y-3">
+                      <p className="font-semibold text-sm text-foreground">Turma {String.fromCharCode(65+index)}</p>
+                      {row.groups.map(group=>(<fieldset key={group.key} className="space-y-2">
+                        <legend className="text-sm font-medium">{cohortGroupLabel(group.key)}</legend>
+                        <div className="grid gap-2 sm:grid-cols-2">{group.options.map(option=>(<label key={option.id} className={`flex items-center gap-2 rounded-xl border p-3 text-sm cursor-pointer ${choices[group.key]===option.id ? "border-klasse-gold bg-klasse-gold/10" : "border-border"}`}>
+                          <input type="radio" name={`${row.classId}-${index}-${group.key}`} checked={choices[group.key]===option.id} onChange={()=>setGenerateRows(prev=>prev.map(item=>item.classId===row.classId?{...item,choices:item.choices.map((choice,i)=>i===index?{...choice,[group.key]:option.id}:choice)}:item))} className="accent-klasse-gold" />{option.nome}
+                        </label>))}</div>
+                      </fieldset>))}
+                    </div>
+                  ))}
                 </div>
               ))}
               {generateRows.length === 0 && (
@@ -1618,14 +1679,15 @@ export default function TurmasConfiguracoesPage() {
 
       {modal === "disciplinas" && (
         <ModalShell
-          title="Disciplinas do currículo"
-          subtitle="Edite disciplinas e requisitos do currículo publicado ou rascunho."
+          title="Personalizar currículo"
+          subtitle={selectedCurso?.nome ?? "Disciplinas do curso"}
           onClose={closeModal}
           footer={
             <div className="flex justify-end">
               <button
                 type="button"
                 onClick={openCreateDisciplina}
+                disabled={!disciplineClassId}
                 className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900"
               >
                 <Plus className="h-4 w-4" /> Nova disciplina
@@ -1639,47 +1701,29 @@ export default function TurmasConfiguracoesPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              {(ctx?.disciplinas ?? []).map((disc) => (
-                <div key={disc.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
-                  <div>
-                    <div className="font-semibold text-foreground flex items-center gap-2">
-                      {disc.nome}
-                      {disc.is_core && (
-                        <span className="rounded-full bg-klasse-green text-white px-2 py-0.5 text-[10px] font-semibold">
-                          Core
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-muted-foreground font-mono">
-                      {disc.codigo} · {disc.carga_horaria_semanal} aulas/sem ·{" "}
-                      {disc.is_avaliavel
-                        ? disc.avaliacao_mode === "herdar_escola"
-                          ? "Aval: escola"
-                          : "Aval: custom"
-                        : "Sem nota"}
-                    </div>
+              <div className="flex flex-wrap gap-2" aria-label="Classes">
+                {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>{setChoiceEditorOpen(false);setDisciplineClassId(cls.id);}} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
+              </div>
+              {[
+                {title:"Disciplinas obrigatórias e complementares",rows:visibleDisciplines.filter(d=>d.classificacao!=="optativa"&&!d.grupo_opcao_turma)},
+                ...Array.from(new Set(visibleDisciplines.map(d=>d.grupo_opcao_turma).filter((key):key is string=>Boolean(key)))).map(key=>({title:cohortGroupLabel(key)+" · Escolha da turma",rows:visibleDisciplines.filter(d=>d.grupo_opcao_turma===key)})),
+                {title:"Disciplinas facultativas",rows:visibleDisciplines.filter(d=>d.classificacao==="optativa"&&!d.grupo_opcao_turma)},
+              ].filter(group=>group.rows.length).map(group=><section key={group.title} className="space-y-2">
+                <h3 className="text-sm font-semibold text-klasse-green dark:text-klasse-green-300">{group.title}</h3>
+                {group.rows.map(disc=><div key={disc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm text-foreground">{disc.nome}</div>
+                    <div className="text-xs text-muted-foreground">{disc.carga_horaria_semanal} aulas por semana</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openEditDisciplina(disc)}
-                      className="rounded-xl border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteDisciplina(disc.id)}
-                      className="rounded-xl border border-border px-3 py-2 text-xs text-foreground hover:text-red-600"
-                    >
-                      Remover
-                    </button>
+                    <button type="button" onClick={()=>openEditDisciplina(disc)} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Editar</button>
+                    <button type="button" onClick={()=>handleDeleteDisciplina(disc.id)} className="rounded-xl border border-border px-3 py-2 text-xs text-red-600">Remover</button>
                   </div>
-                </div>
-              ))}
-              {(ctx?.disciplinas ?? []).length === 0 && (
-                <div className="text-sm text-muted-foreground">Nenhuma disciplina cadastrada.</div>
-              )}
+                </div>)}
+              </section>)}
+              {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Criar escolha da turma</button>}
+              {choiceEditorOpen && <CurricularChoiceEditor key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);success("Escolha guardada.");}}/>}
+              {!visibleDisciplines.length && <p className="text-sm text-muted-foreground">Ainda não há disciplinas nesta classe.</p>}
             </div>
           )}
         </ModalShell>
@@ -1689,10 +1733,10 @@ export default function TurmasConfiguracoesPage() {
         open={disciplinaModalOpen}
         mode={disciplinaModalMode}
         initial={disciplinaEditing}
-        existingCodes={(ctx?.disciplinas ?? []).map((d) => d.codigo)}
-        existingNames={(ctx?.disciplinas ?? []).map((d) => d.nome)}
-        existingDisciplines={(ctx?.disciplinas ?? []).map((d) => ({ id: d.id, nome: d.nome }))}
-        classOptions={ctx?.classesBase ?? []}
+        existingCodes={visibleDisciplines.map((d) => d.codigo)}
+        existingNames={visibleDisciplines.map((d) => d.nome)}
+        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
+        classOptions={disciplineClassOptions}
         onClose={() => setDisciplinaModalOpen(false)}
         onSave={handleSaveDisciplina}
         onQuickSave={handleQuickSaveDisciplina}

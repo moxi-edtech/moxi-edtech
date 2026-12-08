@@ -1,3 +1,4 @@
+import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import { renderToBuffer, renderToStream, type DocumentProps } from "@react-pdf/renderer"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
@@ -48,11 +49,13 @@ export async function buildPautaGeralPayload({
   escolaId,
   turmaId,
   periodoNumero,
+  loadSelections,
 }: {
   supabase: Client
   escolaId: string
   turmaId: string
   periodoNumero: number
+  loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
 }): Promise<PautaGeralPayload> {
   const {
     metadata,
@@ -95,6 +98,7 @@ export async function buildPautaGeralPayload({
 
   const matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
   const matriculaIds = matriculaRows.map((row: any) => row.id)
+  const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
 
   const alunoInfo = new Map<
     string,
@@ -168,6 +172,7 @@ export async function buildPautaGeralPayload({
     for (const disciplina of disciplinas) {
       for (const trimestre of [1, 2, 3] as const) {
         const matriculaId = matriculaIdPorAluno.get(alunoId)
+        if (matriculaId && !documentSubjectEligible(curricularSelections, matriculaId, disciplina.id)) continue
         const key = `${matriculaId}:${disciplina.id}:${trimestre}`
         const entry = matriculaId ? gradesMap.get(key) : undefined
         rawGrades.push({
@@ -208,12 +213,18 @@ export async function buildPautaGeralPayload({
     undefined,
     weightsByDisciplina
   )
+  if (curricularSelections.size && pautaMatrix.length !== matriculaRows.length) throw new Error("Existe uma matrícula sem disciplinas elegíveis.")
   const termKey = `t${periodoNumero}` as "t1" | "t2" | "t3"
 
   const alunos = pautaMatrix.map((student) => {
     const info = alunoInfo.get(student.aluno_id)
     const disciplinasNotas: Record<string, PautaGeralDisciplinaNotas> = {}
     disciplinas.forEach((disciplina) => {
+      const enrollmentId=matriculaIdPorAluno.get(student.aluno_id)
+      if(enrollmentId && !documentSubjectEligible(curricularSelections,enrollmentId,disciplina.id)){
+        disciplinasNotas[disciplina.id]={mac:"NF",npt:"NF",mt:"NF"}
+        return
+      }
       const subject = student.disciplinas[disciplina.id]
       const term = subject?.[termKey] ?? {
         mac: "-",

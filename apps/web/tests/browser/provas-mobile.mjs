@@ -6,6 +6,9 @@ const isWebKit=process.env.PROVAS_BROWSER==="webkit";
 const year="20000000-0000-4000-8000-000000000001",matrix="70000000-0000-4000-8000-000000000001";
 const user="10000000-0000-4000-8000-000000000001",id="30000000-0000-4000-8000-000000000001";
 const base={id,autor_id:user,ano_letivo_id:year,curso_matriz_id:matrix,titulo:"Prova de Física",classe:"8.ª Classe",disciplina:"Física",ano_lectivo:"2026/2027",trimestre:1,duracao:90,serie:"A",estado:"aprovada",versao:3,atualizado_em:"2026-11-25T00:00:00Z",conteudo:[{tipo:"discursiva",texto:"Questão de teste",linhas:3}]};
+// Deliberately different synthetic rasters: a quarterly proof must not use the school logo.
+const schoolLogo="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAT0lEQVR4nO3PQRHAIADAMMAIQpCE//9cbHddoqCd+57xJ+vrgLcZrjNcZ7jOcJ3hOsN1husM1xmuM1xnuM5wneE6w3WG6wzXGa4zXGe47gEClwEVK6MyPwAAAABJRU5ErkJggg==";
+const nationalInsignia="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAsElEQVR4nO2YwQ2AIAxFwTCIg3B3GcdxGe8M4iZ4MDFEYvi/iVKRnqBp+/glEIKNMZoaNlSh/hLs0sk4+0dh2xLO8f9a3cGvmSuHZBYme/H4lb7+OHCOTP0Unmj1HRUPkIDBojgbAlNSwOAymKLiKVrPsUAumKhVcQe3Dxbc/mCiVsVGJBpJgRRTbDAYbTVYDl8iscfFolRjuBfIUbrC00eMyU3xcergr4Nt/wNpHrwDA7Q1R/GQH1EAAAAASUVORK5CYII=";
 const browser=await (isWebKit?webkit:chromium).launch({headless:true});
 await mkdir("apps/web/visual-evidence/provas",{recursive:true});
 const noOverflow=async(page,label)=>{
@@ -67,7 +70,7 @@ try{
     saved={...base,...data.dados,id:"30000000-0000-4000-8000-000000000002",estado:"rascunho",versao:1};
     return reply({prova:saved});
    }
-   if(url.searchParams.get("branding")==="1")return reply({logo:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAT0lEQVR4nO3PQRHAIADAMMAIQpCE//9cbHddoqCd+57xJ+vrgLcZrjNcZ7jOcJ3hOsN1husM1xmuM1xnuM5wneE6w3WG6wzXGa4zXGe47gEClwEVK6MyPwAAAABJRU5ErkJggg=="});
+   if(url.searchParams.get("branding")==="1")return reply({logo:schoolLogo,institution:{provincia:"Luanda",municipio:"Cazenga",insignia:nationalInsignia},singlePage:false});
    if(url.searchParams.get("contexto")==="1")return reply({items:url.searchParams.has("ano")?[{ano_letivo_id:year,curso_matriz_id:matrix,ano_lectivo:"2026/2027",classe:"8.ª Classe",disciplina:"Física",curso:"Ensino Geral",trimestre:1,cotacao_max_cent:2000}]:[{id:year,ativo:true,label:"2026/2027"}]});
    if(url.searchParams.has("prova"))return reply({prova:base});
    return reply({provas:saved?[base,saved]:[base],escola:"Escola de teste",permissions:{author:true,admin:isAdmin,userId:user}});
@@ -726,8 +729,13 @@ try{
   await dialog.getByRole("button",{name:"Pré-visualizar"}).click();
   const preview=dialog.frameLocator('iframe[title="Pré-visualização A4 da prova"]');
   await preview.locator("math").waitFor();
-  await preview.locator("img.school-logo").waitFor();
-  assert.equal(await preview.locator("img.school-logo").evaluate(async img=>{await img.decode();return img.naturalWidth>0;}),true,"institutional raster loads inside preview");
+  const emblem=preview.getByRole("img",{name:"Insígnia da República de Angola",exact:true});
+  await emblem.waitFor({state:"visible"});
+  assert.equal(await preview.locator("img.school-logo").count(),1,"exactly one institutional image");
+  assert.equal(await emblem.getAttribute("src"),nationalInsignia,"quarterly proof must use the national insignia, not the school logo");
+  assert.equal(await emblem.evaluate(async img=>{await img.decode();const box=img.getBoundingClientRect();return img.naturalWidth===40&&img.naturalHeight===40&&box.width>0&&box.height>0;}),true,"institutional raster decodes and renders inside preview");
+  assert.equal(await preview.getByRole("img",{name:"Logótipo da escola",exact:true}).count(),0);
+  assert.deepEqual(await preview.locator(".institution-line").allTextContents(),["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE LUANDA","ADMINISTRAÇÃO MUNICIPAL DO CAZENGA","DIRECÇÃO DA EDUCAÇÃO"]);
   assert.equal(await preview.locator(".question-figure").count(),1);
   assert.equal(await preview.locator(".paper").getAttribute("data-layout"),"espacosa");
   assert.equal(await preview.locator(".linha").count(),7);

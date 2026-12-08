@@ -147,6 +147,8 @@ export function CommandCenterStudentDossier({
             <DossierPerfilSection
               aluno={aluno}
               canEditNome={data.canEditNome}
+              showComplementary={!notConfirmed}
+              canEditCurricular={!notConfirmed && Boolean(aluno.registo_complementar)}
               onNomeChanged={() => setRetry((current) => current + 1)}
             />
             {data.canManageBolsa && <BolsaIntegralCard alunoId={alunoId} escolaId={escolaId} />}

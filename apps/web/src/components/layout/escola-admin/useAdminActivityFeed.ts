@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePageVisible } from "@/hooks/usePageVisible";
 import { createClient } from "@/lib/supabase/client";
 import type { ActivityFeedItem } from "@/lib/admin/activityFeed";
 
@@ -35,14 +36,18 @@ const isAbortLikeError = (error: unknown) => {
   return /AbortError|aborted/i.test(text);
 };
 
-export function useAdminActivityFeed(escolaId: string, limit = 20) {
+export function useAdminActivityFeed(escolaId: string, limit = 20, enabled = true) {
   const supabase = useMemo(() => createClient(), []);
+  const pageVisible = usePageVisible();
   const [items, setItems] = useState<ActivityFeedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [realtimeState, setRealtimeState] = useState<RealtimeState>("live");
+  const [realtimeState, setRealtimeState] = useState<RealtimeState>("polling");
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
   const lastRealtimeFetchRef = useRef(0);
+  const inFlight = useRef<AbortController | null>(null);
+  const failures = useRef(0);
+  const retryAfter = useRef(0);
   const pollingMs = useMemo(
     () => parseEnvMs(process.env.NEXT_PUBLIC_ACTIVITY_FEED_POLL_MS, POLLING_MS),
     []
@@ -58,18 +63,32 @@ export function useAdminActivityFeed(escolaId: string, limit = 20) {
   );
 
   const fetchBootstrap = useCallback(async () => {
+    if (!enabled || !escolaId || document.visibilityState !== "visible" || !navigator.onLine || inFlight.current || Date.now() < retryAfter.current) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    const deadline = window.setTimeout(() => controller.abort(), 15_000);
     try {
-      const res = await fetch(feedUrl, { cache: "no-store" });
+      const res = await fetch(feedUrl, { cache: "no-store", signal: controller.signal });
       const json: FeedResponse = await res.json();
       if (!res.ok || !json.ok) throw new Error("Falha ao carregar feed");
+      if (inFlight.current !== controller || controller.signal.aborted) return;
+      failures.current = 0;
+      retryAfter.current = 0;
       setItems(json.items ?? []);
       setError(null);
     } catch (err) {
+      if (inFlight.current !== controller) return;
+      failures.current += 1;
+      retryAfter.current = Date.now() + Math.min(300_000, 60_000 * 2 ** Math.min(failures.current - 1, 3));
       setError(err instanceof Error ? err.message : "Falha ao carregar feed");
     } finally {
-      setLoading(false);
+      window.clearTimeout(deadline);
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        setLoading(false);
+      }
     }
-  }, [feedUrl]);
+  }, [enabled, escolaId, feedUrl]);
 
   const pollIncremental = useCallback(async () => {
     await fetchBootstrap();
@@ -83,15 +102,35 @@ export function useAdminActivityFeed(escolaId: string, limit = 20) {
   }, [fetchBootstrap, realtimeThrottleMs]);
 
   useEffect(() => {
+    failures.current = 0;
+    retryAfter.current = 0;
+    setItems([]);
+    setError(null);
+    setLoading(enabled);
+    if (!enabled) return;
+    const onVisible = () => { if (document.visibilityState === "visible") void fetchBootstrap(); };
     void fetchBootstrap();
-  }, [fetchBootstrap]);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      const current = inFlight.current;
+      inFlight.current = null;
+      current?.abort();
+    };
+  }, [enabled, fetchBootstrap]);
 
   useEffect(() => {
+    if (!enabled || !escolaId || !pageVisible) {
+      setRealtimeState("polling");
+      return;
+    }
     if (!REALTIME_ENABLED) {
       setRealtimeState("polling");
       return;
     }
 
+    let disposed = false;
+    setRealtimeState("polling");
     const channel = supabase
       .channel(`admin-activity-${escolaId}`)
       .on(
@@ -103,13 +142,16 @@ export function useAdminActivityFeed(escolaId: string, limit = 20) {
           filter: `escola_id=eq.${escolaId}`,
         },
         () => {
+          if (disposed) return;
           setRealtimeState("live");
           void handleRealtimeUpdate();
         }
       )
       .subscribe((status) => {
+        if (disposed) return;
         if (status === "SUBSCRIBED") {
           setRealtimeState("live");
+          void handleRealtimeUpdate();
           return;
         }
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
@@ -118,16 +160,17 @@ export function useAdminActivityFeed(escolaId: string, limit = 20) {
       });
 
     return () => {
+      disposed = true;
       void supabase.removeChannel(channel).catch((error) => {
         if (!isAbortLikeError(error)) {
           console.warn("[useAdminActivityFeed] removeChannel error:", error);
         }
       });
     };
-  }, [escolaId, handleRealtimeUpdate, supabase]);
+  }, [enabled, escolaId, handleRealtimeUpdate, supabase, pageVisible]);
 
   useEffect(() => {
-    if (realtimeState !== "polling") {
+    if (!enabled || !pageVisible || realtimeState !== "polling") {
       if (pollingRef.current) {
         clearInterval(pollingRef.current);
         pollingRef.current = null;
@@ -145,7 +188,7 @@ export function useAdminActivityFeed(escolaId: string, limit = 20) {
         pollingRef.current = null;
       }
     };
-  }, [pollIncremental, realtimeState, pollingMs]);
+  }, [enabled, pageVisible, pollIncremental, realtimeState, pollingMs]);
 
   return {
     items,

@@ -139,8 +139,8 @@ function ActivityPayloadDetails({
 export default function OperationalFeedSection({ escolaId, portalBase = "admin" }: Props) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
-  const adminFeed = useAdminActivityFeed(escolaId, 20);
-  const operationalFeed = useOperationalActivityFeed(escolaId, 20);
+  const adminFeed = useAdminActivityFeed(escolaId, 20, portalBase === "admin");
+  const operationalFeed = useOperationalActivityFeed(escolaId, 20, portalBase === "operacoes");
   const { items, loading, realtimeState } =
     portalBase === "operacoes" ? operationalFeed : adminFeed;
   const [selectedItem, setSelectedAction] = useState<ActivityFeedItem | null>(null);

@@ -1,3 +1,4 @@
+import { loadCurricularSelection, selectedSubjectIds } from "@/lib/academico/matricula-curricular";
 import { NextResponse } from "next/server";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
@@ -122,7 +123,10 @@ export async function GET(request: Request) {
 
     if (quadroError) throw quadroError;
 
-    const quadro = (quadroData || []) as QuadroRow[];
+    const selection = matricula?.id ? await loadCurricularSelection(supabase, ctx.escolaId, matricula.id) : null;
+    const selected = selection ? selectedSubjectIds(selection) : null;
+    const quadro = ((quadroData || []) as QuadroRow[]).filter(row =>
+      !selected || !row.disciplina?.id || selected.has(row.disciplina.id));
     const professorProfileIds = Array.from(
       new Set(
         quadro

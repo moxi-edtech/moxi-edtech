@@ -7,6 +7,7 @@ import { fiscalFinanceiroReprocess } from "@/inngest/functions/fiscal-financeiro
 import { pushNotificationWorker } from "@/inngest/functions/push-notifications"
 import { crmEmailNotificationWorker } from "@/inngest/functions/crm-email-notifications"
 import { adminRecalcAllAggregates } from "@/inngest/functions/admin-recalc-all-aggregates"
+import { schoolWelcomeWorker } from "@/inngest/functions/school-welcome"
 
 if (process.env.NODE_ENV !== "production" && !process.env.INNGEST_SIGNING_KEY) {
   process.env.INNGEST_DEV = "1"
@@ -22,7 +23,8 @@ const functions = [
   fiscalFinanceiroReprocess,
   pushNotificationWorker,
   crmEmailNotificationWorker,
-  adminRecalcAllAggregates
+  adminRecalcAllAggregates,
+  schoolWelcomeWorker
 ]
 
 export const { GET, POST, PUT } = serve({

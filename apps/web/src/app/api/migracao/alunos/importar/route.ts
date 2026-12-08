@@ -58,6 +58,7 @@ interface ImportBody {
   importId: string;
   escolaId: string;
   skipMatricula?: boolean;
+  stagingRevision?: string;
   modo?: 'migracao' | 'onboarding';
   dataInicioFinanceiro?: string;
 }
@@ -91,27 +92,31 @@ export async function POST(request: Request) {
   const sameEscola = await importBelongsToEscola(supabase, importId, escolaId);
   if (!sameEscola) return NextResponse.json({ error: "Importação não pertence à escola" }, { status: 403 });
 
-  // Identity is validated for the complete batch inside importar_alunos_v4, under the database write fence.
-  const { count: stagedCount, error: stagedCountError } = await supabase
-    .from("staging_alunos")
-    .select("id", { count: "exact", head: true })
-    .eq("import_id", importId)
-    .eq("escola_id", escolaId);
-
-  if (stagedCountError || !stagedCount) return NextResponse.json({error:"Não foi possível confirmar os registos da importação."},{status:400});
-  const incoming = stagedCount;
-  // Reject mixed/missing years before any identity or enrollment mutation.
-  let anoLetivoFromStaging: number | undefined;
-  for (let offset = 0; offset < incoming; offset += 500) {
-    const { data: years, error: yearError } = await supabase.from("staging_alunos").select("ano_letivo").eq("import_id", importId).eq("escola_id", escolaId).order("id").range(offset, Math.min(offset + 499, incoming - 1));
-    if (yearError || !years || years.length !== Math.min(500, incoming - offset)) return NextResponse.json({error:"Não foi possível confirmar o ano lectivo."},{status:409});
-    for (const row of years) {
-      const year = Number(row.ano_letivo);
-      if (!Number.isInteger(year) || year < 2000 || year > 2100 || (anoLetivoFromStaging !== undefined && anoLetivoFromStaging !== year)) return NextResponse.json({error:"A importação deve conter um único ano lectivo válido."},{status:400});
-      anoLetivoFromStaging = year;
-    }
+  const { data: ledger, error: ledgerError } = await (supabase as any).from("import_migrations")
+    .select("staging_revision,status").eq("id", importId).eq("escola_id", escolaId).single();
+  if (ledgerError || ledger?.status !== "validado" || !ledger.staging_revision) {
+    return NextResponse.json({ error: "Valide novamente a planilha antes de importar." }, { status: 409 });
   }
-  if (anoLetivoFromStaging === undefined) return NextResponse.json({error:"Ano lectivo em falta."},{status:400});
+  if (body.stagingRevision !== ledger.staging_revision) {
+    return NextResponse.json({ error: "O lote foi alterado. Revise a pré-visualização novamente." }, { status: 409 });
+  }
+
+  // The preflight returns only batch metadata. Student staging rows can be private.
+  const { data: preflight, error: preflightError } = await (supabase as any)
+    .rpc("student_import_preflight", {
+      p_import_id: importId,
+      p_escola_id: escolaId,
+      p_revision: ledger.staging_revision,
+    })
+    .single();
+  if (preflightError || !preflight?.total) {
+    return NextResponse.json({ error: "Não foi possível confirmar os registos da importação." }, {
+      status: preflightError?.code === "42501" ? 403 : 409,
+    });
+  }
+  const incoming = preflight.total as number;
+  const anoLetivoFromStaging = preflight.ano_letivo as number;
+
   const limitCheck = await checkAlunoPlanLimit(supabase, escolaId, incoming);
   if (!limitCheck.ok) {
     await supabase.from("notifications").insert({
@@ -141,20 +146,26 @@ export async function POST(request: Request) {
   const modoFinal: ImportModo = skipMatricula || body.modo === "onboarding" ? "onboarding" : "migracao";
 
   const dataInicioFinal = body.dataInicioFinanceiro || null;
+  if (modoFinal === "migracao" && !dataInicioFinal) {
+    return NextResponse.json({ error: "Seleccione o início da gestão financeira." }, { status: 400 });
+  }
   if (dataInicioFinal !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(dataInicioFinal) || !Number.isFinite(Date.parse(dataInicioFinal)) || new Date(dataInicioFinal).toISOString().slice(0,10) !== dataInicioFinal)) return NextResponse.json({error:"Data de início inválida."},{status:400});
 
   const params = {
     p_import_id: importId,
     p_escola_id: escolaId,
+    p_expected_revision: ledger.staging_revision,
     p_modo: modoFinal,
     p_data_inicio_financeiro: dataInicioFinal, // null intencional
   };
 
   // Usa o RPC com `as any` para contornar a incompatibilidade de tipos entre o esquema local e o remoto
-  const { data, error } = await (supabase as any).rpc("importar_alunos_v4", params);
+  const { data, error } = await (supabase as any).rpc("execute_student_staging", params);
 
   if (error) {
     if (isIdentityConflict(error.message)) return identityConflictResponse(supabase as any, escolaId, "import", importId);
+    if (error.message === "ACADEMIC_STRUCTURE_REVIEW_REQUIRED") return NextResponse.json({ ok: false, error: "Configure as turmas e os currículos antes de matricular, ou seleccione apenas cadastro." }, { status: 409 });
+    if (error.message === "PLAN_LIMIT") return NextResponse.json({ ok: false, error: "O limite de alunos do plano foi atingido." }, { status: 403 });
     if (error.code === "42501") return NextResponse.json({ ok: false, error: "Sem permissão para importar nesta escola." }, { status: 403 });
     if (error.code === "40001" || error.code === "40P01") return NextResponse.json({ ok: false, code: "IMPORT_RETRY", error: "Outra operação alterou as identidades. Tente novamente." }, { status: 409 });
     console.error("[importar_alunos_v4] rpc error", error);
@@ -180,24 +191,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Resposta inesperada da importação" }, { status: 500 });
   }
 
-  const { error: updateErr } = await supabase
-    .from("import_migrations")
-    .update({
-      status: result.ok && result.errors === 0 ? "imported" : "error",
-      imported_rows: result.imported ?? 0,
-      error_rows: result.errors ?? 0,
-      processed_at: new Date().toISOString(),
-    })
-    .eq("id", importId);
-
-  if (updateErr) {
-    // Não quebra a request, mas loga o erro de atualização
-    console.error("[import_migrations] update error", { importId, error: updateErr });
-  }
+  // The RPC commits the final ledger state with the imported records.
 
   const { data: importErrors, error: importErrorsErr } = await supabase
     .from("import_errors")
-    .select("id, message, raw_value")
+    .select("id, row_number, column_name, message, raw_value")
     .eq("import_id", importId)
     .order("created_at", { ascending: false })
     .limit(50);
@@ -209,6 +207,8 @@ export async function POST(request: Request) {
   const bloqueiosImportacao = (importErrors ?? []).map((item) => ({
     id: item.id,
     mensagem: item.message,
+    row_number: item.row_number,
+    column_name: item.column_name,
     raw_value: item.raw_value,
   }));
 
@@ -217,9 +217,8 @@ export async function POST(request: Request) {
   let financeResult: FinanceContextResult = { activeMatriculas: 0, pendencias: [] };
   let financeErrorMessage: string | null = null;
   try {
-    // Never apply batch financial exemptions after a partial or rejected import.
-    if (!okImportacao) throw new Error("Importação com bloqueios; contexto financeiro não aplicado.");
-    if (modoFinal === "migracao") financeResult = await aplicarContextoFinanceiro({
+    // This function only reads pricing/enrollment context; financial writes are atomic in SQL.
+    if (result.ok && result.imported > 0 && modoFinal === "migracao") financeResult = await aplicarContextoFinanceiro({
       supabase,
       escolaId,
       importId,
@@ -297,8 +296,9 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({
-    ok: okImportacao,
+    ok: result.ok,
     ok_importacao: okImportacao,
+    parcial: result.ok && result.imported > 0 && result.errors > 0,
     ok_financeiro: okFinanceiro,
     mensagem_resumo: mensagemResumo,
     resumo: {
@@ -312,6 +312,7 @@ export async function POST(request: Request) {
     bloqueios_importacao: {
       total: result.errors ?? 0,
       itens: bloqueiosImportacao,
+      relatorio_url: `/api/migracao/${importId}/erros?format=csv&escola_id=${escolaId}`,
     },
     pendencias_financeiras: {
       total: pendenciasTotal,

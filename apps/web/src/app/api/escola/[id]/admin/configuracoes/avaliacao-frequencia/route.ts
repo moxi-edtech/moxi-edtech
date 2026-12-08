@@ -25,8 +25,8 @@ const payloadSchema = z.object({
   frequencia_min_percent: z.number().int().min(0).max(100),
   modelo_avaliacao: z.string().trim().optional(),
   avaliacao_config: avaliacaoConfigSchema.optional(),
-  permitir_inscricao_condicional: z.boolean().default(false),
-  permitir_progressao_com_recurso: z.boolean().default(true),
+  permitir_inscricao_condicional: z.boolean().optional(),
+  permitir_progressao_com_recurso: z.boolean().optional(),
 });
 
 type AvaliacaoComponente = { code: string; peso?: number; ativo?: boolean };
@@ -52,19 +52,6 @@ const normalizeComponentes = (config: unknown): AvaliacaoConfig | null => {
   return null;
 };
 
-const buildFormulaFromComponentes = (componentes: AvaliacaoComponente[]) => {
-  const ativos = componentes.filter((comp) => comp.ativo !== false);
-  if (ativos.length === 0) return null;
-  return {
-    tipo: 'ponderada',
-    mt_formula: ativos.map((comp) => comp.code),
-    pesos: ativos.reduce<Record<string, number>>((acc, comp) => {
-      acc[comp.code] = Number(comp.peso ?? 0);
-      return acc;
-    }, {}),
-  };
-};
-
 const resolveDefaultModel = async (supabase: SupabaseClient<Database>, resolvedEscolaId: string) => {
   const pickCandidate = (rows: ModeloAvaliacaoRow[]) => {
     const escolaRows = rows.filter((row) => row.escola_id === resolvedEscolaId);
@@ -78,6 +65,8 @@ const resolveDefaultModel = async (supabase: SupabaseClient<Database>, resolvedE
     .from('modelos_avaliacao')
     .select('id, escola_id, componentes')
     .eq('is_default', true)
+    .eq('tipo', 'trimestral')
+    .is('curso_id', null)
     .or(`escola_id.eq.${resolvedEscolaId},escola_id.is.null`);
 
   defaultConfigQuery = applyKf2ListInvariants(defaultConfigQuery, {
@@ -86,19 +75,7 @@ const resolveDefaultModel = async (supabase: SupabaseClient<Database>, resolvedE
   });
 
   const { data, error } = await defaultConfigQuery;
-  let rows = (!error && Array.isArray(data) ? (data as unknown as ModeloAvaliacaoRow[]) : []);
-  if (rows.length === 0) {
-    let fallbackQuery = supabase
-      .from('modelos_avaliacao')
-      .select('id, escola_id, componentes')
-      .eq('is_default', true);
-    fallbackQuery = applyKf2ListInvariants(fallbackQuery, {
-      defaultLimit: 50,
-      order: [{ column: 'updated_at', ascending: false }],
-    });
-    const { data: fallbackData, error: fallbackError } = await fallbackQuery;
-    rows = (!fallbackError && Array.isArray(fallbackData) ? (fallbackData as unknown as ModeloAvaliacaoRow[]) : []);
-  }
+  const rows = (!error && Array.isArray(data) ? (data as unknown as ModeloAvaliacaoRow[]) : []);
   const chosen = pickCandidate(rows);
   if (!chosen) return null;
 
@@ -251,103 +228,39 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const payload = parseResult.data;
     const defaultModel = await resolveDefaultModel(supabase, effectiveEscolaId);
     const requestedModelRef = payload.modelo_avaliacao?.trim() ?? '';
+    if (isUuid(requestedModelRef)) {
+      const { data: requested, error: requestedError } = await supabase.from('modelos_avaliacao').select('id')
+        .eq('id', requestedModelRef).eq('escola_id', effectiveEscolaId).eq('tipo', 'trimestral').is('curso_id', null).maybeSingle();
+      if (requestedError || !requested) return withNoStore(NextResponse.json({ ok: false, error: 'Seleccione um modelo trimestral da escola.' }, { status: 400 }), start);
+    }
     const modeloAvaliacao = normalizeModeloAvaliacaoCode(
       isUuid(requestedModelRef) ? null : requestedModelRef
     );
     const avaliacaoConfig = hasComponentes(payload.avaliacao_config)
       ? payload.avaliacao_config
       : defaultModel?.config ?? { componentes: [] };
-    const formulaAvaliacao = buildFormulaFromComponentes(avaliacaoConfig.componentes ?? []);
-
-    const { data: existing, error: existingError } = await supabase
-      .from('configuracoes_escola')
-      .select('estrutura, tipo_presenca, periodo_tipo, autogerar_periodos')
-      .eq('escola_id', effectiveEscolaId)
-      .maybeSingle();
-
-    if (existingError) {
-      console.error('Error fetching existing configuracoes_escola:', existingError);
-      return withNoStore(
-        NextResponse.json({ ok: false, error: 'Erro ao preparar configurações.' }, { status: 500 }),
-        start
-      );
+    const { data, error } = await (supabase as any).rpc('klasse_save_academic_preferences_v1', {
+      p_escola_id: effectiveEscolaId,
+      p_frequencia_modelo: payload.frequencia_modelo,
+      p_frequencia_min_percent: payload.frequencia_min_percent,
+      p_modelo_avaliacao: modeloAvaliacao,
+      p_avaliacao_config: avaliacaoConfig,
+      p_modelo_id: isUuid(requestedModelRef) ? requestedModelRef : null,
+      p_permitir_inscricao_condicional: payload.permitir_inscricao_condicional ?? null,
+      p_permitir_progressao_com_recurso: payload.permitir_progressao_com_recurso ?? null,
+    });
+    if (error || data?.ok !== true) {
+      console.error('Error saving academic preferences:', error);
+      const denied = error?.code === '42501';
+      const invalid = error?.code === '22023';
+      return withNoStore(NextResponse.json({
+        ok: false,
+        error: denied ? 'Sem permissão para guardar as regras desta escola.'
+          : invalid ? 'Reveja o modelo de avaliação e os seus componentes.'
+          : 'Não foi possível guardar as regras. Tente novamente.',
+      }, { status: denied ? 403 : invalid ? 422 : 500 }), start);
     }
-
-    const baseConfig = existing ?? {
-      estrutura: 'classes',
-      tipo_presenca: payload.frequencia_modelo === 'POR_AULA' ? 'secao' : 'curso',
-      periodo_tipo: 'trimestre',
-      autogerar_periodos: false,
-    };
-
-    const upsertData: Database['public']['Tables']['configuracoes_escola']['Insert'] = {
-      escola_id: effectiveEscolaId,
-      ...baseConfig,
-      frequencia_modelo: payload.frequencia_modelo,
-      frequencia_min_percent: payload.frequencia_min_percent,
-      modelo_avaliacao: modeloAvaliacao,
-      avaliacao_config:
-        avaliacaoConfig as Database['public']['Tables']['configuracoes_escola']['Row']['avaliacao_config'],
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data, error } = await supabase
-      .from('configuracoes_escola')
-      .upsert(upsertData, { onConflict: 'escola_id' })
-      .select('frequencia_modelo, frequencia_min_percent, modelo_avaliacao, avaliacao_config')
-      .single();
-
-    if (error) {
-      console.error('Error upserting configuracoes_escola:', error);
-      return withNoStore(
-        NextResponse.json({ ok: false, error: 'Erro ao salvar configurações.' }, { status: 500 }),
-        start
-      );
-    }
-
-    const { error: raaPolicyError } = await (supabase as any)
-      .from('configuracoes_pedagogicas')
-      .upsert({
-        escola_id: effectiveEscolaId,
-        permitir_inscricao_condicional: payload.permitir_inscricao_condicional,
-        permitir_progressao_com_recurso: payload.permitir_progressao_com_recurso,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'escola_id' });
-
-    if (raaPolicyError) {
-      console.error('Error upserting RAA progression policy:', raaPolicyError);
-      return withNoStore(
-        NextResponse.json({ ok: false, error: 'As regras de avaliação foram salvas, mas a política de progressão não foi salva. Tente novamente.' }, { status: 500 }),
-        start
-      );
-    }
-
-    if (requestedModelRef && isUuid(requestedModelRef)) {
-      const { error: updateModeloError } = await supabase
-        .from('modelos_avaliacao')
-        .update({
-          componentes: avaliacaoConfig,
-          formula: formulaAvaliacao,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', requestedModelRef);
-
-      if (updateModeloError) {
-        console.error('Error updating modelos_avaliacao formula:', updateModeloError);
-        return withNoStore(
-          NextResponse.json({ ok: false, error: 'Erro ao atualizar o modelo de avaliação.' }, { status: 500 }),
-          start
-        );
-      }
-    }
-
-    return withNoStore(NextResponse.json({ ok: true, data: {
-      ...data,
-      has_config: true,
-      permitir_inscricao_condicional: payload.permitir_inscricao_condicional,
-      permitir_progressao_com_recurso: payload.permitir_progressao_com_recurso,
-      policy_configured: true,
-    } }, { status: 200 }), start);
+    return withNoStore(NextResponse.json({ ok: true, data }), start);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error('Error in avaliacao-frequencia POST API:', message);

@@ -11,8 +11,8 @@ import { mutateBlockFigure,FIGURE_MAX_PER_BLOCK,FIGURE_MAX_PER_EXAM,figureCount 
 import { prepareProvaFigure } from "@/lib/provas/figureUpload";
 import { mathMarkup } from "@/lib/provas/math";
 import { formatClasseProva } from "@/lib/provas/academicLabels";
-import { safeLogoData } from "@/lib/provas/branding";
-import { PROVA_PAPER,respostaLayout,apresentacoes,type Apresentacao,type RespostaFormato } from "@/lib/provas/layout";
+import { safeLogoData,safeProvaInstitution,type ProvaInstitution } from "@/lib/provas/branding";
+import { PROVA_PAPER,respostaLayout,apresentacoes,singlePageEstimatedPages,SINGLE_PAGE_MESSAGE,type Apresentacao,type RespostaFormato } from "@/lib/provas/layout";
 import { questionTemplate,placeholders,suggestedTypes,isQuestion,formatCotacao,blockNumbering,blockFieldLabel,questionTypes,structureTypes,structureLabels,structureHelp,groupSummaries,groupTitleInput,UNTITLED_GROUP,authoringProfiles,showAnswerSettings,alineaParentIndex,alineaInsertionIndex,questionFamily,moveChangesAlineaParent,blockEditorKind,questionInsertionIndex,supportInsertionIndex } from "@/lib/provas/questionTemplates";
 import { cotacaoStatus } from "@/lib/provas/cotacao";
 import CotacaoInput from "./CotacaoInput";
@@ -103,14 +103,16 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
   return()=>mq.removeEventListener("change",sync);
  },[teacherWizard]);
  const [distribution,setDistribution]=useState(false);
- const [branding,setBranding]=useState<{endpoint:string;logo:string|null}|null>(null),[brandingRetry,setBrandingRetry]=useState(0);
+ const [branding,setBranding]=useState<{endpoint:string;logo:string|null;institution:ProvaInstitution|null;singlePage:boolean}|null>(null),[brandingRetry,setBrandingRetry]=useState(0);
  const logo=branding?.endpoint===endpoint?branding.logo:null;
+ const institution=branding?.endpoint===endpoint?branding.institution:null;
+ const singlePage=branding?.endpoint===endpoint&&branding.singlePage===true;
  const modalOpen=Boolean(form)||Boolean(onDismiss);
  useEffect(()=>{
   if(!modalOpen)return;
   setBranding(null);
   const controller=new AbortController();
-  fetch(endpoint+"?branding=1",{cache:"no-store",signal:controller.signal}).then(response).then(b=>{if(!controller.signal.aborted)setBranding({endpoint,logo:safeLogoData(b.logo)});}).catch(()=>{if(!controller.signal.aborted)setBranding({endpoint,logo:null});});
+  fetch(endpoint+"?branding=1",{cache:"no-store",signal:controller.signal}).then(response).then(b=>{if(!controller.signal.aborted)setBranding({endpoint,logo:safeLogoData(b.logo),institution:safeProvaInstitution(b.institution),singlePage:b.singlePage===true});}).catch(()=>{if(!controller.signal.aborted)setBranding({endpoint,logo:null,institution:null,singlePage:false});});
   return()=>controller.abort();
  },[endpoint,modalOpen,brandingRetry]);
  const [anos,setAnos]=useState<AnoProva[]>([]),[contextos,setContextos]=useState<ContextoProva[]>([]);
@@ -312,6 +314,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
     setError(issues.map(i=>i.path[0]==="conteudo"?(typeof i.path[1]==="number"?"Verifique o bloco "+(i.path[1]+1)+": enunciado, alternativas, cotação e formatação.":"Verifique o conteúdo da prova."):"Verifique "+String(i.path[0]).replace("_"," ")+".").filter((v,i,a)=>a.indexOf(v)===i).join(" "));return;
    }dados=validated.data;
   }else if(!selected||dirty)return;
+  if((action==="submeter"||action==="aprovar"||finalizing)&&singlePage&&singlePageEstimatedPages(form.conteudo,form.tipo_prova==="trimestral")>1){setError(SINGLE_PAGE_MESSAGE);setConfirm(null);return;}
   if((action==="submeter"||action==="aprovar")&&emptyGroups.length){setError("Adicione perguntas a "+emptyGroups.map(g=>g.label).join(", ")+" antes de continuar.");setConfirm(null);return;}
   if((action==="submeter"||action==="aprovar")&&(!cotacao.ready||contextLoading)){setError(cotacao.message);setConfirm(null);return;}
   const payload={acao:write,...(write==="criar"?{}:{id:selected?.id,versao:selected?.versao}),...(dados?{dados}:{})};
@@ -476,7 +479,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  <p className={"text-xs "+(cotacao.ready?"text-foreground":cotacaoMax!==null&&(cotacao.total>cotacaoMax||cotacao.qualitative&&cotacao.hasNumeric)?"text-destructive":"text-muted-foreground")}>{contextLoading?"A carregar escala…":cotacao.message}</p>
  {(!singleQuestion||preview)&&emptyGroups.length>0&&<p className="text-xs text-destructive">Sem perguntas: {emptyGroups.map(g=>g.label).join(", ")}. Complete os grupos antes de enviar para revisão.</p>}
  </div>}
-    {form&&(distribution&&selected?.estado==="aprovada"&&permissions?.distribute?<div className="space-y-3"><Button variant="outline" onClick={()=>setDistribution(false)}><Eye/> Consultar prova</Button><ProvasPrintPanel key={selected.id+":"+selected.versao} endpoint={endpoint} prova={selected}/></div>:preview||!canEdit?<div className="min-w-0 space-y-2"><h3 id="provas-review-heading" tabIndex={-1} className="sr-only">Pré-visualização da prova</h3>{branding?.endpoint!==endpoint?<p role="status" className="text-xs text-muted-foreground">A carregar logótipo institucional...</p>:!logo?<div role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Logótipo indisponível. <Button type="button" size="sm" variant="outline" onClick={()=>setBrandingRetry(v=>v+1)}>Recarregar logótipo</Button></div>:null}{permissions?.admin&&selected?.estado==="aprovada"&&<ProvasSchedulePanel key={selected.id+":"+selected.versao} endpoint={endpoint} prova={selected}/>}<iframe title="Pré-visualização A4 da prova" sandbox="" srcDoc={provaHtml(form,school,{draft:selected?.estado!=="aprovada"&&!(selected?.estado==="arquivada"&&selected.aprovado_em),logo})} className="h-[60dvh] min-h-40 w-full rounded-xl border border-border bg-background sm:h-[65vh]"/></div>:organizing?<ProvasOrderPanel blocks={form.conteudo} disabled={busy||Boolean(confirm)||discard} onMove={reorder}/>:richIndex!==null&&!inlineFormula&&form.conteudo[richIndex]?<RichQuestionEditor key={richIndex} block={form.conteudo[richIndex]} label={fieldLabel(richIndex)} startWithFormula={startFormula} disabled={busy||Boolean(confirm)||discard} onChange={part=>patch(richIndex,part)} onDone={finishRich}/>:
+    {form&&(distribution&&selected?.estado==="aprovada"&&permissions?.distribute?<div className="space-y-3"><Button variant="outline" onClick={()=>setDistribution(false)}><Eye/> Consultar prova</Button><ProvasPrintPanel key={selected.id+":"+selected.versao} endpoint={endpoint} prova={selected}/></div>:preview||!canEdit?<div className="min-w-0 space-y-2"><h3 id="provas-review-heading" tabIndex={-1} className="sr-only">Pré-visualização da prova</h3>{branding?.endpoint!==endpoint?<p role="status" className="text-xs text-muted-foreground">A carregar cabeçalho institucional...</p>:!(form.tipo_prova==="trimestral"?institution?.insignia:logo)?<div role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Imagem institucional indisponível. <Button type="button" size="sm" variant="outline" onClick={()=>setBrandingRetry(v=>v+1)}>Recarregar imagem</Button></div>:null}{singlePage&&<p role="status" className="text-xs text-muted-foreground">{singlePageEstimatedPages(form.conteudo,form.tipo_prova==="trimestral")>1?SINGLE_PAGE_MESSAGE:"Formato: uma folha A4 por prova (estimativa)."}</p>}{permissions?.admin&&selected?.estado==="aprovada"&&<ProvasSchedulePanel key={selected.id+":"+selected.versao} endpoint={endpoint} prova={selected}/>}<iframe title="Pré-visualização A4 da prova" sandbox="" srcDoc={provaHtml(form,school,{draft:selected?.estado!=="aprovada"&&!(selected?.estado==="arquivada"&&selected.aprovado_em),logo,institution,singlePage})} className="h-[60dvh] min-h-40 w-full rounded-xl border border-border bg-background sm:h-[65vh]"/></div>:organizing?<ProvasOrderPanel blocks={form.conteudo} disabled={busy||Boolean(confirm)||discard} onMove={reorder}/>:richIndex!==null&&!inlineFormula&&form.conteudo[richIndex]?<RichQuestionEditor key={richIndex} block={form.conteudo[richIndex]} label={fieldLabel(richIndex)} startWithFormula={startFormula} disabled={busy||Boolean(confirm)||discard} onChange={part=>patch(richIndex,part)} onDone={finishRich}/>:
    <div className="min-w-0 space-y-3 sm:space-y-5 [&_button]:max-sm:min-h-11 [&_button]:max-sm:whitespace-normal">
     <div className={"rounded-xl border border-border bg-card p-3 sm:p-4 "+(inlineFormula?"hidden":teacherWizard&&step==="questions"?"hidden sm:block":"")}>
     <h3 id="provas-step-header" tabIndex={-1} className="sr-only">Cabeçalho da prova</h3>
@@ -498,10 +501,10 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
      <label className="grid gap-1 text-sm">Duração (min.)<input type="number" min={1} max={480} className={input} value={form.duracao||""} onChange={e=>change("duracao",Number(e.target.value))}/></label>
      {form.tipo_prova!=="outro"&&<div className="min-w-0 rounded-xl border border-border bg-muted/20 p-3 sm:col-span-2 lg:col-span-4"><p className="text-xs text-muted-foreground">Título automático</p><p aria-label="Título automático" className="break-words text-sm font-semibold text-klasse-green dark:text-foreground">{provaDisplayTitle(form)}</p>{provaSubtitle(form)&&<p className="break-words text-xs text-muted-foreground">{provaSubtitle(form)}</p>}</div>}
      <details className="min-w-0 rounded-xl border border-border p-3 sm:col-span-2 lg:col-span-4">
-      <summary className="cursor-pointer text-sm font-medium text-muted-foreground">Opções avançadas <span className="font-normal">· Série {form.serie||"—"} · {apresentacoes[form.apresentacao??"automatica"]}</span></summary>
+      <summary className="cursor-pointer text-sm font-medium text-muted-foreground">Opções avançadas <span className="font-normal">· Série {form.serie||"—"} · {singlePage?"Uma página A4":apresentacoes[form.apresentacao??"automatica"]}</span></summary>
       <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
        <label className="grid gap-1 text-sm">Série<input className={input} value={form.serie} onChange={e=>change("serie",e.target.value)} maxLength={20}/></label>
-     <label className="grid min-w-0 gap-1 text-sm ">Apresentação da folha<select aria-label="Apresentação da folha" className={input} value={form.apresentacao??"automatica"} disabled={richIndex!==null} onChange={e=>change("apresentacao",e.target.value as Apresentacao)}>{Object.entries(apresentacoes).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+     <label className="grid min-w-0 gap-1 text-sm ">Apresentação da folha<select aria-label="Apresentação da folha" className={input} value={singlePage?"compacta":form.apresentacao??"automatica"} disabled={singlePage||richIndex!==null} onChange={e=>change("apresentacao",e.target.value as Apresentacao)}>{Object.entries(apresentacoes).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
       </div>
      </details>
     </fieldset>

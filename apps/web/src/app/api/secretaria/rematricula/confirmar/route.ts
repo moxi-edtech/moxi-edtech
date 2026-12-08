@@ -3,12 +3,9 @@ import { z } from 'zod'
 import { authorizeEscolaAction } from '@/lib/escola/disciplinas'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { recordAuditServer } from '@/lib/audit'
-import { normalizeAnoLetivo, resolveTabelaPreco } from '@/lib/financeiro/tabela-preco'
 import { tryCanonicalFetch } from '@/lib/api/proxyCanonical'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
-import { isBillingCompetencyAllowed, resolveTurmaBillingWindow } from '@/lib/financeiro/turma-billing-window'
-import { resolveRegimeAcademico } from '@/lib/academico/regime-academico'
 
 const Body = z.object({
   promocoes: z.array(z.object({ origem_turma_id: z.string().uuid(), destino_turma_id: z.string().uuid() })).optional(),
@@ -51,8 +48,8 @@ export async function POST(req: Request) {
     type InsertedItem = { aluno_id?: string | null; matricula_id?: string | null; aluno_nome?: string | null }
     const resultsPromocoes: Array<{ origem_turma_id: string; destino_turma_id: string; inserted: number; skipped: number; blocked: BlockedItem[] }> = []
 
-    const gerarMensalidades = Boolean((json as any)?.gerar_mensalidades)
-    const gerarTodas = (json as any)?.gerar_todas !== false
+    const pendenciasFinanceiras: Array<{ matricula_id: string | null; motivo: string }> = [];
+    const gerarMensalidades = Boolean(body.gerar_mensalidades)
 
     // Preferir RPC quando disponível (transacional e mais escalável)
 
@@ -88,23 +85,24 @@ export async function POST(req: Request) {
             blocked: blockedEnriched,
           })
 
-          // Mensalidades pós-processo (RPC): determinar inseridos comparando antes/depois
+          // Reuse the existing scoped annual writer. Do not calculate amounts,
+          // dates or discounts in the HTTP route. Report failures separately
+          // because the academic RPC has already committed.
           if (gerarMensalidades && insertedList.length > 0) {
-            const { data: dest } = await supabase.from('turmas').select('session_id, classe_id, ano_letivo').eq('id', p.destino_turma_id).maybeSingle()
-            const sessionId = (dest as any)?.session_id as string | null
-            if (sessionId) {
-              const insertedAlunos = insertedList.map((item: any) => item?.aluno_id).filter(Boolean)
-              if (insertedAlunos.length > 0) {
-                await generateMensalidadesForAlunos(
-                  supabase as any,
-                  escolaId,
-                  p.destino_turma_id,
-                  sessionId,
-                  (dest as any)?.ano_letivo ?? null,
-                  (dest as any)?.classe_id ?? null,
-                  insertedAlunos,
-                  gerarTodas
-                )
+            const { data: dest, error: destError } = await supabase.from('turmas')
+              .select('session_id').eq('escola_id', escolaId).eq('id', p.destino_turma_id).single();
+            for (const item of insertedList) {
+              if (destError || !dest?.session_id || !item.matricula_id) {
+                pendenciasFinanceiras.push({ matricula_id: item.matricula_id ?? null, motivo: 'Não foi possível resolver a matrícula de destino.' });
+                continue;
+              }
+              const { data: finance, error: financeError } = await supabase.rpc('garantir_vinculo_financeiro_rematricula', {
+                p_escola_id: escolaId,
+                p_matricula_id: item.matricula_id,
+                p_ano_letivo_id: dest.session_id,
+              });
+              if (financeError || finance?.ok !== true) {
+                pendenciasFinanceiras.push({ matricula_id: item.matricula_id, motivo: 'Não foi possível gerar as propinas. Reveja a configuração financeira.' });
               }
             }
           }
@@ -169,6 +167,7 @@ export async function POST(req: Request) {
         conclusoes: resultsConclusoes,
         total_inserted: totalInserted,
         total_skipped: totalSkipped + resultsConclusoes.reduce((sum, row) => sum + row.blocked.length, 0),
+        pendencias_financeiras: pendenciasFinanceiras,
         total_finalizados: resultsConclusoes.reduce((sum, row) => sum + row.finalizados, 0),
       },
     })
@@ -210,167 +209,3 @@ async function enrichBlockedWithDebt(
   });
 }
 
-async function resolveMensalidadeAtual(
-  client: any,
-  escolaId: string,
-  turmaId: string,
-  anoLetivoNome: string | null,
-  classeIdHint: string | null,
-) {
-  let cursoId: string | null = null;
-  let classeId = classeIdHint || null;
-  let anoLetivo = normalizeAnoLetivo(anoLetivoNome ?? new Date().getFullYear());
-
-  try {
-    const { data: turmaView } = await client
-      .from('vw_turmas_para_matricula')
-      .select('curso_id, classe_id, ano_letivo')
-      .eq('id', turmaId)
-      .maybeSingle();
-
-    if (turmaView) {
-      const t = turmaView as any;
-      if (t.curso_id) cursoId = t.curso_id as string;
-      if (t.classe_id) classeId = t.classe_id as string;
-      if (t.ano_letivo) anoLetivo = normalizeAnoLetivo(t.ano_letivo);
-    }
-  } catch {}
-
-  if (cursoId) {
-    try {
-      const { data: realCurso } = await client
-        .from('vw_cursos_reais')
-        .select('id')
-        .eq('escola_id', escolaId)
-        .eq('id', cursoId)
-        .maybeSingle();
-      if (!realCurso) cursoId = null;
-    } catch {}
-  }
-
-  const { tabela } = await resolveTabelaPreco(client, {
-    escolaId,
-    anoLetivo,
-    cursoId: cursoId || undefined,
-    classeId: classeId || undefined,
-    allowMensalidadeFallback: false,
-  });
-
-  if (!tabela) return null;
-
-  return {
-    valor: tabela.valor_mensalidade,
-    dia_vencimento: tabela.dia_vencimento,
-    tabela_id: tabela.id,
-  };
-}
-
-async function generateMensalidadesForAlunos(client: any, escolaId: string, turmaId: string, sessionId: string, anoLetivoNome: string | null, classeId: string | null, alunoIds: string[], gerarTodas: boolean) {
-  try {
-    if (!sessionId || alunoIds.length === 0) return;
-    const { data: sess } = await client.from('school_sessions').select('data_inicio, data_fim, nome').eq('id', sessionId).maybeSingle();
-    const dataInicioSess = (sess as any)?.data_inicio ? new Date((sess as any).data_inicio) : new Date();
-    const dataFimSess = (sess as any)?.data_fim ? new Date((sess as any).data_fim) : new Date(dataInicioSess.getFullYear(), 11, 31);
-    const anoLetivoNum = normalizeAnoLetivo(anoLetivoNome ?? dataInicioSess.getFullYear());
-    const anoLetivo = String(anoLetivoNum);
-
-    const [{ data: matriculas }] = await Promise.all([
-      client.from('matriculas').select('id, aluno_id, data_inicio_financeiro, data_matricula, created_at, percentagem_desconto, bolsa_integral, bolsa_integral_inicio')
-        .eq('escola_id', escolaId).eq('turma_id', turmaId).eq('ano_letivo', anoLetivoNum)
-        .in('aluno_id', alunoIds).in('status', ['ativo', 'ativa', 'active']),
-
-    ]);
-    if (!matriculas || matriculas.length === 0) return;
-    const regime = await resolveRegimeAcademico(client, turmaId);
-    const isClasseExame = regime.eh_classe_exame;
-    const { data: janelaRows, error: janelaError } = sessionId
-      ? await (client as any).rpc('resolve_turma_janela_cobranca', {
-          p_turma_id: turmaId,
-          p_ano_letivo_id: sessionId,
-        })
-      : { data: null, error: null };
-    if (janelaError) throw janelaError;
-    const janelaCobranca = Array.isArray(janelaRows) ? janelaRows[0] : janelaRows;
-    const billingWindow = resolveTurmaBillingWindow({
-      academicStart: dataInicioSess.toISOString().slice(0, 10),
-      academicEnd: dataFimSess.toISOString().slice(0, 10),
-      customWindow: janelaCobranca,
-      isClasseExame,
-    });
-    const dataInicioCobranca = new Date(`${billingWindow.dataInicio}T00:00:00Z`);
-    const dataFimCobranca = new Date(`${billingWindow.dataFim}T00:00:00Z`);
-    const mesInicio = new Date(dataInicioCobranca.getFullYear(), dataInicioCobranca.getMonth(), 1);
-    const mesFinal = new Date(dataFimCobranca.getFullYear(), dataFimCobranca.getMonth(), 1);
-
-    const pricing = await resolveMensalidadeAtual(client, escolaId, turmaId, anoLetivoNome, classeId);
-    const valor = pricing?.valor;
-    const dia = pricing?.dia_vencimento || 5;
-    const tabelaId = pricing?.tabela_id ?? null;
-    if (valor == null || !Number.isFinite(valor)) return;
-
-    const today = new Date();
-    const rows: any[] = [];
-    for (const matricula of matriculas as any[]) {
-      // SSOT financeiro: o benefício pertence à matrícula do ano, não à turma.
-      const descontoPercentual = Math.max(0, Math.min(100, Number(matricula.percentagem_desconto ?? 0)));
-      if (descontoPercentual === 100) continue;
-
-      const enrollmentDate = new Date(matricula.data_inicio_financeiro || matricula.data_matricula || matricula.created_at || dataInicioSess);
-      const baseStart = new Date(Math.max(mesInicio.getTime(), enrollmentDate.getTime()));
-      const startMonth = gerarTodas ? new Date(baseStart.getFullYear(), baseStart.getMonth(), 1) : new Date(Math.max(baseStart.getTime(), new Date(today.getFullYear(), today.getMonth(), 1).getTime()));
-      const cursor = new Date(startMonth.getFullYear(), startMonth.getMonth(), 1);
-      let firstLoop = true;
-      while (cursor <= mesFinal) {
-        const ano = cursor.getFullYear();
-        const mesIndex = cursor.getMonth();
-        const mes = mesIndex + 1;
-        if (!isBillingCompetencyAllowed(billingWindow, { ano, mes })) break;
-        const competencia = `${ano}-${String(mes).padStart(2, "0")}`;
-        const bolsaInicio = String(matricula.bolsa_integral_inicio ?? billingWindow.dataInicio).slice(0,7);
-        if (matricula.bolsa_integral === true && competencia >= bolsaInicio) {
-          firstLoop = false;
-          cursor.setMonth(cursor.getMonth() + 1);
-          continue;
-        }
-        const lastDay = new Date(ano, mesIndex + 1, 0).getDate();
-        const dd = Math.min(dia, lastDay);
-        const venc = new Date(ano, mesIndex, dd);
-        let valorMes = Number(Number(valor).toFixed(2));
-        if (firstLoop && !gerarTodas && today.getFullYear() === ano && today.getMonth() === mesIndex && today.getDate() > dia) {
-          const daysInMonth = new Date(ano, mesIndex + 1, 0).getDate();
-          const remainingDays = Math.max(0, daysInMonth - today.getDate() + 1);
-          valorMes = Math.max(0, Math.round(((valorMes * remainingDays) / daysInMonth) * 100) / 100);
-        }
-        const valorFinal = Math.max(0, Math.round(valorMes * (100 - descontoPercentual)) / 100);
-        const descontoAplicado = Math.max(0, Math.round((valorMes - valorFinal) * 100) / 100);
-        rows.push({
-          escola_id: escolaId,
-          aluno_id: matricula.aluno_id,
-          matricula_id: matricula.id,
-          turma_id: turmaId,
-          ano_letivo: anoLetivo,
-          mes_referencia: mes,
-          ano_referencia: ano,
-          valor_original: valorMes,
-          desconto_aplicado: descontoAplicado,
-          valor: valorFinal,
-          valor_previsto: valorFinal,
-          data_vencimento: venc.toISOString().slice(0, 10),
-          status: 'pendente',
-          tabela_id: tabelaId,
-        });
-        firstLoop = false;
-        cursor.setMonth(cursor.getMonth() + 1);
-      }
-    }
-
-    if (rows.length > 0) {
-      for (let i=0; i<rows.length; i+=1000) {
-        const { error } = await client.from('mensalidades').insert(rows.slice(i, i+1000) as any);
-        if (error) throw error;
-      }
-    }
-  } catch (e) {
-    console.warn('[rematricula/confirmar] geração de mensalidades falhou:', e)
-  }
-}

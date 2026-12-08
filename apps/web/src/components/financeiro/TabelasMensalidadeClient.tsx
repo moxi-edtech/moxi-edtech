@@ -312,9 +312,7 @@ function PriceRuleForm({ onClose, onSuccess, initialData, cursos, defaultAno }: 
         }
     }, [formData.curso_id, regime, cursos]);
 
-    useEffect(() => {
-        setFormData(prev => ({...prev, classe_id: ""}));
-    }, [regime]);
+
 
     const parseValor = (raw: string | number) => {
         if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
@@ -361,7 +359,7 @@ function PriceRuleForm({ onClose, onSuccess, initialData, cursos, defaultAno }: 
                 success("Regra guardada.");
                 
                 if(formData.applyExisting) {
-                    await fetch('/api/financeiro/tabelas-mensalidade/apply', {
+                    const applied = await fetch('/api/financeiro/tabelas-mensalidade/apply', {
                         method: 'POST',
                         headers: {'Content-Type': 'application/json'},
                         body: JSON.stringify({ 
@@ -370,6 +368,8 @@ function PriceRuleForm({ onClose, onSuccess, initialData, cursos, defaultAno }: 
                             classe_id: payload.classe_id
                         })
                     });
+                    const result = await applied.json().catch(() => null);
+                    if (!applied.ok || !result?.ok || result.updated !== result.matched) throw new Error("Regra guardada, mas a actualização das mensalidades não foi confirmada.");
                     success("Preços atualizados nos alunos existentes.");
                 }
 

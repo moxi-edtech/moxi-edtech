@@ -1,5 +1,7 @@
 // apps/web/src/middleware.ts
 import { NextResponse } from 'next/server';
+import { isRecoveryResponsePath } from '@/lib/auth/recovery-fragment';
+import { isPublicSchoolPageRequest, isPublicAdmissionApiRequest } from '@/lib/auth/public-school-routes';
 import type { NextRequest } from 'next/server';
 import { isEscolaUuid } from '@/lib/tenant/escolaSlug';
 import { resolveEscolaParam } from '@/lib/tenant/resolveEscolaParam';
@@ -243,7 +245,13 @@ function applyCorsHeaders(response: NextResponse, allowedOrigin: string | null) 
 function applySecurityHeaders(request: NextRequest, response: NextResponse) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'SAMEORIGIN');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (isRecoveryResponsePath(request.nextUrl.pathname)) {
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  } else {
+    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   response.headers.set('X-DNS-Prefetch-Control', 'off');
   if (request.nextUrl.protocol === 'https:') {
@@ -790,17 +798,49 @@ async function resolveEscolaSlugMapping(
   return entry;
 }
 
+const MIDDLEWARE_RESPONSE_BUDGET_MS = 10_000;
+
 export async function middleware(request: NextRequest) {
+  const response = NextResponse.next();
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      runMiddleware(request, response),
+      new Promise<NextResponse>((resolve) => {
+        deadline = setTimeout(() => {
+          // Fail closed: never forward an unverified request or clear its session on timeout.
+          const headers = { 'Cache-Control': 'private, no-store', 'Retry-After': '30' };
+          const unavailable = isApiPath(request.nextUrl.pathname)
+            ? NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers })
+            : new NextResponse('Serviço temporariamente indisponível. Tente novamente.', { status: 503, headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' } });
+          applyResponseCookies(response, unavailable);
+          console.warn('[middleware] response budget exceeded', { path: request.nextUrl.pathname });
+          resolve(finalizeResponse(request, unavailable, resolveAllowedOrigin(request, request.headers.get('origin'))));
+        }, MIDDLEWARE_RESPONSE_BUDGET_MS);
+      }),
+    ]);
+  } finally {
+    if (deadline !== undefined) clearTimeout(deadline);
+  }
+}
+
+async function runMiddleware(request: NextRequest, response: NextResponse) {
   const { pathname } = request.nextUrl;
   const host = (request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '')
     .split(',')[0]
     .trim()
     .toLowerCase();
-  const response = NextResponse.next();
+
+  // Public institutional pages never consume a browser session or resolve a private tenant.
+  if (isPublicSchoolPageRequest(pathname, request.method)) {
+    applySecurityHeaders(request, response);
+    return response;
+  }
 
   // Before any signed tenant-cookie fast path or service-backed handler.
   // Internal jobs use their own secret and do not represent a browser user.
-  if (request.method !== 'OPTIONS' && !isPasswordRotationExemptPath(pathname) &&
+  if (request.method !== 'OPTIONS' && !isPublicAdmissionApiRequest(pathname, request.method) &&
+      !isPasswordRotationExemptPath(pathname) &&
       !pathname.startsWith('/api/jobs/')) {
     const hasCookie = hasLikelySupabaseSessionCookie(request);
     const authorization = request.headers.get('authorization');
@@ -819,7 +859,7 @@ export async function middleware(request: NextRequest) {
             ? new URL(passwordRotationRecoveryPath(state), request.nextUrl.origin)
             : new URL('/logout', resolveUniversalLoginUrl(host));
           const denied = pathname.startsWith('/api/')
-            ? NextResponse.json({ error: 'PASSWORD_ROTATION_REQUIRED' }, { status: 403 })
+            ? NextResponse.json(state.required ? { ok: false, error: 'Actualize a sua palavra-passe.', code: 'PASSWORD_ROTATION_REQUIRED' } : { ok: false, error: 'A sessão expirou. Entre novamente.', code: 'SESSION_REVOKED' }, { status: state.required ? 403 : 401 })
             : NextResponse.redirect(dest, 303);
           applyResponseCookies(response, denied);
           denied.headers.set('Cache-Control', 'private, no-store');
@@ -831,7 +871,9 @@ export async function middleware(request: NextRequest) {
           if (pathname.startsWith('/api/')) return finalizeResponse(request, NextResponse.json({ error: 'UNAUTHENTICATED' }, { status: 401 }), cors);
           return finalizeResponse(request, redirectToCentralAuthAfterCookieReset(request, response), cors);
         }
-        return finalizeResponse(request, NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } }), cors);
+        const unavailable = NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers: { 'Cache-Control': 'private, no-store', 'Retry-After': '30' } });
+        applyResponseCookies(response, unavailable);
+        return finalizeResponse(request, unavailable, cors);
       }
     }
   }
@@ -846,13 +888,17 @@ export async function middleware(request: NextRequest) {
       const dest = !isRedirectPath(requestedUrl.pathname) && requestedUrl.pathname !== '/login'
         ? `${requestedUrl.pathname}${requestedUrl.search}`
         : getLandingPathByContext(fastAuthContext);
-      return NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      const redirectResponse = NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      applyResponseCookies(response, redirectResponse);
+      return redirectResponse;
     }
 
     console.info(`[Middleware:Web] Intercepted ${pathname} for host ${host}. Redirecting to Central Auth.`);
     const centralLogin = new URL(resolveUniversalLoginUrl(host));
     centralLogin.searchParams.set('redirect', resolveRequestedLoginReturnTo(request));
-    return NextResponse.redirect(centralLogin);
+    const redirectResponse = NextResponse.redirect(centralLogin);
+    applyResponseCookies(response, redirectResponse);
+    return redirectResponse;
   }
 
   if (isRedirectPath(pathname)) {
@@ -877,7 +923,9 @@ export async function middleware(request: NextRequest) {
               timestamp: new Date().toISOString(),
             })
           );
-          return NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+          const redirectResponse = NextResponse.redirect(new URL(dest, request.nextUrl.origin));
+      applyResponseCookies(response, redirectResponse);
+      return redirectResponse;
         }
       }
 
@@ -1239,6 +1287,7 @@ export const config = {
     '/login',
     '/redirect',
     '/mudar-senha',
+    '/reset-password',
     '/escola/:path*',
     '/api/escola/:path*',
     '/api/escolas/:path*',
