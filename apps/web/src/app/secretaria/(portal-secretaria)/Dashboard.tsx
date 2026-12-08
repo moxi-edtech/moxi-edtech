@@ -180,7 +180,7 @@ export function Dashboard({
     if (!escolaId || !showOperationalPanels) return;
     const controller = new AbortController();
     const scope = productivityScope;
-    void fetch(`/api/secretaria/balcao/produtividade?escolaId=${encodeURIComponent(escolaId)}`, {
+    void fetch(`/api/secretaria/balcao/produtividade?escolaId=${encodeURIComponent(escolaId)}&view=alerts`, {
       cache: "no-store",
       signal: controller.signal,
     }).then(async response => {

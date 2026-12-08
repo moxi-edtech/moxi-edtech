@@ -4,6 +4,7 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { supabaseServerTyped }    from "@/lib/supabaseServer";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { readDashboardCore, summarizeMensalidadesStatus } from "@/lib/dashboard-mensalidades";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import EscolaAdminDashboardContent from "./EscolaAdminDashboardContent";
 import type { DBWithRPC } from "@/types/supabase-augment";
@@ -225,7 +226,7 @@ export default async function EscolaAdminDashboardData({
       estadoVitalRes,
       avisosRes,
     ] = await Promise.all([
-      (s as any).rpc("klasse_dashboard_core_v1", { p_escola_id: validId }),
+      readDashboardCore(s, validId),
 
       s.from("vw_admin_pending_turmas_count")
         .select("pendentes_total")
@@ -513,19 +514,10 @@ export default async function EscolaAdminDashboardData({
       inadimplentesPorMes[idx] = qtdEmAtraso;
     });
 
-    const statusRows = (mensalidadesStatusResult.data ?? []) as MensalidadesStatusRow[];
-    const pagamentosResumo = { pago: 0, pendente: 0, inadimplente: 0, ajuste: 0 };
-    statusRows.forEach((row) => {
-      const status = String(row.status_operacional ?? "").toLowerCase();
-      const total = Number(row.total ?? 0);
-      if (status === "pago") pagamentosResumo.pago += total;
-      else if (status === "pendente") pagamentosResumo.pendente += total;
-      else if (status === "inadimplente") pagamentosResumo.inadimplente += total;
-      else if (status === "ajuste") pagamentosResumo.ajuste += total;
-    });
-
-    // Both cards use the same active-school-year operational status read model.
-    const mensalidadesStatusDisponivel = !mensalidadesStatusResult.error && Boolean(anoLetivoResult.data?.ano);
+    const pagamentosResumo = summarizeMensalidadesStatus(
+      mensalidadesStatusResult, anoLetivoResult.data?.ano != null && !anoLetivoResult.error,
+    );
+    const mensalidadesStatusDisponivel = pagamentosResumo !== null;
 
     const setupBlockers = [
       !setupStatus.anoLetivoOk,
@@ -563,9 +555,9 @@ export default async function EscolaAdminDashboardData({
 
     const operationalSnapshot: OperationalSnapshot = {
       mensalidadesStatusDisponivel,
-      mensalidadesPendentes: pagamentosResumo.pendente,
+      mensalidadesPendentes: pagamentosResumo?.pendente ?? 0,
       mensalidadesCompetencia: null,
-      mensalidadesInadimplentes: pagamentosResumo.inadimplente,
+      mensalidadesInadimplentes: pagamentosResumo?.inadimplente ?? 0,
       turmasPendentes: pendingTurmasCount,
       curriculoHorarioPendencias: curriculoPendencias.horario + curriculoPendencias.avaliacao,
       setupBlockers,
@@ -581,8 +573,8 @@ export default async function EscolaAdminDashboardData({
       alunosPorMes,
       pendentesPorMes,
       inadimplentesPorMes,
-      pagamentos: pagamentosResumo,
-      pagamentosValores: {
+      pagamentos: pagamentosResumo ?? undefined,
+      pagamentosValores: financeiroDashboardResult.error || !financeiroDashboardResult.data ? undefined : {
         pago: totalPagoValor,
         pendente: totalPendenteValor,
         inadimplente: totalInadimplenteValor,

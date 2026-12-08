@@ -12,12 +12,26 @@ on:
 permissions:
   contents: read
 jobs:
+  infrastructure-scope:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 592
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify no historical migration or unrelated contract changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify_infrastructure_incremental_scope.py
   full-schema:
     # Scope exceptions authorised by owner: #517, #533 and #535 (manual receipts).
     # #533 and #535 use the PostgreSQL 17 installed-contract gate with exact migration scope checks.
     # Owner-authorised #608 uses dashboard-scoped-reads-pg17 with exact migration scope/hash.
+    # #592 owner-approved: two incremental migrations and installed PG17 contract.
     # Manual dispatch and every other PR retain the original replay gate.
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.number != 517 && github.event.pull_request.number != 533 && github.event.pull_request.number != 535 && github.event.pull_request.number != 608)
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.number != 517 && github.event.pull_request.number != 533 && github.event.pull_request.number != 535 && github.event.pull_request.number != 608 && github.event.pull_request.number != 592)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
