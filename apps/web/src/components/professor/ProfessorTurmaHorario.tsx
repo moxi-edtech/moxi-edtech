@@ -14,8 +14,9 @@ type HorarioResponse = {
   ok: boolean; publicado: boolean; turma?: { nome?: string | null }; items?: HorarioItem[];
 };
 
-export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?: string; embedded?: boolean }) {
-  const read = usePortalDrawerNavigation()?.read;
+export function ProfessorTurmaHorario({ turmaId, embedded = false, directionSchool, academicYearId }: { turmaId?: string; embedded?: boolean; directionSchool?: string; academicYearId?: string }) {
+  const drawerRead = usePortalDrawerNavigation()?.read;
+  const read = directionSchool ? undefined : drawerRead;
   const [payload, setPayload] = useState<HorarioResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +28,11 @@ export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?:
     setLoading(true);
     setError(null);
     try {
-      const response = await (read ? read(`/api/professor/turmas/${encodeURIComponent(turmaId)}/horario`, { signal, fresh }) : fetch(`/api/professor/turmas/${encodeURIComponent(turmaId)}/horario`, { cache: "no-store", signal }));
+      const params = new URLSearchParams();
+      if (directionSchool) { params.set("scope", "direccao"); params.set("escola_id", directionSchool); }
+      if (academicYearId) params.set("ano_letivo_id", academicYearId);
+      const url = `/api/professor/turmas/${encodeURIComponent(turmaId)}/horario${params.size ? "?" + params.toString() : ""}`;
+      const response = await (read ? read(url, { signal, fresh }) : fetch(url, { cache: "no-store", signal }));
       const json = await response.json().catch(() => null);
       if (!response.ok || json?.ok !== true) throw new Error("Não foi possível consultar o horário.");
       if (!signal.aborted) setPayload(json as HorarioResponse);
@@ -36,7 +41,7 @@ export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?:
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [turmaId, read]);
+  }, [turmaId, directionSchool, academicYearId, read]);
 
   useEffect(() => {
     const ctrl = new AbortController();
