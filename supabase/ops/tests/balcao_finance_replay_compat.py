@@ -631,3 +631,85 @@ for old, new in audit_escape_replacements:
     audit_text = audit_text.replace(old, new, 1)
 audit_history.write_text(audit_text)
 print("STAGED-COMPAT historical audit filters: single-character ESCAPE; literal underscores and exclusions retained")
+
+# The historical profile RPC changes an OUT column name twice. PostgreSQL
+# treats that as a changed result type, not an in-place function replacement.
+# Replace only the exact signature in the disposable replay. RESTRICT rejects
+# any catalog dependency, and the replacement runs atomically with identical
+# effective ACL (including grant options) and owner. Never CASCADE or widen ACL.
+def stage_profile_return_contract(filename: str, digest: str, old_column: str, new_column: str) -> None:
+    path = root / filename
+    original = path.read_bytes()
+    assert hashlib.sha256(original).hexdigest() == digest, "Unexpected historical profile RPC source"
+    sql = original.decode("utf-8")
+    import re
+    matches = list(re.finditer(r"create or replace function public\.tenant_profiles_by_ids\(.*?\nend;?\s*\$\$;", sql, flags=re.I | re.S))
+    assert len(matches) == 1, (filename, "ambiguous profile RPC")
+    match = matches[0]
+    exact_ddl = match.group(0)
+    assert new_column + " text" in exact_ddl and "$ci_exact_profile_ddl$" not in exact_ddl
+    wrapper = """DO $ci_profile_replacement$
+DECLARE
+  prior pg_proc%ROWTYPE;
+  fresh pg_proc%ROWTYPE;
+  old_acl aclitem[];
+  new_acl aclitem[];
+  permission record;
+  grantee_sql text;
+BEGIN
+  SELECT * INTO STRICT prior FROM pg_proc
+    WHERE oid='public.tenant_profiles_by_ids(uuid[])'::regprocedure;
+  IF prior.proowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)
+     OR prior.proargnames IS DISTINCT FROM ARRAY['p_user_ids','user_id','nome','email','telefone','role','OLD_COLUMN','escola_id','current_escola_id','created_at','last_login']::text[]
+     OR NOT prior.prosecdef THEN
+    RAISE EXCEPTION 'CI_PROFILE_RPC_BASELINE_DRIFT';
+  END IF;
+  old_acl:=coalesce(prior.proacl,acldefault('f',prior.proowner));
+  IF EXISTS(SELECT 1 FROM aclexplode(old_acl) a WHERE a.grantor<>prior.proowner OR a.privilege_type<>'EXECUTE') THEN
+    RAISE EXCEPTION 'CI_PROFILE_RPC_UNEXPECTED_GRANT_CHAIN';
+  END IF;
+  -- No CASCADE: a dependent view or other registered object aborts the whole DO.
+  DROP FUNCTION public.tenant_profiles_by_ids(uuid[]) RESTRICT;
+  EXECUTE $ci_exact_profile_ddl$
+""" + exact_ddl + """
+$ci_exact_profile_ddl$;
+  SELECT * INTO STRICT fresh FROM pg_proc
+    WHERE oid='public.tenant_profiles_by_ids(uuid[])'::regprocedure;
+  IF fresh.proowner<>prior.proowner OR NOT fresh.prosecdef OR fresh.proconfig IS DISTINCT FROM ARRAY['search_path=public']::text[] AND fresh.proconfig IS DISTINCT FROM ARRAY['search_path=""']::text[] THEN
+    RAISE EXCEPTION 'CI_PROFILE_RPC_OWNER_OR_SECURITY_DRIFT';
+  END IF;
+  new_acl:=coalesce(fresh.proacl,acldefault('f',fresh.proowner));
+  IF EXISTS((SELECT * FROM aclexplode(old_acl) EXCEPT SELECT * FROM aclexplode(new_acl))
+    UNION ALL (SELECT * FROM aclexplode(new_acl) EXCEPT SELECT * FROM aclexplode(old_acl))) THEN
+    -- Remove only the replacement's default grants, then reproduce exactly
+    -- the previous owner-issued grants. Non-owner chains fail above.
+    FOR permission IN SELECT DISTINCT grantee FROM aclexplode(new_acl) ORDER BY grantee LOOP
+      grantee_sql:=CASE WHEN permission.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(permission.grantee)) END;
+      EXECUTE format('REVOKE ALL ON FUNCTION public.tenant_profiles_by_ids(uuid[]) FROM %s',grantee_sql);
+    END LOOP;
+    FOR permission IN SELECT * FROM aclexplode(old_acl) LOOP
+      grantee_sql:=CASE WHEN permission.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(permission.grantee)) END;
+      EXECUTE format('GRANT EXECUTE ON FUNCTION public.tenant_profiles_by_ids(uuid[]) TO %s%s',grantee_sql,
+        CASE WHEN permission.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
+    END LOOP;
+  END IF;
+  SELECT coalesce(proacl,acldefault('f',proowner)) INTO STRICT new_acl FROM pg_proc
+    WHERE oid='public.tenant_profiles_by_ids(uuid[])'::regprocedure;
+  IF EXISTS((SELECT * FROM aclexplode(old_acl) EXCEPT SELECT * FROM aclexplode(new_acl))
+    UNION ALL (SELECT * FROM aclexplode(new_acl) EXCEPT SELECT * FROM aclexplode(old_acl))) THEN
+    RAISE EXCEPTION 'CI_PROFILE_RPC_ACL_DRIFT';
+  END IF;
+END $ci_profile_replacement$;"""
+    wrapper = wrapper.replace("OLD_COLUMN", old_column)
+    path.write_text(sql[:match.start()] + wrapper + sql[match.end():])
+    assert exact_ddl.encode("utf-8") in path.read_bytes()
+    print("STAGED-COMPAT exact profile RPC return contract; RESTRICT dependencies; owner and ACL preserved", filename)
+
+stage_profile_return_contract("20261128020002_fix_tenant_profiles_by_ids_role_cast.sql",
+    "26bcd404734d8308f13a12cd5464e1568938b05e9d2bf186676a8f46f184251f",
+    "numero_processo_login", "numero_login")
+# The later hardened contract restores numero_processo_login. Preserve its
+# authentic body and the intervening revoke of PUBLIC/anon at the same time.
+stage_profile_return_contract("20280126000200_school_staff_effective_read_scope.sql",
+    "14051f08f6cc805fb9901182833932a8191ff87a966c54cb21f4ec9a39d3dd35",
+    "numero_login", "numero_processo_login")
