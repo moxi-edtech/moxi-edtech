@@ -1,0 +1,87 @@
+name: family-membership-incremental — incremental PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/family-membership-incremental.yml'
+      - '.github/workflows/klasse-connect-full-schema.yml'
+      - '.github/workflows/super-admin-diagnostics-full-schema.yml'
+      - 'apps/web/src/app/api/escola/[id]/admin/financeiro/agregados-familiares/route.ts'
+      - 'apps/web/src/app/api/secretaria/admissoes/convert/route.ts'
+      - 'apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/financeiro/page.tsx'
+      - 'apps/web/src/components/secretaria/AdmissaoWizardClient.tsx'
+      - 'apps/web/src/lib/aluno/family-suggestions.ts'
+      - 'scripts/ci/verify-family-membership-incremental-scope.py'
+      - 'supabase/migrations/20280127000400_family_suggestions_indexed.sql'
+      - 'supabase/migrations/20280127000500_family_membership_atomic.sql'
+      - 'supabase/ops/tests/family_membership_atomic_pg17.sql'
+      - 'supabase/ops/tests/family_suggestions_indexed_pg17.sql'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  indexed-suggestions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: family_suggestions_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: family_suggestions_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact incremental PR scope
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 606
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify-family-membership-incremental-scope.py
+      - name: Verify isolated PostgreSQL 17 contract
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/family_suggestions_indexed_pg17.sql
+  atomic-membership:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: family_membership_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: family_membership_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact incremental PR scope
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 606
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify-family-membership-incremental-scope.py
+      - name: Verify isolated PostgreSQL 17 contract
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/family_membership_atomic_pg17.sql
