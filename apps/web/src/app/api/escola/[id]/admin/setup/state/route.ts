@@ -45,13 +45,14 @@ export async function GET(
 
     const loaded = await loadSchoolSetup(supabase, userEscolaId, anoParam);
     if (!loaded.ok) return NextResponse.json({ ok: false, error: loaded.error }, { status: loaded.status });
-    const { anoLetivo, state: data, operationalReadiness, progress: completionPercent, onboardingFinalizado, needsAcademicSetup } = loaded;
+    const { anoLetivo, state: data, operationalReadiness, readinessUnavailable, progress: completionPercent, onboardingFinalizado, needsAcademicSetup } = loaded;
     if (anoLetivo === null) {
       return NextResponse.json({ ok: true, data: {
         stage: "SETUP_EMPTY", ano_letivo: null, completion_percent: 0,
         onboarding_finalizado: onboardingFinalizado, needs_academic_setup: needsAcademicSetup,
         badges: {}, next_action: { key: "CONFIGURE_ANO_LETIVO", label: "Configurar ano letivo", href: "/admin/configuracoes/calendario" },
         blockers: [{ code: "ACADEMIC_YEAR_MISSING", title: "Ano letivo por configurar", severity: "critical" }],
+        operational_readiness: null, operational_readiness_unavailable: false,
       } });
     }
 
@@ -64,6 +65,7 @@ export async function GET(
         onboarding_finalizado: onboardingFinalizado,
         needs_academic_setup: needsAcademicSetup,
         operational_readiness: operationalReadiness,
+        operational_readiness_unavailable: readinessUnavailable,
       },
     });
   } catch (e) {

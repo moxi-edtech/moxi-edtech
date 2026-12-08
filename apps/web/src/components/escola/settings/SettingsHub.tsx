@@ -6,28 +6,34 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import {
-  Building2,
-  BookOpen,
-  ChevronRight,
-  Layers,
-  CalendarCheck,
-  Wand2,
   AlertTriangle,
-  Users,
-  ShieldCheck,
-  Wallet,
-  Play,
   ChevronDown,
-  Landmark,
-  MessageSquare,
-  CreditCard,
-  Settings2,
+  ChevronRight,
+  Play,
+  Wand2,
 } from "lucide-react";
+import {
+  CONFIG_MODULES,
+  configModulePath,
+  getConfigModules,
+  type ConfigModule,
+} from "@/lib/config/configModules";
+import { CONFIG_MODULE_ICONS } from "./configModuleIcons";
+import type { LucideIcon } from "lucide-react";
 
 interface SettingsHubProps {
   escolaId: string;
   onOpenWizard: () => void;
 }
+
+type QuickCard = {
+  title: string;
+  desc: string;
+  icon: LucideIcon;
+  href?: string;
+  action?: () => void;
+  highlight?: boolean;
+};
 
 // ─── Main component ───────────────────────────────────────────────────────────
 export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps) {
@@ -36,25 +42,22 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
   const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
   const [dangerOpen, setDangerOpen] = useState(false);
 
-  const configModules = [
-    { id: "sistema", label: "Estado do sistema", icon: Settings2, href: portalHref("/admin/configuracoes/sistema") },
-    { id: "calendario", label: "Calendário", icon: CalendarCheck, href: portalHref("/admin/configuracoes/calendario") },
-    { id: "avaliacoes", label: "Avaliações", icon: BookOpen, href: portalHref("/admin/configuracoes/avaliacao") },
-    { id: "turmas", label: "Turmas", icon: Users, href: portalHref("/admin/configuracoes/turmas") },
-    { id: "horarios", label: "Horários", icon: CalendarCheck, href: portalHref("/horarios/quadro") },
-    { id: "financeiro", label: "Financeiro · Políticas", icon: Wallet, href: portalHref("/admin/configuracoes/financeiro") },
-    { id: "mensalidades", label: "Taxas e propinas", icon: Landmark, href: portalHref("/financeiro/tabelas-mensalidade") },
-    { id: "assinatura", label: "Assinatura Klasse", icon: CreditCard, href: portalHref("/admin/configuracoes/assinatura") },
-    { id: "comunicacao", label: "Comunicação", icon: MessageSquare, href: portalHref("/admin/configuracoes/comunicacao") },
-    { id: "fluxos", label: "Fluxos", icon: Layers, href: portalHref("/admin/configuracoes/fluxos") },
-    { id: "excecoes", label: "Exceções", icon: AlertTriangle, href: portalHref("/admin/configuracoes/excecoes") },
-    { id: "avancado", label: "Avançado", icon: ShieldCheck, href: portalHref("/admin/configuracoes/avancado") },
-  ];
+  const hrefFor = (module: ConfigModule) => {
+    const href = portalHref(configModulePath(module));
+    return module.id === "horarios" ? `${href}?configurar=1` : href;
+  };
 
-  // ─── Quick cards ─────────────────────────────────────────────────────────────
-  // Note: "Zona de Perigo" was removed from here — it now lives in its own
-  // collapsible section at the bottom of the page.
-  const quickCards = [
+  // One manifest drives navigation. Quick access is limited to modules that are
+  // not already in the full settings grid, so no destination is listed twice.
+  const configModules = getConfigModules({ menu: true }).map((module) => ({
+    id: module.id,
+    label: module.label,
+    description: module.description,
+    icon: CONFIG_MODULE_ICONS[module.icon],
+    href: portalHref(configModulePath(module)),
+  }));
+
+  const quickCards: QuickCard[] = [
     {
       title: "Assistente de configuração",
       desc: "Reconfigurar ano letivo e estrutura.",
@@ -62,24 +65,12 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
       action: onOpenWizard,
       highlight: true,
     },
-    {
-      title: "Oferta Formativa",
-      desc: "Cursos, classes e disciplinas.",
-      icon: Layers,
-      href: portalHref("/admin/configuracoes/estrutura"),
-    },
-    {
-      title: "Identidade",
-      desc: "Logo e dados da escola.",
-      icon: Building2,
-      href: portalHref("/admin/configuracoes/identidade"),
-    },
-    {
-      title: "Horários",
-      desc: "Slots e quadro automático.",
-      icon: CalendarCheck,
-      href: `${portalHref("/horarios/quadro")}?configurar=1`,
-    },
+    ...getConfigModules({ quick: true }).map((module) => ({
+      title: module.label,
+      desc: module.description,
+      icon: CONFIG_MODULE_ICONS[module.icon],
+      href: hrefFor(module),
+    })),
   ];
 
   // ─── Render ──────────────────────────────────────────────────────────────────
@@ -166,29 +157,38 @@ export default function SettingsHub({ escolaId, onOpenWizard }: SettingsHubProps
             <Link
               key={item.id}
               href={item.href}
-              className="rounded-xl border border-border bg-card p-4 hover:border-border hover:shadow-sm transition-all"
+              className="rounded-xl border border-border bg-card p-4 hover:border-klasse-gold/50 hover:shadow-sm transition-all"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <item.icon className="w-4 h-4 text-muted-foreground" />
-                  <span className="text-sm font-semibold text-foreground">{item.label}</span>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <item.icon className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
+                  <div>
+                    <span className="text-sm font-semibold text-foreground">{item.label}</span>
+                    <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{item.description}</p>
+                  </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                <ChevronRight className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
               </div>
             </Link>
           ))}
-          <Link
-            href={portalHref("/admin/configuracoes/sandbox")}
-            className="rounded-xl border border-border bg-muted p-4 hover:bg-muted transition-colors"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Play className="w-4 h-4 text-muted-foreground" />
-                <span className="text-sm font-semibold text-foreground">Testar Fluxo</span>
+          {CONFIG_MODULES.filter((module) => module.id === "sandbox").map((module) => (
+            <Link
+              key={module.id}
+              href={portalHref(configModulePath(module))}
+              className="rounded-xl border border-border bg-muted p-4 hover:bg-muted transition-colors"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  <Play className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
+                  <div>
+                    <span className="text-sm font-semibold text-foreground">{module.label}</span>
+                    <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">{module.description}</p>
+                  </div>
+                </div>
+                <ChevronRight className="mt-0.5 w-4 h-4 shrink-0 text-muted-foreground" />
               </div>
-              <ChevronRight className="w-4 h-4 text-muted-foreground" />
-            </div>
-          </Link>
+            </Link>
+          ))}
         </div>
       </div>
 

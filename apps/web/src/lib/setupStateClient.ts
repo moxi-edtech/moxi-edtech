@@ -21,7 +21,8 @@ type SetupStateResponse = {
     completion_percent?: number;
     onboarding_finalizado?: boolean;
     needs_academic_setup?: boolean;
-    operational_readiness?: OperationalReadiness;
+    operational_readiness?: OperationalReadiness | null;
+    operational_readiness_unavailable?: boolean;
   };
   error?: string;
 };

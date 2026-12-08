@@ -36,7 +36,9 @@ import {
   getOperationalBlockerAction,
   invalidateSetupStateCache,
   type OperationalReadiness,
+  type SetupBadges,
 } from "@/lib/setupStateClient";
+import { setupStepSummary } from "@/lib/setupStateContract";
 
 import {
   onboardingChoicesComplete,
@@ -81,7 +83,8 @@ type SetupGuideState = {
   next_action?: { key?: string; label?: string; href?: string };
   blockers?: Array<{ title?: string; detail?: string; severity?: string }>;
   completion_percent?: number;
-  operational_readiness?: OperationalReadiness;
+  badges?: SetupBadges;
+  operational_readiness?: OperationalReadiness | null;
 } | null;
 
 type FinalizeSummary = {
@@ -263,6 +266,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           next_action: response.data.next_action,
           blockers: response.data.blockers,
           completion_percent: response.data.completion_percent,
+          badges: response.data.badges,
           operational_readiness: response.data.operational_readiness,
         });
       }
@@ -818,6 +822,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         next_action: refreshed.data.next_action,
         blockers: refreshed.data.blockers,
         completion_percent: refreshed.data.completion_percent,
+        badges: refreshed.data.badges,
         operational_readiness: refreshed.data.operational_readiness,
       });
     }
@@ -865,6 +870,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
   const selectedModeloMeta = modelosAvaliacao.find((item) => item.id === modeloAvaliacao);
   const setupGuideStep = mapSetupActionKeyToWizardStep(setupGuide?.next_action?.key);
+  const setupSteps = setupStepSummary(setupGuide?.badges);
   const primaryGuideBlocker = setupGuide?.blockers?.[0] ?? null;
   const stepIsRecommended = setupGuideStep === step;
   const readinessSummary = setupGuide?.operational_readiness?.summary;
@@ -983,10 +989,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               </p>
             </div>
             <div className="rounded-lg bg-card/80 px-4 py-3 text-xs shadow-sm md:min-w-[210px]">
-              <p className="font-black uppercase tracking-widest text-muted-foreground">Progresso real</p>
+              <p className="font-black uppercase tracking-widest text-muted-foreground">Configuração</p>
               <p className="mt-1 font-semibold text-foreground">
-                {typeof setupGuide?.completion_percent === "number"
-                  ? `${setupGuide.completion_percent}% concluído`
+                {setupGuide?.badges
+                  ? `${setupSteps.completed} de ${setupSteps.total} passos`
                   : "Em andamento"}
               </p>
               {setupGuideStep ? (

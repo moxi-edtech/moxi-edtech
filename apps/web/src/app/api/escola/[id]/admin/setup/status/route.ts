@@ -33,7 +33,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const userEscolaId = access.escolaId;
     const loaded = await loadSchoolSetup(supabase, userEscolaId, new URL(request.url).searchParams.get("ano"));
     if (!loaded.ok) return NextResponse.json({ ok: false, error: loaded.error }, { status: loaded.status });
-    const { anoLetivo: anoLetivoAtivo, requestedYear, onboardingFinalizado, needsAcademicSetup, state: stateData, operationalReadiness, progress: progressPercent } = loaded;
+    const { anoLetivo: anoLetivoAtivo, requestedYear, onboardingFinalizado, needsAcademicSetup, state: stateData, operationalReadiness, readinessUnavailable, progress: progressPercent } = loaded;
 
     if (!anoLetivoAtivo) {
       return NextResponse.json({ ok: true, data: {
@@ -53,6 +53,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         modelo_avaliacao: '',
         onboarding_finalizado: onboardingFinalizado,
         needs_academic_setup: needsAcademicSetup,
+        operational_readiness: null,
+        operational_readiness_unavailable: false,
       } }, { status: 200 });
     }
 
@@ -111,6 +113,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         onboarding_finalizado: onboardingFinalizado,
         needs_academic_setup: needsAcademicSetup,
         operational_readiness: operationalReadiness,
+        operational_readiness_unavailable: readinessUnavailable,
         estrutura_counts: estruturaCounts
           ? {
             cursos_total: estruturaCounts.cursos_total ?? 0,

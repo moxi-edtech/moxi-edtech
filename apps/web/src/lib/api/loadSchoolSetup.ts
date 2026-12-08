@@ -22,11 +22,23 @@ export async function loadSchoolSetup(supabase: any, escolaId: string, requested
   if (!year && requestedYear !== null) return { ok: false as const, status: 404, error: "Ano letivo alvo não encontrado." };
   const anoLetivo = typeof year?.ano === "number" ? year.ano : null;
   const lifecycle = { onboardingFinalizado, needsAcademicSetup, requestedYear, anoLetivo };
-  if (anoLetivo === null) return { ok: true as const, ...lifecycle, state: null, operationalReadiness: null, progress: 0 };
+  if (anoLetivo === null) return { ok: true as const, ...lifecycle, state: null, operationalReadiness: null, readinessUnavailable: false, progress: 0 };
   const args = { p_escola_id: escolaId, p_ano_letivo: anoLetivo };
   const { data: state, error: stateError } = await supabase.rpc("get_setup_state", args);
   if (stateError || !state) return { ok: false as const, status: 500, error: "Erro ao consultar configuração académica." };
   const { data: operationalReadiness, error: readinessError } = await supabase.rpc("get_school_operational_readiness", args);
-  if (readinessError || !operationalReadiness || operationalReadiness.ok !== true) return { ok: false as const, status: 500, error: "Erro ao consultar prontidão operacional." };
-  return { ok: true as const, ...lifecycle, state, operationalReadiness, progress: setupProgressFromBadges(state.badges) };
+  // Readiness is a separate read. Its failure must not hide the academic setup
+  // the school can still edit; callers render "estado operacional indisponível".
+  const readinessUnavailable = Boolean(readinessError) || !operationalReadiness || operationalReadiness.ok !== true;
+  if (readinessUnavailable) {
+    console.warn("get_school_operational_readiness indisponível; a devolver apenas o setup académico.", readinessError?.message ?? "");
+  }
+  return {
+    ok: true as const,
+    ...lifecycle,
+    state,
+    operationalReadiness: readinessUnavailable ? null : operationalReadiness,
+    readinessUnavailable,
+    progress: setupProgressFromBadges(state.badges),
+  };
 }
