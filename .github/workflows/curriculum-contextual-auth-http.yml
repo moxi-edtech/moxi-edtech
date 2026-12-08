@@ -42,6 +42,14 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/curriculum-http"
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/curriculum_contextual_http.py"
+      - name: Capture disposable PostgreSQL diagnostics on failure
+        if: failure()
+        run: |
+          set -euo pipefail
+          docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'
+          for container in $(docker ps -a --format '{{.Names}}' | grep '^supabase_db_' || true); do
+            docker logs --tail 250 "$container" 2>&1
+          done
       - name: Stop disposable services
         if: always()
         run: |

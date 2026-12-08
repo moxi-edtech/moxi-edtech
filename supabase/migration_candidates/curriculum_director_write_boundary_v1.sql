@@ -31,7 +31,17 @@ BEGIN
 END $preflight$;
 CREATE ROLE klasse_curriculum_writer NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 -- The migration principal alone must be able to maintain the function owner.
-GRANT klasse_curriculum_writer TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
+-- Avoid the Supabase supautils GrantRoleStmt crash on RoleSpec CURRENT_USER
+-- (supabase/postgres#2348). The recipient is still the exact migration
+-- principal, quoted as an identifier; membership options are unchanged.
+DO $grant_migration_principal$
+BEGIN
+ EXECUTE format('GRANT klasse_curriculum_writer TO %I WITH INHERIT FALSE, SET TRUE',current_user);
+ IF NOT EXISTS(SELECT 1 FROM pg_auth_members m
+   WHERE m.roleid='klasse_curriculum_writer'::regrole AND m.member=current_user::regrole
+     AND m.set_option AND NOT m.inherit_option)
+ THEN RAISE EXCEPTION 'CURRICULUM_WRITER_MIGRATION_MEMBERSHIP_INVALID'; END IF;
+END $grant_migration_principal$;
 GRANT USAGE ON SCHEMA public,internal,cc_security,extensions TO klasse_curriculum_writer;
 -- Hosted postgres does not have grant option on schema auth. The existing
 -- safe_auth_uid + live-session helpers provide the identity, not a custom GUC.
@@ -86,7 +96,7 @@ BEGIN
  WHERE NOT p.polpermissive AND 'authenticated'::regrole::oid=ANY(p.polroles)
  AND p.polrelid IN (SELECT c.oid FROM pg_class c WHERE c.relnamespace='public'::regnamespace
  AND c.relname IN ('escola_users','cursos','classes','turmas','anos_letivos','periodos_letivos','modelos_avaliacao',
- 'curriculum_preset_subjects','disciplinas_catalogo','curso_curriculos','curso_matriz','turma_disciplinas','avaliacoes'))
+ 'curriculum_preset_subjects','curriculum_presets','school_subjects','disciplinas_catalogo','curso_curriculos','curso_matriz','turma_disciplinas','avaliacoes'))
  LOOP
   -- Existing policy expressions may reference explicitly ACL-protected
   -- helpers. Grant only the exact function dependencies of those policies.
