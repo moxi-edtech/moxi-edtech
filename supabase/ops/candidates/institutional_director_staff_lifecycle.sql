@@ -22,6 +22,28 @@ ALTER TABLE public.escola_users VALIDATE CONSTRAINT escola_users_papel_instituti
 ALTER TABLE public.escola_users DROP CONSTRAINT escola_users_papel_check;
 ALTER TABLE public.escola_users RENAME CONSTRAINT escola_users_papel_institutional_check TO escola_users_papel_check;
 
+-- Database-owned, per-school rollout gate. Missing row means disabled.
+-- Never infer rollout eligibility from the role supplied by a client.
+CREATE TABLE IF NOT EXISTS klasse_presence_private.institutional_staff_rollout (
+ school_id uuid PRIMARY KEY REFERENCES public.escolas(id) ON DELETE CASCADE,
+ enabled boolean NOT NULL DEFAULT false
+);
+ALTER TABLE klasse_presence_private.institutional_staff_rollout ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE klasse_presence_private.institutional_staff_rollout FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION klasse_presence_private.require_institutional_staff_rollout_v1(p_school uuid,p_role text)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+DECLARE allowed boolean;
+BEGIN
+ IF p_role NOT IN ('diretor','diretor_pedagogico') OR p_role IS NULL THEN RETURN; END IF;
+ SELECT g.enabled INTO allowed FROM klasse_presence_private.institutional_staff_rollout g
+ WHERE g.school_id=p_school FOR SHARE;
+ IF allowed IS DISTINCT FROM true THEN
+  RAISE EXCEPTION 'INSTITUTIONAL_STAFF_ROLLOUT_CLOSED' USING ERRCODE='42501';
+ END IF;
+END $;
+REVOKE ALL ON FUNCTION klasse_presence_private.require_institutional_staff_rollout_v1(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION klasse_presence_private.school_staff_authorized_v1(
  p_actor_id uuid, p_escola_id uuid, p_papel text, p_action text
 ) RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
@@ -57,6 +79,7 @@ DECLARE target_auth jsonb; target_role text;
 BEGIN
  IF p_actor_id=p_user_id OR NOT klasse_presence_private.school_staff_authorized_v1(p_actor_id,p_escola_id,p_papel,'create') THEN
    RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM klasse_presence_private.require_institutional_staff_rollout_v1(p_escola_id,p_papel);
  SELECT u.raw_app_meta_data INTO target_auth FROM auth.users u
  WHERE u.id=p_user_id AND lower(u.email)=lower(p_email) FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'IDENTITY_NOT_FOUND' USING ERRCODE='42501'; END IF;
@@ -136,6 +159,7 @@ BEGIN
   IF p_papel IS NULL OR NOT p_papel=ANY(staff_roles)
     OR NOT klasse_presence_private.school_staff_authorized_v1(p_actor_id,p_escola_id,p_papel,p_action) THEN
    RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501'; END IF;
+  PERFORM klasse_presence_private.require_institutional_staff_rollout_v1(p_escola_id,p_papel);
   IF p_papel=member.papel THEN RETURN jsonb_build_object('userId',uid,'papel',p_papel,'active',true); END IF;
   mapped:=CASE WHEN p_papel IN ('admin','staff_admin','admin_escola') THEN 'admin' WHEN p_papel='admin_secretario' THEN 'admin_secretaria' ELSE p_papel END;
   UPDATE public.escola_users SET papel=p_papel,role='staff' WHERE id=member.id;
@@ -155,6 +179,8 @@ BEGIN
   DELETE FROM auth.sessions WHERE user_id=uid;
   RETURN jsonb_build_object('userId',uid,'papel',destination,'active',false);
  END IF;
+ -- The effective role is derived from the locked membership/suspension, not p_papel.
+ PERFORM klasse_presence_private.require_institutional_staff_rollout_v1(p_escola_id,destination);
  IF member.user_id IS NOT NULL THEN RETURN jsonb_build_object('userId',uid,'papel',destination,'active',true); END IF;
  INSERT INTO public.escola_users(id,escola_id,user_id,papel,role,created_at)
  VALUES(saved.membership_id,p_escola_id,uid,saved.papel,saved.legacy_role,coalesce(saved.membership_created_at,now()));

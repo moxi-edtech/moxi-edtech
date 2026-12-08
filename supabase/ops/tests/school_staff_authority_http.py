@@ -95,6 +95,10 @@ for index, director_role in enumerate(director_roles):
         "school_staff_pending_papel":director_role})
     provision = {"p_actor_id":boss,"p_escola_id":a,"p_user_id":director_id,
         "p_papel":director_role,"p_nome":"Synthetic Director","p_email":email,"p_telefone":None}
+    sql(f"delete from klasse_presence_private.institutional_staff_rollout where school_id='{a}'")
+    deny(*rpc("complete_school_staff_provision_v1",service,provision,service))
+    assert sql(f"select count(*) from public.escola_users where user_id='{director_id}'")=="0"
+    sql(f"insert into klasse_presence_private.institutional_staff_rollout(school_id,enabled) values('{a}',true)")
     for _ in range(2):
         code,res=rpc("complete_school_staff_provision_v1",service,provision,service)
         assert code in (200,204),(code,res)
@@ -109,19 +113,30 @@ for index, director_role in enumerate(director_roles):
     assert code==200 and res is None,(code,res)
     life_director={"p_actor_id":boss,"p_escola_id":a,"p_email":email,"p_action":"update","p_papel":director_roles[1-index]}
     deny(*rpc("school_staff_lifecycle_v1",service,{**life_director,"p_actor_id":u},service))
+    sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=false where school_id='{a}'")
+    deny(*rpc("school_staff_lifecycle_v1",service,life_director,service))
+    assert sql(f"select papel from public.escola_users where user_id='{director_id}'")==director_role
+    sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=true where school_id='{a}'")
     code,res=rpc("school_staff_lifecycle_v1",service,life_director,service)
     assert code==200 and res["papel"]==director_roles[1-index],(code,res)
     code,res=rpc("klasse_password_rotation_status",director_token,{})
     assert code==200 and res["session_stale"] is True,(code,res)
     new_director_token=login(email,director_pw)
+    sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=false where school_id='{a}'")
     code,res=rpc("school_staff_lifecycle_v1",service,{**life_director,"p_action":"deactivate","p_papel":None},service)
     assert code==200 and not res["active"],(code,res)
     code,res=rpc("klasse_password_rotation_status",new_director_token,{})
     assert code==200 and res["session_stale"] is True,(code,res)
+    for supplied in (None, director_roles[1-index], "secretaria"):
+        deny(*rpc("school_staff_lifecycle_v1",service,{**life_director,"p_action":"activate","p_papel":supplied},service))
+    assert sql(f"select count(*) from public.escola_users where user_id='{director_id}'")=="0"
+    assert sql(f"select count(*) from klasse_presence_private.school_staff_suspensions where user_id='{director_id}' and school_id='{a}'")=="1"
+    sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=true where school_id='{a}'")
     code,res=rpc("school_staff_lifecycle_v1",service,{**life_director,"p_action":"activate","p_papel":None},service)
     assert code==200 and res["active"] and res["papel"]==director_roles[1-index],(code,res)
     assert login(email,director_pw)
-print("PASS director provision, role change, session revocation and reactivation")
+sql(f"delete from klasse_presence_private.institutional_staff_rollout where school_id=\'{a}\'")
+print("PASS director provision, role change, session revocation, reactivation and closed SQL rollout")
 
 
 # Newly created Auth identity carries a trusted pending marker, no school association.
