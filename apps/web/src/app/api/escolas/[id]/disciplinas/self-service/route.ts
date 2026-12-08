@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
+import { afterCurriculumPublication } from "@/lib/curriculo/afterPublication";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +55,7 @@ async function access(requested: string) {
   if (!school || tenant.error || tenant.data !== school || !(await authorizeDisciplinaManage(db as any, school, data.user.id)).allowed) {
     return { response: failure("Sem permissão para personalizar o currículo.", 403) } as const;
   }
-  return { db, school } as const;
+  return { db, school, actorId: data.user.id } as const;
 }
 
 type Context = { params: Promise<{ id: string }> };
@@ -81,7 +82,7 @@ export async function GET(req: NextRequest, { params }: Context) {
     const result = await list;
     if (result.error) return failure("Não foi possível carregar as classes.", 503);
     const page = (result.data ?? []).slice(0, 100);
-    const next = (result.data?.length ?? 0) > 100 ? page.at(-1)?.id ?? null : null;
+    const next = (result.data?.length ?? 0) > 100 ? page[page.length - 1]?.id ?? null : null;
     if (!page.length) return NextResponse.json({ ok: true, scopes: [], next });
     const classIds = page.flatMap(row => row.classe_id ? [row.classe_id] : []);
     const courseIds = [...new Set(page.map(row => row.curso_id))];
@@ -127,7 +128,11 @@ export async function POST(req: NextRequest, { params }: Context) {
       return failure("Não foi possível concluir a operação. Reveja as alterações e tente novamente.", 503);
     }
     if (data?.ok !== true) return failure("Não foi possível confirmar a operação.", 503);
-    return NextResponse.json({ ok: true, data });
+    if (!revision) return NextResponse.json({ ok: true, data });
+    const committed = z.array(scope.extend({ version: z.number().int(), publishedId: uuid })).safeParse(data.published);
+    if (!committed.success) return NextResponse.json({ ok: true, data: { ...data, followUp: { eventsPending: true, notificationPending: true, scheduleReviewPending: true, scheduleReview: [] } } });
+    const followUp = await afterCurriculumPublication({ supabase: auth.db, escolaId: auth.school, anoLetivoId, actorId: auth.actorId, scopes: committed.data });
+    return NextResponse.json({ ok: true, data: { ...data, followUp } });
   } catch {
     return failure("Não foi possível confirmar a operação. Actualize o currículo antes de tentar novamente.", 503);
   }

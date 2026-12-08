@@ -298,7 +298,7 @@ export async function hydrateCourseCurriculum(
     .from("disciplinas_catalogo")
     .upsert(catalogRows, {
       onConflict: "escola_id,nome_norm",
-      ignoreDuplicates: false,
+      ignoreDuplicates: true,
     });
 
   if (upsertError) throw upsertError;

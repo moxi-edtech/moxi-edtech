@@ -6,7 +6,8 @@ import { ArrowLeft, Check, Plus, Search, Trash2 } from "lucide-react";
 type Scope = { cursoId: string; classeId: string; curso: string; classe: string };
 type Subject = { key: number; nome: string; carga: string; classificacao: "core" | "optativa" | "complementar" };
 type Preview = { revision: string; scopes: { classeId: string; turmas: number }[]; subjects: { nome: string; carga: number; classificacao: Subject["classificacao"]; existing: boolean }[] };
-type Result = { classes: number; inserted: number; updated: number; archivedRetained: number };
+export type CurriculumFollowUp = { eventsPending: boolean; notificationPending: boolean; scheduleReviewPending: boolean; scheduleReview: { id: string; nome: string }[] };
+type Result = { classes: number; inserted: number; updated: number; archivedRetained: number; followUp?: CurriculumFollowUp };
 type Props = {
   escolaId: string;
   anoLetivoId: string;

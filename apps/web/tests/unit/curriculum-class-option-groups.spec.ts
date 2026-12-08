@@ -149,3 +149,31 @@ test("school curriculum apply routes share the safe request and do not expose re
   assert.doesNotMatch(source, /publishRebuild|Reconstruir turmas \(opcional, destrutivo\)/);
   assert.match(source, /Rever e aplicar/);
 });
+
+test("legacy class writers never mutate or delete shared catalogue identities", () => {
+  const base = "src/app/api/escolas/[id]/disciplinas";
+  const create = readFileSync(base + "/route.ts", "utf8");
+  const edit = readFileSync(base + "/[disciplinaId]/route.ts", "utf8");
+  const install = readFileSync("src/features/curriculum/actions.ts", "utf8");
+  for (const source of [create, edit]) {
+    assert.doesNotMatch(source, /\.from\(['"]disciplinas_catalogo['"]\)\s*\.(update|delete)\(/);
+    assert.match(source, /DISCIPLINA_CATALOGO_PARTILHADO/);
+  }
+  assert.match(install, /\.upsert\(catalogRows,\s*\{\s*onConflict: "escola_id,nome_norm",\s*ignoreDuplicates: true/);
+  assert.ok(edit.indexOf("DISCIPLINA_CATALOGO_PARTILHADO") < edit.indexOf("let targetMatrizId"));
+});
+
+test("both publication entrypoints share follow-up without rewriting official timetables", () => {
+  const batch = readFileSync("src/app/api/escolas/[id]/disciplinas/self-service/route.ts", "utf8");
+  const single = readFileSync("src/app/api/escola/[id]/admin/curriculo/publish/route.ts", "utf8");
+  const helper = readFileSync("src/lib/curriculo/afterPublication.ts", "utf8");
+  assert.match(batch, /if \(!revision\) return NextResponse\.json/);
+  assert.match(batch, /afterCurriculumPublication\(/);
+  assert.match(single, /afterCurriculumPublication\(/);
+  assert.match(helper, /Promise\.allSettled/);
+  assert.match(helper, /dispatchProfessorNotificacao/);
+  assert.match(helper, /\.eq\("status_validacao", "ativo"\)\.eq\("status_fecho", "ABERTO"\)/);
+  assert.doesNotMatch(helper, /\.rpc\(|\.update\(|\.insert\(|\.delete\(/);
+  assert.match(helper, /notificationPending/);
+  assert.match(helper, /scheduleReviewPending/);
+});

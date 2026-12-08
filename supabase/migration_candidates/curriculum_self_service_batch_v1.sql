@@ -8,7 +8,7 @@ CREATE OR REPLACE FUNCTION public.curriculo_self_service_batch_v1(
 DECLARE
  s record; n record; v_curr uuid; v_draft uuid; v_version integer;
  v_scope_count integer; v_subject_count integer; v_count integer;
- v_preview jsonb:='[]'::jsonb; v_token text; v_target uuid; v_pub record;
+ v_published jsonb:='[]'::jsonb; v_preview jsonb:='[]'::jsonb; v_token text; v_target uuid; v_pub record;
  v_inserted integer:=0; v_updated integer:=0; v_retained integer:=0;
  v_subjects jsonb; v_scope_list jsonb; v_catalogue jsonb; v_draft_result jsonb;
 BEGIN
@@ -129,11 +129,12 @@ BEGIN
   END LOOP;
   SELECT * INTO STRICT v_pub FROM public.curriculo_publish_atomic_v2(p_escola_id,s.curso,p_ano_letivo_id,v_version,false,s.classe);
   IF v_pub.ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'CURRICULO_PUBLICATION_REJECTED' USING ERRCODE='23514',DETAIL=coalesce(v_pub.message,''); END IF;
+  v_published:=v_published||jsonb_build_array(jsonb_build_object('cursoId',s.curso,'classeId',s.classe,'version',v_version,'publishedId',v_pub.published_curriculo_id));
   v_inserted:=v_inserted+coalesce((v_pub.sync_summary->>'inserted')::integer,0);
   v_updated:=v_updated+coalesce((v_pub.sync_summary->>'updated')::integer,0);
   v_retained:=v_retained+coalesce((v_pub.sync_summary->>'archived_retained')::integer,0);
  END LOOP;
- RETURN jsonb_build_object('ok',true,'classes',v_scope_count,'inserted',v_inserted,'updated',v_updated,'archivedRetained',v_retained);
+ RETURN jsonb_build_object('ok',true,'classes',v_scope_count,'inserted',v_inserted,'updated',v_updated,'archivedRetained',v_retained,'published',v_published);
 END $$;
 REVOKE ALL ON FUNCTION public.curriculo_self_service_batch_v1(uuid,uuid,jsonb,uuid,jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.curriculo_self_service_batch_v1(uuid,uuid,jsonb,uuid,jsonb,text) TO authenticated;

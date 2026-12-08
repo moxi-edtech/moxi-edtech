@@ -215,25 +215,19 @@ export async function POST(
     // Resolve/insere disciplina no catálogo
     let disciplinaId: string | null = null;
     {
-      const { data: exist } = await (supabase as any)
+      const { data: exist, error: lookupError } = await (supabase as any)
         .from('disciplinas_catalogo')
-        .select('id')
+        .select('id,nome,sigla,is_avaliavel,area')
         .eq('escola_id', userEscolaId)
         .eq('nome', parsed.data.nome)
         .maybeSingle();
+      if (lookupError) return NextResponse.json({ ok: false, error: 'Não foi possível consultar o catálogo.' }, { status: 503 });
       if (exist?.id) {
         disciplinaId = exist.id;
-        const updatePayload: Record<string, any> = {};
-        if (parsed.data.sigla !== undefined) updatePayload.sigla = parsed.data.sigla;
-        if (parsed.data.is_avaliavel !== undefined) updatePayload.is_avaliavel = isAvaliavel;
-        if (parsed.data.area !== undefined) updatePayload.area = parsed.data.area;
-        if (Object.keys(updatePayload).length > 0) {
-          const { error: updateErr } = await (supabase as any)
-            .from('disciplinas_catalogo')
-            .update(updatePayload)
-            .eq('id', disciplinaId)
-            .eq('escola_id', userEscolaId);
-          if (updateErr) return NextResponse.json({ ok: false, error: updateErr.message }, { status: 400 });
+        // Reusing a catalogue entry never rewrites its metadata.
+        const identity = { sigla: parsed.data.sigla, is_avaliavel: parsed.data.is_avaliavel, area: parsed.data.area };
+        if (Object.entries(identity).some(([key, value]) => value !== undefined && value !== exist[key])) {
+          return NextResponse.json({ ok: false, code: 'DISCIPLINA_CATALOGO_PARTILHADO', error: 'A disciplina já existe com outra configuração. Utilize a disciplina do catálogo sem alterar os seus dados.' }, { status: 409 });
         }
       }
       else {

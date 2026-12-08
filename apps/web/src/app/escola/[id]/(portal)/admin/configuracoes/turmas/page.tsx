@@ -18,7 +18,7 @@ import {
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import { buildConfigMenuItems } from "../_shared/menuItems";
-import CurriculumBatchEditor from "@/components/escola/settings/_components/CurriculumBatchEditor";
+import CurriculumBatchEditor, { type CurriculumFollowUp } from "@/components/escola/settings/_components/CurriculumBatchEditor";
 import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
@@ -189,6 +189,7 @@ export default function TurmasConfiguracoesPage() {
   const batchEnabled = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true";
   const [batch, setBatch] = useState<{ source: { id: string; nome: string } | null } | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
+  const [publicationFollowUp, setPublicationFollowUp] = useState<CurriculumFollowUp | null>(null);
   const [disciplineClassId,setDisciplineClassId] = useState<string | null>(null);
   const autoOpen = useRef(false);
   const modalRequest = useRef(0);
@@ -379,6 +380,7 @@ export default function TurmasConfiguracoesPage() {
   const closeModal = () => {
     if (batchBusy) return;
     setBatch(null);
+    setPublicationFollowUp(null);
     setModal(null);
     setSelectedCursoId(null);
     setCtx(null);
@@ -791,15 +793,12 @@ export default function TurmasConfiguracoesPage() {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                nome: payload.nome,
-                sigla: payload.codigo,
                 carga_horaria_semanal: payload.carga_horaria_semanal,
                 carga_horaria: payload.carga_horaria_semanal,
                 classificacao: payload.classificacao,
                 grupo_opcao_turma: payload.grupo_opcao_turma,
-                is_avaliavel: payload.is_avaliavel ?? true,
+                ...(payload.is_avaliavel !== disciplinaEditing?.is_avaliavel ? { is_avaliavel: payload.is_avaliavel } : {}),
                 conta_para_media_med: payload.conta_para_media_med ?? true,
-                area: payload.area ?? null,
                 periodos_ativos: payload.periodos_ativos,
                 entra_no_horario: payload.entra_no_horario,
                 avaliacao_mode: payload.avaliacao.mode,
@@ -1596,12 +1595,20 @@ export default function TurmasConfiguracoesPage() {
             </div>
           )}
         >
-          {batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
+          {batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
             <div className="py-10 flex justify-center">
               <RefreshCw className="animate-spin text-muted-foreground" />
             </div>
           ) : (
             <div className="space-y-3">
+              {publicationFollowUp && <section className="rounded-xl border border-border p-3 space-y-2" aria-label="Após publicação">
+                <p className="font-semibold text-sm text-klasse-green">Currículo actualizado</p>
+                {publicationFollowUp.notificationPending && <p className="text-xs text-muted-foreground">O envio do aviso aos professores não foi confirmado.</p>}
+                {publicationFollowUp.scheduleReviewPending && <p className="text-xs text-muted-foreground">Não foi possível confirmar todas as turmas. Consulte os horários.</p>}
+                {publicationFollowUp.scheduleReview.length>0 && <details><summary className="cursor-pointer text-sm font-medium">Rever horários de {publicationFollowUp.scheduleReview.length} turma(s)</summary><ul className="mt-2 text-xs text-muted-foreground space-y-1">{publicationFollowUp.scheduleReview.map(t=><li key={t.id}>{t.nome}</li>)}</ul></details>}
+                {(publicationFollowUp.scheduleReviewPending || publicationFollowUp.scheduleReview.length>0) && <Link href={portalHref("/horarios/quadro")} className="inline-flex items-center gap-2 text-sm font-semibold text-klasse-green"><ArrowRight size={16}/> Abrir quadro de horários</Link>}
+                <button type="button" onClick={()=>setPublicationFollowUp(null)} className="block text-xs text-muted-foreground">Fechar resumo</button>
+              </section>}
               <div className="flex flex-wrap gap-2" aria-label="Classes">
                 {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>{setChoiceEditorOpen(false);setDisciplineClassId(cls.id);}} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
               </div>

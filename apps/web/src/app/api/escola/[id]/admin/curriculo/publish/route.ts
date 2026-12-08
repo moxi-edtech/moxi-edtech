@@ -5,7 +5,7 @@ import { supabaseServerTyped } from '@/lib/supabaseServer';
 import { assertEscolaAccessAndPermissions } from '@/lib/api/assertEscolaAccessAndPermissions';
 import { PAPEL_GROUP_ESCOLA_ADMIN_SETUP } from '@/lib/permissions';
 import { emitirEvento } from '@/lib/eventos/emitirEvento';
-import { dispatchProfessorNotificacao } from '@/lib/notificacoes/dispatchProfessorNotificacao';
+import { afterCurriculumPublication } from '@/lib/curriculo/afterPublication';
 import { buildSyncTurmasSummary, requiresNoRebuildConfirmation } from '@/lib/academico/curriculo-operacao';
 import { buildBaseHorarioAssignments } from '@/lib/horarios/buildBaseHorarioAssignments';
 import type { Database } from '~types/supabase';
@@ -563,30 +563,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }, { status: 400 });
     }
 
-    emitirEvento(supabase, {
-      escola_id: resolvedEscolaId,
-      tipo: 'curriculo.published',
-      payload: {
-        curso_id: cursoId,
-        ano_letivo_id: anoLetivoId,
-        version,
-        classe_id: bulk ? null : (classeId ?? null),
-        rebuild_turmas: rebuildTurmas,
-        existing_turmas_before_publish: existingTurmasCount,
-        pendencias_count: result?.pendencias_count ?? 0,
-      },
-      actor_id: user.id,
-      actor_role: 'admin',
-      entidade_tipo: 'curriculo',
-      entidade_id: result?.published_curriculo_id ?? null,
-    }).catch(() => null);
-
-    await dispatchProfessorNotificacao({
-      escolaId: resolvedEscolaId,
-      key: 'CURRICULO_PUBLICADO',
-      actorId: user.id,
-      actorRole: 'admin',
-      agrupamentoTTLHoras: 24,
+    const followUp = await afterCurriculumPublication({
+      supabase, escolaId: resolvedEscolaId, anoLetivoId, actorId: user.id,
+      scopes: [{ cursoId, classeId: bulk ? null : (classeId ?? null), version, publishedId: result?.published_curriculo_id ?? null }],
+      eventContext: { rebuild_turmas: rebuildTurmas, existing_turmas_before_publish: existingTurmasCount, pendencias_count: result?.pendencias_count ?? 0 },
     });
 
     const shouldGenerateTurmas = rebuildTurmas || autoGenerateTurmas;
@@ -757,6 +737,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       idempotency_key: idempotencyKey,
       sync_turmas: { ...syncTurmas, requested_rebuild: rebuildTurmas },
       publication_committed: true,
+      followUp,
       pending: { archived_offerings: retained, auto_generate: ['auto_generate_failed', 'auto_generate_read_failed', 'ano_letivo_not_found'].includes(autoGenerateSkippedReason ?? '') },
       sync_existing_turmas: syncExistingTurmas,
       silent_schedule: {
