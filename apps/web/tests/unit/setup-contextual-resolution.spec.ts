@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { contextualResolution, academicResolutionStep } from "../../src/lib/setupContextualResolution";
+import { contextualResolution, academicResolutionStep, priceResolutionReason } from "../../src/lib/setupContextualResolution";
 
 test("known blockers reuse the canonical resolution workspace", () => {
   assert.equal(contextualResolution("FINANCE_PRICING_MISSING"), "prices");
@@ -15,4 +15,14 @@ test("known blockers reuse the canonical resolution workspace", () => {
 });
 test("unknown and platform-owned blockers cannot open a school mutation form", () => {
   for (const code of [undefined, "SCHOOL_STATUS_BLOCKED", "PORTAL_ALUNO_DISABLED", "unknown", "__proto__"]) assert.equal(contextualResolution(code), null);
+});
+
+test("price pending reason distinguishes valid inherited values, missing dates and free review", () => {
+  assert.equal(priceResolutionReason(undefined), "preco");
+  assert.equal(priceResolutionReason({valor_mensalidade: 12000, dia_vencimento: 10}), null);
+  assert.equal(priceResolutionReason({valor_mensalidade: 12000, dia_vencimento: null}), "preco");
+  assert.equal(priceResolutionReason({valor_mensalidade: 0, dia_vencimento: 10}), "gratuidade");
+  assert.equal(priceResolutionReason({valor_mensalidade: 0, dia_vencimento: 10, propina_zero_confirmada: true}), null);
+  assert.equal(priceResolutionReason({valor_mensalidade: 0, dia_vencimento: null}), "preco");
+  assert.equal(priceResolutionReason({valor_mensalidade: -1, dia_vencimento: 10}), "preco");
 });
