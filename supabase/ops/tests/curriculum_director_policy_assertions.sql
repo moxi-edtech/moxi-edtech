@@ -84,4 +84,33 @@ END $batch$;
 RESET ROLE;
 DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM public.aulas a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id WHERE a.id=batch_id(705) AND td.id=batch_id(703)) THEN RAISE EXCEPTION 'DIRECTOR_BATCH_ORPHAN_AULA'; END IF; END $$;
 ROLLBACK;
-SELECT 'PASS: both directors, five real writers, scope, lock-only RLS and academic evidence (partial fixture)';
+-- Exercise tenant-wide catalogue restrictions for the ordinary administrator,
+-- teacher and both institutional directors, even with permissive legacy RLS.
+BEGIN;
+SET LOCAL ROLE authenticated;
+DO $catalogue$
+DECLARE actor integer;
+BEGIN
+ FOREACH actor IN ARRAY ARRAY[51,52,54,55] LOOP
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(actor),'escola_id',batch_id(1))::text,true);
+  IF NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE id=batch_id(320))
+  THEN RAISE EXCEPTION 'CATALOGUE_READ_REGRESSION: %',actor; END IF;
+  BEGIN
+   UPDATE public.disciplinas_catalogo SET nome='wrong' WHERE id=batch_id(320);
+   IF FOUND THEN RAISE EXCEPTION 'CATALOGUE_UPDATE_BYPASS: %',actor; END IF;
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  DELETE FROM public.disciplinas_catalogo WHERE id=batch_id(320);
+  IF FOUND THEN RAISE EXCEPTION 'CATALOGUE_DELETE_BYPASS: %',actor; END IF;
+  IF actor=52 THEN
+   BEGIN
+    INSERT INTO public.disciplinas_catalogo(escola_id,nome) VALUES(batch_id(1),'Unauthorized');
+    RAISE EXCEPTION 'CATALOGUE_INSERT_BYPASS';
+   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  ELSE
+   INSERT INTO public.disciplinas_catalogo(escola_id,nome) VALUES(batch_id(1),'Authorized '||actor);
+  END IF;
+ END LOOP;
+END $catalogue$;
+RESET ROLE;
+ROLLBACK;
+SELECT 'PASS: both directors, five real writers, scope, lock-only RLS, catalogue boundary and academic evidence (partial fixture)';

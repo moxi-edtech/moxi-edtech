@@ -94,7 +94,7 @@ BEGIN
     WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=v_curr AND m.classe_id=s.classe AND m.curso_id=s.curso
     AND m.disciplina_id=p_source_id AND m.ativo AND m.grupo_opcao_turma IS NULL
     AND m.avaliacao_mode='inherit_school' AND m.modelo_excecao_id IS NULL
-    AND coalesce(ps.subject_type,'core') IN ('core','eletiva','optativa','complementar'))
+    AND coalesce(ps.subject_type,'core') IN ('core','eletivo','eletiva','optativa','complementar'))
   THEN RAISE EXCEPTION 'CURRICULO_SOURCE_REVIEW_REQUIRED' USING ERRCODE='23514',DETAIL=s.classe::text; END IF;
   IF EXISTS(SELECT 1 FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id AND d.escola_id=m.escola_id
     JOIN jsonb_array_elements(v_subjects) j ON d.nome_norm=j->>'norm'

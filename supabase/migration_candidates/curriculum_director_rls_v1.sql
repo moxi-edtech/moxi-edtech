@@ -77,16 +77,25 @@ BEGIN
  END LOOP;
 END $locks$;
 
--- The catalogue is shared: allow insertion through the same authority,
--- preserve lock visibility, prohibit mutation/deletion by director roles.
-CREATE POLICY curriculum_director_catalogue_insert ON public.disciplinas_catalogo
+-- Shared identities are immutable to school-facing authenticated writers.
+-- Existing authorized install and batch flows insert/reuse; class edits change
+-- the draft matrix, never the catalogue identity. Keep row-lock visibility
+-- for batch FOR SHARE, but prohibit direct mutation for every school role.
+CREATE POLICY curriculum_catalogue_insert ON public.disciplinas_catalogo
  AS RESTRICTIVE FOR INSERT TO authenticated
- WITH CHECK(NOT public.curriculo_actor_is_director_v1(escola_id) OR public.curriculo_self_service_allowed_v1(escola_id));
-CREATE POLICY curriculum_director_catalogue_update ON public.disciplinas_catalogo
- AS RESTRICTIVE FOR UPDATE TO authenticated USING(true)
- WITH CHECK(NOT public.curriculo_actor_is_director_v1(escola_id));
-CREATE POLICY curriculum_director_catalogue_delete ON public.disciplinas_catalogo
- AS RESTRICTIVE FOR DELETE TO authenticated USING(NOT public.curriculo_actor_is_director_v1(escola_id));
+ WITH CHECK(public.curriculo_self_service_allowed_v1(escola_id));
+CREATE POLICY curriculum_catalogue_update ON public.disciplinas_catalogo
+ AS RESTRICTIVE FOR UPDATE TO authenticated USING(true) WITH CHECK(false);
+CREATE POLICY curriculum_catalogue_delete ON public.disciplinas_catalogo
+ AS RESTRICTIVE FOR DELETE TO authenticated USING(false);
+CREATE POLICY curriculum_catalogue_anon_insert ON public.disciplinas_catalogo
+ AS RESTRICTIVE FOR INSERT TO anon WITH CHECK(false);
+CREATE POLICY curriculum_catalogue_anon_update ON public.disciplinas_catalogo
+ AS RESTRICTIVE FOR UPDATE TO anon USING(false) WITH CHECK(false);
+CREATE POLICY curriculum_catalogue_anon_delete ON public.disciplinas_catalogo
+ AS RESTRICTIVE FOR DELETE TO anon USING(false);
+-- Privileged maintenance is not granted by this candidate; reconcile its
+-- installed writers separately before promotion.
 
 -- Do not grant directors new rights to write grades, attendance or existing
 -- assessment records. The existing assessment INSERT policies already include

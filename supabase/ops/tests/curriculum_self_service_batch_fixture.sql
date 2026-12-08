@@ -50,6 +50,12 @@ FROM generate_series(311,313) n JOIN public.classes c ON c.id=batch_id(n);
 INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria,carga_horaria_semanal,obrigatoria,ativo,classificacao,periodos_ativos,entra_no_horario,avaliacao_mode,status_completude,conta_para_media_med)
 SELECT batch_id(n+50),batch_id(1),c.curso_id,c.id,batch_id(320),batch_id(n+30),3,3,true,true,'core',ARRAY[1,2,3],true,'inherit_school','completo',true
 FROM generate_series(311,313) n JOIN public.classes c ON c.id=batch_id(n);
+-- Installed MED preset vocabulary: eletivo is an ordinary elective;
+-- estágio must still be rejected by the ordinary-subject self-service.
+INSERT INTO public.curriculum_preset_subjects(id,name,subject_type)
+VALUES(batch_id(390),'Elective','eletivo'),(batch_id(391),'Internship','estagio');
+UPDATE public.curso_matriz SET preset_subject_id=batch_id(390) WHERE id=batch_id(361);
+UPDATE public.curso_matriz SET preset_subject_id=batch_id(391) WHERE id=batch_id(363);
 INSERT INTO public.turmas(escola_id,curso_id,classe_id,ano_letivo_id,ano_letivo)
 SELECT escola_id,curso_id,id,batch_id(31),2026 FROM public.classes WHERE id IN(batch_id(311),batch_id(312));
 INSERT INTO public.escola_users VALUES(batch_id(1),batch_id(54),'diretor'),(batch_id(1),batch_id(55),'diretor_pedagogico');
@@ -69,6 +75,11 @@ BEGIN
   RAISE EXCEPTION 'MISSING_CAPABILITY_BATCH_ACCEPTED';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.deny_institutional','false',true);
+ BEGIN
+  PERFORM public.curriculo_self_service_batch_v1(batch_id(1),batch_id(31),
+   jsonb_build_array(jsonb_build_object('cursoId',batch_id(302),'classeId',batch_id(313))),batch_id(320),subjects);
+  RAISE EXCEPTION 'SPECIAL_SUBJECT_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'CURRICULO_SOURCE_REVIEW_REQUIRED' THEN RAISE; END IF; END;
  preview:=public.curriculo_self_service_batch_v1(batch_id(1),batch_id(31),scopes,batch_id(320),subjects);
  IF jsonb_array_length(preview->'scopes')<>2 OR (SELECT count(*) FROM public.curso_curriculos WHERE curso_id IN(batch_id(301),batch_id(302)))<>3
  OR EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE escola_id=batch_id(1) AND nome='Frances')
