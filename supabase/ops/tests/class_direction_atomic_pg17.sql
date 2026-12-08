@@ -21,7 +21,7 @@ CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,disciplina_i
 CREATE TABLE public.disciplinas_catalogo(id uuid PRIMARY KEY,nome text);
 CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,curso_matriz_id uuid,conta_para_media_med boolean DEFAULT true);
 CREATE TABLE internal.mv_boletim_por_matricula(escola_id uuid,matricula_id uuid,turma_id uuid,aluno_id uuid,ano_letivo integer,disciplina_id uuid,disciplina_nome text,trimestre smallint,nota_final numeric,status text,needs_config boolean,has_missing boolean,conta_para_media_med boolean DEFAULT true,total_avaliacoes bigint DEFAULT 1,missing_count bigint DEFAULT 0);
-CREATE FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $ SELECT $3 <> '00000000-0000-0000-0000-000000000063'::uuid $;
+CREATE FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $fixture_eligible$ SELECT $3 <> '00000000-0000-0000-0000-000000000063'::uuid $fixture_eligible$;
 GRANT USAGE ON SCHEMA auth TO authenticated;
 GRANT SELECT ON public.turmas,public.professores,public.escola_users,public.anos_letivos TO authenticated;
 ALTER TABLE public.turmas ENABLE ROW LEVEL SECURITY;
