@@ -50,7 +50,7 @@ test("four settings routes render skeletons instead of tiny spinners while loadi
   for (const [path, name] of [
     ["identidade/page.tsx", "IdentitySettingsSkeleton"],
     ["turmas/page.tsx", "CoursesSettingsSkeleton"],
-    ["avaliacao/page.tsx", "EvaluationSettingsSkeleton"],
+    ["avaliacao/AvaliacaoUnificadaClient.tsx", "EvaluationSettingsSkeleton"],
     ["calendario/page.tsx", "CalendarSettingsSkeleton"],
   ]) {
     const code = source(base + path);
@@ -62,6 +62,6 @@ test("four settings routes render skeletons instead of tiny spinners while loadi
   assert.match(calendar, /loading \? \(\s*<CalendarSettingsSkeleton/);
   assert.match(calendar, /periodos\.length === 0 \? \(/);
   assert.doesNotMatch(calendar, /handleCloneStructure|handleCreateManualYear|handleApplyOfficialTemplate/);
-  const evaluation = source(base + "avaliacao/page.tsx");
+  const evaluation = source(base + "avaliacao/AvaliacaoUnificadaClient.tsx");
   assert.match(evaluation, /disabled=\{loading\}/);
 });

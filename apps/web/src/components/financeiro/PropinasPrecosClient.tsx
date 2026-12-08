@@ -70,7 +70,7 @@ function decimal(value: string, min: number, max = Number.MAX_SAFE_INTEGER) {
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
 }
 
-export default function PropinasPrecosClient({ escolaId, initialTab = "propinas" }: { escolaId: string; initialTab?: Tab }) {
+export default function PropinasPrecosClient({ escolaId, initialTab = "propinas", initialOnlyMissing = false, onSaved }: { escolaId: string; initialTab?: Tab; initialOnlyMissing?: boolean; onSaved?: () => void }) {
   const [tab, setTab] = useState<WorkspaceTab>(initialTab);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionId, setSessionId] = useState("");
@@ -82,7 +82,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   const [failure, setFailure] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
-  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [onlyMissing, setOnlyMissing] = useState(initialOnlyMissing);
   const [zeroRule,setZeroRule]=useState<Price|null>(null);
   const [zeroError,setZeroError]=useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -159,7 +159,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     try {
       await json("/api/financeiro/tabelas",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:zeroRule.id,escola_id:escolaId,expected_updated_at:zeroRule.updated_at??null,confirmar_propina_zero:true})});
       invalidateFinanceiroTabelasCache(escolaId);invalidateSetupStateCache(escolaId);
-      setNotice("Propina gratuita confirmada. As cobranças existentes não foram alteradas.");setZeroRule(null);setRefresh(n=>n+1);
+      setNotice("Propina gratuita confirmada. As cobranças existentes não foram alteradas.");setZeroRule(null);setRefresh(n=>n+1);onSaved?.();
     } catch(e) {setZeroError(e instanceof Error?e.message:"Não foi possível confirmar.");}
     finally {saving.current=false;setBusy(false);}
   }
@@ -182,7 +182,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         const {curso,classe}=edit.newScope;
         try{
           await json("/api/financeiro/tabelas",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({escola_id:escolaId,session_id:sessionId,ano_letivo:year,create_only:true,curso_id:curso||null,classe_id:classe||null,valor_mensalidade:propina,valor_matricula:matricula,valor_confirmacao:confirmacao,dia_vencimento:dia,multa_atraso_percentual:multa??0})});
-          invalidateFinanceiroTabelasCache(escolaId);setNotice("Regra de preço criada.");setEdit(null);setRefresh(n=>n+1);
+          invalidateFinanceiroTabelasCache(escolaId);setNotice("Regra de preço criada.");setEdit(null);setRefresh(n=>n+1);onSaved?.();
         }catch(e){setEditError(e instanceof Error?e.message:"Não foi possível criar a regra.");}
         return;
       }
@@ -192,7 +192,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         if(edit.tab==="propinas")payload.valor_mensalidade=propina;
         if(edit.tab==="matriculas"){payload.valor_matricula=matricula;if(confirmacao!==null)payload.valor_confirmacao=confirmacao;}
         if(edit.tab==="cobranca"){payload.dia_vencimento=dia;if(multa!==null)payload.multa_atraso_percentual=multa;}
-        try{await json("/api/financeiro/tabelas",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});invalidateFinanceiroTabelasCache(escolaId);setNotice("Regra padrão guardada.");setEdit(null);setRefresh(n=>n+1);}catch(e){setEditError(e instanceof Error?e.message:"Não foi possível guardar a regra.");}
+        try{await json("/api/financeiro/tabelas",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});invalidateFinanceiroTabelasCache(escolaId);setNotice("Regra padrão guardada.");setEdit(null);setRefresh(n=>n+1);onSaved?.();}catch(e){setEditError(e instanceof Error?e.message:"Não foi possível guardar a regra.");}
         return;
       }
       // Sequential requests reuse existing authorization and audit paths. Never reprice issued charges.
@@ -219,6 +219,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
       invalidateFinanceiroTabelasCache(escolaId);
       setNotice(succeeded.length + " classe(s) guardada(s)." + (failed.length ? " Não confirmadas: " + failed.join("; ") + ". Actualize antes de tentar novamente." : ""));
       setEdit(null); setSelected([]); setRefresh(n => n + 1);
+      if (succeeded.length) onSaved?.();
     } finally { saving.current = false; setBusy(false); }
   }
   const tabs: { id: WorkspaceTab; label: string }[] = [{ id: "propinas", label: "Propinas" }, { id: "matriculas", label: "Matrículas e rematrículas" }, { id: "cobranca", label: "Regras de cobrança" }, { id: "calendario", label: "Calendário" }];
@@ -262,7 +263,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
       {<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer font-medium">Regras padrão da escola e dos cursos</summary><div className="mt-3 space-y-2"><button type="button" className={secondary} disabled={busy||!ready} onClick={openNewDefault}>Nova regra padrão</button></div><div className="mt-3 divide-y divide-border">{inheritedRules.map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-3"><span className="flex-1">{defaultLabel(p)}</span><span>{tab==="propinas"?<>{money(p.valor_mensalidade)}{p.valor_mensalidade===0&&<span className="ml-2 text-xs text-muted-foreground">{p.propina_zero_confirmada?"Gratuita confirmada":"Por confirmar"}</span>}</>:tab==="matriculas"?money(p.valor_matricula):p.dia_vencimento?"Dia "+p.dia_vencimento:"Não definido"}</span>{tab==="propinas"&&p.valor_mensalidade===0&&!p.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(p)}>Confirmar gratuidade</button>}<button type="button" className={secondary} disabled={busy} onClick={()=>openDefault(p)}><Pencil size={16}/> Editar</button></div>)}</div></details>}
       <p className="text-xs text-muted-foreground">Os valores apresentados correspondem às regras do ano seleccionado. Regras de outros anos não contam como configuração deste ano.</p>
     </>}
-    {reprice&&<ReaplicarPrecoModal escolaId={escolaId} sessionId={sessionId} tabelaId={reprice.id} classe={reprice.label} valorActual={reprice.amount} onClose={()=>setReprice(null)} onSuccess={(updated,protectedCount,generated,generationProtected)=>{setReprice(null);invalidateFinanceiroTabelasCache(escolaId);setNotice(generated+" propina(s) gerada(s); "+updated+" actualizada(s); "+protectedCount+" protegida(s)."+(generationProtected>0?" "+generationProtected+" matrícula(s) a rever.":""));setRefresh(n=>n+1);}}/>}
+    {reprice&&<ReaplicarPrecoModal escolaId={escolaId} sessionId={sessionId} tabelaId={reprice.id} classe={reprice.label} valorActual={reprice.amount} onClose={()=>setReprice(null)} onSuccess={(updated,protectedCount,generated,generationProtected)=>{setReprice(null);invalidateFinanceiroTabelasCache(escolaId);setNotice(generated+" propina(s) gerada(s); "+updated+" actualizada(s); "+protectedCount+" protegida(s)."+(generationProtected>0?" "+generationProtected+" matrícula(s) a rever.":""));setRefresh(n=>n+1);onSaved?.();}}/>}
     <ModalShell open={!!zeroRule} title="Confirmar propina gratuita" onClose={()=>{if(!busy)setZeroRule(null);}} footer={<div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={()=>setZeroRule(null)}>Cancelar</button><button type="button" className={primary} disabled={busy||!ready} onClick={confirmZero}><Check size={16}/>{busy?"A confirmar…":"Confirmar gratuidade"}</button></div>}>
       {zeroRule&&<div className="space-y-3"><p className="font-medium">{defaultLabel(zeroRule)} · {zeroRule.ano_letivo}</p><p>Confirma que esta oferta tem propina mensal gratuita? As cobranças já emitidas não serão alteradas.</p>{zeroError&&<p role="alert" className="text-red-600">{zeroError}</p>}</div>}
     </ModalShell>
