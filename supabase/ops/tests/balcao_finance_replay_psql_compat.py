@@ -105,9 +105,31 @@ END $ci_missing_fee$;""" + sql[end:]
     return sql.encode("utf-8")
 
 
+
+AUDIT = "20261006205358_standardize_updated_by_and_full_audit_history.sql"
+AUDIT_DIGEST = "76ef094ef96360d5235c0327a2dff0c275128419f3669c783787e4824ac9753b"
+
+
+def adapt_audit(raw):
+    if sha256(raw).hexdigest() != AUDIT_DIGEST:
+        raise RuntimeError(f"Unreviewed historical SQL: {AUDIT}")
+    sql = raw.decode("utf-8")
+    # With standard_conforming_strings=on, the historical two-backslash
+    # ESCAPE literal is two characters and PostgreSQL rejects it (22025).
+    # Use a single explicit escape character and preserve literal underscores.
+    for old, new in (
+        (r"c.relname not like '\\_bk\\_%' escape '\\'", "c.relname not like '!_bk!_%' escape '!'"),
+        (r"c.relname not like '%\\_archive' escape '\\'", "c.relname not like '%!_archive' escape '!'"),
+        (r"c.relname not like '%\\_audit' escape '\\'", "c.relname not like '%!_audit' escape '!'"),
+    ):
+        sql = replace_once(sql, old, new)
+    return sql.encode("utf-8")
+
+
 def stage(root: Path):
     # Compute both before writing either; any source drift fails closed.
     staged = {name: adapt(name, (root / name).read_bytes()) for name in DIGESTS}
+    staged[AUDIT] = adapt_audit((root / AUDIT).read_bytes())
     for name, body in staged.items():
         (root / name).write_bytes(body)
-        print("STAGED-COMPAT historical psql / absent cohort", name, "original sha256", DIGESTS[name])
+        print("STAGED-COMPAT historical SQL compatibility", name, "original sha256", DIGESTS.get(name, AUDIT_DIGEST))

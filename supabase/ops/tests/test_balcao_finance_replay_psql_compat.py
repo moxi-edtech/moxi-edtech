@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from balcao_finance_replay_psql_compat import DIGESTS, PAYMENT, TUITION, adapt, stage
+from balcao_finance_replay_psql_compat import DIGESTS, PAYMENT, TUITION, AUDIT, AUDIT_DIGEST, adapt, adapt_audit, stage
 
 ROOT = Path(__file__).resolve().parents[2] / "migrations"
 
@@ -45,6 +45,19 @@ class HistoricalPsqlCompat(unittest.TestCase):
         self.assertEqual(t.count("IF (v_res->>'sem_preco')::int IS DISTINCT FROM 0"), 2)
         self.assertIn("POS-COMMIT FALHOU", t)
         self.assertIn("provas historicas com dados reais nao aplicaveis", t)
+
+
+    def test_audit_escape_preserves_exact_filters(self):
+        original = (ROOT / AUDIT).read_bytes()
+        self.assertEqual(hashlib.sha256(original).hexdigest(), AUDIT_DIGEST)
+        adapted = adapt_audit(original).decode()
+        for expr in ("'!_bk!_%'", "'%!_archive'", "'%!_audit'"):
+            self.assertIn(f"c.relname not like {expr} escape '!'", adapted)
+        self.assertEqual(adapted.count("escape '!'"), 3)
+        before = original.decode().split("do $$", 1)[0]
+        self.assertEqual(adapted.split("do $$", 1)[0], before)
+        with self.assertRaises(RuntimeError):
+            adapt_audit(original + b"\n-- drift")
 
 
 if __name__ == "__main__":
