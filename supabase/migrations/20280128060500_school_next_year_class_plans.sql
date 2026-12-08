@@ -30,7 +30,8 @@ BEGIN
   THEN RAISE EXCEPTION 'PLAN_FORBIDDEN' USING ERRCODE = '42501'; END IF;
 
   -- This draft may exist before the new academic year is configured.
-  IF NOT EXISTS (SELECT 1 FROM public.anos_letivos y
+  IF p_ano_letivo IS NULL OR p_ano_letivo NOT BETWEEN 2000 AND 2100
+    OR NOT EXISTS (SELECT 1 FROM public.anos_letivos y
     WHERE y.escola_id = p_escola_id AND y.ativo IS TRUE AND y.ano = p_ano_letivo - 1 FOR SHARE)
   THEN RAISE EXCEPTION 'PLAN_YEAR_CHANGED' USING ERRCODE = '40001'; END IF;
 

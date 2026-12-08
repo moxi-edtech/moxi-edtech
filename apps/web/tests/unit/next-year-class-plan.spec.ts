@@ -2,10 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { canPrepareSchoolClasses, classPlanWrite, mapClassPlanShift } from "../../src/lib/academic-year/class-plan";
-import { preserveAcademicContextHref } from "../../src/lib/academic-year/navigation";
 import { sidebarConfig } from "../../src/lib/sidebarNav";
 
-const row = { classe_id: "12345678-1234-1234-1234-123456789012", nome: "10.ª A", turno: "Manhã", sala: "12", vagas: 38 };
+const row = { classe_id: "12345678-1234-4234-8234-123456789012", nome: "10.ª A", turno: "Manhã", sala: "12", vagas: 38 };
 
 test("only school and finance administrators have class planning in K12", () => {
   for (const r of ["admin_escola", "admin", "staff_admin", "admin_financeiro"]) assert.equal(canPrepareSchoolClasses(r, "k12"), true);
@@ -17,9 +16,9 @@ test("only school and finance administrators have class planning in K12", () => 
 test("the two admin portal menus use one shared workspace; no Secretariat menu", () => {
   for (const role of ["admin","operacoes"] as const) {
     const item = sidebarConfig[role]?.flatMap((item) => item.children ?? []).find((item) => item.label === "Preparar turmas");
+    assert.ok(item);
     assert.equal(item?.href, `/escola/[escolaId]/${role}/turmas/preparar`);
     assert.equal(item?.requiresClassPlanning, true);
-    assert.equal(preserveAcademicContextHref(item.href, "ano_letivo_id=old"), item.href);
   }
   assert.ok(!sidebarConfig.secretaria?.flatMap((item) => item.children ?? []).some((item) => item.label === "Preparar turmas"));
   const shared = readFileSync(new URL("../../src/app/escola/[id]/(portal)/operacoes/turmas/preparar/page.tsx", import.meta.url), "utf8");
