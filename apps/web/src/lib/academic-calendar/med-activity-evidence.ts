@@ -24,6 +24,7 @@ type EvidenceInput = {
   avaliacoesPublicadas:number|null;
   avaliacoesRealizadas?:number|null;
   notas:number|null;
+  conselhosDocumentados?:number|null;
   pautas:readonly MedPautaEvidence[]|null;
   periodIds:readonly string[];
   finalPeriodId:string|null;
@@ -56,7 +57,8 @@ export function projectMedOperationalEvidence(input:EvidenceInput):MedOperationa
       ? countEvidence("AVALIACOES","turma",input.avaliacoesPublicadas,"Avaliações publicadas na agenda da turma; realização por confirmar.")
       : countEvidence("AVALIACOES","turma",input.avaliacoesRealizadas,`${input.avaliacoesRealizadas} avaliação(ões) com realização confirmada.${input.avaliacoesPublicadas==null?"":" "+input.avaliacoesPublicadas+" publicadas."} A confirmação não comprova classificação.`),
     countEvidence("CLASSIFICACAO","matricula",input.notas,"Componentes com nota ou isenção registada; não comprovam completude."),
-    {atividade:"CONSELHOS",ambito:"indisponivel",estado:"nao_confirmado",registos:null,detalhe:"Deliberação ou acta do conselho por confirmar; não inferida de uma pauta."},
+    input.conselhosDocumentados==null?{atividade:"CONSELHOS",ambito:"indisponivel",estado:"nao_confirmado",registos:null,detalhe:"Deliberação ou acta do conselho por confirmar; não inferida de uma pauta."}
+      :countEvidence("CONSELHOS","turma",input.conselhosDocumentados,"Períodos com acta registada; não implica aprovação das notas ou publicação de pauta."),
     {...countEvidence("PAUTAS","turma",publications,annual?"Pauta anual oficialmente publicada.":"Publicações oficiais por período; não equivalem a resultado anual."),...(annual?{estado:"conclusao_documentada" as const}: {})},
     result,closure
   ];

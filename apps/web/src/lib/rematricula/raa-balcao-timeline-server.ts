@@ -96,7 +96,7 @@ export async function loadRaaBalcaoAcademicTimeline(
             try {
               const periodIds=scopedPeriods.map(p=>p.id);
               const finalPeriodId=scopedPeriods.find(p=>p.numero===3)?.id??null;
-              const [frequency,scheduled,realized,grades,history]=await Promise.all([
+              const [frequency,scheduled,realized,grades,history,councils]=await Promise.all([
                 supabase.from("frequencias").select("id",{count:"exact",head:true})
                   .eq("escola_id",escolaId).eq("matricula_id",matriculaOrigem.id).in("periodo_letivo_id",periodIds),
                 supabase.from("calendario_avaliacoes").select("id",{count:"exact",head:true})
@@ -114,13 +114,14 @@ export async function loadRaaBalcaoAcademicTimeline(
                 supabase.from("historico_anos").select("snapshot_status,snapshot_locked_at,resultado_final,data_fechamento")
                   .eq("escola_id",escolaId).eq("matricula_id",matriculaOrigem.id)
                   .eq("ano_letivo_id",matriculaOrigem.session_id).eq("turma_id",matriculaOrigem.turma_id).limit(2),
+                (supabase as any).rpc("school_council_minutes_v1",{p_escola_id:escolaId,p_year:matriculaOrigem.session_id,p_action:"evidence",p_turma:matriculaOrigem.turma_id,p_period:null,p_payload:null}),
               ]);
               const count=(r:{error:unknown;count:number|null})=>r.error?null:r.count;
               const h=!history.error&&history.data?.length===1?history.data[0]:null;
               const locked=h?.snapshot_status==="fechado"&&Boolean(h.snapshot_locked_at&&h.data_fechamento)
                 &&["aprovado","reprovado"].includes(h.resultado_final);
               academicTimeline.evidenciasOperacionais=projectMedOperationalEvidence({
-                frequencias:count(frequency),avaliacoesPublicadas:count(scheduled),avaliacoesRealizadas:count(realized),notas:count(grades),
+                frequencias:count(frequency),avaliacoesPublicadas:count(scheduled),avaliacoesRealizadas:count(realized),notas:count(grades),conselhosDocumentados:!councils.error&&councils.data?.ok&&Number.isSafeInteger(councils.data.count)?councils.data.count:null,
                 pautas:pautasResult.data??[],periodIds,finalPeriodId,
                 resultadosExame:academicTimeline.notasExameRegistadas,pedidosReapreciacao:academicTimeline.pedidosReapreciacao,
                 encerramentoDocumentado:h?locked:null,

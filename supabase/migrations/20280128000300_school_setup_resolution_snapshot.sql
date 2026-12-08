@@ -132,6 +132,113 @@ END $first_publication$;
 REVOKE ALL ON FUNCTION public.upsert_quadro_horarios_versao_atomic(uuid,uuid,uuid,jsonb,boolean,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.upsert_quadro_horarios_versao_atomic(uuid,uuid,uuid,jsonb,boolean,boolean) TO authenticated;
 
+-- Documentary council records; no grade writes, invented dates or onboarding requirements.
+CREATE TABLE klasse_private.school_council_minutes (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ escola_id uuid NOT NULL REFERENCES public.escolas(id),
+ ano_letivo_id uuid NOT NULL REFERENCES public.anos_letivos(id),
+ turma_id uuid NOT NULL REFERENCES public.turmas(id),
+ periodo_letivo_id uuid NOT NULL REFERENCES public.periodos_letivos(id),
+ revision integer NOT NULL CHECK(revision>0),
+ previous_id uuid REFERENCES klasse_private.school_council_minutes(id),
+ realizada_em date NOT NULL,
+ participantes text NOT NULL CHECK(char_length(btrim(participantes)) BETWEEN 1 AND 4000),
+ deliberacoes text NOT NULL CHECK(char_length(btrim(deliberacoes)) BETWEEN 1 AND 12000),
+ revisao_motivo text,
+ registado_por uuid NOT NULL,
+ registado_em timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(escola_id,ano_letivo_id,turma_id,periodo_letivo_id,revision),
+ CHECK((revision=1 AND previous_id IS NULL AND revisao_motivo IS NULL)
+ OR (revision>1 AND previous_id IS NOT NULL AND char_length(btrim(coalesce(revisao_motivo,''))) BETWEEN 1 AND 1000))
+);
+ALTER TABLE klasse_private.school_council_minutes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON klasse_private.school_council_minutes FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION public.school_council_minutes_v1(p_escola_id uuid,p_year uuid,p_action text,p_turma uuid DEFAULT NULL,p_period uuid DEFAULT NULL,p_payload jsonb DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $council$
+DECLARE v_actor uuid:=auth.uid(); v_year public.anos_letivos%ROWTYPE; v_period public.periodos_letivos%ROWTYPE;
+ v_previous klasse_private.school_council_minutes%ROWTYPE; v_row klasse_private.school_council_minutes%ROWTYPE;
+ v_date date; v_expected uuid; v_participants text; v_decisions text; v_reason text; v_cursor uuid; v_rows jsonb;
+BEGIN
+ -- Explicit membership, not the legacy role expansion (which includes finance-only roles).
+ IF v_actor IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false)
+ OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
+ OR NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=v_actor AND p.deleted_at IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=v_actor
+   AND lower(btrim(eu.papel)) IN ('admin','admin_escola','staff_admin','admin_financeiro','secretaria','admin_secretaria','admin_secretario','diretor','diretor_geral','diretor_pedagogico'))
+ THEN RAISE EXCEPTION 'COUNCIL_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ SELECT * INTO v_year FROM public.anos_letivos y WHERE y.id=p_year AND y.escola_id=p_escola_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'COUNCIL_SCOPE_INVALID' USING ERRCODE='22023'; END IF;
+ IF p_action='list' THEN
+   v_cursor:=nullif(p_payload->>'cursor','')::uuid;
+   SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.id),'[]'::jsonb) INTO v_rows FROM (
+     SELECT t.id,t.nome,t.turno,CASE WHEN c.id IS NOT NULL THEN jsonb_build_object('nome',c.nome) END AS curso,
+       CASE WHEN cl.id IS NOT NULL THEN jsonb_build_object('nome',cl.nome) END AS classe
+     FROM public.turmas t LEFT JOIN public.cursos c ON c.id=t.curso_id AND c.escola_id=t.escola_id
+     LEFT JOIN public.classes cl ON cl.id=t.classe_id AND cl.escola_id=t.escola_id
+     WHERE t.escola_id=p_escola_id AND t.session_id=p_year AND t.ano_letivo_id=p_year AND t.ano_letivo=v_year.ano
+       AND t.status_validacao='ativo' AND (v_cursor IS NULL OR t.id>v_cursor)
+       AND (v_year.ativo IS NOT TRUE OR t.status_fecho='ABERTO' OR EXISTS(
+         SELECT 1 FROM klasse_private.school_council_minutes m WHERE m.escola_id=p_escola_id AND m.ano_letivo_id=p_year AND m.turma_id=t.id))
+     ORDER BY t.id LIMIT 101
+   ) t;
+   RETURN jsonb_build_object('ok',true,'active',v_year.ativo IS TRUE AND v_year.arquivado_em IS NULL,'turmas',v_rows,
+     'periodos',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'numero',p.numero,'data_inicio',p.data_inicio) ORDER BY p.numero),'[]'::jsonb)
+       FROM public.periodos_letivos p WHERE p.escola_id=p_escola_id AND p.ano_letivo_id=p_year AND p.tipo::text='TRIMESTRE'
+         AND p.offering_id IS NULL AND p.numero BETWEEN 1 AND 3 AND p.data_inicio<=(now() AT TIME ZONE 'Africa/Luanda')::date));
+ END IF;
+ IF p_action='evidence' THEN
+   IF NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.id=p_turma AND t.escola_id=p_escola_id
+     AND t.session_id=p_year AND t.ano_letivo_id=p_year AND t.ano_letivo=v_year.ano)
+   THEN RAISE EXCEPTION 'COUNCIL_SCOPE_INVALID' USING ERRCODE='22023'; END IF;
+   RETURN jsonb_build_object('ok',true,'count',(SELECT count(DISTINCT m.periodo_letivo_id)
+     FROM klasse_private.school_council_minutes m JOIN public.periodos_letivos p ON p.id=m.periodo_letivo_id
+       AND p.escola_id=m.escola_id AND p.ano_letivo_id=m.ano_letivo_id AND p.tipo::text='TRIMESTRE' AND p.offering_id IS NULL
+     WHERE m.escola_id=p_escola_id AND m.ano_letivo_id=p_year AND m.turma_id=p_turma));
+ END IF;
+ IF p_action IS NULL OR p_action NOT IN ('detail','record') OR p_turma IS NULL OR p_period IS NULL
+ OR NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.id=p_turma AND t.escola_id=p_escola_id
+   AND t.session_id=p_year AND t.ano_letivo_id=p_year AND t.ano_letivo=v_year.ano)
+ THEN RAISE EXCEPTION 'COUNCIL_SCOPE_INVALID' USING ERRCODE='22023'; END IF;
+ SELECT * INTO v_period FROM public.periodos_letivos p WHERE p.id=p_period AND p.escola_id=p_escola_id AND p.ano_letivo_id=p_year
+ AND p.tipo::text='TRIMESTRE' AND p.offering_id IS NULL AND p.numero BETWEEN 1 AND 3;
+ IF NOT FOUND THEN RAISE EXCEPTION 'COUNCIL_SCOPE_INVALID' USING ERRCODE='22023'; END IF;
+ IF p_action='detail' THEN
+   SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.revision DESC),'[]'::jsonb) INTO v_rows
+   FROM (SELECT id,revision,previous_id,realizada_em,participantes,deliberacoes,revisao_motivo,registado_por,registado_em
+     FROM klasse_private.school_council_minutes WHERE escola_id=p_escola_id AND ano_letivo_id=p_year
+       AND turma_id=p_turma AND periodo_letivo_id=p_period ORDER BY revision DESC LIMIT 21) m;
+   RETURN jsonb_build_object('ok',true,'history',v_rows,'editable',v_year.ativo IS TRUE AND v_year.arquivado_em IS NULL
+     AND EXISTS(SELECT 1 FROM public.turmas t WHERE t.id=p_turma AND t.escola_id=p_escola_id AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'));
+ END IF;
+ -- Share the exact class row lock with concurrent changes to the class.
+ PERFORM 1 FROM public.anos_letivos y WHERE y.id=p_year AND y.escola_id=p_escola_id AND y.ativo AND y.arquivado_em IS NULL FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'COUNCIL_CLOSED' USING ERRCODE='40001'; END IF;
+ PERFORM 1 FROM public.turmas t WHERE t.id=p_turma AND t.escola_id=p_escola_id AND t.session_id=p_year
+   AND t.ano_letivo_id=p_year AND t.ano_letivo=v_year.ano AND t.status_validacao='ativo' AND t.status_fecho='ABERTO' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'COUNCIL_CLOSED' USING ERRCODE='40001'; END IF;
+ -- Re-check period while holding a row lock; no deadline inferred from the MED.
+ SELECT * INTO v_period FROM public.periodos_letivos p WHERE p.id=p_period AND p.escola_id=p_escola_id AND p.ano_letivo_id=p_year
+   AND p.tipo::text='TRIMESTRE' AND p.offering_id IS NULL AND p.numero BETWEEN 1 AND 3 FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'COUNCIL_SCOPE_INVALID' USING ERRCODE='22023'; END IF;
+ SELECT * INTO v_previous FROM klasse_private.school_council_minutes m WHERE m.escola_id=p_escola_id AND m.ano_letivo_id=p_year
+   AND m.turma_id=p_turma AND m.periodo_letivo_id=p_period ORDER BY revision DESC LIMIT 1;
+ v_expected:=nullif(p_payload->>'expected_id','')::uuid;
+ IF v_previous.id IS DISTINCT FROM v_expected THEN RAISE EXCEPTION 'COUNCIL_CHANGED' USING ERRCODE='40001'; END IF;
+ v_date:=(p_payload->>'realizada_em')::date;
+ v_participants:=btrim(p_payload->>'participantes');v_decisions:=btrim(p_payload->>'deliberacoes');v_reason:=nullif(btrim(p_payload->>'revisao_motivo'),'');
+ IF v_date IS NULL OR v_date<v_period.data_inicio OR v_date>(clock_timestamp() AT TIME ZONE 'Africa/Luanda')::date
+ OR char_length(coalesce(v_participants,'')) NOT BETWEEN 1 AND 4000 OR char_length(coalesce(v_decisions,'')) NOT BETWEEN 1 AND 12000
+ OR (v_previous.id IS NULL AND v_reason IS NOT NULL) OR (v_previous.id IS NOT NULL AND char_length(coalesce(v_reason,'')) NOT BETWEEN 1 AND 1000)
+ THEN RAISE EXCEPTION 'COUNCIL_INVALID_MINUTES' USING ERRCODE='22023'; END IF;
+ INSERT INTO klasse_private.school_council_minutes(escola_id,ano_letivo_id,turma_id,periodo_letivo_id,revision,previous_id,realizada_em,participantes,deliberacoes,revisao_motivo,registado_por)
+ VALUES(p_escola_id,p_year,p_turma,p_period,coalesce(v_previous.revision,0)+1,v_previous.id,v_date,v_participants,v_decisions,v_reason,v_actor)
+ RETURNING * INTO v_row;
+ RETURN jsonb_build_object('ok',true,'id',v_row.id,'revision',v_row.revision);
+END $council$;
+REVOKE ALL ON FUNCTION public.school_council_minutes_v1(uuid,uuid,text,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.school_council_minutes_v1(uuid,uuid,text,uuid,uuid,jsonb) TO authenticated;
+
 CREATE OR REPLACE FUNCTION klasse_private.school_operational_readiness_core(p_escola_id uuid, p_ano_letivo integer, p_include_resolution boolean)
  RETURNS jsonb
  LANGUAGE plpgsql

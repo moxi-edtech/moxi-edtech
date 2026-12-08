@@ -55,3 +55,7 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_as
 python3 supabase/ops/tests/school_setup_resolution_pg17_assessment_concurrency.py
 
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_timetable_assertions.sql
+
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_council_assertions.sql
+
+python3 supabase/ops/tests/school_setup_resolution_pg17_council_concurrency.py
