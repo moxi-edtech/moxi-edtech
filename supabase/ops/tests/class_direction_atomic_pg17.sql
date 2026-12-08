@@ -14,6 +14,9 @@ CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid NOT NULL,prof
 CREATE TABLE public.teachers(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_id uuid NOT NULL,is_diretor_turma boolean NOT NULL DEFAULT false,nome_completo text NOT NULL DEFAULT 'Docente');
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ativo boolean NOT NULL,arquivado_em timestamptz);
 CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ano_letivo_id uuid NOT NULL,nome text NOT NULL,turno text,sala text,diretor_turma_id uuid,status_fecho text NOT NULL DEFAULT 'ABERTO',updated_at timestamptz,updated_by uuid,session_id uuid GENERATED ALWAYS AS (ano_letivo_id) STORED);
+CREATE TABLE public.horario_versoes(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,status text,publicado_em timestamptz);
+CREATE TABLE public.horario_eventos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,turma_id uuid,versao_id uuid REFERENCES public.horario_versoes(id) ON DELETE SET NULL,tipo text NOT NULL CHECK(tipo IN ('DRAFT_SAVE','PUBLISH','UNPUBLISH','DELETE_VERSION')),payload jsonb,created_by uuid,created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX ON public.horario_eventos(escola_id,turma_id,created_at DESC);
 CREATE TABLE public.audit_logs(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,escola_id uuid,user_id uuid,actor_id uuid,acao text,tabela text,registro_id text,portal text,actor_role text,details jsonb,before jsonb,after jsonb);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,aluno_id uuid,ano_letivo integer,session_id uuid,ativo boolean,status text);
 CREATE TABLE public.periodos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_id uuid,tipo text,numero smallint);
@@ -61,6 +64,9 @@ INSERT INTO public.turmas(id,escola_id,ano_letivo_id,nome,status_fecho) VALUES
 ('00000000-0000-0000-0000-000000000043','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000031','C','FECHADO'),
 ('00000000-0000-0000-0000-000000000044','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','D','ABERTO');
 
+INSERT INTO public.horario_versoes VALUES
+('00000000-0000-0000-0000-000000000111','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','publicada','2026-12-01T10:00:00Z'),
+('00000000-0000-0000-0000-000000000112','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000042','publicada','2026-12-01T10:00:00Z');
 -- Two grades: one eligible, one no longer eligible; third grade belongs to another class.
 INSERT INTO public.matriculas VALUES
 ('00000000-0000-0000-0000-000000000051','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000071',2026,'00000000-0000-0000-0000-000000000031',true,'ativo'),
@@ -93,7 +99,7 @@ SELECT set_config('fixture.live','true',false);
 DO $$
 DECLARE s uuid:='00000000-0000-0000-0000-000000000001'; y uuid:='00000000-0000-0000-0000-000000000031';
  t uuid:='00000000-0000-0000-0000-000000000041'; p uuid:='00000000-0000-0000-0000-000000000022'; q uuid:='00000000-0000-0000-0000-000000000023';
- r jsonb;
+ r jsonb; v uuid:='00000000-0000-0000-0000-000000000111'; req uuid:='00000000-0000-0000-0000-000000000121'; stale_req uuid:='00000000-0000-0000-0000-000000000122'; ts timestamptz:='2026-12-01T10:00:00Z'; msg text:='Trocar a aula de terça para quinta.';
  m uuid:='00000000-0000-0000-0000-000000000051'; term uuid:='00000000-0000-0000-0000-000000000081';
 BEGIN
  IF (SELECT count(*) FROM public.list_class_director_candidates(s,'',0))<>2 THEN RAISE EXCEPTION 'candidate list not scoped to school'; END IF;
@@ -109,6 +115,15 @@ BEGIN
  BEGIN PERFORM public.set_class_director_atomic(s,y,'00000000-0000-0000-0000-000000000043',p,null); RAISE EXCEPTION 'closed class accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
  BEGIN PERFORM public.set_class_director_atomic(s,'00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000044',p,null); RAISE EXCEPTION 'closed year accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
+ r:=public.class_timetable_proposals(s,y,t,'submit',req,v,msg,p_published_at=>ts);
+ IF r->>'created'<>'true' THEN RAISE EXCEPTION 'proposal missing'; END IF;
+ r:=public.class_timetable_proposals(s,y,t,'submit',req,v,msg,p_published_at=>ts);
+ IF r->>'created'<>'false' THEN RAISE EXCEPTION 'proposal retry duplicated'; END IF;
+ r:=public.class_timetable_proposals(s,y,t,'list');
+ IF jsonb_array_length(r->'items')<>1 OR r->'items'->0->>'status'<>'pending' THEN RAISE EXCEPTION 'proposal not listed'; END IF;
+ BEGIN PERFORM public.class_timetable_proposals(s,y,t,'decide',req,p_decision=>'accepted'); RAISE EXCEPTION 'director decided own proposal'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.class_timetable_proposals(s,y,t,'submit',stale_req,v,msg,p_published_at=>ts-interval '1 day'); RAISE EXCEPTION 'stale publication accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM public.class_timetable_proposals(s,y,'00000000-0000-0000-0000-000000000042','list'); RAISE EXCEPTION 'foreign class proposals visible'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.list_class_director_candidates(s,'',0); RAISE EXCEPTION 'teacher accessed manager list'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>1 THEN RAISE EXCEPTION 'director cannot see own class'; END IF;
  IF (SELECT count(*) FROM public.read_directed_student_grades(s,y,t,m,term))<>1 THEN RAISE EXCEPTION 'grade eligibility failed'; END IF;
@@ -127,15 +142,25 @@ BEGIN
  BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'teacher modified assignment'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000013',false);
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>0 THEN RAISE EXCEPTION 'legacy flag granted access'; END IF;
+ BEGIN PERFORM public.class_timetable_proposals(s,y,t,'submit',stale_req,v,msg,p_published_at=>ts); RAISE EXCEPTION 'ordinary teacher submitted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.read_directed_student_grades(s,y,t,m,term); RAISE EXCEPTION 'legacy flag granted grades'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
+ r:=public.class_timetable_proposals(s,y,t,'decide',req,p_decision=>'accepted');
+ IF r->>'changed'<>'true' THEN RAISE EXCEPTION 'decision failed'; END IF;
+ r:=public.class_timetable_proposals(s,y,t,'decide',req,p_decision=>'accepted');
+ IF r->>'changed'<>'false' THEN RAISE EXCEPTION 'decision retry duplicated'; END IF;
+ BEGIN PERFORM public.class_timetable_proposals(s,y,t,'decide',req,p_message=>'Recusada',p_decision=>'rejected'); RAISE EXCEPTION 'decision changed'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ r:=public.class_timetable_proposals(s,y,t,'list');
+ IF r->'items'->0->>'status'<>'accepted' THEN RAISE EXCEPTION 'decision not visible'; END IF;
  PERFORM set_config('fixture.live','false',false);
+ BEGIN PERFORM public.class_timetable_proposals(s,y,t,'list'); RAISE EXCEPTION 'revoked session listed proposals'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'revoked session accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.live','true',false);
  PERFORM public.set_class_director_atomic(s,y,t,q,p);
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>0 THEN RAISE EXCEPTION 'previous director retained access'; END IF;
  BEGIN PERFORM public.read_directed_student_grades(s,y,t,m,term); RAISE EXCEPTION 'previous director retained grades'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.class_timetable_proposals(s,y,t,'list'); RAISE EXCEPTION 'previous director retained proposals'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.read_directed_class_overview(s,y,t,term); RAISE EXCEPTION 'previous director retained overview'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
  PERFORM public.set_class_director_atomic(s,y,t,null,q);
@@ -147,6 +172,10 @@ BEGIN
 END $$;
 RESET ROLE;
 DO $$ BEGIN
+ IF (SELECT count(*) FROM public.horario_eventos)<>2 THEN RAISE EXCEPTION 'proposal/decision duplicate'; END IF;
+ IF (SELECT count(*) FROM public.horario_versoes WHERE status='publicada')<>2 OR EXISTS(SELECT 1 FROM public.horario_versoes WHERE publicado_em<>'2026-12-01T10:00:00Z'::timestamptz) THEN RAISE EXCEPTION 'official timetable mutated'; END IF;
+ IF has_table_privilege('authenticated','public.horario_eventos','INSERT') THEN RAISE EXCEPTION 'event direct insert granted'; END IF;
+ IF has_function_privilege('anon','public.class_timetable_proposals(uuid,uuid,uuid,text,uuid,uuid,text,text,timestamptz,timestamptz)','EXECUTE') THEN RAISE EXCEPTION 'anon proposal RPC granted'; END IF;
  IF (SELECT count(*) FROM public.audit_logs)<>3 THEN RAISE EXCEPTION 'expected precisely three audit rows'; END IF;
  IF EXISTS (SELECT 1 FROM public.turmas WHERE diretor_turma_id IS NOT NULL) THEN RAISE EXCEPTION 'removal failed'; END IF;
 END $$;
