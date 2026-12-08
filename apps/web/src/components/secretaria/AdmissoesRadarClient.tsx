@@ -5,12 +5,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Archive, Plus } from 'lucide-react'
 import { useToast, useConfirm } from '@/components/feedback/FeedbackSystem'
+import { admissionStateCopy } from '@/lib/admissoes/admission-state'
 import { toContextualPortalPath } from '@/lib/navigation'
 
 type AdmissaoStatus =
   | 'rascunho'
   | 'submetida'
   | 'em_analise'
+  | 'pendente'
+  | 'documentos_reenviados'
   | 'aprovada'
   | 'aguardando_pagamento'
   | 'aguardando_compensacao'
@@ -23,6 +26,7 @@ type RadarCounts = Partial<Record<AdmissaoStatus, number>> & {
   EM_ANALISE?: number
   AGUARDANDO_PAGAMENTO?: number
   CONVERTIDOS?: number
+  correcao_solicitada?: number
 }
 
 type RadarItem = {
@@ -58,8 +62,8 @@ const COLS: Array<{
   emptyText: string
 }> = [
   { key: 'submetida', title: 'Submetidas', status: 'submetida', emptyText: 'Nenhuma candidatura submetida.' },
-  { key: 'em_analise', title: 'Em Análise', status: 'em_analise', emptyText: 'Nada em análise.' },
-  { key: 'aprovada', title: 'Aprovadas (Aguard. Pagamento)', status: 'aprovada', emptyText: 'Nenhuma aprovada.' },
+  { key: 'em_analise', title: 'Análise e documentos', status: 'em_analise', emptyText: 'Nada em análise.' },
+  { key: 'aprovada', title: 'Pedidos aprovados', status: 'aprovada', emptyText: 'Nenhuma aprovada.' },
   { key: 'matriculado', title: 'Matriculados (7 dias)', status: 'matriculado', emptyText: 'Nenhum matriculado recente.' },
 ]
 
@@ -80,11 +84,11 @@ function pickCount(data: RadarData | null, status: AdmissaoStatus, fallback: num
   if (!counts) return fallback
 
   // prioridade: contagem canônica por status
+  if (status === 'em_analise') return Math.max(fallback, (counts.em_analise ?? 0) + (counts.correcao_solicitada ?? 0))
   const canonical = counts[status]
   if (typeof canonical === 'number') return canonical
 
   // compat: contagens legadas (seu backend ainda manda isso)
-  if (status === 'em_analise' && typeof counts.EM_ANALISE === 'number') return counts.EM_ANALISE
   if (status === 'aprovada' && typeof counts.AGUARDANDO_PAGAMENTO === 'number') return counts.AGUARDANDO_PAGAMENTO
   if (status === 'matriculado' && typeof counts.CONVERTIDOS === 'number') return counts.CONVERTIDOS
 
@@ -269,8 +273,8 @@ export default function AdmissoesRadarClient({ escolaId }: { escolaId: string })
     const items = data?.items ?? []
 
     const submitted = items.filter(i => i.status === 'submetida')
-    const inReview = items.filter(i => i.status === 'em_analise')
-    const approved = items.filter(i => i.status === 'aprovada')
+    const inReview = items.filter(i => ['em_analise', 'pendente', 'documentos_reenviados'].includes(i.status))
+    const approved = items.filter(i => ['aprovada', 'aguardando_pagamento', 'aguardando_compensacao'].includes(i.status))
 
     const matriculatedRecent = items
       .filter(i => i.status === 'matriculado')
@@ -378,7 +382,7 @@ export default function AdmissoesRadarClient({ escolaId }: { escolaId: string })
                   const dt = formatDateShort(item.created_at)
                   const busy = actionLoadingId === item.id
                   const rawStatus = (item.status_raw || '').toLowerCase()
-                  const currentStatus = rawStatus || item.status
+                  const currentStatus = item.status || rawStatus
                   const canArchive = ['submetida', 'em_analise', 'aprovada', 'aguardando_pagamento', 'aguardando_compensacao'].includes(currentStatus)
                   const canOpenEnrollment = ['aprovada', 'aguardando_pagamento', 'aguardando_compensacao'].includes(currentStatus)
 
@@ -401,9 +405,7 @@ export default function AdmissoesRadarClient({ escolaId }: { escolaId: string })
                         {curso} • {classe}
                       </div>
                       <div className="mt-1 text-[11px] text-muted-foreground">{dt}</div>
-                      {rawStatus === 'aguardando_pagamento' && (
-                        <div className="mt-1 text-[11px] text-amber-300">Aguardando pagamento</div>
-                      )}
+                      <p className="mt-1 text-xs font-semibold text-foreground">{admissionStateCopy(item.status).label}</p>
                       {item.status !== 'matriculado' && (
                         <div className="mt-2 flex flex-wrap gap-2">
                           {(item.status === 'submetida' || item.status === 'em_analise') && (

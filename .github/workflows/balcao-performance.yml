@@ -16,6 +16,7 @@ on:
       - "apps/web/visual-harness/**"
       - "apps/web/scripts/performance/**"
       - "docs/performance/**"
+      - "apps/web/tests/unit/admissions-state-and-dossier.spec.ts"
       - ".github/workflows/balcao-performance.yml"
   workflow_dispatch:
 
@@ -73,7 +74,7 @@ jobs:
         run: |
           node --test --import tsx agents/scan/kf2-search-audit.test.ts
           cd apps/web
-          node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts tests/unit/balcao-performance-contract.spec.ts tests/unit/balcao-draft-state.spec.ts tests/unit/admissions-workspace-integration.spec.ts tests/unit/admissions-next-step.spec.ts tests/unit/admissions-endpoint-rpc-contract.spec.ts
+          node --test --import tsx tests/unit/workspace-student-dossier.spec.tsx tests/unit/balcao-return-context-reconciliation.spec.ts tests/unit/balcao-performance-contract.spec.ts tests/unit/balcao-draft-state.spec.ts tests/unit/admissions-workspace-integration.spec.ts tests/unit/admissions-next-step.spec.ts tests/unit/admissions-endpoint-rpc-contract.spec.ts tests/unit/admissions-state-and-dossier.spec.ts
       - name: Typecheck and full eslint
         env:
           NODE_OPTIONS: --max-old-space-size=6144
