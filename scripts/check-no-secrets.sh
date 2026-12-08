@@ -13,6 +13,19 @@ matches_file="$tmpdir/matches.txt"
 touch "$commits_file" "$matches_file"
 
 mode="${1:-push}"
+# Only trust main if the actual push destination advertises its exact tip.
+# Never exclude unverified local tracking refs for an existing-branch push.
+verified_main=""
+if [[ "$mode" == "--push-remote" && -n "${2:-}" ]]; then
+  if advertised="$(git ls-remote --exit-code -- "$2" refs/heads/main 2>/dev/null)"; then
+    read -r candidate ref <<<"$advertised"
+    if [[ "$ref" == "refs/heads/main" && "$candidate" =~ ^[0-9a-f]{40}$ ]] &&
+      git cat-file -e "${candidate}^{commit}" 2>/dev/null; then
+      verified_main="$candidate"
+    fi
+  fi
+fi
+
 
 if [[ "$mode" == "--all" ]]; then
   git rev-list --all >"$commits_file"
@@ -31,7 +44,11 @@ else
       # shared history is redundant and makes every first push unbounded.
       git rev-list "$local_sha" --not --remotes=origin >>"$commits_file"
     elif git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
-      git rev-list "${remote_sha}..${local_sha}" >>"$commits_file"
+      if [[ -n "$verified_main" ]] && git merge-base --is-ancestor "$verified_main" "$local_sha"; then
+        git rev-list "$local_sha" "^$remote_sha" "^$verified_main" >>"$commits_file"
+      else
+        git rev-list "${remote_sha}..${local_sha}" >>"$commits_file"
+      fi
     else
       # If local history was rewritten and the advertised remote tip is not an ancestor,
       # scan the whole local tip being pushed instead of failing on an invalid range.
@@ -54,8 +71,24 @@ SECRET_REGEX='(postgresql://[^[:space:]'"'"'"<>]+:[^[:space:]'"'"'"<>@]+@|sb_sec
 # base64/JWT e nunca traz `|` nem `=` a seguir ao nome. Ver agents/exceptions/EXC-SECRET-001.md
 ALLOWLIST_REGEX='(<PASSWORD>|<project-ref>|<region>|postgresql://postgres\.<project-ref>:<PASSWORD>@aws-1-<region>\.pooler\.supabase\.com:6543/postgres(\?sslmode=require)?|postgresql://postgres\.<project-ref>:<PASSWORD>@aws-1-<region>\.pooler\.supabase\.com:5432/postgres(\?sslmode=require)?|sb-project-ref-auth-token|SUPABASE_SERVICE_ROLE_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_ANON_KEY|WAHA_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|SUPABASE_PROJECT_REF|PROJECT_REF|service_role(\|[A-Z,]+|=[A-Za-z/,]+))'
 
-# Same matching/allowlist rules; scan each changed blob exactly once per commit.
-# -m includes all parent diffs for merge commits, covering manual resolutions.
+# Retain all existing secret patterns and allowances. For a merge with a
+# parent equal to verified remote main, scan its entire diff
+# against that parent (including branch content and manual resolutions).
+# For every other commit, retain the original all-parent scan.
+changed_paths() {
+  local commit="$1" parent parents
+  parents="$(git show -s --format=%P "$commit")"
+  if [[ "$mode" == "--push-remote" && -n "$verified_main" && "$parents" == *" "* ]]; then
+    for parent in $parents; do
+      if [[ "$parent" == "$verified_main" ]]; then
+        git diff --name-only "$parent" "$commit"
+        return
+      fi
+    done
+  fi
+  git diff-tree --root -m --no-commit-id --name-only -r "$commit" | sort -u
+}
+
 while read -r commit; do
   while IFS= read -r path; do
     # O scanner nao se varre a si proprio: a linha que define o SECRET_REGEX contem os
@@ -85,7 +118,7 @@ while read -r commit; do
         printf '%s:%s:%s\n' "$commit" "$path" "$line" >>"$matches_file"
       done <"$tmpdir/current.txt"
     fi
-  done < <(git diff-tree --root -m --no-commit-id --name-only -r "$commit" | sort -u)
+  done < <(changed_paths "$commit")
 done <"$commits_file"
 
 if [[ -s "$matches_file" ]]; then

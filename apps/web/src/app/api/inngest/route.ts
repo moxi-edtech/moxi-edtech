@@ -5,6 +5,7 @@ import { fechamentoAcademicoRun } from "@/inngest/functions/fechamento-academico
 import { fiscalSaftExport } from "@/inngest/functions/fiscal-saft-export"
 import { fiscalFinanceiroReprocess } from "@/inngest/functions/fiscal-financeiro-reprocess"
 import { pushNotificationWorker } from "@/inngest/functions/push-notifications"
+import { crmEmailNotificationWorker } from "@/inngest/functions/crm-email-notifications"
 import { adminRecalcAllAggregates } from "@/inngest/functions/admin-recalc-all-aggregates"
 import { schoolWelcomeWorker } from "@/inngest/functions/school-welcome"
 
@@ -21,6 +22,7 @@ const functions = [
   fiscalSaftExport, 
   fiscalFinanceiroReprocess,
   pushNotificationWorker,
+  crmEmailNotificationWorker,
   adminRecalcAllAggregates,
   schoolWelcomeWorker
 ]

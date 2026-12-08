@@ -286,10 +286,34 @@ try {
       const nextLesson=page.getByRole("region",{name:"Próxima aula"}).getByRole("button").first();
       await nextLesson.click();
       const daily=page.getByRole("dialog",{name:"Horário diário"});
-      await daily.getByRole("button",{name:"Seg",exact:true}).click();
-      await daily.getByText("Matemática sintética",{exact:true}).waitFor();
+      // The mobile abbreviation is visual only; the accessible name is the full weekday.
+      const weekdays=daily.getByRole("group",{name:"Dia da semana",exact:true});
+      const names=["Segunda","Terça","Quarta","Quinta","Sexta"];
+      await weekdays.waitFor();
+      assert.equal(await weekdays.getByRole("button").count(),names.length);
+      for(const name of names) assert.equal(await weekdays.getByRole("button",{name,exact:true}).count(),1);
+      const monday=weekdays.getByRole("button",{name:"Segunda",exact:true});
+      const tuesday=weekdays.getByRole("button",{name:"Terça",exact:true});
+      const lesson=daily.getByText("Matemática sintética",{exact:true});
+      const verifyMonday=async()=>{
+        await monday.click();
+        assert.equal(await monday.getAttribute("aria-pressed"),"true");
+        assert.equal(await weekdays.locator('button[aria-pressed="true"]').count(),1);
+        await lesson.waitFor({state:"visible"});
+        await daily.getByText("08:00–08:45",{exact:true}).waitFor({state:"visible"});
+        await daily.getByText("Professor sintético · Sala sintética",{exact:true}).waitFor({state:"visible"});
+      };
+      await verifyMonday();
+      await tuesday.click();
+      assert.equal(await tuesday.getAttribute("aria-pressed"),"true");
+      assert.equal(await monday.getAttribute("aria-pressed"),"false");
+      assert.equal(await weekdays.locator('button[aria-pressed="true"]').count(),1);
+      await daily.getByText("Nenhuma aula agendada para este dia.",{exact:true}).waitFor({state:"visible"});
+      assert.equal(await lesson.count(),0,"Monday lesson leaked into Tuesday");
+      await verifyMonday();
       await page.keyboard.press("Escape");
       await daily.waitFor({state:"hidden"});
+      await page.waitForFunction(el=>document.activeElement===el,await nextLesson.elementHandle());
 
       // Both consultation and the official PDF require payment.
       for(const mode of ["grade-paid","grade-unpaid","grade-pending","grade-rejected","grade-empty"]){

@@ -7,6 +7,7 @@ export type SubNavItem = {
   href: string;
   label: string;
   badge?: string;
+  whenAcademicYearRollover?: boolean;
 };
 
 export type NavItem = {
@@ -14,6 +15,8 @@ export type NavItem = {
   label: string;
   icon: IconName;
   badge?: string;
+  section?: string;
+  whenAcademicYearRollover?: boolean;
   children?: SubNavItem[];
   /** Rotas equivalentes que devem manter a secção activa e expandida. */
   activePrefixes?: string[];
@@ -97,7 +100,7 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", badge: "Resolver" },
         { href: "/escola/[escolaId]/operacoes/academico/reconciliacao-historica", label: "Reconciliação Histórica" },
         { href: "/escola/[escolaId]/operacoes/academico/reclassificacao-finalistas", label: "Reclassificação de Finalistas" },
-        { href: "/escola/[escolaId]/admin/operacoes-academicas/wizard", label: "Virada 2026/2027" },
+        { href: "/escola/[escolaId]/admin/operacoes-academicas/wizard", label: "Virada do ano letivo", whenAcademicYearRollover: true },
         { href: "/escola/[escolaId]/operacoes/academico/fechamento-academico", label: "Fechamento Trimestral" },
         { href: "/escola/[escolaId]/operacoes/academico/fechamento-academico/cockpit", label: "Cockpit de Prontidão" },
         { href: "/escola/[escolaId]/operacoes/academico/sanidade", label: "Sanidade Académica" },
@@ -209,69 +212,68 @@ export const sidebarConfig: SidebarConfig = {
   ],
   admin: [
     { href: "/escola/[escolaId]/admin/dashboard", label: "Dashboard", icon: "LayoutDashboard" },
-    { href: "/escola/[escolaId]/admin/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
-    { href: "/escola/[escolaId]/admin/comunicacao/sms", label: "KLASSE Connect", icon: "RadioTower" },
-    { href: "/escola/[escolaId]/admin/alunos", label: "Alunos", icon: "Users" },
+    { href: "/escola/[escolaId]/admin/alunos", label: "Alunos", icon: "Users", section: "Gestão escolar" },
     {
       href: "/escola/[escolaId]/secretaria/admissoes",
       label: "Matrículas",
       icon: "UserPlus",
+      section: "Gestão escolar",
       children: [
-        { href: "/escola/[escolaId]/secretaria/admissoes", label: "Todas" },
+        { href: "/escola/[escolaId]/secretaria/admissoes", label: "Lista de matrículas" },
         { href: "/escola/[escolaId]/secretaria/admissoes/nova", label: "Nova matrícula" },
         { href: "/escola/[escolaId]/secretaria/rematricula/reconciliacao", label: "Pendências de reconciliação", badge: "Resolver" },
       ],
     },
-    { href: "/escola/[escolaId]/admin/professores", label: "Professores", icon: "User" },
+    { href: "/escola/[escolaId]/admin/turmas", label: "Turmas", icon: "GraduationCap", section: "Gestão escolar", children: [
+      { href: "/escola/[escolaId]/admin/turmas", label: "Lista de turmas" },
+      { href: "/escola/[escolaId]/admin/turmas?status=pendente", label: "Pendentes" },
+    ] },
+    { href: "/escola/[escolaId]/admin/professores", label: "Professores", icon: "User", section: "Gestão escolar" },
     {
       href: "/escola/[escolaId]/admin/operacoes-academicas",
-      label: "Operações Académicas",
+      label: "Académico",
       icon: "Activity",
+      section: "Académico",
       children: [
         { href: "/escola/[escolaId]/admin/operacoes-academicas", label: "Visão geral" },
         { href: "/escola/[escolaId]/admin/operacoes-academicas/calendario-avaliacoes", label: "Calendário de avaliações" },
-        { href: "/escola/[escolaId]/admin/operacoes-academicas/reconciliacao-historica", label: "Reconciliação Histórica" },
+        { href: "/escola/[escolaId]/admin/operacoes-academicas/reconciliacao-historica", label: "Reconciliação histórica" },
       ],
     },
-    { href: "/escola/[escolaId]/admin/operacoes-academicas/wizard", label: "Virada 2026/2027", icon: "RefreshCw" },
-    {
-      href: "/escola/[escolaId]/admin/turmas",
-      label: "Turmas",
-      icon: "GraduationCap",
-      children: [
-        { href: "/escola/[escolaId]/admin/turmas", label: "Lista de turmas" },
-        { href: "/escola/[escolaId]/admin/turmas?status=pendente", label: "Pendentes" },
-      ],
-    },
-    { href: "/escola/[escolaId]/admin/avisos", label: "Avisos", icon: "Megaphone" },
-    { href: "/escola/[escolaId]/admin/comunicacao", label: "Comunicações", icon: "MessageSquare", children: [
+    { href: "/escola/[escolaId]/admin/operacoes-academicas/wizard", label: "Virada do ano letivo", icon: "RefreshCw", section: "Académico", whenAcademicYearRollover: true },
+    { href: "/escola/[escolaId]/horarios/quadro", label: "Horários", icon: "CalendarClock", section: "Académico" },
+    { href: "/escola/[escolaId]/admin/fecho-diario", label: "Fecho diário", icon: "CalendarDays", section: "Financeiro" },
+    { href: "/escola/[escolaId]/admin/configuracoes/financeiro", label: "Políticas financeiras", icon: "Wallet", section: "Financeiro" },
+    { href: "/escola/[escolaId]/financeiro/tabelas-mensalidade", label: "Taxas e propinas", icon: "Layers", section: "Financeiro" },
+    { href: "/escola/[escolaId]/admin/comunicacao/sms", label: "KLASSE Connect", icon: "RadioTower", section: "Comunicação" },
+    { href: "/escola/[escolaId]/admin/avisos", label: "Avisos", icon: "Megaphone", section: "Comunicação" },
+    { href: "/escola/[escolaId]/admin/comunicacao", label: "Comunicações", icon: "MessageSquare", section: "Comunicação", children: [
       { href: "/escola/[escolaId]/admin/comunicacao", label: "Visão geral" },
       { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "Central WhatsApp" },
     ] },
-    { href: "/escola/[escolaId]/admin/ai/actions", label: "Central IA", icon: "ClipboardList" },
-    { href: "/escola/[escolaId]/horarios/quadro", label: "Horários", icon: "CalendarClock" },
+    { href: "/escola/[escolaId]/admin/ai/actions", label: "Central IA", icon: "ClipboardList", section: "Gestão" },
     {
       href: "/escola/[escolaId]/admin/relatorios",
       label: "Relatórios",
       icon: "BarChart",
+      section: "Gestão",
       children: [
         { href: "/escola/[escolaId]/admin/relatorios", label: "Visão geral" },
         { href: "/escola/[escolaId]/financeiro/relatorios/mensal-escolar", label: "Mensal Escolar" },
       ],
     },
-    { href: "/escola/[escolaId]/admin/documentos-oficiais", label: "Documentos Oficiais", icon: "FileText" },
+    { href: "/escola/[escolaId]/admin/documentos-oficiais", label: "Documentos Oficiais", icon: "FileText", section: "Gestão" },
     {
       href: "/escola/[escolaId]/admin/configuracoes",
       label: "Configurações",
       icon: "Settings2",
+      section: "Gestão",
       children: [
         { href: "/escola/[escolaId]/admin/configuracoes", label: "Visão geral" },
         { href: "/escola/[escolaId]/admin/configuracoes/calendario", label: "Calendário" },
         { href: "/escola/[escolaId]/admin/configuracoes/avaliacao", label: "Avaliações" },
         { href: "/escola/[escolaId]/admin/configuracoes/turmas", label: "Turmas" },
         { href: "/escola/[escolaId]/horarios/quadro", label: "Horários" },
-        { href: "/escola/[escolaId]/admin/configuracoes/financeiro", label: "Financeiro · Políticas" },
-        { href: "/escola/[escolaId]/financeiro/tabelas-mensalidade", label: "Taxas e propinas" },
         { href: "/escola/[escolaId]/admin/configuracoes/assinatura", label: "Assinatura Klasse" },
         { href: "/escola/[escolaId]/admin/configuracoes/fluxos", label: "Fluxos" },
         { href: "/escola/[escolaId]/admin/configuracoes/excecoes", label: "Exceções" },
