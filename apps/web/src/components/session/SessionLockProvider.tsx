@@ -29,7 +29,6 @@ function isLockExcludedPath(pathname: string | null) {
     path.startsWith("/redirect") ||
     path.startsWith("/forgot-password") ||
     path.startsWith("/reset-password") ||
-    path.startsWith("/mudar-senha") ||
     path.includes("/print") ||
     path.startsWith("/admissoes")
   );

@@ -178,13 +178,18 @@ export default function Sidebar({
       {/* Nav */}
       <nav className={cn(SIDEBAR_NAV, "px-2 py-3")} aria-label="Menus do portal">
         <ul className="space-y-1">
-          {sidebarItems.map((it) => {
+          {sidebarItems.map((it, index) => {
             const Icon = ICON_MAP[it.icon] ?? HelpCircle;
             const hasChildren = it.children.length > 0;
             const isExpanded = expanded[it.href];
 
             return (
               <li key={it.href}>
+                {it.section && !collapsed && sidebarItems[index - 1]?.section !== it.section && (
+                  <p className="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-muted-foreground">
+                    {it.section}
+                  </p>
+                )}
                 <div className="flex min-w-0 items-center">
                   {hasChildren ? (
                     <button

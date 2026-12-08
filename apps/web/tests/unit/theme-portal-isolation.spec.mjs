@@ -30,11 +30,41 @@ test("the teacher/student topbar does not offer unsupported theme controls", () 
 
 test("institutional landing is isolated from private session providers", () => {
   const wrapper = source("components/providers/AppRouteProviders.tsx");
-  assert.match(wrapper, /if \(schoolPublic\) return <ThemeProvider>\{children\}<\/ThemeProvider>/);
+  assert.match(wrapper, /if \(schoolPublic \|\| recoveryPublic\) return <ThemeProvider>\{children\}<\/ThemeProvider>/);
   assert.match(wrapper, /<UserRoleProvider>\s*<SessionLockProvider>/);
   const landing = source("app/(publico)/escolas/[escolaSlug]/page.tsx");
   assert.match(landing, /\.eq\("slug", slug\)\.eq\("status", "ativa"\)/);
   assert.doesNotMatch(landing, /\.from\("turmas"\)|admissao_turma_ocupacao_reservada/);
+});
+
+test("public recovery and institutional pages mount only the theme provider; private routes keep the full provider stack", () => {
+  const wrapper = source("components/providers/AppRouteProviders.tsx");
+  // Exercise the actual route expressions used by the wrapper, not duplicated matchers.
+  const matcher = (name) => {
+    const declaration = wrapper.split("\n").find(line => line.trim().startsWith("const " + name + " = "));
+    const expression = declaration?.match(/= \/(.*)\/\.test\(pathname \?\? ""\);$/);
+    assert.ok(expression, name + " must classify exact public routes");
+    return new RegExp(expression[1]);
+  };
+  const school = matcher("schoolPublic");
+  const recovery = matcher("recoveryPublic");
+  const publicOnly = (path) => school.test(path) || recovery.test(path);
+
+  for (const path of ["/escolas/colegio-zinga", "/escolas/colegio-zinga/", "/reset-password", "/reset-password/", "/forgot-password", "/forgot-password/"]) {
+    assert.equal(publicOnly(path), true, path);
+  }
+  for (const path of ["", "/", "/login", "/redirect", "/escolas", "/escolas/colegio-zinga/admin", "/escola/colegio-zinga/operacoes/dashboard", "/super-admin/usuarios", "/professor", "/aluno", "/crm", "/reset-password/extra", "/forgot-password-extra", "/api/auth/password-rotation"]) {
+    assert.equal(publicOnly(path), false, path);
+  }
+
+  const earlyReturn = wrapper.indexOf("if (schoolPublic || recoveryPublic) return <ThemeProvider>{children}</ThemeProvider>;");
+  assert.ok(earlyReturn >= 0);
+  for (const provider of ["ServiceWorkerRegister", "OfflineSyncRegister", "FeedbackProvider", "SWRProvider", "UserRoleProvider", "SessionLockProvider"]) {
+    const mount = wrapper.indexOf("<" + provider);
+    assert.ok(mount > earlyReturn, provider + " must mount only after the public return");
+    assert.equal(wrapper.split("<" + provider).length - 1, 1, provider + " must have exactly one mount");
+  }
+  assert.match(wrapper, /<FeedbackProvider>\s*<SWRProvider>\s*<UserRoleProvider>\s*<SessionLockProvider>\{children\}<\/SessionLockProvider>\s*<\/UserRoleProvider>\s*<\/SWRProvider>\s*<\/FeedbackProvider>/);
 });
 
 test("admission page avoids per-turma capacity requests but submit retains the check", () => {
