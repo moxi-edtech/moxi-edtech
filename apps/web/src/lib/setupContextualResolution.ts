@@ -1,4 +1,4 @@
-export type ResolutionKind = "prices" | "financial-start" | "teachers" | "banking" | "evaluation" | "calendar" | "curriculum" | "academic";
+export type ResolutionKind = "prices" | "financial-start" | "teachers" | "banking" | "evaluation" | "assessment-realization" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
   switch (code) {
     case "TEAM_TEACHERS_MISSING":
@@ -9,6 +9,7 @@ export function contextualResolution(code?: string): ResolutionKind | null {
     case "FINANCE_ZERO_PRICE_REVIEW":
     case "FINANCE_PRICING_MISSING": return "prices";
     case "FINANCE_IBAN_MISSING": return "banking";
+    case "ASSESSMENT_REALIZATION_PENDING": return "assessment-realization";
     case "NO_AVALIACAO_MODEL":
     case "ACADEMIC_EVALUATION_MISSING": return "evaluation";
     case "CONFIGURE_ANO_LETIVO":

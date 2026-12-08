@@ -21,3 +21,12 @@ test("annual publication is exact; closed enrollment evidence is independent",()
   assert.equal(result.find(r=>r.atividade==="ENCERRAMENTO")?.estado,"nao_confirmado");
   assert.equal(projectMedOperationalEvidence({...empty,encerramentoDocumentado:true}).find(r=>r.atividade==="ENCERRAMENTO")?.estado,"conclusao_documentada");
 });
+
+test("confirmed realization is independent of scheduling and classification",()=>{
+ const result=projectMedOperationalEvidence({...empty,avaliacoesPublicadas:5,avaliacoesRealizadas:2,notas:0});
+ assert.equal(result.find(r=>r.atividade==="AVALIACOES")?.registos,2);
+ assert.equal(result.find(r=>r.atividade==="AVALIACOES")?.estado,"evidencia_registada");
+ assert.equal(result.find(r=>r.atividade==="CLASSIFICACAO")?.estado,"sem_registo_visivel");
+ const none=projectMedOperationalEvidence({...empty,avaliacoesPublicadas:5,avaliacoesRealizadas:0});
+ assert.equal(none.find(r=>r.atividade==="AVALIACOES")?.registos,0);
+});

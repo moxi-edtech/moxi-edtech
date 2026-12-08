@@ -7,6 +7,100 @@ DO $guard$ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.get_school_setup_overview(uuid,integer)'::regprocedure) IS DISTINCT FROM '22d3903043212ce0233131f931c11f58' THEN RAISE EXCEPTION 'SETUP_RESOLUTION_SOURCE_DRIFT: public.get_school_setup_overview'; END IF;
 END $guard$;
 
+-- Assessment execution is an explicit attestation, not a scheduling or grade state.
+DO $assessment_preflight$
+BEGIN
+ IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.calendario_avaliacoes_validate()')) IS DISTINCT FROM '5f34abddf3f015e78da64e52ac37b52b'
+ OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.calendario_avaliacoes_audit_trigger()')) IS DISTINCT FROM '64cd01c39e2d099a0bb16dc3788851f1'
+ OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.calendario_avaliacoes_turma_ativa_guard()')) IS DISTINCT FROM '2f7bb23fc95bf7ab6a6307ef2ac7ae30'
+ THEN RAISE EXCEPTION 'ASSESSMENT_REALIZATION_SOURCE_DRIFT'; END IF;
+END $assessment_preflight$;
+
+ALTER TABLE public.calendario_avaliacoes
+ ADD COLUMN realizacao_confirmada_em timestamptz,
+ ADD COLUMN realizacao_confirmada_por uuid,
+ ADD COLUMN realizacao_revisao_motivo text,
+ ADD CONSTRAINT calendario_avaliacoes_realizacao_consistente CHECK(
+   (realizacao_confirmada_em IS NULL AND realizacao_confirmada_por IS NULL
+     AND (realizacao_revisao_motivo IS NULL OR realizacao_revisao_motivo IN ('registo_incorrecto','nao_realizada','reagendamento')))
+   OR (realizacao_confirmada_em IS NOT NULL AND realizacao_confirmada_por IS NOT NULL
+       AND realizacao_revisao_motivo IS NULL AND estado='publicado' AND published_at IS NOT NULL)
+ );
+CREATE INDEX calendario_avaliacoes_realizacao_pendente_idx ON public.calendario_avaliacoes(escola_id,ano_letivo_id,data,id)
+ WHERE estado='publicado' AND realizacao_confirmada_em IS NULL AND published_at IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION public.calendario_avaliacoes_realizacao_guard()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $realizacao$
+DECLARE v_changed boolean;
+BEGIN
+ IF TG_OP='DELETE' THEN
+   IF OLD.realizacao_confirmada_em IS NOT NULL THEN RAISE EXCEPTION 'ASSESSMENT_REALIZATION_IMMUTABLE' USING ERRCODE='23514'; END IF;
+   RETURN OLD;
+ END IF;
+ IF TG_OP='INSERT' THEN
+   IF NEW.realizacao_confirmada_em IS NOT NULL OR NEW.realizacao_confirmada_por IS NOT NULL OR NEW.realizacao_revisao_motivo IS NOT NULL
+   THEN RAISE EXCEPTION 'ASSESSMENT_REALIZATION_REQUIRES_PUBLICATION' USING ERRCODE='23514'; END IF;
+   RETURN NEW;
+ END IF;
+ v_changed:=ROW(NEW.realizacao_confirmada_em,NEW.realizacao_confirmada_por,NEW.realizacao_revisao_motivo)
+   IS DISTINCT FROM ROW(OLD.realizacao_confirmada_em,OLD.realizacao_confirmada_por,OLD.realizacao_revisao_motivo);
+ IF NOT v_changed AND OLD.realizacao_confirmada_em IS NULL THEN RETURN NEW; END IF;
+ -- The trigger is authoritative for direct PostgREST writes as well as the API.
+ IF (to_jsonb(NEW)-ARRAY['realizacao_confirmada_em','realizacao_confirmada_por','realizacao_revisao_motivo','updated_at','updated_by'])
+    IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['realizacao_confirmada_em','realizacao_confirmada_por','realizacao_revisao_motivo','updated_at','updated_by'])
+ THEN RAISE EXCEPTION 'ASSESSMENT_REALIZATION_IMMUTABLE' USING ERRCODE='23514'; END IF;
+ IF NOT v_changed THEN RETURN NEW; END IF;
+ IF (SELECT auth.uid()) IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false)
+ OR NEW.escola_id IS DISTINCT FROM public.current_tenant_escola_id()
+ OR NOT coalesce(public.user_has_role_in_school(NEW.escola_id,ARRAY['admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','admin_secretario','secretaria','secretaria_financeiro','diretor']),false)
+ THEN RAISE EXCEPTION 'ASSESSMENT_REALIZATION_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF OLD.estado IS DISTINCT FROM 'publicado' OR OLD.published_at IS NULL
+ OR NOT EXISTS(SELECT 1 FROM public.turmas t JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=t.escola_id
+   WHERE t.id=OLD.turma_id AND t.escola_id=OLD.escola_id AND t.session_id=OLD.ano_letivo_id
+   AND t.ano_letivo_id=y.id AND t.ano_letivo=y.ano AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+   AND y.ativo IS TRUE AND y.arquivado_em IS NULL)
+ THEN RAISE EXCEPTION 'ASSESSMENT_REALIZATION_SCOPE_INVALID' USING ERRCODE='23514'; END IF;
+ IF OLD.realizacao_confirmada_em IS NULL THEN
+   IF NEW.realizacao_confirmada_em IS NULL OR NEW.realizacao_revisao_motivo IS NOT NULL
+   THEN RAISE EXCEPTION 'ASSESSMENT_REALIZATION_INVALID' USING ERRCODE='23514'; END IF;
+   -- Without a scheduled end, wait until the next Luanda civil day.
+   IF clock_timestamp() < (CASE WHEN OLD.fim IS NULL THEN (OLD.data+1)::timestamp ELSE OLD.data+OLD.fim END AT TIME ZONE 'Africa/Luanda')
+   THEN RAISE EXCEPTION 'ASSESSMENT_REALIZATION_NOT_DUE' USING ERRCODE='23514'; END IF;
+   NEW.realizacao_confirmada_em:=clock_timestamp();
+   NEW.realizacao_confirmada_por:=auth.uid();
+ ELSE
+   IF NEW.realizacao_confirmada_em IS NOT NULL OR NEW.realizacao_revisao_motivo IS NULL
+   OR NEW.realizacao_revisao_motivo NOT IN ('registo_incorrecto','nao_realizada','reagendamento')
+   THEN RAISE EXCEPTION 'ASSESSMENT_REALIZATION_REVISION_REQUIRED' USING ERRCODE='23514'; END IF;
+   NEW.realizacao_confirmada_por:=NULL;
+ END IF;
+ RETURN NEW;
+END $realizacao$;
+REVOKE ALL ON FUNCTION public.calendario_avaliacoes_realizacao_guard() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER trg_calendario_avaliacoes_realizacao
+ BEFORE INSERT OR UPDATE OR DELETE ON public.calendario_avaliacoes FOR EACH ROW
+ EXECUTE FUNCTION public.calendario_avaliacoes_realizacao_guard();
+
+CREATE OR REPLACE FUNCTION public.calendario_avaliacoes_audit_trigger()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  INSERT INTO public.calendario_avaliacoes_auditoria
+    (escola_id, avaliacao_id, actor_id, acao, antes, depois)
+  VALUES
+    (NEW.escola_id, NEW.id, auth.uid(),
+     CASE WHEN TG_OP = 'INSERT' THEN 'CRIADA'
+          WHEN NEW.estado = 'publicado' AND OLD.estado IS DISTINCT FROM NEW.estado THEN 'PUBLICADA'
+          WHEN NEW.estado = 'cancelado' AND OLD.estado IS DISTINCT FROM NEW.estado THEN 'CANCELADA'
+          WHEN OLD.realizacao_confirmada_em IS NULL AND NEW.realizacao_confirmada_em IS NOT NULL THEN 'REALIZACAO_CONFIRMADA'
+          WHEN OLD.realizacao_confirmada_em IS NOT NULL AND NEW.realizacao_confirmada_em IS NULL THEN 'REALIZACAO_REVOGADA'
+          ELSE 'ALTERADA' END,
+     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
+     to_jsonb(NEW));
+  RETURN NEW;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION klasse_private.school_operational_readiness_core(p_escola_id uuid, p_ano_letivo integer, p_include_resolution boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -43,6 +137,7 @@ DECLARE
   v_teacher_targets jsonb := '[]'::jsonb;
   v_teacher_unassigned integer := 0;
   v_teacher_conflicting integer := 0;
+  v_assessment_realization_pending integer:=0;
   v_professor_consistency_ok boolean := false;
   v_horario_required_disciplinas integer := 0;
   v_horario_required_turmas integer := 0;
@@ -716,6 +811,20 @@ BEGIN
     END IF;
   END IF;
 
+  -- Operational advisory only; no new school/grade/portal activation gate.
+  IF v_ano_letivo_id IS NOT NULL AND v_ano_ativo THEN
+    SELECT count(*)::int INTO v_assessment_realization_pending
+    FROM public.calendario_avaliacoes e JOIN public.turmas t ON t.id=e.turma_id AND t.escola_id=e.escola_id
+    WHERE e.escola_id=p_escola_id AND e.ano_letivo_id=v_ano_letivo_id AND e.estado='publicado'
+      AND e.published_at IS NOT NULL AND e.realizacao_confirmada_em IS NULL
+      AND e.data<=(now() AT TIME ZONE 'Africa/Luanda')::date
+      AND (CASE WHEN e.fim IS NULL THEN (e.data+1)::timestamp ELSE e.data+e.fim END)<=now() AT TIME ZONE 'Africa/Luanda'
+      AND t.session_id=v_ano_letivo_id AND t.ano_letivo_id=v_ano_letivo_id
+      AND t.status_validacao='ativo' AND t.status_fecho='ABERTO';
+    IF v_assessment_realization_pending>0 THEN
+      v_blockers:=v_blockers||jsonb_build_array(jsonb_build_object('code','ASSESSMENT_REALIZATION_PENDING','area','academico','severity','medium','title','Realização das avaliações por confirmar','detail',format('%s avaliações publicadas aguardam confirmação de realização.',v_assessment_realization_pending)));
+    END IF;
+  END IF;
   IF v_teacher_unassigned>0 THEN
     v_blockers:=v_blockers||jsonb_build_array(jsonb_build_object('code','TEACHER_ASSIGNMENTS_MISSING','area','equipe','severity','medium','title','Disciplinas sem professor','detail',format('%s disciplinas aguardam atribuição.',v_teacher_unassigned)));
   END IF;
@@ -840,6 +949,7 @@ BEGIN
       'admin_count', v_admin_count,
       'professores_count', v_professores_count,
       'professor_consistency_high', v_professor_consistency_high,
+      'assessment_realization_pending',v_assessment_realization_pending,
       'teacher_unassigned',v_teacher_unassigned,'teacher_conflicting',v_teacher_conflicting,
       'horario_required_disciplinas', v_horario_required_disciplinas,
       'horario_required_turmas', v_horario_required_turmas,

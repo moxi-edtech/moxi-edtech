@@ -24,9 +24,24 @@ print("REVOKE EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb
 print("REVOKE ALL ON FUNCTION public.get_school_setup_overview(uuid,integer) FROM PUBLIC,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.get_school_setup_overview(uuid,integer) TO authenticated,service_role;")
 PY
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_grade_fixture.sql
+python3 - <<'PY_CALENDAR' | psql -X -v ON_ERROR_STOP=1
+from pathlib import Path
+s=Path('supabase/migrations/20261119145630_calendario_avaliacoes_auditado_20261119.sql').read_text()
+# Actual baseline table definitions plus validator/audit functions. Synthetic auth/RLS only.
+print(s[s.index('CREATE TABLE IF NOT EXISTS public.calendario_avaliacoes ('):s.index('DROP TRIGGER IF EXISTS trg_calendario_avaliacoes_validate')])
+print("CREATE TRIGGER trg_calendario_avaliacoes_validate BEFORE INSERT OR UPDATE ON public.calendario_avaliacoes FOR EACH ROW EXECUTE FUNCTION public.calendario_avaliacoes_validate();")
+print("CREATE TRIGGER trg_calendario_avaliacoes_audit AFTER INSERT OR UPDATE ON public.calendario_avaliacoes FOR EACH ROW EXECUTE FUNCTION public.calendario_avaliacoes_audit_trigger();")
+s=Path('supabase/migrations/20261119155654_calendario_avaliacoes_turma_ativa_20261119.sql').read_text()
+print(s[s.index('CREATE OR REPLACE FUNCTION'):])
+PY_CALENDAR
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assessment_fixture.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assertions.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_deadlines.sql
 python3 supabase/ops/tests/school_setup_resolution_pg17_concurrency.py
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_grade_consumers.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_profiles.sql
+
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assessment_assertions.sql
+
+python3 supabase/ops/tests/school_setup_resolution_pg17_assessment_concurrency.py

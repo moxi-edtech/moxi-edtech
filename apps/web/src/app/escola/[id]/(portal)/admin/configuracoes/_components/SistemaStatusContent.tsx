@@ -90,7 +90,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
     setRevision(value => value + 1);
   }
 
-  function closeContextual() { setContextual(null); }
+  function closeContextual() { if(contextual?.kind==="assessment-realization")refresh();setContextual(null); }
   function completeContextual() { setContextual(null); refresh(); }
 
   async function prepareHorarios() {

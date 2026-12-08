@@ -261,7 +261,7 @@ export function isSchoolOperational(readiness?: OperationalReadiness | null): bo
 
 /** Advisory findings do not make a school unready; all unknown findings remain pending. */
 export function isSetupAdvisory(blocker: SetupBlocker): boolean {
-  return blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY";
+  return blocker.code === "ASSESSMENT_REALIZATION_PENDING" || blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY";
 }
 
 const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {

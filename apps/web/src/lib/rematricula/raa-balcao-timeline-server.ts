@@ -96,12 +96,16 @@ export async function loadRaaBalcaoAcademicTimeline(
             try {
               const periodIds=scopedPeriods.map(p=>p.id);
               const finalPeriodId=scopedPeriods.find(p=>p.numero===3)?.id??null;
-              const [frequency,scheduled,grades,history]=await Promise.all([
+              const [frequency,scheduled,realized,grades,history]=await Promise.all([
                 supabase.from("frequencias").select("id",{count:"exact",head:true})
                   .eq("escola_id",escolaId).eq("matricula_id",matriculaOrigem.id).in("periodo_letivo_id",periodIds),
                 supabase.from("calendario_avaliacoes").select("id",{count:"exact",head:true})
                   .eq("escola_id",escolaId).eq("ano_letivo_id",matriculaOrigem.session_id)
-                  .eq("turma_id",matriculaOrigem.turma_id).eq("estado","publicado").not("published_at","is",null),
+                  .eq("turma_id",matriculaOrigem.turma_id).in("periodo_letivo_id",periodIds).eq("estado","publicado").not("published_at","is",null),
+                supabase.from("calendario_avaliacoes").select("id",{count:"exact",head:true})
+                  .eq("escola_id",escolaId).eq("ano_letivo_id",matriculaOrigem.session_id)
+                  .eq("turma_id",matriculaOrigem.turma_id).in("periodo_letivo_id",periodIds).eq("estado","publicado").not("published_at","is",null)
+                  .not("realizacao_confirmada_em","is",null),
                 supabase.from("notas").select("id,avaliacoes!notas_avaliacao_id_fkey!inner(escola_id,periodo_letivo_id,turma_disciplinas!inner(escola_id,turma_id))",{count:"exact",head:true})
                   .eq("escola_id",escolaId).eq("matricula_id",matriculaOrigem.id)
                   .eq("avaliacoes.escola_id",escolaId).in("avaliacoes.periodo_letivo_id",periodIds)
@@ -116,7 +120,7 @@ export async function loadRaaBalcaoAcademicTimeline(
               const locked=h?.snapshot_status==="fechado"&&Boolean(h.snapshot_locked_at&&h.data_fechamento)
                 &&["aprovado","reprovado"].includes(h.resultado_final);
               academicTimeline.evidenciasOperacionais=projectMedOperationalEvidence({
-                frequencias:count(frequency),avaliacoesPublicadas:count(scheduled),notas:count(grades),
+                frequencias:count(frequency),avaliacoesPublicadas:count(scheduled),avaliacoesRealizadas:count(realized),notas:count(grades),
                 pautas:pautasResult.data??[],periodIds,finalPeriodId,
                 resultadosExame:academicTimeline.notasExameRegistadas,pedidosReapreciacao:academicTimeline.pedidosReapreciacao,
                 encerramentoDocumentado:h?locked:null,

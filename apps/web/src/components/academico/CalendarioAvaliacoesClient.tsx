@@ -4,12 +4,14 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { CalendarCheck, CalendarDays, Printer, Check, ChevronLeft, ChevronRight, History, List, Pencil, Plus, RefreshCw, X, AlertTriangle } from "lucide-react";
+import AssessmentRealizationAction from "./AssessmentRealizationAction";
+import {realizationState,realizationLabels,type AssessmentRealizationRecord} from "@/lib/academico/assessment-realization";
 import { assessmentPlanOverlaps, type AssessmentScheduleSlot } from "@/lib/academico/assessment-plan-overlaps";
 
 type Period = { id: string; numero: number; data_inicio: string; data_fim: string; offering_id: string | null };
 type Class = { id: string; nome: string; curso_id: string; classe_num?: number | string | null };
 type Subject = { id: string; turma_id: string; nome: string };
-type Entry = { id: string; turma_id: string; turma_disciplina_id: string; periodo_letivo_id: string; data: string; inicio: string; fim: string | null; descricao: string | null; tipo: string; estado: string };
+type Entry = AssessmentRealizationRecord & { id: string; turma_id: string; turma_disciplina_id: string; periodo_letivo_id: string; data: string; inicio: string; fim: string | null; descricao: string | null; tipo: string; estado: string };
 type ScheduledAssessment = { data: string; inicio: string; fim: string; descricao: string };
 const blankSchedule = (): ScheduledAssessment => ({ data: "", inicio: "", fim: "", descricao: "" });
 
@@ -437,7 +439,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
     <h4 className="text-xs font-semibold text-primary">{fmt(day).slice(0,5)}</h4>
     {visible.filter(i=>i.data===day).map(i=><div key={i.id} className="rounded-xl border border-border bg-card p-2 text-xs">
       <p className="break-words font-semibold">{subjectMap.get(i.turma_disciplina_id)?.nome || "Disciplina"}</p>
-      <p className="text-muted-foreground">{classMap.get(i.turma_id)?.nome} · {i.inicio.slice(0,5)} · {i.estado}</p>
+      <p className="text-muted-foreground">{classMap.get(i.turma_id)?.nome} · {i.inicio.slice(0,5)} · {realizationLabels[realizationState(i)]}</p>
       {i.estado==="rascunho" && <label className="mt-2 flex items-center gap-1"><input type="checkbox" className="accent-primary" checked={selectedIds.includes(i.id)} onChange={e=>setSelectedIds(p=>e.target.checked?[...new Set([...p,i.id])]:p.filter(id=>id!==i.id))}/> Selecionar</label>}
     </div>)}
     {!visible.some(i=>i.data===day) && <p className="py-3 text-xs text-muted-foreground">Sem avaliações</p>}
@@ -463,13 +465,14 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
               <p className="text-sm text-muted-foreground">{classMap.get(item.turma_id)?.nome} · {fmt(item.data)} às {item.inicio.slice(0,5)}</p>
               {item.descricao && <p className="text-xs text-muted-foreground">{item.descricao}</p>}</div></div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-muted px-2 py-1 text-xs">{item.estado}</span>
-              {item.estado !== "cancelado" && <button type="button" className={action + " border border-border"} onClick={() => {
+              <span className="rounded-full bg-muted px-2 py-1 text-xs">{realizationLabels[realizationState(item)]}</span>
+              <AssessmentRealizationAction row={item} endpoint={endpoint} onSaved={reload} disabled={saving}/>
+              {item.estado !== "cancelado" && !item.realizacao_confirmada_em && <button type="button" className={action + " border border-border"} onClick={() => {
                 setEditing(item.id); setDate(item.data); setKind(item.tipo); setStart(item.inicio.slice(0,5)); setEnd(item.fim?.slice(0,5) || ""); setDetails(item.descricao || "");
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}><Pencil size={16} /> Editar</button>}
               <button type="button" className={action + " border border-border"} onClick={() => void showHistory(item.id)}><History size={16} /> Histórico</button>
-              {item.estado !== "cancelado" && <button type="button" className={action + " border border-border"} onClick={() => {
+              {item.estado !== "cancelado" && !item.realizacao_confirmada_em && <button type="button" className={action + " border border-border"} onClick={() => {
                 if (window.confirm("Cancelar esta avaliação?")) void mutate({ action: "cancel", id: item.id }, "Avaliação cancelada.");
               }}><X size={16} /> Cancelar</button>}
             </div>
@@ -479,7 +482,7 @@ export default function CalendarioAvaliacoesClient({escolaId,embedded=false,acti
             {audits.map((h) => <div key={h.id} className="rounded-xl border bg-card p-2 text-xs text-muted-foreground">
               <p><strong>{h.acao}</strong> · {new Date(h.ocorrido_em).toLocaleString("pt-PT", { timeZone: "Africa/Luanda" })} · {h.actor_nome || "Utilizador da escola"}</p>
               {h.antes && <p>Antes: {fmt(h.antes.data)} · {h.antes.inicio} · {h.antes.estado}</p>}
-              {h.depois && <p>Depois: {fmt(h.depois.data)} · {h.depois.inicio} · {h.depois.estado}</p>}
+              {h.depois && <p>Depois: {fmt(h.depois.data)} · {h.depois.inicio} · {h.depois.estado}{h.depois.realizacao_confirmada_em?" · Realizada":""}</p>}
             </div>)}
           </div>}
         </div>)}
