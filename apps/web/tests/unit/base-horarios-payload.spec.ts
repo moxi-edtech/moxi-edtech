@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildBaseHorariosPayload } from "../../src/lib/horarios/buildBaseHorariosPayload";
+import { buildBaseHorariosPayload, summarizeBaseHorarios } from "../../src/lib/horarios/buildBaseHorariosPayload";
 
 test("builds one bulk payload per unpublished turma and keeps shift mapping", () => {
   const payload = buildBaseHorariosPayload({
@@ -53,4 +53,15 @@ test("null shift defaults to the matinal slot set", () => {
 
   assert.equal(payload.turmas.length, 1);
   assert.equal(payload.turmas[0].items[0].slot_id, "m-1");
+});
+
+test("preview distinguishes published, prepared and unprepared classes without promising conflict-free publication", () => {
+  const prepared = { turmas: [
+    {id:"existing",nome:"Publicada",turno:"M"},
+    {id:"ready",nome:"Com proposta",turno:"M"},
+    {id:"blocked",nome:"Sem proposta",turno:"N"},
+  ], published_turma_ids:["existing"], subjects:[{turma_id:"ready",disciplina_id:"d1",professor_id:null,carga_semanal:1,disciplina_nome:"Matemática"}],
+  slots:[{id:"s1",turno_id:"matinal",dia_semana:1,ordem:1,is_intervalo:false}] };
+  assert.deepEqual(summarizeBaseHorarios(prepared,buildBaseHorariosPayload(prepared)),{pending:2,prepared:1,review:[{id:"blocked",nome:"Sem proposta"}]});
+  assert.deepEqual(summarizeBaseHorarios({turmas:[]},{turmas:[]}),{pending:0,prepared:0,review:[]});
 });

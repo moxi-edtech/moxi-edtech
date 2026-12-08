@@ -70,7 +70,7 @@ function decimal(value: string, min: number, max = Number.MAX_SAFE_INTEGER) {
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
 }
 
-export default function PropinasPrecosClient({ escolaId, initialTab = "propinas", initialOnlyMissing = false, onSaved }: { escolaId: string; initialTab?: Tab; initialOnlyMissing?: boolean; onSaved?: () => void }) {
+export default function PropinasPrecosClient({ escolaId, initialTab = "propinas", initialOnlyMissing = false, initialOnlyFreeReview = false, onSaved }: { escolaId: string; initialTab?: Tab; initialOnlyMissing?: boolean; initialOnlyFreeReview?: boolean; onSaved?: () => void }) {
   const [tab, setTab] = useState<WorkspaceTab>(initialTab);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionId, setSessionId] = useState("");
@@ -83,6 +83,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
   const [onlyMissing, setOnlyMissing] = useState(initialOnlyMissing);
+  const [onlyFreeReview,setOnlyFreeReview] = useState(initialOnlyFreeReview);
   const [zeroRule,setZeroRule]=useState<Price|null>(null);
   const [zeroError,setZeroError]=useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -133,7 +134,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     }).sort((a,b) => a.curso.localeCompare(b.curso, "pt") || a.classe.nome.localeCompare(b.classe.nome, "pt", { numeric: true }));
   }, [classes, courses, rows, sessionId]);
   const configured = targets.filter(t => configuredPrice(t.own ?? t.inherited)).length;
-  const visible = targets.filter(t => (!onlyMissing || !configuredPrice(t.own ?? t.inherited)) && (t.curso + " " + t.classe.nome).toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+  const visible = targets.filter(t => (!onlyFreeReview || ((t.own ?? t.inherited)?.valor_mensalidade===0 && !(t.own ?? t.inherited)?.propina_zero_confirmada)) && (!onlyMissing || !configuredPrice(t.own ?? t.inherited)) && (t.curso + " " + t.classe.nome).toLocaleLowerCase().includes(search.toLocaleLowerCase()));
   const groups = new Map<string, Target[]>();
   for (const t of visible) { const key = t.classe.curso_id ?? ""; groups.set(key, [...(groups.get(key) ?? []), t]); }
   function toggle(ids: string[], checked: boolean) {
@@ -244,6 +245,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-3 text-muted-foreground" size={16}/><input aria-label="Pesquisar curso ou classe" placeholder="Pesquisar curso ou classe" value={search} onChange={e=>setSearch(e.target.value)} className={field+" pl-9"}/></div>
         <label className="flex items-center gap-2"><input type="checkbox" checked={onlyMissing} onChange={e=>setOnlyMissing(e.target.checked)}/> Sem propina no ano</label>
+        {initialOnlyFreeReview&&<label className="flex items-center gap-2"><input type="checkbox" checked={onlyFreeReview} onChange={e=>setOnlyFreeReview(e.target.checked)}/> Apenas gratuidades por confirmar</label>}
         <button type="button" className={primary} disabled={!selected.length} onClick={()=>open(selected)}><Pencil size={16}/> Definir valores{selected.length ? " ("+selected.length+")" : ""}</button>
       </div>
       <label className="flex items-center gap-2"><input type="checkbox" checked={visible.length>0 && visible.every(t=>selected.includes(t.classe.id))} disabled={!visible.length} onChange={e=>toggle(visible.map(t=>t.classe.id),e.target.checked)}/> Seleccionar classes visíveis</label>
@@ -260,7 +262,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
           </div>;})}
         </div>
       </details>)}
-      {<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer font-medium">Regras padrão da escola e dos cursos</summary><div className="mt-3 space-y-2"><button type="button" className={secondary} disabled={busy||!ready} onClick={openNewDefault}>Nova regra padrão</button></div><div className="mt-3 divide-y divide-border">{inheritedRules.map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-3"><span className="flex-1">{defaultLabel(p)}</span><span>{tab==="propinas"?<>{money(p.valor_mensalidade)}{p.valor_mensalidade===0&&<span className="ml-2 text-xs text-muted-foreground">{p.propina_zero_confirmada?"Gratuita confirmada":"Por confirmar"}</span>}</>:tab==="matriculas"?money(p.valor_matricula):p.dia_vencimento?"Dia "+p.dia_vencimento:"Não definido"}</span>{tab==="propinas"&&p.valor_mensalidade===0&&!p.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(p)}>Confirmar gratuidade</button>}<button type="button" className={secondary} disabled={busy} onClick={()=>openDefault(p)}><Pencil size={16}/> Editar</button></div>)}</div></details>}
+      {<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer font-medium">Regras padrão da escola e dos cursos</summary><div className="mt-3 space-y-2"><button type="button" className={secondary} disabled={busy||!ready} onClick={openNewDefault}>Nova regra padrão</button></div><div className="mt-3 divide-y divide-border">{inheritedRules.filter(p=>!onlyFreeReview||(p.valor_mensalidade===0&&!p.propina_zero_confirmada)).map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-3"><span className="flex-1">{defaultLabel(p)}</span><span>{tab==="propinas"?<>{money(p.valor_mensalidade)}{p.valor_mensalidade===0&&<span className="ml-2 text-xs text-muted-foreground">{p.propina_zero_confirmada?"Gratuita confirmada":"Por confirmar"}</span>}</>:tab==="matriculas"?money(p.valor_matricula):p.dia_vencimento?"Dia "+p.dia_vencimento:"Não definido"}</span>{tab==="propinas"&&p.valor_mensalidade===0&&!p.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(p)}>Confirmar gratuidade</button>}<button type="button" className={secondary} disabled={busy} onClick={()=>openDefault(p)}><Pencil size={16}/> Editar</button></div>)}</div></details>}
       <p className="text-xs text-muted-foreground">Os valores apresentados correspondem às regras do ano seleccionado. Regras de outros anos não contam como configuração deste ano.</p>
     </>}
     {reprice&&<ReaplicarPrecoModal escolaId={escolaId} sessionId={sessionId} tabelaId={reprice.id} classe={reprice.label} valorActual={reprice.amount} onClose={()=>setReprice(null)} onSuccess={(updated,protectedCount,generated,generationProtected)=>{setReprice(null);invalidateFinanceiroTabelasCache(escolaId);setNotice(generated+" propina(s) gerada(s); "+updated+" actualizada(s); "+protectedCount+" protegida(s)."+(generationProtected>0?" "+generationProtected+" matrícula(s) a rever.":""));setRefresh(n=>n+1);onSaved?.();}}/>}

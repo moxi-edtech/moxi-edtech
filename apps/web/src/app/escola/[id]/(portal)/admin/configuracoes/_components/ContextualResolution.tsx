@@ -32,12 +32,12 @@ function BankingResolution({ escolaId, onSaved }: { escolaId: string; onSaved: (
   }, [escolaId, retry]);
   if (failure) return <div role="alert" className="space-y-3"><p>{failure}</p><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setRetry(n=>n+1)}>Tentar novamente</button></div>;
   if (!data) return loading();
-  return <Banking escolaParam={escolaId} data={data} onChange={setData} onSaved={onSaved} />;
+  return <Banking escolaParam={escolaId} data={data} onChange={setData} onSaved={onSaved} compact />;
 }
 export function ContextualResolution({ kind, code, escolaId, onSaved, onComplete }: { kind: ResolutionKind; code?: string; escolaId: string; onSaved: () => void; onComplete: () => void }) {
   switch (kind) {
     case "prices": return <Prices key={escolaId} escolaId={escolaId} initialOnlyMissing={code !== "FINANCE_START_PENDING"} onSaved={onSaved} />;
-    case "banking": return <BankingResolution key={escolaId} escolaId={escolaId} onSaved={onSaved} />;
+    case "banking": return <BankingResolution key={escolaId} escolaId={escolaId} onSaved={onComplete} />;
     case "evaluation": return <Evaluation key={escolaId} escolaId={escolaId} contextual onSaved={onSaved} />;
     case "academic": return <Academic key={escolaId} escolaId={escolaId} initialStep={academicResolutionStep(code)} onComplete={onComplete} />;
   }

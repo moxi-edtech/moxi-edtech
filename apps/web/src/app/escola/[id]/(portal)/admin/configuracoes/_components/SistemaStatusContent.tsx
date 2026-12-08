@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, usePathname } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -45,6 +45,10 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   const [error, setError] = useState<"auth" | "load" | null>(null);
   const [revision, setRevision] = useState(0);
   const [resolving, setResolving] = useState<"teachers" | "horarios" | null>(null);
+  const mutation = useRef(false);
+  const [plan, setPlan] = useState<{plan:string;summary:{pending:number;prepared:number;review:Array<{id:string;nome:string}>}} | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [planError, setPlanError] = useState("");
   const [confirmAuto, setConfirmAuto] = useState<"teachers" | "horarios" | null>(null);
   const [contextual, setContextual] = useState<{ kind: ResolutionKind; code?: string; title: string; escolaId: string } | null>(null);
   const href = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
@@ -84,26 +88,47 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
     refresh();
   }
 
+  async function prepareHorarios() {
+    if (mutation.current) return;
+    mutation.current = true; setPreparing(true); setPlan(null); setPlanError("");
+    try {
+      const res = await fetch(`/api/escola/${encodeURIComponent(escolaParam)}/admin/setup/auto-resolve`, {
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"horarios",preview:true}),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok || typeof json.plan!=="string" || !json.summary) throw new Error(json.error || "Não foi possível preparar os horários.");
+      setPlan(json);
+    } catch(e) {setPlanError(e instanceof Error?e.message:"Não foi possível preparar os horários.");}
+    finally {mutation.current=false;setPreparing(false);}
+  }
+  function openAuto(action: "teachers" | "horarios") {
+    if (mutation.current) return;
+    setConfirmAuto(action);
+    if (action==="horarios") void prepareHorarios();
+  }
   async function resolve(action: "teachers" | "horarios") {
-    if (resolving) return;
+    if (mutation.current || resolving || (action==="horarios" && (!plan || !plan.summary.prepared))) return;
+    mutation.current=true;
     setResolving(action);
     try {
       const response = await fetch(`/api/escola/${encodeURIComponent(escolaParam)}/admin/setup/auto-resolve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, ...(action==="horarios"?{expected_plan:plan?.plan}:{}) }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) {
         toast.error(json?.error || "Não foi possível concluir a operação.");
+        if(action==="horarios"){setPlan(null);setPlanError("Prepare novamente os horários antes de confirmar.");}
         return;
       }
       toast.success(typeof json?.message === "string" ? json.message : "Operação concluída. A actualizar o estado.");
-      refresh();
+      setConfirmAuto(null);setPlan(null);refresh();
     } catch {
+      if(action==="horarios"){setPlan(null);setPlanError("Não foi possível confirmar o resultado. Prepare novamente para consultar o estado actual.");}
       toast.error("Não foi possível concluir a operação.");
     } finally {
-      setResolving(null);
+      mutation.current=false;setResolving(null);
     }
   }
 
@@ -125,6 +150,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
     const financialFocus = blocker.code === "FINANCE_START_PENDING" ? "inicio" : blocker.code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : null;
     const link = financialFocus ? {href:href("/financeiro/tabelas-mensalidade?pendencia="+financialFocus)} : action?.href !== href("/admin/configuracoes/sistema") ? action : null;
     const owner = setupBlockerOwner(blocker);
+    const teacherDependency = blocker.code === "PORTAL_PROFESSOR_BLOCKED" && sortedPending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY" || item.code==="TEACHER_ASSIGNMENT_INCONSISTENCY");
     const candidate = owner === "escola" ? contextualResolution(blocker.code) : null;
     const kind = financialFocus || candidate === "prices" || (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
     const targetId = state?.escola_id;
@@ -136,10 +162,10 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
           {blocker.detail && <p className="mt-1 text-sm text-muted-foreground">{blocker.detail}</p>}
           {owner === "klasse" && <p className="mt-1 text-xs text-muted-foreground">Responsabilidade da equipa KLASSE</p>}
         </div>
-        {owner === "escola" && (kind && targetId
+        {teacherDependency ? <span className="text-xs text-muted-foreground">Aguarda professores</span> : owner === "escola" && (kind && targetId
           ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId})} className={primary}>Resolver</button>
           : auto && !optional
-            ? <div className="flex flex-wrap items-center gap-2"><button type="button" aria-label={"Resolver: "+blocker.title} disabled={resolving !== null} onClick={()=>setConfirmAuto(auto)} className={primary}>{resolving===auto?"A processar…":"Resolver"}</button>{link && <Link href={link.href} className="text-xs font-medium text-muted-foreground underline">Abrir módulo</Link>}</div>
+            ? <div className="flex flex-wrap items-center gap-2"><button type="button" aria-label={"Resolver: "+blocker.title} disabled={resolving !== null} onClick={()=>openAuto(auto)} className={primary}>{resolving===auto?"A processar…":"Resolver"}</button>{link && <Link href={link.href} className="text-xs font-medium text-muted-foreground underline">Abrir módulo</Link>}</div>
             : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{optional?"Rever":"Resolver"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
       </li>
     );
@@ -212,18 +238,17 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
         </section></details>
       </div>;
 
-  const dialog = confirmAuto ? (
-    <ConfirmDialog
-      title={confirmAuto === "teachers" ? "Atribuir professores automaticamente?" : "Gerar e publicar horários?"}
-      desc={conflictDescription}
-      confirmLabel={confirmAuto === "teachers" ? "Atribuir professores automaticamente" : "Gerar horários automaticamente"}
-      onCancel={() => setConfirmAuto(null)}
-      onConfirm={() => {
-        const action = confirmAuto;
-        setConfirmAuto(null);
-        void resolve(action);
-      }}
-    />
+  const dialog = confirmAuto === "horarios" ? (
+    <ModalShell open title="Preparar horários" description="Os horários já publicados serão preservados." onClose={()=>{if(!mutation.current){setConfirmAuto(null);setPlan(null);}}}
+      footer={<div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={preparing||!!resolving} onClick={()=>{setConfirmAuto(null);setPlan(null);}} className="rounded-xl border border-border px-3 py-2 text-sm">Fechar</button><button type="button" disabled={preparing||!!resolving} onClick={()=>void prepareHorarios()} className="rounded-xl border border-border px-3 py-2 text-sm">Preparar novamente</button><button type="button" disabled={preparing||!!resolving||!plan?.summary.prepared} onClick={()=>void resolve("horarios")} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{resolving?"A publicar…":"Gerar e publicar"}</button></div>}>
+      <div className="space-y-3 text-sm">
+        {preparing && <p role="status">A preparar os horários…</p>}
+        {planError && <p role="alert" className="text-destructive">{planError}</p>}
+        {plan && <><dl className="divide-y divide-border rounded-xl border border-border">{[["Turmas sem horário publicado",plan.summary.pending],["Com proposta de horário",plan.summary.prepared],["Sem proposta",plan.summary.review.length]].map(([label,value])=><div key={label} className="flex justify-between gap-3 p-3"><dt>{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}</dl><p className="text-muted-foreground">A proposta será novamente validada antes de publicar. Uma proposta não garante ausência de conflitos.</p>{plan.summary.review.length>0&&<details><summary className="cursor-pointer font-medium">Turmas por rever</summary><ul className="mt-2 space-y-1">{plan.summary.review.map(t=><li key={t.id}>{t.nome}</li>)}</ul></details>}<Link href={href("/horarios/quadro")} className="text-sm underline">Abrir montador de horários</Link></>}
+      </div>
+    </ModalShell>
+  ) : confirmAuto === "teachers" ? (
+    <ConfirmDialog title="Atribuir professores automaticamente?" desc={conflictDescription} confirmLabel="Atribuir professores" onCancel={()=>setConfirmAuto(null)} onConfirm={()=>{setConfirmAuto(null);void resolve("teachers");}} />
   ) : null;
 
   const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} onSaved={refresh} onComplete={closeContextual} /> : null;

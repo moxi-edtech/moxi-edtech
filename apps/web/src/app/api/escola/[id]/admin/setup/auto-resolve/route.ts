@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { supabaseServerTyped } from '@/lib/supabaseServer';
 import type { Database } from '~types/supabase';
 import {
   buildBaseHorariosPayload,
+  summarizeBaseHorarios,
   type PreparedBaseHorarios,
 } from '@/lib/horarios/buildBaseHorariosPayload';
 import { authenticateSetupRequest, resolveSetupAccess } from '@/lib/api/setupAccess';
@@ -18,6 +20,8 @@ function retryStatus(message: string) {
 
 const BodySchema = z.object({
   action: z.enum(['teachers', 'horarios']),
+  preview: z.boolean().optional(),
+  expected_plan: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -52,6 +56,7 @@ export const POST = withRequestTelemetry<RouteContext>(
     telemetry.setMeta('action', action);
 
     if (action === 'teachers') {
+      if (parsed.data.preview || parsed.data.expected_plan) return NextResponse.json({ok:false,error:'A preparação de atribuições não está disponível.'},{status:422});
       const { data, error } = await (supabase as any).rpc('auto_assign_school_teachers_by_specialty', {
         p_escola_id: escolaId,
       });
@@ -80,9 +85,20 @@ export const POST = withRequestTelemetry<RouteContext>(
       const payload = buildBaseHorariosPayload(preparedData);
       telemetry.setMeta('turmas', preparedData.turmas?.length ?? 0);
       telemetry.setMeta('turmas_a_gerar', payload.turmas.length);
+      const summary = summarizeBaseHorarios(preparedData, payload);
+      // Bind the comparison to the authorized actor and tenant, and sort unstable RPC row order.
+      const normalized = payload.turmas.map(t => ({ ...t, items: [...t.items].sort((a,b)=>a.slot_id.localeCompare(b.slot_id)) })).sort((a,b)=>a.turma_id.localeCompare(b.turma_id));
+      const plan = createHash('sha256').update(JSON.stringify([auth.user.id, escolaId, normalized, summary.pending, [...summary.review].sort((a,b)=>a.id.localeCompare(b.id))])).digest('hex');
+      if (parsed.data.preview) {
+        return NextResponse.json({ok:true, plan, summary}, {headers:{'Cache-Control':'no-store'}});
+      }
+      if (parsed.data.expected_plan && parsed.data.expected_plan !== plan) {
+        return NextResponse.json({ok:false,error:'Os dados dos horários mudaram. Prepare novamente antes de confirmar.'},{status:409});
+      }
+
 
       if (payload.turmas.length === 0) {
-        return NextResponse.json({ ok: true, message: 'Não há turmas por gerar.', details: [] });
+        return NextResponse.json({ ok: true, message: summary.pending ? 'Nenhum horário pôde ser preparado. Reveja as turmas pendentes.' : 'Não há turmas por gerar.', details: [] });
       }
 
       const applied = await telemetry.measure('apply_horarios_rpc', () =>

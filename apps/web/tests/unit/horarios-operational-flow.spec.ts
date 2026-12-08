@@ -251,3 +251,18 @@ test("horários: quadro compacto retains exceptional times, conflicts and access
   assert.match(editor, /Referências curriculares/);
   assert.match(editor, /Opcionais para publicar/);
 });
+
+test("setup preview returns before canonical write and stale plans are rejected", () => {
+  const route = readFileSync("src/app/api/escola/[id]/admin/setup/auto-resolve/route.ts","utf8");
+  const prepare = route.indexOf("if (parsed.data.preview) {");
+  const verify = route.indexOf("parsed.data.expected_plan !== plan");
+  const apply = route.indexOf("rpc('apply_base_horarios_bulk'");
+  assert.ok(prepare > route.indexOf("resolveSetupAccess({"));
+  assert.ok(prepare < verify && verify < apply);
+  assert.match(route,/auth\.user\.id, escolaId, normalized/);
+  assert.match(route,/status:409/);
+  const ui=readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusContent.tsx","utf8");
+  assert.match(ui,/preview:true/);
+  assert.match(ui,/expected_plan:plan\?\.plan/);
+  assert.match(ui,/Aguarda professores/);
+});
