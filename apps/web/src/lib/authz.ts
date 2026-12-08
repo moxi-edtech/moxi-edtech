@@ -34,16 +34,30 @@ interface RequireRoleInSchoolParams {
  * - NÃO depende de profiles
  * - Super admin bypass via RPC (check_super_admin_role) ou via escola_users.papel
  */
-export async function requireRoleInSchool({
+export async function requireRoleInSchool(params: RequireRoleInSchoolParams): Promise<{ user: User | null; error?: NextResponse }> {
+  const guard = await createSchoolRoleGuard(params.supabase);
+  return guard.requireRoleInSchool(params);
+}
+
+/** Request-local verified identity. No caller-supplied user or cross-request cache. */
+export async function createSchoolRoleGuard(supabase: SupabaseClient) {
+  const { data, error: authError } = await supabase.auth.getUser();
+  const user = authError ? null : data?.user ?? null;
+  return {
+    user,
+    requireRoleInSchool: (params: Omit<RequireRoleInSchoolParams, "supabase">) =>
+      authorizeVerifiedSchoolRole({ ...params, supabase }, user),
+  };
+}
+
+async function authorizeVerifiedSchoolRole({
   supabase,
   escolaId,
   roles,
   productContext,
-}: RequireRoleInSchoolParams): Promise<{ user: User | null; error?: NextResponse }> {
-  const { data, error: authError } = await supabase.auth.getUser();
-  const user = data?.user ?? null;
+}: RequireRoleInSchoolParams, user: User | null): Promise<{ user: User | null; error?: NextResponse }> {
 
-  if (authError || !user) {
+  if (!user) {
     return {
       user: null,
       error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),

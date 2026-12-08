@@ -1,10 +1,10 @@
 "use client";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Save, RefreshCw, Calendar, Lock, AlertTriangle, CheckCircle2, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, Save, RefreshCw, Calendar, Lock, AlertTriangle, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { CalendarSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { format, parseISO } from "date-fns";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
@@ -45,7 +45,14 @@ type Props = {
 
 const toInputDate = (isoString?: string | null) => {
   if (!isoString) return "";
-  return isoString.slice(0, 16);
+  const date = new Date(isoString);
+  if (!Number.isFinite(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Africa/Luanda", year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 };
 
 export default function CalendarioConfigPage({ params }: Props) {
@@ -65,8 +72,9 @@ export default function CalendarioConfigPage({ params }: Props) {
   const [periodos, setPeriodos] = useState<Periodo[]>([]);
   const [eventos, setEventos] = useState<EventoCalendario[]>([]);
   const [anoLetivo, setAnoLetivo] = useState<{ id: string; ano: number; ativo: boolean; data_inicio: string; data_fim: string } | null>(null);
-  const [anosDisponiveis, setAnosDisponiveis] = useState<Array<{ id: string; ano: number; ativo: boolean }>>([]);
-  const [selectedAnoId, setSelectedAnoId] = useState<string | null>(null);
+  const [originalPeriodos, setOriginalPeriodos] = useState<Periodo[]>([]);
+  const requestId = useRef(0);
+  const hasDeadlineChanges = periodos.some(p => (p.trava_notas_em ?? null) !== (originalPeriodos.find(o => o.id === p.id)?.trava_notas_em ?? null));
   
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -78,52 +86,50 @@ export default function CalendarioConfigPage({ params }: Props) {
   });
 
   // --- FETCH ---
-  const loadData = async (targetAnoId?: string) => {
+  const loadData = async () => {
     if (!escolaUuid) return;
+    const request = ++requestId.current;
     setLoading(true);
+    setAnoLetivo(null);
+    setPeriodos([]);
+    setOriginalPeriodos([]);
+    setEventos([]);
+    setIsModalOpen(false);
     try {
-      const [json, anosRes] = await Promise.all([
-        fetchPeriodosLetivos(escolaParam, targetAnoId || selectedAnoId || undefined),
-        supabase.from('anos_letivos').select('id, ano, ativo, data_inicio, data_fim').eq('escola_id', escolaUuid).order('ano', { ascending: false }),
+      const { data: activeYear, error: yearError } = await supabase
+        .from("anos_letivos").select("id,ano,ativo,data_inicio,data_fim")
+        .eq("escola_id", escolaUuid).eq("ativo", true).maybeSingle();
+      if (yearError) throw yearError;
+      if (!activeYear) throw new Error("Não existe um ano lectivo activo.");
+      const [json, events] = await Promise.all([
+        fetchPeriodosLetivos(escolaParam, activeYear.id),
+        supabase.from("calendario_eventos").select("*")
+          .eq("escola_id", escolaUuid).eq("ano_letivo_id", activeYear.id)
+          .order("data_inicio", { ascending: true }),
       ]);
-
-      if (!json.error && Array.isArray(json?.periodos)) {
-        setPeriodos(json.periodos as Periodo[]);
-        setAnoLetivo(json.ano_letivo as any ?? null);
-        if (json.ano_letivo?.id && !targetAnoId) setSelectedAnoId(json.ano_letivo.id);
-
-        if (json.ano_letivo?.id) {
-          const { data: evs } = await supabase
-            .from('calendario_eventos')
-            .select('*')
-            .eq('ano_letivo_id', json.ano_letivo.id)
-            .order('data_inicio', { ascending: true });
-          setEventos((evs as EventoCalendario[]) || []);
-        }
-      }
-
-      if (anosRes.data) setAnosDisponiveis(anosRes.data as any);
-
+      if (request !== requestId.current) return;
+      if (json.error || !Array.isArray(json.periodos) || json.ano_letivo?.id !== activeYear.id || events.error)
+        throw new Error(json.error ?? events.error?.message ?? "O ano lectivo mudou. Actualize a página.");
+      const current = json.periodos as Periodo[];
+      setAnoLetivo(activeYear);
+      setPeriodos(current);
+      setOriginalPeriodos(current);
+      setEventos((events.data as EventoCalendario[]) || []);
     } catch (e) {
-      console.error(e);
-      error("Erro ao carregar dados.");
+      if (request === requestId.current) error(e instanceof Error ? e.message : "Erro ao carregar o calendário.");
     } finally {
-      setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (escolaUuid) loadData();
-  }, [escolaUuid]);
-
-  const handleAnoChange = (id: string) => {
-    setSelectedAnoId(id);
-    loadData(id);
-  };
+    if (escolaUuid) void loadData();
+    return () => { requestId.current++; };
+  }, [escolaUuid, escolaParam]);
 
   // The academic lifecycle owns creation, official calendar application and activation.
   const handleSave = async () => {
-    if (!anoLetivo?.ativo) return;
+    if (!anoLetivo?.ativo || !hasDeadlineChanges || saving || loading) return;
     setSaving(true);
     const tid = toast({ variant: "syncing", title: "A guardar alterações...", duration: 0 });
     try {
@@ -143,9 +149,9 @@ export default function CalendarioConfigPage({ params }: Props) {
       if (!res.ok || !payload?.ok) throw new Error(payload?.error ?? "Erro ao salvar o calendário");
       
       success("Configurações guardadas.");
-      await loadData(selectedAnoId || undefined);
+      await loadData();
     } catch (err) {
-      error("Erro ao guardar.");
+      error(err instanceof Error ? err.message : "Erro ao guardar.");
     } finally {
       dismiss(tid);
       setSaving(false);
@@ -154,7 +160,7 @@ export default function CalendarioConfigPage({ params }: Props) {
 
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!anoLetivo?.id || !anoLetivo.ativo || !escolaUuid) return;
+    if (!anoLetivo?.id || !anoLetivo.ativo || !escolaUuid || loading || saving) return;
     if (anoLetivo.ano >= 2026 &&
         !["FERIADO", "EVENTO_ESCOLA"].includes(newEvent.tipo)) {
       error("Provas, exames e pausas oficiais são definidos pelo calendário do MED.");
@@ -190,25 +196,26 @@ export default function CalendarioConfigPage({ params }: Props) {
   };
 
   const removeEvento = async (id: string) => {
-    if (!anoLetivo?.ativo) return;
+    if (!anoLetivo?.ativo || !escolaUuid || loading || saving) return;
     const selected = eventos.find((event) => event.id === id);
     if (anoLetivo?.ano && anoLetivo.ano >= 2026 && selected?.source_template_id) {
       error("Este evento pertence ao calendário oficial e não pode ser removido.");
       return;
     }
+    const request = requestId.current;
     const ok = await confirm({
       title: "Remover evento",
       message: "Tem certeza que deseja remover este evento do calendário?",
       confirmLabel: "Remover",
       variant: "danger",
     });
-    if (!ok) return;
+    if (!ok || request !== requestId.current) return;
 
     try {
       const { error: err } = await supabase
         .from('calendario_eventos')
         .delete()
-        .eq('id', id);
+        .eq('id', id).eq('escola_id', escolaUuid).eq('ano_letivo_id', anoLetivo.id).select('id').single();
       
       if (err) throw err;
 
@@ -237,56 +244,46 @@ export default function CalendarioConfigPage({ params }: Props) {
             <p className="text-sm text-muted-foreground">Consulta dos períodos lectivos e gestão de eventos da escola.</p>
           </div>
 
-          <div className="flex items-center gap-3">
+          {activeTab === "trimestres" && <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving || loading || !anoLetivo?.ativo}
+              disabled={loading || saving || !anoLetivo?.ativo || !hasDeadlineChanges}
               className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-6 py-2.5 text-sm font-bold text-klasse-gold-900 shadow-sm transition-all hover:brightness-95 disabled:opacity-70"
             >
               {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              {saving ? "A guardar..." : "Guardar prazos"}
+              {saving ? "A guardar..." : "Guardar prazos de lançamento de notas"}
             </button>
-          </div>
+          </div>}
         </div>
 
-        {/* YEAR SELECTOR & TABS */}
+        {/* ACTIVE YEAR & TABS */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border">
           <div className="flex">
             <button 
               onClick={() => setActiveTab('trimestres')}
               className={`px-6 py-3 text-sm font-medium transition-colors border-b-2 ${activeTab === 'trimestres' ? 'border-amber text-amber' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
             >
-              Trimestres e Pesos
+              Trimestres e prazos
             </button>
             <button 
               onClick={() => setActiveTab('eventos')}
               className={`px-6 py-3 text-sm font-medium transition-colors border-b-2 ${activeTab === 'eventos' ? 'border-amber text-amber' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
             >
-              Feriados e Interrupções
+              Eventos escolares
             </button>
           </div>
 
-          <div className="pb-2 sm:pb-0 sm:pr-2 flex items-center gap-2">
-             <select 
-                className="rounded-xl border-border bg-card text-sm font-bold text-foreground focus:border-amber focus:ring-amber disabled:opacity-60"
-                disabled={loading || saving}
-                value={selectedAnoId || ""}
-                onChange={(e) => handleAnoChange(e.target.value)}
-              >
-                {anosDisponiveis.map(a => (
-                  <option key={a.id} value={a.id}>
-                    Ano Lectivo {a.ano}/{a.ano + 1} {a.ativo ? '(Activo)' : ''}
-                  </option>
-                ))}
-              </select>
-
+          <div className="pb-2 sm:pb-0 sm:pr-2 text-sm">
+            {anoLetivo && <span className="font-semibold text-foreground">
+              Ano lectivo {anoLetivo.ano}/{anoLetivo.ano + 1} · Activo
+            </span>}
           </div>
         </div>
 
         <section className="rounded-xl border border-border bg-card p-4">
           <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><Lock className="h-4 w-4" /> Calendário oficial</p>
-          <p className="mt-1 text-xs text-muted-foreground">Datas e pesos definidos pelo calendário lectivo. A escola pode gerir os prazos de notas e os seus eventos no ano activo.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Datas e pesos oficiais definidos pelo KLASSE. Apenas os prazos de lançamento de notas e os eventos próprios da escola podem ser geridos aqui.</p>
         </section>
 
         {loading ? (
@@ -300,26 +297,16 @@ export default function CalendarioConfigPage({ params }: Props) {
                 <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
                   <h3 className="text-sm font-bold text-foreground mb-4 flex items-center gap-2">
                     <Calendar className="h-4 w-4 text-amber" />
-                    Duração Global do Ano Lectivo {anoLetivo?.ano}
+                    Duração do ano lectivo
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-left">
                     <div>
                       <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block text-left">Início Oficial</label>
-                      <input 
-                        type="date"
-                        className="w-full rounded-lg border-border text-sm font-bold"
-                        value={anoLetivo?.data_inicio || ""}
-                        readOnly
-                      />
+                      <p className="text-sm font-semibold text-foreground">{(anoLetivo?.data_inicio || "") ? format(parseISO(anoLetivo?.data_inicio || ""), "dd/MM/yyyy") : "—"}</p>
                     </div>
                     <div>
                       <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block text-left">Término Oficial</label>
-                      <input 
-                        type="date"
-                        className="w-full rounded-lg border-border text-sm font-bold"
-                        value={anoLetivo?.data_fim || ""}
-                        readOnly
-                      />
+                      <p className="text-sm font-semibold text-foreground">{(anoLetivo?.data_fim || "") ? format(parseISO(anoLetivo?.data_fim || ""), "dd/MM/yyyy") : "—"}</p>
                     </div>
                   </div>
                 </div>
@@ -329,7 +316,7 @@ export default function CalendarioConfigPage({ params }: Props) {
                   <div className="bg-muted/50 px-6 py-4 flex justify-between items-center border-b border-border">
                     <div className="flex items-center gap-3">
                       <h3 className="text-sm font-semibold text-foreground">
-                        Configuração dos Trimestres
+                        Trimestres oficiais
                       </h3>
                       {anoLetivo?.ativo ? (
                         <span className="flex items-center gap-1 text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
@@ -360,44 +347,26 @@ export default function CalendarioConfigPage({ params }: Props) {
                         
                         <div className="md:col-span-2">
                           <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Início</label>
-                          <input 
-                            type="date"
-                            className="w-full rounded-lg border-border text-xs font-bold"
-                            value={p.data_inicio}
-                            readOnly
-                          />
+                          <p className="text-sm font-semibold text-foreground">{(p.data_inicio) ? format(parseISO(p.data_inicio), "dd/MM/yyyy") : "—"}</p>
                         </div>
 
                         <div className="md:col-span-2">
                           <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Fim</label>
-                          <input 
-                            type="date"
-                            className="w-full rounded-lg border-border text-xs font-bold"
-                            value={p.data_fim}
-                            readOnly
-                          />
+                          <p className="text-sm font-semibold text-foreground">{(p.data_fim) ? format(parseISO(p.data_fim), "dd/MM/yyyy") : "—"}</p>
                         </div>
 
                         <div className="md:col-span-2">
                           <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block">Peso na Nota</label>
-                          <div className="relative">
-                            <input 
-                              type="number" 
-                              className="w-full rounded-lg border-border text-sm font-bold"
-                              value={p.peso ?? ""} 
-                              readOnly
-                            />
-                            <span className="absolute right-3 top-2 text-muted-foreground text-xs">%</span>
-                          </div>
+                          <p className="text-sm font-semibold text-foreground">{p.peso == null ? "—" : `${p.peso}%`}</p>
                         </div>
                         <div className="md:col-span-4">
-                          <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block flex items-center gap-1"><Lock className="h-3 w-3" /> Bloquear Notas</label>
+                          <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block flex items-center gap-1"><Lock className="h-3 w-3" /> Prazo de lançamento de notas (Luanda)</label>
                           <input 
                             type="datetime-local" 
                             className="w-full rounded-lg border-border text-xs"
                             value={toInputDate(p.trava_notas_em)}
-                            disabled={!anoLetivo?.ativo} 
-                            onChange={(e) => setPeriodos(prev => prev.map(item => item.id === p.id ? { ...item, trava_notas_em: e.target.value ? new Date(e.target.value).toISOString() : null } : item))}
+                            disabled={!anoLetivo?.ativo || saving || loading}
+                            onChange={(e) => setPeriodos(prev => prev.map(item => item.id === p.id ? { ...item, trava_notas_em: e.target.value ? new Date(e.target.value + "+01:00").toISOString() : null } : item))}
                           />
                         </div>
                       </div>
@@ -426,7 +395,7 @@ export default function CalendarioConfigPage({ params }: Props) {
                         </div>
                         <button 
                           onClick={() => removeEvento(ev.id)}
-                          disabled={!anoLetivo?.ativo || Boolean(ev.source_template_id)}
+                          disabled={!anoLetivo?.ativo || saving || loading || Boolean(ev.source_template_id)}
                           className="text-muted-foreground hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -439,7 +408,7 @@ export default function CalendarioConfigPage({ params }: Props) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:col-span-2">
                     <button 
                       onClick={() => setIsModalOpen(true)}
-                      disabled={!anoLetivo?.ativo}
+                      disabled={!anoLetivo?.ativo || saving || loading}
                       className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-border p-6 text-muted-foreground hover:border-amber hover:text-amber transition-all"
                     >
                       <Plus className="h-6 w-6 mb-2" />

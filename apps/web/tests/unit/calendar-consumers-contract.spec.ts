@@ -37,9 +37,12 @@ test("Dry-run, course cloning and closing share the canonical source validation"
   assert.match(cloning, /ACADEMIC_CALENDAR_CUTOVER_NOT_READY/);
   assert.match(closing, /readCanonicalCutoverTargetReview/);
   assert.match(closing, /if \(acao === "fechar_ano"\)/);
-  assert.match(closing, /academicYear.ano < 2026/);
+  assert.doesNotMatch(closing, /\.from\("periodos_letivos"\)\s*\.update\(/);
+  assert.match(closing, /cutover_ano_letivo_v3/);
   const legacyClosing = read("app/api/secretaria/fechamento-academico/route.ts");
-  assert.match(legacyClosing, /if \(ano.ano < 2026\)/);
+  assert.match(legacyClosing, /return await runFechamentoOrchestration\(params\)/);
+  assert.doesNotMatch(legacyClosing, /\.from\("periodos_letivos"\)\s*\.update\(/);
+  assert.match(legacyClosing, /\.is\("started_at", null\)/);
 });
 
 test("Onboarding does not reweight official periods and later binds events to courses", () => {
