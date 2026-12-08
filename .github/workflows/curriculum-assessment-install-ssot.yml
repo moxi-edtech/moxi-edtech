@@ -9,6 +9,10 @@ on:
       - "apps/web/src/lib/escola/disciplinas.ts"
       - "apps/web/tests/unit/curriculo-operacao.spec.ts"
       - "supabase/migration_candidates/curriculum_self_service_batch_v1.sql"
+      - "supabase/migration_candidates/curriculum_director_*"
+      - "supabase/ops/tests/curriculum_director_*"
+      - "apps/web/src/app/escola/**/direccao/page.tsx"
+      - "apps/web/src/components/institutional-access/DirectorCurriculumWorkspace.tsx"
       - "supabase/ops/tests/curriculum_self_service_batch_fixture.sql"
       - "supabase/ops/tests/curriculum_self_service_batch_concurrency.sh"
       - "apps/web/src/lib/curriculo/ensureEditableCurriculoForClass.ts"
@@ -122,3 +126,33 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate batch candidate against disposable fixture
         run: bash supabase/ops/tests/curriculum_self_service_batch_concurrency.sh
+
+  director-authority-postgres:
+    name: PostgreSQL 17 · director curriculum authority and evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install exact writer baseline, candidates and test both director roles
+        run: |
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_self_service_batch_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_fixture.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_writer_baseline.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_writer_authority_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_rls_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_assertions.sql
