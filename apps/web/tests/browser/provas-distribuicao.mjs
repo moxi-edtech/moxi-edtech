@@ -16,7 +16,7 @@ try{
    const u=new URL(route.request().url()),q=u.searchParams;
    assert.equal(route.request().method(),"GET","distribution must not edit the approved proof");
    const reply=json=>route.fulfill({json});
-   if(q.get("branding")==="1")return reply({logo:null});
+   if(q.get("branding")==="1")return reply({logo:null,institution:{provincia:null,municipio:null,insignia:null},singlePage:false});
    if(u.pathname.endsWith("/distribuicao")){
     assert.equal(q.get("versao"),"4");
     const mode=q.get("modo"),selected=(q.get("turmas")??"").split(",");
@@ -85,13 +85,13 @@ try{
  const review={...prova,estado:"em_revisao",versao:3,conteudo:[{...prova.conteudo[0],cotacao_cent:2000}]};
  const draft={...review,id:"30000000-0000-4000-8000-000000000009",classe:"9.ª Classe",disciplina:"Matemática",estado:"rascunho"};
  let statusWrites=0;
- const filterRequests=[];let logoReads=0;
+ const filterRequests=[];let logoReads=0;let logoAvailable=false;
  const png="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAAT0lEQVR4nO3PQRHAIADAMMAIQpCE//9cbHddoqCd+57xJ+vrgLcZrjNcZ7jOcJ3hOsN1husM1xmuM1xnuM5wneE6w3WG6wzXGa4zXGe47gEClwEVK6MyPwAAAABJRU5ErkJggg==";
  await adminPage.route(/\/api\/escola\/[^/]+\/provas(?:\/[^?]*)?(?:\?.*)?$/,async route=>{
   const q=new URL(route.request().url()).searchParams;
   assert.equal(q.get("aprovadas"),null,"financial admin must not be reduced to print-only");
   if(route.request().method()==="POST"){const body=route.request().postDataJSON();assert.equal(body.id,draft.id);assert.equal(body.versao,draft.versao);assert.equal(body.acao,"submeter");assert.deepEqual(Object.keys(body).sort(),["acao","id","versao"]);statusWrites++;draft.estado="em_revisao";draft.versao++;return route.fulfill({json:{prova:draft}});}
-  if(q.get("branding")==="1")return route.fulfill({json:{logo:++logoReads>1?png:null}});
+  if(q.get("branding")==="1"){logoReads++;return route.fulfill({json:{logo:logoAvailable?png:null,institution:{provincia:null,municipio:null,insignia:null},singlePage:false}});}
   if(q.has("professores"))return route.fulfill({json:{items:[]}});
   const matches=(skip)=>[review,draft].filter(p=>q.get("historico")!=="1"&&q.get("estado")!=="arquivada"&&["classe","disciplina","estado","trimestre"].every(k=>k===skip||!q.has(k)||String(p[k])===q.get(k)));
   if(q.has("faceta")){const k=q.get("faceta");const values=[...new Set(matches(k).map(p=>String(k==="ano"?p.ano_lectivo:p[k]??"")).filter(Boolean))];return route.fulfill({json:{items:values.map(value=>({value,label:value}))}});}
@@ -156,10 +156,31 @@ try{
  await adminDialog.getByRole("button",{name:"Alterar estado: Matemática — Em revisão",exact:true}).waitFor();
  assert.equal(statusWrites,1,"row status uses the existing mutation endpoint");
  await adminDialog.getByRole("row").filter({hasText:"Física"}).getByRole("button",{name:"Consultar",exact:true}).click();
- await adminDialog.getByRole("button",{name:"Recarregar logótipo",exact:true}).click();
+ const retryImage=adminDialog.getByRole("button",{name:"Recarregar imagem",exact:true});
+ await retryImage.waitFor({state:"visible"});
+ const unavailable=adminDialog.getByRole("status").filter({hasText:"Imagem institucional indisponível."});
+ await unavailable.waitFor({state:"visible"});
  const preview=adminDialog.frameLocator('iframe[title="Pré-visualização A4 da prova"]');
- await preview.locator("img.school-logo").waitFor();
- assert.equal(await preview.locator("img.school-logo").evaluate(async img=>{await img.decode();return img.naturalWidth>0;}),true);
+ await preview.locator(".paper").waitFor();
+ assert.equal(await preview.locator("img.school-logo").count(),0,"no image before successful recovery");
+ assert.ok(logoReads>0,"initial branding request reached API");
+ const readsBeforeRetry=logoReads;
+ const writesBeforeRetry=statusWrites;
+ logoAvailable=true;
+ const retried=adminPage.waitForResponse(r=>r.request().method()==="GET"&&new URL(r.url()).searchParams.get("branding")==="1");
+ await retryImage.click();
+ const recovered=await retried;
+ assert.ok(recovered.ok(),"branding retry succeeds");
+ assert.equal((await recovered.json()).logo,png,"retry returns the school raster");
+ assert.ok(logoReads>readsBeforeRetry,"retry makes a new branding request");
+ const schoolLogo=preview.getByRole("img",{name:"Logótipo da escola",exact:true});
+ await schoolLogo.waitFor({state:"visible"});
+ assert.equal(await preview.locator("img.school-logo").count(),1,"one recovered school logo");
+ assert.equal(await schoolLogo.getAttribute("src"),png,"non-quarterly proof uses school logo");
+ assert.equal(await schoolLogo.evaluate(async img=>{await img.decode();const box=img.getBoundingClientRect();return img.naturalWidth>0&&img.naturalHeight>0&&box.width>0&&box.height>0;}),true,"recovered raster is decoded and visible");
+ await unavailable.waitFor({state:"hidden"});
+ await retryImage.waitFor({state:"hidden"});
+ assert.equal(statusWrites,writesBeforeRetry,"branding recovery does not mutate the proof");
  await adminDialog.getByRole("button",{name:"Publicar prova",exact:true}).waitFor();
  await adminDialog.getByText("Cotação completa.",{exact:true}).waitFor();
  assert.equal(await adminDialog.getByRole("button",{name:"Publicar prova",exact:true}).isEnabled(),true);

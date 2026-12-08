@@ -3,7 +3,6 @@ import { supabaseServer } from '@/lib/supabaseServer'
 import { recordAuditServer } from '@/lib/audit'
 import { isSuperAdminRole } from '@/lib/auth/requireSuperAdminAccess'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
-import { buildResetPasswordEmail, sendMail } from '@/lib/mailer'
 import { PayloadLimitError, readJsonWithLimit } from '@/lib/http/readJsonWithLimit'
 
 const SUPER_ADMIN_USERS_RESET_PASSWORD_MAX_JSON_BYTES = 64 * 1024 // 64KB
@@ -101,33 +100,11 @@ export async function POST(request: Request) {
 
     const origin = new URL(request.url).origin
     const redirectTo = `${origin}/reset-password`
-    let sentViaResend = false
-    try {
-      const linkDataRaw = await callAuthAdminJob(request, 'generateLink', {
-        type: 'recovery',
-        email,
-        options: { redirectTo },
-      })
-      const linkData = linkDataRaw as { properties?: { hashed_token?: string | null } } | null
-      const tokenHash = linkData?.properties?.hashed_token
-      if (typeof tokenHash === 'string' && /^[a-zA-Z0-9_-]{32,256}$/.test(tokenHash)) {
-        const resetUrl = new URL(origin === 'https://app.klasse.ao' ? 'https://auth.klasse.ao/reset-password' : redirectTo)
-        resetUrl.hash = new URLSearchParams({ token_hash: tokenHash }).toString()
-        const mail = buildResetPasswordEmail({ resetUrl: resetUrl.toString(), expiresEm: '1 hora' })
-        const sent = await sendMail({ to: email, subject: mail.subject, html: mail.html, text: mail.text })
-        sentViaResend = sent.ok
-      }
-    } catch {
-      sentViaResend = false
-    }
-
-    if (!sentViaResend) {
-      const { error } = await s.auth.resetPasswordForEmail(email, {
-        redirectTo,
-      })
-      if (error) {
-        return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
-      }
+    // One issuer for recovery e-mails: Supabase Auth with the configured institutional SMTP.
+    // Do not generate a second recovery token or bypass the hosted recovery template.
+    const { error } = await s.auth.resetPasswordForEmail(email, { redirectTo })
+    if (error) {
+      return NextResponse.json({ ok: false, error: 'Não foi possível solicitar o link de recuperação.' }, { status: 400 })
     }
 
     recordAuditServer({
@@ -139,7 +116,7 @@ export async function POST(request: Request) {
       details: { email },
     }).catch(() => null)
 
-    return NextResponse.json({ ok: true, sentViaResend, tempPassword: null })
+    return NextResponse.json({ ok: true, sentViaResend: false, tempPassword: null })
   } catch (error) {
     if (error instanceof PayloadLimitError) {
       return NextResponse.json(

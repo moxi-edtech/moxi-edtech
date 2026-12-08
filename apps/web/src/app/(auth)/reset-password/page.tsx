@@ -1,18 +1,20 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabaseClient";
+import { readRecoveryFragment, RECOVERY_TOKEN_HASH_PATTERN } from "@/lib/auth/recovery-fragment";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Check, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2, KeyRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
-type Status = "loading" | "confirm-link" | "ready" | "invalid";
+type Status = "loading" | "ready" | "invalid";
 
 export default function ResetPasswordPage() {
   const supabase = useMemo(() => createClient(), []);
   const [status, setStatus] = useState<Status>("loading");
+  const recoveryToken = useRef<string | null>(null);
   const [email, setEmail] = useState<string>("");
   const [nextPwd, setNextPwd] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -22,30 +24,29 @@ export default function ResetPasswordPage() {
   const [showPwd, setShowPwd] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
-  const confirmRecoveryLink = async () => {
-    const token_hash = new URLSearchParams(window.location.hash.slice(1)).get("token_hash");
-    if (!token_hash || loading) return;
-    setLoading(true);
-    window.history.replaceState(null, "", window.location.pathname);
-    try {
-      const result = await fetch("/api/auth/recovery/verify", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token_hash }), cache: "no-store",
-      });
-      if (result.ok) { window.location.replace("/reset-password"); return; }
-      setStatus("invalid");
-    } catch { setStatus("invalid"); }
-    finally { setLoading(false); }
-  };
+  const redirectWithSettledSession = useCallback(async () => {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
+    }
+
+    window.location.replace("/redirect");
+  }, [supabase]);
 
   useEffect(() => {
-    let unsub: (() => void) | null = null;
-    let timeout: NodeJS.Timeout | null = null;
-
-    if (new URLSearchParams(window.location.hash.slice(1)).has("token_hash")) {
-      setStatus("confirm-link");
+    // Fragments are not sent in HTTP requests. A scanner visiting the page cannot redeem this token.
+    const fragment = readRecoveryFragment(window.location.hash);
+    if (fragment.present) {
+      recoveryToken.current = fragment.token ?? "";
+      window.history.replaceState(window.history.state, "", "/reset-password?recovery=1");
+    }
+    if (recoveryToken.current !== null || new URLSearchParams(window.location.search).has("recovery")) {
+      setStatus(recoveryToken.current && RECOVERY_TOKEN_HASH_PATTERN.test(recoveryToken.current) ? "ready" : "invalid");
       return;
     }
+    let unsub: (() => void) | null = null;
+    let timeout: NodeJS.Timeout | null = null;
 
     const resolveSession = async () => {
       const { data } = await supabase.auth.getSession();
@@ -116,24 +117,39 @@ export default function ResetPasswordPage() {
 
     try {
       setLoading(true);
+      const token = recoveryToken.current;
       const rotationResponse = await fetch("/api/auth/password-rotation", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "recovery", next: nextPwd }), cache: "no-store",
+        body: JSON.stringify(token ? { mode: "recovery", next: nextPwd, tokenHash: token } : { mode: "recovery", next: nextPwd }), cache: "no-store",
       });
       const rotation = await rotationResponse.json();
-      if (!rotationResponse.ok || !rotation.reauthenticate) {
-        if (rotation.passwordChanged) {
-          await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
-          setStatus("invalid");
-        }
-        setError(rotation.error || "Não foi possível alterar a senha.");
+      if (!rotationResponse.ok) { setError(rotation.error || "Não foi possível alterar a senha."); return; }
+      if (token) {
+        if (rotation.reauthenticate !== true) { setError("Não foi possível confirmar a alteração."); return; }
+        recoveryToken.current = null;
+        // Clear browser cookies only; the server revokes the recovered account, not any unrelated browser identity.
+        setOk(rotation.revocationConfirmed ? "Senha definida com sucesso." : "Senha alterada. Entre novamente para confirmar o acesso.");
+        await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+        window.location.replace("/login");
         return;
       }
-      await fetch("/api/auth/logout", { method: "POST" });
+      if (!rotation.notRequired || rotation.sessionStale) {
+        await fetch("/api/auth/logout", { method: "POST" });
+        window.location.replace("/login");
+        return;
+      }
+      const { error: updErr } = await supabase.auth.updateUser({ password: nextPwd });
+      if (updErr) {
+        setError(updErr.message);
+        return;
+      }
+
       setOk("Senha definida com sucesso.");
-      window.location.replace("/login");
+      window.setTimeout(() => {
+        void redirectWithSettledSession();
+      }, 400);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError("Não foi possível alterar a senha. Tente novamente.");
     } finally {
       setLoading(false);
     }
@@ -155,14 +171,6 @@ export default function ResetPasswordPage() {
                 <Loader2 className="mx-auto h-7 w-7 animate-spin text-klasse-green dark:text-klasse-green-300" aria-hidden="true" />
                 <h1 id="reset-title" className="text-lg font-semibold">A verificar o link...</h1>
               </div>
-            ) : status === "confirm-link" ? (
-              <div className="space-y-5">
-                <h1 id="reset-title" className="text-2xl font-semibold tracking-tight text-klasse-green">Recuperar acesso</h1>
-                <Button type="button" fullWidth tone="gold" loading={loading} disabled={loading} onClick={confirmRecoveryLink} className="h-12 font-semibold">
-                  <KeyRound size={16} /> Continuar
-                </Button>
-                <Link href="/login" className="block text-center text-sm text-muted-foreground">Voltar ao login</Link>
-              </div>
             ) : status === "invalid" ? (
               <div className="space-y-5">
                 <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
@@ -170,7 +178,6 @@ export default function ResetPasswordPage() {
                 </div>
                 <div className="space-y-2">
                   <h1 id="reset-title" className="text-2xl font-semibold tracking-tight">Link inválido ou expirado</h1>
-                  {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 </div>
                 <Button asChild fullWidth tone="gold" className="h-12 font-semibold">
                   <Link href="/forgot-password"><KeyRound size={16} /> Solicitar novo link</Link>

@@ -1,0 +1,238 @@
+export type SetupBadges = {
+  ano_letivo_ok?: boolean;
+  periodos_ok?: boolean;
+  avaliacao_ok?: boolean;
+  curriculo_draft_ok?: boolean;
+  curriculo_published_ok?: boolean;
+  turmas_ok?: boolean;
+};
+
+export type OperationalReadiness = {
+  ok?: boolean;
+  ano_letivo?: number | null;
+  summary?: {
+    school_status_ok?: boolean;
+    onboarding_setup_ok?: boolean;
+    academico_ok?: boolean;
+    financeiro_ok?: boolean;
+    equipe_ok?: boolean;
+    horarios_ok?: boolean;
+    portais_ok?: boolean;
+    operational_ok?: boolean;
+  };
+  badges?: Record<string, boolean | undefined>;
+  metrics?: Record<string, number | null | undefined>;
+  blockers?: Array<{
+    code?: string;
+    area?: string;
+    severity?: string;
+    title?: string;
+    detail?: string;
+    fix_cta?: { label?: string; href?: string };
+  }>;
+};
+
+export type SetupStepKey =
+  | "ano_letivo_ok"
+  | "periodos_ok"
+  | "avaliacao_ok"
+  | "curriculo_published_ok"
+  | "turmas_ok";
+
+export const SETUP_STEPS: ReadonlyArray<{ key: SetupStepKey; label: string }> = [
+  { key: "ano_letivo_ok", label: "Ano lectivo" },
+  { key: "periodos_ok", label: "Calendário" },
+  { key: "avaliacao_ok", label: "Avaliação" },
+  { key: "curriculo_published_ok", label: "Currículos publicados" },
+  { key: "turmas_ok", label: "Turmas" },
+];
+
+export type SetupStepSummary = {
+  completed: number;
+  total: number;
+  steps: Array<{ key: SetupStepKey; label: string; ok: boolean }>;
+};
+
+/** Academic configuration is a fixed checklist, never a proxy for operational readiness. */
+export function setupStepSummary(badges?: SetupBadges): SetupStepSummary {
+  const steps = SETUP_STEPS.map((step) => ({ ...step, ok: badges?.[step.key] === true }));
+  return { completed: steps.filter((step) => step.ok).length, total: steps.length, steps };
+}
+
+export function setupProgressFromBadges(badges?: SetupBadges) {
+  const { completed, total } = setupStepSummary(badges);
+  return Math.round((completed / total) * 100);
+}
+
+export type OperationalAreaKey = "academico" | "financeiro" | "equipe" | "horarios" | "portais";
+
+type OperationalSummaryKey = keyof NonNullable<OperationalReadiness["summary"]>;
+
+export const OPERATIONAL_AREAS: ReadonlyArray<{
+  key: OperationalAreaKey;
+  label: string;
+  summaryKey: OperationalSummaryKey;
+}> = [
+  { key: "academico", label: "Académico", summaryKey: "academico_ok" },
+  { key: "financeiro", label: "Financeiro", summaryKey: "financeiro_ok" },
+  { key: "equipe", label: "Equipa", summaryKey: "equipe_ok" },
+  { key: "horarios", label: "Horários", summaryKey: "horarios_ok" },
+  { key: "portais", label: "Portais", summaryKey: "portais_ok" },
+];
+
+export type OperationalAreaState = { key: OperationalAreaKey; label: string; ok: boolean | null };
+
+/** `null` means the readiness payload did not report that area — never render it as success. */
+export function operationalAreaStates(readiness?: OperationalReadiness | null): OperationalAreaState[] {
+  return OPERATIONAL_AREAS.map((area) => {
+    const value = readiness?.summary?.[area.summaryKey];
+    return { key: area.key, label: area.label, ok: typeof value === "boolean" ? value : null };
+  });
+}
+
+export type SetupBlocker = NonNullable<OperationalReadiness["blockers"]>[number];
+
+export function mergeSetupBlockers(setup: SetupBlocker[] = [], operational: SetupBlocker[] = []): SetupBlocker[] {
+  const blockers = new Map<string, SetupBlocker>();
+  for (const blocker of [...setup, ...operational]) {
+    const key = blocker.code || (blocker.title ?? "") + ":" + (blocker.detail ?? "");
+    blockers.set(key, { ...blockers.get(key), ...blocker });
+  }
+  return [...blockers.values()];
+}
+
+const SEVERITY_ORDER: Record<string, number> = {
+  critical: 0,
+  p0: 0,
+  high: 1,
+  p1: 1,
+  medium: 2,
+  low: 3,
+  info: 4,
+};
+
+export function setupBlockerSeverityLabel(severity?: string): string | null {
+  switch ((severity ?? "").toLowerCase()) {
+    case "p0":
+    case "critical":
+      return "Crítica";
+    case "p1":
+    case "high":
+      return "Alta";
+    case "medium":
+      return "Média";
+    case "low":
+      return "Baixa";
+    case "info":
+      return "Informativa";
+    default:
+      return null;
+  }
+}
+
+/** Stable severity-first ordering; unknown severities stay in their original order at the end. */
+export function sortSetupBlockers(blockers: SetupBlocker[] = []): SetupBlocker[] {
+  return blockers
+    .map((blocker, index) => ({ blocker, index }))
+    .sort((a, b) => {
+      const rankA = SEVERITY_ORDER[(a.blocker.severity ?? "").toLowerCase()] ?? 5;
+      const rankB = SEVERITY_ORDER[(b.blocker.severity ?? "").toLowerCase()] ?? 5;
+      return rankA - rankB || a.index - b.index;
+    })
+    .map(({ blocker }) => blocker);
+}
+
+export const SETUP_BLOCKER_AREA_LABELS: Record<string, string> = {
+  lifecycle: "Ciclo de vida",
+  academico: "Académico",
+  financeiro: "Financeiro",
+  equipe: "Equipa",
+  horarios: "Horários",
+  portais: "Portais",
+  alunos: "Alunos",
+};
+
+const AREA_ORDER = ["lifecycle", "academico", "financeiro", "equipe", "horarios", "portais", "alunos"];
+
+export function setupBlockerAreaLabel(area?: string): string {
+  return (area && SETUP_BLOCKER_AREA_LABELS[area]) || "Geral";
+}
+
+export type SetupBlockerGroup = { area: string; label: string; items: SetupBlocker[] };
+
+export function groupSetupBlockersByArea(blockers: SetupBlocker[] = []): SetupBlockerGroup[] {
+  const groups = new Map<string, SetupBlocker[]>();
+  for (const blocker of blockers) {
+    const area = blocker.area || "geral";
+    groups.set(area, [...(groups.get(area) ?? []), blocker]);
+  }
+  const rank = (area: string) => {
+    const index = AREA_ORDER.indexOf(area);
+    return index === -1 ? AREA_ORDER.length : index;
+  };
+  return [...groups.entries()]
+    .sort(([areaA], [areaB]) => rank(areaA) - rank(areaB))
+    .map(([area, items]) => ({ area, label: setupBlockerAreaLabel(area), items }));
+}
+
+export type SetupBlockerOwner = "escola" | "klasse";
+
+const KLASSE_OWNED_BLOCKERS = new Set(["SCHOOL_STATUS_BLOCKED", "PORTAL_ALUNO_DISABLED"]);
+
+/** Who can actually unblock it: the school, or the KLASSE platform team. */
+export function setupBlockerOwner(blocker: SetupBlocker): SetupBlockerOwner {
+  return blocker.code && KLASSE_OWNED_BLOCKERS.has(blocker.code) ? "klasse" : "escola";
+}
+
+export function isSchoolOperational(readiness?: OperationalReadiness | null): boolean {
+  return readiness?.ok === true && readiness.summary?.operational_ok === true;
+}
+
+/** Advisory findings do not make a school unready; all unknown findings remain pending. */
+export function isSetupAdvisory(blocker: SetupBlocker): boolean {
+  return blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING";
+}
+
+const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {
+  STUDENTS_MISSING: { title: "Alunos por matricular", detail: "Pode registar ou importar os alunos quando estiver pronto para iniciar as matrículas." },
+  PORTAL_ALUNO_DISABLED: { title: "Portal dos alunos desactivado", detail: "A equipa KLASSE deve confirmar a disponibilização do portal." },
+  TEAM_ADMIN_MISSING: { title: "Administrador por associar", detail: "Associe um utilizador responsável pela administração da escola." },
+  TEAM_TEACHER_CONSISTENCY: { title: "Atribuições dos professores por rever", detail: "Confirme os professores e as disciplinas atribuídas." },
+  ACADEMIC_PERIODS_INVALID: { title: "Calendário por rever", detail: "Confirme as datas, os pesos e o fecho das notas." },
+  ACADEMIC_COURSES_MISSING: { title: "Cursos e classes por configurar" },
+  ACADEMIC_TURMAS_INVALID: { title: "Turmas por regularizar", detail: "Confirme as turmas e as disciplinas associadas." },
+  FINANCE_CONFIG_MISSING: { title: "Regras de cobrança por configurar", detail: "Defina as datas de pagamento e as regras financeiras da escola." },
+  FINANCE_IBAN_MISSING: { title: "Dados bancários em falta", detail: "Indique o IBAN da escola." },
+  TEAM_TEACHERS_MISSING: { title: "Professores por registar", detail: "Registe os professores da escola." },
+  HORARIOS_PUBLISH_MISSING: { title: "Horários por publicar", detail: "Publique os horários das turmas." },
+  PORTAL_PROFESSOR_BLOCKED: { title: "Portal dos professores", detail: "Depende do registo e das atribuições dos professores." },
+  FINANCE_ZERO_PRICE_REVIEW: { title: "Propinas gratuitas por confirmar", detail: "Confirme quais ofertas são gratuitas." },
+  FINANCE_PRICING_MISSING: { title: "Propinas por definir", detail: "Defina os valores e as datas de pagamento em falta." },
+  ACADEMIC_CURRICULUM_UNPUBLISHED: { title: "Currículos por publicar", detail: "Confirme os currículos em falta para este ano lectivo." },
+  ACADEMIC_OFFER_CURRICULUM_MISSING: { title: "Currículos em falta nas turmas" },
+  NO_CURRICULO_PUBLISHED: { title: "Currículos por publicar" },
+  NO_CURRICULO_DRAFT: { title: "Currículos por configurar", detail: "Configure os currículos em falta." },
+  ACADEMIC_ROOMS_REVIEW: { title: "Salas por associar (opcional)" },
+  FINANCE_START_PENDING: { title: "Início das cobranças" },
+  ONBOARDING_NOT_FINISHED: { title: "Configuração inicial por concluir", detail: "Conclua a configuração inicial da escola." },
+  HORARIOS_SLOTS_MISSING: { title: "Tempos de aula por definir", detail: "Defina os tempos e intervalos dos turnos." },
+};
+export function schoolFacingBlocker(blocker: SetupBlocker): SetupBlocker {
+  const copy = blocker.code ? SCHOOL_LANGUAGE[blocker.code] : undefined;
+  return copy ? { ...blocker, ...copy } : blocker;
+}
+
+/** UI only: ignore a stale draft warning if this same year's published coverage is confirmed.
+ * Do not suppress any warning about missing published coverage or actual disciplines. */
+export function schoolStatusFindings(badges?: SetupBadges, setup: SetupBlocker[] = [], readiness?: OperationalReadiness | null) {
+  const findings = sortSetupBlockers(mergeSetupBlockers(setup, readiness?.blockers))
+    .filter(item => !(item.code === "NO_CURRICULO_DRAFT" && badges?.curriculo_published_ok === true))
+    .map(schoolFacingBlocker);
+  const pending = findings.filter(item => !isSetupAdvisory(item));
+  const portalIndex = pending.findIndex(item=>item.code==="PORTAL_PROFESSOR_BLOCKED");
+  if (portalIndex >= 0 && pending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY")) {
+    const [dependent] = pending.splice(portalIndex,1);
+    pending.push(dependent);
+  }
+  return { pending, advisory: findings.filter(isSetupAdvisory) };
+}

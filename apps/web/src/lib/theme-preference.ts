@@ -9,7 +9,7 @@ export function resolveDarkTheme(value: ThemePreference, systemDark: boolean): b
 }
 
 /** The student/teacher portals remain light-only until their theme UI is supported. */
-export const LIGHT_ONLY_PORTAL_PATH_PATTERN = /^(?:\/(?:aluno|professor)|\/escola\/[^/]+\/(?:aluno|professor))(?:\/|$)/;
+export const LIGHT_ONLY_PORTAL_PATH_PATTERN = /^(?:\/escolas\/[^/]+\/?$|\/(?:aluno|professor)|\/escola\/[^/]+\/(?:aluno|professor))(?:\/|$)/;
 
 export function isLightOnlyPortalPath(pathname: string | null | undefined): boolean {
   return LIGHT_ONLY_PORTAL_PATH_PATTERN.test(pathname ?? "");

@@ -1,129 +1,63 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createRouteClient } from "@/lib/supabase/route-client";
-import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { requireRoleInSchool } from "@/lib/authz";
-import { applyKf2ListInvariants } from "@/lib/kf2";
+import { loadSchoolSetup } from "@/lib/api/loadSchoolSetup";
+import { authenticateSetupRequest, resolveSetupAccess } from "@/lib/api/setupAccess";
+import { instrumentSupabaseClient, withRequestTelemetry } from "@/lib/perf/requestTelemetry";
 
-export async function GET(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  const { id: escolaId } = await context.params;
-  try {
-    const url = new URL(req.url);
-    const anoParam = url.searchParams.get("ano");
-    const supabase = await createRouteClient();
+type RouteContext = { params: Promise<{ id: string }> };
 
-    let user: { id: string } | null = null;
+export const GET = withRequestTelemetry<RouteContext>(
+  "setup/state",
+  async (req, context, telemetry) => {
+    const { id: escolaId } = await context.params;
     try {
-      const { data: auth, error: authError } = await supabase.auth.getUser();
-      if (authError) {
-        const status = (authError as { status?: number }).status;
-        if (status === 400 || status === 401) {
-          return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-        }
-        return NextResponse.json({ ok: false, error: authError.message }, { status: 401 });
+      const url = new URL(req.url);
+      const anoParam = url.searchParams.get("ano");
+      const supabase = instrumentSupabaseClient(await createRouteClient(), telemetry);
+
+      telemetry.count("auth");
+      const auth = await telemetry.measure("auth", () => authenticateSetupRequest(supabase));
+      if (!auth.ok) return auth.response;
+
+      const access = await telemetry.measure("access", () => resolveSetupAccess({
+        supabase,
+        user: auth.user,
+        requestedEscolaId: escolaId,
+        route: "/api/escola/[id]/admin/setup/state",
+      }));
+      if (!access.ok) return access.response;
+
+      const loaded = await telemetry.measure("loader", () =>
+        loadSchoolSetup(supabase, access.escolaId, anoParam, telemetry));
+      if (!loaded.ok) return NextResponse.json({ ok: false, error: loaded.error }, { status: loaded.status });
+      const { anoLetivo, state: data, operationalReadiness, readinessUnavailable, progress: completionPercent, onboardingFinalizado, needsAcademicSetup } = loaded;
+      if (anoLetivo === null) {
+        return NextResponse.json({ ok: true, data: {
+          escola_id: access.escolaId, stage: "SETUP_EMPTY", ano_letivo: null, completion_percent: 0,
+          onboarding_finalizado: onboardingFinalizado, needs_academic_setup: needsAcademicSetup,
+          badges: {}, next_action: { key: "CONFIGURE_ANO_LETIVO", label: "Configurar ano letivo", href: "/admin/configuracoes/calendario" },
+          blockers: [{ code: "ACADEMIC_YEAR_MISSING", title: "Ano letivo por configurar", severity: "critical" }],
+          operational_readiness: null, operational_readiness_unavailable: false,
+        } });
       }
-      user = auth?.user ? { id: auth.user.id } : null;
-    } catch {
-      return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
+
+      return NextResponse.json({
+        ok: true,
+        data: {
+          ...data,
+          escola_id: access.escolaId,
+          ano_letivo: anoLetivo,
+          completion_percent: completionPercent,
+          onboarding_finalizado: onboardingFinalizado,
+          needs_academic_setup: needsAcademicSetup,
+          operational_readiness: operationalReadiness,
+          operational_readiness_unavailable: readinessUnavailable,
+        },
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Erro inesperado";
+      console.error("Erro ao consultar setup:", msg);
+      return NextResponse.json({ ok: false, error: "Erro ao consultar configuração da escola." }, { status: 500 });
     }
-
-    if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-
-    const userEscolaId = await resolveEscolaIdForUser(supabase as any, user.id, escolaId);
-    if (!userEscolaId) {
-      return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
-    }
-
-    const roleCheck = await requireRoleInSchool({
-      supabase: supabase as any,
-      escolaId: userEscolaId,
-      roles: ["admin_escola", "secretaria", "admin", "staff_admin", "admin_financeiro"],
-    });
-    if (roleCheck.error) return roleCheck.error;
-
-    const { data: escolaRow, error: escolaError } = await (supabase as any)
-      .from('escolas')
-      .select('onboarding_finalizado, needs_academic_setup')
-      .eq('id', userEscolaId)
-      .maybeSingle();
-    if (escolaError) {
-      return NextResponse.json({ ok: false, error: escolaError.message }, { status: 500 });
-    }
-
-    const onboardingFinalizado = Boolean(escolaRow?.onboarding_finalizado);
-    const needsAcademicSetup =
-      typeof escolaRow?.needs_academic_setup === "boolean"
-        ? escolaRow.needs_academic_setup
-        : !onboardingFinalizado;
-
-    let anoLetivo = anoParam ? Number(anoParam) : null;
-    if (!anoLetivo) {
-      let activeYearQuery = (supabase as any)
-        .from('anos_letivos')
-        .select('ano')
-        .eq('escola_id', userEscolaId)
-        .eq('ativo', true)
-
-      activeYearQuery = applyKf2ListInvariants(activeYearQuery, {
-        defaultLimit: 1,
-        order: [{ column: 'created_at', ascending: false }],
-      })
-
-      const { data: activeYear } = await activeYearQuery.maybeSingle();
-      anoLetivo = activeYear?.ano ?? null;
-    }
-
-    if (!anoLetivo) {
-      return NextResponse.json({ ok: false, error: "Ano letivo ativo não encontrado" }, { status: 400 });
-    }
-
-    const { data, error } = await (supabase as any).rpc('get_setup_state', {
-      p_escola_id: userEscolaId,
-      p_ano_letivo: anoLetivo,
-    });
-
-    if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-    }
-
-    const { data: operationalReadiness, error: operationalError } = await (supabase as any).rpc(
-      'get_school_operational_readiness',
-      {
-        p_escola_id: userEscolaId,
-        p_ano_letivo: anoLetivo,
-      }
-    );
-
-    if (operationalError) {
-      return NextResponse.json({ ok: false, error: operationalError.message }, { status: 500 });
-    }
-
-    const badges = data?.badges ?? {};
-    const setupSteps = [
-      Boolean(badges.ano_letivo_ok),
-      Boolean(badges.periodos_ok),
-      Boolean(badges.avaliacao_ok),
-      Boolean(badges.curriculo_published_ok),
-      Boolean(badges.turmas_ok),
-    ];
-    const completionPercent = Math.round(
-      (setupSteps.filter(Boolean).length / setupSteps.length) * 100
-    );
-
-    return NextResponse.json({
-      ok: true,
-      data: {
-        ...data,
-        completion_percent: completionPercent,
-        onboarding_finalizado: onboardingFinalizado,
-        needs_academic_setup: needsAcademicSetup,
-        operational_readiness: operationalReadiness,
-      },
-    });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "Erro inesperado";
-    return NextResponse.json({ ok: false, error: msg }, { status: 500 });
-  }
-}
+  },
+);

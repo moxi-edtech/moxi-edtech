@@ -9,6 +9,16 @@ on:
       - "apps/web/src/app/page.tsx"
       - "apps/web/src/app/auth-recover/route.ts"
       - "apps/web/src/lib/auth/**"
+      - "apps/web/src/components/session/SessionLockProvider.tsx"
+      - "apps/web/src/components/aluno/layout/AlunoHeader.tsx"
+      - "apps/web/src/app/(portal-aluno)/aluno/AlunoLayoutClient.tsx"
+      - "apps/web/src/components/layout/klasse/Topbar.tsx"
+      - "apps/web/src/app/(auth)/reset-password/page.tsx"
+      - "apps/web/src/app/(auth)/forgot-password/page.tsx"
+      - "apps/web/src/app/api/auth/password-rotation/route.ts"
+      - "apps/web/src/app/api/super-admin/users/reset-password/route.ts"
+      - "apps/web/tests/unit/password-rotation-guard.spec.ts"
+      - "supabase/templates/**"
       - "apps/web/src/lib/audit/**"
       - "apps/web/src/lib/auditClient.ts"
       - "apps/web/src/app/api/audit/route.ts"
@@ -46,6 +56,8 @@ jobs:
             tests/unit/auth-refresh-recovery.spec.ts \
             tests/unit/auth-revoked-session-integration.spec.ts \
             tests/unit/auth-cookie-session-contract.spec.ts \
+            tests/unit/password-rotation-guard.spec.ts \
+            tests/unit/auth-idle-session-policy.spec.ts \
             tests/unit/fuzz-auth-login.spec.ts
       - name: Super Admin privileged routes and actions contracts
         run: node --test apps/web/tests/unit/super-admin-health-authorization.spec.mjs

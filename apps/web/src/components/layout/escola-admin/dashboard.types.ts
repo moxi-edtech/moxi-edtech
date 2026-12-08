@@ -88,7 +88,7 @@ export type DashboardCharts = {
   alunosPorMes: number[];
   pendentesPorMes?: number[];
   inadimplentesPorMes?: number[];
-  pagamentos:   PagamentosResumo;
+  pagamentos?:  PagamentosResumo;
   pagamentosValores?: {
     pago: number;
     pendente: number;

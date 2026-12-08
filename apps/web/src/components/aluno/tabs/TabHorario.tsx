@@ -3,9 +3,10 @@ import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh"
 
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Clock, Calendar, FileCheck } from "lucide-react";
+import { Calendar, FileCheck } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { TimetableLessonRow } from "@/components/shared/TimetableLessonRow";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { TableSkeleton } from "@/components/feedback/FeedbackSystem";
 
@@ -251,7 +252,7 @@ export function TabHorario({ dailyOnly = false, snapshot, children }: {
                 key={dia.id}
                 type="button"
                 aria-pressed={activeDay === dia.id}
-                aria-label={dia.nome.slice(0,3)}
+                aria-label={dia.nome}
                 onClick={() => setActiveDay(dia.id)}
                 className={`min-h-11 min-w-0 rounded-xl px-1 py-2 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring transition-colors ${
                   activeDay === dia.id
@@ -259,44 +260,21 @@ export function TabHorario({ dailyOnly = false, snapshot, children }: {
                     : "bg-card text-foreground border border-border hover:bg-muted"
                 }`}
               >
-                {dia.nome}
+                <span className="sm:hidden">{dia.nome.slice(0,3)}</span><span className="hidden sm:inline">{dia.nome}</span>
               </button>
             ))}
           </div>
 
-          {/* Lista de Aulas */}
-          <div className="space-y-3">
+          {/* Lista de aulas em leitura, sem acções de edição. */}
+          <div className="overflow-hidden rounded-xl border border-border divide-y divide-border">
             {slotsPorDia.map((slot) => {
               const aula = getAssignment(slot.id);
-              
-              if (slot.is_intervalo) {
-                return (
-                  <div key={slot.id} className="relative flex items-center gap-4 py-2">
-                    <div className="flex-shrink-0 w-12 text-[10px] font-bold text-muted-foreground uppercase">
-                      {slot.inicio}
-                    </div>
-                    <div className="flex-grow border-t border-dashed border-border" />
-                    <div className="bg-muted/40 px-3 py-0.5 rounded-full text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-                      Intervalo
-                    </div>
-                    <div className="flex-grow border-t border-dashed border-border" />
-                  </div>
-                );
-              }
-
-              return (
-                <AcaoRapidaCard key={slot.id} dashboardCompact mobileCompact
-                  icon={<Clock className="h-4 w-4" />} unavailable={!aula}
-                  label={aula?.disciplina || "Sem aula agendada"}
-                  sublabel={[slot.inicio + " – " + slot.fim, aula?.professor, aula?.sala].filter(Boolean).join(" · ")} />
-              );
+              return <TimetableLessonRow key={slot.id} start={slot.inicio} end={slot.fim}
+                title={slot.is_intervalo ? "Intervalo" : aula?.disciplina || "Sem aula agendada"}
+                interval={slot.is_intervalo} empty={!slot.is_intervalo && !aula}
+                detail={slot.is_intervalo ? undefined : [aula?.professor, aula?.sala].filter(Boolean).join(" · ")} />;
             })}
-
-            {slotsPorDia.length === 0 && (
-              <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-                Nenhuma aula agendada para este dia.
-              </div>
-            )}
+            {slotsPorDia.length === 0 && <p className="bg-card p-4 text-sm text-muted-foreground">Nenhuma aula agendada para este dia.</p>}
           </div>
         </div>
       ))}

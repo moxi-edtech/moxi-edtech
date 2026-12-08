@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import SignOutButton from "@/components/auth/SignOutButton";
-import { ChevronDown, UserCircle2 } from "lucide-react";
+import { ChevronDown, Settings, UserCircle2 } from "lucide-react";
+import LockScreenButton from "@/components/session/LockScreenButton";
+import { requestSessionConfig } from "@/components/session/SessionLockProvider";
 
 type Educando = { id: string; nome: string };
 
@@ -76,6 +78,22 @@ export function AlunoHeader({
                   </select>
                 </div>
               )}
+              <LockScreenButton
+                label="Bloquear ecrã"
+                className="flex min-h-11 w-full items-center justify-start gap-2 rounded-xl px-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
+              />
+              <button
+                type="button"
+                onClick={(event) => {
+                  const menu = event.currentTarget.closest("details");
+                  if (menu) menu.open = false;
+                  requestSessionConfig();
+                }}
+                className="flex min-h-11 w-full items-center justify-start gap-2 rounded-xl px-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
+              >
+                <Settings className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                Preferências de sessão
+              </button>
               <SignOutButton
                 label="Sair"
                 title="Sair da conta"

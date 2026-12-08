@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { Plus, Trash2, School, Users, Info, Loader2 } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { useToast } from "@/components/feedback/FeedbackSystem";
+import { useOfflineStatus } from "@/hooks/useOfflineStatus";
+import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 
 interface Sala {
   id: string;
@@ -19,6 +20,10 @@ interface StepSalasProps {
 }
 
 export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps) {
+  const { online } = useOfflineStatus();
+  const confirm = useConfirm();
+  const mutation = useRef(false);
+  const [loadError, setLoadError] = useState(false);
   const [salas, setSalas] = useState<Sala[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -27,13 +32,14 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
   const { success, error } = useToast();
 
   const fetchSalas = async () => {
-    setLoading(true);
+    setLoading(true); setLoadError(false);
     try {
       const res = await fetch(`/api/escolas/${escolaId}/salas`);
       const json = await res.json();
-      if (json.ok) setSalas(json.items || []);
+      if (!res.ok || !json.ok || !Array.isArray(json.items)) throw new Error("Falha ao consultar salas.");
+      setSalas(json.items);
     } catch (e) {
-      error("Falha ao carregar salas.");
+      setLoadError(true); error("Falha ao carregar salas.");
     } finally {
       setLoading(false);
     }
@@ -45,12 +51,15 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nome.trim() || saving) return;
+    if (nome.trim().length < 2 || mutation.current || saving || loading || loadError || !online) return;
+    if (capacidade && (!Number.isInteger(Number(capacidade)) || Number(capacidade) < 1)) { error("Informe uma capacidade válida."); return; }
+    mutation.current = true;
 
     setSaving(true); onBusyChange?.(true);
     try {
       const res = await fetch(`/api/escolas/${escolaId}/salas`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           nome: nome.trim(),
           capacidade: capacidade ? parseInt(capacidade) : null,
@@ -58,7 +67,7 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
         }),
       });
       const json = await res.json();
-      if (json.ok) {
+      if (res.ok && json.ok && json.item) {
         setSalas(prev => [...prev, json.item]);
         setNome("");
         setCapacidade("");
@@ -69,20 +78,22 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
     } catch (e) {
       error("Erro na requisição.");
     } finally {
-      setSaving(false); onBusyChange?.(false);
+      mutation.current = false; setSaving(false); onBusyChange?.(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (saving || !window.confirm("Deseja realmente remover esta sala?")) return;
+    if (mutation.current || saving || loading || loadError || !online) return;
+    mutation.current = true;
     setSaving(true); onBusyChange?.(true);
-    
+
     try {
+      if (!(await confirm({ title: "Remover sala?", message: "A remoção pode afectar os horários que utilizam esta sala.", confirmLabel: "Remover sala", variant: "danger" }))) return;
       const res = await fetch(`/api/escolas/${escolaId}/salas?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
       const json = await res.json();
-      if (json.ok) {
+      if (res.ok && json.ok) {
         setSalas(prev => prev.filter(s => s.id !== id));
         success("Sala removida.");
       } else {
@@ -90,102 +101,23 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
       }
     } catch (e) {
       error("Erro na requisição.");
-    } finally { setSaving(false); onBusyChange?.(false); }
+    } finally { mutation.current = false; setSaving(false); onBusyChange?.(false); }
   };
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="flex items-center gap-4 mb-8">
-        <div className="p-4 rounded-2xl bg-card shadow-sm border border-border">
-          <School className="h-8 w-8 text-amber" />
-        </div>
-        <div>
-          <h2 className="text-xl font-black text-foreground tracking-tight">Ambientes e Salas</h2>
-          <p className="text-sm text-muted-foreground">Cadastre as salas de aula, laboratórios e outros espaços.</p>
-        </div>
+    <section className="space-y-4">
+      <div><h2 className="text-base font-semibold text-foreground">Salas</h2><p className="text-sm text-muted-foreground">As salas são opcionais.</p></div>
+      {!online && <p role="status" className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Sem ligação. A gestão de salas requer internet.</p>}
+      <form onSubmit={handleAdd} className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
+        <label className="text-sm font-medium">Nome da sala<input type="text" required disabled={saving} value={nome} onChange={e=>setNome(e.target.value)} placeholder="Ex.: Sala 01" className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
+        <label className="text-sm font-medium">Capacidade<input type="number" min={1} step={1} disabled={saving} value={capacidade} onChange={e=>setCapacidade(e.target.value)} placeholder="Opcional" className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"/></label>
+        <Button type="submit" tone="gold" disabled={loading||loadError||!online||nome.trim().length<2} loading={saving}><Plus size={16}/> Adicionar sala</Button>
+      </form>
+      <div className="rounded-xl border border-border bg-card">
+        <h3 className="border-b border-border px-4 py-3 text-sm font-semibold">Salas registadas {!loading&&!loadError&&"("+salas.length+(salas.length===50?"+":"")+")"}</h3>
+        {loading ? <p role="status" className="p-4 text-sm text-muted-foreground">A carregar salas…</p> : loadError ? <div role="alert" className="p-4 text-sm">Não foi possível consultar as salas. <button type="button" onClick={()=>void fetchSalas()} className="font-medium underline">Tentar novamente</button></div> : salas.length===0 ? <p className="p-4 text-sm text-muted-foreground">Nenhuma sala registada.</p> : <ul className="divide-y divide-border">{salas.map(sala=><li key={sala.id} className="flex items-center justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="break-words text-sm font-medium">{sala.nome}</p>{sala.capacidade!=null&&<p className="text-xs text-muted-foreground">{sala.capacidade} lugares</p>}</div><button type="button" disabled={saving||!online} onClick={()=>void handleDelete(sala.id)} className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs text-destructive disabled:opacity-50"><Trash2 size={16}/> Remover</button></li>)}</ul>}
       </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Formulário de Cadastro */}
-        <div className="bg-card rounded-3xl border border-border p-6 shadow-sm">
-          <h3 className="text-sm font-black uppercase tracking-widest text-muted-foreground mb-6">Nova Sala</h3>
-          <form onSubmit={handleAdd} className="space-y-4">
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5 ml-1">Nome da Sala</label>
-              <input
-                type="text"
-                value={nome}
-                onChange={e => setNome(e.target.value)}
-                placeholder="Ex: Sala 01, Lab de Química..."
-                className="w-full rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm font-bold focus:border-amber focus:outline-none focus:ring-4 focus:ring-amber/10 transition-all"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-1.5 ml-1">Capacidade (Opcional)</label>
-              <input
-                type="number"
-                value={capacidade}
-                onChange={e => setCapacidade(e.target.value)}
-                placeholder="Ex: 30"
-                className="w-full rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm font-bold focus:border-amber focus:outline-none focus:ring-4 focus:ring-amber/10 transition-all"
-              />
-            </div>
-            <Button type="submit" tone="gold" className="w-full h-12 font-black gap-2" loading={saving}>
-              <Plus className="w-5 h-5" /> Adicionar Sala
-            </Button>
-          </form>
-        </div>
-
-        {/* Listagem */}
-        <div className="flex flex-col gap-4">
-          <h3 className="text-sm font-black uppercase tracking-widest text-muted-foreground mb-2">Salas Cadastradas ({salas.length})</h3>
-          
-          {loading ? (
-            <div className="flex flex-col gap-3">
-              {[1, 2, 3].map(i => <div key={i} className="h-16 w-full rounded-2xl bg-muted animate-pulse" />)}
-            </div>
-          ) : salas.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-border p-10 text-center">
-              <School className="h-10 w-10 text-muted-foreground mx-auto mb-4" />
-              <p className="text-sm font-bold text-muted-foreground">Nenhuma sala cadastrada ainda.</p>
-            </div>
-          ) : (
-            <div className="space-y-3 max-h-[300px] overflow-y-auto pr-2 scrollbar-thin">
-              {salas.map(sala => (
-                <div key={sala.id} className="group flex items-center justify-between p-4 rounded-2xl bg-card border border-border hover:border-amber/50 transition-all shadow-sm">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-muted flex items-center justify-center">
-                      <School className="h-5 w-5 text-muted-foreground" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-foreground">{sala.nome}</p>
-                      {sala.capacidade && (
-                        <p className="text-[10px] font-black text-muted-foreground uppercase tracking-widest flex items-center gap-1">
-                          <Users className="w-3 h-3" /> {sala.capacidade} alunos
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <button 
-                    disabled={saving} onClick={() => handleDelete(sala.id)}
-                    className="p-2 text-muted-foreground hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-all"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="mt-4 p-4 rounded-2xl bg-blue-50/50 border border-blue-100 flex items-start gap-3">
-            <Info className="h-5 w-5 text-blue-500 shrink-0 mt-0.5" />
-            <p className="text-[11px] font-medium text-blue-700 leading-relaxed">
-              Dica: Cadastrar as salas agora permite que o sistema valide automaticamente conflitos de espaço durante a montagem do quadro.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
+      <div className="flex justify-end"><Button type="button" variant="outline" disabled={saving} onClick={onComplete}>Voltar aos tempos</Button></div>
+    </section>
   );
 }

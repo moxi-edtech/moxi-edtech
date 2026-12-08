@@ -48,8 +48,8 @@ test("pending and overdue cards use the same active academic year and cash over 
   const data = source("components/layout/escola-admin/EscolaAdminDashboardData.tsx");
   const kpi = source("components/layout/escola-admin/KpiSection.tsx");
   const dashboard = source("components/layout/escola-admin/EscolaAdminDashboardContent.tsx");
-  assert.match(data, /mensalidadesPendentes: pagamentosResumo\.pendente/);
-  assert.match(data, /mensalidadesInadimplentes: pagamentosResumo\.inadimplente/);
+  assert.match(data, /mensalidadesPendentes: pagamentosResumo\?\.pendente \?\? 0/);
+  assert.match(data, /mensalidadesInadimplentes: pagamentosResumo\?\.inadimplente \?\? 0/);
   assert.match(kpi, /Não vencidas · ano activo/);
   assert.match(dashboard, /hasMetaReceita && rawPercentualReceita > 100/);
   assert.match(dashboard, /dívidas antigas, adiantamentos ou serviços/);
@@ -59,7 +59,12 @@ test("financial status failures do not masquerade as zero", () => {
   const data = source("components/layout/escola-admin/EscolaAdminDashboardData.tsx");
   const kpi = source("components/layout/escola-admin/KpiSection.tsx");
   const focus = source("components/layout/escola-admin/OperationalFocusSection.tsx");
-  assert.match(data, /mensalidadesStatusDisponivel = !mensalidadesStatusResult\.error/);
+  assert.match(data, /summarizeMensalidadesStatus\(\s*mensalidadesStatusResult, anoLetivoResult\.data\?\.ano != null && !anoLetivoResult\.error/);
+  assert.match(data, /mensalidadesStatusDisponivel = pagamentosResumo !== null/);
+  assert.match(data, /pagamentos: pagamentosResumo \?\? undefined/);
+  const helper = source("lib/dashboard-mensalidades.ts");
+  assert.match(helper, /if \(result\.error \|\| !Array\.isArray\(result\.data\) \|\| !hasActiveYear\) return null/);
+  assert.match(source("components/layout/escola-admin/ChartsSection.tsx"), /Indicadores indisponíveis/);
   assert.match(kpi, /propinasDisponiveis \? op\.mensalidadesPendentes : undefined/);
   assert.match(kpi, /propinasDisponiveis \? op\.mensalidadesInadimplentes : undefined/);
   assert.match(focus, /mensalidadesStatusDisponivel === false \? null/);

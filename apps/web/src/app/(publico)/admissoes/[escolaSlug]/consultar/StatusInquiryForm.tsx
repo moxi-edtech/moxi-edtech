@@ -148,7 +148,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
       setBasicData(data.data);
       setStep('challenge');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Erro ao buscar candidatura");
+      setError(err instanceof Error ? err.message : "Não foi possível consultar o pedido");
     } finally {
       setLoading(false);
     }
@@ -371,17 +371,17 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
 
       <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
         {/* Header Dinâmico */}
-        <div className={`p-8 text-white transition-colors duration-500 ${step === 'vault' ? 'bg-emerald-600' : 'bg-slate-900'}`}>
+        <div className="p-6 sm:p-8 bg-[var(--school-primary)] text-[var(--school-primary-fg)] transition-colors">
           <div className="flex items-center gap-4">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10">
               {step === 'vault' ? <ShieldCheck size={28} /> : <Search size={24} />}
             </div>
             <div>
               <h2 className="text-2xl font-black tracking-tight">
-                {step === 'vault' ? 'Área da Candidatura' : 'Consultar Inscrição'}
+                {step === 'vault' ? 'Pedido de matrícula' : 'Consultar pedido de matrícula'}
               </h2>
               <p className="text-white/60 text-sm">
-                {step === 'vault' ? 'Acompanhe seu processo e documentos' : 'Acompanhe o estado da sua candidatura'}
+                {step === 'vault' ? 'Acompanhe o seu processo e documentos' : 'Acompanhe o estado do seu pedido de matrícula'}
               </p>
             </div>
           </div>
@@ -619,7 +619,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
                 </div>
               )}
 
-              {/* Ações da Área da Candidatura */}
+              {/* Ações da Pedido de matrícula */}
               <div className="grid gap-6">
                 {/* 0. Enviar Comprovativo (Prioridade se aguardando pagamento) */}
                 {vault.status === 'aguardando_pagamento' && (

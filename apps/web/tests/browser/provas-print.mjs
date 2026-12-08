@@ -91,7 +91,7 @@ try{
  console.log("A4 browser smoke passed; pages:",doc.getPageCount());
  const one={matricula_id:"b0000000-0000-4000-8000-000000000001",turma_id:"80000000-0000-4000-8000-000000000001",turma:"ESG-8ª Classe-T-Z",letra:"A",curso:"Ensino Geral",turno:"M",sala:"12",nome:"Estudante ALFA",numero_processo:"P-001",numero_chamada:1};
  const two={...one,matricula_id:"b0000000-0000-4000-8000-000000000002",nome:"Estudante BETA",numero_processo:"P-002",numero_chamada:2};
- await page.setContent(provaHtml({...base,tipo_prova:"trimestral",conteudo},"Escola de teste",{nonce:"browser-batch",recipients:[one,two],logo}),{waitUntil:"load"});
+ await page.setContent(provaHtml({...base,tipo_prova:"trimestral",conteudo},"Escola de teste",{nonce:"browser-batch",recipients:[one,two],logo,institution:{provincia:"Luanda",municipio:"Cazenga",insignia:logo}}),{waitUntil:"load"});
  const batch=await page.pdf({preferCSSPageSize:true,printBackground:true});
  const batchDoc=await PDFDocument.load(batch);
  const batchPath="apps/web/visual-evidence/provas/lote-nominal.pdf";
@@ -112,6 +112,49 @@ try{
  assert.equal(pages.filter(p=>p.includes("Estudante ALFA")).length,1);
  assert.equal(pages.filter(p=>p.includes("Estudante BETA")).length,1);
  console.log("Nominal copies start on separate pages:",nextPage+1,"total:",pages.length);
+ // Physical page contract for Curtume: two students, two complete A4 pages.
+ const compactProof={...base,tipo_prova:"trimestral",apresentacao:"espacosa",conteudo:[
+  {tipo:"discursiva",texto:"Define energia.",linhas:2},
+  {tipo:"escolha",texto:"Qual é a unidade de energia?",linhas:0,alternativas:["Watt","Joule","Newton","Pascal"]},
+  {tipo:"discursiva",texto:"Justifica a resposta final.",linhas:2}
+ ]};
+ const official={provincia:"Luanda",municipio:"Cazenga",insignia:logo};
+ await page.emulateMedia({media:"screen"});
+ await page.setContent(provaHtml(compactProof,"Complexo Escolar Privado Adventista de Curtume",{singlePage:true,nonce:"curtume",institution:official,recipients:[one,two]}),{waitUntil:"load"});
+ assert.equal(await page.locator(".single-page").count(),2);
+ assert.equal(await page.locator(".paper").first().getAttribute("data-layout"),"compacta");
+ await page.waitForFunction(()=>document.getElementById("fit-notice").dataset.fitChecked==="true"&&document.getElementById("fit-notice").hidden);
+ // Chromium honours explicit screen emulation even for page.pdf(); use physical print styles.
+ await page.emulateMedia({media:"print"});
+ assert.equal(await page.locator(".controls").isVisible(),false);
+ assert.equal(await page.locator(".paper").first().evaluate(el=>getComputedStyle(el).minHeight),"0px");
+ const compactPdf=await page.pdf({preferCSSPageSize:true,printBackground:true});
+ const compactPath="apps/web/visual-evidence/provas/curtume-pagina-unica.pdf";
+ await writeFile(compactPath,compactPdf);
+ assert.equal((await PDFDocument.load(compactPdf)).getPageCount(),2);
+ const compactPages=checkFooters(compactPath);
+ for(const [i,p] of compactPages.entries()){
+  assert.match(p,i===0?/Estudante ALFA/:/Estudante BETA/);
+  assert.match(p,/ADMINISTRAÇÃO MUNICIPAL DO CAZENGA/);
+  assert.match(p,/Justifica a resposta final/);
+ }
+ await page.emulateMedia({media:"screen"});
+ await page.setViewportSize({width:390,height:844});
+ await page.setContent(provaHtml(compactProof,"Complexo Escolar Privado Adventista de Curtume",{singlePage:true,nonce:"curtume-mobile",institution:official,recipients:[one,two]}),{waitUntil:"load"});
+ await page.waitForFunction(()=>document.getElementById("fit-notice").dataset.fitChecked==="true"&&document.getElementById("fit-notice").hidden);
+ await page.evaluate(()=>{window.__printed=false;window.print=()=>{window.__printed=true;};});
+ await page.getByRole("button",{name:"Imprimir / Guardar PDF"}).click();
+ assert.equal(await page.evaluate(()=>window.__printed),true,"mobile uses the same A4 print geometry");
+ await page.setViewportSize({width:1024,height:900});
+ await page.setContent(provaHtml({...compactProof,conteudo},"Curtume",{singlePage:true,nonce:"overflow",institution:official}),{waitUntil:"load"});
+ await page.waitForFunction(()=>document.getElementById("fit-notice").dataset.fitChecked==="true"&&!document.getElementById("fit-notice").hidden);
+ await page.evaluate(()=>{window.__printed=false;window.print=()=>{window.__printed=true;};});
+ await page.getByRole("button",{name:"Imprimir / Guardar PDF"}).click();
+ assert.equal(await page.evaluate(()=>window.__printed),false,"overflow cannot open normal print dialog");
+ await page.emulateMedia({media:"print"});
+ const overflowPdf=await page.pdf({preferCSSPageSize:true,printBackground:true});
+ assert.ok((await PDFDocument.load(overflowPdf)).getPageCount()>1,"native pagination preserves oversized content without clipping");
+ await page.emulateMedia({media:"print"});
  // Borderline fixture: the automatic profile fits seven two-line questions on one
  // A4 page without reducing the writing area; spacious presentation flows naturally.
  const fit=Array.from({length:7},(_,i)=>({tipo:"discursiva",texto:"Questão "+(i+1)+". Define energia.",linhas:2}));

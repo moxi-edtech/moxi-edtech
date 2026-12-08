@@ -10,6 +10,7 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const escolaParam = searchParams.get("escolaId");
+    const alertsOnly = searchParams.get("view") === "alerts";
 
     const supabase = await supabaseServerTyped<any>();
     const { data: auth } = await supabase.auth.getUser();
@@ -33,6 +34,7 @@ export async function GET(req: Request) {
 
     const { data, error } = await supabase.rpc("get_secretaria_produtividade_hoje", {
       p_escola_id: escolaId,
+      ...(alertsOnly ? { p_include_activity: false } : {}),
     });
 
     if (error) {
