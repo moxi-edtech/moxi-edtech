@@ -61,7 +61,7 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
     canManageSecretaries = !membershipError && canManageSchoolSecretaries(membershipRole);
     if (!membershipError && membershipRole) {
       const rollover = await getAcademicYearRolloverState(supabase, resolvedId, membershipRole);
-      showAcademicYearRollover = rollover.shouldOpenWizard;
+      showAcademicYearRollover = Boolean(rollover.activeYear && rollover.shouldOpenWizard);
     }
   }
   return { status: escola.status, isSuperAdmin: false, canManageConnect, canManageSecretaries, showAcademicYearRollover };
