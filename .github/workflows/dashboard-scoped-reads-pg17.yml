@@ -26,6 +26,20 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Guard authorised PR 608 incremental-only scope
+        if: github.event.pull_request.number == 608
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          migration=supabase/migrations/20280127000600_dashboard_scoped_reads.sql
+          changed=$(git diff --name-status "$BASE_SHA...$HEAD_SHA" -- supabase/migrations/)
+          test "$changed" = "$(printf 'A\t%s' "$migration")"
+          echo "9256fdfb631a3b6831b086413ec20ef8a20bc6939e829f4100746dcdc6ed949a  $migration" | sha256sum -c -
       - name: Incremental migration and RLS parity
         env:
           PGPASSWORD: fixture
