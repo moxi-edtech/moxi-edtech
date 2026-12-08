@@ -341,7 +341,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
         throw new Error(data?.error || "Erro ao processar inscrição");
       }
 
-      if (!data?.protocolo) throw new Error("A candidatura foi processada, mas não recebemos o protocolo. Consulte a candidatura antes de reenviar.");
+      if (!data?.protocolo) throw new Error("O pedido de matrícula foi processado, mas não recebemos o protocolo. Consulte o pedido antes de reenviar.");
       setProtocolo(data.protocolo);
       setSubmissionStatus(typeof data.status === "string" ? data.status : null);
       setSuccess(true);
@@ -354,7 +354,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
         ? "O envio demorou mais do que o esperado. Seus dados continuam guardados; verifique sua conexão e tente novamente."
         : err instanceof Error
           ? err.message
-          : "Não foi possível enviar a candidatura. Seus dados continuam guardados.");
+          : "Não foi possível enviar o pedido de matrícula. Os seus dados continuam guardados.");
     } finally {
       window.clearTimeout(timeout);
       setLoading(false);
@@ -367,14 +367,14 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
         <div className="mb-6 flex h-24 w-24 items-center justify-center rounded-[2rem] bg-emerald-50 text-emerald-700 shadow-[0_24px_60px_rgba(15,76,49,0.14)]">
           <CheckCircle2 size={48} />
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Candidatura recebida</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Pedido de matrícula recebido</h1>
         {submissionStatus === "lista_espera" ? (
           <p className="mt-4 max-w-xl text-lg font-medium leading-relaxed text-muted-foreground">
-            Obrigado, <span className="font-bold">{formData.nome_completo}</span>. A classe selecionada está lotada no momento, mas sua candidatura entrou para a <b>Lista de Espera</b>.
+            Obrigado, <span className="font-bold">{formData.nome_completo}</span>. A classe seleccionada está lotada de momento, mas o seu pedido entrou para a <b>Lista de Espera</b>.
           </p>
         ) : (
           <p className="mt-4 max-w-xl text-lg font-medium leading-relaxed text-muted-foreground">
-            Obrigado, <span className="font-bold">{formData.nome_completo}</span>. {isPreCandidatura ? "Sua pré-candidatura foi registrada com sucesso." : "Sua intenção de matrícula foi registrada com sucesso."}
+            Obrigado, <span className="font-bold">{formData.nome_completo}</span>. {isPreCandidatura ? "A sua pré-inscrição foi registada com sucesso." : "O seu pedido de matrícula foi registado com sucesso."}
           </p>
         )}
 
@@ -388,7 +388,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
               className="flex items-center justify-center gap-2 rounded-xl bg-[var(--school-accent)] px-6 py-3 text-sm font-semibold text-[var(--school-accent-fg)] transition hover:brightness-95"
             >
               <ShieldCheck size={18} />
-              Acompanhar candidatura
+              Acompanhar pedido
             </Link>
             <p className="mt-4 text-[11px] text-muted-foreground leading-relaxed italic">
               * Guarde este código para acompanhar o status da sua vaga.
@@ -403,7 +403,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
               <p className="text-sm font-black text-foreground">O que acontece agora?</p>
               <p className="mt-1 text-xs font-medium leading-relaxed text-muted-foreground">
                 {isPreCandidatura
-                  ? "A secretaria analisará seu interesse e entrará em contato quando o próximo período de admissões estiver preparado."
+                  ? "A secretaria analisará o seu pedido e entrará em contacto quando o próximo período de matrículas estiver preparado."
                   : <>A secretaria analisará seus dados. Se aprovado, você receberá uma <b>Reserva de Vaga</b> e poderá enviar o comprovativo de pagamento diretamente por aqui.</>}
               </p>
             </div>
@@ -414,7 +414,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
           onClick={() => window.location.reload()}
           className="mt-12 text-sm font-bold text-muted-foreground hover:text-muted-foreground underline underline-offset-4"
         >
-          Iniciar outra candidatura
+          Iniciar outro pedido
         </button>
       </div>
     );
@@ -425,26 +425,26 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
       <div id="admissao-formulario" className="mx-auto max-w-2xl overflow-hidden rounded-xl border border-border bg-card shadow-sm">
         <div className="bg-[var(--school-primary)] px-5 py-4 text-[var(--school-primary-fg)] sm:px-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-semibold">{isPreCandidatura ? "Pré-candidatura" : "Candidatura"} · {config.ano_letivo?.ano || "Ano lectivo"}</p>
+            <p className="text-sm font-semibold">{isPreCandidatura ? "Pré-inscrição" : "Pedido de matrícula"} · {config.ano_letivo?.ano || "Ano lectivo"}</p>
             <p className="text-xs font-medium">Etapa {step} de {TOTAL_STEPS}</p>
           </div>
-          <ol aria-label="Progresso da candidatura" className="mt-3 flex gap-1.5">
+          <ol aria-label="Progresso do pedido de matrícula" className="mt-3 flex gap-1.5">
             {stepLabels.map((label, i) => <li key={label} aria-current={step === i + 1 ? "step" : undefined} className="h-1.5 flex-1 rounded-full" style={{ backgroundColor: theme.primaryForeground, opacity: step >= i + 1 ? 1 : 0.25 }}><span className="sr-only">{label}</span></li>)}
           </ol>
         </div>
         <div className="flex items-center justify-between gap-3 px-5 pt-5 sm:px-8">
           <p className="text-xs font-medium text-muted-foreground">{stepLabels[step - 1]}</p>
-          <Link href={`/admissoes/${encodeURIComponent(config.escola.slug)}/consultar`} prefetch={false} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--school-heading)] hover:underline"><Search size={14} /> Consultar candidatura</Link>
+          <Link href={`/admissoes/${encodeURIComponent(config.escola.slug)}/consultar`} prefetch={false} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--school-heading)] hover:underline"><Search size={14} /> Consultar pedido</Link>
         </div>
         {hasDraft && step === 1 && (
           <div className="bg-amber-50 px-8 py-4 border-b border-amber-100 flex items-center justify-between gap-4 flex-wrap">
-            <p className="text-sm text-amber-800 font-medium">Tem uma candidatura por concluir.</p>
+            <p className="text-sm text-amber-800 font-medium">Tem um pedido de matrícula por concluir.</p>
             <button
               type="button"
               onClick={handleRestoreDraft}
               className="text-xs font-bold text-amber-900 bg-amber-200/50 hover:bg-amber-200 px-4 py-2 rounded-lg transition"
             >
-              Retomar candidatura
+              Retomar pedido
             </button>
           </div>
         )}
@@ -476,7 +476,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
               </div>
               <fieldset className="space-y-3">
                 <legend className="text-sm font-semibold text-foreground">Curso pretendido</legend>
-                {availableCourses.length === 0 ? <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">Não existem cursos disponíveis para candidatura neste momento.</p> : (
+                {availableCourses.length === 0 ? <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">Não existem cursos disponíveis para matrícula neste momento.</p> : (
                   <div className="grid gap-2">
                     {availableCourses.map(course => {
                       const selected = formData.curso_id === course.id;
@@ -519,7 +519,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                   {isPreCandidatura && <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm focus-within:ring-2 focus-within:ring-[var(--school-primary)]"><input type="radio" name="turno" value="" checked={formData.turno === ""} onChange={handleInputChange} className="accent-[var(--school-primary)]" /> Sem preferência</label>}
                 </div>
               </fieldset>}
-              {isPreCandidatura && <p className="rounded-xl bg-muted p-4 text-sm leading-relaxed text-muted-foreground">A pré-candidatura regista o seu interesse. A secretaria entrará em contacto quando as admissões estiverem disponíveis.</p>}
+              {isPreCandidatura && <p className="rounded-xl bg-muted p-4 text-sm leading-relaxed text-muted-foreground">A pré-inscrição regista o seu interesse. A secretaria entrará em contacto quando as matrículas estiverem disponíveis.</p>}
               <div className="border-t border-border pt-4">
                 <button type="button" disabled={Boolean(academicValidation())} onClick={() => { const invalid = academicValidation(); setError(invalid); if (!invalid) nextStep(); }} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[var(--school-accent)] px-5 py-3 text-sm font-semibold text-[var(--school-accent-fg)] hover:brightness-95 disabled:opacity-50">Continuar <ArrowRight size={18} /></button>
               </div>
@@ -803,7 +803,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                   onClick={handleStep3Next}
                   className="flex items-center gap-2 rounded-xl bg-[var(--school-accent)] px-5 py-3 text-sm font-semibold text-[var(--school-accent-fg)] hover:brightness-95 transition"
                 >
-                  Rever candidatura
+                  Rever pedido
                   <ArrowRight size={18} />
                 </button>
               </div>
@@ -865,7 +865,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
 
               <div className="rounded-xl bg-blue-50 p-4 text-xs text-blue-700 flex items-start gap-3">
                 <AlertCircle size={16} className="shrink-0 mt-0.5" />
-                <p>{isPreCandidatura ? "Ao clicar em finalizar, sua pré-candidatura será enviada para a escola. Você receberá um número de protocolo para acompanhamento." : "Ao clicar em finalizar, sua intenção de matrícula será enviada para a escola. Você receberá um número de protocolo para acompanhamento."}</p>
+                <p>{isPreCandidatura ? "Ao finalizar, a sua pré-inscrição será enviada à escola. Receberá um número de protocolo para acompanhamento." : "Ao finalizar, o seu pedido de matrícula será enviado à escola. A matrícula só será efectivada após confirmação da secretaria. Receberá um número de protocolo."}</p>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
@@ -890,7 +890,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                     </>
                   ) : (
                     <>
-                      Submeter candidatura
+                      Submeter pedido de matrícula
                       <CheckCircle2 size={18} />
                     </>
                   )}
@@ -916,7 +916,7 @@ export function AdmissionForm({ config }: { config: AdmissionConfig }) {
                {whatsappNumber && (
                  <>
                    <a
-                     href={`https://wa.me/${whatsappNumber.replace(/\D/g, '')}?text=Olá, estou no portal de admissão da escola ${config.escola.nome} e preciso de ajuda.`}
+                     href={`https://wa.me/${whatsappNumber.replace(/\D/g, '')}?text=Olá, estou no portal de matrículas da escola ${config.escola.nome} e preciso de ajuda.`}
                      target="_blank"
                      rel="noopener noreferrer"
                      className="flex items-center gap-2 rounded-xl bg-green-500 px-6 py-3 text-sm font-bold text-white hover:bg-green-600 transition shadow-lg shadow-green-200"
