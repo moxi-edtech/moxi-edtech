@@ -1,3 +1,4 @@
+import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
 import { readTeacherAssignments } from "@/lib/professor/read-teacher-assignments";
 import { printAssessmentCalendar,parseAssessmentPrintTerm,assessmentPrintError } from "@/lib/academico/assessment-calendar-print-server";
 import { NextResponse } from "next/server";
@@ -241,7 +242,7 @@ export async function GET(req: Request) {
       periodos: ((periodos as PeriodoRow[] | null) ?? [])
         .filter(Boolean)
         .map(({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso }) =>
-          ({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso })),
+          ({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso, prazo_efectivo_em:effectiveGradeDeadline({data_fim,trava_notas_em}) })),
       items,
     });
   } catch (err) {

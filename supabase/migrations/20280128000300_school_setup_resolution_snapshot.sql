@@ -1165,4 +1165,178 @@ BEGIN
 END;
 $function$;
 REVOKE EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) FROM PUBLIC,anon;
+-- Effective ordinary grade deadline, shared by all temporal guards.
+-- The current official upper bound is unchanged: a later configured lock
+-- cannot extend ordinary entry beyond the official end (Luanda midnight).
+-- Pure function: no table access, no elevated privileges or new network reads.
+CREATE FUNCTION public.academic_grade_deadline(p_end date,p_lock timestamptz)
+RETURNS timestamptz LANGUAGE sql IMMUTABLE PARALLEL SAFE SECURITY INVOKER SET search_path='' AS $effective$
+  SELECT CASE WHEN p_end IS NULL THEN NULL
+    ELSE least(((p_end+1)::timestamp AT TIME ZONE 'Africa/Luanda'),p_lock) END;
+$effective$;
+REVOKE ALL ON FUNCTION public.academic_grade_deadline(date,timestamptz) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.academic_grade_deadline(date,timestamptz) TO authenticated,service_role;
+
+CREATE FUNCTION public.academic_grade_window_state(p_start date,p_end date,p_lock timestamptz,p_at timestamptz)
+RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE SECURITY INVOKER SET search_path='' AS $window$
+  SELECT CASE
+    WHEN p_start IS NULL OR p_end IS NULL OR p_start>p_end OR p_at IS NULL THEN 'unconfigured'
+    WHEN (p_at AT TIME ZONE 'Africa/Luanda')::date<p_start THEN 'future'
+    WHEN p_at>=public.academic_grade_deadline(p_end,p_lock)
+      THEN CASE WHEN p_lock IS NOT NULL AND p_lock<=p_at THEN 'locked' ELSE 'past' END
+    ELSE 'current' END;
+$window$;
+REVOKE ALL ON FUNCTION public.academic_grade_window_state(date,date,timestamptz,timestamptz) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.academic_grade_window_state(date,date,timestamptz,timestamptz) TO authenticated,service_role;
+
+-- Transform the actual installed bodies, preserving existing search paths,
+-- ACL, role checks, historical RAA and narrow Curtume documentary exceptions.
+-- Only the known predecessor or the reviewed documentary successor is accepted.
+DO $consumers$
+DECLARE f regprocedure; body text; def text; before_sql text; after_sql text; allowed text[];
+BEGIN
+ FOR f,before_sql,after_sql,allowed IN VALUES
+   ('public.guard_grade_period_source_and_window()'::regprocedure,
+    '(v_today > v.ends OR (v.lock_at IS NOT NULL AND now() >= v.lock_at))',
+     '(public.academic_grade_window_state(v.begins,v.ends,v.lock_at,now()) IN (''past'',''locked''))' ,
+    ARRAY['740ca7d1be36407377a7e41fae646114','cbd33b7d09b6bee44a7e37cdd29f30de']),
+   ('public.block_notas_after_lock_date()'::regprocedure,
+    'SELECT pl.trava_notas_em, a.escola_id, td.turma_id',
+    'SELECT public.academic_grade_deadline(pl.data_fim,pl.trava_notas_em), a.escola_id, td.turma_id',
+    ARRAY['ba77ad4e4fc42bc15ca700e14172d12a','9c2f8f359e4f5914c0dc294cc38a0481']),
+   ('public.guard_notas_when_turma_fechada()'::regprocedure,
+    'SELECT trava_notas_em INTO v_trava',
+    'SELECT public.academic_grade_deadline(data_fim,trava_notas_em) INTO v_trava',
+    ARRAY['eb39da869fec9357dfa83ed6a326b685','0c8f1d71cb99322eb495e03cf748afaf']),
+   ('public.guard_avaliacoes_when_turma_fechada()'::regprocedure,
+    'SELECT trava_notas_em INTO v_trava',
+    'SELECT public.academic_grade_deadline(data_fim,trava_notas_em) INTO v_trava',
+    ARRAY['b61c8ddb77c23b78a9b10567d66bc4bf','8fd9ecaf259609599c00926086a9f313'])
+ LOOP
+   SELECT prosrc,pg_get_functiondef(oid) INTO STRICT body,def FROM pg_proc WHERE oid=f;
+   IF NOT (md5(body)=ANY(allowed)) OR length(body)-length(replace(body,before_sql,''))<>length(before_sql) THEN
+     RAISE EXCEPTION 'ACADEMIC_DEADLINE_CONSUMER_DRIFT: %',f;
+   END IF;
+   def:=replace(def,before_sql,after_sql);
+   IF f='public.guard_grade_period_source_and_window()'::regprocedure THEN
+     def:=replace(def,'pl.id AS period_id, pl.numero AS period_num, pl.ano_letivo_id AS period_year_id,',
+       'pl.id AS period_id, pl.numero AS period_num, pl.ano_letivo_id AS period_year_id, pl.offering_id AS period_offering, t.curso_id AS turma_course,');
+     def:=replace(def,'  IF v.turma_year = 2026 AND (',$scope$
+  IF v.period_offering IS NOT NULL AND (v.turma_year>=2026 OR NOT EXISTS(
+    SELECT 1 FROM public.school_education_offerings o WHERE o.id=v.period_offering
+      AND o.escola_id=NEW.escola_id AND o.course_id=v.turma_course
+  )) THEN RAISE EXCEPTION 'ACADEMIC_PERIOD_SCOPE_MISMATCH' USING ERRCODE='23514'; END IF;
+  IF v.turma_year >= 2026 AND ($scope$);
+   END IF;
+   EXECUTE def;
+ END LOOP;
+ -- The professional assessment routines are candidate migrations in some
+ -- environments. Patch only when installed and matching the inspected body.
+ FOR f,before_sql,after_sql,allowed IN VALUES
+   (to_regprocedure('internal.raa_prepare_stage_v1(uuid,uuid,uuid,uuid)'),
+    '(trava_notas_em IS NULL OR trava_notas_em>now())',
+    '(public.academic_grade_deadline(data_fim,trava_notas_em)>now())',
+    ARRAY['3065004403e53b16c0c9415e159c92e9']),
+   (to_regprocedure('internal.raa_assert_stage_instrument_write_v1(jsonb,uuid,uuid,uuid,integer,integer,text,numeric,numeric)'),
+    '(p.trava_notas_em IS NULL OR p.trava_notas_em>now())',
+    '(public.academic_grade_deadline(p.data_fim,p.trava_notas_em)>now())',
+    ARRAY['604e21a4907120bd85025f955c78292a'])
+ LOOP
+   IF f IS NULL THEN CONTINUE; END IF;
+   SELECT prosrc,pg_get_functiondef(oid) INTO STRICT body,def FROM pg_proc WHERE oid=f;
+   IF NOT (md5(body)=ANY(allowed)) OR length(body)-length(replace(body,before_sql,''))<>length(before_sql) THEN
+     RAISE EXCEPTION 'ACADEMIC_DEADLINE_CONSUMER_DRIFT: %',f;
+   END IF;
+   EXECUTE replace(def,before_sql,after_sql);
+ END LOOP;
+END $consumers$;
+
+-- Closure of one class must not rewrite the shared school deadline.
+-- Retain invoker/RLS and original authority. The ordinary grade window must
+-- have already closed; an early class-specific close needs a separate lock.
+DO $closure$
+DECLARE f regprocedure:='public.fechar_periodo_academico(uuid,uuid,uuid)'::regprocedure; def text; body text;
+BEGIN
+ SELECT prosrc,pg_get_functiondef(oid) INTO STRICT body,def FROM pg_proc WHERE oid=f;
+ IF md5(body)<>'cc24c71c4f2c2c240e0b23d3e40ac446' THEN RAISE EXCEPTION 'ACADEMIC_CLOSURE_CONSUMER_DRIFT'; END IF;
+ def:=replace(def,'IF NOT v_has_permission THEN','IF v_has_permission IS DISTINCT FROM TRUE THEN');
+ def:=replace(def,'  INSERT INTO public.frequencia_status_periodo (',$check$
+  IF v_actor_id IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'ACADEMIC_SESSION_NOT_LIVE' USING ERRCODE='42501';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.turmas t
+    JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=t.escola_id
+    JOIN public.periodos_letivos p ON p.ano_letivo_id=y.id AND p.escola_id=t.escola_id
+    WHERE t.id=p_turma_id AND t.escola_id=v_escola_id AND y.ativo AND y.arquivado_em IS NULL
+      AND p.id=p_periodo_letivo_id AND p.tipo::text='TRIMESTRE' AND p.offering_id IS NULL
+      AND p.data_inicio IS NOT NULL AND p.data_inicio<=p.data_fim
+      AND (y.ano<2026 OR EXISTS(
+        SELECT 1 FROM public.calendario_templates ct JOIN public.calendario_template_items ci ON ci.template_id=ct.id
+        JOIN public.calendarios_oficiais_anos c ON c.ano_base=y.ano
+        WHERE ct.id=p.source_template_id AND ci.id=p.source_item_id AND ct.ano_base=y.ano AND ct.calendario_canonico_ano=y.ano
+          AND ct.is_oficial AND ct.estado='PUBLICADO' AND c.estado='PUBLICADO'
+          AND p.source_version=c.versao_documento AND ct.versao_documento=c.versao_documento
+          AND ci.tipo::text='PERIODO_LETIVO' AND ci.numero=p.numero AND ci.data_inicio=p.data_inicio
+          AND ci.data_fim=p.data_fim AND ci.peso IS NOT DISTINCT FROM p.peso
+          AND ct.data_inicio=c.data_inicio AND ct.data_fim=c.data_fim
+          AND y.data_inicio=c.data_inicio AND y.data_fim=c.data_fim
+      ))
+      AND public.academic_grade_window_state(p.data_inicio,p.data_fim,p.trava_notas_em,now()) IN ('past','locked')
+  ) THEN RAISE EXCEPTION 'ACADEMIC_CLOSURE_WINDOW_NOT_CLOSED' USING ERRCODE='23514'; END IF;
+
+  INSERT INTO public.frequencia_status_periodo ($check$);
+ def:=replace(def,$old$  UPDATE public.periodos_letivos
+  SET trava_notas_em = now()
+  WHERE id = p_periodo_letivo_id AND escola_id = v_escola_id;
+$old$,'');
+ def:=replace(def,'Período fechado para frequências e notas.','Frequências consolidadas após o prazo efectivo de notas.');
+ EXECUTE def;
+END $closure$;
+-- The publication workflow may publish complete evidence before the deadline
+-- or after it; the grade window is not a substitute for its completeness,
+-- curricular, document-source or historical controls.
+CREATE FUNCTION public.guard_academic_publication_period_window()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $publication$
+DECLARE v_turma uuid; v_state text;
+BEGIN
+ IF TG_TABLE_NAME='pautas_oficiais' THEN
+   IF NEW.status NOT IN ('PROCESSING','SUCCESS') THEN RETURN NEW; END IF;
+   v_turma:=NEW.turma_id;
+ ELSE
+   SELECT td.turma_id INTO v_turma FROM public.turma_disciplinas td
+     WHERE td.id=NEW.turma_disciplina_id AND td.escola_id=NEW.escola_id;
+ END IF;
+ SELECT public.academic_grade_window_state(p.data_inicio,p.data_fim,p.trava_notas_em,now()) INTO v_state
+ FROM public.periodos_letivos p
+ JOIN public.turmas t ON t.id=v_turma AND t.escola_id=p.escola_id AND t.session_id=p.ano_letivo_id
+ JOIN public.anos_letivos y ON y.id=p.ano_letivo_id AND y.escola_id=p.escola_id
+ WHERE p.id=NEW.periodo_letivo_id AND p.escola_id=NEW.escola_id AND p.tipo::text='TRIMESTRE'
+   AND (p.offering_id IS NULL OR (y.ano<2026 AND EXISTS(
+     SELECT 1 FROM public.school_education_offerings o WHERE o.id=p.offering_id AND o.escola_id=p.escola_id AND o.course_id=t.curso_id
+   )))
+      AND (y.ano<2026 OR EXISTS(
+        SELECT 1 FROM public.calendario_templates ct JOIN public.calendario_template_items ci ON ci.template_id=ct.id
+        JOIN public.calendarios_oficiais_anos c ON c.ano_base=y.ano
+        WHERE ct.id=p.source_template_id AND ci.id=p.source_item_id AND ct.ano_base=y.ano AND ct.calendario_canonico_ano=y.ano
+          AND ct.is_oficial AND ct.estado='PUBLICADO' AND c.estado='PUBLICADO'
+          AND p.source_version=c.versao_documento AND ct.versao_documento=c.versao_documento
+          AND ci.tipo::text='PERIODO_LETIVO' AND ci.numero=p.numero AND ci.data_inicio=p.data_inicio
+          AND ci.data_fim=p.data_fim AND ci.peso IS NOT DISTINCT FROM p.peso
+          AND ct.data_inicio=c.data_inicio AND ct.data_fim=c.data_fim
+          AND y.data_inicio=c.data_inicio AND y.data_fim=c.data_fim
+      ));
+ IF v_state IS NULL OR v_state IN ('future','unconfigured') THEN
+   RAISE EXCEPTION 'ACADEMIC_PUBLICATION_PERIOD_UNAVAILABLE' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END $publication$;
+REVOKE ALL ON FUNCTION public.guard_academic_publication_period_window() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER trg_guard_pauta_academic_period_window
+ BEFORE INSERT OR UPDATE OF status,periodo_letivo_id,turma_id,escola_id ON public.pautas_oficiais
+ FOR EACH ROW EXECUTE FUNCTION public.guard_academic_publication_period_window();
+CREATE TRIGGER trg_guard_pauta_conclusao_period_window
+ BEFORE INSERT ON public.pauta_conclusoes
+ FOR EACH ROW EXECUTE FUNCTION public.guard_academic_publication_period_window();
+NOTIFY pgrst,'reload schema';
 COMMIT;

@@ -16,6 +16,21 @@ export function schoolCalendarDate(now: Date, timeZone = "Africa/Luanda"): strin
   return [date.year, date.month, date.day].join("-");
 }
 
+/** Exclusive upper bound for the ordinary KLASSE grade window, in Luanda time.
+ * A later configured deadline never silently extends the official trimester.
+ * PostgreSQL remains authoritative for writes. */
+export function effectiveGradeDeadline(period: Pick<GradePeriodRow,"data_fim"|"trava_notas_em">): string | null {
+  if (!period.data_fim || !/^\d{4}-\d{2}-\d{2}$/.test(period.data_fim)) return null;
+  const civil = Date.parse(period.data_fim+"T00:00:00Z");
+  if (!Number.isFinite(civil) || new Date(civil).toISOString().slice(0,10)!==period.data_fim) return null;
+  const midnight = civil-3_600_000;
+  if (!Number.isFinite(midnight)) return null;
+  const end = midnight + 86_400_000;
+  const configured = period.trava_notas_em ? Date.parse(period.trava_notas_em) : end;
+  if (!Number.isFinite(configured)) return null;
+  return new Date(Math.min(end,configured)).toISOString();
+}
+
 export function gradePeriodState(
   period: Pick<GradePeriodRow, "data_inicio" | "data_fim" | "trava_notas_em">,
   now = new Date(),
@@ -25,14 +40,16 @@ export function gradePeriodState(
   const end = period.data_fim;
   if (!start || !end || !/^\d{4}-\d{2}-\d{2}$/.test(start) ||
     !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) return "unconfigured";
+  const effective = effectiveGradeDeadline(period);
+  if (!effective || !Number.isFinite(now.getTime())) return "unconfigured";
+  const today = schoolCalendarDate(now, timeZone);
+  if (today < start) return "future";
   if (period.trava_notas_em) {
     const lock = Date.parse(period.trava_notas_em);
     if (!Number.isFinite(lock)) return "unconfigured";
     if (lock <= now.getTime()) return "locked";
   }
-  const today = schoolCalendarDate(now, timeZone);
-  if (today < start) return "future";
-  if (today > end) return "past";
+  if (timeZone === "Africa/Luanda" ? now.getTime() >= Date.parse(effective) : today > end) return "past";
   return "current";
 }
 

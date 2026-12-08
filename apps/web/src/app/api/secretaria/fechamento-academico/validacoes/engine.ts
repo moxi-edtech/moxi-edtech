@@ -1,3 +1,4 @@
+import { effectiveGradeDeadline, gradePeriodState } from "@/lib/academico/grade-period-context";
 import { randomUUID } from "crypto";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
@@ -42,6 +43,14 @@ export async function executarValidacoesFechamento(params: {
   }
 
   const pendencias: PendenciaFechamento[] = [];
+  if (chosenPeriod) {
+    const estado=gradePeriodState(chosenPeriod);
+    if (estado!=="locked" && estado!=="past") {
+      pendencias.push({id:randomUUID(),regra:"PRAZO_ACADEMICO_ABERTO",severidade:"CRITICAL",
+        mensagem:"O prazo de lançamento deste trimestre ainda não terminou.",pode_excecao:false,
+        detalhe:{periodo_id:chosenPeriod.id,prazo_efectivo_em:effectiveGradeDeadline(chosenPeriod),estado}});
+    }
+  }
 
   const { data: snapshots } = await supabase
     .from("historico_snapshot_locks")

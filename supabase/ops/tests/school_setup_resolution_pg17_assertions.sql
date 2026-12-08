@@ -10,7 +10,7 @@ BEGIN
  -- No offers: price does not produce a spurious blocker.
  j:=klasse_private.school_operational_readiness_core(a,2026,true);
  IF jsonb_array_length(j->'resolution'->'prices')<>0 OR EXISTS(SELECT 1 FROM jsonb_array_elements(j->'blockers') x WHERE x->>'code'='FINANCE_PRICING_MISSING') THEN RAISE EXCEPTION 'no-offer false positive: %',j; END IF;
- INSERT INTO public.turmas VALUES
+ INSERT INTO public.turmas(id,escola_id,ano_letivo,session_id,curso_id,classe_id,sala) VALUES
  (gen_random_uuid(),a,2026,sid,c,l1,'A'),(gen_random_uuid(),a,2026,sid,c,l1,'B'),
  (gen_random_uuid(),a,2026,sid,c,l2,'A'),(gen_random_uuid(),a,2026,sid,c,l3,'A'),
  (gen_random_uuid(),a,2026,sid,c,l4,'A'),(gen_random_uuid(),a,2026,sid,other_course,l5,'A');

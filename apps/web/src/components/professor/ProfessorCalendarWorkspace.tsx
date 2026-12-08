@@ -44,6 +44,7 @@ type PeriodoLetivo = {
   data_inicio: string;
   data_fim: string;
   trava_notas_em: string | null;
+  prazo_efectivo_em?: string | null;
   peso: number | null;
 };
 
@@ -267,9 +268,9 @@ export function ProfessorCalendarWorkspace({ embedded = false, initialView = "ca
                               {isActive ? "Em curso" : periodo.data_inicio > todayIso ? "A seguir" : "Fechado"}
                             </span>
                           </div>
-                          {periodo.trava_notas_em ? (
+                          {periodo.prazo_efectivo_em ? (
                             <p className="mt-3 text-[11px] font-semibold text-muted-foreground">
-                              Fecho de notas: {formatSingleDate(periodo.trava_notas_em)}
+                              Fecho de notas: {new Intl.DateTimeFormat(locale,{timeZone:"Africa/Luanda",dateStyle:"short",timeStyle:"short"}).format(new Date(periodo.prazo_efectivo_em))}
                             </p>
                           ) : null}
                         </div>

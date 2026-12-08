@@ -88,3 +88,39 @@ rollback, audit, and official source preservation. The earlier test that
 allowed duplicate trimester numbers across scopes was corrected to reflect
 the installed unique constraint. Real Supabase RLS and HTTP validation remain
 required before promotion.
+
+## Effective grade window — consumer consolidation
+
+Read-only catalog inspection on both homologation and production found the
+four active grade/assessment triggers, two professional-stage routines, and
+the old class closure RPC. The migration checks known function-body hashes
+before replacing exact temporal expressions; it retains documentary Curtume
+exceptions, historical-grade authorization, RLS, publication fences and
+existing ACL. No historical migration is replayed.
+
+The ordinary deadline is the earlier of the configured lock (if present)
+and the exclusive end of the official period in Africa/Luanda. No configured
+lock falls back to the official end. This preserves the existing grade-entry
+upper bound, rather than silently treating a later lock as permission to
+extend ordinary entry. Reopening stays on the existing audited mechanism.
+The SQL functions are pure and do not query tables per grade; existing
+trigger context queries remain. Read projections return the effective cutoff
+without a new HTTP read.
+
+Pauta reservation/completion validates the exact school, turma, period and
+official source, rejecting future/unconfigured periods; it does not change
+the existing rule that complete evidence can be published during or after
+the ordinary window. Class closure requires an elapsed effective window,
+never updates the school's shared deadline, and stops the closure job before
+enrolment finalization if a period close fails. Annual individual
+finalization retains its GradeEngine/completeness contract; it has not been
+redefined as a calendar-only operation. Early manual class closure would
+need an explicit class-period lock, not a global period update.
+
+The scoped deadline override for 2026+ is intentionally not enabled yet:
+the independent effective deadline storage, offer identity and publication/
+annual-close policy must be agreed and tested with all actual consumers.
+Remaining raw reporting/administrative reads (e.g. school-wide dashboard and
+copilot reference deadline) need reconciliation before activating overrides.
+Local PG17 tests cover the known predecessor bodies, not actual Supabase
+RLS or the deployed documentary/RAA variants end-to-end.
