@@ -227,7 +227,20 @@ export function schoolFacingBlocker(blocker: SetupBlocker): SetupBlocker {
 export function schoolStatusFindings(badges?: SetupBadges, setup: SetupBlocker[] = [], readiness?: OperationalReadiness | null) {
   const findings = sortSetupBlockers(mergeSetupBlockers(setup, readiness?.blockers))
     .filter(item => !(item.code === "NO_CURRICULO_DRAFT" && badges?.curriculo_published_ok === true))
-    .map(schoolFacingBlocker);
+    .map(item => {
+      const blocker = schoolFacingBlocker(item);
+      const metrics = readiness?.ok === true ? readiness.metrics : undefined;
+      if (item.code === "FINANCE_PRICING_MISSING") {
+        const count = metrics?.ofertas_sem_preco;
+        if (typeof count === "number" && count > 0) return { ...blocker, title: "Propinas ou vencimentos por definir", detail: count === 1 ? "1 oferta sem preço válido ou dia de vencimento." : `${count} ofertas sem preço válido ou dia de vencimento.` };
+        return { ...blocker, title: "Preçário por verificar", detail: "Não foi possível confirmar a cobertura dos preços deste ano lectivo." };
+      }
+      if (item.code === "FINANCE_ZERO_PRICE_REVIEW" && typeof metrics?.ofertas_preco_zero_revisao === "number") {
+        const count = metrics.ofertas_preco_zero_revisao;
+        if (count > 0) return { ...blocker, detail: count === 1 ? "1 oferta com propina a zero por confirmar." : `${count} ofertas com propina a zero por confirmar.` };
+      }
+      return blocker;
+    });
   const pending = findings.filter(item => !isSetupAdvisory(item));
   const portalIndex = pending.findIndex(item=>item.code==="PORTAL_PROFESSOR_BLOCKED");
   if (portalIndex >= 0 && pending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY")) {
