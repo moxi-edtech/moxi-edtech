@@ -45,8 +45,10 @@ test('viewing rules skips the grade workflow API and academic catalogue; saving 
   assert.match(config, /roles: \[\.\.\.ADMISSOES_MANAGE_ROLE_GROUP\]/);
 });
 
-test('opening the active window requires an explicit confirmation and keeps the real prerequisites', () => {
-  assert.match(page, /await confirm\(/);
+test('opening is one action with saved rules and keeps the real prerequisites', () => {
+  assert.doesNotMatch(page, /useConfirm|await confirm\(|!canOpenHere \|\| dirty/);
+  assert.match(page, /previous\.documentos_admissao_catalogo/);
+  assert.match(page, /A abertura usa as regras guardadas/);
   assert.match(page, /abrir_admissoes_formais: true, ano_confirmado_abertura: year/);
   assert.match(config, /ano_confirmado_abertura !== targetYear \|\| ano_confirmado_abertura !== fallbackYear\?\.ano/);
   assert.match(config, /rpc\('get_school_operational_readiness'/);

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, CalendarClock, ClipboardList } from "lucide-react";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
-import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
+import { useToast } from "@/components/feedback/FeedbackSystem";
 import { buildContextualPortalHref, buildPortalHref } from "@/lib/navigation";
 import { isFormalAdmissionYearOpen, type ModoPortalAdmissoes } from "@/lib/admissoes/reserva";
 
@@ -34,12 +34,11 @@ export default function FluxosConfiguracaoPage() {
   const pathname = usePathname();
   const href = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
   const base = href("/admin/configuracoes");
-  const { success, error: toastError } = useToast();
-  const { confirm } = useConfirm();
+  const { success } = useToast();
   const [loaded, setLoaded] = useState<{ param: string; config: PortalConfig } | null>(null);
   const [draft, setDraft] = useState<Rules | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{ action: "save" | "open"; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<"save" | "open" | null>(null);
   const config = loaded?.param === escolaParam ? loaded.config : null;
@@ -82,24 +81,19 @@ export default function FluxosConfiguracaoPage() {
     if (!config || !draft || busy) return;
     let payload: Record<string, unknown> = { escolaId: config.escola_id };
     if (action === "open") {
-      if (!canOpenHere || dirty || !year) return;
-      if (!(await confirm({
-        title: "Abrir matrículas",
-        message: `Confirmas a abertura pública de pedidos de matrícula para ${saved?.ano_letivo_admissoes_efetivo_label || year}?`,
-        confirmLabel: "Abrir matrículas",
-      }))) return;
+      if (!canOpenHere || !year) return;
       payload = { ...payload, modo_portal_admissoes: "ingresso_imediato", abrir_admissoes_formais: true, ano_confirmado_abertura: year };
     } else {
       if (!dirty) return;
       if (pre && draft.modo_portal_admissoes === "ingresso_imediato") return;
       const catalog = draft.documentos_admissao_catalogo.map(doc => ({ ...doc, label: doc.label.trim() }));
       if (catalog.length < 1 || catalog.length > 30 || catalog.some(doc => doc.label.length < 2 || doc.label.length > 120)) {
-        setActionError("Indique entre 1 e 30 documentos, cada um com um nome válido.");
+        setActionError({ action, message: "Indique entre 1 e 30 documentos, cada um com um nome válido." });
         return;
       }
       if (!Number.isInteger(draft.reserva_expiracao_horas) || draft.reserva_expiracao_horas < 1 || draft.reserva_expiracao_horas > 168 ||
           !Number.isInteger(draft.pendencia_sla_horas) || draft.pendencia_sla_horas < 1 || draft.pendencia_sla_horas > 720) {
-        setActionError("Indique entre 1 e 168 horas para a reserva e entre 1 e 720 horas para a correcção.");
+        setActionError({ action, message: "Indique entre 1 e 168 horas para a reserva e entre 1 e 720 horas para a correcção." });
         return;
       }
       payload = {
@@ -124,12 +118,21 @@ export default function FluxosConfiguracaoPage() {
         throw new Error((typeof data.error === "string" ? data.error : "Não foi possível guardar as alterações.") + hint);
       }
       setLoaded(prev => prev?.param === escolaParam ? { ...prev, config: { ...prev.config, admissoes: data.admissoes } } : prev);
-      setDraft(data.admissoes);
+      setDraft(previous => {
+        if (action !== "open" || !previous || !dirty) return data.admissoes;
+        return {
+          ...data.admissoes,
+          reserva_expiracao_horas: previous.reserva_expiracao_horas,
+          pendencia_sla_horas: previous.pendencia_sla_horas,
+          documentos_admissao_catalogo: previous.documentos_admissao_catalogo,
+          modo_portal_admissoes: previous.modo_portal_admissoes === saved?.modo_portal_admissoes
+            ? data.admissoes.modo_portal_admissoes : previous.modo_portal_admissoes,
+        };
+      });
       success(action === "open" ? "Matrículas abertas" : "Regras de matrícula guardadas");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Não foi possível guardar as alterações.";
-      setActionError(message);
-      toastError("Alteração não concluída", message);
+      setActionError({ action, message });
     } finally {
       setBusy(null);
     }
@@ -162,11 +165,13 @@ export default function FluxosConfiguracaoPage() {
                   {saved?.ano_letivo_admissoes_efetivo_label ? `Ano dos pedidos formais: ${saved.ano_letivo_admissoes_efetivo_label}` : "Ainda não há ano definido para os pedidos formais."}
                 </p>
               </div>
-              {canOpenHere && <button type="button" onClick={() => void applyRules("open")} disabled={!!busy || dirty}
+              {canOpenHere && <button type="button" onClick={() => void applyRules("open")} disabled={!!busy}
                 className="min-h-10 rounded-lg border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:opacity-50">
-                {busy === "open" ? "A abrir..." : "Abrir matrículas neste ano"}
+                {busy === "open" ? "A abrir..." : `Abrir matrículas ${saved?.ano_letivo_admissoes_efetivo_label || year}`}
               </button>}
             </div>
+            {actionError?.action === "open" && <p role="alert" className="text-sm text-foreground">{actionError.message}</p>}
+            {canOpenHere && dirty && <p className="text-xs text-muted-foreground">A abertura usa as regras guardadas.</p>}
             <div className="flex flex-wrap gap-x-5 gap-y-1">
               <Link prefetch={false} href={buildPortalHref(escolaParam, "/admin/operacoes-academicas/wizard")} className={linkClass}>
                 Calendário e próximo ano <ArrowRight size={16} />
@@ -211,7 +216,7 @@ export default function FluxosConfiguracaoPage() {
                   ))}
                 </div>
               </fieldset>
-              {actionError && <p role="alert" className="text-sm text-foreground">{actionError}</p>}
+              {actionError?.action === "save" && <p role="alert" className="text-sm text-foreground">{actionError.message}</p>}
               <button type="submit" disabled={!dirty || !!busy} className="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">
                 {busy === "save" ? "A guardar..." : "Guardar regras"}
               </button>
