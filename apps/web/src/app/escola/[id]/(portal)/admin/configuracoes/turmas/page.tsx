@@ -24,6 +24,7 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
+import { fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
 import { publishCurriculum } from "@/lib/academico/curriculum-publication-client";
 import { invalidateSetupStateCache, getOperationalBlockerLink } from "@/lib/setupStateClient";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
@@ -287,20 +288,7 @@ export default function TurmasConfiguracoesPage() {
   const fetchCourseDisciplinas = useCallback(
     async (cursoId: string): Promise<DisciplinaItem[]> => {
       if (!anoLetivo?.id) throw new Error("Seleccione o ano lectivo.");
-      const rows: any[] = [];
-      const seen = new Set<string>();
-      let cursor: string | null = null;
-      do {
-        const query = new URLSearchParams({curso_id:cursoId,curriculum_year_id:anoLetivo.id,limit:"200"});
-        if (cursor) query.set("cursor",cursor);
-        const res = await fetch(`/api/escolas/${escolaId}/disciplinas?${query}`,{cache:"no-store"});
-        const json = await res.json();
-        if (!res.ok || json?.ok !== true || !Array.isArray(json.data)) throw new Error("Falha ao carregar disciplinas.");
-        rows.push(...json.data);
-        cursor = json.next_cursor ?? null;
-        if (cursor && (seen.has(cursor)||seen.size>=99)) throw new Error("Não foi possível carregar todas as disciplinas.");
-        if(cursor) seen.add(cursor);
-      } while(cursor);
+      const rows=await fetchCurriculumRows(escolaId!,cursoId,anoLetivo.id);
       const draftVersions = new Map<string,Set<string>>();
       for (const row of rows.filter(row=>row.curriculo_status==="draft")) {
         const versions = draftVersions.get(row.classe_id) ?? new Set<string>();

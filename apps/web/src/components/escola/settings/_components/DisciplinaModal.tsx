@@ -65,6 +65,7 @@ type Props = {
   escolaId?: string;
   open: boolean;
   embedded?: boolean;
+  matrixOnly?: boolean;
   mode: "create" | "edit";
   initial?: DisciplinaForm | null;
   existingCodes: string[];
@@ -160,6 +161,7 @@ export function DisciplinaModal({
   escolaId,
   open,
   embedded = false,
+  matrixOnly = false,
   mode,
   initial,
   existingCodes,
@@ -504,7 +506,7 @@ export function DisciplinaModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {escolaId && mode === "edit" && initial?.nome && isLinguaEstrangeira(initial.nome) && (
+          {!matrixOnly && escolaId && mode === "edit" && initial?.nome && isLinguaEstrangeira(initial.nome) && (
             <ForeignLanguageConfig key={escolaId} escolaId={escolaId} />
           )}
           {disciplineSelector && (
@@ -760,7 +762,7 @@ export function DisciplinaModal({
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between bg-muted p-3 rounded-lg border border-border">
+                {!matrixOnly && <div className="flex items-center justify-between bg-muted p-3 rounded-lg border border-border">
                   <span className="text-sm font-medium text-foreground">É avaliável?</span>
                   <button
                     type="button"
@@ -777,7 +779,7 @@ export function DisciplinaModal({
                       }`}
                     />
                   </button>
-                </div>
+                </div>}
 
                 <div className="flex items-center justify-between bg-muted p-3 rounded-lg border border-border">
                   <span className="text-sm font-medium text-foreground">Conta para média MED?</span>

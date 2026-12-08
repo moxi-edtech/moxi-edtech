@@ -59,6 +59,8 @@ export async function PUT(
   try {
     const raw = await req.json();
     const schema = z.object({
+      expected_ano_letivo_id: z.string().uuid().optional(),
+      expected_curriculo_id: z.string().uuid().optional(),
       nome: z.string().trim().min(1).optional(),
       tipo: z.enum(['core','eletivo']).optional(),
       curso_id: z.string().uuid().nullable().optional(),
@@ -95,6 +97,21 @@ export async function PUT(
 
     if (!cmRow?.id || !cmRow?.disciplina_id || !cmRow?.classe_id || !cmRow?.curso_id) {
       return NextResponse.json({ ok: false, error: 'Disciplina não encontrada.' }, { status: 404 });
+    }
+
+    // Contextual resolution edits an existing draft only, not the shared catalog or a historical version.
+    const scopedDraft = parsed.data.expected_ano_letivo_id !== undefined || parsed.data.expected_curriculo_id !== undefined;
+    if (scopedDraft) {
+      if (!parsed.data.expected_ano_letivo_id || !parsed.data.expected_curriculo_id ||
+          cmRow.curriculo?.status !== "draft" ||
+          cmRow.curriculo?.ano_letivo_id !== parsed.data.expected_ano_letivo_id ||
+          cmRow.curso_curriculo_id !== parsed.data.expected_curriculo_id ||
+          ["nome","sigla","is_avaliavel","area","curso_id","classe_id"].some(k=>Object.prototype.hasOwnProperty.call(parsed.data,k))) {
+        return NextResponse.json({ok:false,error:"O rascunho mudou ou a alteração não pertence à classe seleccionada."},{status:409});
+      }
+      const {data:year,error:yearError}=await supabase.from("anos_letivos").select("id").eq("escola_id",resolvedEscolaId)
+        .eq("id",parsed.data.expected_ano_letivo_id).eq("ativo",true).maybeSingle();
+      if(yearError||!year)return NextResponse.json({ok:false,error:"Ano lectivo indisponível."},{status:409});
     }
 
     const disciplinaCatalogoId = cmRow?.disciplina_id ?? disciplinaId;

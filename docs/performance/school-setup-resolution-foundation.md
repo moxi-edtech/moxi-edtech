@@ -49,8 +49,10 @@ diagnosis or automatically re-open the onboarding wizard.
 - Curriculum: same readiness snapshot carries affected course/class pairs,
   affected turma count and latest draft version. Existing publication API
   handles one class at a time, additive sync only, with no automatic turma
-  generation. Draft creation and discipline editing use the existing targeted
-  course/class editor; this is not yet embedded in the System tab.
+  generation. Existing drafts can also be reviewed and edited in System using the shared
+  DisciplinaModal and scoped paginated discipline reader. The guarded writer
+  only updates matrix fields, not shared catalogue fields. Missing baseline
+  installation still needs the existing course/class flow and an approved preset.
 - Calendar: compare dates and weights only within the same offering scope.
   Return affected periods and use the same deadline field and canonical
   adjustments API as the full calendar. Dates/weights and offering-scoped
