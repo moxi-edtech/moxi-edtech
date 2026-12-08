@@ -4,7 +4,7 @@ import { readWebsiteContent, websiteGalleryPath } from "@/lib/school-website-con
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowRight, BookOpen, ClipboardList, GraduationCap, LogIn, MessageCircle, School, Search, MapPin, Mail, Phone, Menu, CalendarDays } from "lucide-react";
+import { BookOpen, ClipboardList, GraduationCap, LogIn, MessageCircle, School, Search, MapPin, Mail, Phone, Menu, CalendarDays } from "lucide-react";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import { getAnoLetivoAdmissoesFromConfig, getAnoLetivoFormaisAbertasFromConfig, getModoPortalAdmissoesFromConfig } from "@/lib/admissoes/reserva";
 
@@ -135,8 +135,8 @@ export default async function SchoolPublicPage({ params }: Props) {
               {content.heroTitle && <p className="mt-3 text-lg font-medium">{school.nome}</p>}
               {content.heroIntro && <p className="mt-5 max-w-xl whitespace-pre-line break-words text-base leading-relaxed sm:text-lg">{content.heroIntro}</p>}
               <div className="mt-8 flex flex-wrap items-center gap-3">
-                <a href="#instituicao" className={primary}>Conheça o colégio <ArrowRight size={16} aria-hidden="true" /></a>
-                <a href="#matriculas" className="inline-flex min-h-12 items-center gap-2 px-2 py-3 text-sm font-medium underline underline-offset-4">Matrículas <ArrowRight size={16} aria-hidden="true" /></a>
+                <a href="#instituicao" className={primary}>Conheça o colégio</a>
+                <a href="#matriculas" className="inline-flex min-h-12 items-center gap-2 px-2 py-3 text-sm font-medium underline underline-offset-4">Matrículas</a>
               </div>
             </div>
             {cover ? <figure className="relative min-w-0"><img src={cover.url} alt={cover.caption || "Fotografia da escola"} fetchPriority="high" decoding="async" referrerPolicy="no-referrer" className="aspect-[16/10] h-full max-h-[640px] w-full object-cover lg:aspect-auto" /></figure> : <div className="hidden items-center justify-center px-12 md:flex">{logo ? <div className="rounded-xl bg-card p-8"><img src={logo} alt="" referrerPolicy="no-referrer" className="h-36 w-36 object-contain lg:h-48 lg:w-48" /></div> : <School size={112} strokeWidth={1} aria-hidden="true" />}</div>}
@@ -183,7 +183,7 @@ export default async function SchoolPublicPage({ params }: Props) {
                 { title: "Matrículas", description: "Inicie o pedido de matrícula do aluno.", icon: ClipboardList, href: application },
                 { title: "Consultar pedido de matrícula", description: "Acompanhe o estado do seu processo.", icon: Search, href: admission + "/consultar" },
                 { title: "Área reservada", description: "Alunos, professores e funcionários.", icon: GraduationCap, href: "/redirect" },
-              ].map(({ title, description, icon: Icon, href }) => <Link key={title} href={href} prefetch={false} className="flex items-center gap-3 border-b border-border py-4 hover:text-[var(--school-heading)]"><Icon size={22} className="shrink-0 text-[var(--school-heading)]" aria-hidden="true" /><div className="min-w-0 flex-1"><h3 className="font-semibold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{description}</p></div><ArrowRight size={16} className="shrink-0" aria-hidden="true" /></Link>)}
+              ].map(({ title, description, icon: Icon, href }) => <Link key={title} href={href} prefetch={false} className="flex items-center gap-3 border-b border-border py-4 hover:text-[var(--school-heading)]"><Icon size={22} className="shrink-0 text-[var(--school-heading)]" aria-hidden="true" /><div className="min-w-0 flex-1"><h3 className="font-semibold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{description}</p></div></Link>)}
             </div>
           </section>
         </div>
