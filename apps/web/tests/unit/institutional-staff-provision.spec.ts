@@ -1,15 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { allowedPapeisSet } from "../../src/lib/roles";
 import { canAssignInstitutionalStaff, isInstitutionalStaffRole, schoolStaffPapelSchema, INSTITUTIONAL_STAFF_ROLES, INSTITUTIONAL_STAFF_LABELS } from "../../src/lib/auth/institutional-staff";
 
 test("director roles are distinct exact staff roles and have clear labels", () => {
   for (const role of INSTITUTIONAL_STAFF_ROLES) {
     assert.equal(schoolStaffPapelSchema.parse(role), role);
     assert.ok(isInstitutionalStaffRole(role));
+    assert.equal(allowedPapeisSet.has(role), false, "legacy writer allowlist must stay closed");
     assert.ok(INSTITUTIONAL_STAFF_LABELS[role].startsWith("Director"));
   }
   assert.equal(isInstitutionalStaffRole("admin_escola"), false);
+  assert.equal(isInstitutionalStaffRole("diretor"), false);
   assert.equal(schoolStaffPapelSchema.safeParse("coordenador").success, false);
   assert.equal(schoolStaffPapelSchema.parse("secretaria"), "secretaria");
 });
@@ -18,7 +21,7 @@ test("only existing exact administrators or a verified global actor may assign d
   for (const role of ["admin", "admin_escola", "staff_admin"]) {
     assert.ok(canAssignInstitutionalStaff(role,false));
   }
-  for (const role of ["diretor","diretor_pedagogico","admin_financeiro","admin_secretaria","secretaria","professor","aluno",null]) {
+  for (const role of ["diretor_geral","diretor_pedagogico","admin_financeiro","admin_secretaria","secretaria","professor","aluno",null]) {
     assert.equal(canAssignInstitutionalStaff(role,false),false);
   }
   assert.ok(canAssignInstitutionalStaff(null,true));

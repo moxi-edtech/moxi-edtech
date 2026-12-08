@@ -46,7 +46,7 @@ export default async function EscolaIdPage({ params }: { params: Promise<{ id: s
   }
 
   const normalizedPapel = String(escolaUsuario.papel ?? '').trim().toLowerCase();
-  if (normalizedPapel === 'diretor' || normalizedPapel === 'diretor_pedagogico') {
+  if (normalizedPapel === 'diretor_geral' || normalizedPapel === 'diretor_pedagogico') {
     return redirect(getDefaultK12PortalPathForRole(normalizedPapel, escolaParam));
   }
   if (normalizedPapel === 'aluno') {

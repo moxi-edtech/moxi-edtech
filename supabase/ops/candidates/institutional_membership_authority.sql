@@ -10,6 +10,7 @@ BEGIN
  OR to_regprocedure('klasse_presence_private.school_staff_authorized_v1(uuid,uuid,text,text)') IS NULL
  OR to_regprocedure('public.school_staff_lifecycle_v1(uuid,uuid,text,text,text)') IS NULL
  OR to_regclass('klasse_presence_private.school_staff_suspensions') IS NULL
+ OR to_regclass('klasse_presence_private.institutional_staff_rollout') IS NULL
  OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.escola_users'::regclass
    AND tgname='trg_guard_school_authority_write' AND tgenabled IN ('O','A'))
  OR NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid='public.escola_users'::regclass
@@ -46,6 +47,10 @@ BEGIN
    AND NOT EXISTS (SELECT 1 FROM klasse_presence_private.school_staff_suspensions x
       WHERE x.school_id=p_school AND x.user_id=v_uid);
  IF NOT FOUND THEN RETURN NULL; END IF;
+ IF v_role IN ('diretor_geral','diretor_pedagogico') AND NOT EXISTS (
+   SELECT 1 FROM klasse_presence_private.institutional_staff_rollout g
+   WHERE g.school_id=p_school AND g.enabled
+ ) THEN RETURN NULL; END IF;
  -- Conservative bridge for existing staff. These capabilities are the
  -- initial presentation ceiling, NOT approval of a legacy API or route.
  -- Director capabilities are a presentation ceiling. No role assignment or domain grant here.
@@ -60,8 +65,8 @@ BEGIN
    v_portal := 'secretaria'; v_caps := ARRAY['dashboard.read','operations.summary','finance.summary'];
  WHEN 'financeiro' THEN
    v_portal := 'financeiro'; v_caps := ARRAY['dashboard.read','finance.summary'];
- WHEN 'diretor' THEN
-   v_portal := 'admin'; v_caps := ARRAY['dashboard.read','academic.summary','curriculum.read','curriculum.manage'];
+ WHEN 'diretor_geral' THEN
+   v_portal := 'admin'; v_caps := ARRAY['dashboard.read','academic.summary','curriculum.read'];
  WHEN 'diretor_pedagogico' THEN
    v_portal := 'operacoes'; v_caps := ARRAY['dashboard.read','academic.summary','curriculum.read','curriculum.manage'];
  ELSE RETURN NULL;

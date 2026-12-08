@@ -20,7 +20,7 @@ export default async function DirectorPage({ params }: { params: Promise<{ id: s
   if (!authority || !isDirectorRole(authority.membershipRole)) notFound();
   const items = directorNavigation(authority, escolaId, authority.userId);
   if (!items.length) notFound();
-  const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Direcção pedagógica";
+  const title = authority.membershipRole === "diretor_geral" ? "Direcção da escola" : "Direcção pedagógica";
 
   return <div className="min-h-screen bg-background md:flex">
     <div className="hidden md:block"><Sidebar items={items} portalTitle={title}/></div>

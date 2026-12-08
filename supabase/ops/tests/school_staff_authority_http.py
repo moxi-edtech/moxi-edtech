@@ -87,7 +87,7 @@ print("PASS institutional authority with a signed JWT and exact school membershi
 
 # Both director roles use the existing provisioner and retain the exact
 # identity during role changes and suspension/reactivation.
-director_roles = ("diretor", "diretor_pedagogico")
+director_roles = ("diretor_geral", "diretor_pedagogico")
 for index, director_role in enumerate(director_roles):
     email = f"director-{uuid.uuid4().hex[:12]}@example.invalid"
     director_id, director_pw = create(email, pending={
@@ -107,13 +107,17 @@ for index, director_role in enumerate(director_roles):
     director_token=login(email,director_pw)
     code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":a})
     assert code==200 and res["membership_role"]==director_role,(code,res)
-    assert set(res["capabilities"])=={"dashboard.read","academic.summary","curriculum.read","curriculum.manage"}
+    expected_caps={"dashboard.read","academic.summary","curriculum.read"}
+    if director_role=="diretor_pedagogico": expected_caps.add("curriculum.manage")
+    assert set(res["capabilities"])==expected_caps
     assert res["approved_route_templates"]==[]
     code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":b})
     assert code==200 and res is None,(code,res)
     life_director={"p_actor_id":boss,"p_escola_id":a,"p_email":email,"p_action":"update","p_papel":director_roles[1-index]}
     deny(*rpc("school_staff_lifecycle_v1",service,{**life_director,"p_actor_id":u},service))
     sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=false where school_id='{a}'")
+    code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":a})
+    assert code==200 and res is None,(code,res)
     deny(*rpc("school_staff_lifecycle_v1",service,life_director,service))
     assert sql(f"select papel from public.escola_users where user_id='{director_id}'")==director_role
     sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=true where school_id='{a}'")

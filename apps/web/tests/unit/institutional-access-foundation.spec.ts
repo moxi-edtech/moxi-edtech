@@ -16,7 +16,7 @@ test("all eight proposed profiles have a dashboard and are not existing auth rol
   assert.ok(hrefs(role).length>0,role);
   assert.ok(selectInstitutionalMetrics(p.requested).length>0,role);
  }
- assert.deepEqual([...recognizedCapabilities(["super_admin","admin","diretor","__proto__",null])],[]);
+ assert.deepEqual([...recognizedCapabilities(["super_admin","admin","diretor_geral","__proto__",null])],[]);
 });
 test("no capabilities or no explicit route approvals: fail closed",()=>{
  const p=institutionalPresets.pedagogico;
@@ -96,11 +96,11 @@ test("both school directors request curriculum management without implicit finan
 });
 
 test("institutional director snapshots are academic-only, bound to their exact portal and school",()=>{
- const capabilities=["dashboard.read","academic.summary","curriculum.read","curriculum.manage"];
- for(const [membership_role,portal] of [["diretor","admin"],["diretor_pedagogico","operacoes"]]){
+ for(const [membership_role,portal] of [["diretor_geral","admin"],["diretor_pedagogico","operacoes"]]){
+  const capabilities=membership_role==="diretor_geral" ? ["dashboard.read","academic.summary","curriculum.read"] : ["dashboard.read","academic.summary","curriculum.read","curriculum.manage"];
   const value={user_id:"u",school_id:"s",membership_role,portal,capabilities,approved_route_templates:[]};
   assert.deepEqual(parseInstitutionalAuthority(value,"u","s")?.capabilities,capabilities);
-  for(const bad of [{...value,portal:"financeiro"},{...value,capabilities:[...capabilities,"finance.read"]},{...value,capabilities:[...capabilities,"access.manage"]},{...value,capabilities:capabilities.slice(0,3)},{...value,approved_route_templates:["/super-admin"]}]){
+  for(const bad of [{...value,portal:"financeiro"},{...value,capabilities:[...capabilities,"finance.read"]},{...value,capabilities:[...capabilities,"access.manage"]},{...value,capabilities:capabilities.slice(0,-1)},{...value,approved_route_templates:["/super-admin"]}]){
    assert.equal(parseInstitutionalAuthority(bad,"u","s"),null);
   }
   assert.equal(parseInstitutionalAuthority(value,"u","other"),null);
@@ -110,7 +110,7 @@ test("institutional director snapshots are academic-only, bound to their exact p
 import { normalizePapel, mapPapelToGlobalRole, hasPermission, roleMatchesAllowedRoles, getDefaultK12PortalPathForRole } from "../../src/lib/permissions";
 import { directorNavigation, isDirectorSchoolPath } from "../../src/lib/institutional-access/director-routes";
 test("director identities do not inherit the legacy administration permission map",()=>{
- for(const role of ["diretor","diretor_pedagogico"]){
+ for(const role of ["diretor_geral","diretor_pedagogico"]){
   assert.equal(normalizePapel(role),role);
   assert.equal(mapPapelToGlobalRole(role),role);
   assert.equal(hasPermission(role,"criar_usuario"),false);
@@ -120,7 +120,7 @@ test("director identities do not inherit the legacy administration permission ma
  }
 });
 test("director navigation is exact, scoped, and does not use generic admin items",()=>{
- const authority=parseInstitutionalAuthority({user_id:"u",school_id:"s",membership_role:"diretor",portal:"admin",capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"],approved_route_templates:[]},"u","s");
+ const authority=parseInstitutionalAuthority({user_id:"u",school_id:"s",membership_role:"diretor_geral",portal:"admin",capabilities:["dashboard.read","academic.summary","curriculum.read"],approved_route_templates:[]},"u","s");
  assert.ok(authority);
  assert.deepEqual(directorNavigation(authority,"s","u").map(item=>item.href),["/escola/s/direccao"]);
  assert.deepEqual(directorNavigation(authority,"other","u"),[]);

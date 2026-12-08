@@ -9,7 +9,7 @@ function resolveK12Path(tenant: UserTenant): string {
     case "super_admin":
     case "global_admin":
       return "/super-admin";
-    case "diretor":
+    case "diretor_geral":
     case "diretor_pedagogico":
       return `/escola/${escolaParam}/direccao`;
     case "admin":

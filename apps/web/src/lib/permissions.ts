@@ -3,7 +3,7 @@
 import { K12_ADMIN_ROLE_GROUP } from "@/lib/roles";
 
 export type Papel =
-  | 'diretor'
+  | 'diretor_geral'
   | 'diretor_pedagogico'
   | 'admin'
   | 'staff_admin'
@@ -70,7 +70,7 @@ export type Permission =
 
 // Global role enum as used in profiles/app_metadata
 export type GlobalRole =
-  | 'diretor'
+  | 'diretor_geral'
   | 'diretor_pedagogico'
   | 'super_admin'
   | 'admin'
@@ -113,7 +113,8 @@ export function normalizePapel(papel: Papel | string | null | undefined): Papel 
     staff_admin: 'staff_admin',
     staff: 'staff_admin',
     administrador: 'admin_escola',
-    diretor: 'diretor',
+    diretor: 'admin_escola',
+    diretor_geral: 'diretor_geral',
     diretor_pedagogico: 'diretor_pedagogico',
     gestor: 'admin_escola',
     secretaria: 'secretaria',
@@ -188,7 +189,7 @@ const FORMANDO_PERMISSIONS = new Set<Permission>([
 // Mapping derived directly from the provided matrix.
 const ROLE_PERMISSIONS: Record<Papel, ReadonlySet<Permission>> = {
   // Institutional permissions come from the live authority, not this legacy map.
-  diretor: new Set<Permission>(),
+  diretor_geral: new Set<Permission>(),
   diretor_pedagogico: new Set<Permission>(),
   admin: ADMIN_PERMISSIONS,
   staff_admin: ADMIN_PERMISSIONS,
@@ -415,7 +416,7 @@ export function temAcessoSecretaria(role: GlobalRole | string | null | undefined
 export function mapPapelToGlobalRole(papel: Papel | string | null | undefined): GlobalRole {
   const normalized = normalizePapel(papel)
   switch (normalized) {
-    case 'diretor':
+    case 'diretor_geral':
     case 'diretor_pedagogico':
       return normalized
     case 'admin':
@@ -461,7 +462,7 @@ export function getDefaultK12PortalPathForRole(
   const escolaSegment = escolaParam ? `/escola/${escolaParam}` : null
 
   switch (normalized) {
-    case 'diretor':
+    case 'diretor_geral':
     case 'diretor_pedagogico':
       return escolaSegment ? `${escolaSegment}/direccao` : '/redirect'
     case 'super_admin':
@@ -489,7 +490,7 @@ export function getDefaultK12PortalPathForRole(
 }
 
 const K12_ROLE_SET = new Set<string>([
-  'diretor',
+  'diretor_geral',
   'diretor_pedagogico',
   'admin',
   'staff_admin',

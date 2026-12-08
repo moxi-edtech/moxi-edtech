@@ -51,7 +51,7 @@ test("resolveTenantRoute: admin_financeiro aponta para operacoes", () => {
 });
 
 test("institutional directors use the dedicated school workspace", () => {
-  for (const role of ["diretor", "diretor_pedagogico"]) {
+  for (const role of ["diretor_geral", "diretor_pedagogico"]) {
     const result = resolveTenantRoute({tenantId:"school-a",tenantSlug:"colegio-a",tenantName:"A",tenantType:"k12",role});
     assert.deepEqual(result,{product:"k12",path:"/escola/colegio-a/direccao"});
   }

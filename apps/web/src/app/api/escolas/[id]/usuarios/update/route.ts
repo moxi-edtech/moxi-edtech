@@ -11,7 +11,7 @@ import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access
 const BodySchema = z.object({
   email: z.string().email(),
   papel: schoolStaffPapelSchema.optional(),
-  roleEnum: z.enum(['super_admin','admin','professor','aluno','secretaria','financeiro','secretaria_financeiro','admin_financeiro','global_admin','guest','diretor','diretor_pedagogico']).optional(),
+  roleEnum: z.enum(['super_admin','admin','professor','aluno','secretaria','financeiro','secretaria_financeiro','admin_financeiro','global_admin','guest','diretor_geral','diretor_pedagogico']).optional(),
 })
 
 

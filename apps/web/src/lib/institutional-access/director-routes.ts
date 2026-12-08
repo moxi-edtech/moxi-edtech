@@ -1,8 +1,8 @@
 import type { InstitutionalAuthority } from "./authority-contract";
 import type { NavItem } from "../sidebarNav";
 
-export function isDirectorRole(role: unknown): role is "diretor" | "diretor_pedagogico" {
-  return role === "diretor" || role === "diretor_pedagogico";
+export function isDirectorRole(role: unknown): role is "diretor_geral" | "diretor_pedagogico" {
+  return role === "diretor_geral" || role === "diretor_pedagogico";
 }
 
 // Exact routes, not a prefix grant. Additional domain routes are introduced

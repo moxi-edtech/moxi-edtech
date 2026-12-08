@@ -30,7 +30,7 @@ test("abre a virada apenas para os perfis responsáveis", () => {
     assert.equal(canManageAcademicYearRollover(role), true, `${role} deve abrir o wizard`);
   }
 
-  for (const role of ["secretaria", "financeiro", "professor", "aluno", "diretor", "diretor_pedagogico", null]) {
+  for (const role of ["secretaria", "financeiro", "professor", "aluno", "diretor_geral", "diretor_pedagogico", null]) {
     assert.equal(canManageAcademicYearRollover(role), false, `${role} não deve abrir o wizard`);
   }
 });
