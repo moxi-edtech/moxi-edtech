@@ -165,7 +165,9 @@ test("The year-turn API rejects contradictory official templates before creating
 test("Administrative calendar UI avoids accidental edits to national events", () => {
   const page = source("app/escola/[id]/(portal)/admin/configuracoes/calendario/page.tsx");
   assert.doesNotMatch(page, /handleCreateManualYear|handleSetActiveAno|handleApplyOfficialTemplate/);
-  assert.match(page, /readOnly/);
+  assert.doesNotMatch(page, /type="number"|value=\{p\.data_inicio\}|value=\{p\.data_fim\}|value=\{anoLetivo\?\.data_inicio/);
+  assert.match(page, /format\(parseISO\(p\.data_inicio\)/);
+  assert.match(page, /p\.peso == null/);
   assert.ok(page.includes("selected?.source_template_id"));
   assert.match(page, /EVENTO_ESCOLA/);
   assert.match(page, /Provas, exames e pausas oficiais/);
