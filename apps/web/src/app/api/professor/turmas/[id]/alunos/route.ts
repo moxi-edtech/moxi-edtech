@@ -1,3 +1,5 @@
+import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
+import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
 import { filterCurricularRoster } from "@/lib/academico/matricula-curricular";
 import { sortProfessorStudentRoster } from "@/lib/professor/sort-student-roster";
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
@@ -49,6 +51,8 @@ export async function GET(
     });
 
     const direction = searchParams.get("scope") === "direccao";
+    const attendance = searchParams.get("view") === "assiduidade";
+    if (attendance && !direction) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     // Direction grants only the generic class roster, never subject operations.
     if (direction && (disciplinaId || academicContext.status !== "ACTIVE" || academicContext.warnings?.length)) {
       return NextResponse.json({ ok: false, error: "Contexto de direcção inválido" }, { status: 403 });
@@ -95,8 +99,40 @@ export async function GET(
       nome: row?.alunos?.nome ?? null,
     }));
 
-    return NextResponse.json({ ok: true, context: academicContext, turmaId, items: sortProfessorStudentRoster(items) }, { headers: { "Cache-Control": "private, no-store" } });
+    let attendancePayload = {};
+    if (attendance) {
+      const periods = await readVerifiedAcademicTrimesters(supabase, {
+        escolaId, anoLetivoId: academicContext.anoLetivoId,
+        yearBase: Number(academicContext.anoLetivoLabel.split("/")[0]),
+      });
+      const selectedPeriod = searchParams.get("periodo_letivo_id");
+      const today = new Intl.DateTimeFormat("sv-SE", { timeZone: academicContext.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const period = selectedPeriod ? requireVerifiedTrimester(periods, { id: selectedPeriod })
+        : periods.find(p => Boolean(p.data_inicio && p.data_fim && today >= p.data_inicio && today <= p.data_fim));
+      let resumo: Array<{ matricula_id: string; registos: number; presencas: number; faltas: number; atrasos: number; percentual: number | null; abaixo_minimo: boolean | null }> = [];
+      if (period && items.length) {
+        const { data: rows, error: summaryError } = await (supabase as any).rpc("frequencia_resumo_periodo", {
+          p_turma_id: turmaId, p_periodo_letivo_id: period.id,
+        });
+        if (summaryError || !Array.isArray(rows) || rows.length >= 1000)
+          return NextResponse.json({ ok: false, error: "Não foi possível consultar a assiduidade completa." }, { status: 503 });
+        const activeIds = new Set(items.map(item => item.matricula_id));
+        const matching = rows.filter((row: any) => row.escola_id === escolaId && row.turma_id === turmaId &&
+          row.periodo_letivo_id === period.id && activeIds.has(row.matricula_id));
+        if (matching.length !== items.length || new Set(matching.map((row: any) => row.matricula_id)).size !== items.length)
+          return NextResponse.json({ ok: false, error: "Assiduidade incompleta." }, { status: 503 });
+        resumo = matching.map((row: any) => ({
+          matricula_id: row.matricula_id, registos: row.aulas_previstas,
+          presencas: row.presencas, faltas: row.faltas, atrasos: row.atrasos,
+          percentual: row.aulas_previstas > 0 ? row.percentual_presenca : null,
+          abaixo_minimo: row.aulas_previstas > 0 ? row.abaixo_minimo : null,
+        }));
+      }
+      attendancePayload = { assiduidade: { periodoId: period?.id ?? null, periodos: periods.map(p => ({ id: p.id, numero: p.numero })), resumo } };
+    }
+    return NextResponse.json({ ok: true, context: academicContext, turmaId, items: sortProfessorStudentRoster(items), ...attendancePayload }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
+    if (e instanceof CanonicalPeriodReadError) return NextResponse.json({ ok: false, error: e.message }, { status: e.status });
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.code, message: e.message }, { status: e.status });
     }
