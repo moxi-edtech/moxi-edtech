@@ -921,3 +921,21 @@ test("single-sheet composition keeps 8mm writing lines, boxes, and long choices 
  assert.match(compact,/width:178mm!important/);
  assert.match(compact,/if\(check\(\)\)window\.print\(\)/);
 });
+
+test("student identification has one writing line, without a duplicate header rule",()=>{
+ const p={...base,tipo_prova:"trimestral"};
+ const student={matricula_id:"b0000000-0000-4000-8000-000000000001",turma_id:"80000000-0000-4000-8000-000000000001",turma:"8ª A",letra:"A",curso:"Ensino Geral",turno:"M",sala:"12",nome:"Nome Completo do Aluno",numero_processo:"P-1",numero_chamada:2};
+ for(const singlePage of [true,false]){
+  const blank=provaHtml(p,"Curtume",{singlePage});
+  assert.equal((blank.match(/class="student-line"/g)||[]).length,1);
+  assert.match(blank,/\.student-line\{[^}]*border-bottom:/);
+  assert.doesNotMatch(blank,/\.cabecalho\{[^}]*border-bottom:/);
+  assert.match(blank,/\.paper:not\(\.fit-probe\) \.student\{flex-wrap:nowrap\}/);
+  const nominal=provaHtml(p,"Curtume",{singlePage,recipients:[student]});
+  assert.match(nominal,/<strong class="student-name">Nome Completo do Aluno<\/strong>/);
+  assert.doesNotMatch(nominal,/class="student-line"/);
+  const anonymous=provaHtml(p,"Curtume",{singlePage,recipients:[student],includeName:false});
+  assert.equal((anonymous.match(/class="student-line"/g)||[]).length,1);
+  assert.doesNotMatch(anonymous,/Nome Completo do Aluno/);
+ }
+});
