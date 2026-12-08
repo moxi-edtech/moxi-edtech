@@ -85,6 +85,45 @@ code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school
 assert code==200 and res is None,(code,res)
 print("PASS institutional authority with a signed JWT and exact school membership")
 
+# Both director roles use the existing provisioner and retain the exact
+# identity during role changes and suspension/reactivation.
+director_roles = ("diretor", "diretor_pedagogico")
+for index, director_role in enumerate(director_roles):
+    email = f"director-{uuid.uuid4().hex[:12]}@example.invalid"
+    director_id, director_pw = create(email, pending={
+        "school_staff_pending_actor_id":boss, "school_staff_pending_school_id":a,
+        "school_staff_pending_papel":director_role})
+    provision = {"p_actor_id":boss,"p_escola_id":a,"p_user_id":director_id,
+        "p_papel":director_role,"p_nome":"Synthetic Director","p_email":email,"p_telefone":None}
+    for _ in range(2):
+        code,res=rpc("complete_school_staff_provision_v1",service,provision,service)
+        assert code in (200,204),(code,res)
+    assert sql(f"select role from public.profiles where user_id='{director_id}'")==director_role
+    assert sql(f"select count(*) from public.escola_users where user_id='{director_id}' and papel='{director_role}'")== "1"
+    director_token=login(email,director_pw)
+    code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":a})
+    assert code==200 and res["membership_role"]==director_role,(code,res)
+    assert set(res["capabilities"])=={"dashboard.read","academic.summary","curriculum.read","curriculum.manage"}
+    assert res["approved_route_templates"]==[]
+    code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":b})
+    assert code==200 and res is None,(code,res)
+    life_director={"p_actor_id":boss,"p_escola_id":a,"p_email":email,"p_action":"update","p_papel":director_roles[1-index]}
+    deny(*rpc("school_staff_lifecycle_v1",service,{**life_director,"p_actor_id":u},service))
+    code,res=rpc("school_staff_lifecycle_v1",service,life_director,service)
+    assert code==200 and res["papel"]==director_roles[1-index],(code,res)
+    code,res=rpc("klasse_password_rotation_status",director_token,{})
+    assert code==200 and res["session_stale"] is True,(code,res)
+    new_director_token=login(email,director_pw)
+    code,res=rpc("school_staff_lifecycle_v1",service,{**life_director,"p_action":"deactivate","p_papel":None},service)
+    assert code==200 and not res["active"],(code,res)
+    code,res=rpc("klasse_password_rotation_status",new_director_token,{})
+    assert code==200 and res["session_stale"] is True,(code,res)
+    code,res=rpc("school_staff_lifecycle_v1",service,{**life_director,"p_action":"activate","p_papel":None},service)
+    assert code==200 and res["active"] and res["papel"]==director_roles[1-index],(code,res)
+    assert login(email,director_pw)
+print("PASS director provision, role change, session revocation and reactivation")
+
+
 # Newly created Auth identity carries a trusted pending marker, no school association.
 f,fpw=create(emails["new"],pending={"school_staff_pending_actor_id":u,"school_staff_pending_school_id":a,"school_staff_pending_papel":"secretaria"})
 assert sql(f"select (escola_id is null and current_escola_id is null) from public.profiles where user_id='{f}'")=="t"
