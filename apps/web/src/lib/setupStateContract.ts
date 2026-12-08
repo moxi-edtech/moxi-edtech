@@ -56,6 +56,11 @@ export type SetupMedProfile = {
   issue:"OFFERING_MISSING"|"OFFERING_AMBIGUOUS"|"OFFICIAL_PROFILE_MISSING_OR_INVALID"|null;
   activities:SetupMedActivity[];
 };
+export type SetupFinancialStartTarget = {
+  curso_id:string|null; classe_id:string|null; curso_nome:string|null; classe_nome:string|null;
+  pending_count:number; tabela_id:string|null; valor_mensalidade:number|null;
+  reason:"scope_missing"|"price_review"|"inherited_price"|null;
+};
 export type SetupResolutionSnapshot = {
   session_id: string | null;
   active: boolean;
@@ -63,6 +68,7 @@ export type SetupResolutionSnapshot = {
   curricula?: SetupCurriculumTarget[];
   calendar?: SetupCalendarSnapshot | null;
   official_profiles?: SetupMedProfile[];
+  financial_start?: SetupFinancialStartTarget[];
 };
 
 export type OperationalReadiness = {

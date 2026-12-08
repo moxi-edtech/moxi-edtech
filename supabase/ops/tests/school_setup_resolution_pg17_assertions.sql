@@ -28,6 +28,19 @@ BEGIN
  IF r->'rule' IS DISTINCT FROM 'null'::jsonb OR r->>'missing_amount'<>'true' OR r->>'missing_due'<>'true' THEN RAISE EXCEPTION 'missing rule: %',r; END IF;
  IF klasse_private.school_operational_readiness_core(a,2026) ? 'resolution' THEN RAISE EXCEPTION 'summary wrapper leaked details'; END IF;
  IF has_function_privilege('authenticated','klasse_private.school_operational_readiness_core(uuid,integer,boolean)','EXECUTE') OR has_function_privilege('anon','public.get_school_setup_overview(uuid,integer)','EXECUTE') THEN RAISE EXCEPTION 'ACL regression'; END IF;
+ -- Pending import cutovers grouped by offer; shared prices and confirmed
+ -- gratuities are not price blockers. Off-session rows remain visible for review.
+ INSERT INTO public.matriculas(escola_id,ano_letivo,ativo,import_id,data_inicio_financeiro,turma_id,session_id)
+ SELECT a,2026,true,gen_random_uuid(),NULL,t.id,sid FROM public.turmas t WHERE t.escola_id=a AND t.classe_id IN(l1,l4);
+ INSERT INTO public.matriculas(escola_id,ano_letivo,ativo,import_id,data_inicio_financeiro,session_id)
+ VALUES(a,2026,true,gen_random_uuid(),NULL,gen_random_uuid());
+ j:=klasse_private.school_operational_readiness_core(a,2026,true);
+ IF (j->'metrics'->>'matriculas_inicio_financeiro_pendente')::int<>4
+ OR jsonb_array_length(j->'resolution'->'financial_start')<>3
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(j->'resolution'->'financial_start') x WHERE x->>'classe_id'=l1::text AND x->>'tabela_id'=shared_rule::text AND (x->>'pending_count')::int=2 AND x->'reason'='null'::jsonb)
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(j->'resolution'->'financial_start') x WHERE x->>'classe_id'=l4::text AND x->>'tabela_id'=free_rule::text AND (x->>'valor_mensalidade')::numeric=0)
+ OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(j->'resolution'->'financial_start') x WHERE x->>'reason'='scope_missing')
+ THEN RAISE EXCEPTION 'financial start snapshot mismatch: %',j->'resolution'->'financial_start'; END IF;
  -- Official years must flag scoped rows for reconciliation, not pretend they are valid.
  INSERT INTO public.periodos_letivos(id,escola_id,ano_letivo_id,data_inicio,data_fim,peso,offering_id,tipo,numero)
  VALUES(gen_random_uuid(),a,sid,'2026-09-01','2026-12-20',100,NULL,'TRIMESTRE',1),

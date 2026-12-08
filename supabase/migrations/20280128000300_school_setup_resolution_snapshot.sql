@@ -68,6 +68,7 @@ DECLARE
   v_med_profile_targets jsonb := '[]'::jsonb;
   v_zero_review integer := 0;
   v_finance_start_pending integer := 0;
+  v_finance_start_targets jsonb := '[]'::jsonb;
   v_rooms_pending integer := 0;
   v_curriculum_pending integer := 0;
 BEGIN
@@ -355,10 +356,37 @@ BEGIN
     LEFT JOIN public.cursos c ON p_include_resolution AND c.escola_id=p_escola_id AND c.id=r.offer_course
     LEFT JOIN public.classes cl ON p_include_resolution AND cl.escola_id=p_escola_id AND cl.id=r.offer_class;
 
-    SELECT count(*) INTO v_finance_start_pending
-    FROM public.matriculas m
-    WHERE m.escola_id=p_escola_id AND m.ano_letivo=v_ano_letivo AND m.ativo IS TRUE
-      AND m.import_id IS NOT NULL AND m.data_inicio_financeiro IS NULL;
+    -- Count exactly the same pending enrolments in summary and contextual
+    -- views. Do not disclose pupil identities or re-read the entire catalogue.
+    WITH pending AS (
+      SELECT t.curso_id,t.classe_id,count(*)::int AS pending_count
+      FROM public.matriculas m
+      LEFT JOIN public.turmas t ON t.id=m.turma_id AND t.escola_id=m.escola_id
+        AND t.session_id=v_ano_letivo_id AND m.session_id=v_ano_letivo_id
+      WHERE m.escola_id=p_escola_id AND m.ano_letivo=v_ano_letivo AND m.ativo IS TRUE
+        AND m.import_id IS NOT NULL AND m.data_inicio_financeiro IS NULL
+      GROUP BY t.curso_id,t.classe_id
+    )
+    SELECT coalesce(sum(o.pending_count),0)::int,
+      CASE WHEN p_include_resolution THEN coalesce(jsonb_agg(jsonb_build_object(
+        'curso_id',o.curso_id,'classe_id',o.classe_id,
+        'curso_nome',c.nome,'classe_nome',cl.nome,'pending_count',o.pending_count,
+        'tabela_id',CASE WHEN (f.curso_id=o.curso_id OR f.curso_id IS NULL) AND (f.classe_id IS NULL OR f.curso_id=o.curso_id AND f.classe_id=o.classe_id)
+          AND (f.valor_mensalidade>0 OR (f.valor_mensalidade=0 AND f.propina_zero_confirmada)) AND f.dia_vencimento BETWEEN 1 AND 31 THEN f.id END,
+        'valor_mensalidade',CASE WHEN (f.curso_id=o.curso_id OR f.curso_id IS NULL) AND (f.classe_id IS NULL OR f.curso_id=o.curso_id AND f.classe_id=o.classe_id)
+          AND (f.valor_mensalidade>0 OR (f.valor_mensalidade=0 AND f.propina_zero_confirmada)) AND f.dia_vencimento BETWEEN 1 AND 31 THEN f.valor_mensalidade END,
+        'reason',CASE WHEN o.curso_id IS NULL OR o.classe_id IS NULL THEN 'scope_missing'
+          WHEN f.id IS NULL OR f.valor_mensalidade IS NULL OR f.valor_mensalidade<0 OR (f.valor_mensalidade=0 AND NOT coalesce(f.propina_zero_confirmada,false))
+            OR f.dia_vencimento IS NULL OR f.dia_vencimento NOT BETWEEN 1 AND 31 THEN 'price_review'
+          WHEN f.classe_id IS NOT NULL AND f.curso_id IS NULL THEN 'inherited_price'
+          ELSE NULL END
+      ) ORDER BY c.nome,cl.nome,o.curso_id,o.classe_id),'[]'::jsonb) ELSE '[]'::jsonb END
+    INTO v_finance_start_pending,v_finance_start_targets
+    FROM pending o
+    LEFT JOIN public.cursos c ON p_include_resolution AND c.escola_id=p_escola_id AND c.id=o.curso_id
+    LEFT JOIN public.classes cl ON p_include_resolution AND cl.escola_id=p_escola_id AND cl.id=o.classe_id
+    LEFT JOIN LATERAL public.financeiro_resolver_preco_v1(p_escola_id,v_ano_letivo,o.curso_id,o.classe_id) f
+      ON p_include_resolution AND o.curso_id IS NOT NULL AND o.classe_id IS NOT NULL;
 
     SELECT count(*) INTO v_rooms_pending
     FROM public.turmas t
@@ -768,7 +796,8 @@ BEGIN
     'blockers', v_blockers
   ) || CASE WHEN p_include_resolution THEN jsonb_build_object('resolution',jsonb_build_object(
     'session_id',v_ano_letivo_id,'active',coalesce(v_ano_ativo,false),'prices',v_price_targets,
-    'curricula',v_curriculum_targets,'calendar',v_calendar_snapshot,'official_profiles',v_med_profile_targets
+    'curricula',v_curriculum_targets,'calendar',v_calendar_snapshot,'official_profiles',v_med_profile_targets,
+    'financial_start',v_finance_start_targets
   )) ELSE '{}'::jsonb END;
 END;
 $function$;

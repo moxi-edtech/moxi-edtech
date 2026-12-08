@@ -152,12 +152,11 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
     const auto = blocker.code === "HORARIOS_PUBLISH_MISSING" && readiness?.badges?.slots_ok === true
       ? "horarios" : blocker.code === "TEAM_TEACHER_CONSISTENCY" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY"
         ? "teachers" : null;
-    const financialFocus = blocker.code === "FINANCE_START_PENDING" ? "inicio" : null;
-    const link = financialFocus ? {href:href("/financeiro/tabelas-mensalidade?pendencia="+financialFocus)} : action?.href !== href("/admin/configuracoes/sistema") ? action : null;
+    const link = action?.href !== href("/admin/configuracoes/sistema") ? action : null;
     const owner = setupBlockerOwner(blocker);
     const teacherDependency = blocker.code === "PORTAL_PROFESSOR_BLOCKED" && sortedPending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY" || item.code==="TEACHER_ASSIGNMENT_INCONSISTENCY");
     const candidate = owner === "escola" ? contextualResolution(blocker.code) : null;
-    const kind = financialFocus || (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
+    const kind = (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
     const targetId = state?.escola_id;
     const primary = "inline-flex shrink-0 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50";
     return (
@@ -256,7 +255,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
     <ConfirmDialog title="Atribuir professores automaticamente?" desc={conflictDescription} confirmLabel="Atribuir professores" onCancel={()=>setConfirmAuto(null)} onConfirm={()=>{setConfirmAuto(null);void resolve("teachers");}} />
   ) : null;
 
-  const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} year={contextual.year} expectedCount={contextual.code === "FINANCE_ZERO_PRICE_REVIEW" ? readiness?.metrics?.ofertas_preco_zero_revisao : readiness?.metrics?.ofertas_sem_preco} snapshot={readiness?.resolution} onSaved={refresh} onComplete={completeContextual} /> : null;
+  const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} year={contextual.year} expectedCount={contextual.code === "FINANCE_START_PENDING" ? readiness?.metrics?.matriculas_inicio_financeiro_pendente : contextual.code === "FINANCE_ZERO_PRICE_REVIEW" ? readiness?.metrics?.ofertas_preco_zero_revisao : readiness?.metrics?.ofertas_sem_preco} snapshot={readiness?.resolution} onSaved={refresh} onComplete={completeContextual} /> : null;
   const contextualBody = contextual ? <div className="space-y-3"><button type="button" onClick={closeContextual} className="rounded-xl border border-border px-3 py-2 text-sm">Voltar às pendências</button><h2 className="text-lg font-semibold">{contextual.title}</h2>{resolutionBody}</div> : null;
   if (embedded) return contextualBody ?? <>{body}{dialog}</>;
   return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="Veja o que está pronto e o que ainda precisa de atenção." menuItems={buildConfigMenuItems(base)} showInternalMenu={false} saveDisabled>

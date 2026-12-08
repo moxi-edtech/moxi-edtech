@@ -5,7 +5,7 @@ import { contextualResolution, academicResolutionStep, priceResolutionReason } f
 test("known blockers reuse the canonical resolution workspace", () => {
   assert.equal(contextualResolution("FINANCE_PRICING_MISSING"), "prices");
   assert.equal(contextualResolution("FINANCE_ZERO_PRICE_REVIEW"), "prices");
-  assert.equal(contextualResolution("FINANCE_START_PENDING"), "prices");
+  assert.equal(contextualResolution("FINANCE_START_PENDING"), "financial-start");
   assert.equal(contextualResolution("FINANCE_IBAN_MISSING"), "banking");
   assert.equal(contextualResolution("NO_AVALIACAO_MODEL"), "evaluation");
   assert.equal(contextualResolution("ACADEMIC_YEAR_MISSING"), "calendar");

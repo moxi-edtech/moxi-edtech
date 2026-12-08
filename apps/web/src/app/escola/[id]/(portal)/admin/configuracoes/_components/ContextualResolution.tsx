@@ -5,6 +5,7 @@ import { academicResolutionStep, type ResolutionKind } from "@/lib/setupContextu
 import type { SetupResolutionSnapshot } from "@/lib/setupStateContract";
 import type { BankingData } from "../identidade/BankingDataForm";
 const loading = () => <p role="status" className="text-sm text-muted-foreground">A carregar configuração...</p>;
+const FinancialStart = dynamic(() => import("@/components/financeiro/PendingFinancialStartResolution"), { loading });
 const Prices = dynamic(() => import("@/components/financeiro/PendingPriceResolution"), { loading });
 const Evaluation = dynamic(() => import("../avaliacao/AvaliacaoUnificadaClient"), { loading });
 const Banking = dynamic(() => import("../identidade/BankingDataForm"), { loading });
@@ -18,6 +19,7 @@ function BankingResolution({ escolaId, onSaved }: { escolaId: string; onSaved: (
 }
 export function ContextualResolution({ kind, code, escolaId, year, expectedCount, snapshot, onSaved, onComplete }: { kind: ResolutionKind; code?: string; escolaId: string; year?: number | null; expectedCount?: number | null; snapshot?: SetupResolutionSnapshot; onSaved: () => void; onComplete: () => void }) {
   switch (kind) {
+    case "financial-start": return <FinancialStart escolaId={escolaId} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete}/>;
     case "prices": return <Prices key={escolaId} escolaId={escolaId} reason={code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : "preco"} year={year} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete} onRefresh={onComplete} />;
     case "banking": return <BankingResolution key={escolaId} escolaId={escolaId} onSaved={onComplete} />;
     case "evaluation": return <Evaluation key={escolaId} escolaId={escolaId} contextual onSaved={onSaved} />;

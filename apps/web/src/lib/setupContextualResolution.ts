@@ -1,7 +1,7 @@
-export type ResolutionKind = "prices" | "banking" | "evaluation" | "calendar" | "curriculum" | "academic";
+export type ResolutionKind = "prices" | "financial-start" | "banking" | "evaluation" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
   switch (code) {
-    case "FINANCE_START_PENDING":
+    case "FINANCE_START_PENDING": return "financial-start";
     case "FINANCE_ZERO_PRICE_REVIEW":
     case "FINANCE_PRICING_MISSING": return "prices";
     case "FINANCE_IBAN_MISSING": return "banking";
