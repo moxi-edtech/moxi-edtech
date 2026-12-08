@@ -51,9 +51,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     ]);
     if (slotsRes.error || disciplinasRes.error || salasRes.error) throw new Error("Não foi possível consultar os detalhes do horário");
     const slots = slotsRes.data, disciplinas = disciplinasRes.data, salas = salasRes.data;
-    const slotMap = new Map((slots ?? []).map((row: any) => [row.id, row]));
-    const disciplinaMap = new Map((disciplinas ?? []).map((row: any) => [row.id, row.nome]));
-    const salaMap = new Map((salas ?? []).map((row: any) => [row.id, row.nome]));
+    const slotMap = new Map((slots ?? []).map((row: { id: string; dia_semana: number; ordem: number; inicio: string; fim: string; is_intervalo: boolean | null }) => [row.id, row] as const));
+    const disciplinaMap = new Map((disciplinas ?? []).map((row: { id: string; nome: string | null }) => [row.id, row.nome] as const));
+    const salaMap = new Map((salas ?? []).map((row: { id: string; nome: string | null }) => [row.id, row.nome] as const));
     const items = (quadro ?? []).map((row: any) => { const slot = slotMap.get(row.slot_id); return slot && !slot.is_intervalo ? { ...row, ...slot, disciplina_nome: disciplinaMap.get(row.disciplina_id) ?? "Disciplina", sala_nome: row.sala_id ? salaMap.get(row.sala_id) ?? null : null } : null; }).filter(Boolean).sort((a: any, b: any) => Number(a.dia_semana) - Number(b.dia_semana) || String(a.inicio).localeCompare(String(b.inicio)));
     return NextResponse.json({ ok: true, context: academicContext, turma, publicado: true, publicado_em: versao.publicado_em, items }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (cause) {
