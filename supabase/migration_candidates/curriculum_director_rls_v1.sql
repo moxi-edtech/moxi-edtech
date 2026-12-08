@@ -34,7 +34,7 @@ END $preflight$;
 CREATE FUNCTION public.curriculo_actor_is_director_v1(p_school uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
  SELECT EXISTS(SELECT 1 FROM public.escola_users eu
- WHERE eu.escola_id=p_school AND eu.user_id=auth.uid()
+ WHERE eu.escola_id=p_school AND eu.user_id=public.safe_auth_uid()
  AND eu.papel IN ('diretor','diretor_pedagogico'))
 $$;
 REVOKE ALL ON FUNCTION public.curriculo_actor_is_director_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -129,7 +129,6 @@ CREATE POLICY curriculum_director_assessment_insert ON public.avaliacoes AS REST
      AND CASE WHEN td.avaliacao_modelo_snapshot IS NOT NULL THEN td.avaliacao_modelo_snapshot->>'tipo'='trimestral'
        ELSE internal.raa_offering_assessment_type_v1(td.escola_id,cm.id)='trimestral' END)
  ));
--- Existing materialization/immutable matrix/teacher guard triggers remain
--- authoritative. Further direct-DML boundaries on turma_disciplinas and
--- curricular version transitions require effective-schema tests before release.
+-- The next candidate adds the separate least-privilege execution role and
+-- closes authenticated director DML. Install the candidates together.
 COMMIT;

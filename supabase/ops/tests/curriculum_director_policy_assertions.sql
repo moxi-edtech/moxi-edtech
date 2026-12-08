@@ -114,3 +114,53 @@ END $catalogue$;
 RESET ROLE;
 ROLLBACK;
 SELECT 'PASS: both directors, five real writers, scope, lock-only RLS, catalogue boundary and academic evidence (partial fixture)';
+
+-- Test all three commands on all three tables, with both exact director
+-- identities, even after creating a legitimate draft through the RPC.
+BEGIN;
+DO $acl$
+BEGIN
+ IF pg_has_role('authenticated','klasse_curriculum_writer','MEMBER')
+ OR pg_has_role('anon','klasse_curriculum_writer','MEMBER')
+ OR pg_has_role('klasse_curriculum_writer','authenticated','MEMBER')
+ OR has_column_privilege('klasse_curriculum_writer','public.turma_disciplinas','professor_id','UPDATE')
+ OR has_table_privilege('klasse_curriculum_writer','public.turma_disciplinas','DELETE')
+ OR has_function_privilege('authenticated','internal.curriculo_publish_single(uuid,uuid,uuid,integer,boolean,uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'WRITER_ACL_NOT_ISOLATED'; END IF;
+END $acl$;
+SET LOCAL ROLE authenticated;
+DO $direct$
+DECLARE actor integer; draft uuid; command text; row_id uuid; changed integer;
+BEGIN
+ FOREACH actor IN ARRAY ARRAY[54,55] LOOP
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(actor),'escola_id',batch_id(1))::text,true);
+  draft:=(public.curriculo_ensure_editable_class(batch_id(1),batch_id(301),batch_id(311),batch_id(31))->>'draftCurriculoId')::uuid;
+  SELECT id INTO STRICT row_id FROM public.curso_matriz WHERE curso_curriculo_id=draft AND disciplina_id=batch_id(320);
+  FOREACH command IN ARRAY ARRAY[
+    format('UPDATE public.curso_curriculos SET status=%L WHERE id=%L','archived',batch_id(341)),
+    format('UPDATE public.curso_curriculos SET status=%L WHERE id=%L','published',draft),
+    format('DELETE FROM public.curso_curriculos WHERE id=%L',draft),
+    format('INSERT INTO public.curso_curriculos(escola_id,curso_id,classe_id,ano_letivo_id,version,status) VALUES(%L,%L,%L,%L,999,%L)',batch_id(1),batch_id(301),batch_id(311),batch_id(31),'draft'),
+    format('UPDATE public.curso_matriz SET carga_horaria_semanal=99 WHERE id=%L',row_id),
+    format('DELETE FROM public.curso_matriz WHERE id=%L',row_id),
+    format('INSERT INTO public.curso_matriz(escola_id,curso_id,classe_id,curso_curriculo_id,disciplina_id) VALUES(%L,%L,%L,%L,%L)',batch_id(1),batch_id(301),batch_id(311),draft,batch_id(321)),
+    format('UPDATE public.turma_disciplinas SET carga_horaria_semanal=99 WHERE id=%L',batch_id(703)),
+    format('UPDATE public.turma_disciplinas SET professor_id=NULL WHERE id=%L',batch_id(703)),
+    format('DELETE FROM public.turma_disciplinas WHERE id=%L',batch_id(703)),
+    format('INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id) SELECT escola_id,turma_id,%L FROM public.turma_disciplinas WHERE id=%L',row_id,batch_id(703))
+  ] LOOP
+   BEGIN
+    EXECUTE command;
+    GET DIAGNOSTICS changed=ROW_COUNT;
+    IF changed<>0 THEN RAISE EXCEPTION 'DIRECT_DML_ACCEPTED: %',command; END IF;
+   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  END LOOP;
+  IF (SELECT status FROM public.curso_curriculos WHERE id=draft)<>'draft'
+   OR (SELECT carga_horaria_semanal FROM public.curso_matriz WHERE id=row_id)<>3
+   OR (SELECT professor_id FROM public.turma_disciplinas WHERE id=batch_id(703)) IS DISTINCT FROM batch_id(780)
+  THEN RAISE EXCEPTION 'DIRECT_DML_EVIDENCE_CHANGED'; END IF;
+ END LOOP;
+END $direct$;
+RESET ROLE;
+ROLLBACK;
+SELECT 'PASS: direct director INSERT/UPDATE/DELETE denied across three tables; canonical draft retained';

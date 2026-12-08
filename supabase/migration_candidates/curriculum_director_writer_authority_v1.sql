@@ -28,17 +28,17 @@ CREATE OR REPLACE FUNCTION public.curriculo_self_service_allowed_v1(p_escola_id 
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
 DECLARE v_role text; v_authority jsonb;
 BEGIN
- IF auth.uid() IS NULL OR p_escola_id IS NULL
+ IF public.safe_auth_uid() IS NULL OR p_escola_id IS NULL
  OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
  THEN RETURN false; END IF;
  SELECT eu.papel INTO v_role FROM public.escola_users eu
- WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid();
+ WHERE eu.escola_id=p_escola_id AND eu.user_id=public.safe_auth_uid();
  IF v_role IN ('diretor','diretor_pedagogico') THEN
    -- A class publication must never materialize only a subset of its turmas
    -- because of a polo visibility boundary. Keep this rollout closed there.
    IF cc_security.is_enforced(p_escola_id) IS DISTINCT FROM false THEN RETURN false; END IF;
    v_authority:=public.klasse_institutional_membership_authority(p_escola_id);
-   RETURN coalesce(v_authority->>'user_id'=auth.uid()::text
+   RETURN coalesce(v_authority->>'user_id'=public.safe_auth_uid()::text
      AND v_authority->>'school_id'=p_escola_id::text
      AND v_authority->>'membership_role'=v_role
      AND v_authority->'capabilities' ? 'curriculum.manage',false);
@@ -365,7 +365,7 @@ DECLARE
   v_version integer;
   v_rows integer;
 BEGIN
-  IF auth.uid() IS NULL OR p_escola_id IS NULL
+  IF public.safe_auth_uid() IS NULL OR p_escola_id IS NULL
     OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
     OR NOT COALESCE(public.curriculo_self_service_allowed_v1(p_escola_id),false)
   THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
@@ -410,7 +410,7 @@ BEGIN
   SELECT COALESCE(max(cc.version),0)+1 INTO v_version FROM public.curso_curriculos cc
     WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id AND cc.ano_letivo_id=v_year;
   INSERT INTO public.curso_curriculos(escola_id,curso_id,classe_id,ano_letivo_id,version,status,created_by)
-    VALUES(p_escola_id,p_curso_id,p_classe_id,v_year,v_version,'draft',auth.uid()) RETURNING id INTO v_draft;
+    VALUES(p_escola_id,p_curso_id,p_classe_id,v_year,v_version,'draft',public.safe_auth_uid()) RETURNING id INTO v_draft;
   INSERT INTO public.curso_matriz(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,
     carga_horaria,obrigatoria,ordem,ativo,carga_horaria_semanal,classificacao,periodos_ativos,
     entra_no_horario,avaliacao_mode,avaliacao_modelo_id,avaliacao_disciplina_id,status_completude,

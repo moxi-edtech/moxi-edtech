@@ -11,7 +11,7 @@ GRANT SELECT ON public.modelos_avaliacao TO authenticated;
 CREATE FUNCTION public.sum_component_pesos(jsonb) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$ SELECT 100::numeric $$;
 -- Ordinary subjects only: the cohort resolver and RAA model resolver are fixture
 -- doubles. All five publication/draft/sync/assessment writer bodies are real.
-CREATE FUNCTION internal.curricular_cohort_matrix_ids_v1(p_school uuid,p_turma uuid,p_override jsonb) RETURNS uuid[] LANGUAGE sql STABLE AS $$
+CREATE FUNCTION internal.curricular_cohort_matrix_ids_v1(p_school uuid,p_turma uuid,p_override uuid) RETURNS uuid[] LANGUAGE sql STABLE AS $$
  SELECT coalesce(array_agg(cm.id),'{}'::uuid[]) FROM public.turmas t
  JOIN public.curso_matriz cm ON cm.escola_id=t.escola_id AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id AND cm.ativo
  JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=t.escola_id AND cc.ano_letivo_id=t.ano_letivo_id AND cc.status='published'
@@ -65,3 +65,25 @@ ALTER POLICY tenant_catalog ON public.disciplinas_catalogo WITH CHECK(escola_id=
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.curso_matriz,public.curso_curriculos TO authenticated;
 
 CREATE POLICY director_fixture_td_select ON public.turma_disciplinas FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id());
+
+-- Fixture identity helper matches the hosted privilege boundary. JWT/session
+-- validation is still a double here; the signed HTTP suite is separate.
+ALTER FUNCTION public.safe_auth_uid() SECURITY DEFINER;
+ALTER FUNCTION public.safe_auth_uid() SET search_path='';
+CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean
+LANGUAGE sql STABLE AS $$ SELECT public.safe_auth_uid() IS NOT NULL $$;
+CREATE OR REPLACE FUNCTION public.klasse_institutional_membership_authority(p_school uuid)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+ SELECT jsonb_build_object('user_id',eu.user_id,'school_id',eu.escola_id,'membership_role',eu.papel,
+   'capabilities',CASE WHEN current_setting('fixture.deny_institutional',true)='true' THEN '[]'::jsonb ELSE '["curriculum.manage"]'::jsonb END)
+ FROM public.escola_users eu WHERE eu.user_id=public.safe_auth_uid() AND eu.escola_id=p_school
+ AND eu.papel IN ('diretor','diretor_pedagogico')
+$$;
+ALTER TABLE public.anos_letivos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.periodos_letivos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.modelos_avaliacao ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.curriculum_preset_subjects ENABLE ROW LEVEL SECURITY;
+CREATE POLICY fixture_year_read ON public.anos_letivos FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id());
+CREATE POLICY fixture_period_read ON public.periodos_letivos FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id());
+CREATE POLICY fixture_model_read ON public.modelos_avaliacao FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id());
+CREATE POLICY fixture_preset_read ON public.curriculum_preset_subjects FOR SELECT TO authenticated USING(true);
