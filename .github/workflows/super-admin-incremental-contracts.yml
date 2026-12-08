@@ -12,6 +12,9 @@ on:
       - 'supabase/ops/tests/crm_message_receipts_contract.sql'
       - 'supabase/ops/tests/crm_email_notifications_contract.sql'
       - 'supabase/ops/tests/run_crm_email_notifications_contract.sh'
+      - 'scripts/ci/verify-crm-email-incremental-scope.py'
+      - '.github/workflows/klasse-connect-full-schema.yml'
+      - '.github/workflows/super-admin-diagnostics-full-schema.yml'
       - 'supabase/ops/tests/run_crm_commercial_workflow_contract.sh'
       - 'supabase/ops/tests/crm_enrollment_scholarship_contract.sql'
       - 'supabase/ops/tests/crm_batch_canonical_fixture.py'
@@ -200,5 +203,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact incremental PR scope
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 555
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify-crm-email-incremental-scope.py
       - name: Verify transactional CRM email queue and concurrent claim
         run: bash supabase/ops/tests/run_crm_email_notifications_contract.sh

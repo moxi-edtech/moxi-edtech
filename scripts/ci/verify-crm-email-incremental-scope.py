@@ -5,7 +5,6 @@ from pathlib import Path
 import subprocess
 
 allowed = set([
-    ".github/workflows/crm-email-incremental.yml",
     ".github/workflows/klasse-connect-full-schema.yml",
     ".github/workflows/super-admin-diagnostics-full-schema.yml",
     ".github/workflows/super-admin-incremental-contracts.yml",
