@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { requireRoleInSchool } from "@/lib/authz";
+import { createSchoolRoleGuard } from "@/lib/authz";
+import { readDashboardCore, summarizeMensalidadesStatus } from "@/lib/dashboard-mensalidades";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 
 export const dynamic = "force-dynamic";
@@ -30,8 +31,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 
   try {
     const supabase = await supabaseServer();
-    const { data: userRes } = await supabase.auth.getUser();
-    const user = userRes?.user;
+    const guard = await createSchoolRoleGuard(supabase);
+    const user = guard.user;
     if (!user) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
@@ -48,25 +49,13 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
-    const { error: roleError } = await requireRoleInSchool({
-      supabase,
+    const { error: roleError } = await guard.requireRoleInSchool({
       escolaId: resolvedEscolaId,
       roles: ["admin", "admin_escola", "staff_admin", "secretaria", "admin_financeiro"],
     });
     if (roleError) return roleError;
 
     const now = new Date();
-
-    // 🚀 O SEGREDO: Disparar TODAS as queries ao mesmo tempo (Paralelismo)
-    let pagamentosQuery = supabase
-      .from('vw_mensalidades_operacional_status_ano_ativo' as any)
-      .select('status_operacional, total')
-      .eq('escola_id', resolvedEscolaId)
-      .order('status_operacional', { ascending: true });
-    pagamentosQuery = applyKf2ListInvariants(pagamentosQuery, { 
-      defaultLimit: 50,
-      tieBreakerColumn: 'status_operacional'
-    });
 
     let matriculasMesQuery = supabase
       .from('vw_admin_matriculas_por_mes' as any)
@@ -78,43 +67,25 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       tieBreakerColumn: 'mes'
     });
 
-    const [
-      countsRes,
-      pagamentosRes,
-      matriculasMesRes,
-    ] = await Promise.all([
-      supabase
-        .from('vw_admin_dashboard_counts' as any)
-        .select('alunos_ativos, turmas_total, professores_total, avaliacoes_total')
-        .eq('escola_id', resolvedEscolaId)
-        .maybeSingle(),
-      pagamentosQuery,
+    const [coreRes, matriculasMesRes, anoLetivoRes] = await Promise.all([
+      readDashboardCore(supabase, resolvedEscolaId),
       matriculasMesQuery,
+      supabase.from("anos_letivos").select("ano").eq("escola_id", resolvedEscolaId).eq("ativo", true).maybeSingle(),
     ]);
+    if (coreRes.error || matriculasMesRes.error || anoLetivoRes.error || !coreRes.data?.counts || !Array.isArray(coreRes.data?.mensalidades_status)) {
+      console.error("Dashboard indicators unavailable", { core: coreRes.error?.code, series: matriculasMesRes.error?.code });
+      return NextResponse.json({ ok: false, error: "Indicadores indisponíveis." }, { status: 503 });
+    }
 
     // --- Processamento dos Dados (Executado em memória, super rápido) ---
 
-    // KPI: Pagamentos
-    const pgList = pagamentosRes.data || [];
-    const pagamentos = {
-      pago: 0,
-      pendente: 0,
-      inadimplente: 0,
-      ajuste: 0,
-    };
-    pgList.forEach((p: any) => {
-      const status = String(p.status_operacional || '').toLowerCase();
-      const total = Number(p.total || 0);
-      if (status === 'pago') {
-        pagamentos.pago += total;
-      } else if (status === 'pendente') {
-        pagamentos.pendente += total;
-      } else if (status === 'inadimplente') {
-        pagamentos.inadimplente += total;
-      } else if (status === 'ajuste') {
-        pagamentos.ajuste += total;
-      }
-    });
+    const pagamentos = summarizeMensalidadesStatus(
+      { data: coreRes.data.mensalidades_status, error: coreRes.error },
+      anoLetivoRes.data?.ano != null && !anoLetivoRes.error,
+    );
+    if (anoLetivoRes.data?.ano != null && pagamentos === null) {
+      return NextResponse.json({ ok: false, error: "Indicadores indisponíveis." }, { status: 503 });
+    }
 
     // KPI: Gráfico de Matrículas
     const monthsLabels = last12MonthsLabels();
@@ -132,7 +103,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 
     const avisos: Array<{ id: string; titulo: string; dataISO: string }> = [];
 
-    const countsData = countsRes.data as
+    const countsData = coreRes.data.counts as
       | {
           alunos_ativos?: number | null
           turmas_total?: number | null
@@ -154,7 +125,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       charts: {
         meses: monthsLabels,
         alunosPorMes: counts,
-        pagamentos
+        pagamentos,
+        pagamentosDisponiveis: pagamentos !== null
       },
     });
 

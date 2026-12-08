@@ -17,10 +17,9 @@ import {
 import { buildContextualPortalHref } from "@/lib/navigation";
 import {
   isSchoolOperational,
-  mergeSetupBlockers,
+  schoolStatusFindings,
   operationalAreaStates,
   setupStepSummary,
-  sortSetupBlockers,
   type SetupBlocker,
   type OperationalReadiness,
 } from "@/lib/setupStateContract";
@@ -40,6 +39,7 @@ function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
     case "APPLY_PRESET":
     case "PUBLISH_CURRICULO":
       return 3;
+    case "RUN_VALIDATION":
     case "GENERATE_TURMAS":
       return 5;
     default:
@@ -183,10 +183,8 @@ export default function ConfiguracoesPage({ params }: Props) {
     pageSetupStatus &&
       (pageSetupStatus.onboarding_finalizado || pageSetupStatus.needs_academic_setup === false)
   );
-  const operational = isSchoolOperational(pageSetupStatus?.operational_readiness);
-  const pending = sortSetupBlockers(
-    mergeSetupBlockers(pageSetupStatus?.blockers, pageSetupStatus?.operational_readiness?.blockers)
-  );
+  const { pending } = schoolStatusFindings({curriculo_published_ok:pageSetupStatus?.has_curriculo_published},pageSetupStatus?.blockers,pageSetupStatus?.operational_readiness);
+  const operational = isSchoolOperational(pageSetupStatus?.operational_readiness) && pending.length === 0;
   const primaryBlocker = pending[0];
   const nextActionLabel = pageSetupStatus?.next_action?.label ?? "Continuar configuração";
   const nextActionWizardStep = mapSetupActionKeyToWizardStep(pageSetupStatus?.next_action?.key);
@@ -369,10 +367,10 @@ export default function ConfiguracoesPage({ params }: Props) {
                   Configuração académica
                 </div>
                 <div className="mt-1 text-base font-semibold text-foreground">
-                  {primaryBlocker?.title || "O assistente continua disponível para completar o setup."}
+                  {primaryBlocker?.title || "Continue a configuração inicial da escola."}
                 </div>
                 <div className="text-sm mt-1 text-muted-foreground">
-                  {primaryBlocker?.detail || "Pode retomar de onde parou ou rever o checklist antes de continuar."}
+                  {primaryBlocker?.detail || "Retome de onde parou ou reveja as etapas antes de continuar."}
                 </div>
                 {pageSetupStatus && (
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
