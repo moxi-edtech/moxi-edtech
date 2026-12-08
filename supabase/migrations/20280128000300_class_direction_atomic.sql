@@ -125,5 +125,48 @@ BEGIN
 END $candidate$;
 REVOKE ALL ON FUNCTION public.list_class_director_candidates(uuid,text,integer) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.list_class_director_candidates(uuid,text,integer) TO authenticated;
+
+-- Dedicated read-only boundary for the existing private grade projection.
+-- Do not grant access to the underlying MV or expand subject-write policies.
+CREATE OR REPLACE FUNCTION public.read_directed_student_grades(
+ p_escola_id uuid,p_ano_letivo_id uuid,p_turma_id uuid,p_matricula_id uuid,p_periodo_letivo_id uuid
+) RETURNS TABLE(disciplina_id uuid,disciplina_nome text,nota_final numeric,status text,needs_config boolean,has_missing boolean)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $direction_grades$
+DECLARE v_term smallint;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.klasse_auth_session_live()
+    OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+    OR NOT EXISTS (SELECT 1 FROM public.read_my_directed_classes(p_escola_id,p_ano_letivo_id) d WHERE d.id=p_turma_id)
+ THEN RAISE EXCEPTION 'CLASS_DIRECTION_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS (
+   SELECT 1 FROM public.matriculas m JOIN public.turmas t
+     ON t.id=m.turma_id AND t.escola_id=m.escola_id
+   WHERE m.id=p_matricula_id AND m.escola_id=p_escola_id AND m.turma_id=p_turma_id
+     AND m.session_id=p_ano_letivo_id AND t.session_id=p_ano_letivo_id AND m.ativo
+     AND m.status IN ('ativo','ativa','active')
+ ) THEN RAISE EXCEPTION 'CLASS_DIRECTION_ENROLLMENT_NOT_FOUND' USING ERRCODE='P0002'; END IF;
+ SELECT pl.numero INTO v_term FROM public.periodos_letivos pl
+ WHERE pl.id=p_periodo_letivo_id AND pl.escola_id=p_escola_id
+ AND pl.ano_letivo_id=p_ano_letivo_id AND pl.tipo='TRIMESTRE' AND pl.numero BETWEEN 1 AND 3;
+ IF NOT FOUND THEN RAISE EXCEPTION 'CLASS_DIRECTION_INVALID_PERIOD' USING ERRCODE='22023'; END IF;
+ RETURN QUERY
+ SELECT b.disciplina_id,b.disciplina_nome,b.nota_final,b.status,b.needs_config,b.has_missing
+ FROM internal.mv_boletim_por_matricula b
+ JOIN public.matriculas m ON m.id=b.matricula_id AND m.escola_id=b.escola_id
+   AND m.turma_id=b.turma_id AND m.aluno_id=b.aluno_id AND m.ano_letivo=b.ano_letivo
+ WHERE b.escola_id=p_escola_id AND b.matricula_id=p_matricula_id AND b.turma_id=p_turma_id
+   AND b.trimestre=v_term AND m.session_id=p_ano_letivo_id AND m.ativo
+   AND m.status IN ('ativo','ativa','active')
+   AND EXISTS (
+     SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm
+       ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
+     WHERE td.escola_id=p_escola_id AND td.turma_id=p_turma_id AND cm.disciplina_id=b.disciplina_id
+       AND internal.matricula_curricular_eligible_v1(p_escola_id,p_matricula_id,td.id)
+   )
+ ORDER BY b.disciplina_nome,b.disciplina_id LIMIT 201;
+END $direction_grades$;
+REVOKE ALL ON FUNCTION public.read_directed_student_grades(uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.read_directed_student_grades(uuid,uuid,uuid,uuid,uuid) TO authenticated;
+
 NOTIFY pgrst,'reload schema';
 COMMIT;
