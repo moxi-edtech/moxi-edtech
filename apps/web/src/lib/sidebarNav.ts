@@ -7,6 +7,7 @@ export type SubNavItem = {
   href: string;
   label: string;
   badge?: string;
+  requiresClassPlanning?: boolean;
 };
 
 export type NavItem = {
@@ -77,6 +78,7 @@ export const sidebarConfig: SidebarConfig = {
       icon: "GraduationCap",
       children: [
         { href: "/escola/[escolaId]/operacoes/turmas", label: "Lista de turmas" },
+        { href: "/escola/[escolaId]/operacoes/turmas/preparar", label: "Preparar turmas", requiresClassPlanning: true },
         { href: "/escola/[escolaId]/operacoes/turmas?status=pendente", label: "Pendentes" },
         { href: "/escola/[escolaId]/operacoes/turmas/ocupacao", label: "Ocupação" },
         { href: "/escola/[escolaId]/operacoes/classes", label: "Classes" },
@@ -240,6 +242,7 @@ export const sidebarConfig: SidebarConfig = {
       icon: "GraduationCap",
       children: [
         { href: "/escola/[escolaId]/admin/turmas", label: "Lista de turmas" },
+        { href: "/escola/[escolaId]/admin/turmas/preparar", label: "Preparar turmas", requiresClassPlanning: true },
         { href: "/escola/[escolaId]/admin/turmas?status=pendente", label: "Pendentes" },
       ],
     },

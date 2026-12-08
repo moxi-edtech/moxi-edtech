@@ -1,3 +1,4 @@
+import { canPrepareSchoolClasses } from "@/lib/academic-year/class-plan";
 import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { redirect } from "next/navigation";
@@ -23,14 +24,14 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
       .single();
     
     if (isSuperAdminRole(profile?.role)) {
-      return { status: 'ativa', isSuperAdmin: true, canManageConnect: false, canManageSecretaries: false };
+      return { status: 'ativa', isSuperAdmin: true, canManageConnect: false, canManageSecretaries: false, canPrepareClasses: false };
     }
   }
 
   // 2. Verificar Status da Escola
   const resolved = await resolveEscolaParam(supabase as any, escolaId);
   if (!resolved.escolaId && resolved.paramType === "slug") {
-    return { status: 'not_found', canManageConnect: false, canManageSecretaries: false };
+    return { status: 'not_found', canManageConnect: false, canManageSecretaries: false, canPrepareClasses: false };
   }
 
   const resolvedId = resolved.escolaId ?? escolaId;
@@ -41,7 +42,7 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
     .eq("id", resolvedId)
     .single();
 
-  if (error || !escola) return { status: 'not_found', canManageConnect: false, canManageSecretaries: false };
+  if (error || !escola) return { status: 'not_found', canManageConnect: false, canManageSecretaries: false, canPrepareClasses: false };
 
   if (escola.status === 'suspensa') {
     redirect('/escola/suspensa');
@@ -49,13 +50,15 @@ export async function requireSchoolActive(escolaId: string, includeConnectAccess
 
   let canManageConnect = false;
   let canManageSecretaries = false;
+  let canPrepareClasses = false;
   if (includeConnectAccess && user) {
     const { data: membership, error: membershipError } = await supabase
       .from("escola_users").select("papel,role,tenant_type")
       .eq("escola_id", resolvedId).eq("user_id", user.id).maybeSingle();
     canManageConnect = !membershipError && !!membership &&
       communicationAccess(membership.papel ?? membership.role, membership.tenant_type).smsManagement;
+    canPrepareClasses = !membershipError && canPrepareSchoolClasses(membership?.papel ?? membership?.role, membership?.tenant_type);
     canManageSecretaries = !membershipError && canManageSchoolSecretaries(membership?.papel ?? membership?.role);
   }
-  return { status: escola.status, isSuperAdmin: false, canManageConnect, canManageSecretaries };
+  return { status: escola.status, isSuperAdmin: false, canManageConnect, canManageSecretaries, canPrepareClasses };
 }

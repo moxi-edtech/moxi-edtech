@@ -82,12 +82,14 @@ export default function AppShell({
   hideSidebarOnMobile = false,
   canManageConnect = false,
   canManageSecretaries = false,
+  canPrepareClasses = false,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
   hideSidebarOnMobile?: boolean;
   canManageConnect?: boolean;
   canManageSecretaries?: boolean;
+  canPrepareClasses?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -200,7 +202,7 @@ export default function AppShell({
     ) {
       items = items
         .map((item) => {
-          const children = item.children?.map((child) => {
+          const children = item.children?.filter((child) => !child.requiresClassPlanning || canPrepareClasses).map((child) => {
             let href = child.href;
             if (href.includes("[escolaId]")) {
               if (!navEscolaId) return null;
@@ -251,7 +253,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, showReceivingBadge, receivingCount, receivingPath]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canPrepareClasses, showReceivingBadge, receivingCount, receivingPath]);
 
   useEffect(() => {
     if (!navEscolaId) return;
