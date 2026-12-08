@@ -219,7 +219,6 @@ export const sidebarConfig: SidebarConfig = {
       children: [
         { href: "/escola/[escolaId]/secretaria/admissoes", label: "Todas" },
         { href: "/escola/[escolaId]/secretaria/admissoes/nova", label: "Nova matrícula" },
-        { href: "/escola/[escolaId]/secretaria/rematricula/reconciliacao", label: "Pendências de reconciliação", badge: "Resolver" },
       ],
     },
     { href: "/escola/[escolaId]/admin/professores", label: "Professores", icon: "User" },
@@ -358,9 +357,6 @@ export const sidebarConfig: SidebarConfig = {
   financeiro: [
     { href: "/escola/[escolaId]/financeiro", label: "Dashboard", icon: "LayoutDashboard" },
     { href: "/escola/[escolaId]/financeiro/turmas-alunos", label: "Turmas & Alunos", icon: "UsersRound" },
-    { href: "/escola/[escolaId]/operacoes/calendario", label: "Calendário escolar", icon: "CalendarDays" },
-    { href: "/escola/[escolaId]/operacoes/academico/reclassificacao-finalistas", label: "Reclassificação de Finalistas", icon: "GraduationCap", badge: "Académico" },
-    { href: "/escola/[escolaId]/operacoes/academico/pendencias-pos-virada", label: "Pendências pós-virada", icon: "AlertTriangle", badge: "Resolver" },
     {
       href: "/escola/[escolaId]/financeiro/pagamentos",
       label: "Pagamentos",
@@ -374,7 +370,6 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     { href: "/escola/[escolaId]/financeiro/candidaturas", label: "Candidaturas", icon: "FileText" },
-    { href: "/escola/[escolaId]/admin/comunicacao/whatsapp", label: "WhatsApp KLASSE", icon: "MessageSquare" },
     {
       href: "/escola/[escolaId]/financeiro/tabelas-mensalidade",
       label: "Tabelas",
