@@ -18,8 +18,9 @@ CREATE TABLE public.audit_logs(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KE
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,aluno_id uuid,ano_letivo integer,session_id uuid,ativo boolean,status text);
 CREATE TABLE public.periodos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_id uuid,tipo text,numero smallint);
 CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,disciplina_id uuid);
-CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,curso_matriz_id uuid);
-CREATE TABLE internal.mv_boletim_por_matricula(escola_id uuid,matricula_id uuid,turma_id uuid,aluno_id uuid,ano_letivo integer,disciplina_id uuid,disciplina_nome text,trimestre smallint,nota_final numeric,status text,needs_config boolean,has_missing boolean);
+CREATE TABLE public.disciplinas_catalogo(id uuid PRIMARY KEY,nome text);
+CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,curso_matriz_id uuid,conta_para_media_med boolean DEFAULT true);
+CREATE TABLE internal.mv_boletim_por_matricula(escola_id uuid,matricula_id uuid,turma_id uuid,aluno_id uuid,ano_letivo integer,disciplina_id uuid,disciplina_nome text,trimestre smallint,nota_final numeric,status text,needs_config boolean,has_missing boolean,conta_para_media_med boolean DEFAULT true,total_avaliacoes bigint DEFAULT 1,missing_count bigint DEFAULT 0);
 CREATE FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $ SELECT $3 <> '00000000-0000-0000-0000-000000000063'::uuid $;
 GRANT USAGE ON SCHEMA auth TO authenticated;
 GRANT SELECT ON public.turmas,public.professores,public.escola_users,public.anos_letivos TO authenticated;
@@ -62,12 +63,21 @@ INSERT INTO public.periodos_letivos VALUES
 INSERT INTO public.curso_matriz VALUES
 ('00000000-0000-0000-0000-000000000091','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000101'),
 ('00000000-0000-0000-0000-000000000092','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000102');
-INSERT INTO public.turma_disciplinas VALUES
+INSERT INTO public.disciplinas_catalogo VALUES
+('00000000-0000-0000-0000-000000000101','Matemática'),('00000000-0000-0000-0000-000000000102','Optativa');
+INSERT INTO public.turma_disciplinas(id,escola_id,turma_id,curso_matriz_id) VALUES
 ('00000000-0000-0000-0000-000000000061','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000091'),
 ('00000000-0000-0000-0000-000000000063','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000092');
-INSERT INTO internal.mv_boletim_por_matricula
+INSERT INTO internal.mv_boletim_por_matricula(escola_id,matricula_id,turma_id,aluno_id,ano_letivo,disciplina_id,disciplina_nome,trimestre,nota_final,status,needs_config,has_missing)
 SELECT m.escola_id,m.id,m.turma_id,m.aluno_id,m.ano_letivo,cm.disciplina_id,'Disciplina',1,14,null,false,false
 FROM public.matriculas m CROSS JOIN public.curso_matriz cm;
+-- Additional eligible students: one incomplete, another without snapshot.
+INSERT INTO public.matriculas VALUES
+('00000000-0000-0000-0000-000000000053','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000073',2026,'00000000-0000-0000-0000-000000000031',true,'ativo'),
+('00000000-0000-0000-0000-000000000054','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000074',2026,'00000000-0000-0000-0000-000000000031',true,'ativo');
+INSERT INTO internal.mv_boletim_por_matricula(escola_id,matricula_id,turma_id,aluno_id,ano_letivo,disciplina_id,disciplina_nome,trimestre,nota_final,status,needs_config,has_missing,conta_para_media_med,total_avaliacoes,missing_count)
+SELECT m.escola_id,m.id,m.turma_id,m.aluno_id,m.ano_letivo,'00000000-0000-0000-0000-000000000101','Matemática',1,8,null,false,true,true,3,2
+FROM public.matriculas m WHERE m.id='00000000-0000-0000-0000-000000000053';
 SET ROLE authenticated;
 SELECT set_config('fixture.school','00000000-0000-0000-0000-000000000001',false);
 SELECT set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
@@ -95,6 +105,15 @@ BEGIN
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>1 THEN RAISE EXCEPTION 'director cannot see own class'; END IF;
  IF (SELECT count(*) FROM public.read_directed_student_grades(s,y,t,m,term))<>1 THEN RAISE EXCEPTION 'grade eligibility failed'; END IF;
  IF (SELECT nota_final FROM public.read_directed_student_grades(s,y,t,m,term))<>14 THEN RAISE EXCEPTION 'canonical grade not preserved'; END IF;
+ r:=public.read_directed_class_overview(s,y,t,term);
+ IF (r->>'alunos')::int<>3 OR (r->>'alunos_com_notas_pendentes')::int<>1 OR (r->>'disciplinas_com_notas_pendentes')::int<>1 THEN RAISE EXCEPTION 'incorrect class overview: %',r; END IF;
+ IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'disciplinas') x
+ WHERE x->>'nome'='Matemática' AND (x->>'elegiveis')::int=3 AND (x->>'classificados')::int=1
+ AND (x->>'media')::numeric=14 AND (x->>'notas_pendentes')::int=2 AND (x->>'sem_resumo')::int=1)
+ THEN RAISE EXCEPTION 'partial grade or absent projection incorrectly counted: %',r; END IF;
+ IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'disciplinas') x WHERE x->>'nome'='Optativa' AND (x->>'elegiveis')::int=0) THEN RAISE EXCEPTION 'ineligible subject counted'; END IF;
+ BEGIN PERFORM public.read_directed_class_overview(s,y,'00000000-0000-0000-0000-000000000043',term); RAISE EXCEPTION 'foreign class summary accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.read_directed_class_overview(s,y,t,'00000000-0000-0000-0000-000000000082'); RAISE EXCEPTION 'wrong summary term accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.read_directed_student_grades(s,y,t,'00000000-0000-0000-0000-000000000052',term); RAISE EXCEPTION 'foreign enrolment accepted'; EXCEPTION WHEN no_data_found THEN NULL; END;
  BEGIN PERFORM public.read_directed_student_grades(s,y,t,m,'00000000-0000-0000-0000-000000000082'); RAISE EXCEPTION 'foreign period accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'teacher modified assignment'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
@@ -109,9 +128,11 @@ BEGIN
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>0 THEN RAISE EXCEPTION 'previous director retained access'; END IF;
  BEGIN PERFORM public.read_directed_student_grades(s,y,t,m,term); RAISE EXCEPTION 'previous director retained grades'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.read_directed_class_overview(s,y,t,term); RAISE EXCEPTION 'previous director retained overview'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
  PERFORM public.set_class_director_atomic(s,y,t,null,q);
  IF has_column_privilege('authenticated','public.turmas','diretor_turma_id','UPDATE') THEN RAISE EXCEPTION 'direct write allowed'; END IF;
+ IF has_function_privilege('anon','public.read_directed_class_overview(uuid,uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'anon overview RPC allowed'; END IF;
  IF has_function_privilege('anon','public.read_directed_student_grades(uuid,uuid,uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'anon grade RPC allowed'; END IF;
  IF has_table_privilege('authenticated','internal.mv_boletim_por_matricula','SELECT') THEN RAISE EXCEPTION 'private projection granted'; END IF;
  IF has_function_privilege('anon','public.set_class_director_atomic(uuid,uuid,uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'anon RPC allowed'; END IF;
