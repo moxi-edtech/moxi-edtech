@@ -39,3 +39,16 @@ test("horário e classificações reaproveitam leitores sem ampliar escritores",
  assert.match(ui, /Último resumo académico calculado/);
  assert.match(ui, /row\.has_missing \? "Em apuramento"/);
 });
+
+test("resumo da turma é uma leitura contextual, sem cálculo de notas no cliente", () => {
+ const route = read("app/api/professor/turmas/[id]/alunos/route.ts");
+ assert.match(route, /overview && !direction/);
+ assert.match(route, /rpc\("read_directed_class_overview"/);
+ assert.match(route, /resolveRegimeAcademico\(supabase, turmaId\)/);
+ assert.match(read("app/professor/direccao-turma/page.tsx"), /<ProfessorClassOverview/);
+ const ui = read("components/professor/ProfessorClassOverview.tsx");
+ assert.match(ui, /<PortalStatCard/);
+ assert.match(ui, /row\.media !== null/);
+ assert.match(ui, /row\.sem_resumo > 0/);
+ assert.match(ui, /row\.notas_pendentes > 0/);
+});
