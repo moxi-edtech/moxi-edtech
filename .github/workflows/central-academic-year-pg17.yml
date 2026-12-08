@@ -7,6 +7,9 @@ on:
       - 'supabase/ops/tests/central_academic_year_release_*'
       - 'scripts/ci/guard-fiscal-scope.mjs'
       - '.github/workflows/central-academic-year-pg17.yml'
+      - 'scripts/ci/check-central-academic-year-incremental-scope.py'
+      - '.github/workflows/klasse-connect-full-schema.yml'
+      - '.github/workflows/super-admin-diagnostics-full-schema.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,6 +37,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Enforce authorized incremental-only scope (PR 604)
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 604
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/check-central-academic-year-incremental-scope.py "$BASE_SHA" "$HEAD_SHA"
       - name: Install exact dependency bodies and incremental candidate
         run: |
           set -euo pipefail

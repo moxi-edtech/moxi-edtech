@@ -43,3 +43,10 @@ No production data was altered, no historical year was deleted, and no financial
 - Main at 4d2f01e61 merged without conflicts. The former candidate version 20280127000300 is occupied by the installed school setup curriculum migration in production. Both hosted ledgers confirm 20280127010000 is available and the central candidate is not installed. Renamed only the uninstalled candidate; SQL SHA-256 is unchanged (a6718db478d511feff9454f8f187c881503d081ef49d4fa255a9279d0757d96a).
 - Local verification: 1,103 unique migration versions, 41 fiscal scope tests, six Connect ledger tests, incremental PG17 and independent-session concurrency passed.
 - Both September historical finance migrations are byte-identical to main. Disposable staging preserves each exact function definition and source assertions with an empty-finance precondition; removes only psql directives and production-specific repair/probes from staged copies. Scratch staging passed; complete remote historical replay remains to be confirmed.
+
+
+## Scope correction — incremental validation only
+
+Owner explicitly requested no historical replay, including CI for PR #604. Restore the historical compatibility script to main, without changing any original migration. The two unrelated full-schema replay jobs retain their normal behavior for other PRs and manual dispatch; PR #604 uses the central-academic-year incremental PG17 gate, whose scope check rejects any changes outside the reviewed academic files and exact candidate SHA. The Connect migration contract, provisioning fixture, diagnostics operational reports, full unit suite, typecheck and other regression jobs remain enabled. No hosted migration is run.
+
+The reference fixture models the required installed authority contracts and loads actual source RPC bodies, not a full production schema snapshot. Full CRM/GoTrue/curriculum provisioning and populated V3 re-enrollment remain release blockers until independently verified against a compatible schema-only reference. A skipped historical replay is not an executed full-schema test. Do not promote based on it.
