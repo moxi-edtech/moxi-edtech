@@ -106,3 +106,26 @@ test("institutional director snapshots are academic-only, bound to their exact p
   assert.equal(parseInstitutionalAuthority(value,"u","other"),null);
  }
 });
+
+import { normalizePapel, mapPapelToGlobalRole, hasPermission, roleMatchesAllowedRoles, getDefaultK12PortalPathForRole } from "../../src/lib/permissions";
+import { directorNavigation, isDirectorSchoolPath } from "../../src/lib/institutional-access/director-routes";
+test("director identities do not inherit the legacy administration permission map",()=>{
+ for(const role of ["diretor","diretor_pedagogico"]){
+  assert.equal(normalizePapel(role),role);
+  assert.equal(mapPapelToGlobalRole(role),role);
+  assert.equal(hasPermission(role,"criar_usuario"),false);
+  assert.equal(hasPermission(role,"visualizar_financeiro"),false);
+  assert.equal(roleMatchesAllowedRoles(role,["admin","admin_escola","financeiro"]),false);
+  assert.equal(getDefaultK12PortalPathForRole(role,"zinga"),"/escola/zinga/direccao");
+ }
+});
+test("director navigation is exact, scoped, and does not use generic admin items",()=>{
+ const authority=parseInstitutionalAuthority({user_id:"u",school_id:"s",membership_role:"diretor",portal:"admin",capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"],approved_route_templates:[]},"u","s");
+ assert.ok(authority);
+ assert.deepEqual(directorNavigation(authority,"s","u").map(item=>item.href),["/escola/s/direccao"]);
+ assert.deepEqual(directorNavigation(authority,"other","u"),[]);
+ assert.deepEqual(directorNavigation(authority,"s","other"),[]);
+ assert.deepEqual(directorNavigation(null,"s","u"),[]);
+ assert.equal(isDirectorSchoolPath("/direccao"),true);
+ for(const path of ["/admin/dashboard","/operacoes/financeiro","/financeiro","/direccao-extra","/direccao/unknown"]) assert.equal(isDirectorSchoolPath(path),false);
+});
