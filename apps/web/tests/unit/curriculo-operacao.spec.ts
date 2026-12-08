@@ -78,6 +78,7 @@ test('self-service publication is explicitly additive and never generates or reb
     rebuildTurmas: false,
     confirmNoRebuildWithExistingTurmas: true,
     autoGenerateTurmas: false,
+    syncMode: 'additive',
     bulk: true,
   });
   assert.equal(requiresNoRebuildConfirmation({ ...request, existingTurmasCount: 27 }), false);
