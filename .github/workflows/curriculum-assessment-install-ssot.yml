@@ -10,6 +10,7 @@ on:
       - "apps/web/tests/unit/curriculo-operacao.spec.ts"
       - "supabase/migration_candidates/curriculum_self_service_batch_v1.sql"
       - "supabase/ops/tests/curriculum_self_service_batch_fixture.sql"
+      - "supabase/ops/tests/curriculum_self_service_batch_concurrency.sh"
       - "apps/web/src/lib/curriculo/ensureEditableCurriculoForClass.ts"
       - "apps/web/tests/unit/curriculum-template-first.spec.ts"
       - "apps/web/tests/unit/academic-course-class-linkage.spec.ts"
@@ -120,4 +121,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate batch candidate against disposable fixture
-        run: psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_self_service_batch_fixture.sql
+        run: bash supabase/ops/tests/curriculum_self_service_batch_concurrency.sh
