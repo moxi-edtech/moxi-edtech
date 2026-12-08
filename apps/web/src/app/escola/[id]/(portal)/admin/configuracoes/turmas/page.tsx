@@ -18,6 +18,7 @@ import {
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import { buildConfigMenuItems } from "../_shared/menuItems";
+import CurriculumBatchEditor from "@/components/escola/settings/_components/CurriculumBatchEditor";
 import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
@@ -185,6 +186,9 @@ export default function TurmasConfiguracoesPage() {
   const [classesDrafts, setClassesDrafts] = useState<ClassDraft[]>([]);
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
   const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
+  const batchEnabled = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true";
+  const [batch, setBatch] = useState<{ source: { id: string; nome: string } | null } | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [disciplineClassId,setDisciplineClassId] = useState<string | null>(null);
   const autoOpen = useRef(false);
   const modalRequest = useRef(0);
@@ -373,6 +377,8 @@ export default function TurmasConfiguracoesPage() {
   );
 
   const closeModal = () => {
+    if (batchBusy) return;
+    setBatch(null);
     setModal(null);
     setSelectedCursoId(null);
     setCtx(null);
@@ -1572,11 +1578,12 @@ export default function TurmasConfiguracoesPage() {
 
       {modal === "disciplinas" && !disciplinaModalOpen && (
         <ModalShell
-          title="Personalizar currículo"
-          subtitle={selectedCurso?.nome ?? "Disciplinas do curso"}
+          title={batch ? (batch.source ? "Substituir disciplina" : "Adicionar disciplinas") : "Personalizar currículo"}
+          subtitle={batch ? "Escolha os cursos e classes que pretende personalizar." : selectedCurso?.nome ?? "Disciplinas do curso"}
           onClose={closeModal}
-          footer={
+          footer={batch ? undefined : (
             <div className="flex flex-wrap items-center justify-end gap-2">
+              {batchEnabled && anoLetivo && <button type="button" disabled={modalLoading} onClick={()=>setBatch({source:null})} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Adicionar em várias classes</button>}
               {curriculos.some(c=>c.curso_id===selectedCursoId && c.status==="draft") && <button type="button" disabled={modalActionLoading || modalLoading} onClick={()=>{if(selectedCursoId) void openModal(selectedCursoId,"publish");}} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900"><BookOpenCheck size={16}/> Rever e aplicar</button>}
               <button
                 type="button"
@@ -1587,9 +1594,9 @@ export default function TurmasConfiguracoesPage() {
                 <Plus className="h-4 w-4" /> Nova disciplina
               </button>
             </div>
-          }
+          )}
         >
-          {modalLoading ? (
+          {batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
             <div className="py-10 flex justify-center">
               <RefreshCw className="animate-spin text-muted-foreground" />
             </div>
@@ -1611,6 +1618,7 @@ export default function TurmasConfiguracoesPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <button type="button" onClick={()=>openEditDisciplina(disc)} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Editar</button>
+                    {batchEnabled && anoLetivo && disc.curriculo_status==="published" && !disc.grupo_opcao_turma && <button type="button" onClick={()=>setBatch({source:{id:disc.catalogId,nome:disc.nome}})} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Substituir</button>}
                     <button type="button" onClick={async()=>{const accepted=await confirm({title:"Remover disciplina?",message:`Remover ${disc.nome} do currículo desta classe?`,confirmLabel:"Remover disciplina"});if(accepted) await handleDeleteDisciplina(disc.id).catch(()=>undefined);}} className="rounded-xl border border-border px-3 py-2 text-xs text-red-600">Remover</button>
                   </div>
                 </div>)}
