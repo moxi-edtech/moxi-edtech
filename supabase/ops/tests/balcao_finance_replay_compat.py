@@ -768,3 +768,42 @@ for original, staged, digest in academic_reorder:
                      "reason": "after-original-assessment-generator-and-overload-repair", "sha256": digest})
     print("STAGED-COMPAT exact academic migration deferred after canonical prerequisites", staged)
 manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
+
+# The baseline restores the enrollment-status MV WITH NO DATA. The December
+# KPI rebuild reads it while creating the dashboard MV. Initialize the exact
+# prerequisite from its existing definition, then let the original CREATE
+# statements populate the finance MV and dashboard in dependency order.
+# No formula, grants, policies or source migration bytes are changed.
+kpi_path = root / "20261201210000_update_financeiro_kpis_realistic.sql"
+kpi_source = kpi_path.read_bytes()
+assert hashlib.sha256(kpi_source).hexdigest() == "a770d1706d672167a00e694776d930bb50ede9fbd4d8b88f74b75143e6a86c97"
+kpi_marker = b"BEGIN;\n"
+assert kpi_source.startswith(kpi_marker)
+kpi_prelude = b"""
+-- CI STAGING ONLY: populate the original upstream materialized view.
+DO $ci_mv_init$
+DECLARE status_oid oid := 'internal.mv_secretaria_matriculas_status'::regclass;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=status_oid AND relkind='m')
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_rewrite r JOIN pg_depend d ON d.objid=r.oid
+       WHERE r.ev_class=status_oid AND d.classid='pg_rewrite'::regclass
+         AND d.refclassid='pg_class'::regclass
+         AND d.refobjid='public.matriculas'::regclass
+     )
+     OR EXISTS (
+       SELECT 1 FROM pg_rewrite r JOIN pg_depend d ON d.objid=r.oid
+       JOIN pg_class c ON c.oid=d.refobjid
+       WHERE r.ev_class=status_oid AND d.classid='pg_rewrite'::regclass
+         AND d.refclassid='pg_class'::regclass
+         AND c.relkind IN ('m','v') AND c.oid<>status_oid
+     )
+  THEN RAISE EXCEPTION 'CI_MV_DEPENDENCY_DRIFT'; END IF;
+  REFRESH MATERIALIZED VIEW internal.mv_secretaria_matriculas_status;
+  IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=status_oid AND relispopulated)
+  THEN RAISE EXCEPTION 'CI_MV_NOT_POPULATED'; END IF;
+END $ci_mv_init$;
+"""
+kpi_path.write_bytes(kpi_marker + kpi_prelude + kpi_source[len(kpi_marker):])
+assert kpi_path.read_bytes().replace(kpi_prelude, b"", 1) == kpi_source
+print("STAGED-COMPAT initial enrollment-status MV refresh before exact finance and dashboard KPI rebuild")
