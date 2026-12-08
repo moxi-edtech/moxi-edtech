@@ -10,6 +10,14 @@ on:
       - 'supabase/ops/tests/school_tracking_public_contract.sql'
       - 'supabase/ops/tests/crm_document_review_contract.sql'
       - 'supabase/ops/tests/crm_message_receipts_contract.sql'
+      - 'supabase/ops/tests/crm_email_notifications_contract.sql'
+      - 'supabase/ops/tests/run_crm_email_notifications_contract.sh'
+      - 'scripts/ci/verify-crm-email-incremental-scope.py'
+      - '.githooks/pre-push'
+      - 'scripts/check-no-secrets.sh'
+      - 'scripts/check-no-secrets.test.mjs'
+      - '.github/workflows/klasse-connect-full-schema.yml'
+      - '.github/workflows/super-admin-diagnostics-full-schema.yml'
       - 'supabase/ops/tests/run_crm_commercial_workflow_contract.sh'
       - 'supabase/ops/tests/crm_enrollment_scholarship_contract.sql'
       - 'supabase/ops/tests/crm_batch_canonical_fixture.py'
@@ -176,3 +184,39 @@ jobs:
           persist-credentials: false
       - name: Verify message receipt authorization and exact acknowledgement
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/crm_message_receipts_contract.sql
+
+  crm-email-notifications:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: crm_email_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture
+      PGDATABASE: crm_email_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact incremental PR scope
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 555
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify-crm-email-incremental-scope.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify secret scanner including merge resolutions
+        run: node --test scripts/check-no-secrets.test.mjs
+      - name: Verify transactional CRM email queue and concurrent claim
+        run: bash supabase/ops/tests/run_crm_email_notifications_contract.sh
