@@ -105,7 +105,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         const { data: perfil } = await supabase
           .from('profiles')
           .select('nome, email')
-          .eq('user_id', diretorData.user_id)
+          .eq('user_id', diretorData.profile_id)
           .maybeSingle();
         diretor = {
           id: diretorData.id,
