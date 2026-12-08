@@ -41,7 +41,17 @@ export async function GET(req: Request, { params }: Params) {
       .eq("escola_id", ctx.escola).eq("id", id).maybeSingle();
     if (error) return reply({ ok: false, error: "Não foi possível carregar a turma" }, 503);
     if (!data) return reply({ ok: false, error: "Turma não encontrada" }, 404);
-    return reply({ ok: true, ...data });
+    const query = new URL(req.url).searchParams;
+    if (query.get("candidates") !== "1") return reply({ ok: true, ...data });
+    const q = (query.get("q") ?? "").trim();
+    const offset = Number(query.get("offset") ?? 0);
+    if (q.length > 100 || !Number.isInteger(offset) || offset < 0 || offset > 100000)
+      return reply({ ok: false, error: "Pesquisa inválida" }, 400);
+    const { data: candidates, error: candidateError } = await ctx.db.rpc("list_class_director_candidates", {
+      p_escola_id: ctx.escola, p_query: q, p_offset: offset,
+    });
+    if (candidateError || !Array.isArray(candidates)) return reply({ ok: false, error: "Não foi possível carregar os professores" }, candidateError?.code === "42501" ? 403 : 503);
+    return reply({ ok: true, items: candidates.slice(0, 30), has_more: candidates.length > 30 });
   } catch { return reply({ ok: false, error: "Não foi possível carregar a turma" }, 500); }
 }
 
