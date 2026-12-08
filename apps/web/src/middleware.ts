@@ -1,6 +1,6 @@
 // apps/web/src/middleware.ts
 import { NextResponse } from 'next/server';
-import { isRecoveryResponsePath } from '@/lib/auth/recovery-fragment';
+import { isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName } from '@/lib/auth/recovery-fragment';
 import { isPublicSchoolPageRequest, isPublicAdmissionApiRequest } from '@/lib/auth/public-school-routes';
 import type { NextRequest } from 'next/server';
 import { isEscolaUuid } from '@/lib/tenant/escolaSlug';
@@ -510,9 +510,7 @@ function hasLikelySupabaseSessionCookie(request: NextRequest): boolean {
   return request.cookies
     .getAll()
     .some(
-      ({ name }) =>
-        name.startsWith('sb-') &&
-        (name.includes('auth-token') || name.includes('access-token') || name.includes('refresh-token'))
+      ({ name }) => isSupabaseSessionCookieName(name)
     );
 }
 
@@ -827,6 +825,12 @@ export async function middleware(request: NextRequest) {
 
 async function runMiddleware(request: NextRequest, response: NextResponse) {
   const { pathname } = request.nextUrl;
+  // Public recovery shell/assets must not trigger refresh, cookie cleanup or tenant resolution.
+  // The POST endpoint still verifies the token/session and same-origin proof.
+  if (isPublicRecoveryResource(pathname, request.method)) {
+    applySecurityHeaders(request, response);
+    return response;
+  }
   const host = (request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '')
     .split(',')[0]
     .trim()
@@ -1300,7 +1304,6 @@ export const config = {
   matcher: [
     '/login',
     '/redirect',
-    '/mudar-senha',
     '/reset-password',
     '/escola/:path*',
     '/api/escola/:path*',

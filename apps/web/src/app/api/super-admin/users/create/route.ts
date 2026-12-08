@@ -1,5 +1,6 @@
 // apps/web/src/app/api/super-admin/users/create/route.ts
 import { NextResponse } from "next/server";
+import { randomBytes } from "node:crypto";
 import type { Database } from "~types/supabase";
 import { recordAuditServer } from "@/lib/audit";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -98,24 +99,6 @@ export async function POST(request: Request) {
       );
     };
 
-    const generateStrongPassword = (len = 12) => {
-      const upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-      const lower = "abcdefghijklmnopqrstuvwxyz";
-      const nums = "0123456789";
-      const special = "!@#$%^&*()-_=+[]{};:,.?";
-      const all = upper + lower + nums + special;
-      const pick = (set: string) =>
-        set[Math.floor(Math.random() * set.length)];
-      let pwd =
-        pick(upper) + pick(lower) + pick(nums) + pick(special);
-      for (let i = pwd.length; i < len; i++) pwd += pick(all);
-      // shuffle
-      return pwd
-        .split("")
-        .sort(() => Math.random() - 0.5)
-        .join("");
-    };
-
     // 2) Validate provided temp password or generate a strong one
     let password = (tempPassword && tempPassword.trim()) || "";
     if (password) {
@@ -130,7 +113,7 @@ export async function POST(request: Request) {
         );
       }
     } else {
-      password = generateStrongPassword(12);
+      password = `Aa1!${randomBytes(24).toString("hex")}`;
     }
 
     let createdNewAuthUser = false;
@@ -289,11 +272,19 @@ export async function POST(request: Request) {
     let emailStatus: {
       attempted: boolean;
       ok: boolean;
-      kind?: "credentials" | "invite";
+      kind?: "credentials" | "invite" | "recovery";
       error?: string | null;
     } = { attempted: false, ok: false };
 
-    if (createdNewAuthUser || forcedPasswordReset) {
+    // Staff with an e-mail use the same institutional recovery issuer as forgot-password.
+    // Preserve the explicit/manual credential option and the existing student workflow.
+    const useRecoveryLink = effectiveRoleEnum !== "aluno";
+    if ((createdNewAuthUser || forcedPasswordReset) && useRecoveryLink) {
+      const redirectTo = `${new URL(request.url).origin}/reset-password`;
+      const sent = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo }).catch(() => null);
+      const ok = Boolean(sent && !sent.error);
+      emailStatus = { attempted: true, ok, kind: "recovery", error: ok ? null : "Não foi possível enviar o link. Utilize a recuperação de senha para reenviar." };
+    } else if (createdNewAuthUser || forcedPasswordReset) {
       const mail = buildCredentialsEmail({
         nome,
         email: email.trim().toLowerCase(),
@@ -338,7 +329,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       userId: authUser!.user.id,
-      tempPassword: createdNewAuthUser || forcedPasswordReset ? password : null,
+      tempPassword: (createdNewAuthUser || forcedPasswordReset) && (!useRecoveryLink || Boolean(tempPassword?.trim())) ? password : null,
       emailStatus,
     });
   } catch (err) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
-import { readRecoveryFragment, isRecoveryResponsePath } from "../../src/lib/auth/recovery-fragment";
+import { existsSync, readFileSync } from "node:fs";
+import { readRecoveryFragment, isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName, isRecoveryRateLimited, recoveryRetryRemaining, RECOVERY_RETRY_SECONDS } from "../../src/lib/auth/recovery-fragment";
 import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
 
 const clear = { required: false, generation: null, session_stale: false, can_recover: false, aal2: false };
@@ -16,7 +16,9 @@ test("pending and stale sessions are blocked independently; only exact recovery 
   assert.equal(passwordRotationBlocked(clear), false);
   assert.equal(passwordRotationBlocked({ ...clear, required: true }), true);
   assert.equal(passwordRotationBlocked({ ...clear, session_stale: true }), true);
-  assert.equal(passwordRotationRecoveryPath(clear), "/mudar-senha");
+  assert.equal(passwordRotationRecoveryPath(clear), "/reset-password");
+  assert.equal(passwordRotationRecoveryPath({ ...clear, required: true, generation: "g" }), "/reset-password");
+  assert.equal(isPasswordRotationExemptPath("/mudar-senha"), false);
   assert.equal(passwordRotationRecoveryPath({ ...clear, can_recover: true }), "/reset-password");
   assert.equal(isPasswordRotationExemptPath("/api/auth/password-rotation"), true);
   assert.equal(isPasswordRotationExemptPath("/api/auth/password-rotation/admin"), false);
@@ -31,7 +33,8 @@ test("password recovery UI retains the existing rotation and logout contract", (
   assert.ok(page.includes('fetch("/api/auth/logout"'));
   assert.ok(page.includes('supabase.auth.updateUser({ password: nextPwd })'));
   assert.ok(page.includes('href="/forgot-password"'));
-  assert.ok(page.includes('autoComplete="new-password"'));
+  assert.ok(page.includes('autoComplete = "new-password"'));
+  assert.ok(page.includes('autoComplete="current-password"'));
   assert.ok(page.includes('aria-pressed={visible}'));
   assert.ok(page.includes('strengthInfo.score !== 5 || !passwordsMatch'));
   assert.ok(page.includes('bg-background text-foreground'));
@@ -118,4 +121,71 @@ test("legacy institutional link uses a fixed public redirect without consuming c
   assert.ok(bridge.includes('"Referrer-Policy", "no-referrer"'));
   assert.doesNotMatch(bridge, /verifyOtp|createClient|request\.url/);
   assert.match(middleware, /request\.method === "GET" && pathname === "\/reset-password"/);
+});
+
+test("first access and recovery share one page without relaxing temporary-password proof", () => {
+  const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
+  const route = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
+  const config = readFileSync(new URL("../../next.config.ts", import.meta.url), "utf8");
+  assert.equal(existsSync(new URL("../../src/app/(auth)/mudar-senha/page.tsx", import.meta.url)), false);
+  assert.ok(config.includes('source: "/mudar-senha", destination: "/reset-password"'));
+  assert.ok(page.includes('readPasswordRotationStatus(supabase)'));
+  assert.ok(page.includes('rotation.required && !rotation.can_recover ? "temporary" : "recovery"'));
+  assert.ok(page.includes('mode: "temporary", current: currentPwd, next: nextPwd'));
+  assert.ok(page.includes('if (mode === "temporary" && rotation.notRequired && !rotation.sessionStale)'));
+  assert.ok(route.includes('password: input.current'));
+  assert.ok(route.includes('if (!state.can_recover)'));
+});
+
+test("new staff accounts receive a recovery link instead of an emailed temporary password", () => {
+  const create = readFileSync(new URL("../../src/app/api/super-admin/users/create/route.ts", import.meta.url), "utf8");
+  const form = readFileSync(new URL("../../src/app/super-admin/usuarios/novo/page.tsx", import.meta.url), "utf8");
+  assert.ok(create.includes('const useRecoveryLink = effectiveRoleEnum !== "aluno"'));
+  assert.ok(create.includes('supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo })'));
+  assert.ok(create.includes('kind: "recovery"'));
+  assert.ok(create.includes('(!useRecoveryLink || Boolean(tempPassword?.trim()))'));
+  assert.ok(create.includes('randomBytes(24)'));
+  assert.ok(form.includes('emailStatus?.kind === "recovery"'));
+  assert.ok(form.includes('emailStatus?.attempted && !emailStatus.ok'));
+});
+
+test("PKCE verifier is not a session and recovery assets bypass auth without exempting APIs", () => {
+  assert.equal(isSupabaseSessionCookieName("sb-project-auth-token-code-verifier"), false);
+  assert.equal(isSupabaseSessionCookieName("sb-project-auth-token.0"), true);
+  assert.equal(isSupabaseSessionCookieName("sb-project-refresh-token"), true);
+  assert.equal(isSupabaseSessionCookieName("klasse_ctx"), false);
+  for (const path of ["/reset-password", "/forgot-password/", "/_next/static/chunks/app/(auth)/reset-password/page.js", "/fonts/sora-variable.ttf", "/manifest.json", "/_next/image"]) {
+    assert.equal(isPublicRecoveryResource(path, "GET"), true);
+    assert.equal(isPublicRecoveryResource(path, "HEAD"), true);
+    assert.equal(isPublicRecoveryResource(path, "POST"), false);
+  }
+  for (const path of ["/api/auth/password-rotation", "/api/aluno/private.js", "/escola/school/professor", "/reset-password/extra", "/_next/static/../api/private", "/_next/static/%2e%2e/api/private"]) {
+    assert.equal(isPublicRecoveryResource(path, "GET"), false);
+  }
+  const middleware = readFileSync(new URL("../../src/middleware.ts", import.meta.url), "utf8");
+  assert.ok(middleware.includes("isSupabaseSessionCookieName(name)"));
+  assert.ok(middleware.indexOf("if (isPublicRecoveryResource(pathname, request.method))") < middleware.indexOf("const hasCookie = hasLikelySupabaseSessionCookie(request)"));
+  const providers = readFileSync(new URL("../../src/components/providers/AppRouteProviders.tsx", import.meta.url), "utf8");
+  assert.ok(providers.includes("schoolPublic || recoveryPublic"));
+  const worker = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
+  assert.ok(worker.includes("!networkResponse.redirected"));
+  assert.ok(worker.includes('!contentType.includes("text/html")'));
+});
+
+test("recovery rate limits use a neutral acknowledgement and bounded retry countdown", () => {
+  assert.equal(isRecoveryRateLimited({ status: 429 }), true);
+  assert.equal(isRecoveryRateLimited({ code: "over_email_send_rate_limit" }), true);
+  assert.equal(isRecoveryRateLimited({ code: "over_request_rate_limit" }), true);
+  assert.equal(isRecoveryRateLimited({ status: 503 }), false);
+  assert.equal(isRecoveryRateLimited({ code: "user_not_found" }), false);
+  assert.equal(isRecoveryRateLimited(null), false);
+  assert.equal(RECOVERY_RETRY_SECONDS, 60);
+  assert.equal(recoveryRetryRemaining(60000, 1001), 59);
+  assert.equal(recoveryRetryRemaining(60000, 62000), 0);
+  const page = readFileSync(new URL("../../src/app/(auth)/forgot-password/page.tsx", import.meta.url), "utf8");
+  assert.ok(page.includes("isRecoveryRateLimited(recoveryError)"));
+  assert.ok(page.includes("recoveryRetryRemaining(retryDeadline.current, Date.now()) > 0"));
+  assert.ok(page.includes("disabled={loading || retrySeconds > 0}"));
+  assert.ok(page.includes("window.clearTimeout(timer)"));
+  assert.ok(page.includes("Se já solicitou um link"));
 });
