@@ -1,6 +1,6 @@
 # Currículo Self-Service — plano de implementação
 
-Estado: frente aberta; implementação e homologação pendentes.
+Estado: primeiro incremento implementado na branch; CI, escrita em massa e homologação pendentes.
 Origem: auditoria de 08-12-2026 ao código e à configuração curricular do Colégio Zinga.
 
 ## Resultado pretendido
@@ -41,3 +41,11 @@ Reescrever o motor curricular, modificar presets globais, reimportar alunos, rec
 
 ## Critério de conclusão
 A escola consegue personalizar autonomamente e aplicar a múltiplas classes/cursos sem intervenção do KLASSE; a operação é autorizada, atómica, idempotente, isolada por tenant e preserva evidências. Nenhuma aprovação de PR substitui a homologação do fluxo real.
+
+
+## Incremento 1 — implementação
+- POST de disciplina reutiliza authorizeDisciplinaManage; leitura permanece inalterada. A matriz de cargos/RLS ainda precisa de homologação, incluindo director pedagógico.
+- A edição encaminha para “Rever e aplicar”; publicação usa contrato aditivo explícito, sem rebuild nem criação automática de turmas. A criação de turmas continua como acção separada.
+- Um único modal de disciplina activo; avaliação avançada recolhida quando herdada, sem fórmula fixa ou estimativa anual artificial. A remoção na lista exige confirmação; erros de gravação preservam o formulário.
+- Testes de contrato adicionados a curriculo-operacao.spec.ts e curriculum-class-option-groups.spec.ts. A execução completa de CI permanece por confirmar.
+- Não há migração neste incremento. Continuam pendentes a transacção multi-curso/multi-classe, substituição segura e isolamento das alterações de catálogo partilhado, matriz institucional e homologação HTTP.
