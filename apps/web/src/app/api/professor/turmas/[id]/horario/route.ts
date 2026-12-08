@@ -43,7 +43,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const slotIds = [...new Set((quadro ?? []).map((row: any) => row.slot_id).filter(Boolean))];
     const disciplinaIds = [...new Set((quadro ?? []).map((row: any) => row.disciplina_id).filter(Boolean))];
     const salaIds = [...new Set((quadro ?? []).map((row: any) => row.sala_id).filter(Boolean))];
-    if (!(quadro ?? []).length) return NextResponse.json({ ok: true, context: academicContext, turma, publicado: true, items: [] });
+    if (!(quadro ?? []).length) return NextResponse.json({ ok: true, context: academicContext, turma, publicado: true, versao_id: versao.id, publicado_em: versao.publicado_em, items: [] });
     const [slotsRes, disciplinasRes, salasRes] = await Promise.all([
       supabase.from("horario_slots").select("id, dia_semana, ordem, inicio, fim, is_intervalo").eq("escola_id", escolaId).in("id", slotIds),
       supabase.from("disciplinas_catalogo").select("id, nome").eq("escola_id", escolaId).in("id", disciplinaIds),
@@ -55,7 +55,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const disciplinaMap = new Map((disciplinas ?? []).map((row: { id: string; nome: string | null }) => [row.id, row.nome] as const));
     const salaMap = new Map((salas ?? []).map((row: { id: string; nome: string | null }) => [row.id, row.nome] as const));
     const items = (quadro ?? []).map((row: any) => { const slot = slotMap.get(row.slot_id); return slot && !slot.is_intervalo ? { ...row, ...slot, disciplina_nome: disciplinaMap.get(row.disciplina_id) ?? "Disciplina", sala_nome: row.sala_id ? salaMap.get(row.sala_id) ?? null : null } : null; }).filter(Boolean).sort((a: any, b: any) => Number(a.dia_semana) - Number(b.dia_semana) || String(a.inicio).localeCompare(String(b.inicio)));
-    return NextResponse.json({ ok: true, context: academicContext, turma, publicado: true, publicado_em: versao.publicado_em, items }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ ok: true, context: academicContext, turma, publicado: true, versao_id: versao.id, publicado_em: versao.publicado_em, items }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (cause) {
     if (cause instanceof AcademicYearContextError) return NextResponse.json({ ok: false, error: cause.code, message: cause.message }, { status: cause.status });
     return NextResponse.json({ ok: false, error: cause instanceof Error ? cause.message : String(cause) }, { status: 500 });
