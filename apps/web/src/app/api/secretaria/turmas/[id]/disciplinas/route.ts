@@ -39,6 +39,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const { id: turmaId } = await ctx.params
 
     const { searchParams } = new URL(req.url)
+    const timetableView = searchParams.get('view') === 'horarios'
     const requestedEscolaId = searchParams.get('escola_id')
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId)
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Sem acesso à escola.' }, { status: 403, headers })
@@ -133,7 +134,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
             .eq('classe_id', turmaRes.data.classe_id)
             .eq('ano_letivo_id', anoLetivoId)
         : Promise.resolve({ data: [] as any[] }),
-      anoLetivoId
+      anoLetivoId && !timetableView
         ? readVerifiedAcademicTrimesters(supabase, {
             escolaId, anoLetivoId, yearBase: Number(turmaRes.data?.ano_letivo),
           })
@@ -141,7 +142,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       disciplinaCatalogIdsFromDiscRes.length
         ? supabase
             .from('turma_disciplinas_professores')
-            .select('turma_id, disciplina_id, professor_id, horarios, planejamento')
+            .select(timetableView ? 'turma_id, disciplina_id, professor_id' : 'turma_id, disciplina_id, professor_id, horarios, planejamento')
             .eq('escola_id', escolaId)
             .eq('turma_id', turmaId)
             .in('disciplina_id', disciplinaCatalogIdsFromDiscRes)
@@ -164,7 +165,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       .filter((c: any) => c.status === 'published')
       .sort((a: any, b: any) => b.version - a.version)[0]
 
-    const activeMatrixResult = activeCurriculo?.id
+    const activeMatrixResult = activeCurriculo?.id && (!timetableView || draftCurriculo)
       ? await supabase
           .from('curso_matriz')
           .select('id, disciplina_id, carga_horaria_semanal, entra_no_horario, classificacao, periodos_ativos')
@@ -296,6 +297,43 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       return ownersBySubject.get(subject) ?? null
     }
 
+    // Both consumers share the same scoped offering and owner resolution.
+    const projectAssignment = (row: any) => {
+      const discInfo = discMap.get(row.curso_matriz_id)
+      const disciplinaNome = discInfo?.nome ?? null
+      const professorId = resolveProfessorId(row)
+      const profRow = professorId ? profRowById.get(professorId) : null
+      const profile = Array.isArray(profRow?.profiles) ? profRow?.profiles?.[0] : profRow?.profiles
+      return {
+        id: row.id,
+        turma_id: row.turma_id,
+        curso_matriz_id: row.curso_matriz_id,
+        disciplina: { id: discInfo?.id ?? row.curso_matriz_id, nome: disciplinaNome },
+        curriculo_status: discInfo?.curriculo_status ?? null,
+        meta: {
+          carga_horaria_semanal: discInfo?.carga_horaria_semanal ?? row.carga_horaria_semanal ?? null,
+          classificacao: row.classificacao ?? null,
+          periodos_ativos: row.periodos_ativos ?? null,
+          entra_no_horario: row.entra_no_horario ?? null,
+          avaliacao_mode: row.avaliacao_mode ?? null,
+          avaliacao_disciplina_id: row.avaliacao_disciplina_id ?? null,
+          modelo_avaliacao_id: row.modelo_avaliacao_id ?? null,
+        },
+        turma: {
+          id: turmaRes.data?.id ?? turmaId,
+          ano_letivo_id: turmaRes.data?.ano_letivo_id ?? null,
+          regime_docencia: turmaRes.data?.regime_docencia ?? null,
+          professor_titular_id: turmaRes.data?.professor_titular_id ?? null,
+        },
+        professor: { id: professorId, nome: profile?.nome ?? null, email: profile?.email ?? null },
+      }
+    }
+    if (timetableView) {
+      // No linkage counts, grades, attendance or extra timetable scan on this read.
+      const items = filteredRows.map(projectAssignment)
+      return NextResponse.json({ ok: true, items, total: items.length }, { headers })
+    }
+
     // Simple linkage checks per assignment (prefer FK columns when available)
     let periodos = (periodosRows ?? []).map((periodo: any) => ({
       id: periodo.id,
@@ -386,11 +424,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const items = [] as any[]
     for (const row of filteredRows) {
       const discInfo = discMap.get(row.curso_matriz_id)
-      const disciplinaNome = discInfo?.nome ?? null
       const assignment = discInfo?.id ? assignmentByDisciplina.get(`${turmaId}:${discInfo.id}`) : null
       const professorId = resolveProfessorId(row)
-      const profRow = professorId ? profRowById.get(professorId) : null
-      const profile = Array.isArray(profRow?.profiles) ? profRow?.profiles?.[0] : profRow?.profiles
       const disciplinaIdForHorario = discInfo?.id ?? row.curso_matriz_id ?? null
       const notasCount = row.curso_matriz_id && notasByCursoMatriz.has(row.curso_matriz_id) ? 1 : 0
       const horarioOficialCount =
@@ -404,27 +439,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         (!(typeof assignment.planejamento === 'object') || Object.keys(assignment.planejamento).length > 0)
 
       items.push({
-        id: row.id,
-        turma_id: row.turma_id,
-        curso_matriz_id: row.curso_matriz_id,
-        disciplina: { id: discInfo?.id ?? row.curso_matriz_id, nome: disciplinaNome },
-        curriculo_status: discInfo?.curriculo_status ?? null,
-        meta: {
-          carga_horaria_semanal: discInfo?.carga_horaria_semanal ?? row.carga_horaria_semanal ?? null,
-          classificacao: row.classificacao ?? null,
-          periodos_ativos: row.periodos_ativos ?? null,
-          entra_no_horario: row.entra_no_horario ?? null,
-          avaliacao_mode: row.avaliacao_mode ?? null,
-          avaliacao_disciplina_id: row.avaliacao_disciplina_id ?? null,
-          modelo_avaliacao_id: row.modelo_avaliacao_id ?? null,
-        },
-        turma: {
-          id: turmaRes.data?.id ?? turmaId,
-          ano_letivo_id: turmaRes.data?.ano_letivo_id ?? null,
-          regime_docencia: turmaRes.data?.regime_docencia ?? null,
-          professor_titular_id: turmaRes.data?.professor_titular_id ?? null,
-        },
-        professor: { id: professorId, nome: profile?.nome ?? null, email: profile?.email ?? null },
+        ...projectAssignment(row),
         horarios: assignment?.horarios ?? null,
         planejamento: assignment?.planejamento ?? null,
         vinculos: {

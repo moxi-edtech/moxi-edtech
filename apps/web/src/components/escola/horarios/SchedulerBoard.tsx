@@ -66,6 +66,10 @@ type SchedulerBoardProps = {
   publishDisabledReason?: string;
   publishing?: boolean;
   busy?: boolean;
+  disciplinasLoading?: boolean;
+  quadroLoading?: boolean;
+  quadroUnavailable?: boolean;
+  disciplinasError?: string | null;
 };
 
 // --- COMPONENT ---
@@ -93,6 +97,10 @@ export function SchedulerBoard({
   publishing,
   externalActions = false,
   busy = false,
+  disciplinasLoading = false,
+  quadroLoading = false,
+  quadroUnavailable = false,
+  disciplinasError = null,
 }: SchedulerBoardProps) {
   const [grid, setGrid] = useState<Record<string, string | null>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -235,7 +243,7 @@ export function SchedulerBoard({
             {diasSemana.map(dia=><button key={dia} type="button" aria-pressed={activeDay===dia} aria-label={dia} onClick={()=>{setSelectedDay(dia);setEditingSlot(null);}} className={"min-h-11 min-w-0 rounded-xl border px-1 text-sm font-semibold "+(activeDay===dia?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground")}><span className="sm:hidden">{dia.slice(0,3)}</span><span className="hidden sm:inline">{dia}</span></button>)}
           </div>
           <h3 className="font-semibold text-foreground">{activeDay}</h3>
-          <div className="space-y-2">
+          {quadroUnavailable ? <p role="alert" className="text-sm text-destructive">Horário indisponível.</p> : (quadroLoading || disciplinasLoading) ? <div className="space-y-2" role="status"><p className="text-sm text-muted-foreground">A carregar horário…</p>{!disciplinasLoading && estoque.length>0 && <ul className="divide-y divide-border rounded-xl border border-border">{estoque.map(aula=><li key={aula.id} className="px-3 py-2 text-sm">{aula.disciplina}</li>)}</ul>}</div> : <div className="space-y-2">
             {tempos?.map(tempo=>{
               const key=activeDay+"-"+tempo.id;
               const aula=currentGrid[key]?getAulaById(currentGrid[key]!):undefined;
@@ -248,8 +256,8 @@ export function SchedulerBoard({
                 {conflictReasons?.[key]?.length?<p className="mt-2 text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p>:null}
               </div>;
             })}
-          </div>
-          <details className="rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer py-2 text-sm font-semibold">Disciplinas e tempos programados</summary><ul className="mt-2 divide-y divide-border">{estoque.map(aula=><li key={aula.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0 break-words">{aula.disciplina}</span><span className="shrink-0 font-mono">{aula.temposAlocados}</span></li>)}</ul></details>
+          </div>}
+          <details className="rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer py-2 text-sm font-semibold">Disciplinas e tempos programados</summary>{disciplinasLoading ? <p role="status" className="text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar disciplinas.</p> : <ul className="mt-2 divide-y divide-border">{estoque.map(aula=><li key={aula.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0 break-words">{aula.disciplina}</span><span className="shrink-0 font-mono">{aula.temposAlocados}</span></li>)}</ul>}</details>
         </div> : <div className="flex min-w-0 flex-col xl:flex-row">
         {/* SIDEBAR */}
         <div className="w-full xl:w-56 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
@@ -269,7 +277,7 @@ export function SchedulerBoard({
             {visibleDisciplines.map((aula) => (
               <DraggableSource key={aula.id} aula={aula} />
             ))}
-            {!visibleDisciplines.length && <p className="col-span-full py-3 text-xs text-muted-foreground">Nenhuma disciplina encontrada.</p>}
+            {disciplinasLoading ? <p role="status" className="col-span-full py-3 text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="col-span-full py-3 text-sm text-destructive">Não foi possível carregar disciplinas.</p> : !visibleDisciplines.length && <p className="col-span-full py-3 text-xs text-muted-foreground">Nenhuma disciplina encontrada.</p>}
           </div>
 
           <TrashDropzone active={Boolean(activeId)} />
@@ -278,7 +286,7 @@ export function SchedulerBoard({
 
         {/* GRID */}
         <div className="min-w-0 flex-1 overflow-x-auto bg-card">
-          <div className="bg-card overflow-hidden min-w-[700px]">
+          {quadroUnavailable ? <p role="alert" className="p-4 text-sm text-destructive">Horário indisponível.</p> : (quadroLoading || disciplinasLoading) ? <p role="status" className="p-4 text-sm text-muted-foreground">A carregar horário…</p> : <div className="bg-card overflow-hidden min-w-[700px]">
             <GridHeader diasSemana={diasSemana} />
             {tempos?.map((tempo) => (
               <GridRow
@@ -300,7 +308,7 @@ export function SchedulerBoard({
                 salas={salas}
               />
             ))}
-          </div>
+          </div>}
         </div>
 
         </div>}
