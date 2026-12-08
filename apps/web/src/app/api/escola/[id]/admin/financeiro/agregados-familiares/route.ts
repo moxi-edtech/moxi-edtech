@@ -26,7 +26,7 @@ async function context(requestedId: string) {
   return { supabase, escolaId, error: null };
 }
 
-export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { supabase, escolaId, error } = await context(id);
   if (error || !escolaId) return error;
@@ -49,22 +49,47 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       cursor = last;
     }
   }
+  const paramsQuery = new URL(request.url).searchParams;
+  const view = paramsQuery.get("view") ?? "full";
+  const cursor = paramsQuery.get("cursor");
+  const studentId = paramsQuery.get("aluno_id");
+  const q = (paramsQuery.get("q") ?? "").trim().slice(0,100);
+  if ((cursor && !z.string().uuid().safeParse(cursor).success) || (view==="suggestions" && !z.string().uuid().safeParse(studentId).success)) {
+    return NextResponse.json({ok:false,error:"Pesquisa inválida."},{status:400});
+  }
+  const respond = (data: object) => NextResponse.json({ok:true,...data},{headers:{"Cache-Control":"no-store"}});
   try {
-    const [groups, students] = await Promise.all([
-      collect<Group>(cursor => {
-        let query = (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros(aluno_id, alunos(id, nome, nome_completo))").eq("escola_id", escolaId).order("id").limit(pageSize);
-        if (cursor) query = query.gt("id", cursor);
-        return query;
-      }),
-      collect<Student>(cursor => {
-        let query = supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, pai_nome, mae_nome").eq("escola_id", escolaId).is("deleted_at", null).order("id").limit(pageSize);
-        if (cursor) query = query.gt("id", cursor);
-        return query;
-      }),
-    ]);
+    if (view === "students") {
+      let query = supabase.from("alunos").select("id, nome, nome_completo").eq("escola_id", escolaId).is("deleted_at",null).order("id").limit(51);
+      if (cursor) query = query.gt("id",cursor);
+      if (q) query = query.ilike("nome", "%" + q.replace(/[\\%_]/g, "\\$&") + "%");
+      const {data,error: pageError}=await query;
+      if (pageError) throw pageError;
+      const rows=data??[];
+      return respond({alunos:rows.slice(0,50),next_cursor:rows.length>50?rows[49].id:null});
+    }
+    const loadStudents = () => collect<Student>(after => {
+      let query = supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, pai_nome, mae_nome").eq("escola_id", escolaId).is("deleted_at", null).order("id").limit(pageSize);
+      if (after) query = query.gt("id", after);
+      return query;
+    });
+    if (view === "suggestions") {
+      const students=await loadStudents();
+      const matches=suggestFamilyMembers(students)[studentId!]??[];
+      const byId=new Map(students.map(s=>[s.id,s]));
+      return respond({sugestoes:matches.map(match=>({ ...match, nome:byId.get(match.aluno_id)?.nome_completo || byId.get(match.aluno_id)?.nome || "Aluno" }))});
+    }
+    const groups=await collect<Group>(after => {
+      let query = (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros(aluno_id, alunos(id, nome, nome_completo))").eq("escola_id", escolaId).order("id").limit(pageSize);
+      if (after) query = query.gt("id", after);
+      return query;
+    });
     groups.sort((a,b) => a.nome.localeCompare(b.nome, "pt"));
+    if (view === "groups") return respond({agregados:groups});
+    // Backwards-compatible legacy response; current UI uses separate views.
+    const students=await loadStudents();
     students.sort((a,b) => (a.nome_completo || a.nome || "").localeCompare(b.nome_completo || b.nome || "", "pt"));
-    return NextResponse.json({ ok: true, agregados: groups, alunos: students.map(({ id, nome, nome_completo }) => ({ id, nome, nome_completo })), sugestoes: suggestFamilyMembers(students) }, { headers: { "Cache-Control": "no-store" } });
+    return respond({agregados:groups,alunos:students.map(({id,nome,nome_completo})=>({id,nome,nome_completo})),sugestoes:suggestFamilyMembers(students)});
   } catch (error) {
     console.error("family directory fetch failed", error);
     return NextResponse.json({ ok: false, error: "Não foi possível carregar os agregados familiares." }, { status: 500 });
