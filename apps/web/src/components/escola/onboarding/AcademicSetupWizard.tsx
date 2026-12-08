@@ -141,6 +141,7 @@ function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
     case "APPLY_PRESET":
     case "PUBLISH_CURRICULO":
       return 3;
+    case "RUN_VALIDATION":
     case "GENERATE_TURMAS":
       return 5;
     default:
@@ -948,9 +949,9 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     <div className="min-h-full bg-background py-6 px-4 sm:py-12 sm:px-6 font-sans text-left">
       <div className="mx-auto mb-10 max-w-5xl text-center">
         <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-emerald/10 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-foreground">
-          <School className="h-3 w-3" /> Setup Inicial
+          <School className="h-3 w-3" /> Configuração inicial
         </div>
-        <h1 className="text-3xl font-bold text-foreground text-center">Setup do {schoolDisplayName || "Sistema"}</h1>
+        <h1 className="text-3xl font-bold text-foreground text-center">Configuração de {schoolDisplayName || "escola"}</h1>
       </div>
 
       <div className="mx-auto mb-8 max-w-5xl rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-5 text-left">
@@ -974,18 +975,18 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                   stepIsRecommended ? "text-blue-700" : "text-amber-700"
                 }`}
               >
-                {stepIsRecommended ? "Este passo destrava o setup" : "Próximo passo sugerido pelo sistema"}
+                {stepIsRecommended ? "Etapa recomendada" : "Próximo passo sugerido pelo sistema"}
               </p>
               <h3 className="mt-1 text-base font-bold text-foreground">
                 {stepIsRecommended
-                  ? setupGuide?.next_action?.label || "Continue este passo para destravar o setup."
+                  ? setupGuide?.next_action?.label || "Conclua esta etapa para avançar."
                   : setupGuide?.next_action?.label || "O sistema detectou uma pendência anterior."}
               </h3>
               <p className="mt-2 text-sm leading-relaxed text-foreground">
                 {primaryGuideBlocker?.detail ||
                   (stepIsRecommended
-                    ? "Ao concluir esta etapa, o fluxo interno avança automaticamente para a próxima pendência real."
-                    : "Se preferir reduzir fricção, conclua primeiro o passo recomendado antes de avançar para os demais.")}
+                    ? "Ao concluir esta etapa, verá a próxima tarefa."
+                    : "Resolva primeiro a tarefa recomendada.")}
               </p>
             </div>
             <div className="rounded-lg bg-card/80 px-4 py-3 text-xs shadow-sm md:min-w-[210px]">

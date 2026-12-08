@@ -97,3 +97,20 @@ test("settings navigation has one canonical destination per module", () => {
     assert.equal(menuPaths.includes(configModulePath(quick)), false, `${quick.id} is duplicated in menu and quick access`);
   }
 });
+
+test("published curricula never require a new draft; optional reviews are not blockers", async () => {
+  const { schoolStatusFindings } = await import("../../src/lib/setupStateContract");
+  const draft = { code:"NO_CURRICULO_DRAFT", severity:"P1",title:"Currículo rascunho ausente" };
+  const missing = { code:"ACADEMIC_OFFER_CURRICULUM_MISSING",severity:"high",detail:"2 turmas sem currículo" };
+  const rooms = { code:"ACADEMIC_ROOMS_REVIEW",severity:"medium",detail:"27 turmas sem sala fixa" };
+  const finance = { code:"FINANCE_START_PENDING",severity:"high",detail:"782 matrículas por confirmar" };
+  const result = schoolStatusFindings({curriculo_published_ok:true},[draft],{ok:true,blockers:[rooms,finance]});
+  assert.deepEqual(result.pending.map(b=>b.code),["FINANCE_START_PENDING"]);
+  assert.deepEqual(result.advisory.map(b=>b.code),["ACADEMIC_ROOMS_REVIEW"]);
+  assert.equal(result.pending[0].detail,finance.detail);
+  assert.equal(result.advisory[0].detail,rooms.detail);
+  const partial = schoolStatusFindings({curriculo_published_ok:false},[draft],{ok:true,blockers:[missing]});
+  assert.equal(partial.pending.length,2);
+  assert.ok(partial.pending.some(b=>b.code===missing.code));
+  assert.equal(schoolStatusFindings(undefined,[draft]).pending.length,1);
+});

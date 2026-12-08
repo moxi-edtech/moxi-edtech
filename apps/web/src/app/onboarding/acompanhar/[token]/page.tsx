@@ -37,6 +37,7 @@ function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
     case "APPLY_PRESET":
     case "PUBLISH_CURRICULO":
       return 3;
+    case "RUN_VALIDATION":
     case "GENERATE_TURMAS":
       return 5;
     default:

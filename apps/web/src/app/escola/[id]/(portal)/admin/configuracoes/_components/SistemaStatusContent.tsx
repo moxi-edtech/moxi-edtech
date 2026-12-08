@@ -11,13 +11,11 @@ import { fetchSetupState, invalidateSetupStateCache, getOperationalBlockerLink }
 import {
   groupSetupBlockersByArea,
   isSchoolOperational,
-  mergeSetupBlockers,
+  schoolStatusFindings,
   operationalAreaStates,
   setupBlockerAreaLabel,
   setupBlockerOwner,
-  setupBlockerSeverityLabel,
   setupStepSummary,
-  sortSetupBlockers,
 } from "@/lib/setupStateContract";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
@@ -113,20 +111,12 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   }
 
   const readiness = state?.operational_readiness;
-  const summary = readiness?.summary;
-  const ready = isSchoolOperational(readiness);
+  const { pending: sortedPending, advisory } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
+  const ready = isSchoolOperational(readiness) && sortedPending.length === 0;
   const readinessReported = readiness?.ok === true;
   const stepSummary = setupStepSummary(state?.badges);
   const areas = operationalAreaStates(readiness);
-  const sortedPending = sortSetupBlockers(mergeSetupBlockers(state?.blockers, readiness?.blockers));
   const visiblePending = showAllBlockers ? sortedPending : sortedPending.slice(0, 3);
-  const moduleBadges: Record<string, boolean | undefined> = {
-    calendario: Boolean(state?.badges?.ano_letivo_ok && state?.badges?.periodos_ok),
-    avaliacao: state?.badges?.avaliacao_ok === true,
-    turmas: state?.badges?.turmas_ok === true && state?.badges?.curriculo_published_ok === true,
-    financeiro: summary?.financeiro_ok === true,
-  };
-
   const conflictDescription = confirmAuto === "teachers"
     ? "Vai distribuir professores pelas disciplinas das turmas."
     : "Vai gerar e publicar os horários das turmas que ainda não têm versão publicada.";
@@ -141,7 +131,6 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
         : null;
     const link = action?.href !== href("/admin/configuracoes/sistema") ? action : null;
     const owner = setupBlockerOwner(blocker);
-    const severityLabel = setupBlockerSeverityLabel(blocker.severity);
     const candidate = owner === "escola" ? contextualResolution(blocker.code) : null;
     const kind = candidate === "academic" && state?.onboarding_finalizado ? null : candidate;
     const targetId = state?.escola_id;
@@ -156,7 +145,6 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
                   {setupBlockerAreaLabel(blocker.area)}
                 </span>
               )}
-              {severityLabel && <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground/80">{severityLabel}</span>}
               <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${owner === "klasse" ? "bg-klasse-gold/15 text-foreground" : "bg-emerald/10 text-foreground"}`}>
                 {owner === "klasse" ? "Equipa KLASSE" : "Escola"}
               </span>
@@ -165,7 +153,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {kind && targetId ? <button type="button" onClick={()=>setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId})} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95">Resolver</button> : link && <Link href={link.href} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium">{link.label}<ArrowRight size={16} /></Link>}
-            {auto && <button type="button" disabled={resolving !== null} onClick={() => setConfirmAuto(auto)} className="rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50">{resolving === auto ? "A processar..." : auto === "teachers" ? "Auto-atribuir professores" : "Auto-gerar horários"}</button>}
+            {auto && <button type="button" disabled={resolving !== null} onClick={() => setConfirmAuto(auto)} className="rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50">{resolving === auto ? "A processar..." : auto === "teachers" ? "Atribuir professores automaticamente" : "Gerar horários automaticamente"}</button>}
             {!link && !auto && owner === "klasse" && <span className="text-xs text-muted-foreground">Acção da equipa KLASSE</span>}
           </div>
         </div>
@@ -179,24 +167,24 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
     : <div className="space-y-5" aria-live="polite">
         <section className="space-y-4 rounded-xl border border-border bg-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold text-foreground">{ready ? "Pronta a operar" : readinessReported ? "Operação por concluir" : "Estado operacional indisponível"}</h2>
+            <h2 className="text-lg font-semibold text-foreground">{ready ? "Escola pronta a funcionar" : readinessReported ? "Há tarefas por concluir" : "Não foi possível verificar todas as áreas"}</h2>
             <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground/80">
-              Configuração: {stepSummary.completed} de {stepSummary.total} passos
+              Configuração académica: {stepSummary.completed} de {stepSummary.total} etapas
             </span>
           </div>
-          <ol aria-label="Passos da configuração académica" className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-1.5">
+          <details className="text-sm"><summary className="cursor-pointer font-medium text-muted-foreground">Ver etapas académicas</summary><ol aria-label="Passos da configuração académica" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-1.5">
             {stepSummary.steps.map((step) => (
               <li key={step.key}>
                 <div className={`h-2 rounded-full ${step.ok ? "bg-klasse-green" : "bg-muted"}`} />
                 <p className={`mt-1.5 text-[11px] leading-tight ${step.ok ? "text-foreground" : "text-muted-foreground"}`}>{step.label}</p>
               </li>
             ))}
-          </ol>
+          </ol></details>
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Operação</p>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Áreas da escola</p>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
               {areas.map((area) => {
-                const status = area.ok === true ? "Pronta" : area.ok === false ? "Pendente" : "Sem dados";
+                const status = area.ok === true ? "Pronta" : area.ok === false ? "Pendente" : "Por verificar";
                 return (
                   <div
                     key={area.key}
@@ -218,7 +206,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
             </div>
           </div>
         </section>
-        {state.next_action?.href && !ready && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
+        {state.next_action?.href && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
         {sortedPending.length > 0 && <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={16} className="text-amber-600" /> Pendências <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/80">{sortedPending.length}</span></h3>
@@ -237,28 +225,27 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
               ))
             : visiblePending.map((blocker, index) => renderBlocker(blocker, index, true))}
         </section>}
-        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {advisory.length > 0 && <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões opcionais ({advisory.length})</summary><div className="mt-3 space-y-2">{advisory.map((blocker,index)=>renderBlocker(blocker,index,false))}</div><p className="mt-2 text-xs text-muted-foreground">Estas sugestões não impedem o funcionamento da escola.</p></details>}
+        <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Todas as configurações</summary><section aria-label="Configurações da escola" className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {STATUS_MODULES.map(mod => {
             const Icon = CONFIG_MODULE_ICONS[mod.icon];
-            const done = mod.statusKey ? moduleBadges[mod.statusKey] : undefined;
             return <Link key={mod.id} href={href(configModulePath(mod))} className="flex items-start gap-3 rounded-xl border border-border p-4 hover:border-klasse-gold/50">
               <Icon size={20} className="mt-0.5 shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">{mod.label}</p>
                 <p className="text-xs text-muted-foreground">{mod.description}</p>
-                {done !== undefined && <p className="mt-1 text-xs text-muted-foreground">{done ? "Configurado" : "Por configurar"}</p>}
               </div>
               <ArrowRight size={16} className="mt-0.5 shrink-0 text-muted-foreground" />
             </Link>;
           })}
-        </section>
+        </section></details>
       </div>;
 
   const dialog = confirmAuto ? (
     <ConfirmDialog
-      title={confirmAuto === "teachers" ? "Auto-atribuir professores?" : "Auto-gerar e publicar horários?"}
+      title={confirmAuto === "teachers" ? "Atribuir professores automaticamente?" : "Gerar e publicar horários?"}
       desc={conflictDescription}
-      confirmLabel={confirmAuto === "teachers" ? "Auto-atribuir professores" : "Auto-gerar horários"}
+      confirmLabel={confirmAuto === "teachers" ? "Atribuir professores automaticamente" : "Gerar horários automaticamente"}
       onCancel={() => setConfirmAuto(null)}
       onConfirm={() => {
         const action = confirmAuto;
@@ -271,7 +258,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} onSaved={refresh} onComplete={closeContextual} /> : null;
   if (embedded) return contextual ? <div className="space-y-3"><button type="button" onClick={closeContextual} className="rounded-xl border border-border px-3 py-2 text-sm">Voltar às pendências</button><h2 className="text-lg font-semibold">{contextual.title}</h2>{resolutionBody}</div> : <>{body}{dialog}</>;
   const resolutionModal = contextual ? <ModalShell open title={contextual.title} size="wide" mobileFullscreen onClose={closeContextual}>{resolutionBody}</ModalShell> : null;
-  return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="Configuração académica e pendências operacionais." menuItems={buildConfigMenuItems(base)} showInternalMenu={false} saveDisabled>
+  return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="Veja o que está pronto e o que ainda precisa de atenção." menuItems={buildConfigMenuItems(base)} showInternalMenu={false} saveDisabled>
     {body}
     {dialog}
     {resolutionModal}
