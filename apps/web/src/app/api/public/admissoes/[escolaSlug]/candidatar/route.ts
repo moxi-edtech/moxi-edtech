@@ -1,4 +1,5 @@
 // apps/web/src/app/api/public/admissoes/[escolaSlug]/candidatar/route.ts
+import { initialAdmissionState } from "@/lib/admissoes/admission-state";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
@@ -343,9 +344,7 @@ export async function POST(
     const telefoneNormalizado = normalizePhone(data.telefone);
     const responsavelContatoNormalizado = normalizePhone(data.responsavel_contato);
     const documentoNormalizado = normalizeDocument(data.numero_documento);
-    const statusInicial = isPreCandidatura
-      ? "pre_candidatura"
-      : disponibilidade === "lista_espera" ? "lista_espera" : "pendente";
+    const statusInicial = initialAdmissionState(isPreCandidatura, disponibilidade === "lista_espera");
 
     const dedupeBase = () => {
       let query = supabase

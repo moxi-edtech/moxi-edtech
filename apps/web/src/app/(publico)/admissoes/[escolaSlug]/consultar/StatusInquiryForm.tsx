@@ -1,16 +1,15 @@
 'use client'
 
+import { admissionStateCopy } from "@/lib/admissoes/admission-state";
 import {
   Search,
   ArrowLeft,
   CheckCircle2,
   Clock,
-  XCircle,
   AlertCircle,
   ShieldCheck,
   Lock,
   FileDown,
-  Phone,
   Eye,
   EyeOff,
   Check,
@@ -62,7 +61,7 @@ type VaultData = {
   dossier: Array<{
     id: string;
     label: string;
-    description: string;
+    description?: string;
     status: "upload" | "review" | "rejected";
     motivo?: string;
     path?: string;
@@ -283,6 +282,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
 
       // Atualizar o vault localmente
       if (vault) {
+        const isCorrection = vault.dossier.some(d => d.id === docId && d.status === 'rejected');
         const updatedDossier = vault.dossier.map(d =>
           d.id === docId ? { ...d, status: 'review' as const, path } : d
         );
@@ -292,8 +292,8 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
             id: `local-${docId}-${Date.now()}`,
             created_at: new Date().toISOString(),
             tipo: 'documento_reenviado',
-            titulo: 'Documento reenviado',
-            detalhe: `${doc?.label || docId.replace(/_/g, ' ')} reenviado para revisão.`,
+            titulo: isCorrection ? 'Documento reenviado' : 'Documento adicionado',
+            detalhe: doc?.label || docId.replace(/_/g, ' '),
           },
           ...(vault.historico_pendencias || []),
         ];
@@ -312,49 +312,16 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
   };
 
   const getStatusConfig = (status: string) => {
-    const s = status.toLowerCase();
-    if (s === 'matriculado' || s === 'aprovada') return {
-      label: 'Matrícula Efetivada',
-      icon: <CheckCircle2 className="text-emerald-500" size={24} />,
-      color: 'text-emerald-600',
-      bg: 'bg-emerald-50',
-      border: 'border-emerald-100'
+    const label = admissionStateCopy(status).label;
+    if (status === 'matriculado') return {
+      label, icon: <CheckCircle2 size={24} />,
+      color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-100',
     };
-    if (s === 'aguardando_pagamento') return {
-      label: 'Aprovação: Reserva Garantida',
-      icon: <Timer className="text-amber-500" size={24} />,
-      color: 'text-amber-600',
-      bg: 'bg-amber-50',
-      border: 'border-amber-100'
+    if (status === 'pendente' || status === 'rejeitada') return {
+      label, icon: <AlertCircle size={24} />,
+      color: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-100',
     };
-    if (s === 'aguardando_compensacao') return {
-      label: 'Comprovativo em Análise',
-      icon: <Clock className="text-blue-500" size={24} />,
-      color: 'text-blue-600',
-      bg: 'bg-blue-50',
-      border: 'border-blue-100'
-    };
-    if (s === 'pendente') return {
-      label: 'Ação Necessária: Corrigir Documentos',
-      icon: <AlertCircle className="text-rose-500" size={24} />,
-      color: 'text-rose-600',
-      bg: 'bg-rose-50',
-      border: 'border-rose-100'
-    };
-    if (s === 'rejeitada') return {
-      label: 'Não Admitido',
-      icon: <XCircle className="text-rose-500" size={24} />,
-      color: 'text-rose-600',
-      bg: 'bg-rose-50',
-      border: 'border-rose-100'
-    };
-    return {
-      label: 'Inscrição em Análise',
-      icon: <Clock className="text-amber-500" size={24} />,
-      color: 'text-amber-600',
-      bg: 'bg-amber-50',
-      border: 'border-amber-100'
-    };
+    return { label, icon: <Clock size={24} />, color: 'text-foreground', bg: 'bg-muted', border: 'border-border' };
   };
 
   return (
@@ -444,37 +411,31 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
                   <div className="h-12 w-12 rounded-full bg-slate-200 flex items-center justify-center text-slate-500">
                     <Lock size={20} />
                   </div>
-                  <h4 className="font-black text-slate-900">Desafio de Segurança</h4>
+                  <h4 className="font-black text-foreground">Confirme o contacto do encarregado</h4>
                   <p className="text-sm text-slate-500 max-w-xs">
                     {basicData.email_mask
-                      ? "Confirme o telefone ou email do encarregado registrado para acessar seus dados."
-                      : "Confirme o telefone do encarregado registrado para acessar seus dados."}
+                      ? "Use o telefone ou e-mail indicado no pedido."
+                      : "Use o telefone indicado no pedido."}
                   </p>
 
                   <form onSubmit={handleChallengeSubmit} className="w-full space-y-4 pt-4">
                     <div className="relative">
-                      <div className="absolute left-4 top-1/2 -translate-y-1/2 flex items-center gap-1 text-slate-400">
-                        <Phone size={16} />
-                        <span className="text-[10px] font-bold">/</span>
-                        <Check size={14} />
-                      </div>
+                      <label htmlFor="admission-contact" className="sr-only">
+                        {basicData.email_mask ? "Telefone ou e-mail" : "Telefone do encarregado"}
+                      </label>
                       <input
+                        id="admission-contact"
                         required
                         type="text"
+                        inputMode={basicData.email_mask ? "text" : "tel"}
                         value={contactChallenge}
                         onChange={(e) => setContactChallenge(e.target.value)}
-                        placeholder={
-                          basicData.telefone_mask && basicData.email_mask
-                            ? `Ex: ${basicData.telefone_mask} ou ${basicData.email_mask}`
-                            : basicData.telefone_mask
-                              ? `Confirmar Telefone (Ex: ${basicData.telefone_mask})`
-                              : `Confirmar Email (Ex: ${basicData.email_mask})`
-                        }
-                        className="w-full rounded-xl border border-slate-200 bg-white pl-16 pr-4 py-4 outline-none focus:border-slate-900 transition font-bold"
+                        placeholder={basicData.email_mask ? "Telefone ou e-mail" : "Telefone"}
+                        className="w-full min-w-0 rounded-xl border border-border bg-background px-4 py-4 text-foreground outline-none focus:ring-2 focus:ring-ring"
                       />
                     </div>
                     <Button type="submit" loading={loading} fullWidth tone="gold" className="rounded-xl h-14 font-black">
-                      Entrar agora
+                      Ver detalhes
                     </Button>
                     <button type="button" onClick={() => setStep('search')} className="text-xs font-bold text-slate-400 hover:text-slate-600">
                       Voltar e corrigir protocolo
@@ -489,7 +450,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
           {step === 'vault' && vault && (
             <div className="space-y-8 animate-in fade-in zoom-in-95 duration-500">
               {/* Progresso Visual (Funnel) */}
-              <VaultProgress status={vault.status} />
+              {!["rascunho", "pre_candidatura", "lista_espera", "arquivada", "rejeitada", "desconhecido"].includes(vault.status) && <VaultProgress status={vault.status} />}
 
               {/* Resumo do Aluno */}
               <div className="flex items-start justify-between border-b border-slate-100 pb-6">
@@ -501,9 +462,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
                   <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-2">Nível de ensino</p>
                   <p className="text-sm text-slate-500 font-medium">{vault.curso}</p>
                 </div>
-                <div className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider ${vault.status === 'matriculado' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
-                  {vault.status === 'matriculado' ? 'Oficial' : 'Reserva'}
-                </div>
+
               </div>
 
               {/* Card de Próxima Ação */}
@@ -530,10 +489,10 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
                   <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                     <div className="flex items-center gap-2 text-slate-900">
                       <FileDown size={18} />
-                      <h4 className="font-black text-sm uppercase tracking-wider">Seu Dossiê Digital</h4>
+                      <h4 className="font-black text-sm uppercase tracking-wider">Documentos do pedido</h4>
                     </div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase">
-                      {vault.dossier.filter(d => d.status === 'review').length} de {vault.dossier.length} enviados
+                      {vault.dossier.filter(d => Boolean(d.path)).length} de {vault.dossier.length} enviados
                     </span>
                   </div>
 
@@ -572,7 +531,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
                           </div>
                         </div>
 
-                        {doc.status !== 'review' && (
+                        {(doc.status === 'rejected' || (doc.status === 'upload' && ['submetida', 'em_analise', 'pre_candidatura', 'lista_espera', 'documentos_reenviados'].includes(vault.status))) && (
                           <DocumentUpload
                             label={doc.status === 'rejected' ? "Substituir Documento" : "Adicionar ao Dossiê"}
                             description={doc.status === 'rejected' ? "Clique para enviar a versão correta" : "Clique para selecionar o arquivo"}
@@ -817,7 +776,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
                       <h4 className="font-bold text-sm">Comprovativo em Validação</h4>
                     </div>
                     <p className="text-xs text-blue-600 leading-relaxed">
-                      Já recebemos o seu comprovativo de pagamento. A nossa equipa financeira está a validar a transação. Assim que for confirmado, a sua matrícula será efetivada automaticamente.
+                      Recebemos o comprovativo. Aguarde a validação da escola. Não precisa de pagar novamente.
                     </p>
                   </div>
                 )}
@@ -956,29 +915,15 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
 }
 
 function VaultProgress({ status }: { status: string }) {
-  const s = status.toLowerCase();
-
+  const s = status;
+  const finished = s === 'matriculado';
+  const validated = ['aprovada', 'aguardando_pagamento', 'aguardando_compensacao', 'matriculado'].includes(s);
+  // Approval alone is not a payment, reserve, or completed enrolment.
   const steps = [
-    { id: 'submitted', label: 'Inscrito', active: true, done: true },
-    {
-      id: 'analysis',
-      label: 'Análise',
-      active: ['submetida', 'pendente'].includes(s),
-      done: ['aguardando_pagamento', 'aguardando_compensacao', 'matriculado', 'aprovada'].includes(s),
-      error: s === 'pendente'
-    },
-    {
-      id: 'payment',
-      label: 'Pagamento',
-      active: ['aguardando_pagamento', 'aguardando_compensacao'].includes(s),
-      done: ['matriculado', 'aprovada'].includes(s)
-    },
-    {
-      id: 'enrolled',
-      label: 'Matriculado',
-      active: ['matriculado', 'aprovada'].includes(s),
-      done: ['matriculado', 'aprovada'].includes(s)
-    },
+    { id: 'submitted', label: 'Recebido', active: false, done: s !== 'rascunho', error: false },
+    { id: 'analysis', label: 'Análise', active: ['submetida', 'em_analise', 'documentos_reenviados', 'pendente'].includes(s), done: validated, error: s === 'pendente' },
+    { id: 'payment', label: 'Pagamento', active: ['aguardando_pagamento', 'aguardando_compensacao'].includes(s), done: false, error: false },
+    { id: 'enrolled', label: 'Matrícula', active: s === 'aprovada', done: finished, error: false },
   ];
 
   return (
@@ -1010,57 +955,15 @@ function VaultProgress({ status }: { status: string }) {
 }
 
 function NextActionCard({ vault }: { vault: VaultData }) {
-  const s = vault.status.toLowerCase();
-
+  const status = vault.status;
+  const copy = admissionStateCopy(status);
+  const attention = status === 'pendente' || status === 'rejeitada';
   const config = {
-    pendente: {
-      title: "Correção Necessária",
-      description: "A secretaria solicitou a correção de alguns documentos. Verifique seu dossiê abaixo.",
-      icon: <AlertCircle className="text-rose-600" />,
-      bg: "bg-rose-50",
-      border: "border-rose-100"
-    },
-    aguardando_pagamento: {
-      title: "Pagamento Pendente",
-      description: "Sua reserva está garantida! Efetue o pagamento e envie o talão para finalizar.",
-      icon: <CreditCard className="text-amber-600" />,
-      bg: "bg-amber-50",
-      border: "border-amber-100"
-    },
-    aguardando_compensacao: {
-      title: "Análise Financeira",
-      description: "Recebemos seu comprovativo. Estamos validando a transação bancária.",
-      icon: <Clock className="text-blue-600" />,
-      bg: "bg-blue-50",
-      border: "border-blue-100"
-    },
-    matriculado: {
-      title: "Matrícula Efetivada",
-      description: "Tudo pronto! Você já pode acessar o portal e baixar seus documentos.",
-      icon: <CheckCircle2 className="text-emerald-600" />,
-      bg: "bg-emerald-50",
-      border: "border-emerald-100"
-    },
-    aprovada: {
-      title: "Matrícula Efetivada",
-      description: "Tudo pronto! Você já pode acessar o portal e baixar seus documentos.",
-      icon: <CheckCircle2 className="text-emerald-600" />,
-      bg: "bg-emerald-50",
-      border: "border-emerald-100"
-    },
-    submetida: {
-      title: "Em Análise",
-      description: "Sua inscrição foi recebida e está na fila para revisão documental.",
-      icon: <Search className="text-slate-600" />,
-      bg: "bg-slate-50",
-      border: "border-slate-100"
-    }
-  }[s] || {
-    title: "Em Processamento",
-    description: "Acompanhe as atualizações do seu processo aqui no cofre.",
-    icon: <Clock className="text-slate-600" />,
-    bg: "bg-slate-50",
-    border: "border-slate-100"
+    title: copy.label,
+    description: copy.family,
+    icon: status === 'matriculado' ? <CheckCircle2 /> : attention ? <AlertCircle /> : <Clock />,
+    bg: attention ? "bg-rose-50" : "bg-card",
+    border: attention ? "border-rose-100" : "border-border",
   };
 
   return (

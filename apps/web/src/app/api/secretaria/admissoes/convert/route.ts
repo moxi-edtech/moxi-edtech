@@ -514,21 +514,19 @@ export async function POST(request: Request) {
         .eq("escola_id", candidatura.escola_id)
         .maybeSingle();
       if (agregado) {
-        const { error: familyError } = await (supabase as any)
-          .from("financeiro_agregados_membros")
-          .insert({ agregado_id: agregado.id, aluno_id: matriculaContext.aluno_id });
-        if (familyError && familyError.code !== "23505") {
-          familia = { ok: false, agregado_id: agregado.id, error: familyError.message };
-        } else {
-          if (matriculaContext.session_id) {
-            const { error: familyDiscountError } = await (supabase as any).rpc("aplicar_desconto_familiar", {
-              p_escola_id: candidatura.escola_id,
-              p_ano_letivo_id: matriculaContext.session_id,
-            });
-            if (familyDiscountError) throw familyDiscountError;
-          }
-          familia = { ok: true, agregado_id: agregado.id };
+        // The staff wizard explicitly selects the aggregate before conversion.
+        const { error: familyError } = await (supabase as any).rpc("klasse_alterar_agregado_v1", {
+          p_escola_id: candidatura.escola_id,
+          p_aluno_id: matriculaContext.aluno_id,
+          p_agregado_id: agregado.id,
+          p_confirmado: true,
+          p_ano_letivo_id: matriculaContext.session_id ?? null,
+        });
+        if (familyError) {
+          familia = { ok: false, agregado_id: agregado.id, error: "Não foi possível associar o agregado familiar." };
+          throw familyError;
         }
+        familia = { ok: true, agregado_id: agregado.id };
       }
     }
 

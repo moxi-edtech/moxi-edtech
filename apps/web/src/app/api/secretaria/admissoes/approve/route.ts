@@ -1,3 +1,4 @@
+import { resolveAdmissionState } from '@/lib/admissoes/admission-state'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
@@ -69,6 +70,10 @@ export async function POST(request: Request) {
       roles: [...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP],
     })
     if (authError) return authError
+
+    if (resolveAdmissionState(head.status, head.dados_candidato) === 'pendente') {
+      return NextResponse.json({ error: 'Aguarde a correcção dos documentos antes de aprovar o pedido.' }, { status: 409 })
+    }
 
     if (head.status === 'rascunho' && (metodo_pagamento || comprovativo_url || amount || referencia)) {
       const current = isJsonObject(head.dados_candidato) ? head.dados_candidato : {}

@@ -1,3 +1,5 @@
+import { admissionDocumentRequests, buildAdmissionDossier, isAdmissionDocumentCorrectionEvent, resolveAdmissionState } from "@/lib/admissoes/admission-state";
+import { getDocumentosAdmissaoCatalogoFromConfig } from "@/lib/admissoes/reserva";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
@@ -194,7 +196,7 @@ function sanitizeAdmissionTimeline(logs: CandidaturaStatusLogRow[]) {
           }))
       : [];
 
-    if (tipo === "DOCUMENTOS_PENDENTES" || item.to_status === "pendente") {
+    if (isAdmissionDocumentCorrectionEvent(item)) {
       return {
         id: item.id,
         created_at: item.created_at,
@@ -342,7 +344,7 @@ export async function GET(
       data: {
         protocolo: match.protocolo_publico,
         protocolo_publico: match.protocolo_publico,
-        status: match.status,
+        status: resolveAdmissionState(match.status, dados),
         nome_candidato_mask: nomeMascarado,
         telefone_mask: telefoneMascarado,
         email_mask: emailMascarado,
@@ -560,6 +562,10 @@ export async function POST(
         return NextResponse.json({ ok: false, error: "Dados do documento obrigatórios" }, { status: 400 });
       }
 
+      if (!isSafeAdmissionPath(document_path, escolaId, match.id)) {
+        return NextResponse.json({ ok: false, error: "Documento inválido para este pedido." }, { status: 400 });
+      }
+
       const { data: result, error: rpcErr } = await supabase.rpc("admissao_reupload_documento_pendente", {
         p_escola_id: escolaId,
         p_candidatura_id: match.id,
@@ -568,6 +574,10 @@ export async function POST(
       });
 
       if (rpcErr) {
+        const state = resolveAdmissionState(match.status, dados);
+        if (state === "pendente" || !["submetida", "em_analise", "lista_espera", "pre_candidatura", "documentos_reenviados"].includes(state)) {
+          return NextResponse.json({ ok: false, error: "O estado do pedido não permite este envio. Actualize a consulta e tente novamente." }, { status: 409 });
+        }
         // Fallback: se não estiver pendente, apenas completamos o dossiê.
         const current = isRecord(match.dados_candidato as Record<string, unknown>) ? match.dados_candidato as Record<string, unknown> : {};
         const currentDocs = isRecord(current.documentos as Record<string, unknown>) ? current.documentos as Record<string, unknown> : {};
@@ -612,6 +622,8 @@ export async function POST(
       return NextResponse.json({ ok: true, message: "Documento atualizado com sucesso", status: rpcResult?.status });
     }
 
+    const state = resolveAdmissionState(match.status, dados);
+
     // 4. Gerar links e ações se matriculado ou reservado
     const actions: {
       pode_mudar_senha: boolean;
@@ -624,7 +636,7 @@ export async function POST(
       dossier: Array<{
         id: string;
         label: string;
-        description: string;
+        description?: string;
         status: "upload" | "review" | "rejected";
         motivo?: string;
         path?: string;
@@ -650,34 +662,12 @@ export async function POST(
       login_url: null
     };
 
-    // Mapeamento padrão de documentos
-    const docMap = [
-      { id: "bi_aluno", label: "BI ou Cédula do Aluno", description: "Cópia legível do documento de identidade." },
-      { id: "notas", label: "Certificado ou Declaração", description: "Certificado de habilitações ou declaração de notas." },
-      { id: "folha_25_linhas", label: "Folha de 25 linhas", description: "Documento complementar solicitado pela secretaria." },
-      { id: "outro_documento", label: "Outro documento", description: "Qualquer outro documento exigido pela escola." }
-    ];
+    const { data: schoolConfig, error: schoolConfigError } = await supabase
+      .from("escolas").select("config_portal_admissao").eq("id", escolaId).maybeSingle();
+    if (schoolConfigError) throw schoolConfigError;
+    actions.dossier = buildAdmissionDossier(getDocumentosAdmissaoCatalogoFromConfig(schoolConfig?.config_portal_admissao), dados, state);
 
-    const currentDocs = isRecord(dados.documentos as Record<string, unknown>) ? dados.documentos as Record<string, unknown> : {};
-    const currentPendencias = Array.isArray(dados.pendencias) ? dados.pendencias : [];
-
-    actions.dossier = docMap.map(doc => {
-      const path = getString(currentDocs, doc.id);
-      const pendencia = currentPendencias.find((p: unknown) => (typeof p === 'string' ? p : isRecord(p as Record<string, unknown>) ? (p as Record<string, unknown>).id : null) === doc.id);
-
-      let status: "upload" | "review" | "rejected" = "upload";
-      if (path) status = "review";
-      if (pendencia) status = "rejected";
-
-      return {
-        ...doc,
-        status,
-        path: path || undefined,
-        motivo: typeof pendencia === 'object' && pendencia !== null ? getString(pendencia as Record<string, unknown>, 'motivo') || undefined : undefined
-      };
-    });
-
-    if (match.status === "matriculado") {
+    if (state === "matriculado") {
       actions.pode_mudar_senha = !!match.aluno_id;
       actions.pode_baixar_comprovativo = true;
       actions.login_url = resolveLoginUrl(`/escola/${escolaSlug}/aluno/dashboard`);
@@ -746,9 +736,9 @@ export async function POST(
       } catch (err) {
         console.error("[Price calculation error]:", err);
       }
-    } else if (match.status === "pendente") {
+    } else if (state === "pendente") {
       actions.pode_resolver_pendencia = true;
-      actions.pendencias = Array.isArray(dados.pendencias) ? dados.pendencias : [];
+      actions.pendencias = admissionDocumentRequests(dados.pendencias);
     }
 
     const { data: timelineRows, error: timelineError } = await supabase
@@ -766,9 +756,8 @@ export async function POST(
         const metadata = isRecord(item.metadata) ? item.metadata : {};
         const tipo = getString(metadata, "tipo");
         return (
-          item.to_status === "pendente" ||
+          isAdmissionDocumentCorrectionEvent(item) ||
           item.to_status === "documentos_reenviados" ||
-          tipo === "DOCUMENTOS_PENDENTES" ||
           tipo === "DOCUMENTO_REENVIADO" ||
           tipo === "DOCUMENTOS_REENVIADOS_ACEITES"
         );
@@ -782,7 +771,7 @@ export async function POST(
         id: match.id,
         aluno_id: match.aluno_id,
         nome_completo: getString(dados, "nome_completo") || match.nome_candidato,
-        status: match.status,
+        status: resolveAdmissionState(match.status, dados),
         curso: match.curso_nome,
         ...actions
       }
