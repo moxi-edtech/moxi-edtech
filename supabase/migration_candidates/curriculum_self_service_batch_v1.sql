@@ -1,6 +1,34 @@
 -- Candidate only: install incrementally in disposable PostgreSQL 17 first.
 -- Ordinary subjects, published classes only. Never mutate shared catalogue rows.
 BEGIN;
+-- Single batch authorization consumed by API and SQL writer. The institutional
+-- snapshot is an additional condition, never a substitute for domain RLS.
+CREATE OR REPLACE FUNCTION public.curriculo_self_service_allowed_v1(p_escola_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_role text; v_authority jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR p_escola_id IS NULL
+ OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+ OR NOT coalesce(public.user_has_role_in_school(p_escola_id,
+ ARRAY['admin_escola','admin','admin_financeiro','admin_secretaria','diretor','super_admin','global_admin']),false)
+ THEN RETURN false; END IF;
+ SELECT eu.papel INTO v_role FROM public.escola_users eu
+ WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid();
+ IF v_role IS NULL THEN RETURN coalesce(public.check_super_admin_role(),false); END IF;
+ IF v_role IN ('diretor','diretor_pedagogico') THEN
+   -- Director pedagógico is intentionally not added to the legacy grant
+   -- list. Exact domain RPC/RLS parity must be installed and proven first.
+   v_authority:=public.klasse_institutional_membership_authority(p_escola_id);
+   RETURN coalesce(v_authority->>'user_id'=auth.uid()::text
+     AND v_authority->>'school_id'=p_escola_id::text
+     AND v_authority->>'membership_role'=v_role
+     AND v_authority->'capabilities' ? 'curriculum.manage',false);
+ END IF;
+ RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION public.curriculo_self_service_allowed_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_self_service_allowed_v1(uuid) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.curriculo_self_service_batch_v1(
  p_escola_id uuid,p_ano_letivo_id uuid,p_scopes jsonb,p_source_id uuid,
  p_subjects jsonb,p_expected text DEFAULT NULL
@@ -12,9 +40,7 @@ DECLARE
  v_inserted integer:=0; v_updated integer:=0; v_retained integer:=0;
  v_subjects jsonb; v_scope_list jsonb; v_catalogue jsonb; v_draft_result jsonb;
 BEGIN
- IF auth.uid() IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
- OR NOT coalesce(public.user_has_role_in_school(p_escola_id,
- ARRAY['admin_escola','admin','admin_financeiro','admin_secretaria','diretor','super_admin','global_admin']),false)
+ IF NOT public.curriculo_self_service_allowed_v1(p_escola_id)
  THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.anos_letivos WHERE id=p_ano_letivo_id AND escola_id=p_escola_id AND ativo)
  THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE' USING ERRCODE='23514'; END IF;

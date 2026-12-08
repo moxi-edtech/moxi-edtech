@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
+
 import { afterCurriculumPublication } from "@/lib/curriculo/afterPublication";
 
 export const dynamic = "force-dynamic";
@@ -51,8 +51,8 @@ async function access(requested: string) {
   const { data } = await db.auth.getUser();
   if (!data.user) return { response: failure("Sessão expirada. Entre novamente.", 401) } as const;
   const school = await resolveEscolaIdForUser(db as any, data.user.id, requested);
-  const tenant = await (db as any).rpc("current_tenant_escola_id");
-  if (!school || tenant.error || tenant.data !== school || !(await authorizeDisciplinaManage(db as any, school, data.user.id)).allowed) {
+  const allowed = school ? await (db as any).rpc("curriculo_self_service_allowed_v1", { p_escola_id: school }) : null;
+  if (!school || !allowed || allowed.error || allowed.data !== true) {
     return { response: failure("Sem permissão para personalizar o currículo.", 403) } as const;
   }
   return { db, school, actorId: data.user.id } as const;

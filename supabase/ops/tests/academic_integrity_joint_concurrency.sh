@@ -52,6 +52,19 @@ BEGIN
  OR (SELECT count(*) FROM public.horario_versoes WHERE turma_id=sync_fixture_id(20))<>3
  OR (SELECT count(*) FROM public.horario_versoes WHERE turma_id=sync_fixture_id(26))<>2
  OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios q JOIN public.horario_versoes v ON v.id=q.versao_id WHERE q.turma_id=sync_fixture_id(26) AND v.status='publicada' AND q.professor_id=sync_fixture_id(91))
+ OR (SELECT count(*) FROM public.frequencias)<>3
+ OR (SELECT count(*) FROM public.aulas)<>2
+ OR EXISTS (
+   SELECT aula_id,aula,frequencia FROM internal.joint_attendance_snapshot
+   EXCEPT
+   SELECT a.id,to_jsonb(a),to_jsonb(f)
+   FROM public.aulas a JOIN public.frequencias f ON f.aula_id=a.id AND f.escola_id=a.escola_id
+   JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id
+ )
+ OR NOT EXISTS(SELECT 1 FROM public.aulas a JOIN public.turma_disciplinas td
+   ON td.id=a.turma_disciplina_id AND td.escola_id=a.escola_id
+   WHERE a.id=sync_fixture_id(610) AND td.id=sync_fixture_id(220)
+     AND td.curso_matriz_id=sync_fixture_id(450))
  OR EXISTS(SELECT 1 FROM internal.teacher_timetable_sync_queue)
  THEN RAISE EXCEPTION 'JOINT_INTEGRITY_OR_SNAPSHOT_FAILED'; END IF;
 END $joint$;

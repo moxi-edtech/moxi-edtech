@@ -177,3 +177,17 @@ test("both publication entrypoints share follow-up without rewriting official ti
   assert.match(helper, /notificationPending/);
   assert.match(helper, /scheduleReviewPending/);
 });
+
+test("institutional curriculum portal, API and batch share one effective domain decision",()=>{
+ const page=readFileSync("src/app/escola/[id]/direccao/page.tsx","utf8");
+ const api=readFileSync("src/app/api/escolas/[id]/disciplinas/self-service/route.ts","utf8");
+ const sql=readFileSync("../../supabase/migration_candidates/curriculum_self_service_batch_v1.sql","utf8");
+ const editor=readFileSync("src/components/institutional-access/DirectorCurriculumWorkspace.tsx","utf8");
+ assert.match(page,/readInstitutionalAuthority\(db, escolaId\)/);
+ assert.match(page,/curriculo_self_service_allowed_v1/);
+ assert.match(api,/curriculo_self_service_allowed_v1/);
+ assert.match(sql,/IF NOT public.curriculo_self_service_allowed_v1\(p_escola_id\)/);
+ assert.match(sql,/klasse_institutional_membership_authority\(p_escola_id\)/);
+ assert.match(editor,/<CurriculumBatchEditor/);
+ assert.match(page,/process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true"/);
+});
