@@ -83,11 +83,12 @@ export default function FinanceiroConfiguracoesPage() {
   const [familySaving, setFamilySaving] = useState(false);
   const [familyFeedback, setFamilyFeedback] = useState<string | null>(null);
 
-  const loadFamilyGroups = async () => {
+  const loadFamilyGroups = async (signal?: AbortSignal) => {
     if (!escolaParam) return;
-    const response = await fetch(`/api/escola/${escolaParam}/admin/financeiro/agregados-familiares?view=groups`, { cache: "no-store" });
+    const response = await fetch(`/api/escola/${escolaParam}/admin/financeiro/agregados-familiares?view=groups`, { cache: "no-store", signal });
     const json = await response.json().catch(() => null);
     if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível carregar as famílias.");
+    if (signal?.aborted) return;
     setFamilyGroups(json.agregados ?? []);
 
     setFamilyError("");
@@ -127,9 +128,9 @@ export default function FinanceiroConfiguracoesPage() {
 
   useEffect(() => {
     if (tab !== "descontos" || !escolaParam) return;
-    let cancelled=false;
-    void loadFamilyGroups().catch(e=>{ if (!cancelled) setFamilyError(String(e.message ?? e)); });
-    return ()=>{ cancelled=true; };
+    const controller=new AbortController();
+    void loadFamilyGroups(controller.signal).catch(e=>{ if (!controller.signal.aborted) setFamilyError(String(e.message ?? e)); });
+    return ()=>controller.abort();
   }, [tab, escolaParam, reload]);
 
   useEffect(() => {
@@ -151,7 +152,7 @@ export default function FinanceiroConfiguracoesPage() {
     setFamilySuggestions([]);setSuggestionLoading(false);
     if(!familyModal||!escolaParam||!familyStudentId)return;
     const controller=new AbortController();
-    setSuggestionLoading(true);
+    setSuggestionLoading(true);setStudentError("");
     fetch(`/api/escola/${escolaParam}/admin/financeiro/agregados-familiares?view=suggestions&aluno_id=${encodeURIComponent(familyStudentId)}`,{cache:"no-store",signal:controller.signal})
       .then(async response=>{const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||"Falha ao pesquisar possíveis irmãos");return data;})
       .then(data=>{if(!controller.signal.aborted)setFamilySuggestions(data.sugestoes??[]);})
@@ -167,7 +168,7 @@ export default function FinanceiroConfiguracoesPage() {
       const response = await fetch(`/api/escola/${escolaParam}/admin/financeiro/agregados-familiares`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmado: familyConfirmed, agregado_id: familyGroupId || undefined, aluno_id: familyStudentId, nome: familyName, telefone: familyPhone || null }),
+        body: JSON.stringify({ confirmado: familyConfirmed, agregado_id: familyGroupId || undefined, aluno_id: familyStudentId, nome: familyGroupId ? undefined : familyName.trim(), telefone: familyPhone || null }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Falha ao associar aluno.");
@@ -418,7 +419,7 @@ export default function FinanceiroConfiguracoesPage() {
                   <input aria-label="Pesquisar aluno" placeholder="Pesquisar por nome" value={familyQuery} onChange={e=>setFamilyQuery(e.target.value)} className="min-w-0 flex-1 rounded-xl border-border text-sm"/>
                   <button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>{setFamilySearch(familyQuery.trim());setFamilyCursors([null]);setFamilyStudentId("");setFamilyConfirmed(false);}}>Pesquisar</button>
                 </div>
-                <select aria-label="Aluno" value={familyStudentId} onChange={(e) => {setFamilyStudentId(e.target.value);setFamilyConfirmed(false);}} className="rounded-xl border-border text-sm">
+                <select aria-label="Aluno" disabled={studentLoading} value={familyStudentId} onChange={(e) => {setFamilyStudentId(e.target.value);setFamilyConfirmed(false);}} className="rounded-xl border-border text-sm">
                 <option value="">Selecionar aluno</option>
                 {familyStudents.filter((student) => !assignedStudentIds.has(student.id)).map((student) => <option key={student.id} value={student.id}>{student.nome_completo || student.nome}</option>)}
               </select>
