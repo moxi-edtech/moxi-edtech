@@ -6,6 +6,7 @@ on:
       - 'services/klasse-connect/**'
       - 'supabase/migrations/**'
       - 'supabase/ops/tests/balcao*replay*.py'
+      - 'supabase/ops/tests/test_balcao_finance_replay_psql_compat.py'
       - 'apps/web/src/lib/rematricula/**'
       - 'apps/web/src/lib/academico/raa-progression-server.ts'
       - '.github/workflows/klasse-connect-full-schema.yml'
@@ -45,7 +46,9 @@ jobs:
           assert "enabled = true" in section
           p.write_text(s[:start] + section.replace("enabled = true", "enabled = false", 1) + s[end:])
           PY
-          python3 supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
+          python3 -B supabase/ops/tests/test_balcao_finance_replay_psql_compat.py
+          cp -a supabase/migrations "$RUNNER_TEMP/original-migrations"
+          python3 -B supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
           python3 services/klasse-connect/db/build_migration.py /tmp/klasse-connect-migration
           python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/klasse-connect-migration
       - uses: actions/upload-artifact@v4
@@ -66,6 +69,16 @@ jobs:
           set -euo pipefail
           supabase gen types typescript --local > /tmp/klasse-connect-migration/database.types.ts
           supabase db lint --local --schema klasse_connect_private --level error --fail-on error
+      - name: Restore original migration files
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -d "$RUNNER_TEMP/original-migrations"; then
+            rm -rf supabase/migrations
+            mv "$RUNNER_TEMP/original-migrations" supabase/migrations
+          fi
+          git diff --exit-code -- supabase/migrations
       - name: Stop local services
         if: always()
         run: supabase stop --no-backup

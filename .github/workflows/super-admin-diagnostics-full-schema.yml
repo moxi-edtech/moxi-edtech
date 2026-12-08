@@ -6,6 +6,7 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/ops/tests/super_admin_diagnostics*'
       - 'supabase/ops/tests/balcao*replay*.py'
+      - 'supabase/ops/tests/test_balcao_finance_replay_psql_compat.py'
       - 'supabase/ops/tests/balcao_full_ci_*.sql'
       - 'supabase/ops/tests/super_admin_operational*'
       - '.github/workflows/super-admin-diagnostics-full-schema.yml'
@@ -50,7 +51,8 @@ jobs:
           # Preserve historical files in git; verify every staged forward version.
           cp -a supabase/migrations "$RUNNER_TEMP/original-migrations"
           trap 'rm -rf supabase/migrations; mv "$RUNNER_TEMP/original-migrations" supabase/migrations' EXIT
-          python3 supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
+          python3 -B supabase/ops/tests/test_balcao_finance_replay_psql_compat.py
+          python3 -B supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
           migration=supabase/migrations/20271205090200_super_admin_diagnostics_rpc_access.sql
           mv "$migration" "$RUNNER_TEMP/diagnostics.sql"
           supabase start
