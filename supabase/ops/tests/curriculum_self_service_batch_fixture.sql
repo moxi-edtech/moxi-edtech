@@ -9,7 +9,7 @@ ALTER TABLE public.disciplinas_catalogo ADD COLUMN is_avaliavel boolean DEFAULT 
 ALTER TABLE public.disciplinas_catalogo ADD UNIQUE(escola_id,nome_norm);
 ALTER TABLE public.curriculum_preset_subjects ADD COLUMN subject_type text;
 ALTER TABLE public.turmas ADD COLUMN status_validacao text DEFAULT 'ativo',ADD COLUMN status_fecho text DEFAULT 'ABERTO';
-GRANT SELECT,INSERT ON public.disciplinas_catalogo TO authenticated;
+GRANT SELECT,INSERT,UPDATE ON public.disciplinas_catalogo TO authenticated;
 GRANT SELECT ON public.turmas,public.curriculum_preset_subjects TO authenticated;
 GRANT DELETE ON public.curso_matriz TO authenticated;
 ALTER TABLE public.disciplinas_catalogo ENABLE ROW LEVEL SECURITY;
