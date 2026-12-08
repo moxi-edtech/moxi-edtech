@@ -27,10 +27,10 @@ IF (public.setup_active_ano_letivo('4089c237-b2f8-4317-b2d5-8a9db07284af','{"id"
 SELECT to_jsonb(p),p.id INTO STRICT v_period,v_period_id FROM public.periodos_letivos p WHERE escola_id='4089c237-b2f8-4317-b2d5-8a9db07284af' AND ano_letivo_id='610d003e-3a7e-444e-a7b5-245fc8a8edad' AND numero=1 AND tipo='TRIMESTRE' AND offering_id IS NULL;
 BEGIN PERFORM public.upsert_bulk_periodos_letivos('4089c237-b2f8-4317-b2d5-8a9db07284af',jsonb_build_array(v_period || '{"peso":99}'::jsonb)); RAISE EXCEPTION 'TEST_WEIGHT_CHANGE_ACCEPTED'; EXCEPTION WHEN check_violation THEN NULL; END;
 BEGIN PERFORM public.upsert_bulk_periodos_letivos('4089c237-b2f8-4317-b2d5-8a9db07284af',jsonb_build_array(v_period || '{"numero":4}'::jsonb)); RAISE EXCEPTION 'TEST_NEW_PERIOD_ACCEPTED'; EXCEPTION WHEN check_violation THEN NULL; END;
-PERFORM public.upsert_bulk_periodos_letivos('4089c237-b2f8-4317-b2d5-8a9db07284af',jsonb_build_array(v_period || jsonb_build_object('trava_notas_em',v_lock)));
+PERFORM public.upsert_bulk_periodos_letivos('4089c237-b2f8-4317-b2d5-8a9db07284af',jsonb_build_array(v_period || jsonb_build_object('trava_notas_em',v_lock,'expected_updated_at',v_period->'updated_at','motivo','Teste de prazo académico')));
 IF NOT EXISTS (SELECT 1 FROM public.periodos_letivos WHERE id=v_period_id AND trava_notas_em=v_lock AND peso IS NOT DISTINCT FROM (v_period->>'peso')::smallint) THEN RAISE EXCEPTION 'TEST_DEADLINE_FAILED'; END IF;
 -- Restore the prior deadline via the same authority before lifecycle scenarios.
-PERFORM public.upsert_bulk_periodos_letivos('4089c237-b2f8-4317-b2d5-8a9db07284af',jsonb_build_array(v_period));
+PERFORM public.upsert_bulk_periodos_letivos('4089c237-b2f8-4317-b2d5-8a9db07284af',jsonb_build_array(v_period || jsonb_build_object('expected_updated_at',(SELECT updated_at FROM public.periodos_letivos WHERE id=v_period_id),'motivo','Restaurar prazo anterior')));
 END $checks$;
 RESET ROLE;
 UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id='70000000-0000-4000-8000-000000000580';

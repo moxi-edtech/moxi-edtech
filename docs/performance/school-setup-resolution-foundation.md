@@ -61,3 +61,30 @@ diagnosis or automatically re-open the onboarding wizard.
   edited period still requires a future optimistic concurrency contract.
 - No new endpoints, libraries, polling or Realtime. SQL change extends the
   unapplied draft migration only. Re-run on a disposable PG17 database.
+
+## Deadline concurrency and offering scope
+
+The existing canonical period writer now requires the original updated_at
+(including explicit null), exact period ID, offering scope and reason for any
+deadline change. It checks the version under the existing school and period
+locks. Only changed periods are sent; the audit is in the same transaction.
+Stale requests return HTTP 409 and require a fresh snapshot rather than a retry
+with a silently refreshed version. No new endpoint, RPC or data table.
+
+The 2026+ academic model deliberately has three common official periods and
+course-scoped event profiles, not independent trimester rows. The installed
+unique key and grade readers enforce that model. Scoped period rows in official
+years are therefore reported as requiring reconciliation; never create or
+rewrite those rows automatically. Existing active pre-2026 scoped periods may
+be adjusted if the offering belongs to the school and the selected year is
+active; no modification to the period's scope, dates, weights, source or ID.
+A per-offer deadline override for 2026+ would require a separate canonical
+effective-deadline contract across all grade, publication and period consumers;
+it is not implemented by this change.
+
+The PG17 disposable regression covers real concurrent database sessions,
+legacy scoped rows, exact version comparison, invalid deadlines, role checks,
+rollback, audit, and official source preservation. The earlier test that
+allowed duplicate trimester numbers across scopes was corrected to reflect
+the installed unique constraint. Real Supabase RLS and HTTP validation remain
+required before promotion.

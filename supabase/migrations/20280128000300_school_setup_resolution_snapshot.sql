@@ -63,6 +63,7 @@ DECLARE
   v_price_targets jsonb := '[]'::jsonb;
   v_curriculum_targets jsonb := '[]'::jsonb;
   v_calendar_snapshot jsonb;
+  v_calendar_scope_invalid boolean := false;
   v_zero_review integer := 0;
   v_finance_start_pending integer := 0;
   v_rooms_pending integer := 0;
@@ -142,7 +143,13 @@ BEGIN
         AND (pl.trava_notas_em AT TIME ZONE 'Africa/Luanda')::date < pl.data_fim
     ) INTO v_periodos_trava_invalid;
 
+    v_calendar_scope_invalid := EXISTS (
+      SELECT 1 FROM public.periodos_letivos p WHERE p.escola_id=p_escola_id AND p.ano_letivo_id=v_ano_letivo_id AND p.offering_id IS NOT NULL
+      AND (v_ano_letivo>=2026 OR NOT EXISTS (SELECT 1 FROM public.school_education_offerings o WHERE o.id=p.offering_id AND o.escola_id=p_escola_id AND o.status='active'))
+    );
     v_periodos_ok := v_periodos_count > 0
+      AND NOT v_calendar_scope_invalid
+      AND (v_ano_letivo<2026 OR v_periodos_count=3)
       AND NOT v_periodos_overlap
       AND (v_periodos_peso_total IN (0, 100))
       AND NOT v_periodos_trava_invalid;
@@ -395,10 +402,16 @@ BEGIN
         FROM periods p
       )
       SELECT jsonb_build_object('data_inicio',y.data_inicio,'data_fim',y.data_fim,
+        'official_structure_invalid',v_ano_letivo>=2026 AND (v_calendar_scope_invalid OR v_periodos_count<>3 OR v_periodos_overlap OR v_periodos_peso_total NOT IN (0,100)),
         'periods',coalesce((SELECT jsonb_agg(jsonb_build_object(
           'id',i.id,'ano_letivo_id',i.ano_letivo_id,'tipo',i.tipo,'numero',i.numero,
           'data_inicio',i.data_inicio,'data_fim',i.data_fim,'peso',i.peso,'trava_notas_em',i.trava_notas_em,
-          'offering_id',i.offering_id,'scope_weight',i.scope_weight,'invalid_lock',i.invalid_lock,'overlap',i.overlap
+          'offering_id',i.offering_id,'scope_weight',i.scope_weight,'invalid_lock',i.invalid_lock,'overlap',i.overlap,
+          'updated_at',i.updated_at,
+          'offering_name',(SELECT coalesce(c.nome,o.education_level) FROM public.school_education_offerings o LEFT JOIN public.cursos c ON c.id=o.course_id AND c.escola_id=o.escola_id WHERE o.id=i.offering_id AND o.escola_id=p_escola_id),
+          'scope_invalid',i.offering_id IS NOT NULL AND (v_ano_letivo>=2026 OR NOT EXISTS (
+            SELECT 1 FROM public.school_education_offerings o WHERE o.id=i.offering_id AND o.escola_id=p_escola_id AND o.status='active'
+          ))
         ) ORDER BY i.offering_id,i.numero,i.id) FROM issues i),'[]'::jsonb))
       INTO v_calendar_snapshot
       FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.id=v_ano_letivo_id;
@@ -1022,4 +1035,134 @@ BEGIN
     ));
 END;
 $$;
+-- Extend the existing canonical writer; no new RPC or grants.
+DO $deadline_guard$ BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.upsert_bulk_periodos_letivos(uuid,jsonb)'::regprocedure) IS DISTINCT FROM '2621b1f720cf3d8308427a7d90603439' THEN
+    RAISE EXCEPTION 'ACADEMIC_DEADLINE_SOURCE_DRIFT';
+  END IF;
+END $deadline_guard$;
+CREATE OR REPLACE FUNCTION public.upsert_bulk_periodos_letivos(p_escola_id uuid, p_periodos_data jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_item jsonb;
+  v_old public.periodos_letivos%ROWTYPE;
+  v_new public.periodos_letivos%ROWTYPE;
+  v_lock timestamptz;
+  v_year integer;
+  v_reason text;
+  v_seen uuid[] := ARRAY[]::uuid[];
+  v_results jsonb[] := ARRAY[]::jsonb[];
+BEGIN
+  -- Reuse the session authority when the school-staff security migration is installed.
+  -- Do not allow SECURITY DEFINER to bypass its restrictive table policies.
+  IF pg_catalog.to_regprocedure('public.klasse_auth_session_live()') IS NOT NULL THEN
+    IF public.klasse_auth_session_live() IS DISTINCT FROM TRUE THEN
+      RAISE EXCEPTION 'ACADEMIC_SESSION_NOT_LIVE' USING ERRCODE='42501';
+    END IF;
+  END IF;
+  IF v_actor IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+    OR public.user_has_role_in_school(p_escola_id,ARRAY['admin','admin_escola','diretor']) IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'ACADEMIC_PERIOD_FORBIDDEN' USING ERRCODE='42501';
+  END IF;
+  IF jsonb_typeof(p_periodos_data) IS DISTINCT FROM 'array'
+    OR jsonb_array_length(p_periodos_data)>20 THEN
+    RAISE EXCEPTION 'ACADEMIC_PERIOD_INVALID_PAYLOAD' USING ERRCODE='23514';
+  END IF;
+  PERFORM 1 FROM public.escolas WHERE id=p_escola_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ACADEMIC_SCHOOL_NOT_FOUND' USING ERRCODE='23503'; END IF;
+  FOR v_item IN SELECT value FROM jsonb_array_elements(p_periodos_data) LOOP
+    SELECT p.* INTO v_old
+    FROM public.periodos_letivos p
+    JOIN public.anos_letivos a ON a.id=p.ano_letivo_id AND a.escola_id=p.escola_id
+    WHERE p.escola_id=p_escola_id AND a.ativo AND a.arquivado_em IS NULL
+      AND p.ano_letivo_id=(v_item->>'ano_letivo_id')::uuid
+      AND p.tipo::text=v_item->>'tipo' AND p.numero=(v_item->>'numero')::integer
+      AND p.offering_id IS NOT DISTINCT FROM nullif(v_item->>'offering_id','')::uuid
+    FOR UPDATE OF p;
+    IF NOT FOUND OR v_old.id=ANY(v_seen)
+      OR (v_item ? 'id' AND (v_item->>'id')::uuid IS DISTINCT FROM v_old.id)
+      OR (v_item->>'data_inicio')::date IS DISTINCT FROM v_old.data_inicio
+      OR (v_item->>'data_fim')::date IS DISTINCT FROM v_old.data_fim
+      OR (v_item ? 'peso' AND (v_item->>'peso')::smallint IS DISTINCT FROM v_old.peso)
+      OR (v_item ? 'source_template_id' AND (v_item->>'source_template_id')::uuid IS DISTINCT FROM v_old.source_template_id)
+      OR (v_item ? 'source_item_id' AND (v_item->>'source_item_id')::uuid IS DISTINCT FROM v_old.source_item_id)
+      OR (v_item ? 'source_version' AND (v_item->>'source_version') IS DISTINCT FROM v_old.source_version)
+    THEN RAISE EXCEPTION 'ACADEMIC_PERIOD_CONTROLLED_WRITE_REQUIRED' USING ERRCODE='23514'; END IF;
+    v_seen := array_append(v_seen,v_old.id);
+    v_lock := CASE WHEN v_item ? 'trava_notas_em' THEN (v_item->>'trava_notas_em')::timestamptz ELSE v_old.trava_notas_em END;
+    IF v_item ? 'expected_updated_at' AND (v_item->>'expected_updated_at')::timestamptz IS DISTINCT FROM v_old.updated_at THEN
+      RAISE EXCEPTION 'ACADEMIC_DEADLINE_CONFLICT' USING ERRCODE='40001';
+    END IF;
+    IF v_lock IS NOT DISTINCT FROM v_old.trava_notas_em THEN
+      v_results := array_append(v_results,to_jsonb(v_old));
+      CONTINUE;
+    END IF;
+    IF NOT (v_item ? 'expected_updated_at') OR NOT (v_item ? 'id') OR NOT (v_item ? 'offering_id') THEN
+      RAISE EXCEPTION 'ACADEMIC_DEADLINE_VERSION_REQUIRED' USING ERRCODE='23514';
+    END IF;
+    v_reason := btrim(coalesce(v_item->>'motivo',''));
+    IF length(v_reason) NOT BETWEEN 5 AND 1000 THEN
+      RAISE EXCEPTION 'ACADEMIC_DEADLINE_REASON_REQUIRED' USING ERRCODE='23514';
+    END IF;
+    IF v_lock IS NOT NULL AND (v_lock AT TIME ZONE 'Africa/Luanda')::date < v_old.data_fim THEN
+      RAISE EXCEPTION 'ACADEMIC_DEADLINE_INVALID' USING ERRCODE='23514';
+    END IF;
+    SELECT a.ano INTO v_year FROM public.anos_letivos a
+      WHERE a.id=v_old.ano_letivo_id AND a.escola_id=p_escola_id AND a.ativo AND a.arquivado_em IS NULL
+      AND v_old.data_inicio>=a.data_inicio AND v_old.data_fim<=a.data_fim
+      AND (NOT (v_item ? 'year_start') OR (v_item->>'year_start')::date=a.data_inicio)
+      AND (NOT (v_item ? 'year_end') OR (v_item->>'year_end')::date=a.data_fim)
+      FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'ACADEMIC_PERIOD_CONTROLLED_WRITE_REQUIRED' USING ERRCODE='23514'; END IF;
+    IF v_old.offering_id IS NOT NULL THEN
+      -- Official MED terms are shared; never create/authorize per-offer terms
+      -- that the grade and publication engines cannot consume.
+      IF v_year>=2026 OR NOT EXISTS (
+        SELECT 1 FROM public.school_education_offerings o WHERE o.id=v_old.offering_id
+          AND o.escola_id=p_escola_id AND o.status='active'
+      ) THEN RAISE EXCEPTION 'ACADEMIC_OFFER_CALENDAR_RECONCILIATION_REQUIRED' USING ERRCODE='23514'; END IF;
+    END IF;
+    IF v_year>=2026 AND (
+      (SELECT count(*) FROM public.periodos_letivos p WHERE p.escola_id=p_escola_id AND p.ano_letivo_id=v_old.ano_letivo_id)<>3
+      OR EXISTS (
+        SELECT 1 FROM public.periodos_letivos p
+        LEFT JOIN public.calendario_template_items i ON i.id=p.source_item_id AND i.template_id=p.source_template_id
+        WHERE p.escola_id=p_escola_id AND p.ano_letivo_id=v_old.ano_letivo_id
+          AND (p.offering_id IS NOT NULL OR p.tipo::text<>'TRIMESTRE' OR p.numero NOT BETWEEN 1 AND 3
+          OR p.source_template_id IS DISTINCT FROM v_old.source_template_id OR p.source_version IS DISTINCT FROM v_old.source_version
+          OR i.id IS NULL OR i.tipo::text IS DISTINCT FROM 'PERIODO_LETIVO' OR i.numero IS DISTINCT FROM p.numero
+          OR i.data_inicio IS DISTINCT FROM p.data_inicio OR i.data_fim IS DISTINCT FROM p.data_fim OR i.peso IS DISTINCT FROM p.peso)
+      ) OR NOT EXISTS (
+      SELECT 1 FROM public.calendario_template_items i
+      JOIN public.calendario_templates t ON t.id=i.template_id
+      JOIN public.calendarios_oficiais_anos c ON c.ano_base=t.ano_base
+      JOIN public.anos_letivos a ON a.id=v_old.ano_letivo_id AND a.escola_id=p_escola_id
+      WHERE t.id=v_old.source_template_id AND i.id=v_old.source_item_id
+        AND c.ano_base=v_year AND c.estado='PUBLICADO' AND t.estado='PUBLICADO' AND t.is_oficial
+        AND t.calendario_canonico_ano=v_year AND t.versao_documento=c.versao_documento
+        AND v_old.source_version=c.versao_documento
+        AND a.data_inicio=c.data_inicio AND a.data_fim=c.data_fim
+        AND t.data_inicio=c.data_inicio AND t.data_fim=c.data_fim
+        AND v_old.tipo::text='TRIMESTRE' AND i.tipo::text='PERIODO_LETIVO'
+        AND i.numero=v_old.numero AND i.data_inicio=v_old.data_inicio AND i.data_fim=v_old.data_fim
+        AND i.peso IS NOT DISTINCT FROM v_old.peso
+      FOR SHARE OF i,t,c,a
+    )) THEN RAISE EXCEPTION 'OFFICIAL_CALENDAR_SOURCE_MISMATCH' USING ERRCODE='23514'; END IF;
+    UPDATE public.periodos_letivos SET trava_notas_em=v_lock,
+      updated_at=greatest(clock_timestamp(),v_old.updated_at+interval '1 microsecond')
+      WHERE escola_id=p_escola_id AND id=v_old.id RETURNING * INTO STRICT v_new;
+    INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,before,after,portal,details)
+      VALUES(p_escola_id,v_actor,'UPDATE','periodos_letivos',v_new.id::text,to_jsonb(v_old),to_jsonb(v_new),'admin',
+        jsonb_build_object('motivo',v_reason,'offering_id',v_old.offering_id,'ano_letivo_id',v_old.ano_letivo_id));
+    v_results := array_append(v_results,to_jsonb(v_new));
+  END LOOP;
+  RETURN jsonb_build_object('data',v_results);
+END;
+$function$;
+REVOKE EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) FROM PUBLIC,anon;
 COMMIT;

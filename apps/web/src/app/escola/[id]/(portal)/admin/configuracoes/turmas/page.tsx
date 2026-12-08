@@ -538,7 +538,7 @@ export default function TurmasConfiguracoesPage() {
     try {
       const idempotencyKey = publishIdempotencyKey ?? crypto.randomUUID();
       if (!publishIdempotencyKey) setPublishIdempotencyKey(idempotencyKey);
-      const {res,json} = await publishCurriculum(escolaParam, {
+      const {res,json} = await publishCurriculum(escolaId!, {
           cursoId: selectedCursoId,
           anoLetivoId: selectedCurriculo.ano_letivo_id,
           version: selectedCurriculo.version,
@@ -1091,7 +1091,7 @@ export default function TurmasConfiguracoesPage() {
                     bulk: true,
                   });
 
-                  let {res,json} = await publishCurriculum(escolaParam, buildPublishBody(false), idempotencyKey);
+                  let {res,json} = await publishCurriculum(escolaId!, buildPublishBody(false), idempotencyKey);
                   if (json?.code === "CURRICULO_REBUILD_CONFIRM_REQUIRED") {
                     const existing = Number(json?.details?.existing_turmas ?? 0);
                     const confirmed = await confirm({
@@ -1102,7 +1102,7 @@ export default function TurmasConfiguracoesPage() {
                       confirmLabel: "Publicar e sincronizar",
                     });
                     if (!confirmed) return;
-                    ({res,json}=await publishCurriculum(escolaParam,buildPublishBody(true),idempotencyKey));
+                    ({res,json}=await publishCurriculum(escolaId!,buildPublishBody(true),idempotencyKey));
                   }
                   if (!res.ok || json?.ok === false) {
                     throw new Error(json?.error || "Falha ao publicar currículo.");

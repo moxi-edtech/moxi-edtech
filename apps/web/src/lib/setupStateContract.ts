@@ -38,9 +38,10 @@ export type SetupCalendarPeriod = {
   id: string; ano_letivo_id: string; tipo: string; numero: number; data_inicio: string; data_fim: string;
   peso: number | null; trava_notas_em: string | null; offering_id: string | null;
   scope_weight: number; invalid_lock: boolean; overlap: boolean;
+  updated_at: string | null; offering_name?: string | null; scope_invalid: boolean;
 };
 export type SetupCalendarSnapshot = {
-  data_inicio: string; data_fim: string; periods: SetupCalendarPeriod[];
+  data_inicio: string; data_fim: string; periods: SetupCalendarPeriod[]; official_structure_invalid?: boolean;
 };
 export type SetupResolutionSnapshot = {
   session_id: string | null;

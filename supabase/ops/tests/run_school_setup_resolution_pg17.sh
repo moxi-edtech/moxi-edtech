@@ -10,10 +10,14 @@ for file,name,tag in [
  ('20261207172221_financeiro_taxas_propinas_ssot_v1.sql','public.financeiro_resolver_preco_v1','$resolver$'),
  ('20261207233227_school_readiness_tenant_hardening.sql','klasse_private.school_operational_readiness_core','$function$'),
  ('20280127000300_school_setup_published_curriculum_consistency.sql','klasse_private.school_setup_metrics_core','$$'),
- ('20280127000100_school_setup_metrics_overview.sql','public.get_school_setup_overview','$$')
+ ('20280127000100_school_setup_metrics_overview.sql','public.get_school_setup_overview','$$'),
+ ('20261207093613_academic_year_authority_575.sql','public.upsert_bulk_periodos_letivos','$function$')
 ]:
  s=(m/file).read_text(); a=s.index('CREATE OR REPLACE FUNCTION '+name+'('); b=s.index('AS '+tag,a)+len('AS '+tag); e=s.index(tag+';',b); print(s[a:e+len(tag)+1])
+print("REVOKE EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) TO authenticated;")
 print("REVOKE ALL ON FUNCTION public.get_school_setup_overview(uuid,integer) FROM PUBLIC,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.get_school_setup_overview(uuid,integer) TO authenticated,service_role;")
 PY
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assertions.sql
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_deadlines.sql
+python3 supabase/ops/tests/school_setup_resolution_pg17_concurrency.py

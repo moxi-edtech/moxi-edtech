@@ -6,8 +6,8 @@ CREATE ROLE service_role;
 CREATE SCHEMA auth;
 CREATE SCHEMA klasse_private;
 CREATE TABLE public.escolas(id uuid PRIMARY KEY,status text,onboarding_finalizado bool,needs_academic_setup bool,aluno_portal_enabled bool,dados_pagamento jsonb);
-CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano int,ativo bool,data_inicio date,data_fim date,created_at timestamptz DEFAULT now());
-CREATE TABLE public.periodos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_id uuid,data_inicio date,data_fim date,peso int,trava_notas_em timestamptz,offering_id uuid,tipo text,numero int);
+CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano int,ativo bool,data_inicio date,data_fim date,arquivado_em timestamptz,created_at timestamptz DEFAULT now());
+CREATE TABLE public.periodos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_id uuid,data_inicio date,data_fim date,peso int,trava_notas_em timestamptz,offering_id uuid,tipo text,numero int,updated_at timestamptz,source_template_id uuid,source_item_id uuid,source_version text,UNIQUE(escola_id,ano_letivo_id,tipo,numero));
 CREATE TABLE public.configuracoes_escola(escola_id uuid,modelo_avaliacao jsonb);
 CREATE TABLE public.cursos(id uuid PRIMARY KEY,escola_id uuid,nome text);
 CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,nome text,ano_letivo_id uuid);
@@ -29,3 +29,9 @@ CREATE FUNCTION public.klasse_auth_session_live() RETURNS bool LANGUAGE sql AS $
 CREATE FUNCTION public.check_super_admin_role() RETURNS bool LANGUAGE sql AS $$ SELECT false $$;
 CREATE FUNCTION public.user_has_role_in_school(p_escola uuid,p_roles text[]) RETURNS bool LANGUAGE sql AS $$ SELECT p_escola=public.current_tenant_escola_id() AND current_setting('fixture.role',true)=ANY(p_roles) $$;
 CREATE FUNCTION public.check_professor_operational_consistency(uuid,int) RETURNS TABLE(total int,severity text) LANGUAGE sql AS $$ SELECT 0,'low'::text $$;
+
+CREATE TABLE public.school_education_offerings(id uuid PRIMARY KEY,escola_id uuid,course_id uuid,education_level text,status text);
+CREATE TABLE public.calendarios_oficiais_anos(ano_base int PRIMARY KEY,estado text,versao_documento text,data_inicio date,data_fim date);
+CREATE TABLE public.calendario_templates(id uuid PRIMARY KEY,ano_base int,calendario_canonico_ano int,estado text,is_oficial bool,versao_documento text,data_inicio date,data_fim date);
+CREATE TABLE public.calendario_template_items(id uuid PRIMARY KEY,template_id uuid,tipo text,numero int,data_inicio date,data_fim date,peso int);
+CREATE TABLE public.audit_logs(escola_id uuid,actor_id uuid,action text,entity text,entity_id text,before jsonb,after jsonb,portal text,details jsonb);
