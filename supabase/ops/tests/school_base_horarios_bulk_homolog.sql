@@ -20,6 +20,8 @@ BEGIN;
 
 CREATE TEMP TABLE perf_input AS
 SELECT :'escola_id'::uuid AS escola_id;
+GRANT SELECT ON perf_input TO service_role;
+SET LOCAL ROLE service_role;
 
 DO $$
 DECLARE
