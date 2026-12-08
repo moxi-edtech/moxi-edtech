@@ -6,9 +6,11 @@ import subprocess
 
 allowed = set([
     ".github/workflows/klasse-connect-full-schema.yml",
+    ".github/workflows/portal-visual-fixtures.yml",
     ".github/workflows/super-admin-diagnostics-full-schema.yml",
     ".github/workflows/super-admin-incremental-contracts.yml",
     "apps/web/src/app/api/inngest/route.ts",
+    "apps/web/scripts/visual/portal-context-sheets.mjs",
     "apps/web/src/app/api/super-admin/onboarding/[id]/email-notifications/route.ts",
     "apps/web/src/components/super-admin/CrmEmailHistory.tsx",
     "apps/web/src/components/super-admin/SchoolMessages.tsx",

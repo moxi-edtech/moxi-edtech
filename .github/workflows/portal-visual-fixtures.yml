@@ -17,6 +17,8 @@ on:
       - 'apps/web/src/components/aluno/disciplinas/**'
       - 'apps/web/src/components/aluno/tabs/TabFaltas.tsx'
       - 'apps/web/src/components/aluno/tabs/TabFinanceiro.tsx'
+      - 'apps/web/src/components/aluno/tabs/TabHorario.tsx'
+      - 'apps/web/src/components/shared/TimetableLessonRow.tsx'
       - 'apps/web/src/lib/financeiro/proof-*.ts'
       - 'apps/web/src/components/portal/ui/PortalSheet.tsx'
       - 'apps/web/src/components/aluno/financeiro-portal/PaymentDrawer.tsx'
