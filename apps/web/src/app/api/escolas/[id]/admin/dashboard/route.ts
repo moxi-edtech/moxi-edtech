@@ -30,9 +30,9 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 
   try {
     const supabase = await supabaseServer();
-    const { data: userRes } = await supabase.auth.getUser();
+    const { data: userRes, error: authError } = await supabase.auth.getUser();
     const user = userRes?.user;
-    if (!user) {
+    if (authError || !user) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
@@ -51,22 +51,12 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     const { error: roleError } = await requireRoleInSchool({
       supabase,
       escolaId: resolvedEscolaId,
+      verifiedUser: user,
       roles: ["admin", "admin_escola", "staff_admin", "secretaria", "admin_financeiro"],
     });
     if (roleError) return roleError;
 
     const now = new Date();
-
-    // 🚀 O SEGREDO: Disparar TODAS as queries ao mesmo tempo (Paralelismo)
-    let pagamentosQuery = supabase
-      .from('vw_mensalidades_operacional_status_ano_ativo' as any)
-      .select('status_operacional, total')
-      .eq('escola_id', resolvedEscolaId)
-      .order('status_operacional', { ascending: true });
-    pagamentosQuery = applyKf2ListInvariants(pagamentosQuery, { 
-      defaultLimit: 50,
-      tieBreakerColumn: 'status_operacional'
-    });
 
     let matriculasMesQuery = supabase
       .from('vw_admin_matriculas_por_mes' as any)
@@ -78,24 +68,19 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       tieBreakerColumn: 'mes'
     });
 
-    const [
-      countsRes,
-      pagamentosRes,
-      matriculasMesRes,
-    ] = await Promise.all([
-      supabase
-        .from('vw_admin_dashboard_counts' as any)
-        .select('alunos_ativos, turmas_total, professores_total, avaliacoes_total')
-        .eq('escola_id', resolvedEscolaId)
-        .maybeSingle(),
-      pagamentosQuery,
+    const [coreRes, matriculasMesRes] = await Promise.all([
+      (supabase as any).rpc("klasse_dashboard_core_v1", { p_escola_id: resolvedEscolaId }),
       matriculasMesQuery,
     ]);
+    if (coreRes.error || matriculasMesRes.error || !coreRes.data?.counts || !Array.isArray(coreRes.data?.mensalidades_status)) {
+      console.error("Dashboard indicators unavailable", { core: coreRes.error?.code, series: matriculasMesRes.error?.code });
+      return NextResponse.json({ ok: false, error: "Indicadores indisponíveis." }, { status: 503 });
+    }
 
     // --- Processamento dos Dados (Executado em memória, super rápido) ---
 
     // KPI: Pagamentos
-    const pgList = pagamentosRes.data || [];
+    const pgList = coreRes.data.mensalidades_status;
     const pagamentos = {
       pago: 0,
       pendente: 0,
@@ -132,7 +117,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 
     const avisos: Array<{ id: string; titulo: string; dataISO: string }> = [];
 
-    const countsData = countsRes.data as
+    const countsData = coreRes.data.counts as
       | {
           alunos_ativos?: number | null
           turmas_total?: number | null
