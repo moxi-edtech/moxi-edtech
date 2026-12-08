@@ -80,6 +80,8 @@ WHERE query ILIKE '%school_operational_readiness%'
    OR query ILIKE '%get_setup_state%'
    OR query ILIKE '%horario_versoes%'
    OR query ILIKE '%quadro_horarios%'
+   OR query ILIKE '%prepare_base_horarios%'
+   OR query ILIKE '%apply_base_horarios_bulk%'
 ORDER BY total_exec_time DESC
 LIMIT 20;
 \else
@@ -98,6 +100,8 @@ WHERE funcname IN (
   'school_operational_readiness_core',
   'get_school_operational_readiness',
   'get_setup_state',
+  'prepare_base_horarios',
+  'apply_base_horarios_bulk',
   'check_professor_operational_consistency'
 )
 ORDER BY total_time DESC;
