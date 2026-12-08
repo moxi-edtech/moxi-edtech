@@ -16,20 +16,21 @@ test("calcula a data civil da escola no fuso de Angola", () => {
   assert.equal(getLuandaDate(new Date("2026-08-02T23:30:00.000Z")), "2026-08-03");
 });
 
+// A direcção institucional tem um portal próprio. A capacidade de fecho/virada
+// não foi concedida nesta fase; não voltar a herdar o wizard de admin_escola.
 test("abre a virada apenas para os perfis responsáveis", () => {
   for (const role of [
     "admin",
     "admin_escola",
     "staff_admin",
     "admin_financeiro",
-    "diretor",
     "super_admin",
     "global_admin",
   ]) {
     assert.equal(canManageAcademicYearRollover(role), true, `${role} deve abrir o wizard`);
   }
 
-  for (const role of ["secretaria", "financeiro", "professor", "aluno", null]) {
+  for (const role of ["secretaria", "financeiro", "professor", "aluno", "diretor", "diretor_pedagogico", null]) {
     assert.equal(canManageAcademicYearRollover(role), false, `${role} não deve abrir o wizard`);
   }
 });
