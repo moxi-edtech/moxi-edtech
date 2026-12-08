@@ -29,3 +29,22 @@ test("activity provenance and precise course/grade filters",()=>{
   const shared={...event,offering_id:null,source_template_id:"sibling",source_item_id:"sibling-item"};
   assert.deepEqual(selectAnnualMedEvents([shared],row,"12",true),[shared]);
 });
+
+test("all four published subsystems resolve independently in a mixed school",()=>{
+  const subsystems=["PRE_ESCOLAR","REGULAR_ADULTOS","TECNICO_PROFISSIONAL","SECUNDARIO_PEDAGOGICO"];
+  const rows=subsystems.map((subsystem,i):AnnualMedCourse=>{
+    const suffix=String(i);
+    return {...row,offering_id:"offer"+suffix,calendar_profile_id:"profile"+suffix,
+      offering:{...row.offering,id:"offer"+suffix,course_id:"course"+suffix,education_subsystem:subsystem},
+      profile:{...row.profile,id:"profile"+suffix,subsistema:subsystem,items:[{
+        id:"item"+suffix,numero:null,nome:subsystem,tipo:"EVENTO_ESCOLA",data_inicio:"2027-06-01",data_fim:"2027-06-02"
+      }]}};
+  });
+  const mixed=validateAnnualMedProfiles(rows,{...input,cursoIds:rows.map(r=>r.offering.course_id)});
+  const events=rows.map(r=>({...r.profile.items[0],offering_id:r.offering_id,source_template_id:r.profile.id,source_item_id:r.profile.items[0].id,source_version:"v1"}));
+  for(const r of rows){
+    assert.equal(mixed.get(r.offering.course_id),r);
+    assert.deepEqual(selectAnnualMedEvents(events,r,null,false).map(e=>e.nome),[r.profile.subsistema]);
+  }
+  assert.throws(()=>validateAnnualMedProfiles(rows.slice(0,3),{...input,cursoIds:rows.map(r=>r.offering.course_id)}));
+});

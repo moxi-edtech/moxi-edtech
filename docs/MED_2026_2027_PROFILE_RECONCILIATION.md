@@ -58,3 +58,31 @@ Outros pontos: estatística da educação (25/10, grelhas); feriado da Independ�
 - Pautas: conservar tokens, evidência do PDF e idempotência. Uma publicação prevista não implica pauta final publicada. Fecho anual: GradeEngine e RAA continuam a decidir resultados, não a data prevista.
 - Não duplicar tabelas. Completar os tipos/escopos nos itens oficiais existentes por nova versão validada; não modificar silenciosamente os itens publicados. Preservar vínculos e evidências históricas. Antes de publicar, confirmar divergências junto do MED, rever impacto nas escolas e materializar apenas a diferença autorizada.
 - A verificação de proveniência desta PR não activa novas janelas de bloqueio. Permanecem pendentes a promoção da revisão documental e a homologação de produção por perfil/ano, incluindo pedidos legítimos fora da janela ordinária.
+
+## Revisão complementar — 08/12/2026
+
+Foram localizadas cópias do ofício de remessa datado de 14/08/2026 com as orientações metodológicas e o calendário anexo (Luanda, Malanje e Moxico):
+- https://www.scribd.com/document/1074850834/OFICIO-N-%C2%BA-4076-026-LUANDA-0001
+- https://www.scribd.com/document/1076232489/OFICIO-N-A-%C2%BA-4076-026-MALANJE-0001
+- https://www.scribd.com/document/1075516218/OFI-CIO-N-%C2%BA-4076-026-MOXICO-0001
+
+São cópias alojadas por terceiros, não uma confirmação de autenticidade ou de publicação no Diário da República. Não usar a numeração do decreto extraída por OCR como identificador oficial.
+
+| Actividade | Candidato na versão posterior | Decisão |
+|---|---|---|
+| Segunda chamada regular | 05–09/07/2027 | Concordante com a grelha e as três cópias; aguarda confirmação oficial |
+| Exames de recurso regular | 21–23/07/2027 | Não é mera reapreciação; distinguir modalidade |
+| Pauta de recurso | 23/07/2027 | Não é pauta final ordinária |
+| Exame extraordinário | 26–28/07/2027 | Concordante |
+| Pauta extraordinária | 28/07/2027 | Corrige provável erro do PDF anterior; aguarda confirmação |
+| Admissões regular | 26/07–11/08/2027 | Ainda diverge da grelha anterior |
+| Certificados | A partir de 19/07 no anexo; 12–30/07 nas orientações | Não impor uma janela única |
+| Férias docentes | 21/07–19/08 no anexo; 22/07–20/08 nas orientações | Divergência interna |
+| Fim dos trimestres administrativos | 31/12/2026; 23/04/2027; 30/07/2027 nas orientações, com pausas e classificação | Não confundir com fim das aulas/provas |
+| Encerramento anual | 30/07 na grelha e fim do III trimestre; 31/07 no texto geral | Manter distinção; confirmar o dia oficial |
+
+As orientações descrevem classificação/conselhos durante as pausas pedagógicas, provas do professor (7 dias úteis nos perfis profissionais) e provas trimestrais (8 dias úteis). O encerramento da janela de provas não equivale ao bloqueio de registo de notas. A regra ordinária existente não deve ser estendida a exames, recurso, estágio, PAP ou aptidão docente. A classificação posterior às provas necessita de homologação explícita antes de qualquer nova restrição.
+
+Verificação somente leitura da produção em 08/12/2026: 74 turmas em 3 escolas activas, todas com oferta e vínculo anual únicos; 222 pares turma/trimestre sem divergência de proveniência (pré-escolar 2 turmas/6 pares, regular 58/174, técnico 14/42). Sem turmas pedagógicas activas nesse universo. Os quatro perfis são testados com dados descartáveis, não com sessões reais de produção. Os valores existentes de cursos.tipo são genéricos (por exemplo tecnico, geral, puniv), não provam a área Saúde ou a especialidade de língua. Não publicar filtros de área sem associação canónica demonstrada.
+
+Critério de liberação: confirmação da versão oficial, revisão de escopos por actividade, homologação dos quatro perfis e RLS/HTTP com sessões de teste reais, CI integral e avaliação de impacto/concorrência. Até lá não alterar perfis publicados, não activar restrições temporais e não aplicar a migração à produção.

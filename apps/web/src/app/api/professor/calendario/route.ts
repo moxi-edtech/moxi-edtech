@@ -161,8 +161,8 @@ export async function GET(req: Request) {
     }
     const courseIds = [...new Set(teacherClasses.map((row: { curso_id: string }) => row.curso_id))];
     const yearBase=Number(academicContext.anoLetivoLabel.split("/")[0]);
-    const profiles=yearBase>=2026?await readAnnualMedCalendarProfiles(supabase,{escolaId,anoLetivoId:academicContext.anoLetivoId,yearBase,cursoIds}):null;
-    const offeringIds=profiles?[...profiles.values()].map(row=>row.offering_id):await resolveCalendarOfferingIdsForCourses(supabase,{escolaId,cursoIds});
+    const profiles=yearBase>=2026?await readAnnualMedCalendarProfiles(supabase,{escolaId,anoLetivoId:academicContext.anoLetivoId,yearBase,cursoIds:courseIds}):null;
+    const offeringIds=profiles?[...profiles.values()].map(row=>row.offering_id):await resolveCalendarOfferingIdsForCourses(supabase,{escolaId,cursoIds:courseIds});
 
     const [academicEvents, { data: genericEvents, error: genericError }] = await Promise.all([
       readScopedAcademicCalendarEvents(supabase, {
