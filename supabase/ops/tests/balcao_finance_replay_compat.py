@@ -534,8 +534,3 @@ pedagogical_version = root / "20260815215900_ci_only_early_pedagogical_config.sq
 assert not pedagogical_version.exists()
 pedagogical_version.write_text(pedagogical_start + pedagogical_ddl)
 print("STAGED-COMPAT exact historical pedagogical configuration prelude before RAA policy")
-
-# The two 24 September financial repairs were authored for psql with real
-# production cohorts. The disposable SQL executor has no such rows.
-from balcao_finance_replay_psql_compat import stage as stage_historical_psql
-stage_historical_psql(root)

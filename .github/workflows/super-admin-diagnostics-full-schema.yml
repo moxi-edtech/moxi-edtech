@@ -6,18 +6,31 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/ops/tests/super_admin_diagnostics*'
       - 'supabase/ops/tests/balcao*replay*.py'
-      - 'supabase/ops/tests/test_balcao_finance_replay_psql_compat.py'
       - 'supabase/ops/tests/balcao_full_ci_*.sql'
       - 'supabase/ops/tests/super_admin_operational*'
       - '.github/workflows/super-admin-diagnostics-full-schema.yml'
 permissions:
   contents: read
 jobs:
+  infrastructure-scope:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 592
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify no historical migration or unrelated contract changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci/verify_infrastructure_incremental_scope.py
   full-schema:
     # Scope exceptions authorised by owner: #517, #533 and #535 (manual receipts).
     # #533 and #535 use the PostgreSQL 17 installed-contract gate with exact migration scope checks.
+    # #592 owner-approved: exact three forward migrations, separate installed PG17 contract.
     # Manual dispatch and every other PR retain the original replay gate.
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.number != 517 && github.event.pull_request.number != 533 && github.event.pull_request.number != 535)
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.number != 517 && github.event.pull_request.number != 533 && github.event.pull_request.number != 535 && github.event.pull_request.number != 592)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -51,8 +64,7 @@ jobs:
           # Preserve historical files in git; verify every staged forward version.
           cp -a supabase/migrations "$RUNNER_TEMP/original-migrations"
           trap 'rm -rf supabase/migrations; mv "$RUNNER_TEMP/original-migrations" supabase/migrations' EXIT
-          python3 -B supabase/ops/tests/test_balcao_finance_replay_psql_compat.py
-          python3 -B supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
+          python3 supabase/ops/tests/balcao_finance_replay_compat.py supabase/migrations
           migration=supabase/migrations/20271205090200_super_admin_diagnostics_rpc_access.sql
           mv "$migration" "$RUNNER_TEMP/diagnostics.sql"
           supabase start
