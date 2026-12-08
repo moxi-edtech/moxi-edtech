@@ -131,25 +131,56 @@ test("legado Admin redireciona para Operações, Secretaria preserva o portal pr
   assert.doesNotMatch(source, /permanent: true/);
 });
 
-test("Reconciliação Histórica aparece dentro de Operações Académicas nos três sidebars", () => {
-  const routes = {
-    operacoes: "/escola/[escolaId]/operacoes/academico/reconciliacao-historica",
-    admin: "/escola/[escolaId]/admin/operacoes-academicas/reconciliacao-historica",
-    secretaria: "/escola/[escolaId]/secretaria/operacoes-academicas/reconciliacao-historica",
+test("Reconciliação Histórica permanece acessível nos grupos académicos dos três sidebars", () => {
+  const contracts = {
+    operacoes: { group: "/escola/[escolaId]/operacoes/academico", label: "Operações Académicas", section: undefined, childLabel: "Reconciliação Histórica" },
+    admin: { group: "/escola/[escolaId]/admin/operacoes-academicas", label: "Académico", section: "Académico", childLabel: "Reconciliação histórica" },
+    secretaria: { group: "/escola/[escolaId]/secretaria/operacoes-academicas", label: "Operações Acadêmicas", section: undefined, childLabel: "Reconciliação Histórica" },
   } as const;
-  for (const [role, expectedHref] of Object.entries(routes)) {
-    const item = sidebarConfig[role as keyof typeof routes]?.find(
-      (entry) => entry.label === "Operações Académicas" || entry.label === "Operações Acadêmicas"
-    );
-    assert.ok(item, `grupo académico não encontrado no sidebar ${role}`);
-    const child = item.children?.find((entry) => entry.label === "Reconciliação Histórica");
-    assert.ok(child, `subitem ausente no sidebar ${role}`);
-    assert.equal(child.href, expectedHref);
-    assert.equal(item.children?.filter((entry) => entry.href === expectedHref).length, 1);
+  for (const [role, contract] of Object.entries(contracts)) {
+    const menu = sidebarConfig[role as keyof typeof contracts] ?? [];
+    const groups = menu.filter(entry => entry.href === contract.group);
+    assert.equal(groups.length, 1, `grupo académico único no sidebar ${role}`);
+    const item = groups[0]!;
+    assert.equal(item.label, contract.label);
+    assert.equal(item.section, contract.section);
+    assert.equal(Boolean(item.whenAcademicYearRollover), false);
+    const expectedHref = contract.group + "/reconciliacao-historica";
+    const children = item.children?.filter(entry => entry.href === expectedHref) ?? [];
+    assert.equal(children.length, 1, `subitem único no grupo académico ${role}`);
+    assert.equal(children[0]?.label, contract.childLabel);
+    assert.equal(Boolean(children[0]?.whenAcademicYearRollover), false);
+    assert.equal(menu.flatMap(entry => [entry, ...(entry.children ?? [])])
+      .filter(entry => entry.href.endsWith("/reconciliacao-historica")).length, 1);
   }
-  for (const role of ["admin", "admin_financeiro"]) {
-    assert.equal(roleMatchesAllowedRoles(role, K12_OPERACOES_ROLE_GROUP, "k12"), true);
+
+  for (const role of ["admin", "admin_escola", "staff_admin", "admin_financeiro", "secretaria", "admin_secretaria", "secretaria_financeiro"]) {
+    assert.equal(roleMatchesAllowedRoles(role, K12_OPERACOES_ROLE_GROUP, "k12"), true, role);
   }
+  for (const role of ["professor", "aluno"] as const) {
+    assert.equal(roleMatchesAllowedRoles(role, K12_OPERACOES_ROLE_GROUP, "k12"), false);
+    assert.equal((sidebarConfig[role] ?? []).flatMap(entry => [entry, ...(entry.children ?? [])])
+      .some(entry => entry.href.endsWith("/reconciliacao-historica")), false);
+  }
+});
+
+test("Reconciliação Histórica preserva a autorização de leitura e a escrita por vínculo exacto", () => {
+  const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const route = src("app/api/secretaria/operacoes-academicas/reconciliacao-historica/route.ts");
+  const layout = src("app/escola/[id]/(portal)/operacoes/layout.tsx");
+  const roles = src("lib/academico/authorize-balcao-academic-write.ts");
+  assert.match(layout, /roleMatchesAllowedRoles\(papel, K12_OPERACOES_ROLE_GROUP, "k12"\)/);
+  assert.match(layout, /if \(!hasOperacoesAccess\) notFound\(\)/);
+  assert.match(route, /resolveEscolaIdForUser\(supabase, user.id, requestedEscola\)/);
+  assert.match(route, /const ReadRoles = \[\.\.\.BALCAO_HISTORIC_OPERATOR_ROLES, "secretaria_financeiro"\]/);
+  assert.match(route, /requireRoleInSchool\(\{ supabase, escolaId, roles: \[\.\.\.ReadRoles\] \}\)/);
+  assert.match(route, /requireRoleInSchool\(\{ supabase, escolaId, roles: \[\.\.\.WriteRoles\] \}\)/);
+  assert.match(route, /\.select\("papel"\)\.eq\("escola_id", escolaId\)\.eq\("user_id", user.id\)/);
+  assert.match(route, /if \(!\(await canWriteHistoricalDecision\(supabase, escolaId\)\)\)/);
+  const exact = roles.match(/export const BALCAO_HISTORIC_OPERATOR_ROLES = \[([\s\S]*?)\] as const/)?.[1];
+  assert.ok(exact);
+  assert.deepEqual([...exact.matchAll(/"([^"]+)"/g)].map(match => match[1]).sort(),
+    ["secretaria", "admin", "admin_escola", "staff_admin", "diretor", "admin_financeiro", "admin_secretaria", "admin_secretario"].sort());
 });
 
 test("rotas da Secretaria não assumem indevidamente o sidebar de Operações", () => {
