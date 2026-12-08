@@ -13,6 +13,7 @@ export type OperationalBlockerAction =
 type SetupStateResponse = {
   ok: boolean;
   data?: {
+    escola_id?: string;
     stage?: string;
     next_action?: { key?: string; label?: string; href?: string };
     blockers?: SetupBlocker[];

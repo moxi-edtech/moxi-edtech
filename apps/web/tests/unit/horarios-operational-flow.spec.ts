@@ -238,3 +238,31 @@ test("horários: keep full name and errors visible outside collapsed options",()
   for(const action of ["Importar Excel","Copiar de outra turma","Histórico","Limpar edição"])assert.ok(editor.slice(options,end).includes(action));
   assert.ok(editor.indexOf("<SchedulerBoard",end)>end);
 });
+
+test("horários: quadro compacto retains exceptional times, conflicts and accessible editing", () => {
+  const board = readFileSync("src/components/escola/horarios/SchedulerBoard.tsx", "utf8");
+  const editor = readFileSync("src/components/escola/horarios/HorarioEditor.tsx", "utf8");
+  assert.match(board, /showTime=\{hasDifferentTimes \|\| \(horarios\[dia\] && horarios\[dia\] !== tempo\.labelDefault\)\}/);
+  assert.match(board, /!aula && showTime/);
+  assert.match(board, /hasConflict && conflictReason\?\.length/);
+  assert.match(board, /aria-label=\{\x60\$\{aula \? "Editar" : "Adicionar"\} disciplina:/);
+  assert.match(board, /aria-label="Pesquisar disciplinas"/);
+  assert.match(board, /visibleDisciplines\.map/);
+  assert.match(editor, /Referências curriculares/);
+  assert.match(editor, /Opcionais para publicar/);
+});
+
+test("setup preview returns before canonical write and stale plans are rejected", () => {
+  const route = readFileSync("src/app/api/escola/[id]/admin/setup/auto-resolve/route.ts","utf8");
+  const prepare = route.indexOf("if (parsed.data.preview) {");
+  const verify = route.indexOf("parsed.data.expected_plan !== plan");
+  const apply = route.indexOf("rpc('apply_base_horarios_bulk'");
+  assert.ok(prepare > route.indexOf("resolveSetupAccess({"));
+  assert.ok(prepare < verify && verify < apply);
+  assert.match(route,/auth\.user\.id, escolaId, normalized/);
+  assert.match(route,/status:409/);
+  const ui=readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusContent.tsx","utf8");
+  assert.match(ui,/preview:true/);
+  assert.match(ui,/expected_plan:plan\?\.plan/);
+  assert.match(ui,/Aguarda professores/);
+});

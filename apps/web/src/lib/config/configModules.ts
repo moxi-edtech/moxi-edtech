@@ -52,7 +52,7 @@ export const CONFIG_MODULES: ReadonlyArray<ConfigModule> = [
   {
     id: "sistema",
     label: "Estado da escola",
-    description: "Configuração académica e pendências operacionais.",
+    description: "Veja o que está pronto e o que falta configurar.",
     slug: "sistema",
     area: "estado",
     icon: "settings",
@@ -103,7 +103,7 @@ export const CONFIG_MODULES: ReadonlyArray<ConfigModule> = [
   {
     id: "horarios",
     label: "Horários",
-    description: "Slots e quadro automático.",
+    description: "Tempos de aula e horários das turmas.",
     portalPath: "/horarios/quadro",
     area: "academico",
     icon: "calendar",
@@ -111,7 +111,7 @@ export const CONFIG_MODULES: ReadonlyArray<ConfigModule> = [
   },
   {
     id: "financeiro",
-    label: "Financeiro · políticas",
+    label: "Regras financeiras",
     description: "Regras de cobrança e dados bancários.",
     slug: "financeiro",
     area: "financeiro",

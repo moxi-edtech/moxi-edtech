@@ -33,7 +33,7 @@ export const GET = withRequestTelemetry<RouteContext>(
       const { anoLetivo, state: data, operationalReadiness, readinessUnavailable, progress: completionPercent, onboardingFinalizado, needsAcademicSetup } = loaded;
       if (anoLetivo === null) {
         return NextResponse.json({ ok: true, data: {
-          stage: "SETUP_EMPTY", ano_letivo: null, completion_percent: 0,
+          escola_id: access.escolaId, stage: "SETUP_EMPTY", ano_letivo: null, completion_percent: 0,
           onboarding_finalizado: onboardingFinalizado, needs_academic_setup: needsAcademicSetup,
           badges: {}, next_action: { key: "CONFIGURE_ANO_LETIVO", label: "Configurar ano letivo", href: "/admin/configuracoes/calendario" },
           blockers: [{ code: "ACADEMIC_YEAR_MISSING", title: "Ano letivo por configurar", severity: "critical" }],
@@ -45,6 +45,7 @@ export const GET = withRequestTelemetry<RouteContext>(
         ok: true,
         data: {
           ...data,
+          escola_id: access.escolaId,
           ano_letivo: anoLetivo,
           completion_percent: completionPercent,
           onboarding_finalizado: onboardingFinalizado,
