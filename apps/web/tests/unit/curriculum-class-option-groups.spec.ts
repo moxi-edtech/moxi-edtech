@@ -133,3 +133,19 @@ test("class editor keeps one shared curriculum and does not expose custom turma 
   assert.match(dup, /source_actual IS DISTINCT FROM expected/);
   assert.match(dup, /published matrix owns curricular metadata/);
 });
+
+test("self-service creation uses the same pedagogical gate as editing", () => {
+  const source = readFileSync("src/app/api/escolas/[id]/disciplinas/route.ts", "utf8");
+  const post = source.split("export async function POST(")[1]?.split("export async function PATCH(")[0];
+  assert.ok(post);
+  assert.match(post, /authorizeDisciplinaManage\(supabase as any, userEscolaId, user\.id\)/);
+  assert.doesNotMatch(post, /canManageEscolaResources\(/);
+  assert.ok(post.indexOf("authorizeDisciplinaManage") < post.indexOf("req.json"));
+});
+
+test("school curriculum apply routes share the safe request and do not expose rebuild", () => {
+  const source = readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx", "utf8");
+  assert.equal((source.match(/JSON\.stringify\(buildSelfServicePublicationRequest\(/g) ?? []).length, 2);
+  assert.doesNotMatch(source, /publishRebuild|Reconstruir turmas \(opcional, destrutivo\)/);
+  assert.match(source, /Rever e aplicar/);
+});
