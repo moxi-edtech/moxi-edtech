@@ -150,8 +150,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   const renderBlocker = (blocker: Blocker, index: number, optional = false) => {
     const action = getOperationalBlockerLink(escolaParam, blocker, pathname);
     const auto = blocker.code === "HORARIOS_PUBLISH_MISSING" && readiness?.badges?.slots_ok === true
-      ? "horarios" : blocker.code === "TEAM_TEACHER_CONSISTENCY" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY"
-        ? "teachers" : null;
+      ? "horarios" : null;
     const link = action?.href !== href("/admin/configuracoes/sistema") ? action : null;
     const owner = setupBlockerOwner(blocker);
     const teacherDependency = blocker.code === "PORTAL_PROFESSOR_BLOCKED" && sortedPending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY" || item.code==="TEACHER_ASSIGNMENT_INCONSISTENCY");

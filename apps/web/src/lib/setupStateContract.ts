@@ -61,6 +61,11 @@ export type SetupFinancialStartTarget = {
   pending_count:number; tabela_id:string|null; valor_mensalidade:number|null;
   reason:"scope_missing"|"price_review"|"inherited_price"|null;
 };
+export type SetupTeacherSnapshot = {
+  registered:number;
+  checks:{key:string;count:number}[];
+  classes:{id:string;nome:string|null;missing:number;conflicts:number}[];
+};
 export type SetupResolutionSnapshot = {
   session_id: string | null;
   active: boolean;
@@ -69,6 +74,7 @@ export type SetupResolutionSnapshot = {
   calendar?: SetupCalendarSnapshot | null;
   official_profiles?: SetupMedProfile[];
   financial_start?: SetupFinancialStartTarget[];
+  teachers?:SetupTeacherSnapshot;
 };
 
 export type OperationalReadiness = {
@@ -255,7 +261,7 @@ export function isSchoolOperational(readiness?: OperationalReadiness | null): bo
 
 /** Advisory findings do not make a school unready; all unknown findings remain pending. */
 export function isSetupAdvisory(blocker: SetupBlocker): boolean {
-  return blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING";
+  return blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY";
 }
 
 const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {

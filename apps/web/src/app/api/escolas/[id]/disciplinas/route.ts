@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
+import { authorizeDisciplinaManage,authorizeTeacherManage } from "@/lib/escola/disciplinas";
 import { canManageEscolaResources } from "../permissions";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { ensureEditableCurriculoForClass } from "@/lib/curriculo/ensureEditableCurriculoForClass";
@@ -63,6 +63,17 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
+    if(url.searchParams.get("catalogue")==="1"){
+      const authz=await authorizeTeacherManage(supabase as any,userEscolaId,user.id);
+      if(!authz.allowed)return NextResponse.json({ok:false,error:"Sem permissão"},{status:403});
+      if(cursor&&!z.string().uuid().safeParse(cursor).success)return NextResponse.json({ok:false,error:"Página inválida"},{status:400});
+      let q=(supabase as any).from("disciplinas_catalogo").select("id,nome").eq("escola_id",userEscolaId).order("id").limit(201);
+      if(cursor)q=q.gt("id",cursor);
+      const {data,error}=await q;
+      if(error||!Array.isArray(data))return NextResponse.json({ok:false,error:"Não foi possível carregar as disciplinas."},{status:503});
+      const page=data.slice(0,200);
+      return NextResponse.json({ok:true,data:page,next_cursor:data.length>200?page[199].id:null},{headers:{"Cache-Control":"no-store"}});
+    }
     const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
     if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 

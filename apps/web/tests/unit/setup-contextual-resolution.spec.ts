@@ -6,6 +6,7 @@ test("known blockers reuse the canonical resolution workspace", () => {
   assert.equal(contextualResolution("FINANCE_PRICING_MISSING"), "prices");
   assert.equal(contextualResolution("FINANCE_ZERO_PRICE_REVIEW"), "prices");
   assert.equal(contextualResolution("FINANCE_START_PENDING"), "financial-start");
+  for(const code of ["TEAM_TEACHERS_MISSING","TEAM_TEACHER_CONSISTENCY","TEACHER_ASSIGNMENTS_MISSING","TEACHER_ASSIGNMENT_INCONSISTENCY"])assert.equal(contextualResolution(code),"teachers");
   assert.equal(contextualResolution("FINANCE_IBAN_MISSING"), "banking");
   assert.equal(contextualResolution("NO_AVALIACAO_MODEL"), "evaluation");
   assert.equal(contextualResolution("ACADEMIC_YEAR_MISSING"), "calendar");
@@ -25,4 +26,19 @@ test("price pending reason distinguishes valid inherited values, missing dates a
   assert.equal(priceResolutionReason({valor_mensalidade: 0, dia_vencimento: 10, propina_zero_confirmada: true}), null);
   assert.equal(priceResolutionReason({valor_mensalidade: 0, dia_vencimento: null}), "preco");
   assert.equal(priceResolutionReason({valor_mensalidade: -1, dia_vencimento: 10}), "preco");
+});
+
+
+test("teacher resolver shares the registration and canonical assignment components without automatic assignment",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const resolver=readFileSync(new URL("../../src/components/professores/PendingTeacherResolution.tsx",import.meta.url),"utf8");
+ const page=readFileSync(new URL("../../src/app/escola/[id]/(portal)/professores/page.tsx",import.meta.url),"utf8");
+ const registration=readFileSync(new URL("../../src/components/professores/TeacherRegistrationForm.tsx",import.meta.url),"utf8");
+ assert.match(resolver,/<TeacherRegistrationForm/);
+ assert.match(page,/<TeacherRegistrationForm/);
+ assert.match(resolver,/<TurmaAtribuirProfessoresModal embedded/);
+ assert.match(resolver,/t.conflicts===0/);
+ assert.doesNotMatch(resolver,/auto-resolve|localStorage|service_role/);
+ assert.doesNotMatch(registration,/localStorage|1990-01-01/);
+ assert.match(registration,/submitting.current/);
 });

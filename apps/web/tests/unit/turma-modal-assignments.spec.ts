@@ -203,7 +203,7 @@ describe('Carga lectiva: edição contextual sem perder atribuição', () => {
 })
 
 describe('Cadastro docente: unidade lectiva explícita e carga contratual', () => {
-  const page = readFileSync(new URL('../../src/app/escola/[id]/(portal)/professores/page.tsx', import.meta.url), 'utf8')
+  const page = readFileSync(new URL('../../src/components/professores/TeacherRegistrationForm.tsx', import.meta.url), 'utf8')
   const create = readFileSync(new URL('../../src/app/api/escolas/[id]/professores/create/route.ts', import.meta.url), 'utf8')
   it('preserva os 20 tempos anteriores como padrão, sem os reinterpretar como horas', () => {
     assert.deepEqual(parseTeacherWorkload(DEFAULT_TEACHER_WORKLOAD), {

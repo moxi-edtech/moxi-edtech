@@ -39,6 +39,10 @@ DECLARE
   v_professores_count integer := 0;
   v_professores_ok boolean := false;
   v_professor_consistency_high integer := 0;
+  v_teacher_checks jsonb := '[]'::jsonb;
+  v_teacher_targets jsonb := '[]'::jsonb;
+  v_teacher_unassigned integer := 0;
+  v_teacher_conflicting integer := 0;
   v_professor_consistency_ok boolean := false;
   v_horario_required_disciplinas integer := 0;
   v_horario_required_turmas integer := 0;
@@ -263,12 +267,53 @@ BEGIN
   FROM public.matriculas m
   WHERE m.escola_id = p_escola_id;
 
-  SELECT COALESCE(sum(total)::int, 0)
-    INTO v_professor_consistency_high
+  SELECT COALESCE(sum(total)::int, 0),
+    CASE WHEN p_include_resolution THEN coalesce(jsonb_agg(jsonb_build_object('key',check_key,'count',total)
+      ORDER BY check_key) FILTER(WHERE total>0),'[]'::jsonb) ELSE '[]'::jsonb END
+    INTO v_professor_consistency_high,v_teacher_checks
   FROM public.check_professor_operational_consistency(p_escola_id, 20)
   WHERE severity = 'high';
 
   v_professor_consistency_ok := v_professores_ok AND v_professor_consistency_high = 0;
+  IF v_ano_letivo_id IS NOT NULL AND v_ano_ativo THEN
+    WITH scoped AS MATERIALIZED (
+      SELECT t.id turma_id,t.nome turma_nome,cm.disciplina_id,td.curso_matriz_id
+      FROM public.turmas t JOIN public.turma_disciplinas td ON td.turma_id=t.id AND td.escola_id=t.escola_id
+      JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=t.escola_id
+        AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id AND cm.ativo IS TRUE
+      JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=t.escola_id
+        AND cc.curso_id=t.curso_id AND cc.classe_id=t.classe_id AND cc.ano_letivo_id=v_ano_letivo_id AND cc.status='published'
+      WHERE t.escola_id=p_escola_id AND t.ano_letivo=v_ano_letivo
+        AND t.session_id=v_ano_letivo_id AND t.ano_letivo_id=v_ano_letivo_id
+        AND t.status_fecho='ABERTO' AND t.status_validacao='ativo'
+        AND coalesce(td.entra_no_horario,cm.entra_no_horario,true) AND coalesce(td.carga_horaria_semanal,cm.carga_horaria_semanal,0)>0
+    ), pairs AS (
+      SELECT DISTINCT turma_id,disciplina_id FROM scoped
+    ), owners AS (
+      SELECT p.turma_id,p.disciplina_id,td.professor_id
+      FROM pairs p JOIN public.turma_disciplinas td ON td.escola_id=p_escola_id AND td.turma_id=p.turma_id
+      JOIN public.curso_matriz cm ON cm.escola_id=td.escola_id AND cm.id=td.curso_matriz_id AND cm.disciplina_id=p.disciplina_id
+      WHERE td.professor_id IS NOT NULL
+      UNION
+      SELECT p.turma_id,p.disciplina_id,x.professor_id FROM pairs p
+      JOIN public.turma_disciplinas_professores x ON x.escola_id=p_escola_id AND x.turma_id=p.turma_id AND x.disciplina_id=p.disciplina_id
+      WHERE x.professor_id IS NOT NULL
+    ), states AS (
+      SELECT p.turma_id,p.disciplina_id,count(o.professor_id) AS owners
+      FROM pairs p LEFT JOIN owners o USING(turma_id,disciplina_id) GROUP BY p.turma_id,p.disciplina_id
+    ), grouped AS (
+      SELECT st.turma_id,count(*) FILTER(WHERE st.owners=0)::int missing,
+        count(*) FILTER(WHERE st.owners>1)::int conflicts
+      FROM states st GROUP BY st.turma_id HAVING bool_or(st.owners<>1)
+    )
+    SELECT coalesce(sum(g.missing),0)::int,coalesce(sum(g.conflicts),0)::int,
+      CASE WHEN p_include_resolution THEN coalesce(jsonb_agg(jsonb_build_object(
+        'id',g.turma_id,'nome',t.nome,'missing',g.missing,'conflicts',g.conflicts
+      ) ORDER BY t.nome,g.turma_id),'[]'::jsonb) ELSE '[]'::jsonb END
+    INTO v_teacher_unassigned,v_teacher_conflicting,v_teacher_targets
+    FROM grouped g JOIN public.turmas t ON t.id=g.turma_id AND t.escola_id=p_escola_id;
+  END IF;
+
 
   SELECT count(*)::int
     INTO v_slots_count
@@ -671,6 +716,13 @@ BEGIN
     END IF;
   END IF;
 
+  IF v_teacher_unassigned>0 THEN
+    v_blockers:=v_blockers||jsonb_build_array(jsonb_build_object('code','TEACHER_ASSIGNMENTS_MISSING','area','equipe','severity','medium','title','Disciplinas sem professor','detail',format('%s disciplinas aguardam atribuição.',v_teacher_unassigned)));
+  END IF;
+  IF v_teacher_conflicting>0 THEN
+    v_blockers:=v_blockers||jsonb_build_array(jsonb_build_object('code','TEACHER_ASSIGNMENT_INCONSISTENCY','area','equipe','severity','medium','title','Atribuições divergentes','detail',format('%s disciplinas têm vínculos docentes divergentes.',v_teacher_conflicting)));
+  END IF;
+
   IF NOT v_horarios_ok THEN
     IF NOT v_slots_ok THEN
       v_blockers := v_blockers || jsonb_build_array(jsonb_build_object(
@@ -788,6 +840,7 @@ BEGIN
       'admin_count', v_admin_count,
       'professores_count', v_professores_count,
       'professor_consistency_high', v_professor_consistency_high,
+      'teacher_unassigned',v_teacher_unassigned,'teacher_conflicting',v_teacher_conflicting,
       'horario_required_disciplinas', v_horario_required_disciplinas,
       'horario_required_turmas', v_horario_required_turmas,
       'slots_count', v_slots_count,
@@ -797,7 +850,7 @@ BEGIN
   ) || CASE WHEN p_include_resolution THEN jsonb_build_object('resolution',jsonb_build_object(
     'session_id',v_ano_letivo_id,'active',coalesce(v_ano_ativo,false),'prices',v_price_targets,
     'curricula',v_curriculum_targets,'calendar',v_calendar_snapshot,'official_profiles',v_med_profile_targets,
-    'financial_start',v_finance_start_targets
+    'financial_start',v_finance_start_targets,'teachers',jsonb_build_object('registered',v_professores_count,'checks',v_teacher_checks,'classes',v_teacher_targets)
   )) ELSE '{}'::jsonb END;
 END;
 $function$;

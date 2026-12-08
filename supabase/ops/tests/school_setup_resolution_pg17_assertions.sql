@@ -41,6 +41,39 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(j->'resolution'->'financial_start') x WHERE x->>'classe_id'=l4::text AND x->>'tabela_id'=free_rule::text AND (x->>'valor_mensalidade')::numeric=0)
  OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(j->'resolution'->'financial_start') x WHERE x->>'reason'='scope_missing')
  THEN RAISE EXCEPTION 'financial start snapshot mismatch: %',j->'resolution'->'financial_start'; END IF;
+ -- Current published offerings: respect owners in both representations, ignore
+ -- archived/closed/foreign scope, and count conflicts separately from gaps.
+ DECLARE cv uuid:=gen_random_uuid(); tu uuid:=gen_random_uuid(); off uuid:=gen_random_uuid(); closed uuid:=gen_random_uuid();
+   subject uuid; mx uuid; n int; teacher uuid:=gen_random_uuid(); another uuid:=gen_random_uuid();
+ BEGIN
+   INSERT INTO public.curso_curriculos(escola_id,ano_letivo_id,curso_id,classe_id,status,version,id)
+   VALUES(a,sid,c,l1,'published',1,cv);
+   INSERT INTO public.turmas(id,escola_id,ano_letivo,session_id,ano_letivo_id,curso_id,classe_id,nome,status_fecho)
+   VALUES(tu,a,2026,sid,sid,c,l1,'Turma Teste','ABERTO'),
+     (off,a,2026,gen_random_uuid(),sid,c,l1,'Outra sessão','ABERTO'),
+     (closed,a,2026,sid,sid,c,l1,'Encerrada','FECHADO');
+   FOR n IN 1..4 LOOP
+     mx:=gen_random_uuid();subject:=gen_random_uuid();
+     INSERT INTO public.curso_matriz(id,entra_no_horario,carga_horaria_semanal,escola_id,curso_curriculo_id,curso_id,classe_id,ativo,disciplina_id)
+     VALUES(mx,true,3,a,cv,c,l1,true,subject);
+     INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id,entra_no_horario,carga_horaria_semanal,professor_id)
+     VALUES(a,tu,mx,true,3,CASE WHEN n IN(2,3) THEN teacher ELSE NULL END),
+       (a,off,mx,true,3,NULL),(a,closed,mx,true,3,NULL);
+     IF n IN(3,4) THEN INSERT INTO public.turma_disciplinas_professores VALUES(a,tu,subject,CASE WHEN n=3 THEN another ELSE teacher END); END IF;
+     IF n=1 THEN INSERT INTO public.turma_disciplinas_professores VALUES(b,tu,subject,another); END IF;
+   END LOOP;
+   j:=klasse_private.school_operational_readiness_core(a,2026,true);
+   IF (j->'metrics'->>'teacher_unassigned')::int<>1 OR (j->'metrics'->>'teacher_conflicting')::int<>1
+   OR jsonb_array_length(j->'resolution'->'teachers'->'classes')<>1
+   OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(j->'resolution'->'teachers'->'classes') x
+     WHERE x->>'id'=tu::text AND (x->>'missing')::int=1 AND (x->>'conflicts')::int=1)
+   THEN RAISE EXCEPTION 'teacher ownership projection mismatch: %',j->'resolution'->'teachers'; END IF;
+   DELETE FROM public.turma_disciplinas_professores WHERE turma_id=tu;
+   DELETE FROM public.turma_disciplinas WHERE turma_id IN(tu,off,closed);
+   DELETE FROM public.curso_matriz WHERE curso_curriculo_id=cv;
+   DELETE FROM public.curso_curriculos WHERE id=cv;
+   DELETE FROM public.turmas WHERE id IN(tu,off,closed);
+ END;
  -- Official years must flag scoped rows for reconciliation, not pretend they are valid.
  INSERT INTO public.periodos_letivos(id,escola_id,ano_letivo_id,data_inicio,data_fim,peso,offering_id,tipo,numero)
  VALUES(gen_random_uuid(),a,sid,'2026-09-01','2026-12-20',100,NULL,'TRIMESTRE',1),

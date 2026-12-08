@@ -28,7 +28,7 @@ CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql AS $
 CREATE FUNCTION public.klasse_auth_session_live() RETURNS bool LANGUAGE sql AS $$ SELECT coalesce(current_setting('fixture.live',true)='true',false) $$;
 CREATE FUNCTION public.check_super_admin_role() RETURNS bool LANGUAGE sql AS $$ SELECT false $$;
 CREATE FUNCTION public.user_has_role_in_school(p_escola uuid,p_roles text[]) RETURNS bool LANGUAGE sql AS $$ SELECT p_escola=public.current_tenant_escola_id() AND current_setting('fixture.role',true)=ANY(p_roles) $$;
-CREATE FUNCTION public.check_professor_operational_consistency(uuid,int) RETURNS TABLE(total int,severity text) LANGUAGE sql AS $$ SELECT 0,'low'::text $$;
+CREATE FUNCTION public.check_professor_operational_consistency(uuid,int) RETURNS TABLE(total int,severity text,check_key text) LANGUAGE sql AS $$ SELECT 0,'low'::text,'fixture'::text $$;
 
 CREATE TABLE public.school_education_offerings(id uuid PRIMARY KEY,escola_id uuid,course_id uuid,education_level text,status text,education_subsystem text,calendar_profile_id uuid);
 CREATE TABLE public.school_offering_med_year_profiles(escola_id uuid,offering_id uuid,ano_letivo_id uuid,calendar_profile_id uuid,PRIMARY KEY(offering_id,ano_letivo_id));

@@ -35,3 +35,7 @@ ALTER TABLE public.historico_anos ADD COLUMN status_final text,ADD COLUMN snapsh
 CREATE FUNCTION public.canonicalize_matricula_status_text(text) RETURNS text LANGUAGE sql AS $$ SELECT $1 $$;
 CREATE FUNCTION public.gradeengine_calcular_situacao(uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"situacao_final":"incompleto","motivos":[]}'::jsonb $$;
 CREATE FUNCTION public.gerar_historico_anual(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+
+ALTER TABLE public.turmas ADD COLUMN nome text, ADD COLUMN status_validacao text DEFAULT 'ativo';
+ALTER TABLE public.curso_matriz ADD COLUMN disciplina_id uuid;
+CREATE TABLE public.turma_disciplinas_professores(escola_id uuid,turma_id uuid,disciplina_id uuid,professor_id uuid);
