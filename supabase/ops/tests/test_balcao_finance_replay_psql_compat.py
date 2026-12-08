@@ -37,6 +37,8 @@ class HistoricalPsqlCompat(unittest.TestCase):
         p = adapt(PAYMENT, (ROOT / PAYMENT).read_bytes()).decode()
         t = adapt(TUITION, (ROOT / TUITION).read_bytes()).decode()
         self.assertIn("CI: missing fee contract failed", p)
+        self.assertIn("public.registrar_pagamento(missing_id, 'cash'::text, NULL::text, NULL::numeric, NULL::date)", p)
+        self.assertNotIn("public.registrar_pagamento(missing_id, 'cash');", p)
         self.assertIn("IS DISTINCT FROM 'false'", p)
         self.assertIn("status IS DISTINCT FROM 'pago'", p)
         self.assertEqual(t.count("IF (v_res->>'geradas')::int IS DISTINCT FROM 0"), 2)

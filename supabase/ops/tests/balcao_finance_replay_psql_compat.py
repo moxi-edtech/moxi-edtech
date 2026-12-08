@@ -68,7 +68,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.mensalidades WHERE id=missing_id) THEN
     RAISE EXCEPTION 'CI: generated missing fee ID collision';
   END IF;
-  r := public.registrar_pagamento(missing_id, 'cash');
+  r := public.registrar_pagamento(missing_id, 'cash'::text, NULL::text, NULL::numeric, NULL::date);
   IF r->>'ok' IS DISTINCT FROM 'false'
      OR r->>'erro' IS DISTINCT FROM 'Mensalidade não encontrada.' THEN
     RAISE EXCEPTION 'CI: missing fee contract failed: %', r;
