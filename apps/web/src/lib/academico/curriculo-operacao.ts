@@ -14,6 +14,7 @@ export function buildSelfServicePublicationRequest(scope: SelfServicePublication
     rebuildTurmas: false,
     confirmNoRebuildWithExistingTurmas: true,
     autoGenerateTurmas: false,
+    syncMode: 'additive',
     bulk: true,
   } as const;
 }
