@@ -98,7 +98,7 @@ export default async function SchoolPublicPage({ params }: Props) {
     ...(photos.length ? [{ label: "Vida escolar", href: "#galeria" }] : []),
     ...(content.news.length ? [{ label: "Notícias e eventos", href: "#noticias" }] : []),
     ...(hasContacts ? [{ label: "Contactos", href: "#contactos" }] : []),
-    { label: "Serviços", href: "#servicos" },
+    { label: "Matrículas", href: "#matriculas" },
   ];
   const sectionTitle = "text-2xl font-bold tracking-tight text-[var(--school-heading)] sm:text-3xl";
   const heroTitle = content.heroTitle || school.nome;
@@ -131,13 +131,12 @@ export default async function SchoolPublicPage({ params }: Props) {
           <div className={"mx-auto grid max-w-7xl items-stretch " + (cover ? "lg:grid-cols-[1fr_1.1fr]" : "md:grid-cols-[1fr_auto]")}>
             <div className="flex min-w-0 flex-col justify-center px-5 py-14 sm:px-8 sm:py-24 lg:py-28">
               <span className="mb-5 h-1 w-14 rounded-full bg-[var(--school-accent)]" />
-              <p className="mb-4 text-sm font-semibold uppercase tracking-widest">Website institucional</p>
               <h1 className="break-words text-4xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-6xl">{heroTitle}</h1>
               {content.heroTitle && <p className="mt-3 text-lg font-medium">{school.nome}</p>}
-              <p className="mt-5 max-w-xl whitespace-pre-line break-words text-base leading-relaxed sm:text-lg">{content.heroIntro || "Conheça a nossa escola, a oferta formativa e a vida escolar."}</p>
+              {content.heroIntro && <p className="mt-5 max-w-xl whitespace-pre-line break-words text-base leading-relaxed sm:text-lg">{content.heroIntro}</p>}
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <a href="#instituicao" className={primary}>Conheça o colégio <ArrowRight size={16} aria-hidden="true" /></a>
-                <a href="#servicos" className="inline-flex min-h-12 items-center rounded-xl border border-current px-5 py-3 text-sm font-medium">Serviços escolares</a>
+                <a href="#matriculas" className="inline-flex min-h-12 items-center gap-2 px-2 py-3 text-sm font-medium underline underline-offset-4">Matrículas <ArrowRight size={16} aria-hidden="true" /></a>
               </div>
             </div>
             {cover ? <figure className="relative min-w-0"><img src={cover.url} alt={cover.caption || "Fotografia da escola"} fetchPriority="high" decoding="async" referrerPolicy="no-referrer" className="aspect-[16/10] h-full max-h-[640px] w-full object-cover lg:aspect-auto" /></figure> : <div className="hidden items-center justify-center px-12 md:flex">{logo ? <div className="rounded-xl bg-card p-8"><img src={logo} alt="" referrerPolicy="no-referrer" className="h-36 w-36 object-contain lg:h-48 lg:w-48" /></div> : <School size={112} strokeWidth={1} aria-hidden="true" />}</div>}
@@ -145,31 +144,28 @@ export default async function SchoolPublicPage({ params }: Props) {
         </section>
         <div className="mx-auto max-w-7xl space-y-16 px-5 py-12 sm:px-8 sm:py-20">
           <section id="instituicao" className="scroll-mt-8 border-b border-border pb-10">
-            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">A instituição</p>
-            <h2 className={"mt-3 " + sectionTitle}>{school.nome}</h2>
+            <h2 className={sectionTitle}>Conheça o colégio</h2>
             {content.about ? <p className="mt-5 max-w-3xl whitespace-pre-line break-words text-base leading-relaxed text-foreground">{content.about}</p> : <p className="mt-4 max-w-3xl text-base leading-relaxed text-muted-foreground">{offer.length ? "Explore os cursos e classes da nossa oferta formativa." : "Encontre aqui os serviços escolares e as informações disponibilizadas pela instituição."}</p>}
           </section>
           {hasAbout && <section id="sobre" className="scroll-mt-8">
             <h2 className={sectionTitle}>O nosso colégio</h2>
-            <div className="mt-6 grid gap-4 md:grid-cols-2">{([["Missão",content.mission],["Valores",content.values],["Instalações e vida escolar",content.facilities]] as const).filter(([,value]) => value).map(([title,value]) => <article key={title} className="min-w-0 rounded-xl bg-muted p-6"><h3 className="text-lg font-semibold text-[var(--school-heading)]">{title}</h3><p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed">{value}</p></article>)}</div>
+            <div className="mt-6 grid gap-4 md:grid-cols-2">{([["Missão",content.mission],["Valores",content.values],["Instalações e vida escolar",content.facilities]] as const).filter(([,value]) => value).map(([title,value]) => <article key={title} className="min-w-0 border-t border-border py-5"><h3 className="text-lg font-semibold text-[var(--school-heading)]">{title}</h3><p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed">{value}</p></article>)}</div>
           </section>}
           {offer.length > 0 && <section id="oferta" className="scroll-mt-8">
-            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Ensino</p>
-            <h2 className={"mt-2 " + sectionTitle}>Oferta formativa</h2>
+            <h2 className={sectionTitle}>Oferta formativa</h2>
             <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {offer.map((course, i) => <article key={i} className="min-w-0 overflow-hidden rounded-xl border border-border"><div className="flex min-h-24 items-center bg-[var(--school-primary)] p-5 text-[var(--school-primary-fg)]"><BookOpen size={34} strokeWidth={1.5} aria-hidden="true" /></div><div className="p-5"><h3 className="break-words text-lg font-semibold">{course.name}</h3><p className="mt-2 break-words text-sm text-muted-foreground">{course.classes.join(" · ")}</p></div></article>)}
+              {offer.map((course, i) => <article key={i} className="min-w-0 border-t-2 border-[var(--school-primary)] py-5"><h3 className="break-words text-xl font-semibold">{course.name}</h3><p className="mt-3 break-words text-sm text-muted-foreground">{course.classes.join(" · ")}</p></article>)}
             </div>
           </section>}
           {photos.length > 0 && <section id="galeria" className="scroll-mt-8">
-            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Vida escolar</p>
-            <h2 className={"mt-2 " + sectionTitle}>A escola em imagens</h2>
+            <h2 className={sectionTitle}>Vida escolar</h2>
             <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {photos.map((photo,i) => <figure key={photo.file} className="overflow-hidden rounded-xl bg-muted"><img src={photo.url} alt={photo.caption || "Fotografia da escola " + (i+1)} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="aspect-[4/3] w-full object-cover" />{photo.caption && <figcaption className="break-words p-3 text-sm text-muted-foreground">{photo.caption}</figcaption>}</figure>)}
+              {photos.map((photo,i) => <figure key={photo.file} className={"overflow-hidden " + (i === 0 && photos.length >= 3 ? "sm:col-span-2 lg:row-span-2" : "")}><img src={photo.url} alt={photo.caption || "Fotografia da escola " + (i+1)} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={"w-full object-cover " + (i === 0 && photos.length >= 3 ? "aspect-[4/3]" : "aspect-[4/3]")} />{photo.caption && <figcaption className="break-words p-3 text-sm text-muted-foreground">{photo.caption}</figcaption>}</figure>)}
             </div>
           </section>}
           {content.news.length > 0 && <section id="noticias" className="scroll-mt-8">
             <h2 className={sectionTitle}>Notícias e eventos</h2>
-            <div className="mt-6 grid gap-5 sm:grid-cols-2">{content.news.map((item,i) => <article key={i} className="min-w-0 rounded-xl border border-border p-6"><span className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">{item.kind === "event" ? <CalendarDays size={16} aria-hidden="true" /> : <BookOpen size={16} aria-hidden="true" />}{item.kind === "event" ? "Evento" : "Notícia ou comunicado"}</span><h3 className="mt-4 break-words text-lg font-semibold text-[var(--school-heading)]">{item.title}</h3><p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{item.body}</p></article>)}</div>
+            <div className="mt-6 grid gap-5 sm:grid-cols-2">{content.news.map((item,i) => <article key={i} className="min-w-0 border-t border-border py-5"><span className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">{item.kind === "event" ? <CalendarDays size={16} aria-hidden="true" /> : <BookOpen size={16} aria-hidden="true" />}{item.kind === "event" ? "Evento" : "Notícia ou comunicado"}</span><h3 className="mt-4 break-words text-lg font-semibold text-[var(--school-heading)]">{item.title}</h3><p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{item.body}</p></article>)}</div>
           </section>}
           {hasContacts && <section id="contactos" className="scroll-mt-8">
             <h2 className={sectionTitle}>Contactos e localização</h2>
@@ -181,14 +177,13 @@ export default async function SchoolPublicPage({ params }: Props) {
             </div>
           </section>}
           <section id="servicos" className="scroll-mt-8 border-t border-border pt-10">
-            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Serviços digitais</p>
-            <h2 className={"mt-2 " + sectionTitle}>Serviços escolares</h2>
+            <h2 id="matriculas" className={sectionTitle}>Matrículas e serviços escolares</h2>
             <div className="mt-6 grid gap-3 md:grid-cols-3">
               {[
-                { title: "Admissões", description: "Inicie a sua candidatura à escola.", icon: ClipboardList, href: application },
-                { title: "Consultar candidatura", description: "Acompanhe o estado do seu processo.", icon: Search, href: admission + "/consultar" },
+                { title: "Matrículas", description: "Inicie o pedido de matrícula do aluno.", icon: ClipboardList, href: application },
+                { title: "Consultar pedido de matrícula", description: "Acompanhe o estado do seu processo.", icon: Search, href: admission + "/consultar" },
                 { title: "Área reservada", description: "Alunos, professores e funcionários.", icon: GraduationCap, href: "/redirect" },
-              ].map(({ title, description, icon: Icon, href }) => <Link key={title} href={href} prefetch={false} className="flex items-center gap-3 rounded-xl border border-border p-4 hover:border-[var(--school-accent)]"><Icon size={22} className="shrink-0 text-[var(--school-heading)]" aria-hidden="true" /><div className="min-w-0 flex-1"><h3 className="font-semibold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{description}</p></div><ArrowRight size={16} className="shrink-0" aria-hidden="true" /></Link>)}
+              ].map(({ title, description, icon: Icon, href }) => <Link key={title} href={href} prefetch={false} className="flex items-center gap-3 border-b border-border py-4 hover:text-[var(--school-heading)]"><Icon size={22} className="shrink-0 text-[var(--school-heading)]" aria-hidden="true" /><div className="min-w-0 flex-1"><h3 className="font-semibold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{description}</p></div><ArrowRight size={16} className="shrink-0" aria-hidden="true" /></Link>)}
             </div>
           </section>
         </div>

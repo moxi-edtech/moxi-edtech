@@ -39,8 +39,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     .maybeSingle();
 
   return {
-    title: `Admissão Online - ${escola?.nome || "Klasse"}`,
-    description: `Portal de candidatura online para ${escola?.nome || "nossa escola"}.`,
+    title: `Matrícula online - ${escola?.nome || "Klasse"}`,
+    description: `Pedido de matrícula online para ${escola?.nome || "nossa escola"}.`,
   };
 }
 
@@ -170,13 +170,13 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m6-6H6" />
           </svg>
         </div>
-        <h1 className="text-2xl font-black text-foreground">Candidaturas em preparação</h1>
-        <p className="mt-2 max-w-md text-muted-foreground">A secretaria ainda está a preparar as turmas e o calendário deste ano letivo. As candidaturas serão abertas assim que a preparação terminar.</p>
+        <h1 className="text-2xl font-black text-foreground">Matrículas em preparação</h1>
+        <p className="mt-2 max-w-md text-muted-foreground">A secretaria ainda está a preparar as turmas e o calendário deste ano letivo. Os pedidos de matrícula serão abertos assim que a preparação terminar.</p>
       </div>
     );
   }
   if (anosRes.error || cursosRes.error || classesRes.error || turmasRes.error || paletteRes.error) {
-    throw new Error("Não foi possível carregar a configuração de admissões.");
+    throw new Error("Não foi possível carregar a configuração de matrículas.");
   }
   const turmasAtivas = (turmasRes.data || []).filter((turma) => {
     if (isPreCandidatura) return false;

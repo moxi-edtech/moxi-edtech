@@ -109,7 +109,7 @@ test("legacy admissions URL opens institutional website and explicit CTA opens a
   assert.match(entry, /redirect\("\/escolas\/" \+ encodeURIComponent\(escolaSlug\)\)/);
   assert.doesNotMatch(entry, /AdmissionForm/);
   assert.match(landing, /const application = admission \+ "\/candidatar"/);
-  assert.match(landing, /title: "Admissões",[^\n]+href: application/);
+  assert.match(landing, /title: "Matrículas",[^\n]+href: application/);
   assert.match(landing, /href=\{href\} prefetch=\{false\}/);
   assert.ok(landing.indexOf('id="instituicao"') < landing.indexOf('id="servicos"'));
   assert.ok(landing.indexOf('id="oferta"') < landing.indexOf('id="servicos"'));
@@ -125,7 +125,7 @@ test("candidate journey uses native accessible choice cards and a compact progre
     assert.ok(form.includes('type="radio" name="' + field + '"'));
     assert.ok(!form.includes('<select\n                      required\n                      name="' + field + '"'));
   }
-  assert.match(form, /Progresso da candidatura/);
+  assert.match(form, /Progresso do pedido de matrícula/);
   assert.match(form, /if \(step !== TOTAL_STEPS \|\| loading\) return/);
   assert.match(form, /campo\.required/);
   assert.match(form, /Copiar protocolo/);

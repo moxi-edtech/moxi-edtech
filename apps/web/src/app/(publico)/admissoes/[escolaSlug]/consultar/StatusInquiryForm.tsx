@@ -148,7 +148,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
       setBasicData(data.data);
       setStep('challenge');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Erro ao buscar candidatura");
+      setError(err instanceof Error ? err.message : "Não foi possível consultar o pedido");
     } finally {
       setLoading(false);
     }
@@ -378,10 +378,10 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
             </div>
             <div>
               <h2 className="text-2xl font-black tracking-tight">
-                {step === 'vault' ? 'Área da Candidatura' : 'Consultar Inscrição'}
+                {step === 'vault' ? 'Pedido de matrícula' : 'Consultar pedido de matrícula'}
               </h2>
               <p className="text-white/60 text-sm">
-                {step === 'vault' ? 'Acompanhe seu processo e documentos' : 'Acompanhe o estado da sua candidatura'}
+                {step === 'vault' ? 'Acompanhe o seu processo e documentos' : 'Acompanhe o estado do seu pedido de matrícula'}
               </p>
             </div>
           </div>
@@ -619,7 +619,7 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
                 </div>
               )}
 
-              {/* Ações da Área da Candidatura */}
+              {/* Ações da Pedido de matrícula */}
               <div className="grid gap-6">
                 {/* 0. Enviar Comprovativo (Prioridade se aguardando pagamento) */}
                 {vault.status === 'aguardando_pagamento' && (
