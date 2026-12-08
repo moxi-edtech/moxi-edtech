@@ -1,0 +1,88 @@
+\set ON_ERROR_STOP on
+-- Fixture disposable only: no historical migration replay.
+CREATE SCHEMA auth;
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE TABLE auth.users(id uuid PRIMARY KEY, deleted_at timestamptz, banned_until timestamptz);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('fixture.actor',true),'')::uuid $$;
+CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('fixture.school',true),'')::uuid $$;
+CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('fixture.live',true),'')='true' $$;
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,deleted_at timestamptz);
+CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text,PRIMARY KEY(escola_id,user_id));
+CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_id uuid NOT NULL,UNIQUE(escola_id,id));
+CREATE TABLE public.teachers(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_id uuid NOT NULL,is_diretor_turma boolean NOT NULL DEFAULT false);
+CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ativo boolean NOT NULL,arquivado_em timestamptz);
+CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ano_letivo_id uuid NOT NULL,nome text NOT NULL,turno text,sala text,diretor_turma_id uuid,status_fecho text NOT NULL DEFAULT 'ABERTO',updated_at timestamptz,updated_by uuid);
+CREATE TABLE public.audit_logs(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,escola_id uuid,user_id uuid,actor_id uuid,acao text,tabela text,registro_id text,portal text,actor_role text,details jsonb,before jsonb,after jsonb);
+GRANT USAGE ON SCHEMA auth TO authenticated;
+GRANT SELECT ON public.turmas,public.professores,public.escola_users,public.anos_letivos TO authenticated;
+ALTER TABLE public.turmas ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_read ON public.turmas FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id());
+ALTER TABLE public.escola_users ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own_membership ON public.escola_users FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id() AND user_id=auth.uid());
+\ir ../../migrations/20280128000300_class_direction_atomic.sql
+
+-- IDs: schools 1/2; actor 11; teachers 12/13/14; academic IDs 22/23/24.
+INSERT INTO auth.users(id) SELECT ('00000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid FROM generate_series(11,14) i;
+INSERT INTO public.profiles(user_id) SELECT id FROM auth.users;
+INSERT INTO public.escola_users VALUES
+('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011','admin_financeiro'),
+('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000012','professor'),
+('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000013','professor'),
+('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000014','professor');
+INSERT INTO public.professores VALUES
+('00000000-0000-0000-0000-000000000022','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000012'),
+('00000000-0000-0000-0000-000000000023','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000013'),
+('00000000-0000-0000-0000-000000000024','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000014');
+INSERT INTO public.teachers(id,escola_id,profile_id,is_diretor_turma) SELECT id,escola_id,profile_id,id='00000000-0000-0000-0000-000000000023' FROM public.professores;
+INSERT INTO public.anos_letivos VALUES
+('00000000-0000-0000-0000-000000000031','00000000-0000-0000-0000-000000000001',true,null),
+('00000000-0000-0000-0000-000000000032','00000000-0000-0000-0000-000000000002',true,null),
+('00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000001',false,now());
+INSERT INTO public.turmas(id,escola_id,ano_letivo_id,nome,status_fecho) VALUES
+('00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000031','A','ABERTO'),
+('00000000-0000-0000-0000-000000000042','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000032','B','ABERTO'),
+('00000000-0000-0000-0000-000000000043','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000031','C','FECHADO'),
+('00000000-0000-0000-0000-000000000044','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','D','ABERTO');
+
+SET ROLE authenticated;
+SELECT set_config('fixture.school','00000000-0000-0000-0000-000000000001',false);
+SELECT set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
+SELECT set_config('fixture.live','true',false);
+DO $$
+DECLARE s uuid:='00000000-0000-0000-0000-000000000001'; y uuid:='00000000-0000-0000-0000-000000000031';
+ t uuid:='00000000-0000-0000-0000-000000000041'; p uuid:='00000000-0000-0000-0000-000000000022'; q uuid:='00000000-0000-0000-0000-000000000023';
+ r jsonb;
+BEGIN
+ r:=public.set_class_director_atomic(s,y,t,p,null);
+ IF r->>'changed'<>'true' THEN RAISE EXCEPTION 'initial assignment failed'; END IF;
+ r:=public.set_class_director_atomic(s,y,t,p,null);
+ IF r->>'changed'<>'false' THEN RAISE EXCEPTION 'retry was not idempotent'; END IF;
+ BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,null); RAISE EXCEPTION 'stale CAS accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+ BEGIN PERFORM public.set_class_director_atomic(s,y,t,'00000000-0000-0000-0000-000000000024',p); RAISE EXCEPTION 'foreign teacher accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN PERFORM public.set_class_director_atomic(s,y,'00000000-0000-0000-0000-000000000042',p,null); RAISE EXCEPTION 'foreign class accepted'; EXCEPTION WHEN no_data_found THEN NULL; END;
+ BEGIN PERFORM public.set_class_director_atomic(s,y,'00000000-0000-0000-0000-000000000043',p,null); RAISE EXCEPTION 'closed class accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN PERFORM public.set_class_director_atomic(s,'00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000044',p,null); RAISE EXCEPTION 'closed year accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
+ IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>1 THEN RAISE EXCEPTION 'director cannot see own class'; END IF;
+ BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'teacher modified assignment'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000013',false);
+ IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>0 THEN RAISE EXCEPTION 'legacy flag granted access'; END IF;
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
+ PERFORM set_config('fixture.live','false',false);
+ BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'revoked session accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.live','true',false);
+ PERFORM public.set_class_director_atomic(s,y,t,q,p);
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
+ IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>0 THEN RAISE EXCEPTION 'previous director retained access'; END IF;
+ PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
+ PERFORM public.set_class_director_atomic(s,y,t,null,q);
+ IF has_column_privilege('authenticated','public.turmas','diretor_turma_id','UPDATE') THEN RAISE EXCEPTION 'direct write allowed'; END IF;
+ IF has_function_privilege('anon','public.set_class_director_atomic(uuid,uuid,uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'anon RPC allowed'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+ IF (SELECT count(*) FROM public.audit_logs)<>3 THEN RAISE EXCEPTION 'expected precisely three audit rows'; END IF;
+ IF EXISTS (SELECT 1 FROM public.turmas WHERE diretor_turma_id IS NOT NULL) THEN RAISE EXCEPTION 'removal failed'; END IF;
+END $$;
+SELECT 'class_direction_atomic_pg17: OK';
