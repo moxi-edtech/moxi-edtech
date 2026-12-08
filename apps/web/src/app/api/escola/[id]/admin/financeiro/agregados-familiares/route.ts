@@ -29,13 +29,45 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { id } = await params;
   const { supabase, escolaId, error } = await context(id);
   if (error || !escolaId) return error;
-  const [{ data: agregados, error: groupError }, { data: alunos, error: studentError }] = await Promise.all([
-    (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros(aluno_id, alunos(id, nome, nome_completo))").eq("escola_id", escolaId).order("nome"),
-    supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, pai_nome, mae_nome").eq("escola_id", escolaId).is("deleted_at", null).order("nome"),
-  ]);
-  if (groupError || studentError) return NextResponse.json({ ok: false, error: groupError?.message || studentError?.message }, { status: 500 });
-  const students = alunos ?? [];
-  return NextResponse.json({ ok: true, agregados: agregados ?? [], alunos: students.map(({ id, nome, nome_completo }) => ({ id, nome, nome_completo })), sugestoes: suggestFamilyMembers(students) }, { headers: { "Cache-Control": "no-store" } });
+  // Stable keyset traversal avoids PostgREST's default row cap and cross-page
+  // false negatives. Keep raw family evidence on the server.
+  const pageSize = 500;
+  type Student = { id: string; nome: string | null; nome_completo: string | null; pai_nome: string | null; mae_nome: string | null; encarregado_nome: string | null; encarregado_telefone: string | null };
+  type Group = { id: string; nome: string; telefone: string | null; financeiro_agregados_membros?: unknown[] };
+  async function collect<T extends { id: string }>(load: (cursor: string | null) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+    const all: T[] = [];
+    let cursor: string | null = null;
+    for (;;) {
+      const page = await load(cursor);
+      if (page.error) throw new Error(page.error.message);
+      const rows = page.data ?? [];
+      if (rows.length === 0) return all;
+      all.push(...rows);
+      const last = rows[rows.length - 1].id;
+      if (last === cursor) throw new Error("Cursor inválido");
+      cursor = last;
+    }
+  }
+  try {
+    const [groups, students] = await Promise.all([
+      collect<Group>(cursor => {
+        let query = (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros(aluno_id, alunos(id, nome, nome_completo))").eq("escola_id", escolaId).order("id").limit(pageSize);
+        if (cursor) query = query.gt("id", cursor);
+        return query;
+      }),
+      collect<Student>(cursor => {
+        let query = supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, pai_nome, mae_nome").eq("escola_id", escolaId).is("deleted_at", null).order("id").limit(pageSize);
+        if (cursor) query = query.gt("id", cursor);
+        return query;
+      }),
+    ]);
+    groups.sort((a,b) => a.nome.localeCompare(b.nome, "pt"));
+    students.sort((a,b) => (a.nome_completo || a.nome || "").localeCompare(b.nome_completo || b.nome || "", "pt"));
+    return NextResponse.json({ ok: true, agregados: groups, alunos: students.map(({ id, nome, nome_completo }) => ({ id, nome, nome_completo })), sugestoes: suggestFamilyMembers(students) }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("family directory fetch failed", error);
+    return NextResponse.json({ ok: false, error: "Não foi possível carregar os agregados familiares." }, { status: 500 });
+  }
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
