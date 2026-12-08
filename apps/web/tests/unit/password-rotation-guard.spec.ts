@@ -136,3 +136,15 @@ test("first access and recovery share one page without relaxing temporary-passwo
   assert.ok(route.includes('password: input.current'));
   assert.ok(route.includes('if (!state.can_recover)'));
 });
+
+test("new staff accounts receive a recovery link instead of an emailed temporary password", () => {
+  const create = readFileSync(new URL("../../src/app/api/super-admin/users/create/route.ts", import.meta.url), "utf8");
+  const form = readFileSync(new URL("../../src/app/super-admin/usuarios/novo/page.tsx", import.meta.url), "utf8");
+  assert.ok(create.includes('const useRecoveryLink = effectiveRoleEnum !== "aluno"'));
+  assert.ok(create.includes('supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo })'));
+  assert.ok(create.includes('kind: "recovery"'));
+  assert.ok(create.includes('(!useRecoveryLink || Boolean(tempPassword?.trim()))'));
+  assert.ok(create.includes('randomBytes(24)'));
+  assert.ok(form.includes('emailStatus?.kind === "recovery"'));
+  assert.ok(form.includes('emailStatus?.attempted && !emailStatus.ok'));
+});
