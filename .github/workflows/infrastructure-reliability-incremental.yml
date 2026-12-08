@@ -6,6 +6,9 @@ on:
       - 'supabase/migrations/*school_catalog_skip_unchanged.sql'
       - 'supabase/migrations/20280127000600_dashboard_scoped_reads.sql'
       - 'supabase/ops/tests/infrastructure_reliability_*'
+      - 'supabase/ops/tests/render_dashboard_*.py'
+      - 'supabase/ops/tests/render_infrastructure_reliability_installed_matrix.py'
+      - 'supabase/ops/tests/test_render_dashboard_canonical.py'
       - 'scripts/ci/verify_infrastructure_incremental_scope.py'
       - '.github/workflows/infrastructure-reliability-incremental.yml'
   workflow_dispatch:
@@ -40,6 +43,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci/verify_infrastructure_incremental_scope.py
+      - name: Verify canonical renderer and rollback preservation
+        run: python3 -B supabase/ops/tests/test_render_dashboard_canonical.py
       - name: Install real pg_cron in disposable service (no historical migration replay)
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
