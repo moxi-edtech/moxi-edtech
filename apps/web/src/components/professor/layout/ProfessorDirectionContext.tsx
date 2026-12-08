@@ -5,7 +5,8 @@ import { createClient } from "@/lib/supabaseClient";
 
 export type DirectedClass = { id: string; nome: string; turno: string | null; sala: string | null };
 type DirectionState =
-  | { status: "loading" | "error" }
+  | { status: "loading" }
+  | { status: "error" }
   | { status: "ready"; items: DirectedClass[]; anoLetivo: string };
 const loading: DirectionState = { status: "loading" };
 const DirectionContext = createContext<{ state: DirectionState; reload: () => void }>({ state: loading, reload: () => {} });
@@ -15,7 +16,7 @@ export function useProfessorDirection() { return useContext(DirectionContext); }
 export function ProfessorDirectionProvider({ escola, children }: { escola: string | null; children: React.ReactNode }) {
   const [actor, setActor] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{ scope: string; state: DirectionState } | null>(null);
+  const [result, setResult] = useState<{ scope: string; revision: number; state: DirectionState } | null>(null);
   const reload = useCallback(() => setRevision(value => value + 1), []);
   useEffect(() => {
     const db = createClient();
@@ -41,13 +42,13 @@ export function ProfessorDirectionProvider({ escola, children }: { escola: strin
         if (controller.signal.aborted) return;
         if (!response.ok || !data.ok || data.actorId !== actor || !Array.isArray(data.items))
           throw new Error("Direcção indisponível");
-        setResult({ scope, state: { status: "ready", items: data.items, anoLetivo: data.anoLetivo } });
+        setResult({ scope, revision, state: { status: "ready", items: data.items, anoLetivo: data.anoLetivo } });
       } catch {
-        if (!controller.signal.aborted) setResult({ scope, state: { status: "error" } });
+        if (!controller.signal.aborted) setResult({ scope, revision, state: { status: "error" } });
       }
     })();
     return () => controller.abort();
   }, [escola, actor, scope, revision]);
-  const state = escola && actor && result?.scope === scope ? result.state : loading;
+  const state = escola && actor && result?.scope === scope && result.revision === revision ? result.state : loading;
   return <DirectionContext.Provider value={{ state, reload }}>{children}</DirectionContext.Provider>;
 }
