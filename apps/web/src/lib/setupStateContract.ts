@@ -202,18 +202,18 @@ const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {
   ACADEMIC_COURSES_MISSING: { title: "Cursos e classes por configurar" },
   ACADEMIC_TURMAS_INVALID: { title: "Turmas por regularizar", detail: "Confirme as turmas e as disciplinas associadas." },
   FINANCE_CONFIG_MISSING: { title: "Regras de cobrança por configurar", detail: "Defina as datas de pagamento e as regras financeiras da escola." },
-  FINANCE_IBAN_MISSING: { title: "Dados bancários em falta", detail: "Indique o IBAN da escola para receber pagamentos." },
-  TEAM_TEACHERS_MISSING: { title: "Professores por registar", detail: "Registe os professores para disponibilizar o portal e atribuir aulas." },
-  HORARIOS_PUBLISH_MISSING: { title: "Horários por publicar", detail: "Publique os horários das turmas que ainda não têm horário disponível." },
-  PORTAL_PROFESSOR_BLOCKED: { title: "Portal dos professores indisponível", detail: "Confirme o registo e as atribuições dos professores." },
-  FINANCE_ZERO_PRICE_REVIEW: { title: "Propinas gratuitas por confirmar", detail: "Confirme quais ofertas são gratuitas e indique o valor das restantes." },
+  FINANCE_IBAN_MISSING: { title: "Dados bancários em falta", detail: "Indique o IBAN da escola." },
+  TEAM_TEACHERS_MISSING: { title: "Professores por registar", detail: "Registe os professores da escola." },
+  HORARIOS_PUBLISH_MISSING: { title: "Horários por publicar", detail: "Publique os horários das turmas." },
+  PORTAL_PROFESSOR_BLOCKED: { title: "Portal dos professores", detail: "Depende do registo e das atribuições dos professores." },
+  FINANCE_ZERO_PRICE_REVIEW: { title: "Propinas gratuitas por confirmar", detail: "Confirme quais ofertas são gratuitas." },
   FINANCE_PRICING_MISSING: { title: "Propinas por definir", detail: "Defina os valores e as datas de pagamento em falta." },
   ACADEMIC_CURRICULUM_UNPUBLISHED: { title: "Currículos por publicar", detail: "Confirme os currículos em falta para este ano lectivo." },
   ACADEMIC_OFFER_CURRICULUM_MISSING: { title: "Currículos em falta nas turmas" },
   NO_CURRICULO_PUBLISHED: { title: "Currículos por publicar" },
   NO_CURRICULO_DRAFT: { title: "Currículos por configurar", detail: "Configure os currículos em falta." },
   ACADEMIC_ROOMS_REVIEW: { title: "Salas por associar (opcional)" },
-  FINANCE_START_PENDING: { title: "Início das cobranças por confirmar" },
+  FINANCE_START_PENDING: { title: "Início das cobranças" },
   ONBOARDING_NOT_FINISHED: { title: "Configuração inicial por concluir", detail: "Conclua a configuração inicial da escola." },
   HORARIOS_SLOTS_MISSING: { title: "Tempos de aula por definir", detail: "Defina os tempos e intervalos dos turnos." },
 };
@@ -228,5 +228,11 @@ export function schoolStatusFindings(badges?: SetupBadges, setup: SetupBlocker[]
   const findings = sortSetupBlockers(mergeSetupBlockers(setup, readiness?.blockers))
     .filter(item => !(item.code === "NO_CURRICULO_DRAFT" && badges?.curriculo_published_ok === true))
     .map(schoolFacingBlocker);
-  return { pending: findings.filter(item => !isSetupAdvisory(item)), advisory: findings.filter(isSetupAdvisory) };
+  const pending = findings.filter(item => !isSetupAdvisory(item));
+  const portalIndex = pending.findIndex(item=>item.code==="PORTAL_PROFESSOR_BLOCKED");
+  if (portalIndex >= 0 && pending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY")) {
+    const [dependent] = pending.splice(portalIndex,1);
+    pending.push(dependent);
+  }
+  return { pending, advisory: findings.filter(isSetupAdvisory) };
 }

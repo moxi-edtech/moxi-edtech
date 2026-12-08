@@ -114,3 +114,14 @@ test("published curricula never require a new draft; optional reviews are not bl
   assert.ok(partial.pending.some(b=>b.code===missing.code));
   assert.equal(schoolStatusFindings(undefined,[draft]).pending.length,1);
 });
+
+test("teacher portal depends on registration and follows the primary tasks", async () => {
+  const { schoolStatusFindings } = await import("../../src/lib/setupStateContract");
+  const {pending} = schoolStatusFindings(undefined, [], {ok:true,blockers:[
+    {code:"TEAM_TEACHERS_MISSING",severity:"high"},
+    {code:"PORTAL_PROFESSOR_BLOCKED",severity:"high"},
+    {code:"FINANCE_START_PENDING",severity:"high",detail:"23 matrículas aguardam confirmação"},
+  ]});
+  assert.deepEqual(pending.map(b=>b.code),["TEAM_TEACHERS_MISSING","FINANCE_START_PENDING","PORTAL_PROFESSOR_BLOCKED"]);
+  assert.equal(pending[1].detail,"23 matrículas aguardam confirmação");
+});

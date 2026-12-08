@@ -3,17 +3,15 @@
 import { useEffect, useState } from "react";
 import { useParams, usePathname } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { fetchSetupState, invalidateSetupStateCache, getOperationalBlockerLink } from "@/lib/setupStateClient";
 import {
-  groupSetupBlockersByArea,
   isSchoolOperational,
   schoolStatusFindings,
   operationalAreaStates,
-  setupBlockerAreaLabel,
   setupBlockerOwner,
   setupStepSummary,
 } from "@/lib/setupStateContract";
@@ -30,7 +28,7 @@ import { buildConfigMenuItems } from "../_shared/menuItems";
 type State = NonNullable<Awaited<ReturnType<typeof fetchSetupState>>["data"]>;
 type Blocker = NonNullable<State["blockers"]>[number];
 
-const STATUS_MODULES = CONFIG_MODULES.filter((module) => module.statusGrid);
+const STATUS_MODULES = CONFIG_MODULES.filter((module) => module.id !== "sistema" && (module.menu || module.quick || module.statusGrid));
 
 export function SistemaStatusContent({ embedded = false }: { embedded?: boolean }) {
   const params = useParams() as { id?: string };
@@ -49,7 +47,6 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   const [resolving, setResolving] = useState<"teachers" | "horarios" | null>(null);
   const [confirmAuto, setConfirmAuto] = useState<"teachers" | "horarios" | null>(null);
   const [contextual, setContextual] = useState<{ kind: ResolutionKind; code?: string; title: string; escolaId: string } | null>(null);
-  const [showAllBlockers, setShowAllBlockers] = useState(false);
   const href = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
   const base = href("/admin/configuracoes");
 
@@ -116,48 +113,35 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   const readinessReported = readiness?.ok === true;
   const stepSummary = setupStepSummary(state?.badges);
   const areas = operationalAreaStates(readiness);
-  const visiblePending = showAllBlockers ? sortedPending : sortedPending.slice(0, 3);
   const conflictDescription = confirmAuto === "teachers"
     ? "Vai distribuir professores pelas disciplinas das turmas."
     : "Vai gerar e publicar os horários das turmas que ainda não têm versão publicada.";
 
-  const renderBlocker = (blocker: Blocker, index: number, showArea: boolean) => {
+  const renderBlocker = (blocker: Blocker, index: number, optional = false) => {
     const action = getOperationalBlockerLink(escolaParam, blocker, pathname);
-    const existingAuto = state?.blockers?.some(item => item.code === blocker.code);
-    const auto = existingAuto && blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY"
-      ? "teachers"
-      : existingAuto && blocker.code === "HORARIOS_PUBLISH_MISSING"
-        ? "horarios"
-        : null;
-    const link = action?.href !== href("/admin/configuracoes/sistema") ? action : null;
+    const auto = blocker.code === "HORARIOS_PUBLISH_MISSING" && readiness?.badges?.slots_ok === true
+      ? "horarios" : blocker.code === "TEAM_TEACHER_CONSISTENCY" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY"
+        ? "teachers" : null;
+    const financialFocus = blocker.code === "FINANCE_START_PENDING" ? "inicio" : blocker.code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : null;
+    const link = financialFocus ? {href:href("/financeiro/tabelas-mensalidade?pendencia="+financialFocus)} : action?.href !== href("/admin/configuracoes/sistema") ? action : null;
     const owner = setupBlockerOwner(blocker);
     const candidate = owner === "escola" ? contextualResolution(blocker.code) : null;
-    const kind = candidate === "academic" && state?.onboarding_finalizado ? null : candidate;
+    const kind = financialFocus || candidate === "prices" || (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
     const targetId = state?.escola_id;
+    const primary = "inline-flex shrink-0 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50";
     return (
-      <div key={blocker.code ? blocker.code + ":" + index : index} className="rounded-xl border border-border p-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <p className="text-sm font-medium">{blocker.title}</p>
-              {showArea && (
-                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  {setupBlockerAreaLabel(blocker.area)}
-                </span>
-              )}
-              <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${owner === "klasse" ? "bg-klasse-gold/15 text-foreground" : "bg-emerald/10 text-foreground"}`}>
-                {owner === "klasse" ? "Equipa KLASSE" : "Escola"}
-              </span>
-            </div>
-            {blocker.detail && <p className="mt-1 text-sm text-muted-foreground">{blocker.detail}</p>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {kind && targetId ? <button type="button" onClick={()=>setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId})} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95">Resolver</button> : link && <Link href={link.href} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium">{link.label}<ArrowRight size={16} /></Link>}
-            {auto && <button type="button" disabled={resolving !== null} onClick={() => setConfirmAuto(auto)} className="rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50">{resolving === auto ? "A processar..." : auto === "teachers" ? "Atribuir professores automaticamente" : "Gerar horários automaticamente"}</button>}
-            {!link && !auto && owner === "klasse" && <span className="text-xs text-muted-foreground">Acção da equipa KLASSE</span>}
-          </div>
+      <li key={blocker.code ? blocker.code + ":" + index : index} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-foreground">{blocker.title || "Tarefa por rever"}</p>
+          {blocker.detail && <p className="mt-1 text-sm text-muted-foreground">{blocker.detail}</p>}
+          {owner === "klasse" && <p className="mt-1 text-xs text-muted-foreground">Responsabilidade da equipa KLASSE</p>}
         </div>
-      </div>
+        {owner === "escola" && (kind && targetId
+          ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId})} className={primary}>Resolver</button>
+          : auto && !optional
+            ? <div className="flex flex-wrap items-center gap-2"><button type="button" aria-label={"Resolver: "+blocker.title} disabled={resolving !== null} onClick={()=>setConfirmAuto(auto)} className={primary}>{resolving===auto?"A processar…":"Resolver"}</button>{link && <Link href={link.href} className="text-xs font-medium text-muted-foreground underline">Abrir módulo</Link>}</div>
+            : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{optional?"Rever":"Resolver"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
+      </li>
     );
   };
 
@@ -208,24 +192,11 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
         </section>
         {state.next_action?.href && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
         {sortedPending.length > 0 && <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle size={16} className="text-amber-600" /> Pendências <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/80">{sortedPending.length}</span></h3>
-            {sortedPending.length > 3 && (
-              <button type="button" onClick={() => setShowAllBlockers((value) => !value)} className="text-xs font-semibold text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-                {showAllBlockers ? "Mostrar menos" : `Ver todas (${sortedPending.length})`}
-              </button>
-            )}
-          </div>
-          {showAllBlockers
-            ? groupSetupBlockersByArea(sortedPending).map((group) => (
-                <div key={group.area} className="space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{group.label}</p>
-                  {group.items.map((blocker, index) => renderBlocker(blocker, index, false))}
-                </div>
-              ))
-            : visiblePending.map((blocker, index) => renderBlocker(blocker, index, true))}
+          <h3 className="text-base font-semibold text-foreground">O que falta fazer <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card">{sortedPending.map((blocker,index)=>renderBlocker(blocker,index))}</ul>
         </section>}
-        {advisory.length > 0 && <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões opcionais ({advisory.length})</summary><div className="mt-3 space-y-2">{advisory.map((blocker,index)=>renderBlocker(blocker,index,false))}</div><p className="mt-2 text-xs text-muted-foreground">Estas sugestões não impedem o funcionamento da escola.</p></details>}
+        {ready && <p className="text-sm text-muted-foreground">Não há tarefas obrigatórias por concluir.</p>}
+        {advisory.length > 0 && <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões opcionais ({advisory.length})</summary><ul className="mt-3 divide-y divide-border">{advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul><p className="mt-2 text-xs text-muted-foreground">Estas sugestões não impedem o funcionamento da escola.</p></details>}
         <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Todas as configurações</summary><section aria-label="Configurações da escola" className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {STATUS_MODULES.map(mod => {
             const Icon = CONFIG_MODULE_ICONS[mod.icon];
