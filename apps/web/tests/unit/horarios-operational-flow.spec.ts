@@ -189,13 +189,25 @@ test("horários: compact viewport uses a day editor with shared grid and persist
 });
 
 test("horários: bootstrap and onboarding use atomic writes, not direct publication", () => {
+  const auto = readFileSync("src/app/api/escola/[id]/admin/setup/auto-resolve/route.ts","utf8");
+  assert.match(auto,/rpc\('prepare_base_horarios'/);
+  assert.match(auto,/rpc\('apply_base_horarios_bulk'/);
+  const bulk = readFileSync("../../supabase/migrations/20280127000000_school_base_horarios_bulk.sql","utf8");
+  const apply = bulk.slice(bulk.indexOf("CREATE OR REPLACE FUNCTION public.apply_base_horarios_bulk("));
+  assert.match(apply,/PERFORM public\.horario_assert_writer\(p_escola_id\)/);
+  assert.match(apply,/PERFORM public\.horario_guard_row_lock\(p_escola_id\)/);
+  assert.match(apply,/t\.id = v_turma_id AND t\.escola_id = p_escola_id/);
+  assert.match(apply,/hv\.status = 'publicada'/);
+  assert.match(apply,/public\.ensure_horario_versao\(p_escola_id, v_turma_id, NULL, 'draft'\)/);
+  assert.match(apply,/public\.upsert_quadro_horarios_versao_atomic\(\s*p_escola_id, v_turma_id, v_version, v_items, true\s*\)/);
+  assert.doesNotMatch(apply,/\b(?:INSERT INTO|DELETE FROM|UPDATE)\s+public\.(?:quadro_horarios|horario_versoes)\b/i);
   for (const path of [
     "src/app/api/escola/[id]/admin/setup/auto-resolve/route.ts",
     "src/app/api/escola/[id]/admin/curriculo/publish/route.ts",
     "src/app/api/escolas/[id]/onboarding/core/finalize/route.ts",
   ]) {
     const source=readFileSync(path,"utf8");
-    assert.match(source,/rpc\('upsert_quadro_horarios_versao_atomic'/);
+    if (!path.includes("/auto-resolve/")) assert.match(source,/rpc\('upsert_quadro_horarios_versao_atomic'/);
     assert.doesNotMatch(source,/\.from\('quadro_horarios'\)\s*\.(?:insert|delete|update)\(/);
     assert.doesNotMatch(source,/\.from\('horario_versoes'\)\s*\.update\(\{ status: 'publicada'/);
   }
