@@ -57,6 +57,8 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      // Compatibility for already distributed links; no legacy UI remains.
+      { source: "/mudar-senha", destination: "/reset-password", permanent: false },
       {
         source: "/escola/:id/admin",
         destination: "/escola/:id/operacoes/dashboard",

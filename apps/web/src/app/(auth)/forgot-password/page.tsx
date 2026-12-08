@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isRecoveryRateLimited, RECOVERY_RETRY_SECONDS, recoveryRetryRemaining } from "@/lib/auth/recovery-fragment";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Loader2, Mail, AlertCircle } from "lucide-react";
@@ -14,11 +15,25 @@ export default function ForgotPasswordPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const inFlight = useRef(false);
+  const retryDeadline = useRef(0);
+  const [retrySeconds, setRetrySeconds] = useState(0);
+
+  useEffect(() => {
+    if (retrySeconds === 0) return;
+    const timer = window.setTimeout(() => setRetrySeconds(recoveryRetryRemaining(retryDeadline.current, Date.now())), 1000);
+    return () => window.clearTimeout(timer);
+  }, [retrySeconds]);
+
+  const startCooldown = () => {
+    retryDeadline.current = Date.now() + RECOVERY_RETRY_SECONDS * 1000;
+    setRetrySeconds(RECOVERY_RETRY_SECONDS);
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const address = email.trim().toLowerCase();
     if (!address || inFlight.current) return;
+    if (recoveryRetryRemaining(retryDeadline.current, Date.now()) > 0) return;
     inFlight.current = true;
     setLoading(true);
     setError("");
@@ -31,10 +46,16 @@ export default function ForgotPasswordPage() {
       });
       // The same acknowledgement is used for known and unknown addresses.
       // Never expose provider messages or report an operational failure as success.
+      if (isRecoveryRateLimited(recoveryError)) {
+        startCooldown();
+        setMessage("Se já solicitou um link, consulte o seu e-mail. Aguarde antes de solicitar outro.");
+        return;
+      }
       if (recoveryError && recoveryError.code !== "user_not_found") {
         setError("Não foi possível solicitar o link. Tente novamente.");
         return;
       }
+      startCooldown();
       setMessage("Se o e-mail estiver registado, receberá um link para redefinir a senha.");
     } catch {
       setError("Não foi possível solicitar o link. Tente novamente.");
@@ -67,8 +88,8 @@ export default function ForgotPasswordPage() {
                 <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> {message}
               </p>
             )}
-            <Button type="submit" fullWidth tone="gold" loading={loading} disabled={loading || Boolean(message)} className="h-12 font-semibold">
-              {loading ? <><Loader2 size={16} className="animate-spin" /> A enviar...</> : <><Mail size={16} /> Enviar link</>}
+            <Button type="submit" fullWidth tone="gold" loading={loading} disabled={loading || retrySeconds > 0} className="h-12 font-semibold">
+              {loading ? <><Loader2 size={16} className="animate-spin" /> A enviar...</> : <><Mail size={16} /> {retrySeconds > 0 ? `Reenviar em ${retrySeconds}s` : message ? "Reenviar link" : "Enviar link"}</>}
             </Button>
           </form>
           <p className="text-xs text-muted-foreground">Sem e-mail? Contacte a secretaria da sua escola.</p>
