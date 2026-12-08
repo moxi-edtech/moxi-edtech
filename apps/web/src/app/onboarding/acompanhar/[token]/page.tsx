@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useState, use, useRef } from "react";
+import { isSchoolOperational } from "@/lib/setupStateContract";
+import { getOperationalBlockerLink } from "@/lib/setupStateClient";
 import Image from "next/image";
 import SchoolIntakeForm from "@/components/onboarding/SchoolIntakeForm";
+import {useMessageInbox} from "@/components/onboarding/useMessageInbox";
+import {unreadLabel} from "@/lib/crm/message-inbox";
 import Link from "next/link";
 import { AlertCircle, ArrowRight, Check, CheckCircle2, ChevronDown, Clock, FileText, Headset, History, Mail, MessageSquare, RefreshCw, Send, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
@@ -10,7 +14,6 @@ import { commercialPlans, formatCommercialKz, readCommercialTerms, type Commerci
 import { documentCategories, documentState, latestByCategory, schoolProgress, stepLabel, uploadableSteps, uploadCategory, type DocumentCategory, type SchoolStep, type SchoolUpload } from "@/lib/crm/school-tracking";
 
 type RequestData = { id:string; escola_nome:string; escola_id?:string|null; status:string; tracking_token:string };
-type HelpMessage = { id:string; sender_type:string; sender_name:string; message:string; created_at:string; step_code?:string|null };
 const panel="rounded-xl border border-border bg-card p-4 sm:p-6";
 const secondary="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50";
 const primary="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50";
@@ -21,8 +24,8 @@ function Status({state}:{state:ReturnType<typeof documentState>}) {
  const tone=state==="approved"?"text-emerald-700 dark:text-emerald-300 bg-emerald-500/10":state==="correction"?"text-rose-700 dark:text-rose-300 bg-rose-500/10":state==="received"?"text-amber-700 dark:text-amber-300 bg-amber-500/10":"text-muted-foreground bg-muted";
  return <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>{state==="approved"?<CheckCircle2 size={14}/>:state==="correction"?<AlertCircle size={14}/>:null}{label}</span>;
 }
-function Section({title,icon:Icon,children,sectionId,initialOpen=false}:{title:string;icon:typeof FileText;children:React.ReactNode;sectionId?:string;initialOpen?:boolean}) {
- return <details id={sectionId} open={initialOpen||undefined} className="group rounded-xl border border-border bg-card scroll-mt-24"><summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-4 text-sm font-semibold text-foreground marker:hidden [&::-webkit-details-marker]:hidden"><Icon size={20} className="shrink-0 text-klasse-green dark:text-klasse-green-300"/><span className="flex-1">{title}</span><ChevronDown size={18} className="text-muted-foreground transition-transform group-open:rotate-180"/></summary><div className="border-t border-border p-4 sm:p-5">{children}</div></details>;
+function Section({title,icon:Icon,children,sectionId,initialOpen=false,unread=0}:{title:string;icon:typeof FileText;children:React.ReactNode;sectionId?:string;initialOpen?:boolean;unread?:number}) {
+ return <details id={sectionId} open={initialOpen||undefined} className="group rounded-xl border border-border bg-card scroll-mt-24"><summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-4 text-sm font-semibold text-foreground marker:hidden [&::-webkit-details-marker]:hidden"><Icon size={20} className="shrink-0 text-klasse-green dark:text-klasse-green-300"/><span className="min-w-0 flex-1">{title}</span>{unread>0&&<span aria-label={unreadLabel(unread)} className="rounded-full bg-klasse-gold px-2 py-1 text-xs font-semibold text-klasse-gold-900">{unread}</span>}<ChevronDown size={18} className="text-muted-foreground transition-transform group-open:rotate-180"/></summary><div className="border-t border-border p-4 sm:p-5">{children}</div></details>;
 }
 function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
   switch (actionKey) {
@@ -34,6 +37,7 @@ function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
     case "APPLY_PRESET":
     case "PUBLISH_CURRICULO":
       return 3;
+    case "RUN_VALIDATION":
     case "GENERATE_TURMAS":
       return 5;
     default:
@@ -118,34 +122,43 @@ const convertToCsvFile = (headers: string[], rows: any[], fileName: string): Fil
 
 export default function OnboardingAcompanharPage({params}:{params:Promise<{token:string}>}) {
  const {token}=use(params);
+ const [correctionCount,setCorrectionCount]=useState(0),[intakeRefresh,setIntakeRefresh]=useState(0);
  const [loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[loadError,setLoadError]=useState("");
  const [request,setRequest]=useState<RequestData|null>(null),[steps,setSteps]=useState<SchoolStep[]>([]),[uploads,setUploads]=useState<SchoolUpload[]>([]);
  const [commercialTerms,setCommercialTerms]=useState<CommercialTerms|null>(null);
  const [operationalReadiness,setOperationalReadiness]=useState<any>(null),[setupHandoff,setSetupHandoff]=useState<any>(null);
- const [helpMessages,setHelpMessages]=useState<HelpMessage[]>([]),[newDoubtText,setNewDoubtText]=useState(""),[senderName,setSenderName]=useState(""),[submittingDoubt,setSubmittingDoubt]=useState(false);
+ const [newDoubtText,setNewDoubtText]=useState(""),[senderName,setSenderName]=useState(""),[submittingDoubt,setSubmittingDoubt]=useState(false);
  const [selectedStep,setSelectedStep]=useState(""),[categoria,setCategoria]=useState<DocumentCategory>("alunos"),[checkModel,setCheckModel]=useState(false);
  const [selectedFile,setSelectedFile]=useState<File|null>(null),[uploading,setUploading]=useState(false),[uploadOpen,setUploadOpen]=useState(false);
  const [validationErrors,setValidationErrors]=useState<string[]>([]),[stagedRows,setStagedRows]=useState<any[]>([]),[invalidRows,setInvalidRows]=useState<any[]>([]);
  const [isEditingErrors,setIsEditingErrors]=useState(false),[isAlunosStaged,setIsAlunosStaged]=useState(true),[stagedHeaders,setStagedHeaders]=useState<string[]>([]),[ignoredRowsCount,setIgnoredRowsCount]=useState(0);
+ const inbox=useMessageInbox(`/api/onboarding/acompanhar/${encodeURIComponent(token)}/messages`,!!request&&request.status!=="cancelado",60_000);
+ const helpMessages=inbox.data?.messages??[],unreadMessages=inbox.data?.unread??0;
+ const openMessages=()=>{const el=document.getElementById("ajuda") as HTMLDetailsElement|null;if(el){el.open=true;el.scrollIntoView({block:"start",behavior:"smooth"});}void inbox.refresh();};
  const uploadRef=useRef<HTMLElement>(null);
  const loadGeneration=useRef(0);
  const allowedSteps=uploadableSteps(request?.status??"",steps);
- const loadData=async()=>{
+ const loadData=async(silent=false)=>{
   const generation=++loadGeneration.current;setRefreshing(true);setLoadError("");
+  let inaccessible=false;
   try {
    const response=await fetch(`/api/onboarding/acompanhar/${encodeURIComponent(token)}`,{cache:"no-store"});
+   inaccessible=[401,403,404].includes(response.status);
    const data=await response.json();
    if(!response.ok||!data.ok||!data.request)throw new Error(response.status===404?"O link de acompanhamento não está disponível.":"Não foi possível actualizar. Tente novamente.");
    if(generation!==loadGeneration.current)return;
    setRequest(data.request);setSteps(Array.isArray(data.steps)?data.steps:[]);setUploads(Array.isArray(data.uploads)?data.uploads:[]);
-   setCommercialTerms(readCommercialTerms(data.condicoes));setHelpMessages(Array.isArray(data.messages)?data.messages:[]);
+   setCommercialTerms(readCommercialTerms(data.condicoes));
    setOperationalReadiness(data.operational_readiness??null);setSetupHandoff(data.setup_handoff??null);
    const choices=uploadableSteps(data.request.status,Array.isArray(data.steps)?data.steps:[]);
    setSelectedStep(current=>choices.some(x=>x.step_code===current)?current:choices.find(x=>x.step_code==="planilhas")?.step_code??choices[0]?.step_code??"");
-  }catch(e){if(generation===loadGeneration.current){setLoadError(e instanceof Error?e.message:"Não foi possível carregar o pedido.");setRequest(null);setUploads([]);setHelpMessages([]);setCommercialTerms(null);}}
+  }catch(e){if(generation===loadGeneration.current){setLoadError(e instanceof Error?e.message:"Não foi possível carregar o pedido.");if(!silent||inaccessible){setRequest(null);setUploads([]);setCommercialTerms(null);}}}
   finally{if(generation===loadGeneration.current){setLoading(false);setRefreshing(false);}}
  };
- useEffect(()=>{setLoading(true);setUploadOpen(false);setSelectedFile(null);setIsEditingErrors(false);void loadData();return()=>{loadGeneration.current++;};},[token]);
+ useEffect(()=>{setCorrectionCount(0);setLoading(true);setUploadOpen(false);setSelectedFile(null);setIsEditingErrors(false);void loadData();return()=>{loadGeneration.current++;};},[token]);
+ const refreshRef=useRef<()=>void>(()=>{});
+ refreshRef.current=()=>{if(document.visibilityState==="visible"&&!loading&&!refreshing&&!uploading&&!uploadOpen&&!submittingDoubt&&!newDoubtText.trim()&&request&&request.status!=="cancelado")void loadData(true);};
+ useEffect(()=>{const refresh=()=>refreshRef.current();window.addEventListener("focus",refresh);window.addEventListener("pageshow",refresh);document.addEventListener("visibilitychange",refresh);const timer=window.setInterval(refresh,60_000);return()=>{window.removeEventListener("focus",refresh);window.removeEventListener("pageshow",refresh);document.removeEventListener("visibilitychange",refresh);window.clearInterval(timer);};},[token]);
  const startUpload=(category:DocumentCategory,stepCode="planilhas")=>{
   if(uploading||!allowedSteps.some(s=>s.step_code===stepCode))return;
   setSelectedStep(stepCode);setCategoria(category);setCheckModel(false);setSelectedFile(null);setValidationErrors([]);setInvalidRows([]);setStagedRows([]);setIsEditingErrors(false);setUploadOpen(true);
@@ -163,7 +176,7 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
   try{
    const response=await fetch(`/api/onboarding/acompanhar/${encodeURIComponent(token)}/help`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sender_name:senderName.trim(),message:newDoubtText.trim(),step_code:null})});
    const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||"Não foi possível enviar a mensagem.");
-   setHelpMessages(prev=>[...prev,data.doubt]);setNewDoubtText("");toast.success("Mensagem enviada à equipa KLASSE.");
+   setNewDoubtText("");void inbox.refresh(true);toast.success("Mensagem enviada à equipa KLASSE.");
   }catch(e){toast.error(e instanceof Error?e.message:"Não foi possível enviar.");}finally{setSubmittingDoubt(false);}
  };
   const validateSpreadsheet = async (file: File): Promise<{
@@ -501,25 +514,30 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
  if(loading)return <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground"><div role="status" className="flex items-center gap-3 text-sm"><RefreshCw size={20} className="animate-spin text-klasse-green dark:text-klasse-green-300"/> A carregar o pedido…</div></main>;
  if(!request)return <main className="flex min-h-screen items-center justify-center bg-background p-4"><div className={`${panel} w-full max-w-md space-y-4 text-center`}><AlertCircle className="mx-auto text-rose-600" size={28}/><h1 className="text-xl font-semibold">Não foi possível abrir o pedido</h1><p className="text-sm text-muted-foreground">{loadError}</p><button className={primary} onClick={()=>void loadData()} disabled={refreshing}><RefreshCw size={16}/> Tentar novamente</button><div><Link href="/onboarding" className="text-sm font-medium text-klasse-green dark:text-klasse-green-300">Novo pedido</Link></div></div></main>;
  const cancelled=request.status==="cancelado", active=request.status==="activo";
- const operational=operationalReadiness?.summary?.operational_ok===true;
+ const operational=isSchoolOperational(operationalReadiness);
  const progress=schoolProgress(request.status,steps,operational);
  const canUpload=allowedSteps.some(s=>s.step_code==="planilhas");
  const legalStep=allowedSteps.find(s=>s.step_code==="docs_legais");
  const schoolUploads=uploads.filter(u=>u.created_by!=="parceiro");
- const needsCorrection=schoolUploads.filter(u=>uploadCategory(u)!=="pagamentos" && documentState(u)==="correction" && (uploadCategory(u)?latestByCategory(schoolUploads,uploadCategory(u)!)?.id===u.id:true));
+ const latestLegal=schoolUploads.filter(u=>u.step_code==="docs_legais").sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id.localeCompare(a.id))[0];
+ const needsCorrection=schoolUploads.filter(u=>uploadCategory(u)!=="pagamentos" && documentState(u)==="correction" && (u.step_code==="docs_legais"?latestLegal?.id===u.id:uploadCategory(u)?latestByCategory(schoolUploads,uploadCategory(u)!)?.id===u.id:true));
  const nextStep=steps.find(s=>s.status!=="concluido");
- const setupHubHref=request.escola_id?`/escola/${request.escola_id}/admin/configuracoes?source=public-onboarding&setup=wizard&step=${mapSetupActionKeyToWizardStep(setupHandoff?.next_action?.key)}`:"";
+ const setupFinished=setupHandoff?.onboarding_finalizado===true && setupHandoff?.needs_academic_setup===false;
+ const setupHubHref=request.escola_id?(setupFinished?`/escola/${request.escola_id}/admin/configuracoes/sistema`:`/escola/${request.escola_id}/admin/configuracoes?source=public-onboarding&setup=wizard&step=${mapSetupActionKeyToWizardStep(setupHandoff?.next_action?.key)}`):"";
  const stagedValidCount=Math.max(0,stagedRows.length-invalidRows.length);
  const stagedBlockingCount=invalidRows.filter(row=>Object.keys(row._errors??{}).length>0).length;
  return <div className="min-h-screen bg-background font-sans text-foreground">
   <header className="sticky top-0 z-20 border-b border-border bg-background">
    <div className="mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
     <div className="flex items-center gap-2"><Image src="/logo-klasse-ui.png" alt="" width={32} height={32} className="h-8 w-8 object-contain"/><span className="text-lg font-bold tracking-tight text-klasse-green dark:text-klasse-green-300">KLASSE</span></div>
-    <div className="flex items-center gap-2"><button aria-label="Actualizar acompanhamento" disabled={refreshing||uploading} onClick={()=>void loadData()} className={secondary}><RefreshCw size={16} className={refreshing?"animate-spin":""}/><span className="hidden sm:inline">Actualizar</span></button>{!cancelled&&<button type="button" className={secondary} onClick={()=>{const el=document.getElementById("ajuda") as HTMLDetailsElement|null;if(el){el.open=true;el.scrollIntoView({block:"start",behavior:"smooth"});}}}><Headset size={16}/> Ajuda</button>}</div>
+    <div className="flex items-center gap-2"><button aria-label="Actualizar acompanhamento" disabled={refreshing||uploading} onClick={()=>{setIntakeRefresh(v=>v+1);void loadData();void inbox.refresh();}} className={secondary}><RefreshCw size={16} className={refreshing?"animate-spin":""}/><span className="hidden sm:inline">Actualizar</span></button>{!cancelled&&<button type="button" className={secondary} onClick={openMessages}><Headset size={16}/> Ajuda{unreadMessages>0&&<span aria-label={unreadLabel(unreadMessages)} className="rounded-full bg-klasse-gold px-2 py-1 text-xs font-semibold text-klasse-gold-900">{unreadMessages}</span>}</button>}</div>
    </div>
   </header>
   <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
    <div className="space-y-1"><p className="text-sm text-muted-foreground">Implementação da escola</p><h1 className="break-words text-2xl font-bold text-klasse-green dark:text-klasse-green-300 sm:text-3xl">{request.escola_nome}</h1></div>
+   {!cancelled&&unreadMessages>0&&<section role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-klasse-gold/40 bg-card p-4"><MessageSquare size={22} className="shrink-0 text-klasse-green"/><div className="min-w-0 flex-1"><p className="font-semibold">{unreadLabel(unreadMessages)}</p><p className="text-sm text-muted-foreground">A equipa KLASSE enviou uma mensagem.</p></div><button type="button" className={primary} onClick={openMessages}>Ler mensagens <ArrowRight size={16}/></button></section>}
+   {!cancelled&&!active&&correctionCount>0&&<section role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-4"><AlertCircle size={22} className="shrink-0 text-rose-700 dark:text-rose-300"/><div className="min-w-0 flex-1"><p className="font-semibold">{correctionCount===1?"Tem 1 informação por corrigir":`Tem ${correctionCount} informações por corrigir`}</p><p className="text-sm text-muted-foreground">Consulte o pedido da equipa KLASSE e reenvie os dados.</p></div><button type="button" className={primary} onClick={()=>document.getElementById("informacoes-implementacao")?.scrollIntoView({block:"start",behavior:"smooth"})}>Ver correcções <ArrowRight size={16}/></button></section>}
+   {!cancelled&&!active&&needsCorrection.length>0&&<section role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-4"><AlertCircle size={22} className="shrink-0 text-rose-700 dark:text-rose-300"/><div className="min-w-0 flex-1"><p className="font-semibold">{needsCorrection.length===1?"Tem 1 documento por corrigir":`Tem ${needsCorrection.length} documentos por corrigir`}</p><p className="text-sm text-muted-foreground">Consulte o motivo e envie o documento corrigido.</p></div><button type="button" className={primary} onClick={()=>document.getElementById("documentos-implementacao")?.scrollIntoView({block:"start",behavior:"smooth"})}>Ver documentos <ArrowRight size={16}/></button></section>}
    <section className={`${panel} space-y-4`} aria-label="Progresso da implementação">
     <div className="flex items-start justify-between gap-3"><div><h2 className="text-base font-semibold sm:text-lg">{progress.title}</h2><p className="mt-1 text-sm text-muted-foreground">{cancelled?"Este pedido já não está em curso.":active?operational?"A sua escola pode começar a utilizar o KLASSE.":"Entre no portal da escola para continuar a preparação.":needsCorrection.length?"Existem documentos que precisam de correcção.":nextStep?.owner_type==="escola"?"Veja abaixo o que pode enviar.":"A equipa KLASSE está a acompanhar o pedido."}</p></div>{!cancelled&&progress.total>0&&<span className="shrink-0 text-xl font-bold text-klasse-green dark:text-klasse-green-300">{progress.percent}%</span>}</div>
     {!cancelled&&progress.total>0&&<><div role="progressbar" aria-label="Etapas concluídas" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-klasse-green" style={{width:`${progress.percent}%`}}/></div><p className="text-xs text-muted-foreground">{progress.completed} de {progress.total} etapas concluídas</p></>}
@@ -527,18 +545,18 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
    </section>
    {!cancelled&&<div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-4">
-     {["pendente","em_configuracao"].includes(request.status)&&<SchoolIntakeForm key={token} token={token} schoolName={request.escola_nome} onSaved={()=>void loadData()}/>}
-     <section className={`${panel} space-y-4`} aria-labelledby="documentos-heading">
+     {["pendente","em_configuracao"].includes(request.status)&&<SchoolIntakeForm key={token} token={token} schoolName={request.escola_nome} onSaved={()=>void loadData(true)} onCorrectionCount={setCorrectionCount} refreshVersion={intakeRefresh}/>}
+     <section id="documentos-implementacao" className={`${panel} scroll-mt-24 space-y-4`} aria-labelledby="documentos-heading">
       <div><h2 id="documentos-heading" className="text-lg font-semibold">O que precisamos de si</h2><p className="mt-1 text-sm text-muted-foreground">{canUpload?"Utilize os ficheiros que a sua escola já possui.":"Não há novos envios disponíveis neste momento."}</p></div>
       <div className="divide-y divide-border">
        {(canUpload||schoolUploads.some(u=>u.step_code==="planilhas"))&&documentCategories.map(cat=>{
         const upload=latestByCategory(schoolUploads,cat.id),state=documentState(upload);
-        return <div key={cat.id} className="flex flex-wrap items-center gap-2 py-3 sm:flex-nowrap">
+        return <div key={cat.id} className="space-y-2 py-3"><div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
          <FileText size={19} className="shrink-0 text-muted-foreground"/><span className="min-w-0 flex-1 text-sm font-medium">{cat.label}{upload?.original_name&&<span className="block break-all text-xs font-normal text-muted-foreground">{upload.original_name}</span>}</span><Status state={state}/>
          {canUpload&&<button className={secondary} disabled={uploading} onClick={()=>startUpload(cat.id)}>{state==="correction"?"Corrigir":state==="missing"?"Enviar":"Adicionar"}</button>}
-        </div>;
+        </div>{state==="correction"&&upload?.rejection_reason&&<p className="whitespace-pre-wrap break-words rounded-xl border border-rose-500/30 bg-rose-500/5 p-2 text-sm text-foreground">{upload.rejection_reason}</p>}</div>;
        })}
-       {legalStep&&<div className="flex items-center gap-3 py-3"><FileText size={19} className="shrink-0 text-muted-foreground"/><span className="flex-1 text-sm font-medium">Documentação legal</span><Status state={documentState(schoolUploads.find(u=>u.step_code==="docs_legais"))}/><button className={secondary} disabled={uploading} onClick={()=>startUpload("outros","docs_legais")}>Enviar</button></div>}
+       {(legalStep||latestLegal)&&<div className="space-y-2 py-3"><div className="flex flex-wrap items-center gap-3"><FileText size={19} className="shrink-0 text-muted-foreground"/><span className="min-w-0 flex-1 text-sm font-medium">Documentação legal{latestLegal?.original_name&&<span className="block break-all text-xs font-normal text-muted-foreground">{latestLegal.original_name}</span>}</span><Status state={documentState(latestLegal)}/>{legalStep&&<button className={secondary} disabled={uploading} onClick={()=>startUpload("outros","docs_legais")}>{documentState(latestLegal)==="correction"?"Corrigir":latestLegal?"Adicionar":"Enviar"}</button>}</div>{documentState(latestLegal)==="correction"&&latestLegal?.rejection_reason&&<p className="whitespace-pre-wrap break-words rounded-xl border border-rose-500/30 bg-rose-500/5 p-2 text-sm text-foreground">{latestLegal.rejection_reason}</p>}</div>}
       </div>
       {allowedSteps.length>0&&<button className={`${primary} w-full`} disabled={uploading} onClick={()=>startUpload(canUpload?"alunos":"outros",canUpload?"planilhas":"docs_legais")}><UploadCloud size={18}/> Enviar documentos</button>}
      </section>
@@ -739,13 +757,15 @@ export default function OnboardingAcompanharPage({params}:{params:Promise<{token
      </Section>
     </div>
     <aside className="min-w-0 space-y-4">
-     {commercialTerms&&request.tracking_token===token.trim().toUpperCase()&&<Section title="Condições comerciais" icon={FileText} initialOpen><dl className="grid grid-cols-2 gap-4 text-sm"><div><dt className="text-muted-foreground">Plano</dt><dd className="font-semibold">{commercialPlans[commercialTerms.plano]}</dd></div><div><dt className="text-muted-foreground">Mensalidade</dt><dd className="font-semibold">{commercialTerms.mensalidade_kz?formatCommercialKz(commercialTerms.mensalidade_kz):"Sem cobrança"}</dd></div><div><dt className="text-muted-foreground">Taxa de activação</dt><dd className="font-semibold">{commercialTerms.taxa_ativacao_kz?formatCommercialKz(commercialTerms.taxa_ativacao_kz):"Sem taxa"}</dd></div>{commercialTerms.dias_teste>0&&<div><dt className="text-muted-foreground">Período de teste</dt><dd className="font-semibold">{commercialTerms.dias_teste} dias</dd></div>}</dl></Section>}
+     {commercialTerms&&request.tracking_token===token.trim().toUpperCase()&&<Section title="Condições comerciais" icon={FileText} initialOpen><dl className="grid grid-cols-2 gap-4 text-sm"><div><dt className="text-muted-foreground">Plano</dt><dd className="font-semibold">{commercialPlans[commercialTerms.plano]}</dd></div><div><dt className="text-muted-foreground">Mensalidade</dt><dd className="font-semibold">{commercialTerms.mensalidade_kz?formatCommercialKz(commercialTerms.mensalidade_kz):"Sem cobrança"}</dd></div><div><dt className="text-muted-foreground">Taxa de activação</dt><dd className="font-semibold">{commercialTerms.taxa_ativacao_kz?formatCommercialKz(commercialTerms.taxa_ativacao_kz):"Sem taxa"}</dd></div>{commercialTerms.calendario_contrato&&<><div><dt className="text-muted-foreground">Início do contrato</dt><dd className="font-semibold">{commercialTerms.calendario_contrato.inicio.split("-").reverse().join("/")}</dd></div><div><dt className="text-muted-foreground">Duração</dt><dd className="font-semibold">{commercialTerms.calendario_contrato.meses} meses</dd></div><div><dt className="text-muted-foreground">Primeiro vencimento</dt><dd className="font-semibold">{commercialTerms.calendario_contrato.primeiro_vencimento.split("-").reverse().join("/")}</dd></div></>}{commercialTerms.dias_teste>0&&<div><dt className="text-muted-foreground">Período de teste</dt><dd className="font-semibold">{commercialTerms.dias_teste} dias</dd></div>}</dl></Section>}
      <Section title="Etapas da implementação" icon={Clock}><div className="space-y-4">{steps.map(s=><div key={s.id} className="flex items-center gap-3">{s.status==="concluido"?<CheckCircle2 size={19} className="text-klasse-green dark:text-klasse-green-300"/>:<Clock size={19} className="text-muted-foreground"/>}<div className="min-w-0 flex-1"><p className="text-sm font-medium">{stepLabel(s.step_code)}</p><p className="text-xs text-muted-foreground">{s.status==="concluido"?"Concluído":s.status==="em_progresso"?"Em curso":"Por iniciar"} · {s.owner_type==="escola"?"Escola":"KLASSE"}</p></div></div>)}</div></Section>
-     {active&&operationalReadiness?.summary&&<Section title="Preparação da escola" icon={CheckCircle2}><p className="text-sm text-muted-foreground">{operational?"A escola está pronta.":"Consulte a configuração no portal da escola."}</p>{setupHubHref&&<Link className={`${secondary} mt-3`} href={setupHubHref}>Ver configurações <ArrowRight size={16}/></Link>}</Section>}
+     {active&&<Section title="Preparação da escola" icon={CheckCircle2}><p className="text-sm text-muted-foreground">{operational?"A escola está pronta.":operationalReadiness?.ok===true?"Operação por concluir.":"Estado operacional indisponível."}</p>{!operational&&Array.isArray(operationalReadiness?.blockers)&&<div className="mt-3 space-y-2">{operationalReadiness.blockers.map((blocker:any,index:number)=>{const action=getOperationalBlockerLink(request.escola_id,blocker);return <div key={`${blocker.code??"pendencia"}-${index}`} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2"><p className="text-sm">{blocker.title}</p>{action&&<Link href={action.href} className={secondary}>{action.label}<ArrowRight size={16}/></Link>}</div>})}</div>}{setupHubHref&&<Link className={`${secondary} mt-3`} href={setupHubHref}>Ver configurações <ArrowRight size={16}/></Link>}</Section>}
      {canUpload&&<Section title="Modelos opcionais" icon={FileText}><p className="mb-3 text-sm text-muted-foreground">Não é necessário adaptar os seus ficheiros ao nosso modelo.</p><a download className={secondary} href="/templates/KLASSE_Modelo_Importacao_Alunos_v1.xlsx"><FileText size={16}/> Modelo de alunos</a></Section>}
-     <Section title="Falar com a equipa KLASSE" icon={MessageSquare} sectionId="ajuda">
+     <Section title="Falar com a equipa KLASSE" icon={MessageSquare} sectionId="ajuda" unread={unreadMessages}>
       <div className="mb-4 flex flex-wrap gap-2"><a className={secondary} href="https://wa.me/244944811150" target="_blank" rel="noreferrer"><MessageSquare size={16}/> WhatsApp</a><a className={secondary} href="mailto:onboarding@klasse.ao"><Mail size={16}/> E-mail</a></div>
-      <div aria-live="polite" className="mb-4 max-h-72 space-y-3 overflow-y-auto">{helpMessages.length===0?<p className="text-sm text-muted-foreground">Ainda não há mensagens.</p>:helpMessages.map(msg=><div key={msg.id} className={`rounded-xl border border-border p-3 ${msg.sender_type==="escola"?"bg-muted/40":"bg-card"}`}><p className="text-xs font-semibold text-muted-foreground">{msg.sender_type==="escola"?msg.sender_name:"Equipa KLASSE"} · {dateLabel(msg.created_at)}</p><p className="mt-1 break-words whitespace-pre-wrap text-sm">{msg.message}</p></div>)}</div>
+      {inbox.error&&<p role="alert" className="mb-2 text-sm text-red-600">{inbox.error} <button type="button" className={secondary} onClick={()=>void inbox.refresh(true)}>Actualizar</button></p>}
+      {unreadMessages>0&&<button type="button" className={secondary+" mb-3"} disabled={inbox.marking||!helpMessages.some(m=>m.unread)} onClick={()=>void inbox.markRead()}><Check size={16}/> Marcar como lidas</button>}
+      <div aria-live="polite" className="mb-4 max-h-72 space-y-3 overflow-y-auto">{helpMessages.length===0?<p className="text-sm text-muted-foreground">Ainda não há mensagens.</p>:helpMessages.map(msg=><div key={msg.id} className={`rounded-xl border border-border p-3 ${msg.unread?"border-klasse-gold/50 bg-klasse-gold/5":msg.sender_type==="escola"?"bg-muted/40":"bg-card"}`}><p className="text-xs font-semibold text-muted-foreground">{msg.sender_type==="escola"?msg.sender_name:"Equipa KLASSE"} · {dateLabel(msg.created_at??"")}{msg.unread&&<span className="ml-2 font-semibold text-foreground">Nova</span>}</p><p className="mt-1 break-words whitespace-pre-wrap text-sm">{msg.message}</p></div>)}</div>
       <form onSubmit={handleDoubtSubmit} className="space-y-3"><label className="block space-y-1 text-sm font-medium">Nome e cargo<input className={field} value={senderName} maxLength={120} required onChange={e=>setSenderName(e.target.value)}/></label><label className="block space-y-1 text-sm font-medium">Mensagem<textarea className={field} rows={3} maxLength={4000} required value={newDoubtText} onChange={e=>setNewDoubtText(e.target.value)}/></label><button className={`${primary} w-full`} disabled={submittingDoubt||senderName.trim().length<2||newDoubtText.trim().length<2} type="submit"><Send size={16}/> {submittingDoubt?"A enviar…":"Enviar mensagem"}</button></form>
      </Section>
     </aside>

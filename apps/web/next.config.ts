@@ -91,6 +91,22 @@ const nextConfig = {
   async headers() {
     return [
       {
+        source: "/reset-password",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
+        source: "/api/auth/password-rotation",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
         source: '/onboarding/acompanhar/:token',
         headers: [
           { key: 'Referrer-Policy', value: 'no-referrer' },
@@ -121,6 +137,10 @@ const nextConfig = {
   
   // Suas configurações existentes
   outputFileTracingRoot: path.join(__dirname, "../.."),
+  outputFileTracingIncludes: {
+    "/api/escola/*/provas": ["./public/insignia_med.png"],
+    "/api/escola/*/provas/print": ["./public/insignia_med.png"],
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },

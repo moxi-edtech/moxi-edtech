@@ -1,5 +1,6 @@
 // @kf2 allow-scan
 import { NextResponse } from "next/server";
+import { loadLegacyCompetencies } from "@/lib/financeiro/legacy-competencies";
 import { angolaDate } from "@/lib/financeiro/payment-priority";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { getAlunoContext } from "@/lib/alunoContext";
@@ -170,6 +171,8 @@ export async function GET(request: Request) {
       };
     });
 
+    const competenciasLegadas = await loadLegacyCompetencies(supabase, { escolaId: ctx.escolaId, alunoId, fromYear: fromAno, toYear: toAno });
+
     // 5. Calcular Saldo Consolidado
     const ledgerMovimentos = (movimentos ?? []) as FinanceiroLedgerMovimento[];
     const totalDebitos = ledgerMovimentos.filter((m) => m.tipo === "debito").reduce((a, b) => a + Number(b.valor), 0) || 0;
@@ -184,6 +187,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       ok: true,
       mensalidades: rows,
+      competencias_legadas: competenciasLegadas,
       ano_letivo_atual: anoAtivo?.ano ?? null,
       bolsas: (matriculasBolsa ?? []).map(m => ({
         ano_letivo: m.ano_letivo,

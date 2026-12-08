@@ -3,7 +3,7 @@
 import { StudentIntakePreview } from "@/components/super-admin/StudentIntakePreview";
 import { OnboardingCommercialTermsCard } from "@/components/super-admin/OnboardingCommercialTermsCard";
 import { SchoolContactsCard } from "@/components/super-admin/SchoolContactsCard";
-import { readSchoolContacts } from "@/lib/crm/school-contacts";
+import { readSchoolContacts, initialAdministratorContact } from "@/lib/crm/school-contacts";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useSearchParams } from "next/navigation";
@@ -108,6 +108,7 @@ interface OnboardingUpload {
   created_by: "escola" | "parceiro";
   criado_por_membro_id?: string | null;
   created_at: string;
+  updated_at?: string | null;
   afiliado_membro?: {
     id: string;
     nome: string;
@@ -243,6 +244,9 @@ export default function SuperAdminOnboardingPage() {
   // Provision modal states
   const [provisionModalOpen, setProvisionModalOpen] = useState(false);
   const [provisioning, setProvisioning] = useState(false);
+  const [commercialOnly, setCommercialOnly] = useState(false);
+  const [confirmedNif, setConfirmedNif] = useState("");
+  const [applyFirstPayment, setApplyFirstPayment] = useState(false);
   const [reviewingStructure, setReviewingStructure] = useState(false);
   useWorkspaceGuard("onboarding-provision", provisioning, provisionModalOpen);
   const [provisionTab, setProvisionTab] = useState<'existente' | 'nova'>('existente');
@@ -387,6 +391,8 @@ export default function SuperAdminOnboardingPage() {
         },
         body: JSON.stringify({
           status,
+          onboarding_id: uploads.find(u=>u.id===uploadId)?.onboarding_id,
+          updated_at: uploads.find(u=>u.id===uploadId)?.updated_at ?? null,
           rejection_reason: status === 'rejeitado' ? rejectionReason.trim() : undefined,
         }),
       });
@@ -396,7 +402,7 @@ export default function SuperAdminOnboardingPage() {
         throw new Error(payload.error || 'Não foi possível rever o documento.');
       }
 
-      toast.success(status === 'aprovado' ? 'Documento aprovado.' : 'Documento rejeitado.');
+      toast.success(status === 'aprovado' ? 'Documento aprovado.' : 'Correcção solicitada.');
       setRejectionReason('');
       await loadData();
     } catch (err: any) {
@@ -420,11 +426,7 @@ export default function SuperAdminOnboardingPage() {
 
       const schools = (payload.items || []) as ExistingSchoolOption[];
       setExistingSchools(schools);
-      if (schools.length > 0) {
-        setSelectedExistingEscolaId(schools[0].id);
-      } else {
-        setSelectedExistingEscolaId('');
-      }
+      setSelectedExistingEscolaId('');
     } catch (err: any) {
       toast.error("Erro ao carregar escolas: " + err.message);
     } finally {
@@ -456,9 +458,13 @@ export default function SuperAdminOnboardingPage() {
     }
   }
 
-  const handleOpenProvisionModal = () => {
+  const handleOpenProvisionModal = (commercial = false) => {
     if (!selectedRequest) return;
     
+    setCommercialOnly(commercial);
+    setConfirmedNif("");
+    setApplyFirstPayment(false);
+    setProvisionTab(commercial ? 'existente' : selectedRequest.status === 'activo' ? 'nova' : 'existente');
     // Prefill form states
     setNewSchoolName(selectedRequest.escola_nome || '');
     setNewSchoolNif(selectedRequest.escola_nif || '');
@@ -470,10 +476,10 @@ export default function SuperAdminOnboardingPage() {
       : 'essencial';
     setNewSchoolPlano(validPlan);
     
-    const director = readSchoolContacts(selectedRequest.utilizadores).find(c=>c.funcao === "direcao");
+    const director = initialAdministratorContact(readSchoolContacts(selectedRequest.utilizadores));
     setNewSchoolAdminEmail(director?.email || '');
-    setNewSchoolAdminTelefone(director?.telefone || selectedRequest.escola_tel || '');
-    setNewSchoolAdminNome(director?.nome || selectedRequest.director_nome || '');
+    setNewSchoolAdminTelefone(director?.telefone || '');
+    setNewSchoolAdminNome(director?.nome || '');
     
     // Fetch schools list for the linking tab
     fetchSchools();
@@ -495,7 +501,12 @@ export default function SuperAdminOnboardingPage() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ escola_id: selectedExistingEscolaId }),
+        body: JSON.stringify(commercialOnly ? {
+          escola_id: selectedExistingEscolaId,
+          commercial_only: true,
+          confirmed_nif: confirmedNif,
+          apply_first_payment: applyFirstPayment,
+        } : { escola_id: selectedExistingEscolaId }),
       });
 
       const resData = await response.json();
@@ -503,7 +514,16 @@ export default function SuperAdminOnboardingPage() {
         throw new Error(resData.error || "Não foi possível preparar a escola.");
       }
 
-      toast.success("Escola preparada com sucesso.");
+      if (commercialOnly) {
+        toast.success("Assinatura e calendário de pagamentos inicializados.");
+        setProvisionModalOpen(false);
+        workspace?.markChanged();
+        await loadData();
+        return;
+      }
+      if (resData.curriculumProvisioning?.ok === false || resData.data?.academic_setup_pending) {
+        toast.warning("Escola registada. Configuração académica pendente.");
+      } else toast.success("Escola preparada com sucesso.");
       if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
       workspace?.markChanged();
@@ -552,7 +572,15 @@ export default function SuperAdminOnboardingPage() {
         throw new Error(resData.error || "Não foi possível criar e preparar a escola.");
       }
 
-      toast.success("Escola criada e preparada com sucesso.");
+      if (!resData.adminProvisioned) {
+        toast.warning("Escola registada. Retome o acesso do administrador.");
+        workspace?.markChanged();
+        return;
+      }
+      if (resData.welcomeEmailStatus === "queued") toast.success("Acesso preparado. E-mail registado para envio.");
+      else if (resData.credentialsRecoveryRequired) toast.info("Conta confirmada. Consulte o envio na ficha da escola.");
+      if (resData.curriculumProvisioning?.ok === false || resData.provision?.academic_setup_pending) toast.warning("Escola registada. Configuração académica pendente.");
+      else toast.success("Escola criada e preparada com sucesso.");
       if(resData.logoProvisioning?.ok===false)toast.warning("Logótipo por aplicar. Retome nas informações enviadas pela escola.");
       setProvisionModalOpen(false);
       workspace?.markChanged();
@@ -600,7 +628,7 @@ export default function SuperAdminOnboardingPage() {
   const pendingSelectedRequestSteps = selectedRequestSteps.filter(step => step.status !== 'concluido');
   const canProvisionSelectedRequest =
     !!selectedRequest &&
-    ['pendente', 'em_configuracao'].includes(selectedRequest.status) &&
+    ['pendente', 'em_configuracao', 'activo'].includes(selectedRequest.status) &&
     (!selectedRequest.estrutura_revisao_obrigatoria || !!selectedRequest.estrutura_conferida_em) &&
     selectedRequestSteps.length > 0 &&
     pendingSelectedRequestSteps.length === 0;
@@ -1235,12 +1263,18 @@ export default function SuperAdminOnboardingPage() {
                       
                       <Button 
                         className="w-full bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-sm gap-2 shadow-sm "
-                        onClick={handleOpenProvisionModal}
+                        onClick={() => handleOpenProvisionModal()}
                         disabled={!canProvisionSelectedRequest}
                       >
                         <Database size={16} />
                         Preparar escola
                       </Button>
+                      {!selectedRequest.crm_intake_only && !!selectedRequest.condicoes_publicadas &&
+                        ['em_configuracao','activo'].includes(selectedRequest.status) && (
+                          <Button variant="outline" className="w-full rounded-xl" onClick={() => handleOpenProvisionModal(true)}>
+                            Vincular escola existente e iniciar assinatura
+                          </Button>
+                      )}
                       {!canProvisionSelectedRequest && (
                         <p className="text-xs font-medium text-amber-700 dark:text-amber-300 leading-relaxed">
                           {selectedRequest.estrutura_revisao_obrigatoria && !selectedRequest.estrutura_conferida_em
@@ -1404,7 +1438,8 @@ export default function SuperAdminOnboardingPage() {
                       <textarea
                         value={rejectionReason}
                         onChange={e => setRejectionReason(e.target.value)}
-                        placeholder="Descreva por que o documento foi rejeitado..."
+                        maxLength={500}
+                        placeholder="Indique o que a escola deve corrigir..."
                         className="min-h-[110px] w-full rounded-xl border border-border p-4 text-sm text-foreground outline-none transition-all focus:border-emerald/40 focus:ring-4 focus:ring-emerald/5"
                       />
                     </div>
@@ -1421,7 +1456,7 @@ export default function SuperAdminOnboardingPage() {
                       <div className="grid grid-cols-2 gap-2">
                         <Button
                           onClick={() => reviewUpload(selectedUpload.id, 'aprovado')}
-                          disabled={reviewingUpload || selectedUpload.status === 'aprovado'}
+                          disabled={reviewingUpload || ['aprovado','rejeitado'].includes(selectedUpload.status)}
                           className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-xs uppercase tracking-wider gap-2"
                         >
                           {reviewingUpload ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check size={14} />}
@@ -1430,7 +1465,7 @@ export default function SuperAdminOnboardingPage() {
                         <Button
                           variant="outline"
                           onClick={() => reviewUpload(selectedUpload.id, 'rejeitado')}
-                          disabled={reviewingUpload}
+                          disabled={reviewingUpload || ['aprovado','rejeitado'].includes(selectedUpload.status)}
                           className="rounded-xl text-xs font-bold border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 gap-2"
                         >
                           {reviewingUpload ? <Loader2 className="w-3 h-3 animate-spin" /> : <X size={14} />}
@@ -1459,15 +1494,15 @@ export default function SuperAdminOnboardingPage() {
           <div className="space-y-1.5">
             <ProvisionTitle embedded={Boolean(workspace)}>
               <Database className="w-5 h-5 text-emerald" />
-              Preparar escola
+              {commercialOnly ? 'Vincular e iniciar assinatura' : 'Preparar escola'}
             </ProvisionTitle>
             <ProvisionDescription embedded={Boolean(workspace)}>
-              Associe este pedido a uma escola existente ou crie uma nova escola.
+              {commercialOnly ? 'Use as condições comerciais publicadas, sem alterar as etapas académicas ou de implantação.' : 'Associe este pedido a uma escola existente ou crie uma nova escola.'}
             </ProvisionDescription>
           </div>
 
           {/* Tab selectors */}
-          <div className="flex bg-muted p-1 rounded-xl my-4">
+          {!commercialOnly && <div className="flex bg-muted p-1 rounded-xl my-4">
             <button
               onClick={() => setProvisionTab('existente')}
               className={`flex-1 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
@@ -1488,7 +1523,7 @@ export default function SuperAdminOnboardingPage() {
             >
               Criar nova escola
             </button>
-          </div>
+          </div>}
 
           {provisionTab === 'existente' ? (
             <div className="space-y-4 py-2">
@@ -1508,10 +1543,10 @@ export default function SuperAdminOnboardingPage() {
                     id="existing-school-select"
                     value={selectedExistingEscolaId}
                     onChange={(e) => setSelectedExistingEscolaId(e.target.value)}
-                    options={existingSchools.map((school) => ({
+                    options={[{value:'',label:'Seleccione a escola'}, ...existingSchools.map((school) => ({
                       value: school.id,
                       label: `${school.nome || 'Escola sem nome'} • ${getSchoolStatusLabel(school.status)}`,
-                    }))}
+                    }))]}
                   />
                   {selectedExistingSchool && (
                     <div className="rounded-xl border border-border bg-muted p-4 space-y-3">
@@ -1544,9 +1579,21 @@ export default function SuperAdminOnboardingPage() {
                       </div>
                     </div>
                   )}
+                  {commercialOnly && (
+                    <div className="space-y-3 rounded-xl border border-border p-4">
+                      <p className="text-sm font-medium">NIF no pedido: {selectedRequest?.escola_nif || 'Não indicado'}</p>
+                      <Input label="Confirme o NIF completo do documento da escola" value={confirmedNif}
+                        onChange={e => setConfirmedNif(e.target.value.replace(/\D/g, ''))} inputMode="numeric" />
+                      <label className="flex items-start gap-2 text-sm">
+                        <input type="checkbox" checked={applyFirstPayment} onChange={e=>setApplyFirstPayment(e.target.checked)} />
+                        Confirmo que o pagamento comercial já registado, se existir, corresponde integralmente à primeira mensalidade.
+                      </label>
+                      <p className="text-xs text-muted-foreground">Não será criado um novo pagamento. O sistema apenas concilia o registo confirmado com o contrato publicado.</p>
+                    </div>
+                  )}
                   <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 p-3 mt-4">
                     <p className="text-xs font-medium text-amber-700 dark:text-amber-300 leading-relaxed">
-                      <strong>Atenção:</strong> A lista acima já exclui escolas suspensas, inactivas, canceladas e excluídas. A preparação irá configurar ano lectivo, classes e turmas na escola seleccionada.
+                      <strong>Atenção:</strong> {commercialOnly ? 'A assinatura só será iniciada se a identidade da escola, o contrato e os pagamentos forem compatíveis. Nenhuma etapa académica será concluída.' : 'A lista acima já exclui escolas suspensas, inactivas, canceladas e excluídas. A preparação irá configurar ano lectivo, classes e turmas na escola seleccionada.'}
                     </p>
                   </div>
                 </div>
@@ -1631,11 +1678,11 @@ export default function SuperAdminOnboardingPage() {
             {provisionTab === 'existente' ? (
               <Button
                 onClick={handleLinkAndProvision}
-                disabled={provisioning || loadingSchools || existingSchools.length === 0}
+                disabled={provisioning || loadingSchools || !selectedExistingEscolaId || (commercialOnly && !/^[0-9]{9,10}$/.test(confirmedNif))}
                 className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-semibold text-xs uppercase tracking-wider gap-2 animate-none"
               >
                 {provisioning && <Loader2 className="w-3 h-3 animate-spin" />}
-                Associar e preparar
+                {commercialOnly ? 'Vincular e iniciar assinatura' : 'Associar e preparar'}
               </Button>
             ) : (
               <Button

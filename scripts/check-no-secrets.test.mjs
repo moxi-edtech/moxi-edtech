@@ -44,3 +44,50 @@ for (const [name, file, content, allowed] of cases) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+test('verified remote main excludes unchanged published history, not new branch or merge secrets', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'klasse-secret-merge-'));
+  try {
+    const repo = join(dir, 'repo'), remote = join(dir, 'remote.git');
+    mkdirSync(repo);
+    const git = (args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' }).toString().trim();
+    git(['init','-q','-b','main']);
+    git(['config','core.hooksPath',join(dir,'empty-test-hooks')]);
+    git(['config','user.name','Fixture']);
+    git(['config','user.email','fixture@example.invalid']);
+    git(['config','commit.gpgsign','false']);
+    mkdirSync(join(repo,'scripts'));
+    copyFileSync(join(root,'scripts/check-no-secrets.sh'),join(repo,'scripts/check-no-secrets.sh'));
+    git(['commit','--allow-empty','-qm','base']);
+    git(['branch','feature']);
+    // Deliberately synthetic, already-published fixture content.
+    const marker = 'ghp_' + 'x'.repeat(36);
+    writeFileSync(join(repo,'historical.txt'),marker+'\n');
+    git(['add','historical.txt']);
+    git(['commit','-qm','published historical fixture']);
+    const main = git(['rev-parse','HEAD']);
+    git(['init','--bare','-q',remote]);
+    git(['remote','add','origin',remote]);
+    git(['push','-q','origin','main','feature']);
+    git(['checkout','-q','feature']);
+    const before = git(['rev-parse','HEAD']);
+    const scan = (mode, tip, destination = remote) => spawnSync('bash',[join(repo,'scripts/check-no-secrets.sh'),mode,destination],{
+      cwd:repo,encoding:'utf8',input:'refs/heads/feature '+tip+' refs/heads/feature '+before+'\n'
+    });
+    git(['merge','--no-ff','--no-edit',main]);
+    const merged = git(['rev-parse','HEAD']);
+    assert.equal(scan('--push-remote',merged).status,0);
+    assert.equal(scan('--push-remote',merged,join(dir,'absent.git')).status,1);
+    assert.equal(scan('--all',merged).status,1);
+    writeFileSync(join(repo,'new.txt'),marker+'\n');
+    git(['add','new.txt']);
+    git(['commit','-qm','new synthetic credential']);
+    assert.equal(scan('--push-remote',git(['rev-parse','HEAD'])).status,1);
+    git(['reset','--hard',before]);
+    git(['merge','--no-ff','--no-commit',main]);
+    writeFileSync(join(repo,'historical.txt'),marker+'\n'+marker+'\n');
+    git(['add','historical.txt']);
+    git(['commit','-qm','synthetic merge resolution']);
+    assert.equal(scan('--push-remote',git(['rev-parse','HEAD'])).status,1);
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});

@@ -17,7 +17,7 @@ import {
   DossierPerfilSection,
 } from "@/components/aluno/DossierSeccoes";
 import { toMensalidadeAcoes } from "@/lib/aluno";
-import { loadAlunoDossierData } from "@/lib/aluno/load-dossier-data";
+import { DossierReadError, loadAlunoDossierData } from "@/lib/aluno/load-dossier-data";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import type { DossierRole } from "@/components/aluno/DossierAcoes";
@@ -35,8 +35,11 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
     escolaId: resolvedEscolaId,
     alunoId,
     selectedYear,
+  }).catch((error: unknown) => {
+    if (error instanceof DossierReadError && error.status === 403) return notFound();
+    return null;
   });
-  if (!loaded) return notFound();
+  if (!loaded) return <div role="alert" className="rounded-xl border border-border bg-card p-4 text-sm text-foreground">Ficha integral temporariamente indisponível. Actualize a página para tentar novamente.</div>;
   const { aluno, servicos } = loaded;
   const canEditHistoricoTransitado = role === "admin" || role === "secretaria";
   const { data: member } = await supabase
@@ -69,7 +72,7 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
           aluno={aluno}
           slotPerfil={(
             <div className="space-y-5">
-              <DossierPerfilSection aluno={aluno} canEditNome={canEditNome} />
+              <DossierPerfilSection aluno={aluno} canEditNome={canEditNome} canEditCurricular={canEditHistoricoTransitado && Boolean(aluno.registo_complementar)} />
               {canManageBolsaForStudent && <BolsaIntegralCard alunoId={alunoId} escolaId={resolvedEscolaId}
                 anoLetivo={selectedYear ?? undefined} />}
               <CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={resolvedEscolaId}

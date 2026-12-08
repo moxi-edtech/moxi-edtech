@@ -19,6 +19,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import Link from "next/link";
 import SchoolOperatingProfileSettings from "@/components/super-admin/SchoolOperatingProfileSettings";
+import AcademicYearReleaseSettings from "@/components/super-admin/AcademicYearReleaseSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -223,6 +224,7 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
       />
 
       <SchoolOperatingProfileSettings schoolId={String(escola.id)} />
+      <AcademicYearReleaseSettings key={String(escola.id)} schoolId={String(escola.id)} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {kpis.map((kpi) => (

@@ -1,8 +1,9 @@
 import {applyApprovedIntakeLogo} from "@/lib/crm/school-intake-logo";
+import { installOnboardingCurriculum } from "@/lib/escolas/onboarding-curriculum";
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import type { DBWithRPC } from "@/types/supabase-augment";
-import { CreateEscolaBodySchema, CreateSchoolError, finalizeSchoolAdminAndEmails, provisionStaffContact } from "@/lib/escolas/create-school";
+import { CreateEscolaBodySchema, CreateSchoolError, beginSchoolProvisioning, finalizeSchoolAdminAndEmails, provisionStaffContact } from "@/lib/escolas/create-school";
 
 export const dynamic = "force-dynamic";
 
@@ -46,28 +47,7 @@ export async function POST(
     const adminTelefone = createAndProvisionBody.admin?.telefone ? createAndProvisionBody.admin.telefone.replace(/\D/g, "") : null;
     const adminNome = createAndProvisionBody.admin?.nome ? createAndProvisionBody.admin.nome.trim() : null;
 
-    const { data, error } = await auth.supabase.rpc("create_and_provision_escola_from_onboarding", {
-      p_request_id: id,
-      p_nome: createAndProvisionBody.nome,
-      p_nif: nif,
-      p_endereco: createAndProvisionBody.endereco ?? null,
-      p_plano: createAndProvisionBody.plano ?? null,
-      p_admin_email: adminEmail,
-      p_admin_telefone: adminTelefone,
-      p_admin_nome: adminNome,
-      p_actor_id: auth.user.id,
-    } as any);
-
-    if (error) {
-      return NextResponse.json({ ok: false, error: error.message || "Falha ao criar e provisionar escola." }, { status: 400 });
-    }
-
-    const payload = data as {
-      ok?: boolean;
-      escola_id?: string;
-      escola?: Record<string, unknown>;
-      provision?: Record<string, unknown>;
-    } | null;
+    const payload = await beginSchoolProvisioning(auth.supabase, createAndProvisionBody, id, id);
     const escolaPayload = (payload?.escola ?? {}) as Record<string, unknown>;
 
     const escolaId = payload?.escola_id ?? ((escolaPayload.escolaId || escolaPayload.escola_id) as string | undefined) ?? null;
@@ -76,7 +56,8 @@ export async function POST(
     }
 
     const effects = await finalizeSchoolAdminAndEmails(req, auth.supabase, createAndProvisionBody, {
-      payload: escolaPayload as any,
+      payload: { ...escolaPayload, plano: payload.plano },
+      operationId: id,
       escolaId,
       escolaNome: String((escolaPayload.escolaNome || escolaPayload.escola_nome || createAndProvisionBody.nome) ?? createAndProvisionBody.nome),
       adminEmail,
@@ -88,49 +69,29 @@ export async function POST(
     const anoLetivoId = (payload?.provision as any)?.ano_letivo_id;
 
     const logoProvisioning=await applyApprovedIntakeLogo(id,escolaId);
-    let curriculumProvisioning: { ok: boolean; status: 'not_requested' | 'pending' | 'published'; message?: string } = { ok: true, status: 'not_requested' };
     const staffProvisioning: Array<Awaited<ReturnType<typeof provisionStaffContact>>> = [];
+    const curriculumProvisioning = await installOnboardingCurriculum(auth.supabase as any, id, escolaId, anoLetivoId);
 
-    // Apply curriculum preset automatically if defined in the onboarding request
-    if (anoLetivoId) {
-      curriculumProvisioning = { ok: false, status: 'pending', message: 'Instalação curricular por confirmar.' };
-      try {
-        const { error: requestError } = await (auth.supabase
-          .from("onboarding_requests")
-          .select("curriculum_preset, financeiro")
-          .eq("id", id) as any)
-          .maybeSingle();
-
-        if (requestError) throw requestError;
-
-        // Additional contacts require explicit review and provisioning in school user management.
-        const { data: scoped, error: scopeError } = await (auth.supabase as any).rpc("super_admin_install_onboarding_curriculum", {
-          p_request_id: id,
-          p_escola_id: escolaId,
-          p_ano_letivo_id: anoLetivoId,
-        });
-        if (scopeError || scoped?.ok !== true) {
-          curriculumProvisioning = { ok: false, status: 'pending', message: scopeError?.message ?? scoped?.message ?? 'Instalação curricular não confirmada.' };
-          console.error("[onboarding.create-and-provision] Falha na instalação curricular", { escolaId: escolaId, code: scopeError?.code });
-        } else {
-          curriculumProvisioning = { ok: true, status: ['published', 'already_published'].includes(scoped.status) ? 'published' : 'not_requested' };
-        }
-      } catch (err) {
-        if (curriculumProvisioning.status === 'pending') curriculumProvisioning = { ok: false, status: 'pending', message: 'Instalação curricular não concluída; retome a configuração da escola.' };
-        console.error("[onboarding.create-and-provision] Erro ao auto-instalar preset curricular:", err);
-      }
+    // Old installations and already-provisioned retries return no billing status.
+    // Keep their original idempotent initializer; new provisioners return the result directly.
+    let billingProvisioning = (payload.provision as { billingProvisioning?: { status: string } } | undefined)?.billingProvisioning;
+    if (!billingProvisioning) {
+      const billingResult = await (auth.supabase as any).rpc("saas_billing_start_from_onboarding", { p_request: id, p_school: escolaId });
+      billingProvisioning = billingResult.error ? { status: "pending_review" } : billingResult.data;
+      if (billingResult.error) console.error("SAAS_BILLING_ONBOARDING_PENDING", { code: billingResult.error.code });
     }
-
     return NextResponse.json({
       ok: true,
+      billingProvisioning,
       escolaId,
+      operationId: id,
       escola: payload?.escola ?? null,
       provision: payload?.provision ?? null,
       staffProvisioning,
       curriculumProvisioning,
       logoProvisioning,
       ...effects,
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     if (err instanceof CreateSchoolError) {
       return NextResponse.json({ ok: false, error: err.message }, { status: err.status });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   applyCurriculumPreset,
+  CurriculumApplyError,
   type CurriculumApplyPayload,
 } from "@/lib/academico/curriculum-apply";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -90,6 +91,9 @@ export async function POST(
 
     return NextResponse.json({ ok: true, ...result, next_step: "publicar_curriculo_e_gerar_turmas" });
   } catch (e: any) {
+    if (e instanceof CurriculumApplyError) {
+      return NextResponse.json({ ok: false, code: e.code, error: e.message }, { status: e.status });
+    }
     console.error("[INSTALL] fatal:", e);
     return NextResponse.json(
       { ok: false, error: e?.message ?? "Erro interno" },

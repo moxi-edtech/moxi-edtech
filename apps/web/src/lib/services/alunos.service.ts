@@ -1,3 +1,4 @@
+import { formatDocumentoIdentificacao } from "@/lib/aluno/documento-identificacao";
 import { kf2Range } from "@/lib/db/kf2";
 import {
   alunoListFiltersSchema,
@@ -9,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 type ListOptions = {
   includeFinanceiro?: boolean;
   includeResumo?: boolean;
+  includeDocumento?: boolean;
   academicYearId?: string;
   /** Pré-seleção opcional para reduzir enriquecimento por lote em exportações filtradas. */
   matchingAlunoIds?: ReadonlySet<string>;
@@ -71,6 +73,7 @@ export function parseAlunoListFilters(url: URL): AlunoListFilters {
     classeId: url.searchParams.get("classe_id") || undefined,
     turno: url.searchParams.get("turno") || undefined,
     bolsa: url.searchParams.get("bolsa") || undefined,
+    documento: url.searchParams.get("documento") || undefined,
     limit: url.searchParams.get("limit") || url.searchParams.get("pageSize") || undefined,
     page: url.searchParams.get("page") || undefined,
     offset: url.searchParams.get("offset") || undefined,
@@ -158,7 +161,8 @@ export async function listAlunos(
   let offset = hasCursor ? 0 : from;
   let exhausted = false;
 
-  const needsPostFilter = Boolean(filters.turmaId || filters.classeId || filters.turno || filters.bolsa || filters.situacaoFinanceira || filters.statusMatricula);
+  const includeDocumento = Boolean(options.includeDocumento || filters.documento);
+  const needsPostFilter = Boolean(filters.documento || filters.turmaId || filters.classeId || filters.turno || filters.bolsa || filters.situacaoFinanceira || filters.statusMatricula);
 
   while (items.length < pageLimit) {
     const { data, error } = await supabase.rpc("secretaria_list_alunos_kf2", {
@@ -203,20 +207,31 @@ export async function listAlunos(
           options.matchingAlunoIds!.has(row.aluno_id ?? row.id))
       : mapped;
     let enriched: AlunoListItem[] = scoped;
-    const alunoIds = scoped
+    const biPorRegisto = includeDocumento
+      ? new Map<string, string | null>((data ?? []).map((row: any) => [row.id, row.bi_numero ?? null]))
+      : null;
+    if (includeDocumento) {
+      enriched = enriched.map(row => row.origem === "aluno" ? row : {
+        ...row,
+        documento_identificacao: formatDocumentoIdentificacao({ bi_numero: biPorRegisto?.get(row.id) }),
+      });
+    }
+    let alunoIds = scoped
       .filter((row) => row.origem === "aluno")
       .map((row) => row.aluno_id ?? row.id)
       .filter(Boolean) as string[];
 
     if (alunoIds.length > 0) {
-      const { data: alunosDetails } = await supabase
+      const { data: alunosDetails, error: alunosDetailsError } = await supabase
         .from("alunos")
         .select(
-          "id, responsavel, responsavel_nome, responsavel_contato, encarregado_nome, encarregado_telefone, telefone_responsavel"
+          "id, responsavel, responsavel_nome, responsavel_contato, encarregado_nome, encarregado_telefone, telefone_responsavel" +
+          (includeDocumento ? ", tipo_documento, numero_documento, bi_numero" : "")
         )
         .in("id", alunoIds)
         .eq("escola_id", escolaId);
 
+      if (includeDocumento && alunosDetailsError) throw alunosDetailsError;
       const responsavelMap = new Map(
         (alunosDetails ?? []).map((row: any) => [row.id, row])
       );
@@ -228,6 +243,13 @@ export async function listAlunos(
         if (!detail) return row;
         return {
           ...row,
+          ...(includeDocumento ? {
+            documento_identificacao: formatDocumentoIdentificacao({
+              tipo_documento: detail.tipo_documento,
+              numero_documento: detail.numero_documento,
+              bi_numero: detail.bi_numero?.trim() || biPorRegisto?.get(row.id),
+            }),
+          } : {}),
           responsavel:
             row.responsavel ??
             detail.responsavel ??
@@ -242,6 +264,12 @@ export async function listAlunos(
             null,
         };
       });
+    }
+
+    if (filters.documento === "sem") {
+      // Ausência de leitura não equivale a ausência de documento.
+      enriched = enriched.filter(row => row.documento_identificacao === null);
+      alunoIds = enriched.filter(row => row.origem === "aluno").map(row => row.aluno_id ?? row.id);
     }
 
     if (includeResumo && alunoIds.length > 0) {

@@ -34,6 +34,10 @@ type AssinaturaPendente = {
   motivo_origem: string | null;
   pagamento_id?: string;
   comprovativo_url?: string;
+  billing_proof_path?: string;
+  pagamento_status?: string;
+  managed?: boolean;
+  tenant_type?: string;
   referencia_ext?: string;
   created_at: string;
 };
@@ -125,15 +129,16 @@ export default function CobrancasListClient() {
         return res.ok && body.ok ? body.summary as BillingSummary : null;
       }).catch(() => null);
 
-      const { data, error, count } = await supabase
+      const { data, error, count } = await (supabase as any)
         .from('assinaturas')
         .select(`
           *,
-          escolas:escola_id (nome),
+          escolas:escola_id (nome, tenant_type),
           pagamentos:pagamentos_saas (
             id,
             status,
             comprovativo_url,
+            billing_proof_path,
             referencia_ext,
             created_at
           )
@@ -142,9 +147,9 @@ export default function CobrancasListClient() {
 
       if (error) throw error;
 
-      const normalized: AssinaturaPendente[] = (data || []).map(row => {
+      const normalized: AssinaturaPendente[] = (data || []).map((row: any) => {
         const ultimoPg = row.pagamentos?.sort((a: any, b: any) => 
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          Number(b.status === "pendente") - Number(a.status === "pendente") || new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
         )[0];
 
         return {
@@ -160,6 +165,10 @@ export default function CobrancasListClient() {
           origem_registo: row.origem_registo,
           motivo_origem: row.motivo_origem,
           pagamento_id: ultimoPg?.id,
+          pagamento_status: ultimoPg?.status,
+          billing_proof_path: ultimoPg?.billing_proof_path,
+          managed: Boolean(row.billing_first_due_on),
+          tenant_type: row.escolas?.tenant_type,
           comprovativo_url: ultimoPg?.comprovativo_url || undefined,
           referencia_ext: ultimoPg?.referencia_ext,
           created_at: row.created_at
@@ -197,7 +206,7 @@ export default function CobrancasListClient() {
       const json = await res.json();
       if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao confirmar comprovativo');
 
-      toast.success(`Subscrição de ${item.escola_nome} activada!`);
+      toast.success("Pagamento confirmado.");
       workspace?.markChanged();
       loadData();
     } catch (err: any) {
@@ -387,7 +396,9 @@ export default function CobrancasListClient() {
                     <StatusBadge status={item.status} />
                   </td>
                   <td className="py-4 px-6">
-                    {item.comprovativo_url ? (
+                    {item.billing_proof_path ? (
+                      <button type="button" className="text-xs font-medium text-foreground hover:underline" onClick={async () => { const result = await supabase.storage.from("billing-proofs").createSignedUrl(item.billing_proof_path!, 120); if (result.error || !result.data?.signedUrl) toast.error("Comprovativo indisponível."); else window.open(result.data.signedUrl, "_blank", "noopener,noreferrer"); }}>Ver comprovativo</button>
+                    ) : item.comprovativo_url ? (
                       <button 
                         onClick={() => window.open(item.comprovativo_url, '_blank')}
                         className="flex items-center gap-2 text-xs font-bold text-amber uppercase hover:text-amber/80"
@@ -397,18 +408,19 @@ export default function CobrancasListClient() {
                     ) : (
                       <span className="text-xs text-muted-foreground uppercase italic">Sem prova</span>
                     )}
+                    {item.pagamento_status === "pendente" && <p className="mt-1 text-xs font-medium text-amber">Em validação</p>}
                     {item.referencia_ext && (
                       <p className="text-xs text-muted-foreground mt-1 font-mono">Ref: {item.referencia_ext}</p>
                     )}
                   </td>
                   <td className="py-4 px-6">
                     <p className="text-xs text-muted-foreground">
-                      {format(new Date(item.data_renovacao), "dd 'de' MMM, yyyy", { locale: pt })}
+                      {item.tenant_type==="k12"&&!item.managed&&item.status!=="cancelada"?"Por configurar":format(new Date(item.data_renovacao), "dd 'de' MMM, yyyy", { locale: pt })}
                     </p>
                   </td>
                   <td className="py-4 px-6">
                     <div className="flex gap-2">
-                      {item.status === 'pendente' && (
+                      {!item.managed && item.status === 'pendente' && item.pagamento_status === 'pendente' && (
                         <button
                           disabled={confirmingId === item.id}
                           onClick={() => handleConfirmar(item)}
@@ -421,7 +433,7 @@ export default function CobrancasListClient() {
                         onClick={() => setSelectedId(item.id)}
                         className="px-3 py-1.5 rounded-xl bg-card border border-border hover:bg-muted text-muted-foreground text-xs font-medium transition-colors"
                       >
-                        Detalhes
+                        {item.tenant_type==="k12"&&!item.managed&&["activa","pendente"].includes(item.status)&&item.valor_kz>0?"Configurar calendário":"Detalhes"}
                       </button>
                     </div>
                   </td>

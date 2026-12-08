@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-import { listAllAlunos, preselectExportAlunoIds } from "../../src/lib/services/alunos.service";
+import { listAlunos, listAllAlunos, preselectExportAlunoIds } from "../../src/lib/services/alunos.service";
 
 type RecordRow = Record<string, unknown>;
 const escola = "00000000-0000-4000-8000-000000000001";
@@ -161,4 +161,34 @@ test("erros de filtros têm resposta acionável sem expor mensagens SQL no naveg
   assert.equal((download.match(/throw new Error\(body\.error\)/g) ?? []).length, 1);
   assert.doesNotMatch(secretaria, /window\.open\(\`\/api\/secretaria\/alunos\/exportar/);
   assert.match(context, /new InvalidAlunoFiltersError/);
+});
+
+test("filtro sem documento distingue falta de documento de falta de acesso e percorre o cursor", async () => {
+  const { client, calls, records } = createFixture();
+  const pages = [
+    { id: "a", aluno_id: "a", origem: "aluno", bi_numero: "BI123456", created_at: "2026-11-24T00:00:00Z" },
+    { id: "b", aluno_id: "b", origem: "aluno", bi_numero: null, created_at: "2026-11-23T00:00:00Z" },
+    { id: "c", aluno_id: "c", origem: "aluno", bi_numero: null, created_at: "2026-11-22T00:00:00Z" },
+    { id: "d", aluno_id: "d", origem: "aluno", bi_numero: null, created_at: "2026-11-21T00:00:00Z" },
+  ];
+  records.alunos = [
+    { id: "a", escola_id: escola, bi_numero: "BI123456" },
+    { id: "b", escola_id: escola, tipo_documento: "Passaporte", numero_documento: "P123456" },
+    { id: "c", escola_id: outraEscola, bi_numero: "BI999999" },
+    { id: "d", escola_id: escola, numero_documento: " " },
+  ];
+  client.rpc = async (_name: string, args: Record<string, unknown>) => {
+    assert.equal(args.p_escola_id, escola);
+    const start = args.p_cursor_id ? pages.findIndex(row => row.id === args.p_cursor_id) + 1 : 0;
+    return { data: pages.slice(start, start + Number(args.p_limit)), error: null };
+  };
+  const all = await listAlunos(client, escola, { limit: 4 }, { includeDocumento: true });
+  assert.deepEqual(all.items.map(row => row.documento_identificacao), ["BI: ••••3456", "Passaporte: ••••3456", undefined, null]);
+  assert.ok(!JSON.stringify(all.items).includes("BI123456"));
+  assert.ok(!JSON.stringify(all.items).includes("P123456"));
+  assert.ok(calls.filter(call => call.table === "alunos").every(call => call.filters.includes(`escola_id=${escola}`)));
+  const filtered = await listAlunos(client, escola, { limit: 1, documento: "sem" }, { includeDocumento: true });
+  assert.deepEqual(filtered.items.map(row => row.id), ["d"]);
+  const ordinary = await listAlunos(client, escola, { limit: 4 });
+  assert.ok(ordinary.items.every(row => row.documento_identificacao === undefined));
 });

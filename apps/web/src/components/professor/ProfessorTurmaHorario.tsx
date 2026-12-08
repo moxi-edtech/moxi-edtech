@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Clock3 } from "lucide-react";
+import { TimetableLessonRow } from "@/components/shared/TimetableLessonRow";
 import { usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 
@@ -80,21 +80,10 @@ export function ProfessorTurmaHorario({ turmaId, embedded = false }: { turmaId?:
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {Array.from(grouped.entries()).sort(([a], [b]) => a - b).map(([day, items]) => (
-              <section key={day} className="rounded-xl border border-border bg-card p-4">
-                <h2 className="mb-3 text-base font-semibold text-primary">{days[day] ?? "Dia"}</h2>
-                <div className="space-y-2">
-                  {items.map(item => (
-                    <article key={`${item.slot_id}-${item.disciplina_id}`} className="flex items-start gap-3 rounded-xl bg-muted p-3">
-                      <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-foreground">{item.disciplina_nome || "Aula"}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {item.inicio.slice(0, 5)}–{item.fim.slice(0, 5)}
-                          {item.sala_nome ? ` · ${item.sala_nome}` : ""}
-                        </p>
-                      </div>
-                    </article>
-                  ))}
+              <section key={day} className="overflow-hidden rounded-xl border border-border bg-card">
+                <h2 className="border-b border-border bg-muted/40 px-3 py-2 text-sm font-semibold text-foreground">{days[day] ?? "Dia"}</h2>
+                <div className="divide-y divide-border">
+                  {items.map(item => <TimetableLessonRow key={`${item.slot_id}-${item.disciplina_id}`} start={item.inicio} end={item.fim} title={item.disciplina_nome || "Aula"} detail={item.sala_nome || undefined} />)}
                 </div>
               </section>
             ))}

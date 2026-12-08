@@ -6,6 +6,7 @@ import { canManageEscolaResources } from "../../../permissions";
 
 const payloadSchema = z.object({
   override: z.boolean(),
+  tipo: z.enum(['trimestral','estagio','pap','isencao','final_unica']).default('trimestral'),
   modelo_id: z.string().uuid().nullable().optional(),
 });
 
@@ -27,6 +28,8 @@ export async function GET(
   const allowed = await canManageEscolaResources(supabase, userEscolaId, user.id);
   if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
+  const { data: course } = await supabase.from("cursos").select("id").eq("escola_id", userEscolaId).eq("id", cursoId).maybeSingle();
+  if (!course) return NextResponse.json({ ok: false, error: "Curso não encontrado." }, { status: 404 });
   const { data: config } = await supabase
     .from("configuracoes_escola")
     .select("modelo_avaliacao")
@@ -35,7 +38,7 @@ export async function GET(
 
   const { data: modelos, error: modelosError } = await supabase
     .from("modelos_avaliacao")
-    .select("id, nome, curso_id, formula, regras, componentes, is_default")
+    .select("id, nome, curso_id, tipo, formula, regras, componentes, is_default")
     .eq("escola_id", userEscolaId)
     .or(`curso_id.is.null,curso_id.eq.${cursoId}`)
     .order("updated_at", { ascending: false });
@@ -44,22 +47,19 @@ export async function GET(
     return NextResponse.json({ ok: false, error: modelosError.message }, { status: 400 });
   }
 
-  const courseDefault = (modelos ?? []).find(
-    (modelo) => modelo.curso_id === cursoId && modelo.is_default
-  );
-  const globalDefault = (modelos ?? []).find((modelo) => {
-    if (!config?.modelo_avaliacao) return modelo.is_default && !modelo.curso_id;
-    return modelo.id === config.modelo_avaliacao || modelo.nome === config.modelo_avaliacao;
-  });
+  const types = ['trimestral','estagio','pap','isencao','final_unica'] as const;
+  const defaults_by_type = Object.fromEntries(types.map(tipo => {
+    const candidates = (modelos ?? []).filter(m => m.tipo === tipo);
+    const school = candidates.filter(m => !m.curso_id);
+    const configured = tipo === 'trimestral' ? school.find(m => m.id === config?.modelo_avaliacao || m.nome === config?.modelo_avaliacao) : null;
+    return [tipo, { global_default: configured ?? school.find(m => m.is_default) ?? null,
+      course_default: candidates.find(m => m.curso_id === cursoId && m.is_default) ?? null,
+      modelos: candidates }];
+  }));
+  return NextResponse.json({ ok: true, data: {
+    ...defaults_by_type.trimestral, defaults_by_type,
+  } });
 
-  return NextResponse.json({
-    ok: true,
-    data: {
-      global_default: globalDefault ?? null,
-      course_default: courseDefault ?? null,
-      modelos: modelos ?? [],
-    },
-  });
 }
 
 export async function POST(
@@ -86,84 +86,11 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "Dados inválidos." }, { status: 400 });
   }
 
-  const { override, modelo_id: modeloId } = parsed.data;
-
-  if (!override) {
-    const { error: clearError } = await supabase
-      .from("modelos_avaliacao")
-      .update({ is_default: false })
-      .eq("escola_id", userEscolaId)
-      .eq("curso_id", cursoId);
-
-    if (clearError) {
-      return NextResponse.json({ ok: false, error: clearError.message }, { status: 400 });
-    }
-
-    return NextResponse.json({ ok: true, data: { course_default: null } });
-  }
-
-  if (!modeloId) {
-    return NextResponse.json({ ok: false, error: "Modelo não informado." }, { status: 400 });
-  }
-
-  const { data: modelo, error: modeloError } = await supabase
-    .from("modelos_avaliacao")
-    .select("id, nome, curso_id, formula, regras, componentes")
-    .eq("escola_id", userEscolaId)
-    .eq("id", modeloId)
-    .maybeSingle();
-
-  if (modeloError || !modelo) {
-    return NextResponse.json({ ok: false, error: "Modelo não encontrado." }, { status: 404 });
-  }
-
-  if (modelo.curso_id && modelo.curso_id !== cursoId) {
-    return NextResponse.json({ ok: false, error: "Modelo pertence a outro curso." }, { status: 400 });
-  }
-
-  let courseModelId = modelo.id;
-  if (!modelo.curso_id) {
-    const { data: created, error: createError } = await supabase
-      .from("modelos_avaliacao")
-      .insert({
-        escola_id: userEscolaId,
-        nome: `${modelo.nome} (Curso)`,
-        curso_id: cursoId,
-        formula: modelo.formula,
-        regras: modelo.regras,
-        componentes: modelo.componentes,
-        is_default: true,
-      })
-      .select("id")
-      .single();
-
-    if (createError || !created) {
-      return NextResponse.json({ ok: false, error: createError?.message || "Falha ao clonar modelo." }, { status: 400 });
-    }
-    courseModelId = created.id;
-  }
-
-  const { error: updateError } = await supabase
-    .from("modelos_avaliacao")
-    .update({ is_default: false })
-    .eq("escola_id", userEscolaId)
-    .eq("curso_id", cursoId)
-    .neq("id", courseModelId);
-
-  if (updateError) {
-    return NextResponse.json({ ok: false, error: updateError.message }, { status: 400 });
-  }
-
-  if (modelo.curso_id) {
-    const { error: setDefaultError } = await supabase
-      .from("modelos_avaliacao")
-      .update({ is_default: true })
-      .eq("id", courseModelId)
-      .eq("escola_id", userEscolaId);
-    if (setDefaultError) {
-      return NextResponse.json({ ok: false, error: setDefaultError.message }, { status: 400 });
-    }
-  }
-
-  return NextResponse.json({ ok: true, data: { course_default_id: courseModelId } });
+  const { override, modelo_id: modeloId, tipo } = parsed.data;
+  if (override && !modeloId) return NextResponse.json({ ok: false, error: "Seleccione um modelo." }, { status: 400 });
+  const { data, error } = await (supabase as any).rpc("raa_set_model_default_v1", {
+    p_escola: userEscolaId, p_curso: cursoId, p_tipo: tipo, p_modelo: override ? modeloId : null,
+  });
+  if (error) return NextResponse.json({ ok: false, error: "Não foi possível actualizar o modelo deste tipo." }, { status: error.code === '42501' ? 403 : 409 });
+  return NextResponse.json({ ok: true, data: { course_default_id: data, tipo } });
 }

@@ -52,3 +52,44 @@ test("enrollment batch keeps unresolved scholarship distinct from confirmed no b
  const batch=intakeBatchRows(rows,"alunos","matricula");
  assert.equal(batch[0].percentagem,null);assert.equal(batch[1].percentagem,0);
 });
+
+import * as XLSX from "xlsx";
+import { detectIntakeHeader } from "../../src/lib/crm/student-intake";
+
+test("legacy workbook with row-four headers preserves column positions and requires duplicate identity review",()=>{
+ const headers=["Ordem","Nº Aluno","Nome Completo","Classe","Curso","Turno","Contacto do aluno","Género do aluno","Nº do Bilhete de Identidade","Língua\nEstrangeira","Nº Aluno"];
+ const workbook=XLSX.utils.book_new();
+ const sheet=XLSX.utils.aoa_to_sheet([["Registo escolar"],[],[],headers,[1,"00012","Aluno Exemplo","10ª DD","Curso A","Manhã","900000000","F","TESTE001","Inglês","00012"]]);
+ XLSX.utils.book_append_sheet(workbook,sheet,"Alunos");
+ const result=parseIntakeWorkbook(XLSX.write(workbook,{bookType:"xlsx",type:"buffer"}),"example.xlsx");
+ assert.equal(result.headerIndex,3);
+ assert.equal(result.rows[0].line,5);
+ assert.equal(result.rows[0].cells[1],"00012");
+ assert.equal(result.rows[0].cells[10],"00012");
+ assert.equal(result.headers[9],"Língua\nEstrangeira");
+ const mapping=suggestIntakeMapping(result.headers);
+ assert.equal(mapping.nome,2);
+ assert.equal(mapping.telefone,6);
+ assert.equal(mapping.genero,7);
+ assert.equal(mapping.bi,8);
+ assert.equal(mapping.processo,undefined);
+ assert.equal(mapping.turma,undefined);
+ assert.equal(parseIntakeWorkbook(XLSX.write(workbook,{bookType:"xlsx",type:"buffer"}),"example.xlsx",0,0).headerIndex,0);
+});
+test("header autodetection preserves existing first-row mappings and rejects ambiguous candidates",()=>{
+ const header=["Nome","BI","Classe","Turma"];
+ assert.equal(detectIntakeHeader([header,[],header]),0);
+ assert.equal(detectIntakeHeader([["Relatório"],header,[],header]),0);
+ assert.equal(detectIntakeHeader([["Relatório"],[],header]),2);
+ assert.equal(detectIntakeHeader([["Relatório"],["Nome","BI"]]),0);
+});
+
+test("Makuntima-style headers map civil data without guessing guardian or turma columns",()=>{
+ const headers=["Nome Completo","Nº Aluno","Classe","Curso","Turno","Natural de","Província de","Data da  Emissão BI","Data da Caducidade BI","Disciplina da Opção","Encarregado de Educação","Encarregado"];
+ const m=suggestIntakeMapping(headers);
+ assert.equal(m.naturalidade,5);assert.equal(m.provincia,6);assert.equal(m.documento_data_emissao,7);assert.equal(m.documento_data_validade,8);assert.equal(m.disciplina_opcional,9);
+ assert.equal(m.encarregado,undefined);assert.equal(m.turma,undefined);
+ const r=reviewIntakeRows([{line:6,cells:["Aluno Sintético","001","10ª DD","Curso A","Manhã","Benguela","Benguela","01/02/2024","01/02/2034","Opção A","A","B"]}],m,"alunos");
+ assert.ok(r[0].issues.includes("Confirmar classe e turma"));
+ assert.throws(()=>registrationRows(r));
+});

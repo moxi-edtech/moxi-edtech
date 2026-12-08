@@ -96,7 +96,8 @@ test("PR #455 e #456 coexistem no fluxo de admissão sem perder bolsa nem duplic
   const wizard = src("components/secretaria/AdmissaoWizardClient.tsx");
   assert.match(wizard, /Bolsa integral de estudo/);
   assert.match(wizard, /percentagemDesconto: 100, motivoDesconto: "Bolsa integral"/);
-  assert.match(wizard, /const canAdvance = safeUuid\(sel\.turmaId\) && safeUuid\(candidaturaId\) && !saving && !error/);
+  assert.match(wizard, /const canAdvance = Boolean\(safeUuid\(sel\.turmaId\) && safeUuid\(candidaturaId\) && selectedCompatibleTurma && cohortComplete && !saving && !error && scopeReady\)/);
+  assert.match(wizard, /if \(!canAdvance \|\| !selectedCompatibleTurma\) return;/);
   assert.match(wizard, /result\.comprovante\?\.printUrl/);
   assert.match(wizard, /router\.push\(\`\$\{secretariaBase\}\/documentos\?\$\{params\.toString\(\)\}\`\)/);
   assert.doesNotMatch(wizard, /postActionDocumentRequestRef/);

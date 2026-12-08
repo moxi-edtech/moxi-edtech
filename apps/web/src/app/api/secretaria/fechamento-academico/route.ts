@@ -6,11 +6,12 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import type { Database } from "~types/supabase";
 import { requireRoleInSchool } from "@/lib/authz";
 import { executarValidacoesFechamento } from "./validacoes/engine";
-import { assertAuthorizedClosurePreflight, approvedClosureCriticalKeys, FechamentoExecutionError, type FechamentoStoredParameters } from "@/lib/secretaria/fechamento-execution-contract";
+import { approvedClosureCriticalKeys, FechamentoExecutionError, type FechamentoStoredParameters } from "@/lib/secretaria/fechamento-execution-contract";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
 import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { inngest } from "@/inngest/client";
+import { runFechamentoOrchestration } from "@/lib/secretaria/fechamentoAcademicoOrchestrator";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -25,7 +26,6 @@ const ESTADOS = {
   FAILED: "FAILED",
 } as const;
 
-type EstadoFechamento = (typeof ESTADOS)[keyof typeof ESTADOS];
 
 const StartSchema = z.object({
   acao: z.enum(["fechar_trimestre", "fechar_ano"]),
@@ -105,218 +105,28 @@ async function getExecutorAccessToken(supabase: any) {
   return session?.access_token ?? null;
 }
 
-async function insertStep(
-  supabase: any,
-  payload: {
-    run_id: string;
-    escola_id: string;
-    executor_user_id: string;
-    etapa: EstadoFechamento;
-    status: "STARTED" | "DONE" | "FAILED";
-    contexto?: Record<string, unknown>;
-    error_message?: string | null;
-  }
-) {
-  await supabase.from("fechamento_academico_job_steps").insert({
-    run_id: payload.run_id,
-    escola_id: payload.escola_id,
-    executor_user_id: payload.executor_user_id,
-    etapa: payload.etapa,
-    status: payload.status,
-    contexto: payload.contexto ?? {},
-    error_message: payload.error_message ?? null,
-  });
-
-  await supabase.from("audit_logs").insert({
-    escola_id: payload.escola_id,
-    actor_id: payload.executor_user_id,
-    action: "FECHAMENTO_ACADEMICO_STEP",
-    entity: "fechamento_academico_jobs",
-    entity_id: payload.run_id,
-    portal: "secretaria",
-    details: {
-      etapa: payload.etapa,
-      status: payload.status,
-      ...(payload.contexto ?? {}),
-      ...(payload.error_message ? { error: payload.error_message } : {}),
-    },
-  });
-}
-
-async function setJobState(
-  supabase: any,
-  runId: string,
-  estado: EstadoFechamento,
-  patch?: Record<string, unknown>
-) {
-  await supabase
+// The synchronous path must execute the same canonical closure as Inngest.
+async function runOrchestration(params: Parameters<typeof runFechamentoOrchestration>[0]) {
+  const { supabase, escolaId, runId, executorUserId } = params;
+  const { data: claimed, error: claimError } = await supabase
     .from("fechamento_academico_jobs")
-    .update({ estado, updated_at: new Date().toISOString(), ...(patch ?? {}) })
-    .eq("run_id", runId);
-}
-
-async function runOrchestration(params: {
-  supabase: any;
-  runId: string;
-  escolaId: string;
-  executorUserId: string;
-  acao: "fechar_trimestre" | "fechar_ano";
-  anoLetivoId: string;
-  periodoLetivoId?: string;
-  turmaIds: string[];
-  matriculaIds: string[];
-  motivo?: string;
-  allowReabertoOverride?: boolean;
-  approvedCriticalKeys?: string[];
-}) {
-  const { supabase, runId, escolaId, executorUserId, acao, anoLetivoId, periodoLetivoId, turmaIds } = params;
-
-  const preflight = await executarValidacoesFechamento({
-    supabase,
-    escolaId,
-    acao,
-    anoLetivoId,
-    periodoLetivoId,
-    turmaIds,
-    runId,
-    allowReabertoOverride: params.allowReabertoOverride,
-  });
-
-  const legalSnapshotBlockers = preflight.pendencias.filter((p) => p.regra === "SNAPSHOT_LEGAL_CONFLITO");
-  if (legalSnapshotBlockers.length > 0) {
-    await setJobState(supabase, runId, ESTADOS.FAILED, {
-      finished_at: new Date().toISOString(),
-      errors: legalSnapshotBlockers.map((p) => ({ stage: ESTADOS.PENDING_VALIDATION, matricula_id: p.matricula_id, error: p.mensagem })),
-      relatorio_preflight: preflight,
-    });
-    throw new Error("Snapshot legal já congelado para uma ou mais matrículas. Reabertura auditada é obrigatória.");
+    .update({ started_at: new Date().toISOString() })
+    .eq("escola_id", escolaId).eq("run_id", runId)
+    .eq("executor_user_id", executorUserId).eq("estado", ESTADOS.PENDING_VALIDATION)
+    .is("started_at", null).select("run_id").maybeSingle();
+  if (claimError) throw claimError;
+  if (!claimed) throw new Error("Outro executor já iniciou o fecho.");
+  try {
+    return await runFechamentoOrchestration(params);
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : "Não foi possível concluir o fecho.";
+    const { error: stateError } = await supabase.from("fechamento_academico_jobs")
+      .update({ estado: ESTADOS.FAILED, finished_at: new Date().toISOString(),
+        errors: [{ stage: "EXECUTION", error: message }] })
+      .eq("escola_id", escolaId).eq("run_id", runId).neq("estado", ESTADOS.DONE);
+    if (stateError) console.error("ACADEMIC_CLOSURE_STATE_WRITE_FAILED", stateError.code);
+    throw cause;
   }
-
-  assertAuthorizedClosurePreflight(preflight, params.approvedCriticalKeys);
-
-  let finalMatriculaIds = [...params.matriculaIds];
-
-  // 1. Fechar Período Acadêmico
-  await setJobState(supabase, runId, ESTADOS.CLOSING_PERIOD);
-  await insertStep(supabase, {
-    run_id: runId,
-    escola_id: escolaId,
-    executor_user_id: executorUserId,
-    etapa: ESTADOS.CLOSING_PERIOD,
-    status: "STARTED",
-    contexto: { turma_ids: turmaIds, periodo_letivo_id: periodoLetivoId ?? null },
-  });
-
-  const fechamentoErrors: any[] = [];
-  if (acao === "fechar_trimestre") {
-    if (!periodoLetivoId) throw new Error("periodo_letivo_id é obrigatório para fechar_trimestre.");
-    for (const turmaId of turmaIds) {
-      const { error } = await supabase.rpc("fechar_periodo_academico", {
-        p_escola_id: escolaId,
-        p_turma_id: turmaId,
-        p_periodo_letivo_id: periodoLetivoId,
-      });
-      if (error) fechamentoErrors.push({ stage: ESTADOS.CLOSING_PERIOD, turma_id: turmaId, error: error.message });
-    }
-  }
-
-  await insertStep(supabase, {
-    run_id: runId,
-    escola_id: escolaId,
-    executor_user_id: executorUserId,
-    etapa: ESTADOS.CLOSING_PERIOD,
-    status: fechamentoErrors.length > 0 ? "FAILED" : "DONE",
-    contexto: { failed_turmas: fechamentoErrors.length },
-  });
-
-  // 2. Finalizar Matrículas
-  await setJobState(supabase, runId, ESTADOS.FINALIZING_ENROLLMENTS);
-  await insertStep(supabase, {
-    run_id: runId,
-    escola_id: escolaId,
-    executor_user_id: executorUserId,
-    etapa: ESTADOS.FINALIZING_ENROLLMENTS,
-    status: "STARTED",
-  });
-
-  if (finalMatriculaIds.length === 0) {
-    const { data: anoRow } = await supabase.from("anos_letivos").select("ano").eq("id", anoLetivoId).single();
-    let q = supabase.from("matriculas").select("id").eq("escola_id", escolaId).eq("ano_letivo", anoRow?.ano ?? -1);
-    if (turmaIds.length > 0) q = q.in("turma_id", turmaIds);
-    const { data: mats } = await q;
-    finalMatriculaIds = (mats ?? []).map((m: any) => m.id);
-  }
-
-  const finalizeErrors: any[] = [];
-  for (const mid of finalMatriculaIds) {
-    const { error } = await supabase.rpc("finalizar_matricula_blindada", {
-      p_escola_id: escolaId,
-      p_matricula_id: mid,
-      p_motivo: params.motivo ?? "Fechamento automático.",
-    });
-    if (error) finalizeErrors.push({ stage: ESTADOS.FINALIZING_ENROLLMENTS, matricula_id: mid, error: error.message });
-  }
-
-  await insertStep(supabase, {
-    run_id: runId,
-    escola_id: escolaId,
-    executor_user_id: executorUserId,
-    etapa: ESTADOS.FINALIZING_ENROLLMENTS,
-    status: finalizeErrors.length > 0 ? "FAILED" : "DONE",
-  });
-
-  // 3. Gerar Histórico e Congelar
-  await setJobState(supabase, runId, ESTADOS.GENERATING_HISTORY);
-  const historyErrors: any[] = [];
-  for (const mid of finalMatriculaIds) {
-    const { error } = await supabase.rpc("gerar_historico_anual", { p_matricula_id: mid });
-    if (error) historyErrors.push({ stage: ESTADOS.GENERATING_HISTORY, matricula_id: mid, error: error.message });
-  }
-
-  if (historyErrors.length === 0 && finalMatriculaIds.length > 0) {
-    await supabase.rpc("historico_set_snapshot_state", {
-      p_escola_id: escolaId,
-      p_matricula_ids: finalMatriculaIds,
-      p_ano_letivo_id: anoLetivoId,
-      p_novo_estado: "fechado",
-      p_run_id: runId,
-    });
-  }
-
-  // 4. Abrir Próximo Período
-  await setJobState(supabase, runId, ESTADOS.OPENING_NEXT_PERIOD);
-  if (acao === "fechar_trimestre" && periodoLetivoId) {
-    const [{ data: curr, error: currentError },
-      { data: ano, error: yearError }] = await Promise.all([
-      supabase.from("periodos_letivos")
-        .select("numero,tipo").eq("escola_id", escolaId)
-        .eq("ano_letivo_id", anoLetivoId).eq("id", periodoLetivoId).single(),
-      supabase.from("anos_letivos")
-        .select("ano").eq("escola_id", escolaId).eq("id", anoLetivoId).single(),
-    ]);
-    if (currentError || yearError || !curr || !ano) {
-      throw currentError ?? yearError ?? new Error("Período ou ano académico não encontrado.");
-    }
-    // MED terms have independent, auditable grade deadlines. Closing one
-    // term must not silently clear the lock on the following term.
-    if (ano.ano < 2026) {
-      const { error: nextLockError } = await supabase.from("periodos_letivos")
-        .update({ trava_notas_em: null })
-        .eq("escola_id", escolaId).eq("ano_letivo_id", anoLetivoId)
-        .eq("tipo", curr.tipo).eq("numero", (curr.numero || 0) + 1);
-      if (nextLockError) throw nextLockError;
-    }
-  }
-
-  const allErrors = [...fechamentoErrors, ...finalizeErrors, ...historyErrors];
-  const success = allErrors.length === 0;
-  await setJobState(supabase, runId, success ? ESTADOS.DONE : ESTADOS.FAILED, {
-    finished_at: new Date().toISOString(),
-    errors: allErrors,
-    matricula_ids: finalMatriculaIds
-  });
-
-  return { failed: !success, errors: allErrors };
 }
 
 export async function POST(req: Request) {
@@ -465,6 +275,7 @@ export async function POST(req: Request) {
       supabase, runId, escolaId, executorUserId: user.id, acao: payload.data.acao,
       anoLetivoId: payload.data.ano_letivo_id, periodoLetivoId: payload.data.periodo_letivo_id,
       turmaIds: payload.data.turma_ids ?? [], matriculaIds: payload.data.matricula_ids ?? [],
+      motivo: payload.data.motivo,
       allowReabertoOverride: payload.data.permitir_reaberto_override,
       approvedCriticalKeys,
     });

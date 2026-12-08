@@ -4,6 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Check, Loader2, Plus, Search, Trash2, X } from "lucide-react";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
+import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
+import {
+  choicesMatch,
+  cohortGroupLabel,
+  cohortGroupsForClass,
+  initialCohortChoices,
+  parseCohortChoices,
+  validCohortChoices,
+  type CohortChoices,
+} from "@/lib/admission/curricular-cohort";
 import type { TurmaItem } from "~/types/turmas";
 
 type CurriculumItem = {
@@ -14,11 +24,23 @@ type CurriculumItem = {
   carga_horaria?: number | null;
   carga_horaria_semanal?: number | null;
   obrigatoria?: boolean;
+  classificacao?: string | null;
+  grupo_opcao_turma?: string | null;
 };
 
 type CurriculumScope = {
   curso_id: string;
   classe_id: string;
+  curriculo_id?: string | null;
+  ano_letivo_id?: string | null;
+};
+
+type ClassTurma = {
+  id: string;
+  nome: string | null;
+  turno: string | null;
+  opcoes_curriculares_turma: Record<string, string>;
+  group_offerings: Record<string, string[]>;
 };
 
 function resolveCargaHorariaSemanal(item: CurriculumItem) {
@@ -44,6 +66,13 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
   const [items, setItems] = useState<CurriculumItem[]>([]);
   const [available, setAvailable] = useState<CurriculumItem[]>([]);
   const [curriculumScope, setCurriculumScope] = useState<CurriculumScope | null>(null);
+  const [classTurmas, setClassTurmas] = useState<ClassTurma[]>([]);
+  const [cohortSupported, setCohortSupported] = useState(false);
+  const [choiceDrafts, setChoiceDrafts] = useState<Record<string, CohortChoices>>({});
+  const [choiceReview, setChoiceReview] = useState<Record<string, boolean>>({});
+  const [choiceSaving, setChoiceSaving] = useState<string | null>(null);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  const [choiceEditorOpen, setChoiceEditorOpen] = useState(false);
   const [isDraft, setIsDraft] = useState(false);
   const [selected, setSelected] = useState("");
   const [search, setSearch] = useState("");
@@ -67,14 +96,33 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
       const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, { cache: "no-store" });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível carregar o currículo.");
-      setItems(json.items ?? []);
+      const nextItems: CurriculumItem[] = json.items ?? [];
+      const classeId = json?.turma?.classe_id ?? json?.classe_id ?? null;
+      const nextGroups = classeId ? cohortGroupsForClass(nextItems, classeId) : [];
+      const nextTurmas: ClassTurma[] = json.turmas ?? [];
+      setItems(nextItems);
       setAvailable(json.available ?? []);
       setCurriculumScope(
         json?.turma?.curso_id && json?.turma?.classe_id
-          ? { curso_id: json.turma.curso_id, classe_id: json.turma.classe_id }
+          ? {
+              curso_id: json.turma.curso_id,
+              classe_id: json.turma.classe_id,
+              curriculo_id: json?.curriculum?.id ?? null,
+              ano_letivo_id: json?.ano_letivo_id ?? null,
+            }
           : null,
       );
       setIsDraft(Boolean(json.is_draft));
+      setCohortSupported(Boolean(json.cohort_supported));
+      setClassTurmas(nextTurmas);
+      setChoiceDrafts(Object.fromEntries(
+        nextTurmas.map((row) => [
+          row.id,
+          initialCohortChoices(nextGroups, parseCohortChoices(row.opcoes_curriculares_turma ?? {})),
+        ]),
+      ));
+      setChoiceReview({});
+      setChoiceError(null);
       setSelected("");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Não foi possível carregar o currículo.";
@@ -87,6 +135,11 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
   }, [escolaId, isOpen, turma.id]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const groups = useMemo(
+    () => (curriculumScope ? cohortGroupsForClass(items, curriculumScope.classe_id) : []),
+    [items, curriculumScope],
+  );
 
   const openDisciplineEditor = async (item: CurriculumItem) => {
     const cursoId = curriculumScope?.curso_id ?? turma.curso_id;
@@ -110,6 +163,8 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
         periodo_mode: source.periodos_ativos?.length ? "custom" : "ano",
         carga_horaria_semanal: Number(source.carga_horaria_semanal ?? source.carga_horaria ?? 0),
         classificacao: source.classificacao ?? (source.tipo === "core" ? "core" : "complementar"),
+
+        grupo_opcao_turma: source.grupo_opcao_turma ?? null,
         entra_no_horario: source.entra_no_horario ?? true,
         is_avaliavel: source.is_avaliavel ?? true,
         conta_para_media_med: source.conta_para_media_med ?? true,
@@ -139,6 +194,7 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
         carga_horaria_semanal: payload.carga_horaria_semanal,
         carga_horaria: payload.carga_horaria_semanal,
         classificacao: payload.classificacao,
+        grupo_opcao_turma: payload.grupo_opcao_turma,
         is_avaliavel: payload.is_avaliavel,
         conta_para_media_med: payload.conta_para_media_med,
         area: payload.area ?? null,
@@ -202,7 +258,11 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
     try {
       const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "apply" }) });
       const json = await response.json().catch(() => null);
-      if (!response.ok || !json?.ok) throw new Error(json?.error || "O currículo não passou na validação.");
+      if (!response.ok || !json?.ok) {
+        if (json?.code === "CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID") throw new Error("Defina a escolha de todas as turmas antes de aplicar.");
+        if (json?.code === "CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED") throw new Error("Esta classe já tem ofertas antigas de outra alternativa. É necessária uma revisão antes de aplicar.");
+        throw new Error(json?.error || "O currículo não passou na validação.");
+      }
       await load();
       onUpdated?.();
       success("Currículo aplicado", "A mesma matriz foi sincronizada em todas as turmas desta classe.");
@@ -214,12 +274,129 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
     } finally { setSaving(false); }
   };
 
+  const saveTurmaChoice = async (row: ClassTurma) => {
+    const choices = choiceDrafts[row.id] ?? {};
+    if (!validCohortChoices(groups, choices)) {
+      setChoiceError("Escolha uma alternativa para cada grupo antes de guardar.");
+      return;
+    }
+    if (!curriculumScope?.curriculo_id) {
+      setChoiceError("Actualize o currículo e tente novamente.");
+      return;
+    }
+    setChoiceSaving(row.id);
+    setChoiceError(null);
+    try {
+      const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set_turma_choice",
+          turma_id: row.id,
+          curriculum_id: curriculumScope.curriculo_id,
+          choices,
+        }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok) {
+        if (json?.code === "CURRICULAR_COHORT_SCHEMA_UNAVAILABLE") throw new Error("A configuração de escolhas por turma ainda não está disponível neste ambiente.");
+        if (json?.code === "CURRICULO_CHANGED") throw new Error("O currículo mudou. Actualize e tente novamente.");
+        if (json?.code === "CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED") {
+          setChoiceReview((prev) => ({ ...prev, [row.id]: true }));
+          throw new Error("A escolha não foi alterada. Reveja as disciplinas já existentes nesta turma.");
+        }
+        throw new Error(json?.error || "Não foi possível guardar a escolha.");
+      }
+      const requiresReview = Boolean(json.requires_review);
+      if (requiresReview) throw new Error("A escolha exige revisão. Actualize as disciplinas antes de continuar.");
+      setClassTurmas((prev) => prev.map((entry) => entry.id === row.id ? { ...entry, opcoes_curriculares_turma: choices } : entry));
+      setChoiceReview((prev) => ({ ...prev, [row.id]: false }));
+      onUpdated?.();
+      success("Escolha guardada", "A alternativa desta turma foi actualizada.");
+      if (!isDraft) await syncChoices();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Não foi possível guardar a escolha.";
+      setChoiceError(message);
+      toastError("Escolha da turma", message);
+    } finally {
+      setChoiceSaving(null);
+    }
+  };
+
+  const syncChoices = async () => {
+    try {
+      const response = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/curriculo/classe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync_choices" }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.ok) {
+        if (json?.code === "CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED") throw new Error("A turma já tem ofertas de outra alternativa. É necessária revisão.");
+        throw new Error(json?.error || "Não foi possível sincronizar a escolha.");
+      }
+      await load();
+      onUpdated?.();
+      success("Escolha sincronizada", "As ofertas desta classe foram actualizadas.");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Não foi possível sincronizar a escolha.";
+      setChoiceError(message);
+      toastError("Sincronização", message);
+    }
+  };
+
+  const setChoiceDraft = (turmaId: string, group: string, disciplinaId: string) => {
+    setChoiceDrafts((prev) => ({
+      ...prev,
+      [turmaId]: { ...(prev[turmaId] ?? {}), [group]: disciplinaId },
+    }));
+    setChoiceReview((prev) => ({ ...prev, [turmaId]: false }));
+  };
+
+  const applyBlockedReason = useMemo(() => {
+    if (groups.length === 0) return null;
+    const pending = classTurmas.some((row) => {
+      const stored = parseCohortChoices(row.opcoes_curriculares_turma ?? {});
+      return stored === null || !validCohortChoices(groups, stored);
+    });
+    if (pending) return "Defina a escolha de todas as turmas antes de aplicar.";
+    const dirty = classTurmas.some((row) => {
+      const stored = parseCohortChoices(row.opcoes_curriculares_turma ?? {}) ?? {};
+      return !choicesMatch(stored, choiceDrafts[row.id] ?? {});
+    });
+    if (dirty) return "Guarde as escolhas das turmas antes de aplicar.";
+    if (classTurmas.some((row) => choiceReview[row.id])) return "Esta classe já tem ofertas antigas de outra alternativa. É necessária uma revisão antes de aplicar.";
+    return null;
+  }, [classTurmas, choiceDrafts, choiceReview, groups]);
+
+  const renderCurriculumItem = (item: CurriculumItem) => {
+    const cargaHorariaSemanal = resolveCargaHorariaSemanal(item);
+    return (
+      <div key={item.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="rounded-lg bg-green-50 p-2 text-klasse-green dark:text-klasse-green-300"><BookOpen size={15} /></span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-foreground">{item.nome}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {cargaHorariaSemanal ? `${cargaHorariaSemanal}h/semana` : "Carga horária não definida"} ·{" "}
+              {item.grupo_opcao_turma ? `${cohortGroupLabel(item.grupo_opcao_turma)} · alternativa` : item.obrigatoria === false ? "Optativa" : "Obrigatória"}
+            </p>
+          </div>
+        </div>
+        <div className="ml-3 flex items-center gap-1">
+          <button type="button" disabled={saving || editingLoading} onClick={() => void openDisciplineEditor(item)} className="rounded-lg px-2 py-1.5 text-xs font-semibold text-klasse-green dark:text-klasse-green-300 hover:bg-green-50 disabled:opacity-50">Configurar</button>
+          <button type="button" disabled={saving || editingLoading} onClick={() => void handleRemove(item)} className="rounded-lg p-2 text-muted-foreground hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50" title="Remover disciplina" aria-label={`Remover ${item.nome}`}><Trash2 size={15} /></button>
+        </div>
+      </div>
+    );
+  };
+
   const handleRemove = async (item: CurriculumItem) => {
     confirmOpenRef.current = true;
     try {
       const confirmed = await confirm({
-        title: "Remover disciplina da turma?",
-        message: `A disciplina “${item.nome}” será removida somente desta turma. Esta ação não altera o currículo base da escola.`,
+        title: "Remover disciplina da classe?",
+        message: `A disciplina “${item.nome}” será removida do currículo da classe. Ao aplicar as alterações, todas as turmas desta classe serão afectadas.`,
         confirmLabel: "Remover disciplina",
         cancelLabel: "Manter disciplina",
         variant: "danger",
@@ -231,6 +408,9 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
   };
 
   if (!isOpen) return null;
+
+  const commonItems = items.filter((item) => !item.grupo_opcao_turma && item.classificacao !== "optativa");
+  const individualOptionals = items.filter((item) => !item.grupo_opcao_turma && item.classificacao === "optativa");
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/60 p-4 backdrop-blur-xs">
@@ -249,7 +429,7 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
         </header>
 
         <div className="grid grid-cols-2 border-b border-border bg-card text-center text-xs">
-          <div className="border-r border-border p-3"><strong className="block text-lg text-foreground">{items.length}</strong><span className="text-muted-foreground">disciplinas ativas</span></div>
+          <div className="border-r border-border p-3"><strong className="block text-lg text-foreground">{items.length}</strong><span className="text-muted-foreground">disciplinas activas</span></div>
           <div className="p-3"><strong className="block text-lg text-klasse-green dark:text-klasse-green-300">{available.length}</strong><span className="text-muted-foreground">opções no catálogo</span></div>
         </div>
 
@@ -257,18 +437,103 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
           {loadError ? <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-center"><p className="text-sm font-semibold text-rose-800">{errorKind === "load" ? "Não foi possível carregar o currículo." : "Não foi possível atualizar o currículo."}</p><p className="mt-1 text-xs text-rose-700">{loadError}</p><button type="button" onClick={() => void load()} disabled={loading} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"><Loader2 size={13} className={loading ? "animate-spin" : "hidden"} />Tentar novamente</button></div> : loading ? <div className="flex h-48 items-center justify-center text-muted-foreground"><Loader2 className="animate-spin text-klasse-gold-700 dark:text-klasse-gold-300" /></div> : (
             <>
               <section>
-                <div className="mb-2 flex items-center justify-between"><div><h3 className="text-sm font-bold text-foreground">Disciplinas da classe</h3><p className="text-[11px] text-muted-foreground">A mesma composição será usada por todas as turmas desta classe.</p></div>{isDraft && <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">Rascunho</span>}</div>
-                {items.length === 0 ? <p className="rounded-xl border border-dashed border-border p-5 text-center text-xs text-muted-foreground">Nenhuma disciplina configurada para esta turma.</p> : <div className="space-y-2">
-                  {items.map((item) => {
-                    const cargaHorariaSemanal = resolveCargaHorariaSemanal(item);
-                    return <div key={item.id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-3"><span className="rounded-lg bg-green-50 p-2 text-klasse-green dark:text-klasse-green-300"><BookOpen size={15} /></span><div className="min-w-0"><p className="truncate text-sm font-semibold text-foreground">{item.nome}</p><p className="text-[11px] text-muted-foreground">{cargaHorariaSemanal ? `${cargaHorariaSemanal}h/semana` : "Carga horária não definida"} · {item.obrigatoria === false ? "Optativa" : "Obrigatória"}</p></div></div>
-                    <div className="ml-3 flex items-center gap-1"><button type="button" disabled={saving || editingLoading} onClick={() => void openDisciplineEditor(item)} className="rounded-lg px-2 py-1.5 text-xs font-semibold text-klasse-green dark:text-klasse-green-300 hover:bg-green-50 disabled:opacity-50">Configurar</button><button type="button" disabled={saving || editingLoading} onClick={() => void handleRemove(item)} className="rounded-lg p-2 text-muted-foreground hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50" title="Remover disciplina" aria-label={`Remover ${item.nome}`}><Trash2 size={15} /></button></div>
-                  </div>})}
+                <div className="mb-2 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-foreground">Disciplinas da classe</h3>
+                    <p className="text-[11px] text-muted-foreground">A mesma composição será usada por todas as turmas desta classe.</p>
+                  </div>
+                  {isDraft && <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700">Rascunho</span>}
+                </div>
+                {items.length === 0 ? <p className="rounded-xl border border-dashed border-border p-5 text-center text-xs text-muted-foreground">Nenhuma disciplina configurada para esta turma.</p> : <div className="space-y-3">
+                  {commonItems.length > 0 && <div><p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Disciplinas comuns</p><div className="space-y-2">{commonItems.map(renderCurriculumItem)}</div></div>}
+                  {groups.map((group) => {
+                    const groupItems = items.filter((item) => item.grupo_opcao_turma === group.key);
+                    return <div key={group.key}><p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{cohortGroupLabel(group.key)} · Escolha da turma</p><div className="space-y-2">{groupItems.map(renderCurriculumItem)}</div></div>;
+                  })}
+                  {individualOptionals.length > 0 && <div><p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Optativas individuais</p><div className="space-y-2">{individualOptionals.map(renderCurriculumItem)}</div></div>}
                 </div>}
+                {cohortSupported && items.filter((item) => item.disciplina_id).length >= 2 && (
+                  <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-dashed border-border p-3">
+                    <p className="text-[11px] text-muted-foreground">Para Inglês/Francês, crie uma escolha da turma com as duas alternativas.</p>
+                    <button type="button" onClick={() => setChoiceEditorOpen(true)} className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted">Criar escolha da turma</button>
+                  </div>
+                )}
+                {!groups.length && <p className="mt-3 text-[11px] text-muted-foreground">Sem escolhas de turma: a composição é comum a todas as turmas.</p>}
               </section>
 
-              {editingDiscipline && <section className="rounded-xl border border-klasse-green/20 bg-klasse-green/5 p-4"><div className="mb-3 flex items-center justify-between"><div><h3 className="text-sm font-bold text-foreground">Configurar disciplina</h3><p className="text-[11px] text-muted-foreground">Esta edição altera a definição no currículo base, não apenas a composição desta turma.</p></div><button type="button" onClick={() => setEditingDiscipline(null)} className="text-xs font-semibold text-muted-foreground hover:text-foreground">Voltar à lista</button></div><DisciplinaModal escolaId={escolaId ?? undefined} embedded open mode="edit" initial={editingDiscipline} existingCodes={[]} existingNames={[]} classOptions={[]} onClose={() => setEditingDiscipline(null)} onSave={saveDisciplineDefinition} /></section>}
+              {editingDiscipline && <section className="rounded-xl border border-klasse-green/20 bg-klasse-green/5 p-4"><div className="mb-3 flex items-center justify-between"><div><h3 className="text-sm font-bold text-foreground">Configurar disciplina</h3><p className="text-[11px] text-muted-foreground">Esta edição altera a definição no currículo base, não apenas a composição desta turma.</p></div><button type="button" onClick={() => setEditingDiscipline(null)} className="text-xs font-semibold text-muted-foreground hover:text-foreground">Voltar à lista</button></div><DisciplinaModal escolaId={escolaId ?? undefined} embedded open mode="edit" initial={editingDiscipline} existingCodes={[]} existingNames={[]} existingDisciplines={items.filter((item) => item.disciplina_id).map((item) => ({ id: item.id, catalogId: item.disciplina_id ?? undefined, nome: item.nome, grupo_opcao_turma: item.grupo_opcao_turma ?? null }))} classOptions={[]} onClose={() => setEditingDiscipline(null)} onSave={saveDisciplineDefinition} /></section>}
+
+              {choiceEditorOpen && curriculumScope && (
+                <CurricularChoiceEditor
+                  subjects={items.filter((item) => item.disciplina_id).map((item) => ({ id: item.disciplina_id as string, nome: item.nome, grupo_opcao_turma: item.grupo_opcao_turma ?? null }))}
+                  onClose={() => setChoiceEditorOpen(false)}
+                  onSave={async (group, ids) => {
+                    if (!curriculumScope.curriculo_id || !curriculumScope.ano_letivo_id) throw new Error("Actualize o currículo e tente novamente.");
+                    const response = await fetch(`/api/escolas/${escolaId}/disciplinas`, {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        cursoId: curriculumScope.curso_id,
+                        classeId: curriculumScope.classe_id,
+                        anoLetivoId: curriculumScope.ano_letivo_id,
+                        curriculoId: curriculumScope.curriculo_id,
+                        group,
+                        disciplinaIds: ids,
+                      }),
+                    });
+                    const json = await response.json().catch(() => null);
+                    if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível guardar a escolha.");
+                    await load();
+                    onUpdated?.();
+                    success("Escolha criada", "Agora defina a alternativa de cada turma.");
+                  }}
+                />
+              )}
+
+              {cohortSupported && groups.length > 0 && (
+                <section className="rounded-xl border border-border bg-muted/60 p-4">
+                  <h3 className="text-sm font-bold text-foreground">Escolha da turma</h3>
+                  <p className="mb-3 text-[11px] text-muted-foreground">Cada turma escolhe uma alternativa. As restantes disciplinas são comuns a toda a classe.</p>
+                  {classTurmas.length === 0 ? <p className="text-xs text-muted-foreground">Ainda não há turmas nesta classe.</p> : <div className="space-y-3">
+                    {classTurmas.map((row) => {
+                      const draft = choiceDrafts[row.id] ?? {};
+                      const stored = parseCohortChoices(row.opcoes_curriculares_turma ?? {}) ?? {};
+                      const dirty = !choicesMatch(stored, draft);
+                      const valid = validCohortChoices(groups, draft);
+                      const review = Boolean(choiceReview[row.id]) || groups.some((group) => {
+                        const offered = row.group_offerings[group.key] ?? [];
+                        return offered.some((id) => id !== draft[group.key]);
+                      });
+                      return (
+                        <div key={row.id} className="rounded-xl border border-border bg-card p-3">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-foreground">{row.nome ?? "Turma sem nome"}{row.turno ? ` · ${row.turno}` : ""}</p>
+                            <button type="button" disabled={!valid || !dirty || choiceSaving === row.id} onClick={() => void saveTurmaChoice(row)} className="rounded-lg bg-klasse-green px-3 py-1.5 text-xs font-bold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50">{choiceSaving === row.id ? "A guardar…" : "Guardar escolha"}</button>
+                          </div>
+                          <div className="space-y-2">
+                            {groups.map((group) => (
+                              <fieldset key={group.key}>
+                                <legend className="text-[11px] font-semibold text-muted-foreground">{cohortGroupLabel(group.key)}</legend>
+                                <div className="flex flex-wrap gap-3">
+                                  {group.options.map((option) => (
+                                    <label key={option.id} className="inline-flex items-center gap-2 text-xs text-foreground">
+                                      <input type="radio" name={`${row.id}:${group.key}`} checked={draft[group.key] === option.id} onChange={() => setChoiceDraft(row.id, group.key, option.id)} disabled={choiceSaving === row.id} className="accent-emerald-600" />
+                                      {option.nome}
+                                    </label>
+                                  ))}
+                                </div>
+                                {!draft[group.key] && <p className="mt-1 text-[11px] text-amber-700">Escolha pendente.</p>}
+                              </fieldset>
+                            ))}
+                          </div>
+                          {review && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-[11px] text-amber-800">Esta turma já tem ofertas de outra alternativa. A escolha será guardada, mas a aplicação exigirá revisão.</p>}
+                        </div>
+                      );
+                    })}
+                  </div>}
+                  {choiceError && <p role="alert" className="mt-2 text-xs text-rose-700">{choiceError}</p>}
+                </section>
+              )}
 
               <section className="rounded-xl border border-border bg-muted/60 p-4">
                 <h3 className="mb-3 text-sm font-bold text-foreground">Adicionar ao currículo da classe</h3>
@@ -280,7 +545,10 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
           )}
         </main>
 
-        <footer className="flex items-center justify-between border-t border-border bg-muted/50 p-4"><p className="max-w-md text-[11px] text-muted-foreground">{isDraft ? "As alterações ainda não foram aplicadas às turmas." : "Currículo publicado e partilhado pelas turmas da classe."}</p><div className="flex gap-2"><button type="button" onClick={onClose} className="rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">Fechar</button>{isDraft && <button type="button" onClick={() => void applyToAllTurmas()} disabled={saving} className="rounded-xl bg-klasse-green px-4 py-2 text-sm font-bold text-white hover:brightness-95 disabled:opacity-50">Aplicar a todas as turmas</button>}</div></footer>
+        <footer className="flex items-center justify-between border-t border-border bg-muted/50 p-4">
+          <p className="max-w-md text-[11px] text-muted-foreground">{applyBlockedReason ?? (isDraft ? "As alterações ainda não foram aplicadas às turmas." : "Currículo publicado e partilhado pelas turmas da classe.")}</p>
+          <div className="flex gap-2"><button type="button" onClick={onClose} className="rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">Fechar</button>{isDraft && <button type="button" onClick={() => void applyToAllTurmas()} disabled={saving || Boolean(applyBlockedReason)} title={applyBlockedReason ?? undefined} className="rounded-xl bg-klasse-green px-4 py-2 text-sm font-bold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50">Aplicar a todas as turmas</button>}</div>
+        </footer>
       </div>
     </div>
   );

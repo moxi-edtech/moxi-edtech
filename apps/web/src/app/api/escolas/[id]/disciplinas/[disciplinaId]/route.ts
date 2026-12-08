@@ -72,6 +72,7 @@ export async function PUT(
       ordem: z.number().int().nullable().optional(),
       carga_horaria_semanal: z.number().int().positive().nullable().optional(),
       classificacao: z.enum(['core', 'complementar', 'optativa']).nullable().optional(),
+      grupo_opcao_turma: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).nullable().optional(),
       periodos_ativos: z.array(z.number().int()).nullable().optional(),
       entra_no_horario: z.boolean().nullable().optional(),
       avaliacao_mode: z.enum(['inherit_school', 'custom', 'inherit_disciplina']).nullable().optional(),
@@ -87,7 +88,7 @@ export async function PUT(
 
     const { data: cmRow } = await (supabase as any)
       .from('curso_matriz')
-      .select('id, disciplina_id, classe_id, curso_id, obrigatoria, carga_horaria, ordem, curso_curriculo_id, curriculo:curso_curriculos(id,status,curso_id,ano_letivo_id,version), carga_horaria_semanal, classificacao, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id, conta_para_media_med')
+      .select('id, disciplina_id, classe_id, curso_id, obrigatoria, carga_horaria, ordem, curso_curriculo_id, curriculo:curso_curriculos(id,status,curso_id,ano_letivo_id,version), carga_horaria_semanal, classificacao, grupo_opcao_turma, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id, conta_para_media_med')
       .eq('escola_id', resolvedEscolaId)
       .eq('id', disciplinaId)
       .maybeSingle();
@@ -175,7 +176,16 @@ export async function PUT(
       if (parsed.data.conta_para_media_med !== undefined) {
         matrizUpdates.conta_para_media_med = parsed.data.conta_para_media_med;
       }
-      if (parsed.data.classificacao !== undefined) matrizUpdates.classificacao = parsed.data.classificacao;
+      if (parsed.data.classificacao !== undefined) {
+        matrizUpdates.classificacao = parsed.data.classificacao;
+        if (parsed.data.classificacao === 'core') matrizUpdates.obrigatoria = true;
+        if (parsed.data.classificacao === 'optativa') matrizUpdates.obrigatoria = false;
+      }
+      if (parsed.data.grupo_opcao_turma !== undefined) matrizUpdates.grupo_opcao_turma = parsed.data.grupo_opcao_turma;
+      if (parsed.data.grupo_opcao_turma) {
+        matrizUpdates.classificacao = 'optativa';
+        matrizUpdates.obrigatoria = false;
+      }
       if (parsed.data.periodos_ativos !== undefined) matrizUpdates.periodos_ativos = parsed.data.periodos_ativos;
       if (parsed.data.entra_no_horario !== undefined) matrizUpdates.entra_no_horario = parsed.data.entra_no_horario;
       if (parsed.data.avaliacao_mode !== undefined) matrizUpdates.avaliacao_mode = parsed.data.avaliacao_mode;

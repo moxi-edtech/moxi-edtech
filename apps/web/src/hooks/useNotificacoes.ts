@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePageVisible } from "@/hooks/usePageVisible";
 import { createClient } from "@/lib/supabase/client";
 
 export type Prioridade = "info" | "aviso" | "urgente";
@@ -54,24 +55,26 @@ const isAbortLikeError = (error: unknown) => {
 
 export function useNotificacoes(): UseNotificacoesReturn {
   const supabase = useMemo(() => createClient(), []);
+  const pageVisible = usePageVisible();
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
-  const retryTimerRef = useRef<number | null>(null);
+  const activeUserRef = useRef<string | null>(null);
+  const inFlight = useRef<AbortController | null>(null);
+  const retryAfter = useRef(0);
   const failuresRef = useRef(0);
   const [notificacoes, setNotificacoes] = useState<Notificacao[]>([]);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
 
   const fetchNotificacoes = useCallback(async () => {
-    if (!userId) {
+    if (!userId || activeUserRef.current !== userId) {
       setLoading(false);
       return;
     }
-
-    if (retryTimerRef.current) {
-      window.clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
-
+    if (document.visibilityState !== "visible" || !navigator.onLine ||
+        inFlight.current || Date.now() < retryAfter.current) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    const deadline = window.setTimeout(() => controller.abort(), 15_000);
     try {
       const { data, error } = await supabase
         .from("notificacoes")
@@ -81,60 +84,83 @@ export function useNotificacoes(): UseNotificacoesReturn {
         .eq("destinatario_id", userId)
         .eq("arquivada", false)
         .order("created_at", { ascending: false })
-        .limit(50);
+        .limit(50)
+        .abortSignal(controller.signal);
 
       if (error) {
         throw error;
       }
 
+      if (activeUserRef.current !== userId || inFlight.current !== controller || controller.signal.aborted) return;
       failuresRef.current = 0;
+      retryAfter.current = 0;
       setNotificacoes((data ?? []) as Notificacao[]);
-      setLoading(false);
     } catch (error) {
+      if (activeUserRef.current !== userId || inFlight.current !== controller) return;
       failuresRef.current += 1;
-      setLoading(false);
-
-      const retryMs = Math.min(30_000, 1_000 * 2 ** Math.min(failuresRef.current, 5));
-      console.warn("[useNotificacoes] fetch error; retrying", { retryMs, error });
-
-      retryTimerRef.current = window.setTimeout(() => {
-        void fetchNotificacoes();
-      }, retryMs);
+      const retryMs = Math.min(300_000, 60_000 * 2 ** Math.min(failuresRef.current - 1, 3));
+      retryAfter.current = Date.now() + retryMs;
+      // No immediate retry loop; the next visible poll will retry.
+      console.warn("[useNotificacoes] fetch deferred", { retryMs });
+    } finally {
+      window.clearTimeout(deadline);
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        setLoading(false);
+      }
     }
   }, [supabase, userId]);
 
   useEffect(() => {
-    let active = true;
-    const loadUser = async () => {
-      const { data } = await supabase.auth.getUser();
-      if (!active) return;
-      setUserId(data?.user?.id ?? null);
-      if (!data?.user) setLoading(false);
-    };
-
-    loadUser();
-
+    // The browser singleton already emits INITIAL_SESSION. Use that ID only
+    // as a query filter; authorization still belongs to PostgREST/RLS.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const next = session?.user?.id ?? null;
+      if (activeUserRef.current !== next) {
+        const current = inFlight.current;
+        inFlight.current = null;
+        current?.abort();
+        activeUserRef.current = next;
+        failuresRef.current = 0;
+        retryAfter.current = 0;
+        setNotificacoes([]);
+        setUserId(next);
+        setLoading(Boolean(next));
+      } else if (!next) setLoading(false);
+    });
     return () => {
-      active = false;
+      subscription.unsubscribe();
+      activeUserRef.current = null;
+      const current = inFlight.current;
+      inFlight.current = null;
+      current?.abort();
     };
   }, [supabase]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !pageVisible) return;
 
     Promise.resolve().then(() => fetchNotificacoes());
-
-    if (!REALTIME_ENABLED) {
-      const interval = window.setInterval(() => {
-        if (document.visibilityState !== "visible") return;
-        void fetchNotificacoes();
-      }, NOTIFICACOES_POLL_MS);
-
-      return () => window.clearInterval(interval);
-    }
+    let realtimeLive = false;
+    let disposed = false;
+    const onVisible = () => { if (document.visibilityState === "visible") void fetchNotificacoes(); };
+    document.addEventListener("visibilitychange", onVisible);
+    const interval = window.setInterval(() => {
+      if (realtimeLive && failuresRef.current === 0) return;
+      void fetchNotificacoes();
+    }, NOTIFICACOES_POLL_MS);
+    const stopPolling = () => {
+      disposed = true;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      const current = inFlight.current;
+      inFlight.current = null;
+      current?.abort();
+    };
+    if (!REALTIME_ENABLED) return stopPolling;
 
     const channel = supabase
-      .channel("notificacoes-realtime")
+      .channel(`notificacoes-realtime-${userId}`)
       .on(
         "postgres_changes",
         {
@@ -144,8 +170,9 @@ export function useNotificacoes(): UseNotificacoesReturn {
           filter: `destinatario_id=eq.${userId}`,
         },
         (payload) => {
+          if (disposed || activeUserRef.current !== userId) return;
           const nova = payload.new as Notificacao;
-          setNotificacoes((prev) => [nova, ...prev]);
+          setNotificacoes((prev) => [nova, ...prev.filter(n => n.id !== nova.id)].slice(0, 50));
         }
       )
       .on(
@@ -157,13 +184,18 @@ export function useNotificacoes(): UseNotificacoesReturn {
           filter: `destinatario_id=eq.${userId}`,
         },
         (payload) => {
+          if (disposed || activeUserRef.current !== userId) return;
           const atualizada = payload.new as Notificacao;
           setNotificacoes((prev) =>
             prev.map((n) => (n.id === atualizada.id ? atualizada : n))
           );
         }
       )
-      .subscribe();
+      .subscribe(status => {
+        if (disposed) return;
+        realtimeLive = status === "SUBSCRIBED";
+        if (realtimeLive) void fetchNotificacoes();
+      });
 
     channelRef.current = channel;
 
@@ -174,15 +206,13 @@ export function useNotificacoes(): UseNotificacoesReturn {
         }
       });
       channelRef.current = null;
-      if (retryTimerRef.current) {
-        window.clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
-      }
+      stopPolling();
     };
-  }, [fetchNotificacoes, supabase, userId]);
+  }, [fetchNotificacoes, supabase, userId, pageVisible]);
 
   const marcarLida = useCallback(
     async (id: string) => {
+      if (!userId || activeUserRef.current !== userId) return;
       const timestamp = new Date().toISOString();
       setNotificacoes((prev) =>
         prev.map((n) => (n.id === id ? { ...n, lida: true, lida_em: timestamp } : n))
@@ -192,6 +222,7 @@ export function useNotificacoes(): UseNotificacoesReturn {
       .from("notificacoes")
       .update({ lida: true, lida_em: timestamp })
       .eq("id", id)
+      .eq("destinatario_id", userId)
       .eq("arquivada", false);
 
       if (error) {
@@ -199,10 +230,11 @@ export function useNotificacoes(): UseNotificacoesReturn {
         await fetchNotificacoes();
       }
     },
-    [fetchNotificacoes, supabase]
+    [fetchNotificacoes, supabase, userId]
   );
 
   const marcarTodasLidas = useCallback(async () => {
+    if (!userId || activeUserRef.current !== userId) return;
     const timestamp = new Date().toISOString();
     setNotificacoes((prev) => prev.map((n) => ({ ...n, lida: true, lida_em: timestamp })));
 
@@ -210,13 +242,14 @@ export function useNotificacoes(): UseNotificacoesReturn {
       .from("notificacoes")
       .update({ lida: true, lida_em: timestamp })
       .eq("lida", false)
+      .eq("destinatario_id", userId)
       .eq("arquivada", false);
 
     if (error) {
       console.error("[useNotificacoes] marcarTodasLidas error:", error.message);
       await fetchNotificacoes();
     }
-  }, [fetchNotificacoes, supabase]);
+  }, [fetchNotificacoes, supabase, userId]);
 
   const naoLidas = notificacoes.filter((n) => !n.lida).length;
 
