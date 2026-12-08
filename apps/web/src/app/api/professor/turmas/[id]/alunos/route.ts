@@ -29,16 +29,17 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const searchParams = new URL(_req.url).searchParams;
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, searchParams.get("escola_id"));
     if (!escolaId) {
-      return NextResponse.json({ ok: true, turmaId: null, items: [] });
+      return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
     }
 
     const { id: turmaId } = await params;
-    const searchParams = new URL(_req.url).searchParams
     const disciplinaId = searchParams.get("disciplina_id")
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: searchParams.get("ano_letivo_id"),
       operation: "READ",
     });
@@ -47,10 +48,23 @@ export async function GET(
       anoLetivoId: academicContext.anoLetivoId,
     });
 
-    const hasAccess = await resolveProfessorAcademicContext({ supabase, escolaId, userId: user.id, turmaId,
+    const direction = searchParams.get("scope") === "direccao";
+    // Direction grants only the generic class roster, never subject operations.
+    if (direction && (disciplinaId || academicContext.status !== "ACTIVE" || academicContext.warnings?.length)) {
+      return NextResponse.json({ ok: false, error: "Contexto de direcção inválido" }, { status: 403 });
+    }
+    if (direction) {
+      const { data, error } = await (supabase as any).rpc("read_my_directed_classes", {
+        p_escola_id: escolaId, p_ano_letivo_id: academicContext.anoLetivoId,
+      });
+      if (error) throw error;
+      if (!Array.isArray(data) || data.length > 200 || !data.some((row: { id: string }) => row.id === turmaId))
+        return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
+    }
+    const hasAccess = direction ? null : await resolveProfessorAcademicContext({ supabase, escolaId, userId: user.id, turmaId,
       disciplinaId: disciplinaId ?? undefined, anoLetivoId: academicContext.anoLetivoId });
 
-    if (!hasAccess) {
+    if (!direction && !hasAccess) {
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
@@ -73,7 +87,7 @@ export async function GET(
 
     // A generic class roster remains generic. A subject roster uses the
     // exact canonical offering already authorized by the existing resolver.
-    const allowed = disciplinaId ? await filterCurricularRoster(supabase, escolaId,
+    const allowed = disciplinaId && hasAccess ? await filterCurricularRoster(supabase, escolaId,
       hasAccess.turmaDisciplinaId, (data || []).map(row => row.id)) : null;
     const items = (data || []).filter(row => !allowed || allowed.has(row.id)).map((row: MatriculaAlunoRow) => ({
       matricula_id: row.id,
@@ -81,7 +95,7 @@ export async function GET(
       nome: row?.alunos?.nome ?? null,
     }));
 
-    return NextResponse.json({ ok: true, context: academicContext, turmaId, items: sortProfessorStudentRoster(items) });
+    return NextResponse.json({ ok: true, context: academicContext, turmaId, items: sortProfessorStudentRoster(items) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.code, message: e.message }, { status: e.status });
