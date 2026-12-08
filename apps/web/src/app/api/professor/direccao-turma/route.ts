@@ -21,10 +21,6 @@ export async function GET(req: Request) {
     const context = await resolveAcademicYearContext(db, {
       userId: user.id, requestedEscolaId: school, operation: "READ",
     });
-    const { data: teacher, error: teacherError } = await db.from("professores")
-      .select("id").eq("profile_id", user.id).eq("escola_id", context.escolaId).maybeSingle();
-    if (teacherError) throw teacherError;
-    if (!teacher) return reply({ ok: false, error: "Professor não encontrado" }, 403);
     if (context.warnings?.includes("MULTIPLE_ACTIVE_ACADEMIC_YEARS"))
       return reply({ ok: false, error: "Ano lectivo por confirmar" }, 409);
     const { data, error } = await db.rpc("read_my_directed_classes", {
@@ -32,7 +28,7 @@ export async function GET(req: Request) {
     });
     if (error) throw error;
     if ((data ?? []).length > 200) return reply({ ok: false, error: "Lista de turmas incompleta" }, 409);
-    return reply({ ok: true, actorId: user.id, anoLetivo: context.anoLetivoLabel, items: data ?? [] });
+    return reply({ ok: true, actorId: user.id, anoLetivo: context.anoLetivoLabel, anoLetivoId: context.anoLetivoId, items: data ?? [] });
   } catch (error) {
     if (error instanceof AcademicYearContextError)
       return reply({ ok: false, error: error.message }, error.status);
