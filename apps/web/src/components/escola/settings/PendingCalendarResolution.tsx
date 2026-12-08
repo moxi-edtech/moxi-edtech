@@ -11,7 +11,7 @@ function ProfileIssues({profiles}:{profiles:SetupMedProfile[]}) {
   if(!issues.length)return null;
   return <section className="space-y-2">
     <p className="font-medium">Cursos por associar ao calendário oficial</p>
-    {periods.map(p=><article key={p.curso_id} className="rounded-xl border border-border p-3">
+    {issues.map(p=><article key={p.curso_id} className="rounded-xl border border-border p-3">
       <p className="font-semibold">{p.curso_nome??"Curso por identificar"}</p>
       <p className="text-sm text-muted-foreground">{p.issue==="OFFERING_MISSING"?"Oferta educativa por associar":p.issue==="OFFERING_AMBIGUOUS"?"Mais de uma oferta activa":"Perfil oficial do ano por conciliar"}</p>
     </article>)}
@@ -53,9 +53,13 @@ export default function PendingCalendarResolution({ escolaId,snapshot,onSaved }:
   return <section className="space-y-3 text-sm">
     <ProfileIssues profiles={profiles}/>
     <p className="text-muted-foreground">O prazo efectivo corresponde à regra de lançamento actualmente instalada no KLASSE. As janelas do MED são apresentadas separadamente; uma data prevista não autoriza alterações de notas.</p>
-    {profiles.filter(p=>!p.issue&&p.activities.length>0).map(p=><details key={p.curso_id} className="rounded-xl border border-border p-3"><summary className="cursor-pointer font-medium">{p.curso_nome??"Curso"} · {p.profile_name??"Calendário oficial"}</summary><p className="mt-2 text-muted-foreground">{p.source_reference??"Fonte documental por verificar"} · {p.source_version??"Versão por verificar"}</p>{p.activities.map(a=><p className="mt-2" key={a.id}>{a.nome}: {a.data_inicio} — {a.data_fim}{a.grade_codes?.length?" · "+a.grade_codes.join(", "):""}</p>)}</details>)}
+    {profiles.filter(p=>!p.issue).map(p=><details key={p.curso_id} className="rounded-xl border border-border p-3"><summary className="cursor-pointer font-medium">{p.curso_nome??"Curso"} · {p.profile_name??"Calendário oficial"}</summary><p className="mt-2 text-muted-foreground">{p.source_reference??"Fonte documental por verificar"} · {p.source_version??"Versão por verificar"}</p><div className="mt-3 space-y-2"><p className="font-medium">Prazos efectivos desta oferta</p>
+      {(p.grade_deadlines??[]).map(d=><p key={d.period_id}>{d.numero}.º trimestre · {toLuandaDeadline(d.prazo_efectivo_em).replace("T"," às ")} (Luanda)</p>)}
+      {(p.grade_deadlines??[]).length!==3&&<p className="text-muted-foreground">Há períodos por conciliar com o perfil da oferta.</p>}
+      {!!p.grade_deadlines?.length&&<p className="text-muted-foreground">Limites actualmente partilhados com o calendário comum. Não constituem prazos próprios de classificação.</p>}
+      <p className="font-medium">Actividades previstas no perfil</p></div>{p.activities.map(a=><p className="mt-2" key={a.id}>{a.nome}: {a.data_inicio} — {a.data_fim}{a.grade_codes?.length?" · "+a.grade_codes.join(", "):""}{a.course_types?.length?" · "+a.course_types.join(", "):""}{a.cycles?.length?" · "+a.cycles.join(", "):""}</p>)}</details>)}
 
-    {issues.map(p=><article key={p.id} className="space-y-2 rounded-xl border border-border bg-card p-4">
+    {periods.map(p=><article key={p.id} className="space-y-2 rounded-xl border border-border bg-card p-4">
       <p className="font-semibold">{p.numero}.º {p.tipo.toLowerCase()}{p.offering_id?" · "+(p.offering_name??"Oferta por verificar"):" · Calendário comum"}</p>
       <p className="text-muted-foreground">{p.data_inicio} — {p.data_fim}</p>
       {p.scope_invalid&&<p>Este período não corresponde ao calendário oficial da oferta. Solicite conciliação à equipa KLASSE.</p>}

@@ -5,7 +5,7 @@ import {authenticateSetupRequest,resolveSetupAccess} from "@/lib/api/setupAccess
 const uuid=z.string().uuid();
 const schema=z.discriminatedUnion("action",[
  z.object({action:z.literal("list"),year:uuid}).strict(),
- z.object({action:z.literal("repair"),year:uuid,kind:z.enum(["academic_mirror","assignment","skill"]),target:uuid,owner:uuid}).strict(),
+ z.object({action:z.literal("repair"),year:uuid,kind:z.enum(["academic_mirror","assignment","skill","conflict"]),target:uuid,owner:uuid,expected:z.object({direct:uuid,mirror:uuid,mirror_id:uuid,titular:uuid.nullable(),regime:z.enum(["monodocencia","misto","pluridocencia"]),matrix:uuid}).strict().nullable().optional()}).strict(),
 ]);
 export const dynamic="force-dynamic";
 export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
@@ -17,7 +17,7 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
  const access=await resolveSetupAccess({supabase,user:auth.user,requestedEscolaId:id,route:"setup/teacher-repair"});if(!access.ok)return access.response;
  const input=parsed.data;
  const {data,error}=await (supabase as any).rpc("school_teacher_repair_v1",{p_escola_id:access.escolaId,p_year:input.year,p_action:input.action,
- p_kind:input.action==="repair"?input.kind:null,p_target:input.action==="repair"?input.target:null,p_owner:input.action==="repair"?input.owner:null});
+ p_kind:input.action==="repair"?input.kind:null,p_target:input.action==="repair"?input.target:null,p_owner:input.action==="repair"?input.owner:null,p_expected:input.action==="repair"?input.expected??null:null});
  if(error||!data?.ok)return NextResponse.json({ok:false,error:error?.code==="42501"?"Sem permissão.":error?.code==="40001"?"O vínculo mudou. Actualize as pendências.":"Não foi possível confirmar o vínculo com segurança."},{status:error?.code==="42501"?403:error?.code==="40001"?409:503});
  return NextResponse.json(data,{headers:{"Cache-Control":"no-store"}});
 }

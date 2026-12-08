@@ -67,7 +67,7 @@ SELECT 'annual_med_portal_rls_passed';
 
 -- Exercise the actual patched writers with a disposable official profile.
 DO $$
-DECLARE profile_name text; base_year int:=2034; s uuid; y uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); cl uuid:=gen_random_uuid(); t uuid:=gen_random_uuid(); o uuid:=gen_random_uuid(); tpl uuid:=gen_random_uuid(); item uuid:=gen_random_uuid(); p uuid:=gen_random_uuid(); td uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); m uuid:=gen_random_uuid(); bad uuid:=gen_random_uuid(); today date:=(now() AT TIME ZONE 'Africa/Luanda')::date;
+DECLARE profile_name text; base_year int:=2034; s uuid; y uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); cl uuid:=gen_random_uuid(); t uuid:=gen_random_uuid(); o uuid:=gen_random_uuid(); tpl uuid:=gen_random_uuid(); item uuid:=gen_random_uuid(); p uuid:=gen_random_uuid(); td uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); m uuid:=gen_random_uuid(); bad uuid:=gen_random_uuid(); snapshot jsonb; today date:=(now() AT TIME ZONE 'Africa/Luanda')::date;
 BEGIN
  FOREACH profile_name IN ARRAY ARRAY['PRE_ESCOLAR','REGULAR_ADULTOS','TECNICO_PROFISSIONAL','SECUNDARIO_PEDAGOGICO'] LOOP
  base_year:=base_year+1;
@@ -89,6 +89,13 @@ BEGIN
  BEGIN PERFORM public.finalizar_matricula_blindada(s,m);RAISE EXCEPTION 'missing binding finalization accepted';EXCEPTION WHEN check_violation THEN IF SQLERRM<>'ACADEMIC_MED_PROFILE_NOT_RECONCILED' THEN RAISE; END IF; END;
  INSERT INTO public.school_offering_med_year_profiles VALUES(s,o,y,tpl);
  IF internal.med_class_profile_id(s,t,y,p) IS DISTINCT FROM tpl THEN RAISE EXCEPTION 'valid profile rejected'; END IF;
+ snapshot:=klasse_private.school_operational_readiness_core(s,base_year,true);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot->'resolution'->'official_profiles') f
+   CROSS JOIN LATERAL jsonb_array_elements(f->'grade_deadlines') d
+   WHERE f->>'offering_id'=o::text AND d->>'period_id'=p::text AND d->>'source_item_id'=item::text
+   AND d->>'authority'='shared_term' AND (d->>'prazo_efectivo_em')::timestamptz=public.academic_grade_deadline(today+20,NULL))
+ THEN RAISE EXCEPTION 'OFFER_DEADLINE_PROVENANCE_MISMATCH %',snapshot->'resolution'->'official_profiles'; END IF;
+
  INSERT INTO public.avaliacoes VALUES(a,s,td,p,base_year,1);
  INSERT INTO public.notas(escola_id,avaliacao_id,matricula_id,valor) VALUES(s,a,m,12);
  INSERT INTO public.pautas_oficiais(escola_id,turma_id,periodo_letivo_id,status) VALUES(s,t,p,'PROCESSING');
@@ -96,6 +103,9 @@ BEGIN
  IF (public.finalizar_matricula_blindada(s,m)->>'status') IS DISTINCT FROM 'incompleto' THEN RAISE EXCEPTION 'gradeengine completeness bypass'; END IF;
  INSERT INTO public.school_education_offerings(id,escola_id,course_id,status,education_subsystem) VALUES(bad,s,c,'active',profile_name);
  IF internal.med_class_profile_id(s,t,y,p) IS NOT NULL THEN RAISE EXCEPTION 'ambiguous active offering accepted';END IF;
+ snapshot:=klasse_private.school_operational_readiness_core(s,base_year,true);
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot->'resolution'->'official_profiles') f WHERE f->>'curso_id'=c::text AND jsonb_array_length(f->'grade_deadlines')>0)
+ THEN RAISE EXCEPTION 'AMBIGUOUS_OFFER_DEADLINE_ACCEPTED'; END IF;
  BEGIN INSERT INTO public.notas(escola_id,avaliacao_id,matricula_id,valor) VALUES(s,a,m,13);RAISE EXCEPTION 'ambiguous grade accepted';EXCEPTION WHEN check_violation THEN IF SQLERRM<>'ACADEMIC_MED_PROFILE_NOT_RECONCILED' THEN RAISE; END IF; END;
  END LOOP;
 END $$;

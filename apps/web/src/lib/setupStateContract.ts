@@ -55,6 +55,7 @@ export type SetupMedProfile = {
   source_version:string|null; source_reference:string|null; source_url:string|null;
   issue:"OFFERING_MISSING"|"OFFERING_AMBIGUOUS"|"OFFICIAL_PROFILE_MISSING_OR_INVALID"|null;
   activities:SetupMedActivity[];
+  grade_deadlines?:{period_id:string;numero:number;data_inicio:string;data_fim:string;trava_notas_em:string|null;prazo_efectivo_em:string|null;source_item_id:string;source_version:string;authority:"shared_term"}[];
 };
 export type SetupFinancialStartTarget = {
   curso_id:string|null; classe_id:string|null; curso_nome:string|null; classe_nome:string|null;

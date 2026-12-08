@@ -1,6 +1,6 @@
 BEGIN;
 DO $test$
-DECLARE s uuid:=gen_random_uuid(); y uuid:=gen_random_uuid(); t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); cl uuid:=gen_random_uuid(); cv uuid:=gen_random_uuid(); mx uuid:=gen_random_uuid(); dc uuid:=gen_random_uuid(); td uuid:=gen_random_uuid(); period uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid(); profile uuid:=gen_random_uuid(); te uuid:=gen_random_uuid(); pr uuid; mirror uuid; other uuid:=gen_random_uuid(); v jsonb;
+DECLARE s uuid:=gen_random_uuid(); y uuid:=gen_random_uuid(); t uuid:=gen_random_uuid(); c uuid:=gen_random_uuid(); cl uuid:=gen_random_uuid(); cv uuid:=gen_random_uuid(); mx uuid:=gen_random_uuid(); dc uuid:=gen_random_uuid(); td uuid:=gen_random_uuid(); period uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid(); profile uuid:=gen_random_uuid(); te uuid:=gen_random_uuid(); pr uuid; mirror uuid; other uuid:=gen_random_uuid(); other_profile uuid:=gen_random_uuid(); other_teacher uuid:=gen_random_uuid(); grid_version uuid:=gen_random_uuid(); grid_slot uuid:=gen_random_uuid(); v jsonb; expected_pair jsonb;
 BEGIN
  INSERT INTO public.escolas VALUES(s,'activa',true,false,true,'{}');
  INSERT INTO public.anos_letivos(id,escola_id,ano,ativo,data_inicio,data_fim) VALUES(y,s,2025,true,current_date-20,current_date+20);
@@ -28,6 +28,11 @@ BEGIN
  BEGIN PERFORM public.school_teacher_repair_v1(s,y,'repair','academic_mirror',te,profile);RAISE EXCEPTION 'DUPLICATE_MIRROR';EXCEPTION WHEN serialization_failure THEN NULL;END;
  BEGIN PERFORM public.school_teacher_repair_v1(s,y,'repair','assignment',td,pr);RAISE EXCEPTION 'UNASSIGNED_REPAIR_ACCEPTED';EXCEPTION WHEN serialization_failure THEN NULL;END;
  RESET ROLE;
+ BEGIN INSERT INTO public.professores(escola_id,profile_id) VALUES(s,profile);RAISE EXCEPTION 'DUPLICATE_DIRECT_INSERT_ACCEPTED';EXCEPTION WHEN unique_violation THEN NULL;END;
+ INSERT INTO public.profiles VALUES(other_profile,NULL,'professor');
+ INSERT INTO public.escola_users(escola_id,user_id,papel) VALUES(s,other_profile,'professor');
+ INSERT INTO public.teachers VALUES(other_teacher,s,other_profile,'Outro professor',24,NULL);
+ INSERT INTO public.professores(id,escola_id,profile_id) VALUES(other,s,other_profile);
  UPDATE public.turma_disciplinas SET professor_id=pr WHERE id=td;
  SET LOCAL ROLE authenticated;
  v:=public.school_teacher_repair_v1(s,y,'list');
@@ -49,6 +54,39 @@ BEGIN
  BEGIN PERFORM public.school_teacher_repair_v1(s,y,'repair','assignment',td,pr);RAISE EXCEPTION 'DIVERGENT_OWNER_OVERWRITTEN';EXCEPTION WHEN serialization_failure THEN NULL;END;
  RESET ROLE;
  IF (SELECT professor_id FROM public.turma_disciplinas_professores WHERE id=mirror) IS DISTINCT FROM other THEN RAISE EXCEPTION 'OTHER_OWNER_CHANGED';END IF;
+ SET LOCAL ROLE authenticated;
+ v:=public.school_teacher_repair_v1(s,y,'list');
+ SELECT x->'expected' INTO STRICT expected_pair FROM jsonb_array_elements(v->'items') x WHERE x->>'kind'='conflict' AND x->>'target'=td::text AND x->>'owner'=pr::text;
+ BEGIN PERFORM public.school_teacher_repair_v1(s,y,'repair','conflict',td,pr,expected_pair||jsonb_build_object('mirror',pr));RAISE EXCEPTION 'STALE_CONFLICT_ACCEPTED';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ RESET ROLE;
+ INSERT INTO public.horario_versoes(id,escola_id,turma_id,status) VALUES(grid_version,s,t,'publicada');
+ INSERT INTO public.quadro_horarios(escola_id,turma_id,versao_id,disciplina_id,professor_id,slot_id) VALUES(s,t,grid_version,dc,other,grid_slot);
+ SET LOCAL ROLE authenticated;
+ BEGIN PERFORM public.school_teacher_repair_v1(s,y,'repair','conflict',td,pr,expected_pair);RAISE EXCEPTION 'PUBLISHED_GRID_REPLACEMENT_ACCEPTED';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ RESET ROLE;
+ IF (SELECT professor_id FROM public.quadro_horarios WHERE versao_id=grid_version) IS DISTINCT FROM other THEN RAISE EXCEPTION 'PUBLISHED_GRID_CHANGED'; END IF;
+ -- Discard only the synthetic grid from this rollback-only fixture.
+ DELETE FROM public.quadro_horarios WHERE versao_id=grid_version;
+ DELETE FROM public.horario_versoes WHERE id=grid_version;
+ UPDATE public.turma_disciplinas_professores SET planejamento='{"fixture":true}' WHERE id=mirror;
+ SET LOCAL ROLE authenticated;
+ BEGIN PERFORM public.school_teacher_repair_v1(s,y,'repair','conflict',td,pr,expected_pair);RAISE EXCEPTION 'PLANNING_REASSIGNMENT_ACCEPTED';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ RESET ROLE;
+ UPDATE public.turma_disciplinas_professores SET planejamento=NULL WHERE id=mirror;
+ SET LOCAL ROLE authenticated;
+
+ PERFORM public.school_teacher_repair_v1(s,y,'repair','conflict',td,pr,expected_pair);
+ RESET ROLE;
+ IF (SELECT professor_id FROM public.turma_disciplinas_professores WHERE id=mirror) IS DISTINCT FROM pr OR (SELECT professor_id FROM public.turma_disciplinas WHERE id=td) IS DISTINCT FROM pr THEN RAISE EXCEPTION 'CONFLICT_NOT_RESOLVED';END IF;
+ UPDATE public.turmas SET regime_docencia='monodocencia',professor_titular_id=other WHERE id=t;
+ SET LOCAL ROLE authenticated;
+ v:=public.school_teacher_repair_v1(s,y,'list');
+ SELECT x->'expected' INTO STRICT expected_pair FROM jsonb_array_elements(v->'items') x WHERE x->>'kind'='conflict' AND x->>'target'=td::text AND x->>'owner'=other::text;
+ BEGIN PERFORM public.school_teacher_repair_v1(s,y,'repair','conflict',td,pr,expected_pair);RAISE EXCEPTION 'MONODOCENCIA_WRONG_TITULAR_ACCEPTED';EXCEPTION WHEN serialization_failure THEN NULL;END;
+ PERFORM public.school_teacher_repair_v1(s,y,'repair','conflict',td,other,expected_pair);
+ RESET ROLE;
+ IF (SELECT professor_id FROM public.turma_disciplinas_professores WHERE id=mirror) IS DISTINCT FROM other OR (SELECT professor_id FROM public.turma_disciplinas WHERE id=td) IS DISTINCT FROM other THEN RAISE EXCEPTION 'TITULAR_NOT_RESOLVED';END IF;
+
 END $test$;
 ROLLBACK;
-SELECT 'PASS: exact identity, assignment repair, skill confirmation, stale and ambiguous owner rejection';
+SELECT 'PASS: unique identity, confirmed pair/titular reconciliation, stale state and published grid/metadata protection';

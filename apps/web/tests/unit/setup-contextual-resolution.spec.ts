@@ -58,3 +58,14 @@ test("teacher repair is explicit and calendar exposes the actual effective deadl
  assert.match(calendar,/Após ajuste:/);
  assert.match(calendar,/uma data prevista não autoriza alterações de notas/);
 });
+
+test("conflicting teachers require a selected owner and expected pair; offering deadlines remain shared",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const repair=readFileSync(new URL("../../src/components/professores/TeacherLinkRepair.tsx",import.meta.url),"utf8");
+ const api=readFileSync(new URL("../../src/app/api/escola/[id]/admin/setup/teacher-repair/route.ts",import.meta.url),"utf8");
+ const calendar=readFileSync(new URL("../../src/components/escola/settings/PendingCalendarResolution.tsx",import.meta.url),"utf8");
+ assert.match(repair,/expected:selected.expected/);
+ assert.match(api,/p_expected:input.action/);
+ assert.match(calendar,/p.grade_deadlines/);
+ assert.match(calendar,/Não constituem prazos próprios de classificação/);
+});
