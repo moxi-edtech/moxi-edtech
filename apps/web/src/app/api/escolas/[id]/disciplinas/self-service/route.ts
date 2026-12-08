@@ -49,7 +49,8 @@ async function access(requested: string) {
   const { data } = await db.auth.getUser();
   if (!data.user) return { response: failure("Sessão expirada. Entre novamente.", 401) } as const;
   const school = await resolveEscolaIdForUser(db as any, data.user.id, requested);
-  if (!school || !(await authorizeDisciplinaManage(db as any, school, data.user.id)).allowed) {
+  const tenant = await (db as any).rpc("current_tenant_escola_id");
+  if (!school || tenant.error || tenant.data !== school || !(await authorizeDisciplinaManage(db as any, school, data.user.id)).allowed) {
     return { response: failure("Sem permissão para personalizar o currículo.", 403) } as const;
   }
   return { db, school } as const;
@@ -86,14 +87,14 @@ export async function GET(req: NextRequest, { params }: Context) {
     const [classes, courses, sourceRows] = await Promise.all([
       db.from("classes").select("id,nome,curso_id").eq("escola_id", school).in("id", classIds),
       db.from("cursos").select("id,nome").eq("escola_id", school).in("id", courseIds),
-      source ? db.from("curso_matriz").select("curso_curriculo_id").eq("escola_id", school)
+      source ? (db as any).from("curso_matriz").select("curso_curriculo_id").eq("escola_id", school)
         .eq("disciplina_id", source).eq("ativo", true).is("grupo_opcao_turma", null)
         .in("curso_curriculo_id", page.map(row => row.id)) : Promise.resolve({ data: null, error: null }),
     ]);
     if (classes.error || courses.error || sourceRows.error) return failure("Não foi possível carregar as classes.", 503);
     const classMap = new Map((classes.data ?? []).map(row => [row.id, row]));
     const courseMap = new Map((courses.data ?? []).map(row => [row.id, row.nome]));
-    const eligible = source ? new Set((sourceRows.data ?? []).map(row => row.curso_curriculo_id)) : null;
+    const eligible = source ? new Set((sourceRows.data ?? []).map((row: { curso_curriculo_id: string | null }) => row.curso_curriculo_id)) : null;
     const scopes = page.flatMap(row => {
       const c = row.classe_id ? classMap.get(row.classe_id) : null;
       const course = courseMap.get(row.curso_id);
