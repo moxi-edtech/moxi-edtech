@@ -219,6 +219,7 @@ export const sidebarConfig: SidebarConfig = {
       children: [
         { href: "/escola/[escolaId]/secretaria/admissoes", label: "Todas" },
         { href: "/escola/[escolaId]/secretaria/admissoes/nova", label: "Nova matrícula" },
+        { href: "/escola/[escolaId]/secretaria/rematricula/reconciliacao", label: "Pendências de reconciliação", badge: "Resolver" },
       ],
     },
     { href: "/escola/[escolaId]/admin/professores", label: "Professores", icon: "User" },
@@ -366,7 +367,6 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/financeiro/cobrancas", label: "Cobranças" },
         { href: "/escola/[escolaId]/financeiro/fecho-diario", label: "Fecho diário" },
         { href: "/escola/[escolaId]/financeiro/conciliacao", label: "Conciliação" },
-        { href: "/escola/[escolaId]/secretaria/rematricula/reconciliacao", label: "Pendências de reconciliação", badge: "Resolver" },
       ],
     },
     { href: "/escola/[escolaId]/financeiro/candidaturas", label: "Candidaturas", icon: "FileText" },
