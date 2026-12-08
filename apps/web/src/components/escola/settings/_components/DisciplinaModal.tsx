@@ -294,8 +294,6 @@ export function DisciplinaModal({
     return nextErrors;
   }, [form.carga_horaria_semanal, form.periodo_mode, form.periodos_ativos]);
   const canQuickSave = mode === "edit" && Boolean(onQuickSave) && quickSaveErrors.length === 0;
-  const totalHorasAno =
-    form.carga_horaria_semanal * Math.max(form.periodos_ativos.length, 1) * 12;
   const schedulerRulesInput = useMemo<SchedulerDisciplineRulesInput>(
     () => ({
       entra_no_horario: form.entra_no_horario,
@@ -386,6 +384,8 @@ export function DisciplinaModal({
     try {
       await onQuickSave(payload);
       onClose();
+    } catch {
+      // The caller reports the error; preserve the unsaved form.
     } finally {
       setSaving(false);
     }
@@ -397,6 +397,8 @@ export function DisciplinaModal({
     try {
       await onDelete(initial.id);
       onClose();
+    } catch {
+      // The caller reports the error; keep the editor open.
     } finally {
       setDeleting(false);
     }
@@ -566,7 +568,7 @@ export function DisciplinaModal({
               Esta disciplina irá gerar <span className="font-semibold text-foreground">{totalSlots}</span> tempo(s) semanais no quadro.
             </section>
           )}
-          {classOptions.length > 0 && (
+          {classOptions.length > 1 && (
             <section className="bg-card p-5 rounded-xl border border-border shadow-sm">
               <h3 className="text-sm font-bold text-foreground uppercase flex items-center gap-2 mb-4">
                 <LayoutGrid className="w-4 h-4 text-klasse-green dark:text-klasse-green-300" /> Aplicar em quais classes?
@@ -890,16 +892,16 @@ export function DisciplinaModal({
             )}
           </section>
 
-          <section className="bg-card p-5 rounded-xl border border-border shadow-sm">
-            <h3 className="text-sm font-bold text-foreground uppercase flex items-center gap-2 mb-4">
-              <Scale className="w-4 h-4 text-klasse-green dark:text-klasse-green-300" /> Sistema de Avaliação
-            </h3>
-            <div className="space-y-3">
+          <details className="bg-card p-5 rounded-xl border border-border shadow-sm" open={form.avaliacao.mode !== "inherit_school"}>
+            <summary className="cursor-pointer text-sm font-semibold text-foreground">
+              <Scale className="inline w-4 h-4 mr-2 text-klasse-green dark:text-klasse-green-300" /> Sistema de avaliação · {form.avaliacao.mode === "inherit_school" ? "Padrão da escola" : "Configuração específica"}
+            </summary>
+            <div className="mt-4 space-y-3">
               {[
                 {
                   id: "inherit_school",
                   label: "Padrão da Escola",
-                  desc: "MAC (40%) + NPP (30%) + PT (30%)",
+                  desc: "Usa as regras de avaliação configuradas pela escola",
                 },
                 {
                   id: "custom",
@@ -996,7 +998,7 @@ export function DisciplinaModal({
                 )}
               </div>
             )}
-          </section>
+          </details>
         </div>
 
         <div className="border-t border-border p-6 bg-card shrink-0 space-y-4">
@@ -1009,10 +1011,10 @@ export function DisciplinaModal({
                   Afetará <span className="font-bold">{form.periodos_ativos.length} período(s)</span>.
                 </li>
                 <li>
-                  Carga horária total: <span className="font-bold">{totalHorasAno} horas</span>/ano.
+                  Carga semanal: <span className="font-bold">{form.carga_horaria_semanal} tempos</span>.
                 </li>
                 <li>
-                  Avaliação: <span className="font-bold">{form.avaliacao.mode}</span>.
+                  Avaliação: <span className="font-bold">{form.avaliacao.mode === "inherit_school" ? "Padrão da escola" : form.avaliacao.mode === "custom" ? "Personalizada" : "Igual a outra disciplina"}</span>.
                 </li>
               </ul>
             </div>
