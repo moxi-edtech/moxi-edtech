@@ -734,3 +734,37 @@ assert "20271204034000" < "20271204034100" < "20280108000000"
 sync_source.rename(sync_target)
 assert hashlib.sha256(sync_target.read_bytes()).hexdigest() == sync_digest
 print("STAGED-COMPAT timetable synchronization deferred byte-for-byte until publication and workload prerequisites")
+
+# Install the academic guards only after the original assessment generator,
+# the explicit overload repair, and teacher/timetable dependencies. Otherwise
+# the November candidate removes defaults too early, and the December legacy
+# generator overwrites the hardened assessment context. Reuse the canonical
+# May overload repair instead of adding another DROP or changing signatures.
+academic_dependencies = {
+    "20261201090000_curriculo_publish_auto_avaliacoes.sql": "6b7799d9c2332a05996919e42b0f7bde06361a749b56f8c3389d332a6da9548e",
+    "20270513114000_fix_curriculo_publish_overload_ambiguity.sql": "d0ca11d0ca3f2559d90e53ecf585c0cba8d87a846bf65ba76a5596712225b21f",
+}
+for dependency, digest in academic_dependencies.items():
+    assert hashlib.sha256((root / dependency).read_bytes()).hexdigest() == digest, dependency
+academic_reorder = (
+    ("20261130172250_academic_assessment_context_guard.sql",
+     "20271204034150_ci_only_academic_assessment_context_guard.sql",
+     "a43f3dea40c3fd966f33e17c47a3625fbd9860ca42037b510b3e940ebc595fe3"),
+    ("20261130181918_curriculum_publication_integrity.sql",
+     "20271204034200_ci_only_curriculum_publication_integrity.sql",
+     "8c1491d712d3202113eeebb351924c86ccb17f599b715276157ed0eb04d13c4b"),
+)
+manifest.append({"original": sync_source.name, "staged": sync_target.name,
+                 "reason": "after-timetable-and-workload-prerequisites", "sha256": sync_digest})
+for original, staged, digest in academic_reorder:
+    source, target = root / original, root / staged
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == digest, original
+    assert not list(root.glob(staged[:14] + "_*")), "Disposable academic version collision"
+    assert max(academic_dependencies)[:14] < staged[:14]
+    assert sync_target.name[:14] < staged[:14] < "20280106000000"
+    source.rename(target)
+    assert hashlib.sha256(target.read_bytes()).hexdigest() == digest
+    manifest.append({"original": original, "staged": staged,
+                     "reason": "after-original-assessment-generator-and-overload-repair", "sha256": digest})
+    print("STAGED-COMPAT exact academic migration deferred after canonical prerequisites", staged)
+manifest_path.write_text(json.dumps({"renames_and_exclusions": manifest}, indent=2) + "\n")
