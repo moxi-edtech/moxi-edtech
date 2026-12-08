@@ -34,9 +34,9 @@ function BankingResolution({ escolaId, onSaved }: { escolaId: string; onSaved: (
   if (!data) return loading();
   return <Banking escolaParam={escolaId} data={data} onChange={setData} onSaved={onSaved} compact />;
 }
-export function ContextualResolution({ kind, code, escolaId, onSaved, onComplete }: { kind: ResolutionKind; code?: string; escolaId: string; onSaved: () => void; onComplete: () => void }) {
+export function ContextualResolution({ kind, code, escolaId, year, onSaved, onComplete }: { kind: ResolutionKind; code?: string; escolaId: string; year?: number | null; onSaved: () => void; onComplete: () => void }) {
   switch (kind) {
-    case "prices": return <Prices key={escolaId} escolaId={escolaId} initialOnlyMissing={code !== "FINANCE_START_PENDING"} onSaved={onSaved} />;
+    case "prices": return <Prices key={escolaId} escolaId={escolaId} resolutionFocus={code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : "preco"} resolutionYear={year} onSaved={onSaved} />;
     case "banking": return <BankingResolution key={escolaId} escolaId={escolaId} onSaved={onComplete} />;
     case "evaluation": return <Evaluation key={escolaId} escolaId={escolaId} contextual onSaved={onSaved} />;
     case "academic": return <Academic key={escolaId} escolaId={escolaId} initialStep={academicResolutionStep(code)} onComplete={onComplete} />;
