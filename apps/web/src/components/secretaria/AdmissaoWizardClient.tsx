@@ -273,7 +273,7 @@ function Step1Identificacao(props: {
     }
     let cancelled = false;
     setFamilyLookupLoading(true);
-    fetch(`/api/escola/${escolaId}/admin/financeiro/agregados-familiares`, { cache: "no-store" })
+    fetch(`/api/escola/${escolaId}/admin/financeiro/agregados-familiares?view=groups`, { cache: "no-store" })
       .then((response) => response.json())
       .then((json) => {
         if (cancelled || !json?.ok) return;
