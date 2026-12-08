@@ -11,6 +11,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  // PR #604: exact PG17-reviewed central academic-year release; no finance DML.
+  "20280127010000_central_academic_year_authority.sql",
   // PR #576: exact installed and independently tested auth-only candidates.
   "20280126000000_school_staff_authority_guard.sql",
   "20280126000100_school_staff_lifecycle.sql",
@@ -403,6 +405,27 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
     if (Object.hasOwn(reviewedCrm,name)) {
       if (createHash("sha256").update(content,"utf8").digest("hex") !== reviewedCrm[name]) violations.push("CRM migration differs from reviewed SQL: " + path);
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) violations.push("CRM migration cannot modify academic/financial records or disable RLS: " + path);
+    }
+    if (name === "20280127010000_central_academic_year_authority.sql") {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== "a6718db478d511feff9454f8f187c881503d081ef49d4fa255a9279d0757d96a") {
+        violations.push("Central academic-year migration differs from reviewed SQL: " + path);
+      }
+      for (const token of [
+        "ACADEMIC_YEAR_BASE_AUTHORITY_REQUIRED",
+        "ACADEMIC_YEAR_LEGACY_WRITER_STILL_EXPOSED",
+        "ALTER TABLE internal.academic_year_releases ENABLE ROW LEVEL SECURITY",
+        "REVOKE ALL ON internal.academic_year_releases FROM PUBLIC, anon, authenticated, service_role",
+        "public.klasse_auth_session_live()",
+        "public.check_super_admin_role()",
+        "public.current_tenant_escola_id()",
+        "public.user_has_role_in_school",
+        "CREATE TRIGGER aa_guard_central_academic_year_release",
+        "ACADEMIC_YEAR_RELEASE_REQUIRED",
+        "FOR UPDATE", "FOR SHARE",
+      ]) if (!content.includes(token)) violations.push("Central academic-year guard missing: " + token);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|financeiro_\w+|notas|matriculas|periodos_letivos|anos_letivos)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
+        violations.push("Central academic-year migration cannot rewrite academic/financial records or disable RLS: " + path);
+      }
     }
     let sqlForFiscalScan = executableSql;
     const reviewedStaff = {

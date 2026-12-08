@@ -66,6 +66,10 @@ type SchedulerBoardProps = {
   publishDisabledReason?: string;
   publishing?: boolean;
   busy?: boolean;
+  disciplinasLoading?: boolean;
+  quadroLoading?: boolean;
+  quadroUnavailable?: boolean;
+  disciplinasError?: string | null;
 };
 
 // --- COMPONENT ---
@@ -93,12 +97,17 @@ export function SchedulerBoard({
   publishing,
   externalActions = false,
   busy = false,
+  disciplinasLoading = false,
+  quadroLoading = false,
+  quadroUnavailable = false,
+  disciplinasError = null,
 }: SchedulerBoardProps) {
   const [grid, setGrid] = useState<Record<string, string | null>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
   const [editingSlot, setEditingSlot] = useState<string | null>(null);
   const [layout, setLayout] = useState<"auto"|"day"|"week">("auto");
   const [compact, setCompact] = useState(false);
+  const [disciplineSearch, setDisciplineSearch] = useState("");
   const [selectedDay, setSelectedDay] = useState(diasSemana[0] ?? "Segunda");
   const boardRef = React.useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -139,6 +148,10 @@ export function SchedulerBoard({
     ));
   }, [aulas, currentGrid]);
 
+  const visibleDisciplines = useMemo(() => {
+    const query = disciplineSearch.trim().toLocaleLowerCase("pt");
+    return query ? estoque.filter(aula => aula.disciplina.toLocaleLowerCase("pt").includes(query)) : estoque;
+  }, [estoque, disciplineSearch]);
   const aulaById = useMemo(() => new Map(estoque.map((aula) => [aula.id, aula])), [estoque]);
 
   // existingAssignments contains this turma's saved version, not other turmas.
@@ -216,21 +229,21 @@ export function SchedulerBoard({
   return (
     <div ref={boardRef} className="min-w-0 w-full space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div role="group" aria-label="Visualização do horário" className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Visualização do horário" className="inline-flex gap-1 rounded-xl border border-border bg-muted/40 p-1">
         <Button type="button" variant={dayMode?"default":"outline"} aria-pressed={dayMode} onClick={()=>{setEditingSlot(null);setLayout("day");}} className="min-h-11">Por dia</Button>
         <Button type="button" variant={!dayMode?"default":"outline"} aria-pressed={!dayMode} onClick={()=>{setEditingSlot(null);setLayout("week");}} className="min-h-11">Semana</Button>
       </div>
-      <p className="text-xs text-muted-foreground">{dayMode?"Escolha o dia e a disciplina de cada tempo.":"Arraste ou seleccione as disciplinas."}</p>
+      <p className="text-xs text-muted-foreground">{effectiveTurmaSala ? "Sala · " + effectiveTurmaSala : "Sala opcional"}</p>
     </div>
     <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => setActiveId(null)}>
-      <fieldset disabled={busy} aria-busy={busy} className="min-w-0 flex flex-col bg-muted font-sora rounded-xl border border-border overflow-hidden">
+      <fieldset disabled={busy} aria-busy={busy} className="min-w-0 flex flex-col bg-card font-sora rounded-xl border border-border overflow-hidden">
         {dayMode ? <div className="min-w-0 space-y-3 p-2 sm:p-4">
           <StatusAlerts conflictCount={conflictCount} shouldShowTurmaSalaWarning={shouldShowTurmaSalaWarning && Boolean(onAssignTurmaSala)} onSetAssigningTurmaSala={()=>{if(!busy)setAssigningTurmaSala(true);}}/>
           <div role="group" aria-label="Dia da semana" className="grid grid-cols-5 gap-1">
             {diasSemana.map(dia=><button key={dia} type="button" aria-pressed={activeDay===dia} aria-label={dia} onClick={()=>{setSelectedDay(dia);setEditingSlot(null);}} className={"min-h-11 min-w-0 rounded-xl border px-1 text-sm font-semibold "+(activeDay===dia?"border-primary bg-primary text-primary-foreground":"border-border bg-card text-foreground")}><span className="sm:hidden">{dia.slice(0,3)}</span><span className="hidden sm:inline">{dia}</span></button>)}
           </div>
           <h3 className="font-semibold text-foreground">{activeDay}</h3>
-          <div className="space-y-2">
+          {quadroUnavailable ? <p role="alert" className="text-sm text-destructive">Horário indisponível.</p> : (quadroLoading || disciplinasLoading) ? <div className="space-y-2" role="status"><p className="text-sm text-muted-foreground">A carregar horário…</p>{!disciplinasLoading && estoque.length>0 && <ul className="divide-y divide-border rounded-xl border border-border">{estoque.map(aula=><li key={aula.id} className="px-3 py-2 text-sm">{aula.disciplina}</li>)}</ul>}</div> : <div className="space-y-2">
             {tempos?.map(tempo=>{
               const key=activeDay+"-"+tempo.id;
               const aula=currentGrid[key]?getAulaById(currentGrid[key]!):undefined;
@@ -239,18 +252,19 @@ export function SchedulerBoard({
               return <div key={tempo.id} className={"min-w-0 rounded-xl border bg-card p-3 "+(conflictSlots[key]?"border-destructive":"border-border")}>
                 <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{range}</p>{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
                 {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
-                {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}{effectiveTurmaSala?" · "+effectiveTurmaSala:""}</span>{!aula.professorId&&onAssignProfessor&&<Button type="button" variant="outline" onClick={()=>setAssigningProfessor(aula)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
+                {aula&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="min-w-0 break-words">{aula.professorId?aula.professor:"Professor não indicado"}</span>{!aula.professorId&&onAssignProfessor&&<Button type="button" variant="outline" onClick={()=>setAssigningProfessor(aula)} className="min-h-11">Atribuir professor</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
                 {conflictReasons?.[key]?.length?<p className="mt-2 text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p>:null}
               </div>;
             })}
-          </div>
-          <details className="rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer py-2 text-sm font-semibold">Disciplinas e tempos programados</summary><ul className="mt-2 divide-y divide-border">{estoque.map(aula=><li key={aula.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0 break-words">{aula.disciplina}</span><span className="shrink-0 font-mono">{aula.temposAlocados}</span></li>)}</ul></details>
+          </div>}
+          <details className="rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer py-2 text-sm font-semibold">Disciplinas e tempos programados</summary>{disciplinasLoading ? <p role="status" className="text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar disciplinas.</p> : <ul className="mt-2 divide-y divide-border">{estoque.map(aula=><li key={aula.id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0 break-words">{aula.disciplina}</span><span className="shrink-0 font-mono">{aula.temposAlocados}</span></li>)}</ul>}</details>
         </div> : <div className="flex min-w-0 flex-col xl:flex-row">
         {/* SIDEBAR */}
-        <div className="w-full xl:w-64 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
-          <div className="mb-6">
-            <h2 className="text-lg font-bold text-foreground tracking-tight">Disciplinas</h2>
-            <p className="text-xs text-muted-foreground">Arraste uma disciplina ou seleccione-a directamente no tempo.</p>
+        <div className="w-full xl:w-56 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
+          <div className="mb-3 space-y-2">
+            <h2 className="text-sm font-semibold text-foreground">Disciplinas <span className="font-normal text-muted-foreground">({estoque.length})</span></h2>
+            <input aria-label="Pesquisar disciplinas" placeholder="Pesquisar..." value={disciplineSearch} onChange={e=>setDisciplineSearch(e.target.value)} className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/>
+            <p className="text-xs text-muted-foreground">Arraste para o quadro.</p>
           </div>
 
           <StatusAlerts
@@ -260,9 +274,10 @@ export function SchedulerBoard({
           />
 
           <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 max-h-64 lg:max-h-[560px] overflow-y-auto pr-1 custom-scrollbar">
-            {estoque.map((aula) => (
+            {visibleDisciplines.map((aula) => (
               <DraggableSource key={aula.id} aula={aula} />
             ))}
+            {disciplinasLoading ? <p role="status" className="col-span-full py-3 text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="col-span-full py-3 text-sm text-destructive">Não foi possível carregar disciplinas.</p> : !visibleDisciplines.length && <p className="col-span-full py-3 text-xs text-muted-foreground">Nenhuma disciplina encontrada.</p>}
           </div>
 
           <TrashDropzone active={Boolean(activeId)} />
@@ -270,8 +285,8 @@ export function SchedulerBoard({
         </div>
 
         {/* GRID */}
-        <div className="min-w-0 flex-1 p-2 sm:p-3 overflow-x-auto bg-muted/50">
-          <div className="bg-card rounded-xl shadow-sm border border-border overflow-hidden min-w-[800px]">
+        <div className="min-w-0 flex-1 overflow-x-auto bg-card">
+          {quadroUnavailable ? <p role="alert" className="p-4 text-sm text-destructive">Horário indisponível.</p> : (quadroLoading || disciplinasLoading) ? <p role="status" className="p-4 text-sm text-muted-foreground">A carregar horário…</p> : <div className="bg-card overflow-hidden min-w-[700px]">
             <GridHeader diasSemana={diasSemana} />
             {tempos?.map((tempo) => (
               <GridRow
@@ -293,7 +308,7 @@ export function SchedulerBoard({
                 salas={salas}
               />
             ))}
-          </div>
+          </div>}
         </div>
 
         </div>}
@@ -336,15 +351,14 @@ const StatusAlerts = React.memo(({
 }: any) => (
   <>
     {conflictCount > 0 && (
-      <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+      <div className="mb-3 rounded-xl border border-destructive/30 bg-card p-2 text-xs text-destructive">
         <div className="font-semibold">{conflictCount} conflito(s) no quadro.</div>
         <div className="mt-1">Revise os slots destacados antes de publicar.</div>
       </div>
     )}
     {shouldShowTurmaSalaWarning && (
-      <div className="mb-4 rounded-xl border border-border bg-muted p-3 text-xs text-foreground">
-        <div className="font-semibold">Turma sem sala definida.</div>
-        <div className="mt-1">Pode definir a sala padrão agora ou mais tarde.</div>
+      <div className="mb-3 rounded-xl border border-border bg-card p-2 text-xs text-foreground">
+        <div className="font-medium">Sala opcional por definir</div>
         <button
           type="button"
           onClick={onSetAssigningTurmaSala}
@@ -405,7 +419,7 @@ const ActionButtons = React.memo(({
 ActionButtons.displayName = "ActionButtons";
 
 const GridHeader = React.memo(({ diasSemana }: { diasSemana: string[] }) => (
-  <div className="grid grid-cols-6 border-b border-border bg-muted">
+  <div className="grid grid-cols-[5rem_repeat(5,minmax(0,1fr))] border-b border-border bg-muted/40">
     <div className="p-3 border-r border-border text-[10px] font-bold text-muted-foreground uppercase tracking-widest text-center flex items-center justify-center">
       Horário
     </div>
@@ -441,7 +455,7 @@ const GridRow = React.memo(({
   const hasDifferentTimes = uniqueRanges.length > 1;
 
   return (
-    <div className="grid grid-cols-6 border-b border-border last:border-b-0 min-h-[110px]">
+    <div className={"grid grid-cols-[5rem_repeat(5,minmax(0,1fr))] border-b border-border last:border-b-0 "+(tempo.tipo === "intervalo" ? "min-h-10" : "min-h-[84px]")}>
       <div className="p-2 border-r border-border bg-muted/30 flex flex-col justify-center items-center text-xs">
         <span className="font-bold text-foreground mb-1">{defaultRange[0] || "—"}</span>
         <span className="text-muted-foreground text-[10px]">{defaultRange[1] || ""}</span>
@@ -456,8 +470,8 @@ const GridRow = React.memo(({
       </div>
 
       {tempo.tipo === "intervalo" ? (
-        <div className="col-span-5 bg-stripes-gray flex items-center justify-center">
-          <span className="text-muted-foreground/50 font-black text-4xl tracking-[1.5em] opacity-40 select-none uppercase">
+        <div className="col-span-5 bg-muted/40 flex items-center justify-center">
+          <span className="text-xs font-medium text-muted-foreground">
             Recreio
           </span>
         </div>
@@ -468,6 +482,7 @@ const GridRow = React.memo(({
             dia={dia}
             tempoId={tempo.id}
             horarioDia={horarios[dia] || tempo.labelDefault}
+            showTime={hasDifferentTimes || (horarios[dia] && horarios[dia] !== tempo.labelDefault)}
             aulaId={grid[`${dia}-${tempo.id}`]}
             hasConflict={Boolean(conflictSlots?.[`${dia}-${tempo.id}`])}
             conflictReason={conflictReasons?.[`${dia}-${tempo.id}`]}
@@ -493,6 +508,7 @@ const GridCell = React.memo(({
   dia,
   tempoId,
   horarioDia,
+  showTime,
   aulaId,
   hasConflict,
   conflictReason,
@@ -513,20 +529,20 @@ const GridCell = React.memo(({
 
   return (
     <DroppableSlot id={slotId} hasConflict={hasConflict} isFilled={!!aula}>
+      {!aula && showTime && <p className="px-1 text-xs text-muted-foreground">{horarioDia}</p>}
       {aula ? (
         <DraggableGridItem slotId={slotId} aula={aula}>
           <AulaCard
             aula={aula}
             hasConflict={hasConflict}
             conflictReason={conflictReason}
-            horarioDia={horarioDia}
+            horarioDia={showTime ? horarioDia : undefined}
             onAssignProfessor={onAssignProfessor}
             setAssigningProfessor={setAssigningProfessor}
-            effectiveTurmaSala={effectiveTurmaSala}
-            salas={salas}
           />
         </DraggableGridItem>
       ) : null}
+      {hasConflict && conflictReason?.length ? <p className="px-1 text-xs text-destructive break-words">{conflictReason.join(" · ")}</p> : null}
       {editingSlot === slotId ? <select
         autoFocus
         onBlur={() => setEditingSlot(null)}
@@ -538,7 +554,7 @@ const GridCell = React.memo(({
       >
         <option value="">Tempo livre</option>
         {(aulas as SchedulerAula[]).map((item) => <option key={item.id} value={item.id}>{item.disciplina}</option>)}
-      </select> : <button type="button" onClick={()=>setEditingSlot(slotId)} aria-label={`${aula ? "Editar" : "Adicionar"} disciplina: ${dia}, ${horarioDia}`} className="mt-1 flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-xs text-muted-foreground hover:border-klasse-gold hover:text-foreground">{aula?<Pencil size={14}/>:<Plus size={14}/>} {aula?"Editar":"Adicionar disciplina"}</button>}
+      </select> : <button type="button" onClick={()=>setEditingSlot(slotId)} aria-label={`${aula ? "Editar" : "Adicionar"} disciplina: ${dia}, ${horarioDia}`} className={aula ? "mt-0.5 inline-flex items-center justify-end gap-1 self-end rounded-xl px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" : "flex min-h-12 w-full flex-1 items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-xs text-muted-foreground hover:border-klasse-gold hover:text-foreground"}>{aula?<Pencil size={14}/>:<Plus size={14}/>} {aula?"Editar":"Adicionar"}</button>}
     </DroppableSlot>
   );
 });
@@ -551,35 +567,27 @@ const AulaCard = React.memo(({
   horarioDia,
   onAssignProfessor,
   setAssigningProfessor,
-  effectiveTurmaSala,
-  salas
 }: any) => {
-  const getSalaLabel = () => {
-    if (!effectiveTurmaSala) return null;
-    const sala = (salas || []).find((item: any) => item.nome === effectiveTurmaSala);
-    return sala?.nome ?? effectiveTurmaSala;
-  };
-
   return (
     <div className={`
-      group h-full w-full rounded-lg p-2.5 border border-transparent shadow-sm 
+      group h-full w-full rounded-xl px-2.5 py-2 border border-transparent
       flex flex-col justify-between cursor-grab active:cursor-grabbing hover:brightness-95 transition-all
       ${aula.cor}
     `} title={conflictReason?.length ? conflictReason.join(" · ") : undefined}>
       <div className="flex justify-between items-start">
-        <span className="font-semibold text-sm leading-tight">{aula.disciplina}</span>
+        <span className="font-semibold text-sm leading-tight break-words">{aula.disciplina}</span>
         {(hasConflict || aula.conflito) && (
-          <AlertOctagon className="w-4 h-4 text-rose-600 animate-pulse" />
+          <AlertOctagon className="h-4 w-4 shrink-0 text-destructive" aria-label="Conflito" />
         )}
       </div>
       <div className="space-y-1">
-        <div className="text-[10px] text-muted-foreground">{horarioDia}</div>
+        {horarioDia && <div className="text-xs text-muted-foreground">{horarioDia}</div>}
         {aula.professorId ? (
-          <div className="text-[10px] font-medium opacity-80 truncate leading-tight">
-            {aula.professor.split(" ")[0]}
+          <div className="text-xs font-medium opacity-80 truncate leading-tight" title={aula.professor}>
+            {aula.professor}
           </div>
         ) : (
-          <div className="text-[10px] font-medium opacity-70 truncate leading-tight">
+          <div className="text-xs font-medium opacity-70 leading-tight">
             Professor não indicado
           </div>
         )}
@@ -596,11 +604,7 @@ const AulaCard = React.memo(({
             Atribuir professor
           </button>
         ) : null}
-        {effectiveTurmaSala ? (
-          <div className="inline-block px-1.5 py-0.5 bg-card/50 rounded text-[9px] font-bold">
-            {getSalaLabel()}
-          </div>
-        ) : null}
+
       </div>
     </div>
   );
@@ -617,12 +621,12 @@ const DraggableSource = React.memo(({ aula }: { aula: SchedulerAula }) => {
 
   return (
     <div ref={setNodeRef} {...listeners} {...attributes}
-      className={`rounded-xl border border-border bg-card p-3 select-none cursor-grab active:cursor-grabbing hover:border-klasse-gold/50 ${isDragging ? "opacity-30" : ""}`}>
+      className={`rounded-xl border border-border bg-card px-3 py-2 select-none cursor-grab active:cursor-grabbing hover:border-klasse-gold/50 ${isDragging ? "opacity-30" : ""}`}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-semibold text-foreground">{aula.disciplina}</span>
         <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground" />
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">{aula.temposAlocados} tempo(s) programado(s)</p>
+      <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{aula.temposAlocados} tempos</p>
     </div>
   );
 
@@ -640,7 +644,7 @@ const DraggableGridItem = ({ slotId, aula, children }: any) => {
       ref={setNodeRef}
       {...listeners}
       {...attributes}
-      className={isDragging ? "opacity-40" : "h-full w-full"}
+      className={"min-w-0 flex-1 w-full " + (isDragging ? "opacity-40" : "")}
     >
       {children}
     </div>
@@ -654,7 +658,7 @@ const DroppableSlot = ({ id, children, hasConflict, isFilled }: any) => {
     <div
       ref={setNodeRef}
       className={`
-        p-1 border-r border-border transition-all h-full min-h-[110px] flex flex-col
+        p-1 border-r border-border transition-all h-full min-h-[84px] flex flex-col
         ${isOver && !isFilled ? "bg-amber/5 ring-2 ring-inset ring-amber/30" : ""}
         ${hasConflict ? "bg-rose-50 ring-2 ring-inset ring-rose-200" : ""}
         ${!children && !isOver ? "hover:bg-muted" : ""}

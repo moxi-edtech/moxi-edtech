@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePageVisible } from "@/hooks/usePageVisible";
 import { Activity, AlertCircle, BookOpen, CheckCircle2, Clock3, Filter, Loader2, RefreshCw, Search, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import StatCard from "@/components/shared/StatCard";
@@ -65,24 +66,36 @@ export default function AulasOperacionaisPanel({ escolaId }: { escolaId: string 
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("todos");
-  const [realtimeState, setRealtimeState] = useState<RealtimeState>(REALTIME_ENABLED ? "live" : "polling");
+  const [realtimeState, setRealtimeState] = useState<RealtimeState>("polling");
   const lastFetchRef = useRef(0);
+  const pageVisible = usePageVisible();
+  const inFlight = useRef<AbortController | null>(null);
   const data = todayInLuanda();
 
   const fetchAulas = useCallback(async (silent = false) => {
+    if (document.visibilityState !== "visible" || !navigator.onLine || inFlight.current) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    const deadline = window.setTimeout(() => controller.abort(), 15_000);
     if (!silent) setRefreshing(true);
     try {
-      const response = await fetch(`/api/secretaria/aulas?data=${data}`, { cache: "no-store" });
+      const response = await fetch(`/api/secretaria/aulas?data=${data}`, { cache: "no-store", signal: controller.signal });
       const payload = (await response.json()) as AulaResponse;
       if (!response.ok || !payload.ok) throw new Error("Não foi possível carregar as aulas de hoje.");
+      if (inFlight.current !== controller || controller.signal.aborted) return;
       setItems(payload.items ?? []);
       setSummary(payload.summary ?? {});
       setError(null);
     } catch (cause) {
+      if (inFlight.current !== controller) return;
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar as aulas de hoje.");
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      window.clearTimeout(deadline);
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [data]);
 
@@ -93,33 +106,49 @@ export default function AulasOperacionaisPanel({ escolaId }: { escolaId: string 
     void fetchAulas(true);
   }, [fetchAulas]);
 
-  useEffect(() => { void fetchAulas(); }, [fetchAulas]);
+  useEffect(() => {
+    if (pageVisible) void fetchAulas();
+    return () => {
+      const current = inFlight.current;
+      inFlight.current = null;
+      current?.abort();
+    };
+  }, [fetchAulas, pageVisible, escolaId]);
 
   useEffect(() => {
-    if (!REALTIME_ENABLED) return;
+    if (!REALTIME_ENABLED || !pageVisible || !escolaId) {
+      setRealtimeState("polling");
+      return;
+    }
+    let disposed = false;
+    setRealtimeState("polling");
     const channel = supabase
       .channel(`aulas-operacionais-${escolaId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "aulas", filter: `escola_id=eq.${escolaId}` }, () => {
+        if (disposed) return;
         setRealtimeState("live");
         handleRealtime();
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "aula_eventos", filter: `escola_id=eq.${escolaId}` }, () => {
+        if (disposed) return;
         setRealtimeState("live");
         handleRealtime();
       })
       .subscribe((status) => {
-        if (status === "SUBSCRIBED") setRealtimeState("live");
+        if (disposed) return;
+        if (status === "SUBSCRIBED") { setRealtimeState("live"); handleRealtime(); }
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") setRealtimeState("polling");
       });
-    return () => { void supabase.removeChannel(channel); };
-  }, [escolaId, handleRealtime, supabase]);
+    return () => { disposed = true; void supabase.removeChannel(channel); };
+  }, [escolaId, handleRealtime, supabase, pageVisible]);
 
   useEffect(() => {
+    if (!pageVisible) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void fetchAulas(true);
     }, realtimeState === "live" ? 180_000 : POLLING_MS);
     return () => window.clearInterval(timer);
-  }, [fetchAulas, realtimeState]);
+  }, [fetchAulas, realtimeState, pageVisible]);
 
   const totals = useMemo(() => ({
     total: items.length,

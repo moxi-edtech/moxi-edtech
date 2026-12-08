@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { SchedulerAula, SchedulerSlot } from "@/components/escola/horarios/SchedulerBoard";
 import {
   calculateTotalSlots,
@@ -268,6 +268,17 @@ export function useHorarioBaseData(escolaId?: string, refreshToken?: number) {
   return { ...state, setSalas, setTurmas, setRawSlots };
 }
 
+// A → B → A is a new read, not permission to resurrect an earlier response or edit.
+function useReadGeneration(scope: string) {
+  const [state, setState] = useState({ scope, generation: 0 });
+  if (state.scope !== scope) {
+    const next = { scope, generation: state.generation + 1 };
+    setState(next);
+    return next.generation;
+  }
+  return state.generation;
+}
+
 export function useHorarioTurmaData({
   escolaId,
   turmaId,
@@ -281,149 +292,101 @@ export function useHorarioTurmaData({
   slotLookup: Record<string, string>;
   refreshToken?: number;
 }) {
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  const [state, setState] = useState<TurmaDataState>({
-    aulas: [],
-    grid: {},
-    existingAssignments: [],
-    loading: false,
-    error: null,
-  });
-  const requestRef = useRef(0);
-
-  // Curriculum offerings exist before timetable setup. Never gate their read on slots or a version.
+  // Separate read lifecycles: a version or slot-map change must not reload subjects.
   const canLoadTurmaData = Boolean(escolaId && turmaId);
-  const contextKey = JSON.stringify([escolaId, turmaId, versaoId, slotLookup, refreshToken]);
+  const subjectScope = JSON.stringify([escolaId, turmaId, refreshToken]);
+  const subjectGeneration = useReadGeneration(subjectScope);
+  const subjectKey = JSON.stringify([subjectScope, subjectGeneration]);
+  const quadroScope = JSON.stringify([subjectKey, versaoId]);
+  const quadroGeneration = useReadGeneration(quadroScope);
+  const quadroKey = JSON.stringify([quadroScope, quadroGeneration]);
+  const [subjects, setSubjects] = useState<{ key: string; aulas: SchedulerAula[]; error: string | null } | null>(null);
+  const [quadro, setQuadro] = useState<{ key: string; items: TurmaDataState["existingAssignments"]; error: string | null } | null>(null);
+  const subjectRequest = useRef(0);
+  const quadroRequest = useRef(0);
 
   useEffect(() => {
-    if (!canLoadTurmaData) {
-      return;
-    }
-
-    const currentEscolaId = escolaId;
-    const currentTurmaId = turmaId;
-    const currentVersaoId = versaoId;
-
-    if (!currentEscolaId || !currentTurmaId) {
-      return;
-    }
-
+    if (!escolaId || !turmaId) return;
     const controller = new AbortController();
-    const requestId = ++requestRef.current;
-    const params = currentVersaoId ? new URLSearchParams({
-      versao_id: currentVersaoId,
-      turma_id: currentTurmaId,
-    }) : null;
-
-
-    setState((prev) => ({ ...prev, loading: true }));
-
-    Promise.all([
-      fetchJson(
-        `/api/secretaria/turmas/${currentTurmaId}/disciplinas?escola_id=${encodeURIComponent(currentEscolaId)}`,
-        controller.signal,
-        "no-store",
-      ),
-      params
-        ? fetchJson(`/api/escolas/${currentEscolaId}/horarios/quadro?${params.toString()}`, controller.signal, "no-store")
-        : Promise.resolve({ res: new Response(null, { status: 200 }), json: { ok: true, items: [] } }),
-    ])
-      .then(([disciplinasRes, quadroRes]) => {
-        if (controller.signal.aborted || requestId !== requestRef.current) return;
-
-        const disciplinasError =
-          !disciplinasRes.res.ok || !disciplinasRes.json?.ok || !Array.isArray(disciplinasRes.json?.items)
-            ? disciplinasRes.json?.error ?? `Falha ao carregar disciplinas (HTTP ${disciplinasRes.res.status})`
-            : null;
-        const quadroError =
-          !quadroRes.res.ok || !quadroRes.json?.ok || !Array.isArray(quadroRes.json?.items)
-            ? quadroRes.json?.error ?? `Falha ao carregar quadro (HTTP ${quadroRes.res.status})`
-            : null;
-
-        const aulasPayload =
-          disciplinasRes.res.ok && disciplinasRes.json.ok && Array.isArray(disciplinasRes.json.items)
-            ? disciplinasRes.json.items
-            : [];
-        const quadroPayload =
-          quadroRes.res.ok && quadroRes.json.ok && Array.isArray(quadroRes.json.items)
-            ? quadroRes.json.items
-            : [];
-
-        const slotKeyById = new Map(Object.entries(slotLookup).map(([key, id]) => [id, key]));
-        const nextGrid: Record<string, string | null> = {};
-        let unmapped = 0;
-        for (const item of quadroPayload) {
-          const slotKey = slotKeyById.get(item.slot_id);
-          if (slotKey) nextGrid[slotKey] = item.disciplina_id;
-          else unmapped++;
-        }
-
-        const aulasFiltradas = aulasPayload.filter((item: any) => {
-          const rulesInput = (item?.meta ?? item) as SchedulerDisciplineRulesInput;
-          return shouldAppearInScheduler(rulesInput);
-        });
-
-        const mappedAulas = mapAulas(aulasFiltradas);
-        const allowed = new Set(mappedAulas.map((aula) => aula.id));
-        const missingDiscipline = quadroPayload.some((item: any) => !allowed.has(item.disciplina_id));
-        setLoadedKey(contextKey);
-        setState({
-          aulas: mappedAulas,
-          grid: nextGrid,
-          existingAssignments: quadroPayload.map((item: any) => ({
-            slot_id: item.slot_id,
-            disciplina_id: item.disciplina_id,
-            professor_id: item.professor_id ?? null,
-            sala_id: item.sala_id ?? null,
-          })),
-          loading: false,
-          error: disciplinasError || quadroError || (unmapped || missingDiscipline ? "O horário contém aulas fora dos tempos ou disciplinas carregados. A edição foi bloqueada para preservar os registos." : null),
-        });
-      })
-      .catch((error) => {
-        if (controller.signal.aborted || requestId !== requestRef.current) return;
-        setLoadedKey(contextKey);
-        setState((prev) => ({
-          ...prev,
-          loading: false,
-          error: error instanceof Error ? error.message : "Falha ao carregar turma",
-        }));
-      });
-
+    const id = ++subjectRequest.current;
+    void fetchJson(
+      `/api/secretaria/turmas/${encodeURIComponent(turmaId)}/disciplinas?escola_id=${encodeURIComponent(escolaId)}&view=horarios`,
+      controller.signal, "no-store",
+    ).then(disciplinasRes => {
+      if (controller.signal.aborted || id !== subjectRequest.current) return;
+      if (!disciplinasRes.res.ok || !disciplinasRes.json?.ok || !Array.isArray(disciplinasRes.json?.items)) {
+        throw new Error(disciplinasRes.json?.error ?? "Não foi possível carregar as disciplinas.");
+      }
+      const aulas = mapAulas(disciplinasRes.json.items.filter((item: any) =>
+        shouldAppearInScheduler((item?.meta ?? item) as SchedulerDisciplineRulesInput)));
+      setSubjects({ key: subjectKey, aulas, error: null });
+    }).catch(error => {
+      if (controller.signal.aborted || id !== subjectRequest.current) return;
+      setSubjects({ key: subjectKey, aulas: [], error: error instanceof Error ? error.message : "Não foi possível carregar as disciplinas." });
+    });
     return () => controller.abort();
-  }, [canLoadTurmaData, escolaId, turmaId, versaoId, slotLookup, refreshToken, contextKey]);
+  }, [escolaId, turmaId, subjectKey]);
 
+  useEffect(() => {
+    if (!escolaId || !turmaId || !versaoId) return;
+    const controller = new AbortController();
+    const id = ++quadroRequest.current;
+    const params = new URLSearchParams({ versao_id: versaoId, turma_id: turmaId });
+    void fetchJson(`/api/escolas/${encodeURIComponent(escolaId)}/horarios/quadro?${params.toString()}`, controller.signal, "no-store")
+      .then(quadroRes => {
+        if (controller.signal.aborted || id !== quadroRequest.current) return;
+        if (!quadroRes.res.ok || !quadroRes.json?.ok || !Array.isArray(quadroRes.json?.items)) {
+          throw new Error(quadroRes.json?.error ?? "Não foi possível carregar o horário.");
+        }
+        const items = quadroRes.json.items.map((item: any) => ({
+          slot_id: item.slot_id, disciplina_id: item.disciplina_id,
+          professor_id: item.professor_id ?? null, sala_id: item.sala_id ?? null,
+        }));
+        setQuadro({ key: quadroKey, items, error: null });
+      }).catch(error => {
+        if (controller.signal.aborted || id !== quadroRequest.current) return;
+        setQuadro({ key: quadroKey, items: [], error: error instanceof Error ? error.message : "Não foi possível carregar o horário." });
+      });
+    return () => controller.abort();
+  }, [escolaId, turmaId, versaoId, quadroKey]);
+
+  const currentSubjects = canLoadTurmaData && subjects?.key === subjectKey ? subjects : null;
+  const currentQuadro = canLoadTurmaData && versaoId && quadro?.key === quadroKey ? quadro : null;
+  const disciplinasLoading = canLoadTurmaData && !currentSubjects;
+  const quadroLoading = Boolean(canLoadTurmaData && versaoId && !currentQuadro);
+  const mapped = useMemo(() => {
+    const slotKeyById = new Map(Object.entries(slotLookup).map(([key, id]) => [id, key]));
+    const grid: Record<string, string | null> = {};
+    let unmapped = 0;
+    for (const item of currentQuadro?.items ?? []) {
+      const key = slotKeyById.get(item.slot_id);
+      if (key) grid[key] = item.disciplina_id;
+      else unmapped++;
+    }
+    return { grid, unmapped };
+  }, [currentQuadro, slotLookup]);
+  const aulas = currentSubjects?.aulas ?? [];
+  const missingDiscipline = useMemo(() => {
+    if (!currentSubjects || !currentQuadro) return false;
+    const allowed = new Set(currentSubjects.aulas.map(aula => aula.id));
+    return currentQuadro.items.some(item => !allowed.has(item.disciplina_id));
+  }, [currentSubjects, currentQuadro]);
+  const loading = disciplinasLoading || quadroLoading;
+  const error = currentSubjects?.error || currentQuadro?.error ||
+    (!loading && (mapped.unmapped || missingDiscipline) ? "O horário contém aulas fora dos tempos ou disciplinas carregados. Reveja a turma." : null);
+  // Local edits are bound to the exact version, refresh and slot map. Recomputing
+  // the slot map does not trigger another network request.
+  const editScope = JSON.stringify([quadroKey, slotLookup]);
+  const editGeneration = useReadGeneration(editScope);
+  const editKey = JSON.stringify([editScope, editGeneration]);
+  const [edited, setEdited] = useState<{ key: string; grid: Record<string,string|null> } | null>(null);
+  const grid = edited?.key === editKey ? edited.grid : mapped.grid;
   const setAulas = (updater: (prev: SchedulerAula[]) => SchedulerAula[]) => {
-    setState((prev) => ({ ...prev, aulas: updater(prev.aulas) }));
+    setSubjects(prev => prev?.key === subjectKey && !prev.error ? { ...prev, aulas: updater(prev.aulas) } : prev);
   };
-
-  const setGrid = (
-    updater:
-      | Record<string, string | null>
-      | ((prev: Record<string, string | null>) => Record<string, string | null>)
-  ) => {
-    setState((prev) => ({
-      ...prev,
-      grid: typeof updater === "function" ? updater(prev.grid) : updater,
-    }));
+  const setGrid = (updater: Record<string,string|null> | ((prev: Record<string,string|null>) => Record<string,string|null>)) => {
+    if (!currentSubjects || !currentQuadro || loading || error) return;
+    setEdited(prev => ({ key: editKey, grid: typeof updater === "function" ? updater(prev?.key === editKey ? prev.grid : mapped.grid) : updater }));
   };
-
-  const setExistingAssignments = (
-    updater: (prev: TurmaDataState["existingAssignments"]) => TurmaDataState["existingAssignments"]
-  ) => {
-    setState((prev) => ({ ...prev, existingAssignments: updater(prev.existingAssignments) }));
-  };
-
-  const effectiveState = canLoadTurmaData && loadedKey === contextKey
-    ? state
-    : {
-        ...state,
-        aulas: [],
-        grid: {},
-        existingAssignments: [],
-        loading: canLoadTurmaData,
-        error: null,
-      };
-
-  return { ...effectiveState, setAulas, setGrid, setExistingAssignments };
+  return { aulas, grid, existingAssignments: currentQuadro?.items ?? [], loading, quadroLoading, disciplinasLoading, disciplinasError: currentSubjects?.error ?? null, error, setAulas, setGrid };
 }

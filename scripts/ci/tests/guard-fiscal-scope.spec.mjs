@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 90 previously reviewed migrations + six SHA256-pinned staff/student identity migrations.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 96);
+  // 96 previously reviewed migrations + one SHA256-pinned central academic-year migration.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 97);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -677,4 +677,17 @@ test("central automation policy migration is content-pinned and cannot disable R
    assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nSELECT public.agt_activate();").some(x=>x.includes("Fiscal/AGT activation")));
    assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nUPDATE public.pagamentos SET valor_pago=0;").some(x=>x.includes("cannot rewrite academic/financial records")));
  }
+});
+
+
+test("Central academic-year release is content-pinned, with no financial writes or RLS bypass", () => {
+  const path = "supabase/migrations/20280127010000_central_academic_year_authority.sql";
+  const content = readFileSync(path,"utf8");
+  assert.deepEqual(checkFiscalAndSchemaScope([path]), []);
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n-- changed").some(x=>x.includes("differs from reviewed SQL")));
+  for (const extra of ["UPDATE public.pagamentos SET valor_pago=0;", "UPDATE public.anos_letivos SET ativo=true;", "ALTER TABLE public.mensalidades DISABLE ROW LEVEL SECURITY;"]) {
+    assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n"+extra).some(x=>x.includes("cannot rewrite academic/financial records")));
+  }
+  assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\nSELECT public.agt_activate();").some(x=>x.includes("Fiscal/AGT activation")));
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280127000400_unreviewed.sql"])[0], /Unapproved database migration/);
 });

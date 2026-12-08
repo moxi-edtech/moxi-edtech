@@ -5866,6 +5866,41 @@ export type Database = {
           },
         ]
       }
+      school_website_theme: {
+        Row: {
+          content: Json
+          escola_id: string
+          primary_color: string
+          accent_color: string
+          footer_color: string
+          revision: number
+        }
+        Insert: {
+          content?: Json
+          escola_id: string
+          primary_color: string
+          accent_color: string
+          footer_color: string
+          revision?: number
+        }
+        Update: {
+          content?: Json
+          escola_id?: string
+          primary_color?: string
+          accent_color?: string
+          footer_color?: string
+          revision?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "school_website_theme_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: true
+            referencedRelation: "escolas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       escolas: {
         Row: {
           aluno_portal_enabled: boolean

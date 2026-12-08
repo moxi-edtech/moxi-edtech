@@ -24,6 +24,7 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
+import { getOperationalBlockerLink } from "@/lib/setupStateClient";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
 type Curso = { id: string; nome: string };
@@ -990,24 +991,7 @@ export default function TurmasConfiguracoesPage() {
       ? "Existem pendências"
       : "A consultar estado";
   const readinessBlockers = setupReadiness?.operational_readiness?.blockers ?? [];
-  const blockerHref = (code?: string) => {
-    const hrefByCode: Record<string, string> = {
-      ACADEMIC_YEAR_MISSING: `${baseRaw}/estrutura`,
-      ACADEMIC_PERIODS_INVALID: `${baseRaw}/calendario`,
-      ACADEMIC_EVALUATION_MISSING: `${baseRaw}/avaliacao`,
-      ACADEMIC_COURSES_MISSING: `${baseRaw}/estrutura`,
-      ACADEMIC_CURRICULUM_UNPUBLISHED: `${baseRaw}/turmas`,
-      ACADEMIC_TURMAS_INVALID: `${baseRaw}/turmas`,
-      TEAM_TEACHERS_MISSING: "/admin/professores",
-      TEAM_TEACHER_CONSISTENCY: "/admin/professores",
-      HORARIOS_SLOTS_MISSING: "/horarios/slots",
-      HORARIOS_PUBLISH_MISSING: "/horarios/quadro",
-      PORTAL_ALUNO_DISABLED: "/operacoes/acesso-alunos",
-      PORTAL_PROFESSOR_BLOCKED: "/admin/professores",
-      STUDENTS_MISSING: "/admin/alunos",
-    };
-    return hrefByCode[code ?? ""] ?? `${baseRaw}/sistema`;
-  };
+
 
   if (authRequired) {
     return (
@@ -1361,7 +1345,7 @@ export default function TurmasConfiguracoesPage() {
               <button type="button" onClick={() => setActiveReadinessBlocker(null)} className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted">
                 Voltar à revisão
               </button>
-              <Link href={portalHref(blockerHref(activeReadinessBlocker.code))} onClick={() => setActiveReadinessBlocker(null)} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95">
+              <Link href={getOperationalBlockerLink(escolaParam, activeReadinessBlocker, pathname)?.href ?? portalHref(`${baseRaw}/sistema`)} onClick={() => setActiveReadinessBlocker(null)} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95">
                 Abrir configuração completa <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
