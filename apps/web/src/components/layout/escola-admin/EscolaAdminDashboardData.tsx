@@ -4,6 +4,7 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { supabaseServerTyped }    from "@/lib/supabaseServer";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { readMensalidadesStatus, summarizeMensalidadesStatus } from "@/lib/dashboard-mensalidades";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import EscolaAdminDashboardContent from "./EscolaAdminDashboardContent";
 import type { DBWithRPC } from "@/types/supabase-augment";
@@ -44,7 +45,6 @@ type LocalDatabase = Omit<DBWithRPC, "public"> & {
 type AdmissoesCountsRow = DBWithRPC["public"]["Views"]["vw_admissoes_counts_por_status"]["Row"];
 type FinanceiroDashboardRow = DBWithRPC["public"]["Views"]["vw_financeiro_dashboard"]["Row"];
 type MatriculasPorMesRow = DBWithRPC["public"]["Views"]["vw_admin_matriculas_por_mes"]["Row"];
-type MensalidadesStatusRow = DBWithRPC["public"]["Views"]["vw_mensalidades_operacional_status_ano_ativo"]["Row"];
 type FinanceiroPropinasMensalRow =
   DBWithRPC["public"]["Views"]["vw_financeiro_propinas_mensal_escola"]["Row"] & {
     ano_letivo?: number | null;
@@ -309,9 +309,7 @@ export default async function EscolaAdminDashboardData({
         .eq("escola_id", validId)
         .order("competencia_mes", { ascending: true }),
 
-      s.from("vw_mensalidades_operacional_status_ano_ativo")
-        .select("status_operacional, total")
-        .eq("escola_id", validId),
+      readMensalidadesStatus(s, validId),
 
       fetchJson<{ ok: boolean; data: InadimplenciaTopRow[] }>(
         `/api/escolas/${escolaId}/admin/financeiro/inadimplencia-top?limit=5`,
@@ -525,19 +523,10 @@ export default async function EscolaAdminDashboardData({
       inadimplentesPorMes[idx] = qtdEmAtraso;
     });
 
-    const statusRows = (mensalidadesStatusResult.data ?? []) as MensalidadesStatusRow[];
-    const pagamentosResumo = { pago: 0, pendente: 0, inadimplente: 0, ajuste: 0 };
-    statusRows.forEach((row) => {
-      const status = String(row.status_operacional ?? "").toLowerCase();
-      const total = Number(row.total ?? 0);
-      if (status === "pago") pagamentosResumo.pago += total;
-      else if (status === "pendente") pagamentosResumo.pendente += total;
-      else if (status === "inadimplente") pagamentosResumo.inadimplente += total;
-      else if (status === "ajuste") pagamentosResumo.ajuste += total;
-    });
-
-    // Both cards use the same active-school-year operational status read model.
-    const mensalidadesStatusDisponivel = !mensalidadesStatusResult.error && Boolean(anoLetivoResult.data?.ano);
+    const pagamentosResumo = summarizeMensalidadesStatus(
+      mensalidadesStatusResult, anoLetivoResult.data?.ano != null && !anoLetivoResult.error,
+    );
+    const mensalidadesStatusDisponivel = pagamentosResumo !== null;
 
     const setupBlockers = [
       !setupStatus.anoLetivoOk,
@@ -575,9 +564,9 @@ export default async function EscolaAdminDashboardData({
 
     const operationalSnapshot: OperationalSnapshot = {
       mensalidadesStatusDisponivel,
-      mensalidadesPendentes: pagamentosResumo.pendente,
+      mensalidadesPendentes: pagamentosResumo?.pendente ?? 0,
       mensalidadesCompetencia: null,
-      mensalidadesInadimplentes: pagamentosResumo.inadimplente,
+      mensalidadesInadimplentes: pagamentosResumo?.inadimplente ?? 0,
       turmasPendentes: pendingTurmasCount,
       curriculoHorarioPendencias: curriculoPendencias.horario + curriculoPendencias.avaliacao,
       setupBlockers,
@@ -593,8 +582,8 @@ export default async function EscolaAdminDashboardData({
       alunosPorMes,
       pendentesPorMes,
       inadimplentesPorMes,
-      pagamentos: pagamentosResumo,
-      pagamentosValores: {
+      pagamentos: pagamentosResumo ?? undefined,
+      pagamentosValores: financeiroDashboardResult.error || !financeiroDashboardResult.data ? undefined : {
         pago: totalPagoValor,
         pendente: totalPendenteValor,
         inadimplente: totalInadimplenteValor,
