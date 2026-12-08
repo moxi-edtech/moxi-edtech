@@ -1,7 +1,7 @@
 // Public teacher page contract. Never treat an arbitrary path as a valid redirect.
 export const professorStaticPaths = [
   "/professor", "/professor/atividades", "/professor/calendario", "/professor/fluxos",
-  "/professor/frequencias", "/professor/intervencoes", "/professor/materiais",
+  "/professor/direccao-turma", "/professor/frequencias", "/professor/intervencoes", "/professor/materiais",
   "/professor/notas", "/professor/perfil", "/professor/planos-aula", "/professor/provas",
 ] as const;
 
