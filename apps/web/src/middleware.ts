@@ -1286,7 +1286,6 @@ export const config = {
   matcher: [
     '/login',
     '/redirect',
-    '/mudar-senha',
     '/reset-password',
     '/escola/:path*',
     '/api/escola/:path*',

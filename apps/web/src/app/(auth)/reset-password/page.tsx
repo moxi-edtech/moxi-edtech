@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabaseClient";
+import { readPasswordRotationStatus } from "@moxi/auth-middleware";
 import { readRecoveryFragment, RECOVERY_TOKEN_HASH_PATTERN } from "@/lib/auth/recovery-fragment";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -9,13 +10,16 @@ import { Check, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft, Loader2, KeyR
 import Image from "next/image";
 import Link from "next/link";
 
-type Status = "loading" | "ready" | "invalid";
+type Status = "loading" | "ready" | "invalid" | "unavailable";
 
 export default function ResetPasswordPage() {
   const supabase = useMemo(() => createClient(), []);
   const [status, setStatus] = useState<Status>("loading");
   const recoveryToken = useRef<string | null>(null);
   const [email, setEmail] = useState<string>("");
+  const [mode, setMode] = useState<"temporary" | "recovery">("recovery");
+  const [currentPwd, setCurrentPwd] = useState("");
+  const [showCurrent, setShowCurrent] = useState(false);
   const [nextPwd, setNextPwd] = useState("");
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
@@ -45,39 +49,54 @@ export default function ResetPasswordPage() {
       setStatus(recoveryToken.current && RECOVERY_TOKEN_HASH_PATTERN.test(recoveryToken.current) ? "ready" : "invalid");
       return;
     }
-    let unsub: (() => void) | null = null;
-    let timeout: NodeJS.Timeout | null = null;
+    let active = true;
+    let unsub: (() => void) | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let scheduled: ReturnType<typeof setTimeout> | undefined;
+    let resolving = false;
 
     const resolveSession = async () => {
-      const { data } = await supabase.auth.getSession();
-      if (data.session?.user) {
+      if (!active || resolving) return;
+      resolving = true;
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (!active) return;
+        if (error) { setStatus("unavailable"); return; }
+        if (!data.session?.user) return;
+        if (timeout) clearTimeout(timeout);
+        // Use the same live database authority as middleware, not user metadata.
+        const rotation = await readPasswordRotationStatus(supabase);
+        if (!active) return;
+        if (rotation.session_stale) { setStatus("invalid"); return; }
         setEmail(data.session.user.email || "");
+        setMode(rotation.required && !rotation.can_recover ? "temporary" : "recovery");
         setStatus("ready");
-        return;
+        unsub?.();
+      } catch {
+        if (active) setStatus("unavailable");
+      } finally {
+        resolving = false;
       }
-
-      const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-        if (session?.user) {
-          setEmail(session.user.email || "");
-          setStatus("ready");
-        }
-      });
-      unsub = () => {
-        try {
-          sub.subscription.unsubscribe();
-        } catch {}
-      };
-
-      timeout = setTimeout(() => {
-        setStatus((current) => (current === "ready" ? current : "invalid"));
-      }, 4000);
     };
 
-    resolveSession().catch(() => setStatus("invalid"));
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      // Avoid awaiting Supabase calls inside its auth callback.
+      if (session?.user && active && !resolving) {
+        if (scheduled) clearTimeout(scheduled);
+        scheduled = setTimeout(() => { void resolveSession(); }, 0);
+      }
+    });
+    unsub = () => sub.subscription.unsubscribe();
+    timeout = setTimeout(() => {
+      if (active && !resolving) setStatus(value => value === "loading" ? "invalid" : value);
+    }, 4000);
+    void resolveSession();
 
     return () => {
+      active = false;
       if (timeout) clearTimeout(timeout);
-      if (unsub) unsub();
+      if (scheduled) clearTimeout(scheduled);
+      unsub?.();
     };
   }, [supabase]);
 
@@ -105,6 +124,8 @@ export default function ResetPasswordPage() {
     setError("");
     setOk("");
 
+    if (status !== "ready" || loading) return;
+    if (mode === "temporary" && !currentPwd) { setError("Informe a senha temporária."); return; }
     const complexity = validatePassword(nextPwd);
     if (complexity) {
       setError(complexity);
@@ -120,7 +141,7 @@ export default function ResetPasswordPage() {
       const token = recoveryToken.current;
       const rotationResponse = await fetch("/api/auth/password-rotation", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(token ? { mode: "recovery", next: nextPwd, tokenHash: token } : { mode: "recovery", next: nextPwd }), cache: "no-store",
+        body: JSON.stringify(token ? { mode: "recovery", next: nextPwd, tokenHash: token } : mode === "temporary" ? { mode: "temporary", current: currentPwd, next: nextPwd } : { mode: "recovery", next: nextPwd }), cache: "no-store",
       });
       const rotation = await rotationResponse.json();
       if (!rotationResponse.ok) { setError(rotation.error || "Não foi possível alterar a senha."); return; }
@@ -131,6 +152,10 @@ export default function ResetPasswordPage() {
         setOk(rotation.revocationConfirmed ? "Senha definida com sucesso." : "Senha alterada. Entre novamente para confirmar o acesso.");
         await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
         window.location.replace("/login");
+        return;
+      }
+      if (mode === "temporary" && rotation.notRequired && !rotation.sessionStale) {
+        window.location.replace("/redirect");
         return;
       }
       if (!rotation.notRequired || rotation.sessionStale) {
@@ -169,7 +194,14 @@ export default function ResetPasswordPage() {
             {status === "loading" ? (
               <div role="status" className="space-y-4 py-8 text-center">
                 <Loader2 className="mx-auto h-7 w-7 animate-spin text-klasse-green dark:text-klasse-green-300" aria-hidden="true" />
-                <h1 id="reset-title" className="text-lg font-semibold">A verificar o link...</h1>
+                <h1 id="reset-title" className="text-lg font-semibold">A verificar o acesso...</h1>
+              </div>
+            ) : status === "unavailable" ? (
+              <div role="alert" className="space-y-4">
+                <h1 id="reset-title" className="text-xl font-semibold">Não foi possível verificar o acesso</h1>
+                <p className="text-sm text-muted-foreground">Tente novamente ou volte ao login.</p>
+                <Button fullWidth tone="gold" onClick={() => window.location.reload()}>Tentar novamente</Button>
+                <Link href="/login" className="block text-center text-sm text-muted-foreground">Voltar ao login</Link>
               </div>
             ) : status === "invalid" ? (
               <div className="space-y-5">
@@ -197,6 +229,14 @@ export default function ResetPasswordPage() {
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-4" aria-busy={busy}>
+                  {mode === "temporary" && (
+                    <>
+                      <p className="text-sm text-muted-foreground">Por segurança, confirme a senha temporária que utilizou para entrar.</p>
+                      <PasswordField id="current-password" label="Senha temporária" value={currentPwd} onChange={setCurrentPwd}
+                        visible={showCurrent} onToggle={() => setShowCurrent(value => !value)} disabled={busy} autoComplete="current-password" />
+                      <Link href="/forgot-password" className="block text-sm font-medium text-klasse-green dark:text-klasse-green-300">Esqueci a minha senha</Link>
+                    </>
+                  )}
                   <PasswordField id="new-password" label="Nova senha" value={nextPwd} onChange={setNextPwd}
                     visible={showPwd} onToggle={() => setShowPwd(value => !value)} disabled={busy} describedBy="password-requirements" />
                   <PasswordStrength score={strengthInfo.score} rules={strengthInfo.rules} />
@@ -218,7 +258,7 @@ export default function ResetPasswordPage() {
                       <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> <span>{ok}</span>
                     </div>
                   )}
-                  <Button type="submit" loading={loading} disabled={busy || strengthInfo.score !== 5 || !passwordsMatch}
+                  <Button type="submit" loading={loading} disabled={busy || strengthInfo.score !== 5 || !passwordsMatch || (mode === "temporary" && !currentPwd)}
                     fullWidth tone="gold" className="h-12 font-semibold">
                     {loading ? <><Loader2 size={16} className="animate-spin" /> A guardar...</> : <><Check size={16} /> Guardar nova senha</>}
                   </Button>
@@ -234,7 +274,7 @@ export default function ResetPasswordPage() {
   );
 }
 
-function PasswordField({ id, label, value, onChange, visible, onToggle, disabled, describedBy, invalid }: {
+function PasswordField({ id, label, value, onChange, visible, onToggle, disabled, describedBy, invalid, autoComplete = "new-password" }: {
   id: string;
   label: string;
   value: string;
@@ -244,12 +284,13 @@ function PasswordField({ id, label, value, onChange, visible, onToggle, disabled
   disabled: boolean;
   describedBy?: string;
   invalid?: boolean;
+  autoComplete?: "new-password" | "current-password";
 }) {
   return (
     <div className="space-y-1.5">
       <label htmlFor={id} className="block text-sm font-medium text-foreground">{label}</label>
       <div className="relative">
-        <Input id={id} name={id} type={visible ? "text" : "password"} autoComplete="new-password"
+        <Input id={id} name={id} type={visible ? "text" : "password"} autoComplete={autoComplete}
           value={value} onChange={event => onChange(event.target.value)} required disabled={disabled}
           aria-describedby={describedBy} aria-invalid={invalid} className="h-12 pr-12" />
         <button type="button" disabled={disabled} onClick={onToggle}

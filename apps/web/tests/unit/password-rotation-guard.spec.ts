@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readRecoveryFragment, isRecoveryResponsePath } from "../../src/lib/auth/recovery-fragment";
 import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
 
@@ -16,7 +16,9 @@ test("pending and stale sessions are blocked independently; only exact recovery 
   assert.equal(passwordRotationBlocked(clear), false);
   assert.equal(passwordRotationBlocked({ ...clear, required: true }), true);
   assert.equal(passwordRotationBlocked({ ...clear, session_stale: true }), true);
-  assert.equal(passwordRotationRecoveryPath(clear), "/mudar-senha");
+  assert.equal(passwordRotationRecoveryPath(clear), "/reset-password");
+  assert.equal(passwordRotationRecoveryPath({ ...clear, required: true, generation: "g" }), "/reset-password");
+  assert.equal(isPasswordRotationExemptPath("/mudar-senha"), false);
   assert.equal(passwordRotationRecoveryPath({ ...clear, can_recover: true }), "/reset-password");
   assert.equal(isPasswordRotationExemptPath("/api/auth/password-rotation"), true);
   assert.equal(isPasswordRotationExemptPath("/api/auth/password-rotation/admin"), false);
@@ -31,7 +33,8 @@ test("password recovery UI retains the existing rotation and logout contract", (
   assert.ok(page.includes('fetch("/api/auth/logout"'));
   assert.ok(page.includes('supabase.auth.updateUser({ password: nextPwd })'));
   assert.ok(page.includes('href="/forgot-password"'));
-  assert.ok(page.includes('autoComplete="new-password"'));
+  assert.ok(page.includes('autoComplete = "new-password"'));
+  assert.ok(page.includes('autoComplete="current-password"'));
   assert.ok(page.includes('aria-pressed={visible}'));
   assert.ok(page.includes('strengthInfo.score !== 5 || !passwordsMatch'));
   assert.ok(page.includes('bg-background text-foreground'));
@@ -118,4 +121,18 @@ test("legacy institutional link uses a fixed public redirect without consuming c
   assert.ok(bridge.includes('"Referrer-Policy", "no-referrer"'));
   assert.doesNotMatch(bridge, /verifyOtp|createClient|request\.url/);
   assert.match(middleware, /request\.method === "GET" && pathname === "\/reset-password"/);
+});
+
+test("first access and recovery share one page without relaxing temporary-password proof", () => {
+  const page = readFileSync(new URL("../../src/app/(auth)/reset-password/page.tsx", import.meta.url), "utf8");
+  const route = readFileSync(new URL("../../src/app/api/auth/password-rotation/route.ts", import.meta.url), "utf8");
+  const config = readFileSync(new URL("../../next.config.ts", import.meta.url), "utf8");
+  assert.equal(existsSync(new URL("../../src/app/(auth)/mudar-senha/page.tsx", import.meta.url)), false);
+  assert.ok(config.includes('source: "/mudar-senha", destination: "/reset-password"'));
+  assert.ok(page.includes('readPasswordRotationStatus(supabase)'));
+  assert.ok(page.includes('rotation.required && !rotation.can_recover ? "temporary" : "recovery"'));
+  assert.ok(page.includes('mode: "temporary", current: currentPwd, next: nextPwd'));
+  assert.ok(page.includes('if (mode === "temporary" && rotation.notRequired && !rotation.sessionStale)'));
+  assert.ok(route.includes('password: input.current'));
+  assert.ok(route.includes('if (!state.can_recover)'));
 });

@@ -764,13 +764,13 @@ export async function checkPasswordRotationRequest(params: {
   return result;
 }
 
-export function passwordRotationRecoveryPath(state: PasswordRotationStatus) {
-  return state.can_recover ? "/reset-password" : "/mudar-senha";
+export function passwordRotationRecoveryPath(_state: PasswordRotationStatus) {
+  return "/reset-password";
 }
 
 export function isPasswordRotationExemptPath(pathname: string) {
   return [
-    "/mudar-senha", "/reset-password", "/forgot-password", "/auth-recover",
+    "/reset-password", "/forgot-password", "/auth-recover",
     "/api/auth/password-rotation", "/api/auth/logout", "/api/auth/handoff",
     "/logout",
   ].includes(pathname);
