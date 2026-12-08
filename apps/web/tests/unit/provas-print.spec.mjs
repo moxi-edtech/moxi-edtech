@@ -893,3 +893,49 @@ test("one A4 preference is scoped to Curtume and preserves content and answer ar
  assert.match(fallback,/class="paper" data-layout="espacosa"/);
  assert.match(provaHtml({...p,conteudo:overflow},"Curtume",{singlePage:true}),/Reduza o conteúdo/);
 });
+
+test("single-sheet composition keeps 8mm writing lines, boxes, and long choices while compacting short alternatives",()=>{
+ const {singlePageAlternativeColumns,SINGLE_PAGE_PAPER,SINGLE_PAGE_COMPOSITION}=require("../../src/lib/provas/layout.ts");
+ assert.equal(singlePageAlternativeColumns(["Sim","Não","Talvez"]),3);
+ assert.equal(singlePageAlternativeColumns(["Resposta com 20 letras","Não","Talvez"]),2);
+ assert.equal(singlePageAlternativeColumns(["A".repeat(29),"B","C"]),1);
+ assert.equal(singlePageAlternativeColumns(["A\nB","C","D"]),1);
+ assert.equal(singlePageAlternativeColumns(undefined),1);
+ assert.equal(SINGLE_PAGE_PAPER.marginTop,14);
+ assert.equal(SINGLE_PAGE_PAPER.marginLeft,16);
+ assert.ok(SINGLE_PAGE_COMPOSITION.fontPt>=11.5);
+ const choice={tipo:"escolha",texto:"Escolhe.",linhas:0,alternativas:["Sim","Não","Talvez"]};
+ const p={...base,conteudo:[choice,{tipo:"discursiva",texto:"Justifica.",linhas:3},{tipo:"desenho",texto:"Desenha.",linhas:5}]};
+ const compact=provaHtml(p,"Curtume",{singlePage:true,nonce:"fixed"});
+ const normal=provaHtml(p,"Outra escola");
+ assert.match(compact,/@page\{size:A4;margin:14mm 16mm 14mm 16mm\}/);
+ assert.match(normal,/@page\{size:A4;margin:18mm 20mm 18mm 20mm\}/);
+ assert.match(compact,/class="alternativas tres-colunas"/);
+ assert.doesNotMatch(normal,/class="alternativas tres-colunas"/);
+ for(const html of [compact,normal]){
+  assert.equal((html.match(/class="linha"/g)||[]).length,3);
+  assert.match(html,/\.linha\{height:8mm/);
+  assert.match(html,/height:40mm/);
+  for(const text of choice.alternativas)assert.ok(html.includes(text));
+ }
+ assert.match(compact,/width:178mm!important/);
+ assert.match(compact,/if\(check\(\)\)window\.print\(\)/);
+});
+
+test("student identification has one writing line, without a duplicate header rule",()=>{
+ const p={...base,tipo_prova:"trimestral"};
+ const student={matricula_id:"b0000000-0000-4000-8000-000000000001",turma_id:"80000000-0000-4000-8000-000000000001",turma:"8ª A",letra:"A",curso:"Ensino Geral",turno:"M",sala:"12",nome:"Nome Completo do Aluno",numero_processo:"P-1",numero_chamada:2};
+ for(const singlePage of [true,false]){
+  const blank=provaHtml(p,"Curtume",{singlePage});
+  assert.equal((blank.match(/class="student-line"/g)||[]).length,1);
+  assert.match(blank,/\.student-line\{[^}]*border-bottom:/);
+  assert.doesNotMatch(blank,/\.cabecalho\{[^}]*border-bottom:/);
+  assert.match(blank,/\.paper:not\(\.fit-probe\) \.student\{flex-wrap:nowrap\}/);
+  const nominal=provaHtml(p,"Curtume",{singlePage,recipients:[student]});
+  assert.match(nominal,/<strong class="student-name">Nome Completo do Aluno<\/strong>/);
+  assert.doesNotMatch(nominal,/class="student-line"/);
+  const anonymous=provaHtml(p,"Curtume",{singlePage,recipients:[student],includeName:false});
+  assert.equal((anonymous.match(/class="student-line"/g)||[]).length,1);
+  assert.doesNotMatch(anonymous,/Nome Completo do Aluno/);
+ }
+});

@@ -69,7 +69,7 @@ test("horários: published version is not a draft save target and saved version 
   const page = readFileSync("src/components/escola/horarios/HorarioEditor.tsx", "utf8");
   const version = readFileSync("src/app/api/secretaria/turmas/[id]/horario/versao/route.ts", "utf8");
   assert.match(route, /p_versao_id: sourceStatus === 'draft' \? sourceVersionId : null/);
-  assert.match(page, /setVersaoId\(persistedVersion\)/);
+  assert.match(page, /setVersion\(\{ scope: versionScope, id: persistedVersion \}\)/);
   assert.match(version, /savedDraft\?\.id \?\? publicada\?\.id/);
 });
 
