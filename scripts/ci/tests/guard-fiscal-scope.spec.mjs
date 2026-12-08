@@ -681,7 +681,7 @@ test("central automation policy migration is content-pinned and cannot disable R
 
 
 test("Central academic-year release is content-pinned, with no financial writes or RLS bypass", () => {
-  const path = "supabase/migrations/20280127000300_central_academic_year_authority.sql";
+  const path = "supabase/migrations/20280127010000_central_academic_year_authority.sql";
   const content = readFileSync(path,"utf8");
   assert.deepEqual(checkFiscalAndSchemaScope([path]), []);
   assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n-- changed").some(x=>x.includes("differs from reviewed SQL")));

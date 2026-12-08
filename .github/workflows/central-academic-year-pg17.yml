@@ -40,7 +40,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -c 'select version()'
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/central_academic_year_release_fixture.sql
           python3 supabase/ops/tests/central_academic_year_release_install.py | psql -X -v ON_ERROR_STOP=1
-          psql -X -1 -v ON_ERROR_STOP=1 -f supabase/migrations/20280127000300_central_academic_year_authority.sql
+          psql -X -1 -v ON_ERROR_STOP=1 -f supabase/migrations/20280127010000_central_academic_year_authority.sql
       - name: Test actual year RPCs, session guards, tenant ACL and debtor handling
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/central_academic_year_release_cases.sql
       - name: Test concurrent cutover with two independent sessions

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
   // PR #604: exact PG17-reviewed central academic-year release; no finance DML.
-  "20280127000300_central_academic_year_authority.sql",
+  "20280127010000_central_academic_year_authority.sql",
   // PR #576: exact installed and independently tested auth-only candidates.
   "20280126000000_school_staff_authority_guard.sql",
   "20280126000100_school_staff_lifecycle.sql",
@@ -406,7 +406,7 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       if (createHash("sha256").update(content,"utf8").digest("hex") !== reviewedCrm[name]) violations.push("CRM migration differs from reviewed SQL: " + path);
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) violations.push("CRM migration cannot modify academic/financial records or disable RLS: " + path);
     }
-    if (name === "20280127000300_central_academic_year_authority.sql") {
+    if (name === "20280127010000_central_academic_year_authority.sql") {
       if (createHash("sha256").update(content,"utf8").digest("hex") !== "a6718db478d511feff9454f8f187c881503d081ef49d4fa255a9279d0757d96a") {
         violations.push("Central academic-year migration differs from reviewed SQL: " + path);
       }

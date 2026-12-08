@@ -573,3 +573,43 @@ END $rpc_contract$;
 """)
 assert exact_rpc.encode("utf-8") in ledger_bytes
 print("STAGED-COMPAT exact September payment RPC; empty backup schema; no production-data repair or smoke actor")
+
+# The next September script also contains psql-only commands and production
+# probes bound to named classes. Preserve the exact no-zero-price RPC and
+# its source-contract assertions, but do not execute those probes on an empty
+# replay. No production data is copied; the tracked migration is immutable.
+zero_price_repair = root / "20260924010000_fix_gerar_mensalidades_preco_zero.sql"
+zero_price_bytes = zero_price_repair.read_bytes()
+assert hashlib.sha256(zero_price_bytes).hexdigest() == "73fa338127b46a0682583b6e1178be9e7cf217bb20e69920561a7dcb9d38788a", "Unexpected zero-price repair content"
+zero_price_text = zero_price_bytes.decode("utf-8")
+zero_fn_start = "CREATE OR REPLACE FUNCTION public.gerar_mensalidades_lote("
+zero_fn_end = "\n$function$;"
+assert zero_price_text.count(zero_fn_start) == 1
+start = zero_price_text.index(zero_fn_start)
+end = zero_price_text.index(zero_fn_end, start) + len(zero_fn_end)
+zero_exact_rpc = zero_price_text[start:end]
+assert zero_exact_rpc.encode("utf-8") in zero_price_bytes
+zero_price_repair.write_text("""-- CI STAGING ONLY: exact RPC, no production-specific probes.
+DO $empty_finance$
+BEGIN
+ IF EXISTS(SELECT 1 FROM public.mensalidades)
+    OR EXISTS(SELECT 1 FROM public.pagamentos)
+    OR EXISTS(SELECT 1 FROM public.financeiro_lancamentos) THEN
+   RAISE EXCEPTION 'CI_ZERO_PRICE_REPAIR_REQUIRES_EMPTY_FINANCIAL_TABLES';
+ END IF;
+END $empty_finance$;
+""" + zero_exact_rpc + """\n
+DO $rpc_contract$
+DECLARE v_src text; v_guard integer;
+BEGIN
+ SELECT prosrc INTO STRICT v_src FROM pg_proc
+ WHERE oid='public.gerar_mensalidades_lote(uuid,integer,integer,integer,uuid)'::regprocedure;
+ v_guard:=(length(v_src)-length(replace(v_src,'coalesce(p.valor_mensalidade, 0) > 0','')))
+          /length('coalesce(p.valor_mensalidade, 0) > 0');
+ IF v_guard<>1 OR strpos(v_src,'sem_preco')=0
+    OR strpos(v_src,'FROM precos p'||chr(10)||'    WHERE NOT EXISTS')<>0 THEN
+   RAISE EXCEPTION 'CI_ZERO_PRICE_RPC_CONTRACT_MISMATCH';
+ END IF;
+END $rpc_contract$;
+""")
+print("STAGED-COMPAT exact September zero-price RPC; source guard retained; no production probes")

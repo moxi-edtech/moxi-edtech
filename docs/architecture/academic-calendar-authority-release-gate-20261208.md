@@ -31,9 +31,15 @@ No production data was altered, no historical year was deleted, and no financial
 
 ## Central release and incremental verification — 2026-12-08
 
-- Supersedes the earlier pending candidate `20261208093725_central_academic_year_authority.sql` (confirmed not registered in either hosted environment). The monotonic successor is `20280127000300_central_academic_year_authority.sql`, with preflight requiring the #575 writer privileges and definitions before installation.
+- Supersedes the earlier pending candidate `20261208093725_central_academic_year_authority.sql` (confirmed not registered in either hosted environment). The monotonic successor is `20280127010000_central_academic_year_authority.sql`, with preflight requiring the #575 writer privileges and definitions before installation.
 - Local PostgreSQL 17.7 disposable fixture: exact candidate and existing authority RPC bodies passed negative role/tenant checks, explicit central release, preparation, empty standard cutover, retroactive debtor/non-debtor cutover, first activation and central bootstrap of three periods. Two independent connections produced one successful transition, one stale rejection, one active year and one audit event. Financial fixture values remained intact.
 - Fiscal guard: 41/41 local tests passed; approval is pinned to the reviewed SHA-256 and continues to reject fiscal/AGT activation, academic/financial data rewrites and RLS bypasses.
 - Historical payment migration remains byte-for-byte unchanged. Disposable replay compatibility stages its exact RPC body only, with an empty-financial-tables guard and empty backup table. Scratch staging passed; complete historical replay has not yet been verified. No historical replay is required for the incremental PG17 job.
 - Added independent incremental PG17 workflow. This fixture does not replace full CRM, Auth, curriculum and realistic school end-to-end verification.
 - Before production, reconcile the missing #575 prerequisite against the actual installed RPC hashes and grants, validate the two migrations in order, and coordinate application deployment. No hosted migration or deployment was executed in this work.
+
+## Reconciliation with main
+
+- Main at 4d2f01e61 merged without conflicts. The former candidate version 20280127000300 is occupied by the installed school setup curriculum migration in production. Both hosted ledgers confirm 20280127010000 is available and the central candidate is not installed. Renamed only the uninstalled candidate; SQL SHA-256 is unchanged (a6718db478d511feff9454f8f187c881503d081ef49d4fa255a9279d0757d96a).
+- Local verification: 1,103 unique migration versions, 41 fiscal scope tests, six Connect ledger tests, incremental PG17 and independent-session concurrency passed.
+- Both September historical finance migrations are byte-identical to main. Disposable staging preserves each exact function definition and source assertions with an empty-finance precondition; removes only psql directives and production-specific repair/probes from staged copies. Scratch staging passed; complete remote historical replay remains to be confirmed.
