@@ -10,7 +10,7 @@ CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql S
 CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,deleted_at timestamptz);
 CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text,PRIMARY KEY(escola_id,user_id));
 CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_id uuid NOT NULL,UNIQUE(escola_id,id));
-CREATE TABLE public.teachers(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_id uuid NOT NULL,is_diretor_turma boolean NOT NULL DEFAULT false);
+CREATE TABLE public.teachers(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_id uuid NOT NULL,is_diretor_turma boolean NOT NULL DEFAULT false,nome_completo text NOT NULL DEFAULT 'Docente');
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ativo boolean NOT NULL,arquivado_em timestamptz);
 CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ano_letivo_id uuid NOT NULL,nome text NOT NULL,turno text,sala text,diretor_turma_id uuid,status_fecho text NOT NULL DEFAULT 'ABERTO',updated_at timestamptz,updated_by uuid);
 CREATE TABLE public.audit_logs(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,escola_id uuid,user_id uuid,actor_id uuid,acao text,tabela text,registro_id text,portal text,actor_role text,details jsonb,before jsonb,after jsonb);
@@ -54,6 +54,9 @@ DECLARE s uuid:='00000000-0000-0000-0000-000000000001'; y uuid:='00000000-0000-0
  t uuid:='00000000-0000-0000-0000-000000000041'; p uuid:='00000000-0000-0000-0000-000000000022'; q uuid:='00000000-0000-0000-0000-000000000023';
  r jsonb;
 BEGIN
+ IF (SELECT count(*) FROM public.list_class_director_candidates(s,'',0))<>2 THEN RAISE EXCEPTION 'candidate list not scoped to school'; END IF;
+ IF (SELECT count(*) FROM public.list_class_director_candidates(s,'inexistente',0))<>0 THEN RAISE EXCEPTION 'candidate search failed'; END IF;
+ IF (SELECT count(*) FROM public.list_class_director_candidates(s,'',1))<>1 THEN RAISE EXCEPTION 'candidate pagination failed'; END IF;
  r:=public.set_class_director_atomic(s,y,t,p,null);
  IF r->>'changed'<>'true' THEN RAISE EXCEPTION 'initial assignment failed'; END IF;
  r:=public.set_class_director_atomic(s,y,t,p,null);
@@ -64,6 +67,7 @@ BEGIN
  BEGIN PERFORM public.set_class_director_atomic(s,y,'00000000-0000-0000-0000-000000000043',p,null); RAISE EXCEPTION 'closed class accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
  BEGIN PERFORM public.set_class_director_atomic(s,'00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000044',p,null); RAISE EXCEPTION 'closed year accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
+ BEGIN PERFORM public.list_class_director_candidates(s,'',0); RAISE EXCEPTION 'teacher accessed manager list'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>1 THEN RAISE EXCEPTION 'director cannot see own class'; END IF;
  BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'teacher modified assignment'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000013',false);
