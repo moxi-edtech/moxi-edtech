@@ -125,3 +125,22 @@ BEGIN
 END $bench$;
 EXPLAIN (ANALYZE,BUFFERS) SELECT public.read_directed_class_overview('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000031',md5('class-1-3')::uuid,'00000000-0000-0000-0000-000000000081');
 RESET ROLE;
+
+-- Prove the once-per-enrollment probe does not bypass the canonical stale
+-- selection error: remove exactly one of the required optional choices.
+BEGIN;
+DELETE FROM internal.matricula_curricular_opcoes
+WHERE matricula_id=md5('enrollment-1-1-1')::uuid
+  AND turma_disciplina_id=md5('offer-1-1-12')::uuid;
+SET LOCAL ROLE authenticated;
+DO $stale$
+BEGIN
+ BEGIN
+  PERFORM public.read_directed_class_overview('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000031',md5('class-1-1')::uuid,'00000000-0000-0000-0000-000000000081');
+  RAISE EXCEPTION 'stale curricular selection accepted';
+ EXCEPTION WHEN serialization_failure THEN
+  IF SQLERRM <> 'CURRICULAR_SELECTION_CONTEXT_CHANGED' THEN RAISE; END IF;
+ END;
+END $stale$;
+ROLLBACK;
+SELECT 'CURRICULAR_STALE_SELECTION_REJECTED' AS result;
