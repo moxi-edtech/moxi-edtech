@@ -145,7 +145,10 @@ test("self-service creation uses the same pedagogical gate as editing", () => {
 
 test("school curriculum apply routes share the safe request and do not expose rebuild", () => {
   const source = readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx", "utf8");
-  assert.equal((source.match(/JSON\.stringify\(buildSelfServicePublicationRequest\(/g) ?? []).length, 2);
+  assert.equal((source.match(/publishCurriculum\(escolaId!,buildSelfServicePublicationRequest\(/g) ?? []).length, 2);
+  const client=readFileSync("src/lib/academico/curriculum-publication-client.ts","utf8");
+  assert.match(client,/JSON\.stringify\(body\)/);
+  assert.match(client,/invalidateSetupStateCache\(escolaId\)/);
   assert.doesNotMatch(source, /publishRebuild|Reconstruir turmas \(opcional, destrutivo\)/);
   assert.match(source, /Rever e aplicar/);
 });

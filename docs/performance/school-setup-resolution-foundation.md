@@ -1,0 +1,164 @@
+# School setup — contextual resolution foundation
+
+## Read/write contract
+
+The existing authorized setup/state endpoint calls the existing overview RPC.
+The readiness SQL uses the canonical price resolver once per distinct offer.
+The same classified relation yields metrics and exact targets; only authorized
+school administrators/finance operators (or existing super-admin overview
+authority) receive the resolution snapshot. Public/partner handoffs keep the
+summary-only contract. The private overloads have no grants to client roles.
+
+The active year and session, rule scope, missing fields, current values and
+optimistic concurrency version are carried by the snapshot. PendingPriceResolution
+consumes that snapshot; it performs no catalogue GET, no polling and no Realtime.
+Offers sharing a price rule are grouped with explicit scope impact. PriceRuleFields
+and saveFinanceiroPriceRule are shared with the full pricing module. Existing
+POST/PATCH authorization, RLS, optimistic concurrency and audit paths remain in
+force. Price configuration does not regenerate or reprice existing bills.
+A new zero-price rule still requires the existing explicit business workflow.
+
+The existing short-lived setup cache deduplicates requests, normalizes known
+school slug/UUID aliases and invalidates the affected school after a mutation.
+Auth changes use the existing AppShell listener; invalidated requests cannot
+repopulate cache or deliver results across actor epochs. Closing a price editor
+without a write makes no read; success returns to the same hub and revalidates
+once. No new dependency, API, polling or Realtime subscription.
+
+## Validation and remaining gates
+
+Local incremental PostgreSQL 17 fixture loads exact predecessor function bodies,
+not the historical migration chain. Auth guards are fixture predicates; real
+Supabase tenant/session/RLS and effective function source hashes must still be
+validated in homologation before any production migration. Unit tests cover
+shared scopes, due-only patch, missing price, explicit zero confirmation,
+active year, stale response and cache invalidation.
+
+This is the first reusable adapter. Banking still uses the existing protected
+identity read because its writer currently submits the entire banking form;
+academic, staff, timetable and financial-start resolution remain to be
+adapted without duplicating their domain rules. Do not hide an unverified
+diagnosis or automatically re-open the onboarding wizard.
+
+## Banking, curriculum and calendar extension
+
+- Missing IBAN: the shared banking form submits only IBAN, without a GET.
+  Existing identity writer merges provided keys into the current JSON object
+  and compares the original document on update. A stale missing-IBAN action
+  cannot replace a newly registered IBAN.
+- Curriculum: same readiness snapshot carries affected course/class pairs,
+  affected turma count and latest draft version. Existing publication API
+  handles one class at a time, additive sync only, with no automatic turma
+  generation. Existing drafts can also be reviewed and edited in System using the shared
+  DisciplinaModal and scoped paginated discipline reader. The guarded writer
+  only updates matrix fields, not shared catalogue fields. Missing baseline
+  installation still needs the existing course/class flow and an approved preset.
+- Calendar: compare dates and weights only within the same offering scope.
+  Return affected periods and use the same deadline field and canonical
+  adjustments API as the full calendar. Dates/weights and offering-scoped
+  adjustments remain under the existing official authority; don't bypass it.
+  Only edited deadlines are included in writes. Deadline conflict on the same
+  edited period still requires a future optimistic concurrency contract.
+- No new endpoints, libraries, polling or Realtime. SQL change extends the
+  unapplied draft migration only. Re-run on a disposable PG17 database.
+
+## Deadline concurrency and offering scope
+
+The existing canonical period writer now requires the original updated_at
+(including explicit null), exact period ID, offering scope and reason for any
+deadline change. It checks the version under the existing school and period
+locks. Only changed periods are sent; the audit is in the same transaction.
+Stale requests return HTTP 409 and require a fresh snapshot rather than a retry
+with a silently refreshed version. No new endpoint, RPC or data table.
+
+The 2026+ academic model deliberately has three common official periods and
+course-scoped event profiles, not independent trimester rows. The installed
+unique key and grade readers enforce that model. Scoped period rows in official
+years are therefore reported as requiring reconciliation; never create or
+rewrite those rows automatically. Existing active pre-2026 scoped periods may
+be adjusted if the offering belongs to the school and the selected year is
+active; no modification to the period's scope, dates, weights, source or ID.
+A per-offer deadline override for 2026+ would require a separate canonical
+effective-deadline contract across all grade, publication and period consumers;
+it is not implemented by this change.
+
+The PG17 disposable regression covers real concurrent database sessions,
+legacy scoped rows, exact version comparison, invalid deadlines, role checks,
+rollback, audit, and official source preservation. The earlier test that
+allowed duplicate trimester numbers across scopes was corrected to reflect
+the installed unique constraint. Real Supabase RLS and HTTP validation remain
+required before promotion.
+
+## Effective grade window — consumer consolidation
+
+Read-only catalog inspection on both homologation and production found the
+four active grade/assessment triggers, two professional-stage routines, and
+the old class closure RPC. The migration checks known function-body hashes
+before replacing exact temporal expressions; it retains documentary Curtume
+exceptions, historical-grade authorization, RLS, publication fences and
+existing ACL. No historical migration is replayed.
+
+The ordinary deadline is the earlier of the configured lock (if present)
+and the exclusive end of the official period in Africa/Luanda. No configured
+lock falls back to the official end. This preserves the existing grade-entry
+upper bound, rather than silently treating a later lock as permission to
+extend ordinary entry. Reopening stays on the existing audited mechanism.
+The SQL functions are pure and do not query tables per grade; existing
+trigger context queries remain. Read projections return the effective cutoff
+without a new HTTP read.
+
+Pauta reservation/completion validates the exact school, turma, period and
+official source, rejecting future/unconfigured periods; it does not change
+the existing rule that complete evidence can be published during or after
+the ordinary window. Class closure requires an elapsed effective window,
+never updates the school's shared deadline, and stops the closure job before
+enrolment finalization if a period close fails. Annual individual
+finalization retains its GradeEngine/completeness contract; it has not been
+redefined as a calendar-only operation. Early manual class closure would
+need an explicit class-period lock, not a global period update.
+
+The scoped deadline override for 2026+ is intentionally not enabled yet:
+the independent effective deadline storage, offer identity and publication/
+annual-close policy must be agreed and tested with all actual consumers.
+Remaining raw reporting/administrative reads (e.g. school-wide dashboard and
+copilot reference deadline) need reconciliation before activating overrides.
+Local PG17 tests cover the known predecessor bodies, not actual Supabase
+RLS or the deployed documentary/RAA variants end-to-end.
+
+## MED profiles before deadline policy (revision)
+
+The annual binding `school_offering_med_year_profiles` is already the
+authority for an offering and academic year. The active compatibility
+pointer on `school_education_offerings` is not the authority for historical
+or future years. The protected setup overview resolves each active course
+against its exact annual binding, validates the published year, subsystem
+and source version, and returns exact affected courses and typed activity
+windows. Missing/ambiguous bindings cannot fall back to another profile.
+The decree-health route now uses annual bindings and allows the verified
+common trimester source to belong to a different official subsystem.
+
+The earlier proposed deadline cap must not be generalized to examinations,
+councils, professional stage instruments, or pauta publication. The draft
+migration now keeps the existing ordinary-grade rule but removes newly
+proposed additional restrictions on the secondary note/assessment triggers,
+professional instruments and publication. The class-closure correction
+continues to prevent overwriting the school deadline.
+
+Production read-only audit found 15 active offerings with annual bindings
+for 2026/27 (2 preschool, 9 regular/adult, 4 technical-professional). The
+regular profile contains typed council and ordinary publication windows;
+professional profiles do not contain equally complete typed milestones.
+The seeded source references do not include a document URL. Do not infer
+a regular final publication date from an extraordinary examination, or
+infer a trimester grading deadline from a council event with no term number.
+Verify the complete MED document and enrich the existing official profile
+items through the official publication workflow before enabling phase-specific
+write rules. The annual-binding RLS currently authorizes school leadership
+and secretaria, not pupil/teacher readers; their scoped readers require
+explicit authorized integration without widening tenant access. No production
+data, new tables, RLS policies, network APIs or runtime feature activation
+in this revision.
+
+### Instalação contextual de currículo base (integração com #611)
+
+O Sistema passa a chamar a preparação do endpoint de self-service, sob a autoridade institucional da #611 e o respectivo gate. A preparação e personalização partilham o escritor de rascunho; a publicação é aditiva e explícita. O caminho contextual anterior da #612 é retirado nesta branch de integração, mantendo o instalador global para o onboarding existente. Não publicar os candidatos de autoridade isoladamente. Ver documentação de produto para os limites de fontes legadas e os casos de escolha explícita de modelo.

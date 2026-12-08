@@ -1,8 +1,11 @@
 \set ON_ERROR_STOP on
 -- Disposable PostgreSQL only. Fixture models the effective schema; the
 -- internal single-class publisher and downstream synchronization are test doubles.
+\if :{?reuse_roles}
+\else
 CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE anon NOLOGIN;
+\endif
 CREATE SCHEMA auth;
 CREATE SCHEMA internal;
 CREATE SCHEMA extensions;

@@ -65,4 +65,42 @@ BEGIN
 END $test$;
 RESET ROLE;
 ROLLBACK;
+BEGIN;
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(54),'escola_id',batch_id(1))::text,true);
+SET LOCAL ROLE authenticated;
+DO $test$
+DECLARE legacy jsonb; again jsonb; preset jsonb; version integer; published record;
+BEGIN
+ legacy:=public.curriculo_ensure_editable_class(batch_id(1),batch_id(801),batch_id(811),batch_id(31));
+ IF legacy->>'source'<>'legacy' OR legacy->>'createdDraft'<>'true' THEN RAISE EXCEPTION 'LEGACY_NOT_PREPARED: %',legacy; END IF;
+ again:=public.curriculo_ensure_editable_class(batch_id(1),batch_id(801),batch_id(811),batch_id(31));
+ IF again->>'createdDraft'<>'false' OR again->>'draftCurriculoId'<>legacy->>'draftCurriculoId' THEN RAISE EXCEPTION 'DRAFT_NOT_REUSED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.curso_matriz m JOIN public.curso_matriz old ON old.id=batch_id(821)
+   WHERE m.curso_curriculo_id=(legacy->>'draftCurriculoId')::uuid AND old.curso_curriculo_id IS NULL
+   AND (to_jsonb(m)-ARRAY['id','curso_curriculo_id','created_at'])=(to_jsonb(old)-ARRAY['id','curso_curriculo_id','created_at']))
+ THEN RAISE EXCEPTION 'LEGACY_MATRIX_CHANGED'; END IF;
+ preset:=public.curriculo_ensure_editable_class(batch_id(1),batch_id(802),batch_id(812),batch_id(31));
+ IF preset->>'source'<>'preset' OR (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=(preset->>'draftCurriculoId')::uuid)<>2
+ OR NOT EXISTS(SELECT 1 FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id
+   WHERE m.curso_curriculo_id=(preset->>'draftCurriculoId')::uuid AND d.nome='Matematica escolar' AND m.carga_horaria_semanal=5)
+ THEN RAISE EXCEPTION 'PRESET_SCOPE_OR_OVERRIDE_INVALID: %',preset; END IF;
+ BEGIN
+   PERFORM public.curriculo_ensure_editable_class(batch_id(1),batch_id(803),batch_id(813),batch_id(31));
+   RAISE EXCEPTION 'MODEL_GUESSED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'CURRICULO_MODELO_NECESSARIO' THEN RAISE; END IF; END;
+ IF EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id=batch_id(813)) THEN RAISE EXCEPTION 'EMPTY_DRAFT_LEFT'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE id=batch_id(842) AND curso_matriz_id=batch_id(821) AND professor_id=batch_id(780))
+ THEN RAISE EXCEPTION 'LEGACY_ASSIGNMENT_CHANGED_DURING_PREPARE'; END IF;
+ -- Publish using the real existing writer, not a second synchronization path.
+ SELECT c.version INTO version FROM public.curso_curriculos c WHERE c.id=(legacy->>'draftCurriculoId')::uuid;
+ SELECT * INTO published FROM public.curriculo_publish_atomic_v2(batch_id(1),batch_id(801),batch_id(31),version,false,batch_id(811));
+ IF published.ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'LEGACY_PUBLICATION_REJECTED: %',published.message; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz m ON m.id=td.curso_matriz_id
+   WHERE td.id=batch_id(842) AND td.professor_id=batch_id(780) AND m.curso_curriculo_id=(legacy->>'draftCurriculoId')::uuid)
+ OR NOT EXISTS(SELECT 1 FROM public.notas WHERE id=batch_id(844) AND valor=16 AND avaliacao_id=batch_id(843))
+ OR NOT EXISTS(SELECT 1 FROM public.frequencias WHERE id=batch_id(846) AND aula_id=batch_id(845) AND status='presente')
+ THEN RAISE EXCEPTION 'LEGACY_EVIDENCE_LOST'; END IF;
+END $test$;
+RESET ROLE;
+ROLLBACK;
 SELECT 'PASS: single RLS-bound preparation, legacy copy and publication, school overrides, model-required without writes';

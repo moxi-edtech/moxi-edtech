@@ -1,4 +1,4 @@
-export type ResolutionKind = "prices" | "banking" | "evaluation" | "academic";
+export type ResolutionKind = "prices" | "banking" | "evaluation" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
   switch (code) {
     case "FINANCE_START_PENDING":
@@ -13,13 +13,14 @@ export function contextualResolution(code?: string): ResolutionKind | null {
     case "PERIODOS_OVERLAP":
     case "PESOS_NOT_100":
     case "ACADEMIC_YEAR_MISSING":
-    case "ACADEMIC_PERIODS_INVALID":
+    case "ACADEMIC_MED_PROFILE_MISSING":
+    case "ACADEMIC_PERIODS_INVALID": return "calendar";
     case "NO_CURRICULO_DRAFT":
     case "NO_CURRICULO_PUBLISHED":
+    case "ACADEMIC_OFFER_CURRICULUM_MISSING":
+    case "ACADEMIC_CURRICULUM_UNPUBLISHED": return "curriculum";
     case "NO_TURMAS":
     case "TURMAS_MISSING_DISCIPLINAS":
-    case "ACADEMIC_OFFER_CURRICULUM_MISSING":
-    case "ACADEMIC_CURRICULUM_UNPUBLISHED":
     case "ACADEMIC_TURMAS_INVALID":
     case "ONBOARDING_NOT_FINISHED": return "academic";
     default: return null;
@@ -36,4 +37,17 @@ export function academicResolutionStep(code?: string): number {
     case "ACADEMIC_TURMAS_INVALID": return 5;
     default: return 1;
   }
+}
+
+/** Mirrors readiness: missing/invalid price or due day takes precedence over zero review. */
+export function priceResolutionReason(price?: {
+  valor_mensalidade: number | null;
+  dia_vencimento: number | null;
+  propina_zero_confirmada?: boolean;
+}): "preco" | "gratuidade" | null {
+  if (!price || price.valor_mensalidade === null || !Number.isFinite(price.valor_mensalidade) ||
+      price.valor_mensalidade < 0 || !Number.isInteger(price.dia_vencimento) ||
+      Number(price.dia_vencimento) < 1 || Number(price.dia_vencimento) > 31) return "preco";
+  if (price.valor_mensalidade === 0 && price.propina_zero_confirmada !== true) return "gratuidade";
+  return null;
 }

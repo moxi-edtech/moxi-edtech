@@ -406,7 +406,7 @@ BEGIN
       AND cc.ano_letivo_id=v_year AND cc.status='draft') > 1
   THEN RAISE EXCEPTION 'CURRICULO_RASCUNHOS_AMBIGUOS'; END IF;
 
-  SELECT cc.id INTO v_draft FROM public.curso_curriculos cc
+  SELECT cc.id,cc.version INTO v_draft,v_version FROM public.curso_curriculos cc
     WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
       AND cc.ano_letivo_id=v_year AND cc.status='draft'
     ORDER BY cc.version DESC,cc.id LIMIT 1;
@@ -414,7 +414,7 @@ BEGIN
     IF NOT EXISTS(SELECT 1 FROM public.curso_matriz cm WHERE cm.escola_id=p_escola_id
       AND cm.curso_id=p_curso_id AND cm.classe_id=p_classe_id AND cm.curso_curriculo_id=v_draft)
     THEN RAISE EXCEPTION 'CURRICULO_RASCUNHO_VAZIO_REQUER_RECONCILIACAO'; END IF;
-    RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',false);
+    RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',false,'version',v_version);
   END IF;
 
   SELECT cc.id INTO v_source FROM public.curso_curriculos cc
@@ -511,7 +511,7 @@ BEGIN
   GET DIAGNOSTICS v_rows=ROW_COUNT;
   IF v_rows=0 OR (v_mode='legacy' AND v_rows<>v_existing) THEN RAISE EXCEPTION 'CURRICULO_BASE_VAZIO'; END IF;
   END IF;
-  RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',true,'source',v_mode);
+  RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',true,'source',v_mode,'version',v_version);
 END;
 $function$;
 

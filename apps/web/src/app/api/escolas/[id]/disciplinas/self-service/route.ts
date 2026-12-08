@@ -25,7 +25,7 @@ const bodySchema = z.object({
 const prepareSchema = z.object({ action:z.literal("prepare"), anoLetivoId:uuid, scope }).strict();
 
 const messages: Record<string, string> = {
-  CURRICULO_MODELO_NECESSARIO: "Seleccione o modelo curricular desta classe.",
+  CURRICULO_MODELO_NECESSARIO: "Esta classe ainda não tem um modelo curricular associado.",
   CURRICULO_BASE_REVER: "Confirme as disciplinas e o ano lectivo desta classe.",
   CURRICULO_RASCUNHO_VAZIO_REQUER_RECONCILIACAO: "Confirme as disciplinas que pertencem a esta classe.",
   CURRICULO_DRAFT_PENDING: "Uma das classes tem alterações por aplicar. Abra essa classe e aplique-as primeiro.",
@@ -131,7 +131,7 @@ export async function POST(req: NextRequest, { params }: Context) {
         return NextResponse.json({ok:false,code:messages[error.message]?error.message:"CURRICULO_PREPARACAO_FALHOU",
           error:messages[error.message]??"Não foi possível preparar o currículo. Actualize e tente novamente."},{status:error.code==="40001"?409:422});
       }
-      const result=z.object({draftCurriculoId:uuid,anoLetivoId:uuid,createdDraft:z.boolean(),
+      const result=z.object({draftCurriculoId:uuid,anoLetivoId:uuid,createdDraft:z.boolean(),version:z.number().int().positive(),
         source:z.enum(["published","legacy","preset"]).optional()}).safeParse(data);
       if(!result.success||result.data.anoLetivoId!==anoLetivoId)return failure("Não foi possível confirmar o currículo preparado.",503);
       return NextResponse.json({ok:true,data:result.data},{headers:{"Cache-Control":"no-store"}});

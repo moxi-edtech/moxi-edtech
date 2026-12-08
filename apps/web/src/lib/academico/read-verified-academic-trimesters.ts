@@ -1,3 +1,4 @@
+import { effectiveGradeDeadline } from "./grade-period-context";
 import {
   CanonicalPeriodReadError,
   verifyCanonicalPeriodsRead,
@@ -12,6 +13,7 @@ import {
 export type VerifiedAcademicTrimester = MedPeriod & {
   id: string;
   trava_notas_em: string | null;
+  prazo_efectivo_em?: string | null;
 };
 
 const calendarWarningAt = new Map<string, number>();
@@ -71,7 +73,7 @@ export async function readVerifiedAcademicTrimesters(
     }
     throw cause;
   }
-  return rows;
+  return rows.map(row=>({...row,prazo_efectivo_em:effectiveGradeDeadline(row)}));
 }
 
 /** A period identifier is only valid inside the already-verified school/year. */

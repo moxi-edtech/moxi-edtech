@@ -1,0 +1,80 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { Check, Pencil } from "lucide-react";
+import { PriceRuleFields } from "./PriceRuleFields";
+import { saveFinanceiroPriceRule } from "@/lib/financeiroTabelasClient";
+import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues } from "@/lib/financeiro/pending-price-resolution";
+import type { SetupPriceTarget, SetupResolutionSnapshot } from "@/lib/setupStateContract";
+import type { PriceRuleValues } from "@/lib/financeiro/price-rule-form";
+
+const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50";
+const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium disabled:opacity-50";
+const offerLabel = (t: SetupPriceTarget) => [t.curso_nome ?? "Ensino geral", t.classe_nome ?? "Classe por associar"].join(" · ");
+
+export default function PendingPriceResolution({ escolaId, year, snapshot, reason, expectedCount, onSaved, onRefresh }: {
+  escolaId: string;
+  year?: number | null;
+  snapshot?: SetupResolutionSnapshot;
+  reason: SetupPriceTarget["reason"];
+  expectedCount?: number | null;
+  onSaved: () => void;
+  onRefresh: () => void;
+}) {
+  const [edit, setEdit] = useState<{ key: string; values: PriceRuleValues; confirmFree: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const saving = useRef(false);
+  if (!snapshot || !snapshot.active || !snapshot.session_id || year == null || !Array.isArray(snapshot.prices)) {
+    return <div className="space-y-3"><p role="alert">Não foi possível carregar a resolução desta pendência para este perfil ou ano lectivo.</p><button type="button" className={secondary} onClick={onRefresh}>Actualizar estado</button></div>;
+  }
+  const groups = pendingPriceGroups(snapshot, reason);
+  const count = groups.reduce((total,g)=>total+g.targets.length,0);
+  if (typeof expectedCount !== "number" || expectedCount !== count) {
+    return <div className="space-y-3"><p role="alert">Não foi possível confirmar a lista de pendências.</p><button type="button" className={secondary} onClick={onRefresh}>Actualizar estado</button></div>;
+  }
+  const open = (key: string,target: SetupPriceTarget,confirmFree = false) => {
+    setError(""); setEdit({key, values: pendingPriceValues(target), confirmFree});
+  };
+  const save = async (target: SetupPriceTarget) => {
+    if (!edit || saving.current) return;
+    setError("");
+    saving.current = true; setBusy(true);
+    try {
+      const mutation = pendingPriceMutation(target, snapshot, year, edit.values, edit.confirmFree);
+      await saveFinanceiroPriceRule(escolaId, mutation.method, mutation.payload);
+      setEdit(null);
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível guardar.");
+    } finally { saving.current=false; setBusy(false); }
+  };
+  return <section className="space-y-3 text-sm">
+    <p className="font-medium">{count} oferta(s) por resolver · {year}</p>
+    {count===0 && <p role="status">Não há pendências deste tipo.</p>}
+    {groups.map(({key,target,targets})=>{
+      const shared = !!target.rule && (!target.rule.curso_id || !target.rule.classe_id);
+      const ruleLabel = !target.rule ? null : !target.rule.curso_id && !target.rule.classe_id ? "Regra de toda a escola" : shared ? "Regra partilhada" : null;
+      return <article key={key} className="space-y-3 rounded-xl border border-border bg-card p-4">
+        <div className="space-y-1">
+          {ruleLabel && <p className="font-semibold">{ruleLabel}</p>}
+          {targets.map(t=><p key={String(t.curso_id)+":"+String(t.classe_id)} className={ruleLabel?"text-muted-foreground":"font-semibold"}>{offerLabel(t)}</p>)}
+          <p className="text-muted-foreground">{reason==="gratuidade" ? "Propina de 0 Kz por confirmar" : [target.missing_amount && "Propina por definir",target.missing_due && "Vencimento por definir"].filter(Boolean).join(" · ")}</p>
+          {target.rule?.valor_mensalidade != null && !target.missing_amount && reason!=="gratuidade" && <p>Propina actual: {new Intl.NumberFormat("pt-AO").format(target.rule.valor_mensalidade)} Kz</p>}
+        </div>
+        {edit?.key === key ? <form className="space-y-3" onSubmit={e=>{e.preventDefault();void save(target);}}>
+          {edit.confirmFree ? <p>Confirmar propina mensal de 0 Kz{shared?" para esta regra partilhada":""}?</p> : <PriceRuleFields values={edit.values} fields={pendingPriceFields(target)} disabled={busy} onChange={(name,value)=>setEdit(old=>old?{...old,values:{...old.values,[name]:value}}:old)}/>}
+          {shared && <p className="text-xs text-muted-foreground">A alteração aplica-se a todas as ofertas que utilizam esta regra.</p>}
+          {error && <p role="alert" className="text-red-600">{error}</p>}
+          <div className="flex flex-wrap gap-2 justify-end">
+            <button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button>
+            <button type="submit" className={primary} disabled={busy}><Check size={16}/>{busy?"A guardar…":edit.confirmFree?"Confirmar gratuidade":"Guardar"}</button>
+          </div>
+        </form> : <div className="flex flex-wrap gap-2">
+          {reason==="gratuidade" && <button type="button" disabled={busy||!!edit} className={primary} onClick={()=>open(key,target,true)}><Check size={16}/> Confirmar gratuidade</button>}
+          <button type="button" disabled={busy||!!edit||(!target.rule&&!target.classe_id)} className={reason==="gratuidade"?secondary:primary} onClick={()=>open(key,target)}><Pencil size={16}/>{target.missing_amount||reason==="gratuidade"?"Definir propina":"Definir vencimento"}</button>
+        </div>}
+      </article>;
+    })}
+  </section>;
+}

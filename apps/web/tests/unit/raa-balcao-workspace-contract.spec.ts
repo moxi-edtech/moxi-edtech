@@ -95,11 +95,13 @@ test("Official 2026 calendar cannot be replaced via legacy or unaudited routes",
   assert.match(template, /source_template_id: template\.id/);
   assert.match(template, /ACADEMIC_YEAR_CALENDAR_MISMATCH/);
   assert.match(template, /ACADEMIC_PERIOD_LOCK_REVIEW_REQUIRED/);
-  assert.match(ajustes, /validateOfficialCalendarAdjustment/);
+  assert.match(ajustes, /rpc\("upsert_bulk_periodos_letivos"/);
+  assert.match(ajustes, /expected_updated_at:timestamp/);
+  assert.match(ajustes, /ACADEMIC_DEADLINE_CONFLICT/);
   const guard = source("lib/academico/official-calendar-write-guard.ts");
   assert.match(guard, /OFFICIAL_CALENDAR_CHANGE_REQUIRES_RECONCILIATION/);
   assert.match(guard, /CALENDAR_LOCK_CHANGE_REASON_REQUIRED/);
-  assert.match(ajustes, /roles: \["admin", "admin_escola", "diretor"\]/);
+  assert.match(ajustes, /roles:\s*\["admin",\s*"admin_escola",\s*"diretor"\]/);
   assert.match(legacy, /OFFICIAL_CALENDAR_CONTROLLED_WRITE_REQUIRED/);
   assert.doesNotMatch(legacy, /stack: e instanceof Error/);
 });

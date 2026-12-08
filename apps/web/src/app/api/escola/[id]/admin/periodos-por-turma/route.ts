@@ -1,3 +1,4 @@
+import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
 // @kf2 allow-scan
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -94,7 +95,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({
       ok: true, context: academicContext,
       items: (periodos ?? []).map(({ id, numero, tipo, data_inicio, data_fim, trava_notas_em }) =>
-        ({ id, numero, tipo, data_inicio, data_fim, trava_notas_em })),
+        ({ id, numero, tipo, data_inicio, data_fim, trava_notas_em, prazo_efectivo_em:effectiveGradeDeadline({data_fim,trava_notas_em}) })),
     });
   } catch (e: unknown) {
     if (e instanceof CanonicalPeriodReadError) {
