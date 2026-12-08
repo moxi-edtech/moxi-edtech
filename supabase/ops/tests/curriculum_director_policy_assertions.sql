@@ -164,3 +164,46 @@ END $direct$;
 RESET ROLE;
 ROLLBACK;
 SELECT 'PASS: direct director INSERT/UPDATE/DELETE denied across three tables; canonical draft retained';
+
+-- Simulate an existing owner-privileged RPC whose own role list is too broad.
+-- This function exists only inside the disposable test transaction.
+BEGIN;
+CREATE FUNCTION public.fixture_privileged_curriculum_write(p_table text,p_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fixture$
+BEGIN
+ CASE p_table
+ WHEN 'curso_curriculos' THEN UPDATE public.curso_curriculos SET status='archived' WHERE id=p_id;
+ WHEN 'curso_matriz' THEN UPDATE public.curso_matriz SET carga_horaria_semanal=99 WHERE id=p_id;
+ WHEN 'turma_disciplinas' THEN UPDATE public.turma_disciplinas SET professor_id=NULL WHERE id=p_id;
+ ELSE RAISE EXCEPTION 'UNKNOWN_FIXTURE_TABLE';
+ END CASE;
+END $fixture$;
+REVOKE ALL ON FUNCTION public.fixture_privileged_curriculum_write(text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fixture_privileged_curriculum_write(text,uuid) TO authenticated;
+SET LOCAL ROLE authenticated;
+DO $bypass$
+DECLARE actor integer; target record;
+BEGIN
+ FOREACH actor IN ARRAY ARRAY[54,55] LOOP
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(actor),'escola_id',batch_id(1))::text,true);
+  FOR target IN SELECT * FROM (VALUES ('curso_curriculos',341),('curso_matriz',361),('turma_disciplinas',703)) AS x(tab,fixture_id) LOOP
+   BEGIN
+    PERFORM public.fixture_privileged_curriculum_write(target.tab,batch_id(target.fixture_id));
+    RAISE EXCEPTION 'PRIVILEGED_RPC_BYPASS_ACCEPTED: %',target.tab;
+   EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM<>'DIRECTOR_REQUIRES_CANONICAL_CURRICULUM_WRITER' THEN RAISE; END IF;
+   END;
+  END LOOP;
+ END LOOP;
+ -- Existing authorized admin path is not globally disabled by this trigger.
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(51),'escola_id',batch_id(1))::text,true);
+ PERFORM public.fixture_privileged_curriculum_write('turma_disciplinas',batch_id(703));
+END $bypass$;
+RESET ROLE;
+DO $assert$ BEGIN
+ IF (SELECT professor_id FROM public.turma_disciplinas WHERE id=batch_id(703)) IS NOT NULL THEN
+  RAISE EXCEPTION 'LEGACY_ADMIN_PATH_REGRESSION';
+ END IF;
+END $assert$;
+ROLLBACK;
+SELECT 'PASS: owner-privileged legacy RPC cannot bypass institutional execution boundary';

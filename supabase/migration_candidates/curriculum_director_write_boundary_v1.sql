@@ -182,6 +182,36 @@ BEGIN
   EXECUTE format('REVOKE TRUNCATE ON public.%I FROM PUBLIC,anon,authenticated',t);
  END LOOP;
 END $direct$;
+-- Existing SECURITY DEFINER writers (e.g. teacher assignment, year
+-- preparation) can bypass RLS. The invoker trigger also fences those
+-- paths using the real SQL execution identity and the caller's live
+-- membership, not a claimed role or a writable session flag.
+CREATE FUNCTION internal.guard_curriculum_director_execution_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $boundary$
+BEGIN
+ IF current_user <> 'klasse_curriculum_writer' AND public.safe_auth_uid() IS NOT NULL THEN
+  IF TG_OP IN ('UPDATE','DELETE') THEN
+   IF public.curriculo_actor_is_director_v1(OLD.escola_id) THEN
+    RAISE EXCEPTION 'DIRECTOR_REQUIRES_CANONICAL_CURRICULUM_WRITER' USING ERRCODE='42501';
+   END IF;
+  END IF;
+  IF TG_OP IN ('UPDATE','INSERT') THEN
+   IF public.curriculo_actor_is_director_v1(NEW.escola_id) THEN
+    RAISE EXCEPTION 'DIRECTOR_REQUIRES_CANONICAL_CURRICULUM_WRITER' USING ERRCODE='42501';
+   END IF;
+  END IF;
+ END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ RETURN NEW;
+END $boundary$;
+REVOKE ALL ON FUNCTION internal.guard_curriculum_director_execution_v1() FROM PUBLIC,anon,authenticated,service_role;
+DO $trigger$
+DECLARE t text;
+BEGIN
+ FOREACH t IN ARRAY ARRAY['curso_curriculos','curso_matriz','turma_disciplinas'] LOOP
+  EXECUTE format('CREATE TRIGGER trg_00_curriculum_director_execution_v1 BEFORE INSERT OR UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION internal.guard_curriculum_director_execution_v1()',t);
+ END LOOP;
+END $trigger$;
 -- Preserve the original canonical bodies/signatures and nested calls.
 -- Only these five fixed operations run as the non-owner, RLS-bound writer.
 -- The internal publishers remain invoker; callers cannot invoke a partial
