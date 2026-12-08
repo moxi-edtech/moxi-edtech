@@ -109,3 +109,13 @@ test("verified MFA is checked before legacy fallback and recovery completion", (
   assert.ok(!route.includes("mfa.challengeAndVerify"));
   assert.ok(!page.includes("mfaCode"));
 });
+
+test("legacy institutional link uses a fixed public redirect without consuming credentials", () => {
+  const bridge = readFileSync(new URL("../../../auth/app/reset-password/route.ts", import.meta.url), "utf8");
+  const middleware = readFileSync(new URL("../../../auth/middleware.ts", import.meta.url), "utf8");
+  assert.ok(bridge.includes('NextResponse.redirect("https://app.klasse.ao/reset-password", 307)'));
+  assert.ok(bridge.includes('"Cache-Control", "private, no-store"'));
+  assert.ok(bridge.includes('"Referrer-Policy", "no-referrer"'));
+  assert.doesNotMatch(bridge, /verifyOtp|createClient|request\.url/);
+  assert.match(middleware, /request\.method === "GET" && pathname === "\/reset-password"/);
+});
