@@ -95,9 +95,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     let diretor: { id: string; nome: string; email: string } | null = null;
     if (turmaResult.diretor_turma_id) {
       const { data: diretorData, error: diretorError } = await supabase
-        .from('escola_users')
-        .select('id, user_id')
+        .from('professores')
+        .select('id, profile_id')
         .eq('id', turmaResult.diretor_turma_id)
+        .eq('escola_id', escolaId)
         .single();
 
       if (!diretorError && diretorData) {
