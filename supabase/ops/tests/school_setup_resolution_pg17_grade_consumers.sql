@@ -23,13 +23,14 @@ BEGIN
  INSERT INTO public.avaliacoes VALUES(a,s,td,p,2025,1);
  INSERT INTO public.notas(escola_id,avaliacao_id,matricula_id,valor) VALUES(s,a,m,12);
  INSERT INTO public.pautas_oficiais(escola_id,turma_id,periodo_letivo_id,status) VALUES(s,t,p,'PROCESSING');
- BEGIN INSERT INTO public.pauta_conclusoes(escola_id,turma_disciplina_id,periodo_letivo_id) VALUES(s,td,f); RAISE EXCEPTION 'future conclusion accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM<>'ACADEMIC_PUBLICATION_PERIOD_UNAVAILABLE' THEN RAISE; END IF; END;
+ -- Publication timing retains the existing authority; no new universal gate.
  PERFORM set_config('fixture.tenant',s::text,false); PERFORM set_config('fixture.actor',gen_random_uuid()::text,false); PERFORM set_config('fixture.role','admin',false); PERFORM set_config('fixture.live','true',false);
  BEGIN PERFORM public.fechar_periodo_academico(s,t,p); RAISE EXCEPTION 'early closure accepted'; EXCEPTION WHEN check_violation THEN IF SQLERRM<>'ACADEMIC_CLOSURE_WINDOW_NOT_CLOSED' THEN RAISE; END IF; END;
  -- A legacy configured deadline later than official end cannot extend grades.
  UPDATE public.periodos_letivos SET data_fim=today-1,trava_notas_em=now()+interval '1 day' WHERE id=p;
  BEGIN INSERT INTO public.notas(escola_id,avaliacao_id,matricula_id,valor) VALUES(s,a,m,13); RAISE EXCEPTION 'late grade accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='late grade accepted' THEN RAISE; END IF; END;
- BEGIN INSERT INTO public.avaliacoes VALUES(gen_random_uuid(),s,td,p,2025,1); RAISE EXCEPTION 'late assessment accepted'; EXCEPTION WHEN raise_exception THEN IF SQLERRM='late assessment accepted' THEN RAISE; END IF; END;
+ -- Do not impose ordinary-grade cutoff on assessment instruments.
+ INSERT INTO public.avaliacoes VALUES(gen_random_uuid(),s,td,p,2025,1);
  PERFORM set_config('fixture.reopen','true',false);
  INSERT INTO public.notas(escola_id,avaliacao_id,matricula_id,valor) VALUES(s,a,m,14);
  PERFORM set_config('fixture.reopen','false',false);

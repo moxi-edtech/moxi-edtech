@@ -43,12 +43,26 @@ export type SetupCalendarPeriod = {
 export type SetupCalendarSnapshot = {
   data_inicio: string; data_fim: string; periods: SetupCalendarPeriod[]; official_structure_invalid?: boolean;
 };
+export type SetupMedActivity = {
+  id: string; tipo: string; nome: string; numero: number|null;
+  data_inicio: string; data_fim: string; grade_codes?: string[];
+  education_subsystems?: string[]; education_levels?: string[]; cycles?: string[];
+  course_types?: string[]; applies_to_all_offerings?: boolean;
+};
+export type SetupMedProfile = {
+  curso_id:string; curso_nome:string|null; offering_id:string|null;
+  subsistema:string|null; profile_id:string|null; profile_name:string|null;
+  source_version:string|null; source_reference:string|null; source_url:string|null;
+  issue:"OFFERING_MISSING"|"OFFERING_AMBIGUOUS"|"OFFICIAL_PROFILE_MISSING_OR_INVALID"|null;
+  activities:SetupMedActivity[];
+};
 export type SetupResolutionSnapshot = {
   session_id: string | null;
   active: boolean;
   prices: SetupPriceTarget[];
   curricula?: SetupCurriculumTarget[];
   calendar?: SetupCalendarSnapshot | null;
+  official_profiles?: SetupMedProfile[];
 };
 
 export type OperationalReadiness = {
@@ -243,6 +257,7 @@ const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {
   PORTAL_ALUNO_DISABLED: { title: "Portal dos alunos desactivado", detail: "A equipa KLASSE deve confirmar a disponibilização do portal." },
   TEAM_ADMIN_MISSING: { title: "Administrador por associar", detail: "Associe um utilizador responsável pela administração da escola." },
   TEAM_TEACHER_CONSISTENCY: { title: "Atribuições dos professores por rever", detail: "Confirme os professores e as disciplinas atribuídas." },
+  ACADEMIC_MED_PROFILE_MISSING: {title:"Perfis oficiais por conciliar",detail:"Confirme a associação ao calendário oficial do ano lectivo."},
   ACADEMIC_PERIODS_INVALID: { title: "Calendário por rever", detail: "Confirme as datas, os pesos e o fecho das notas." },
   ACADEMIC_COURSES_MISSING: { title: "Cursos e classes por configurar" },
   ACADEMIC_TURMAS_INVALID: { title: "Turmas por regularizar", detail: "Confirme as turmas e as disciplinas associadas." },

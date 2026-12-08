@@ -2,7 +2,20 @@
 import { useRef,useState } from "react";
 import { CalendarDeadlineField } from "./CalendarDeadlineField";
 import { CalendarDeadlineConflict, saveCalendarDeadlines } from "@/lib/academico/calendar-deadline-client";
-import type { SetupResolutionSnapshot } from "@/lib/setupStateContract";
+import type { SetupMedProfile, SetupResolutionSnapshot } from "@/lib/setupStateContract";
+
+function ProfileIssues({profiles}:{profiles:SetupMedProfile[]}) {
+  const issues=profiles.filter(p=>p.issue);
+  if(!issues.length)return null;
+  return <section className="space-y-2">
+    <p className="font-medium">Cursos por associar ao calendário oficial</p>
+    {issues.map(p=><article key={p.curso_id} className="rounded-xl border border-border p-3">
+      <p className="font-semibold">{p.curso_nome??"Curso por identificar"}</p>
+      <p className="text-sm text-muted-foreground">{p.issue==="OFFERING_MISSING"?"Oferta educativa por associar":p.issue==="OFFERING_AMBIGUOUS"?"Mais de uma oferta activa":"Perfil oficial do ano por conciliar"}</p>
+    </article>)}
+    <p className="text-sm text-muted-foreground">Solicite à equipa KLASSE a conciliação dos cursos assinalados.</p>
+  </section>;
+}
 
 export default function PendingCalendarResolution({ escolaId,snapshot,onSaved }: {escolaId:string;snapshot?:SetupResolutionSnapshot;onSaved:()=>void}) {
   const [values,setValues]=useState<Record<string,string|null>>({});
@@ -13,8 +26,11 @@ export default function PendingCalendarResolution({ escolaId,snapshot,onSaved }:
   const saving=useRef(false);
   const calendar=snapshot?.calendar;
   if (!snapshot) return <p role="alert" className="text-sm">Não foi possível confirmar o calendário. Actualize o estado da escola.</p>;
+  const profiles=snapshot.official_profiles??[];
   if (!snapshot.active || !snapshot.session_id || !calendar || !calendar.periods.length)
-    return <p className="rounded-xl border border-border p-4 text-sm">O calendário oficial precisa de ser preparado ou conciliado pela equipa KLASSE.</p>;
+    return profiles.some(p=>p.issue)
+      ? <ProfileIssues profiles={profiles}/>
+      : <p className="rounded-xl border border-border p-4 text-sm">O calendário oficial precisa de ser preparado ou conciliado pela equipa KLASSE.</p>;
   const periods=calendar.periods;
   const issues=periods.filter(p=>p.invalid_lock||p.overlap||p.scope_invalid||![0,100].includes(p.scope_weight));
   const editable=(p:typeof periods[number])=>!calendar.official_structure_invalid&&p.invalid_lock&&!p.scope_invalid&&!p.overlap&&[0,100].includes(p.scope_weight)&&
@@ -33,6 +49,7 @@ export default function PendingCalendarResolution({ escolaId,snapshot,onSaved }:
     finally{saving.current=false;setBusy(false);}
   }
   return <section className="space-y-3 text-sm">
+    <ProfileIssues profiles={profiles}/>
     {issues.map(p=><article key={p.id} className="space-y-2 rounded-xl border border-border bg-card p-4">
       <p className="font-semibold">{p.numero}.º {p.tipo.toLowerCase()}{p.offering_id?" · "+(p.offering_name??"Oferta por verificar"):" · Calendário comum"}</p>
       <p className="text-muted-foreground">{p.data_inicio} — {p.data_fim}</p>

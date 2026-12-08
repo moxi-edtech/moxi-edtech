@@ -64,6 +64,8 @@ DECLARE
   v_curriculum_targets jsonb := '[]'::jsonb;
   v_calendar_snapshot jsonb;
   v_calendar_scope_invalid boolean := false;
+  v_med_profiles_missing integer := 0;
+  v_med_profile_targets jsonb := '[]'::jsonb;
   v_zero_review integer := 0;
   v_finance_start_pending integer := 0;
   v_rooms_pending integer := 0;
@@ -390,6 +392,58 @@ BEGIN
       ORDER BY cc.version DESC LIMIT 1
     ) draft ON true;
 
+    IF v_ano_letivo>=2026 THEN
+      WITH course_scope AS (
+        SELECT DISTINCT t.curso_id FROM public.turmas t
+        WHERE t.escola_id=p_escola_id AND t.ano_letivo=v_ano_letivo AND t.curso_id IS NOT NULL
+        UNION SELECT o.course_id FROM public.school_education_offerings o
+        WHERE o.escola_id=p_escola_id AND o.status='active' AND o.course_id IS NOT NULL
+      ), candidates AS (
+        SELECT c.curso_id,o.id AS offering_id,o.education_subsystem,
+          count(o.id) OVER(PARTITION BY c.curso_id) AS offering_count,
+          t.id AS profile_id,t.nome AS profile_name,t.versao_documento,t.fonte_referencia,t.fonte_documento_url
+        FROM course_scope c
+        LEFT JOIN public.school_education_offerings o ON o.escola_id=p_escola_id AND o.course_id=c.curso_id AND o.status='active'
+        LEFT JOIN public.school_offering_med_year_profiles m ON m.escola_id=p_escola_id AND m.offering_id=o.id AND m.ano_letivo_id=v_ano_letivo_id
+        LEFT JOIN public.calendario_templates t ON t.id=m.calendar_profile_id AND t.ano_base=v_ano_letivo
+          AND t.calendario_canonico_ano=v_ano_letivo AND t.subsistema=o.education_subsystem AND t.is_oficial AND t.estado='PUBLICADO'
+          AND EXISTS(SELECT 1 FROM public.calendarios_oficiais_anos ca
+            JOIN public.anos_letivos y ON y.id=v_ano_letivo_id AND y.escola_id=p_escola_id
+            WHERE ca.ano_base=v_ano_letivo AND ca.estado='PUBLICADO'
+              AND ca.versao_documento=t.versao_documento AND ca.data_inicio=t.data_inicio AND ca.data_fim=t.data_fim
+              AND y.data_inicio=ca.data_inicio AND y.data_fim=ca.data_fim)
+      ), classified AS (
+        SELECT DISTINCT ON (curso_id) *, CASE
+          WHEN offering_count=0 THEN 'OFFERING_MISSING'
+          WHEN offering_count<>1 THEN 'OFFERING_AMBIGUOUS'
+          WHEN profile_id IS NULL THEN 'OFFICIAL_PROFILE_MISSING_OR_INVALID'
+          ELSE NULL END AS issue
+        FROM candidates ORDER BY curso_id,offering_id
+      )
+      SELECT count(*) FILTER(WHERE r.issue IS NOT NULL),
+        CASE WHEN p_include_resolution THEN coalesce(jsonb_agg(jsonb_build_object(
+          'curso_id',r.curso_id,'curso_nome',c.nome,'offering_id',CASE WHEN r.offering_count=1 THEN r.offering_id END,
+          'subsistema',CASE WHEN r.offering_count=1 THEN r.education_subsystem END,
+          'profile_id',CASE WHEN r.issue IS NULL THEN r.profile_id END,
+          'profile_name',CASE WHEN r.issue IS NULL THEN r.profile_name END,
+          'source_version',CASE WHEN r.issue IS NULL THEN r.versao_documento END,
+          'source_reference',CASE WHEN r.issue IS NULL THEN r.fonte_referencia END,
+          'source_url',CASE WHEN r.issue IS NULL THEN r.fonte_documento_url END,
+          'issue',r.issue,
+          'activities',CASE WHEN r.issue IS NULL THEN coalesce((SELECT jsonb_agg(jsonb_build_object(
+            'id',i.id,'tipo',i.tipo,'nome',i.nome,'numero',i.numero,'data_inicio',i.data_inicio,'data_fim',i.data_fim,
+            'grade_codes',i.grade_codes,'education_subsystems',i.education_subsystems,'education_levels',i.education_levels,
+            'cycles',i.cycles,'course_types',i.course_types,'applies_to_all_offerings',i.applies_to_all_offerings
+          ) ORDER BY i.data_inicio,i.id) FROM public.calendario_template_items i
+          WHERE i.template_id=r.profile_id AND i.tipo::text IN (
+            'PROVA_TRIMESTRAL','EXAME_ORAL','EXAME_ESCRITO','EXAME_NACIONAL','EXAME_EXTRAORDINARIO',
+            'CONSELHO_CLASSE','PUBLICACAO_PAUTA','ENCERRAMENTO_ANO_LETIVO'
+          )), '[]'::jsonb) ELSE '[]'::jsonb END
+        ) ORDER BY c.nome,r.curso_id),'[]'::jsonb) ELSE '[]'::jsonb END
+      INTO v_med_profiles_missing,v_med_profile_targets
+      FROM classified r LEFT JOIN public.cursos c ON p_include_resolution AND c.escola_id=p_escola_id AND c.id=r.curso_id;
+    END IF;
+
     IF p_include_resolution AND NOT v_periodos_ok THEN
       WITH periods AS (
         SELECT p.*, coalesce(sum(p.peso) OVER (PARTITION BY p.offering_id),0) AS scope_weight
@@ -421,7 +475,7 @@ BEGIN
   -- The academic checklist owns the no-offer case.
   v_precos_ok := v_ano_letivo_id IS NOT NULL AND v_price_missing=0;
   v_curriculo_published_ok := v_curriculo_published_ok AND v_curriculum_pending=0;
-  v_academico_ok := v_academico_ok AND v_curriculum_pending=0;
+  v_academico_ok := v_academico_ok AND v_curriculum_pending=0 AND v_med_profiles_missing=0;
   v_financeiro_ok := v_iban_ok AND v_precos_ok AND v_financeiro_config_ok
     AND v_zero_review=0 AND v_finance_start_pending=0;
   v_equipe_ok := v_admin_ok AND v_professores_ok AND v_professor_consistency_ok;
@@ -474,6 +528,13 @@ BEGIN
         'severity', 'critical',
         'title', 'Períodos letivos inválidos',
         'detail', 'Revise períodos, pesos e travas de notas do ano ativo.'
+      ));
+    END IF;
+
+    IF v_med_profiles_missing>0 THEN
+      v_blockers := v_blockers || jsonb_build_array(jsonb_build_object(
+        'code','ACADEMIC_MED_PROFILE_MISSING','area','academico','severity','critical',
+        'title','Perfis oficiais por conciliar','detail',format('%s curso(s) sem perfil oficial válido para este ano lectivo.',v_med_profiles_missing)
       ));
     END IF;
 
@@ -695,6 +756,7 @@ BEGIN
       'matriculas_inicio_financeiro_pendente', v_finance_start_pending,
       'turmas_sem_sala', v_rooms_pending,
       'turmas_sem_curriculo_publicado', v_curriculum_pending,
+      'cursos_sem_perfil_med',v_med_profiles_missing,
       'admin_count', v_admin_count,
       'professores_count', v_professores_count,
       'professor_consistency_high', v_professor_consistency_high,
@@ -706,7 +768,7 @@ BEGIN
     'blockers', v_blockers
   ) || CASE WHEN p_include_resolution THEN jsonb_build_object('resolution',jsonb_build_object(
     'session_id',v_ano_letivo_id,'active',coalesce(v_ano_ativo,false),'prices',v_price_targets,
-    'curricula',v_curriculum_targets,'calendar',v_calendar_snapshot
+    'curricula',v_curriculum_targets,'calendar',v_calendar_snapshot,'official_profiles',v_med_profile_targets
   )) ELSE '{}'::jsonb END;
 END;
 $function$;
@@ -1199,19 +1261,7 @@ BEGIN
    ('public.guard_grade_period_source_and_window()'::regprocedure,
     '(v_today > v.ends OR (v.lock_at IS NOT NULL AND now() >= v.lock_at))',
      '(public.academic_grade_window_state(v.begins,v.ends,v.lock_at,now()) IN (''past'',''locked''))' ,
-    ARRAY['740ca7d1be36407377a7e41fae646114','cbd33b7d09b6bee44a7e37cdd29f30de']),
-   ('public.block_notas_after_lock_date()'::regprocedure,
-    'SELECT pl.trava_notas_em, a.escola_id, td.turma_id',
-    'SELECT public.academic_grade_deadline(pl.data_fim,pl.trava_notas_em), a.escola_id, td.turma_id',
-    ARRAY['ba77ad4e4fc42bc15ca700e14172d12a','9c2f8f359e4f5914c0dc294cc38a0481']),
-   ('public.guard_notas_when_turma_fechada()'::regprocedure,
-    'SELECT trava_notas_em INTO v_trava',
-    'SELECT public.academic_grade_deadline(data_fim,trava_notas_em) INTO v_trava',
-    ARRAY['eb39da869fec9357dfa83ed6a326b685','0c8f1d71cb99322eb495e03cf748afaf']),
-   ('public.guard_avaliacoes_when_turma_fechada()'::regprocedure,
-    'SELECT trava_notas_em INTO v_trava',
-    'SELECT public.academic_grade_deadline(data_fim,trava_notas_em) INTO v_trava',
-    ARRAY['b61c8ddb77c23b78a9b10567d66bc4bf','8fd9ecaf259609599c00926086a9f313'])
+    ARRAY['740ca7d1be36407377a7e41fae646114','cbd33b7d09b6bee44a7e37cdd29f30de'])
  LOOP
    SELECT prosrc,pg_get_functiondef(oid) INTO STRICT body,def FROM pg_proc WHERE oid=f;
    IF NOT (md5(body)=ANY(allowed)) OR length(body)-length(replace(body,before_sql,''))<>length(before_sql) THEN
@@ -1229,25 +1279,6 @@ BEGIN
   IF v.turma_year >= 2026 AND ($scope$);
    END IF;
    EXECUTE def;
- END LOOP;
- -- The professional assessment routines are candidate migrations in some
- -- environments. Patch only when installed and matching the inspected body.
- FOR f,before_sql,after_sql,allowed IN VALUES
-   (to_regprocedure('internal.raa_prepare_stage_v1(uuid,uuid,uuid,uuid)'),
-    '(trava_notas_em IS NULL OR trava_notas_em>now())',
-    '(public.academic_grade_deadline(data_fim,trava_notas_em)>now())',
-    ARRAY['3065004403e53b16c0c9415e159c92e9']),
-   (to_regprocedure('internal.raa_assert_stage_instrument_write_v1(jsonb,uuid,uuid,uuid,integer,integer,text,numeric,numeric)'),
-    '(p.trava_notas_em IS NULL OR p.trava_notas_em>now())',
-    '(public.academic_grade_deadline(p.data_fim,p.trava_notas_em)>now())',
-    ARRAY['604e21a4907120bd85025f955c78292a'])
- LOOP
-   IF f IS NULL THEN CONTINUE; END IF;
-   SELECT prosrc,pg_get_functiondef(oid) INTO STRICT body,def FROM pg_proc WHERE oid=f;
-   IF NOT (md5(body)=ANY(allowed)) OR length(body)-length(replace(body,before_sql,''))<>length(before_sql) THEN
-     RAISE EXCEPTION 'ACADEMIC_DEADLINE_CONSUMER_DRIFT: %',f;
-   END IF;
-   EXECUTE replace(def,before_sql,after_sql);
  END LOOP;
 END $consumers$;
 
@@ -1293,50 +1324,5 @@ $old$,'');
  def:=replace(def,'Período fechado para frequências e notas.','Frequências consolidadas após o prazo efectivo de notas.');
  EXECUTE def;
 END $closure$;
--- The publication workflow may publish complete evidence before the deadline
--- or after it; the grade window is not a substitute for its completeness,
--- curricular, document-source or historical controls.
-CREATE FUNCTION public.guard_academic_publication_period_window()
-RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $publication$
-DECLARE v_turma uuid; v_state text;
-BEGIN
- IF TG_TABLE_NAME='pautas_oficiais' THEN
-   IF NEW.status NOT IN ('PROCESSING','SUCCESS') THEN RETURN NEW; END IF;
-   v_turma:=NEW.turma_id;
- ELSE
-   SELECT td.turma_id INTO v_turma FROM public.turma_disciplinas td
-     WHERE td.id=NEW.turma_disciplina_id AND td.escola_id=NEW.escola_id;
- END IF;
- SELECT public.academic_grade_window_state(p.data_inicio,p.data_fim,p.trava_notas_em,now()) INTO v_state
- FROM public.periodos_letivos p
- JOIN public.turmas t ON t.id=v_turma AND t.escola_id=p.escola_id AND t.session_id=p.ano_letivo_id
- JOIN public.anos_letivos y ON y.id=p.ano_letivo_id AND y.escola_id=p.escola_id
- WHERE p.id=NEW.periodo_letivo_id AND p.escola_id=NEW.escola_id AND p.tipo::text='TRIMESTRE'
-   AND (p.offering_id IS NULL OR (y.ano<2026 AND EXISTS(
-     SELECT 1 FROM public.school_education_offerings o WHERE o.id=p.offering_id AND o.escola_id=p.escola_id AND o.course_id=t.curso_id
-   )))
-      AND (y.ano<2026 OR EXISTS(
-        SELECT 1 FROM public.calendario_templates ct JOIN public.calendario_template_items ci ON ci.template_id=ct.id
-        JOIN public.calendarios_oficiais_anos c ON c.ano_base=y.ano
-        WHERE ct.id=p.source_template_id AND ci.id=p.source_item_id AND ct.ano_base=y.ano AND ct.calendario_canonico_ano=y.ano
-          AND ct.is_oficial AND ct.estado='PUBLICADO' AND c.estado='PUBLICADO'
-          AND p.source_version=c.versao_documento AND ct.versao_documento=c.versao_documento
-          AND ci.tipo::text='PERIODO_LETIVO' AND ci.numero=p.numero AND ci.data_inicio=p.data_inicio
-          AND ci.data_fim=p.data_fim AND ci.peso IS NOT DISTINCT FROM p.peso
-          AND ct.data_inicio=c.data_inicio AND ct.data_fim=c.data_fim
-          AND y.data_inicio=c.data_inicio AND y.data_fim=c.data_fim
-      ));
- IF v_state IS NULL OR v_state IN ('future','unconfigured') THEN
-   RAISE EXCEPTION 'ACADEMIC_PUBLICATION_PERIOD_UNAVAILABLE' USING ERRCODE='23514';
- END IF;
- RETURN NEW;
-END $publication$;
-REVOKE ALL ON FUNCTION public.guard_academic_publication_period_window() FROM PUBLIC,anon,authenticated,service_role;
-CREATE TRIGGER trg_guard_pauta_academic_period_window
- BEFORE INSERT OR UPDATE OF status,periodo_letivo_id,turma_id,escola_id ON public.pautas_oficiais
- FOR EACH ROW EXECUTE FUNCTION public.guard_academic_publication_period_window();
-CREATE TRIGGER trg_guard_pauta_conclusao_period_window
- BEFORE INSERT ON public.pauta_conclusoes
- FOR EACH ROW EXECUTE FUNCTION public.guard_academic_publication_period_window();
 NOTIFY pgrst,'reload schema';
 COMMIT;

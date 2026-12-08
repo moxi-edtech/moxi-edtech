@@ -124,3 +124,37 @@ Remaining raw reporting/administrative reads (e.g. school-wide dashboard and
 copilot reference deadline) need reconciliation before activating overrides.
 Local PG17 tests cover the known predecessor bodies, not actual Supabase
 RLS or the deployed documentary/RAA variants end-to-end.
+
+## MED profiles before deadline policy (revision)
+
+The annual binding `school_offering_med_year_profiles` is already the
+authority for an offering and academic year. The active compatibility
+pointer on `school_education_offerings` is not the authority for historical
+or future years. The protected setup overview resolves each active course
+against its exact annual binding, validates the published year, subsystem
+and source version, and returns exact affected courses and typed activity
+windows. Missing/ambiguous bindings cannot fall back to another profile.
+The decree-health route now uses annual bindings and allows the verified
+common trimester source to belong to a different official subsystem.
+
+The earlier proposed deadline cap must not be generalized to examinations,
+councils, professional stage instruments, or pauta publication. The draft
+migration now keeps the existing ordinary-grade rule but removes newly
+proposed additional restrictions on the secondary note/assessment triggers,
+professional instruments and publication. The class-closure correction
+continues to prevent overwriting the school deadline.
+
+Production read-only audit found 15 active offerings with annual bindings
+for 2026/27 (2 preschool, 9 regular/adult, 4 technical-professional). The
+regular profile contains typed council and ordinary publication windows;
+professional profiles do not contain equally complete typed milestones.
+The seeded source references do not include a document URL. Do not infer
+a regular final publication date from an extraordinary examination, or
+infer a trimester grading deadline from a council event with no term number.
+Verify the complete MED document and enrich the existing official profile
+items through the official publication workflow before enabling phase-specific
+write rules. The annual-binding RLS currently authorizes school leadership
+and secretaria, not pupil/teacher readers; their scoped readers require
+explicit authorized integration without widening tenant access. No production
+data, new tables, RLS policies, network APIs or runtime feature activation
+in this revision.

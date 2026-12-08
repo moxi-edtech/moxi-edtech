@@ -30,8 +30,9 @@ CREATE FUNCTION public.check_super_admin_role() RETURNS bool LANGUAGE sql AS $$ 
 CREATE FUNCTION public.user_has_role_in_school(p_escola uuid,p_roles text[]) RETURNS bool LANGUAGE sql AS $$ SELECT p_escola=public.current_tenant_escola_id() AND current_setting('fixture.role',true)=ANY(p_roles) $$;
 CREATE FUNCTION public.check_professor_operational_consistency(uuid,int) RETURNS TABLE(total int,severity text) LANGUAGE sql AS $$ SELECT 0,'low'::text $$;
 
-CREATE TABLE public.school_education_offerings(id uuid PRIMARY KEY,escola_id uuid,course_id uuid,education_level text,status text);
+CREATE TABLE public.school_education_offerings(id uuid PRIMARY KEY,escola_id uuid,course_id uuid,education_level text,status text,education_subsystem text,calendar_profile_id uuid);
+CREATE TABLE public.school_offering_med_year_profiles(escola_id uuid,offering_id uuid,ano_letivo_id uuid,calendar_profile_id uuid,PRIMARY KEY(offering_id,ano_letivo_id));
 CREATE TABLE public.calendarios_oficiais_anos(ano_base int PRIMARY KEY,estado text,versao_documento text,data_inicio date,data_fim date);
-CREATE TABLE public.calendario_templates(id uuid PRIMARY KEY,ano_base int,calendario_canonico_ano int,estado text,is_oficial bool,versao_documento text,data_inicio date,data_fim date);
-CREATE TABLE public.calendario_template_items(id uuid PRIMARY KEY,template_id uuid,tipo text,numero int,data_inicio date,data_fim date,peso int);
+CREATE TABLE public.calendario_templates(id uuid PRIMARY KEY,ano_base int,calendario_canonico_ano int,estado text,is_oficial bool,versao_documento text,data_inicio date,data_fim date,subsistema text,nome text,fonte_referencia text,fonte_documento_url text);
+CREATE TABLE public.calendario_template_items(id uuid PRIMARY KEY,template_id uuid,tipo text,numero int,data_inicio date,data_fim date,peso int,nome text,grade_codes text[],education_subsystems text[],education_levels text[],cycles text[],course_types text[],applies_to_all_offerings bool);
 CREATE TABLE public.audit_logs(escola_id uuid,actor_id uuid,action text,entity text,entity_id text,before jsonb,after jsonb,portal text,details jsonb);

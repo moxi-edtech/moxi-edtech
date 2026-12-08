@@ -13,6 +13,7 @@ export function contextualResolution(code?: string): ResolutionKind | null {
     case "PERIODOS_OVERLAP":
     case "PESOS_NOT_100":
     case "ACADEMIC_YEAR_MISSING":
+    case "ACADEMIC_MED_PROFILE_MISSING":
     case "ACADEMIC_PERIODS_INVALID": return "calendar";
     case "NO_CURRICULO_DRAFT":
     case "NO_CURRICULO_PUBLISHED":
