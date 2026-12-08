@@ -1,5 +1,6 @@
 import {
   CalendarDays,
+  UsersRound,
   LayoutDashboard,
   ClipboardCheck,
   FileText,
@@ -27,6 +28,14 @@ export const professorNavItems: ProfessorNavItem[] = [
   { path: "/professor/calendario", label: "Calendário", icon: CalendarDays },
   { path: "/professor/perfil", label: "Perfil", icon: User },
 ];
+
+export const professorDirectionNavItem: ProfessorNavItem = {
+  path: "/professor/direccao-turma", label: "Direcção de turma", icon: UsersRound,
+};
+
+export function getProfessorNavItems(canDirect: boolean): ProfessorNavItem[] {
+  return canDirect ? [...professorNavItems.slice(0, -1), professorDirectionNavItem, ...professorNavItems.slice(-1)] : professorNavItems;
+}
 
 /**
  * Devolve uma única navegação activa. "/professor" é prefixo de todas
