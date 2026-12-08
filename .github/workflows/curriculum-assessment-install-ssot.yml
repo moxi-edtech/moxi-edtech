@@ -157,3 +157,4 @@ jobs:
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_rls_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_write_boundary_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_assertions.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_contextual_resolution_assertions.sql

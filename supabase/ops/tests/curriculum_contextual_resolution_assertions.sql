@@ -1,0 +1,68 @@
+\set ON_ERROR_STOP on
+-- Use a personalized course's existing unversioned matrix, and an ordinary
+-- preset-bound class. Both must pass through the same RLS-bound draft writer.
+INSERT INTO public.cursos(id,escola_id,nome,codigo,curriculum_key,is_custom) VALUES
+(batch_id(801),batch_id(1),'Personalizado','CP',NULL,true),
+(batch_id(802),batch_id(1),'Com modelo','CM','esg_puniv_cej',false),
+(batch_id(803),batch_id(1),'Sem modelo','SM',NULL,true);
+INSERT INTO public.classes(id,escola_id,curso_id,nome,ano_letivo_id) VALUES
+(batch_id(811),batch_id(1),batch_id(801),'10ª Classe',batch_id(31)),
+(batch_id(812),batch_id(1),batch_id(802),'12ª Classe',batch_id(31)),
+(batch_id(813),batch_id(1),batch_id(803),'12ª Classe',batch_id(31));
+INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,carga_horaria,carga_horaria_semanal,obrigatoria,ativo,classificacao,periodos_ativos,entra_no_horario,avaliacao_mode,status_completude,conta_para_media_med)
+VALUES(batch_id(821),batch_id(1),batch_id(801),batch_id(811),batch_id(320),NULL,3,3,true,true,'core',ARRAY[1,2,3],true,'inherit_school','completo',true);
+INSERT INTO public.curriculum_preset_subjects(id,preset_id,grade_level,name,weekly_hours,conta_para_media_med,is_active,subject_type)
+VALUES(batch_id(831),'esg_puniv_cej','12ª Classe','Matematica',4,true,true,'core'),
+(batch_id(832),'esg_puniv_cej','12ª Classe','Ingles',3,true,true,'eletivo'),
+(batch_id(833),'esg_puniv_cej','11ª Classe','Nao pertence',3,true,true,'core');
+INSERT INTO public.school_subjects(escola_id,preset_subject_id,custom_name,custom_weekly_hours,conta_para_media_med,is_active)
+VALUES(batch_id(1),batch_id(831),'Matematica escolar',5,true,true),
+(batch_id(2),batch_id(831),'Outro tenant',8,false,true);
+INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,ano_letivo,session_id)
+VALUES(batch_id(841),batch_id(1),batch_id(801),batch_id(811),batch_id(31),2026,batch_id(31));
+INSERT INTO public.turma_disciplinas(id,escola_id,turma_id,curso_matriz_id,professor_id,carga_horaria_semanal,classificacao,entra_no_horario,periodos_ativos,avaliacao_mode,avaliacao_disciplina_id,conta_para_media_med)
+VALUES(batch_id(842),batch_id(1),batch_id(841),batch_id(821),batch_id(780),3,'core',true,ARRAY[1,2,3],'inherit_school',batch_id(320),true);
+INSERT INTO public.avaliacoes(id,escola_id,turma_disciplina_id,periodo_letivo_id,ano_letivo,trimestre,nome,tipo,peso,nota_max)
+VALUES(batch_id(843),batch_id(1),batch_id(842),batch_id(710),2026,1,'MAC','MAC',1,20);
+INSERT INTO public.notas VALUES(batch_id(844),batch_id(1),batch_id(843),16);
+INSERT INTO public.aulas VALUES(batch_id(845),batch_id(1),batch_id(842),DATE '2026-10-12','finalizada');
+INSERT INTO public.frequencias VALUES(batch_id(846),batch_id(1),batch_id(706),DATE '2026-10-12',batch_id(845),'presente','legacy');
+BEGIN;
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(55),'escola_id',batch_id(1))::text,true);
+SET LOCAL ROLE authenticated;
+DO $test$
+DECLARE legacy jsonb; again jsonb; preset jsonb; version integer; published record;
+BEGIN
+ legacy:=public.curriculo_ensure_editable_class(batch_id(1),batch_id(801),batch_id(811),batch_id(31));
+ IF legacy->>'source'<>'legacy' OR legacy->>'createdDraft'<>'true' THEN RAISE EXCEPTION 'LEGACY_NOT_PREPARED: %',legacy; END IF;
+ again:=public.curriculo_ensure_editable_class(batch_id(1),batch_id(801),batch_id(811),batch_id(31));
+ IF again->>'createdDraft'<>'false' OR again->>'draftCurriculoId'<>legacy->>'draftCurriculoId' THEN RAISE EXCEPTION 'DRAFT_NOT_REUSED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.curso_matriz m JOIN public.curso_matriz old ON old.id=batch_id(821)
+   WHERE m.curso_curriculo_id=(legacy->>'draftCurriculoId')::uuid AND old.curso_curriculo_id IS NULL
+   AND (to_jsonb(m)-ARRAY['id','curso_curriculo_id','created_at'])=(to_jsonb(old)-ARRAY['id','curso_curriculo_id','created_at']))
+ THEN RAISE EXCEPTION 'LEGACY_MATRIX_CHANGED'; END IF;
+ preset:=public.curriculo_ensure_editable_class(batch_id(1),batch_id(802),batch_id(812),batch_id(31));
+ IF preset->>'source'<>'preset' OR (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=(preset->>'draftCurriculoId')::uuid)<>2
+ OR NOT EXISTS(SELECT 1 FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id
+   WHERE m.curso_curriculo_id=(preset->>'draftCurriculoId')::uuid AND d.nome='Matematica escolar' AND m.carga_horaria_semanal=5)
+ THEN RAISE EXCEPTION 'PRESET_SCOPE_OR_OVERRIDE_INVALID: %',preset; END IF;
+ BEGIN
+   PERFORM public.curriculo_ensure_editable_class(batch_id(1),batch_id(803),batch_id(813),batch_id(31));
+   RAISE EXCEPTION 'MODEL_GUESSED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'CURRICULO_MODELO_NECESSARIO' THEN RAISE; END IF; END;
+ IF EXISTS(SELECT 1 FROM public.curso_curriculos WHERE classe_id=batch_id(813)) THEN RAISE EXCEPTION 'EMPTY_DRAFT_LEFT'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE id=batch_id(842) AND curso_matriz_id=batch_id(821) AND professor_id=batch_id(780))
+ THEN RAISE EXCEPTION 'LEGACY_ASSIGNMENT_CHANGED_DURING_PREPARE'; END IF;
+ -- Publish using the real existing writer, not a second synchronization path.
+ SELECT c.version INTO version FROM public.curso_curriculos c WHERE c.id=(legacy->>'draftCurriculoId')::uuid;
+ SELECT * INTO published FROM public.curriculo_publish_atomic_v2(batch_id(1),batch_id(801),batch_id(31),version,false,batch_id(811));
+ IF published.ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'LEGACY_PUBLICATION_REJECTED: %',published.message; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz m ON m.id=td.curso_matriz_id
+   WHERE td.id=batch_id(842) AND td.professor_id=batch_id(780) AND m.curso_curriculo_id=(legacy->>'draftCurriculoId')::uuid)
+ OR NOT EXISTS(SELECT 1 FROM public.notas WHERE id=batch_id(844) AND valor=16 AND avaliacao_id=batch_id(843))
+ OR NOT EXISTS(SELECT 1 FROM public.frequencias WHERE id=batch_id(846) AND aula_id=batch_id(845) AND status='presente')
+ THEN RAISE EXCEPTION 'LEGACY_EVIDENCE_LOST'; END IF;
+END $test$;
+RESET ROLE;
+ROLLBACK;
+SELECT 'PASS: single RLS-bound preparation, legacy copy and publication, school overrides, model-required without writes';

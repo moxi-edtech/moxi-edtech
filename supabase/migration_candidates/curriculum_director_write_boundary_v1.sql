@@ -11,7 +11,7 @@ BEGIN
   RAISE EXCEPTION 'CURRICULUM_WRITER_ROLE_ALREADY_EXISTS';
  END IF;
  FOREACH t IN ARRAY ARRAY['escola_users','cursos','classes','turmas','anos_letivos','periodos_letivos',
- 'modelos_avaliacao','curriculum_preset_subjects','disciplinas_catalogo','curso_curriculos','curso_matriz','turma_disciplinas','avaliacoes'] LOOP
+ 'modelos_avaliacao','curriculum_preset_subjects','school_subjects','disciplinas_catalogo','curso_curriculos','curso_matriz','turma_disciplinas','avaliacoes'] LOOP
   IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid=to_regclass('public.'||t) AND relrowsecurity)
   THEN RAISE EXCEPTION 'CURRICULUM_WRITER_REQUIRES_RLS: %',t; END IF;
  END LOOP;
@@ -64,7 +64,7 @@ BEGIN
  END LOOP;
 END $helpers$;
 GRANT SELECT ON public.escola_users,public.cursos,public.classes,public.turmas,public.anos_letivos,
- public.periodos_letivos,public.modelos_avaliacao,public.curriculum_preset_subjects,public.disciplinas_catalogo,
+ public.periodos_letivos,public.modelos_avaliacao,public.curriculum_preset_subjects,public.school_subjects,public.disciplinas_catalogo,
  public.curso_curriculos,public.curso_matriz,public.turma_disciplinas,public.avaliacoes TO klasse_curriculum_writer;
 -- FOR SHARE/UPDATE requires UPDATE on at least one column. A policy with
 -- WITH CHECK(false) gives lock visibility, not permission to modify.
@@ -114,7 +114,7 @@ DO $reads$
 DECLARE t text; predicate text;
 BEGIN
  FOREACH t IN ARRAY ARRAY['escola_users','cursos','classes','turmas','anos_letivos','periodos_letivos',
- 'modelos_avaliacao','curriculum_preset_subjects','disciplinas_catalogo','curso_curriculos','curso_matriz','turma_disciplinas','avaliacoes'] LOOP
+ 'modelos_avaliacao','curriculum_preset_subjects','school_subjects','disciplinas_catalogo','curso_curriculos','curso_matriz','turma_disciplinas','avaliacoes'] LOOP
   predicate:=CASE WHEN t='curriculum_preset_subjects' THEN '(SELECT public.klasse_auth_session_live())'
    WHEN t='escola_users' THEN 'escola_id=(SELECT public.current_tenant_escola_id()) AND user_id=(SELECT public.safe_auth_uid()) AND (SELECT public.klasse_auth_session_live())'
    ELSE 'escola_id=(SELECT public.current_tenant_escola_id()) AND (SELECT public.klasse_auth_session_live())' END;

@@ -87,3 +87,10 @@ CREATE POLICY fixture_year_read ON public.anos_letivos FOR SELECT TO authenticat
 CREATE POLICY fixture_period_read ON public.periodos_letivos FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id());
 CREATE POLICY fixture_model_read ON public.modelos_avaliacao FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id());
 CREATE POLICY fixture_preset_read ON public.curriculum_preset_subjects FOR SELECT TO authenticated USING(true);
+
+-- Effective schema columns and read policy for school-local model overrides.
+ALTER TABLE public.anos_letivos ADD COLUMN arquivado_em timestamptz;
+ALTER TABLE public.curriculum_preset_subjects ADD COLUMN is_avaliavel boolean DEFAULT true, ADD COLUMN avaliacao_mode text DEFAULT 'inherit_school';
+ALTER TABLE public.school_subjects ENABLE ROW LEVEL SECURITY;
+CREATE POLICY fixture_school_subject_read ON public.school_subjects FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id());
+GRANT SELECT ON public.school_subjects TO authenticated;

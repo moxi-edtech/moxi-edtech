@@ -22,7 +22,12 @@ const bodySchema = z.object({
   revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
 });
 
+const prepareSchema = z.object({ action:z.literal("prepare"), anoLetivoId:uuid, scope }).strict();
+
 const messages: Record<string, string> = {
+  CURRICULO_MODELO_NECESSARIO: "Seleccione o modelo curricular desta classe.",
+  CURRICULO_BASE_REVER: "Confirme as disciplinas e o ano lectivo desta classe.",
+  CURRICULO_RASCUNHO_VAZIO_REQUER_RECONCILIACAO: "Confirme as disciplinas que pertencem a esta classe.",
   CURRICULO_DRAFT_PENDING: "Uma das classes tem alterações por aplicar. Abra essa classe e aplique-as primeiro.",
   CURRICULO_SOURCE_REVIEW_REQUIRED: "A disciplina tem uma configuração especial. Reveja-a no currículo da classe.",
   CURRICULO_SUBJECT_ALREADY_PRESENT: "Uma das disciplinas já existe numa das classes seleccionadas. Reveja a selecção.",
@@ -114,7 +119,24 @@ export async function POST(req: NextRequest, { params }: Context) {
     const { id } = await params;
     const auth = await access(id);
     if ("response" in auth) return auth.response;
-    const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+    const payload:unknown=await req.json().catch(()=>null);
+    const preparation=prepareSchema.safeParse(payload);
+    if(preparation.success){
+      const {anoLetivoId,scope:target}=preparation.data;
+      const {data,error}=await (auth.db as any).rpc("curriculo_ensure_editable_class",{
+        p_escola_id:auth.school,p_curso_id:target.cursoId,p_classe_id:target.classeId,p_ano_letivo_id:anoLetivoId
+      });
+      if(error){
+        if(error.code==="42501")return failure("Sem permissão para personalizar o currículo.",403);
+        return NextResponse.json({ok:false,code:messages[error.message]?error.message:"CURRICULO_PREPARACAO_FALHOU",
+          error:messages[error.message]??"Não foi possível preparar o currículo. Actualize e tente novamente."},{status:error.code==="40001"?409:422});
+      }
+      const result=z.object({draftCurriculoId:uuid,anoLetivoId:uuid,createdDraft:z.boolean(),
+        source:z.enum(["published","legacy","preset"]).optional()}).safeParse(data);
+      if(!result.success||result.data.anoLetivoId!==anoLetivoId)return failure("Não foi possível confirmar o currículo preparado.",503);
+      return NextResponse.json({ok:true,data:result.data},{headers:{"Cache-Control":"no-store"}});
+    }
+    const parsed = bodySchema.safeParse(payload);
     if (!parsed.success) return failure("Confirme as classes, os nomes e as cargas semanais.", 400);
     const { anoLetivoId, sourceId, scopes, subjects, revision } = parsed.data;
     const { data, error } = await (auth.db as any).rpc("curriculo_self_service_batch_v1", {

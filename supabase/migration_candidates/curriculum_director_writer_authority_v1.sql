@@ -364,13 +364,22 @@ DECLARE
   v_source uuid;
   v_version integer;
   v_rows integer;
+  v_mode text := 'published';
+  v_grade text;
+  v_preset text;
+  v_subject record;
+  v_disciplina uuid;
+  v_seed jsonb;
+  v_order integer := 0;
+  v_existing integer;
 BEGIN
   IF public.safe_auth_uid() IS NULL OR p_escola_id IS NULL
     OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+    OR NOT COALESCE(public.klasse_auth_session_live(),false)
     OR NOT COALESCE(public.curriculo_self_service_allowed_v1(p_escola_id),false)
   THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
 
-  SELECT c.ano_letivo_id INTO v_bound_year FROM public.classes c
+  SELECT c.ano_letivo_id,c.nome INTO v_bound_year,v_grade FROM public.classes c
     WHERE c.id=p_classe_id AND c.escola_id=p_escola_id AND c.curso_id=p_curso_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'CLASSE_NAO_ENCONTRADA'; END IF;
   v_year:=COALESCE(p_ano_letivo_id,v_bound_year);
@@ -380,12 +389,17 @@ BEGIN
     ORDER BY y.ano DESC,y.created_at DESC,y.id LIMIT 1;
   END IF;
   IF v_year IS NULL OR (v_bound_year IS NOT NULL AND v_bound_year<>v_year)
-    OR NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_year AND y.escola_id=p_escola_id)
+    OR NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_year AND y.escola_id=p_escola_id AND y.ativo AND y.arquivado_em IS NULL)
   THEN RAISE EXCEPTION 'ANO_LECTIVO_INVALIDO'; END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||p_curso_id::text||':'||v_year::text,0));
-  PERFORM 1 FROM public.cursos c WHERE c.id=p_curso_id AND c.escola_id=p_escola_id FOR UPDATE;
+  SELECT c.curriculum_key INTO v_preset FROM public.cursos c WHERE c.id=p_curso_id AND c.escola_id=p_escola_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'CURSO_NAO_ENCONTRADO'; END IF;
+  -- Recheck scope after the canonical lock; no changes to course or class.
+  IF NOT EXISTS(SELECT 1 FROM public.classes c WHERE c.id=p_classe_id AND c.escola_id=p_escola_id
+    AND c.curso_id=p_curso_id AND c.nome=v_grade AND c.ano_letivo_id IS NOT DISTINCT FROM v_bound_year)
+    OR NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_year AND y.escola_id=p_escola_id AND y.ativo AND y.arquivado_em IS NULL)
+  THEN RAISE EXCEPTION 'ANO_LECTIVO_INVALIDO'; END IF;
 
   IF (SELECT count(*) FROM public.curso_curriculos cc
     WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
@@ -406,11 +420,84 @@ BEGIN
   SELECT cc.id INTO v_source FROM public.curso_curriculos cc
     WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
       AND cc.ano_letivo_id=v_year AND cc.status='published' FOR SHARE;
-  IF v_source IS NULL THEN RAISE EXCEPTION 'CURRICULO_BASE_NAO_INSTALADO'; END IF;
+  IF v_source IS NULL THEN
+    -- Do not shadow an archived or course-level published curriculum. A
+    -- course-level source requires a separate evidence-aware conversion.
+    IF EXISTS(SELECT 1 FROM public.curso_curriculos cc WHERE cc.escola_id=p_escola_id
+      AND cc.curso_id=p_curso_id AND cc.ano_letivo_id=v_year
+      AND (cc.classe_id=p_classe_id OR cc.classe_id IS NULL))
+    THEN RAISE EXCEPTION 'CURRICULO_BASE_REVER' USING ERRCODE='23514'; END IF;
+    SELECT count(*) INTO v_existing FROM public.curso_matriz m WHERE m.escola_id=p_escola_id
+      AND m.curso_id=p_curso_id AND m.classe_id=p_classe_id AND m.curso_curriculo_id IS NULL;
+    IF v_existing>0 THEN
+      -- A null-parent matrix has no year of its own. Accept an exact
+      -- year-bound class or an operational class in this year only.
+      IF v_bound_year IS DISTINCT FROM v_year AND (
+        NOT EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id
+          AND t.classe_id=p_classe_id AND t.session_id=v_year AND t.ano_letivo_id=v_year)
+        OR EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id
+          AND t.classe_id=p_classe_id AND (t.session_id IS DISTINCT FROM v_year OR t.ano_letivo_id IS DISTINCT FROM v_year)))
+      THEN RAISE EXCEPTION 'CURRICULO_BASE_REVER' USING ERRCODE='23514'; END IF;
+      PERFORM 1 FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_id=p_curso_id
+        AND m.classe_id=p_classe_id AND m.curso_curriculo_id IS NULL ORDER BY m.id FOR SHARE;
+      IF EXISTS(SELECT 1 FROM public.curso_matriz m LEFT JOIN public.disciplinas_catalogo d
+        ON d.id=m.disciplina_id AND d.escola_id=m.escola_id
+        WHERE m.escola_id=p_escola_id AND m.curso_id=p_curso_id AND m.classe_id=p_classe_id
+          AND m.curso_curriculo_id IS NULL AND d.id IS NULL)
+        OR EXISTS(SELECT 1 FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_id=p_curso_id
+          AND m.classe_id=p_classe_id AND m.curso_curriculo_id IS NULL GROUP BY m.disciplina_id HAVING count(*)>1)
+        OR NOT EXISTS(SELECT 1 FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_id=p_curso_id
+          AND m.classe_id=p_classe_id AND m.curso_curriculo_id IS NULL AND m.ativo)
+      THEN RAISE EXCEPTION 'CURRICULO_BASE_REVER' USING ERRCODE='23514'; END IF;
+      v_mode:='legacy';
+    ELSE
+      -- Never infer a model from a course title or silently replace existing
+      -- school_subjects choices. Use the associated preset and exact grade.
+      IF nullif(btrim(v_preset),'') IS NULL THEN RAISE EXCEPTION 'CURRICULO_MODELO_NECESSARIO' USING ERRCODE='23514'; END IF;
+      SELECT jsonb_agg(to_jsonb(x) ORDER BY x.norm,x.preset_subject_id) INTO v_seed FROM (
+        SELECT ps.id AS preset_subject_id, btrim(coalesce(nullif(ss.custom_name,''),ps.name)) AS nome,
+          lower(regexp_replace(public.immutable_unaccent(btrim(coalesce(nullif(ss.custom_name,''),ps.name))),'\s+',' ','g')) AS norm,
+          coalesce(ss.custom_weekly_hours,ps.weekly_hours) AS carga,
+          coalesce(ss.conta_para_media_med,ps.conta_para_media_med,true) AS conta_media,
+          coalesce(ps.subject_type,'core') AS tipo,coalesce(ps.is_avaliavel,true) AS avaliavel,
+          coalesce(ps.avaliacao_mode,'inherit_school') AS modo
+        FROM public.curriculum_preset_subjects ps LEFT JOIN public.school_subjects ss
+          ON ss.escola_id=p_escola_id AND ss.preset_subject_id=ps.id
+        WHERE ps.preset_id=v_preset AND btrim(ps.grade_level)=btrim(v_grade)
+          AND ps.is_active AND coalesce(ss.is_active,true)
+      ) x;
+      IF v_seed IS NULL THEN RAISE EXCEPTION 'CURRICULO_MODELO_NECESSARIO' USING ERRCODE='23514'; END IF;
+      IF EXISTS(SELECT 1 FROM jsonb_to_recordset(v_seed) x(nome text,norm text,carga numeric,tipo text,avaliavel boolean,modo text)
+        WHERE nullif(x.norm,'') IS NULL OR x.carga IS NULL OR x.carga<0 OR x.carga<>trunc(x.carga)
+          OR x.tipo NOT IN ('core','eletivo','eletiva','optativa','complementar') OR NOT x.avaliavel OR x.modo<>'inherit_school')
+        OR EXISTS(SELECT 1 FROM jsonb_to_recordset(v_seed) x(norm text) GROUP BY x.norm HAVING count(*)>1)
+      THEN RAISE EXCEPTION 'CURRICULO_BASE_REVER' USING ERRCODE='23514'; END IF;
+      v_mode:='preset';
+    END IF;
+  END IF;
   SELECT COALESCE(max(cc.version),0)+1 INTO v_version FROM public.curso_curriculos cc
     WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id AND cc.ano_letivo_id=v_year;
   INSERT INTO public.curso_curriculos(escola_id,curso_id,classe_id,ano_letivo_id,version,status,created_by)
     VALUES(p_escola_id,p_curso_id,p_classe_id,v_year,v_version,'draft',public.safe_auth_uid()) RETURNING id INTO v_draft;
+  IF v_mode='preset' THEN
+    FOR v_subject IN SELECT * FROM jsonb_to_recordset(v_seed) x(preset_subject_id uuid,nome text,norm text,carga integer,conta_media boolean,tipo text)
+      ORDER BY norm LOOP
+      INSERT INTO public.disciplinas_catalogo(escola_id,nome,is_avaliavel)
+      VALUES(p_escola_id,v_subject.nome,true) ON CONFLICT(escola_id,nome_norm) DO NOTHING;
+      SELECT d.id INTO v_disciplina FROM public.disciplinas_catalogo d
+        WHERE d.escola_id=p_escola_id AND d.nome_norm=v_subject.norm AND d.is_avaliavel IS TRUE FOR SHARE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'CURRICULO_CATALOGUE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+      v_order:=v_order+1;
+      INSERT INTO public.curso_matriz(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,preset_subject_id,
+        carga_horaria_semanal,obrigatoria,classificacao,ordem,ativo,periodos_ativos,entra_no_horario,avaliacao_mode,status_completude,conta_para_media_med)
+      VALUES(p_escola_id,p_curso_id,p_classe_id,v_disciplina,v_draft,v_subject.preset_subject_id,nullif(v_subject.carga,0),
+        v_subject.tipo NOT IN ('eletivo','eletiva','optativa'),
+        CASE WHEN v_subject.tipo IN ('eletivo','eletiva','optativa') THEN 'optativa' ELSE v_subject.tipo END,
+        v_order,true,ARRAY[1,2,3],true,'inherit_school','incompleto',v_subject.conta_media);
+    END LOOP;
+    SELECT count(*) INTO v_rows FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=v_draft;
+    IF v_rows<>jsonb_array_length(v_seed) THEN RAISE EXCEPTION 'CURRICULO_BASE_VAZIO'; END IF;
+  ELSE
   INSERT INTO public.curso_matriz(escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,
     carga_horaria,obrigatoria,ordem,ativo,carga_horaria_semanal,classificacao,periodos_ativos,
     entra_no_horario,avaliacao_mode,avaliacao_modelo_id,avaliacao_disciplina_id,status_completude,
@@ -420,10 +507,11 @@ BEGIN
     cm.entra_no_horario,cm.avaliacao_mode,cm.avaliacao_modelo_id,cm.avaliacao_disciplina_id,cm.status_completude,
     cm.status_horario,cm.status_avaliacao,cm.conta_para_media_med,cm.preset_subject_id,cm.modelo_excecao_id,cm.grupo_opcao_turma
   FROM public.curso_matriz cm WHERE cm.escola_id=p_escola_id AND cm.curso_id=p_curso_id
-    AND cm.classe_id=p_classe_id AND cm.curso_curriculo_id=v_source;
+    AND cm.classe_id=p_classe_id AND cm.curso_curriculo_id IS NOT DISTINCT FROM v_source;
   GET DIAGNOSTICS v_rows=ROW_COUNT;
-  IF v_rows=0 THEN RAISE EXCEPTION 'CURRICULO_BASE_VAZIO'; END IF;
-  RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',true);
+  IF v_rows=0 OR (v_mode='legacy' AND v_rows<>v_existing) THEN RAISE EXCEPTION 'CURRICULO_BASE_VAZIO'; END IF;
+  END IF;
+  RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',true,'source',v_mode);
 END;
 $function$;
 
