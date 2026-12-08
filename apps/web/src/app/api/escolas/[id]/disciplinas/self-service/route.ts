@@ -26,6 +26,7 @@ const messages: Record<string, string> = {
   CURRICULO_SOURCE_REVIEW_REQUIRED: "A disciplina tem uma configuração especial. Reveja-a no currículo da classe.",
   CURRICULO_SUBJECT_ALREADY_PRESENT: "Uma das disciplinas já existe numa das classes seleccionadas. Reveja a selecção.",
   CURRICULO_SUBJECT_DUPLICATE: "Não repita a mesma disciplina.",
+  CURRICULO_CATALOGUE_REVIEW_REQUIRED: "A disciplina já existe com uma configuração de avaliação diferente. Reveja-a antes de aplicar." ,
   CURRICULO_CHANGED: "O currículo mudou entretanto. Reveja novamente as alterações.",
   ACADEMIC_CONTEXT_RETRY: "Outra alteração está em curso. Reveja novamente e tente aplicar.",
   CURRICULO_PUBLICATION_REJECTED: "O currículo tem pendências. Reveja as cargas e as disciplinas das classes seleccionadas.",
@@ -122,7 +123,7 @@ export async function POST(req: NextRequest, { params }: Context) {
     if (error) {
       if (error.code === "42501") return failure("Sem permissão para personalizar o currículo.", 403);
       const known = messages[error.message];
-      if (known) return failure(known, error.code === "40001" ? 409 : 422);
+      if (known) return NextResponse.json({ ok: false, error: known, ...(uuid.safeParse(error.details).success ? { classeId: error.details } : {}) }, { status: error.code === "40001" ? 409 : 422 });
       return failure("Não foi possível concluir a operação. Reveja as alterações e tente novamente.", 503);
     }
     if (data?.ok !== true) return failure("Não foi possível confirmar a operação.", 503);
