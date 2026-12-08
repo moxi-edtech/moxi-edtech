@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { suggestFamilyMembers } from "@/lib/aluno/family-suggestions";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -30,10 +29,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const { supabase, escolaId, error } = await context(id);
   if (error || !escolaId) return error;
-  // Stable keyset traversal avoids PostgREST's default row cap and cross-page
-  // false negatives. Keep raw family evidence on the server.
+  // Stable keyset traversal for the existing aggregate directory.
   const pageSize = 500;
-  type Student = { id: string; nome: string | null; nome_completo: string | null; pai_nome: string | null; mae_nome: string | null; encarregado_nome: string | null; encarregado_telefone: string | null };
   type Group = { id: string; nome: string; telefone: string | null; financeiro_agregados_membros?: unknown[] };
   async function collect<T extends { id: string }>(load: (cursor: string | null) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
     const all: T[] = [];
@@ -50,11 +47,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }
   }
   const paramsQuery = new URL(request.url).searchParams;
-  const view = paramsQuery.get("view") ?? "full";
+  const view = paramsQuery.get("view") ?? "groups";
   const cursor = paramsQuery.get("cursor");
   const studentId = paramsQuery.get("aluno_id");
   const q = (paramsQuery.get("q") ?? "").trim().slice(0,100);
-  if ((cursor && !z.string().uuid().safeParse(cursor).success) || (view==="suggestions" && !z.string().uuid().safeParse(studentId).success)) {
+  if (!["groups","students","suggestions"].includes(view) || (cursor && !z.string().uuid().safeParse(cursor).success) || (view==="suggestions" && !z.string().uuid().safeParse(studentId).success)) {
     return NextResponse.json({ok:false,error:"Pesquisa inválida."},{status:400});
   }
   const respond = (data: object) => NextResponse.json({ok:true,...data},{headers:{"Cache-Control":"no-store"}});
@@ -68,16 +65,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       const rows=data??[];
       return respond({alunos:rows.slice(0,50),next_cursor:rows.length>50?rows[49].id:null});
     }
-    const loadStudents = () => collect<Student>(after => {
-      let query = supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, pai_nome, mae_nome").eq("escola_id", escolaId).is("deleted_at", null).order("id").limit(pageSize);
-      if (after) query = query.gt("id", after);
-      return query;
-    });
     if (view === "suggestions") {
-      const students=await loadStudents();
-      const matches=suggestFamilyMembers(students)[studentId!]??[];
-      const byId=new Map(students.map(s=>[s.id,s]));
-      return respond({sugestoes:matches.map(match=>({ ...match, nome:byId.get(match.aluno_id)?.nome_completo || byId.get(match.aluno_id)?.nome || "Aluno" }))});
+      const { data, error: suggestionError } = await (supabase as any).rpc("klasse_sugerir_irmaos_v1", {
+        p_escola_id: escolaId, p_aluno_id: studentId,
+      });
+      if (suggestionError) throw suggestionError;
+      return respond({sugestoes:data??[]});
     }
     const groups=await collect<Group>(after => {
       let query = (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros(aluno_id, alunos(id, nome, nome_completo))").eq("escola_id", escolaId).order("id").limit(pageSize);
@@ -85,11 +78,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       return query;
     });
     groups.sort((a,b) => a.nome.localeCompare(b.nome, "pt"));
-    if (view === "groups") return respond({agregados:groups});
-    // Backwards-compatible legacy response; current UI uses separate views.
-    const students=await loadStudents();
-    students.sort((a,b) => (a.nome_completo || a.nome || "").localeCompare(b.nome_completo || b.nome || "", "pt"));
-    return respond({agregados:groups,alunos:students.map(({id,nome,nome_completo})=>({id,nome,nome_completo})),sugestoes:suggestFamilyMembers(students)});
+    return respond({agregados:groups});
   } catch (error) {
     console.error("family directory fetch failed", error);
     return NextResponse.json({ ok: false, error: "Não foi possível carregar os agregados familiares." }, { status: 500 });
