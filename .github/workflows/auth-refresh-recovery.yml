@@ -9,6 +9,7 @@ on:
       - "apps/web/src/app/page.tsx"
       - "apps/web/src/app/auth-recover/route.ts"
       - "apps/web/src/lib/auth/**"
+      - "apps/web/src/components/session/SessionLockProvider.tsx"
       - "apps/web/src/app/(auth)/reset-password/page.tsx"
       - "apps/web/src/app/(auth)/forgot-password/page.tsx"
       - "apps/web/src/app/api/auth/password-rotation/route.ts"
@@ -53,6 +54,7 @@ jobs:
             tests/unit/auth-revoked-session-integration.spec.ts \
             tests/unit/auth-cookie-session-contract.spec.ts \
             tests/unit/password-rotation-guard.spec.ts \
+            tests/unit/auth-idle-session-policy.spec.ts \
             tests/unit/fuzz-auth-login.spec.ts
       - name: Super Admin privileged routes and actions contracts
         run: node --test apps/web/tests/unit/super-admin-health-authorization.spec.mjs
