@@ -15,7 +15,8 @@ export default function AppRouteProviders({ children }: { children: ReactNode })
   // This is a UI/provider boundary, never an authorization boundary.
   // All protected routes retain their original providers and middleware.
   const schoolPublic = /^\/escolas\/[^/]+\/?$/.test(pathname ?? "");
-  if (schoolPublic) return <ThemeProvider>{children}</ThemeProvider>;
+  const recoveryPublic = /^\/(reset-password|forgot-password)\/?$/.test(pathname ?? "");
+  if (schoolPublic || recoveryPublic) return <ThemeProvider>{children}</ThemeProvider>;
   return (
     <ThemeProvider>
       <ServiceWorkerRegister />

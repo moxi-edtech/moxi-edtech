@@ -17,3 +17,20 @@ export function isRecoveryResponsePath(pathname: string): boolean {
   const path = pathname.replace(/\/$/, "");
   return path === "/reset-password" || path === "/api/auth/password-rotation";
 }
+
+// PKCE code verifiers are not authenticated sessions. Cookie presence is only a hint.
+export function isSupabaseSessionCookieName(name: string): boolean {
+  return name.startsWith("sb-") && !name.includes("code-verifier") &&
+    (name.includes("auth-token") || name.includes("access-token") || name.includes("refresh-token"));
+}
+
+// These exact public routes and framework assets never require an identity.
+// Never exempt arbitrary file extensions or API paths.
+export function isPublicRecoveryResource(pathname: string, method: string): boolean {
+  if (method !== "GET" && method !== "HEAD") return false;
+  if (pathname.includes("%") || pathname.includes("\\") || pathname.split("/").some(part => part === "." || part === "..")) return false;
+  const path = pathname.replace(/\/$/, "");
+  return path === "/reset-password" || path === "/forgot-password" ||
+    path.startsWith("/_next/static/") || path === "/_next/image" ||
+    ["/manifest.json", "/fonts/sora-variable.ttf", "/logo-klasse-ui.png", "/favicon.ico", "/favicon-32x32.png", "/favicon-16x16.png", "/apple-touch-icon.png"].includes(path);
+}

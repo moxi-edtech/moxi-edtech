@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readFileSync } from "node:fs";
-import { readRecoveryFragment, isRecoveryResponsePath } from "../../src/lib/auth/recovery-fragment";
+import { readRecoveryFragment, isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName } from "../../src/lib/auth/recovery-fragment";
 import { readPasswordRotationStatus, passwordRotationBlocked, isPasswordRotationExemptPath, passwordRotationRecoveryPath } from "../../../../packages/auth-middleware/src/index";
 
 const clear = { required: false, generation: null, session_stale: false, can_recover: false, aal2: false };
@@ -147,4 +147,27 @@ test("new staff accounts receive a recovery link instead of an emailed temporary
   assert.ok(create.includes('randomBytes(24)'));
   assert.ok(form.includes('emailStatus?.kind === "recovery"'));
   assert.ok(form.includes('emailStatus?.attempted && !emailStatus.ok'));
+});
+
+test("PKCE verifier is not a session and recovery assets bypass auth without exempting APIs", () => {
+  assert.equal(isSupabaseSessionCookieName("sb-project-auth-token-code-verifier"), false);
+  assert.equal(isSupabaseSessionCookieName("sb-project-auth-token.0"), true);
+  assert.equal(isSupabaseSessionCookieName("sb-project-refresh-token"), true);
+  assert.equal(isSupabaseSessionCookieName("klasse_ctx"), false);
+  for (const path of ["/reset-password", "/forgot-password/", "/_next/static/chunks/app/(auth)/reset-password/page.js", "/fonts/sora-variable.ttf", "/manifest.json", "/_next/image"]) {
+    assert.equal(isPublicRecoveryResource(path, "GET"), true);
+    assert.equal(isPublicRecoveryResource(path, "HEAD"), true);
+    assert.equal(isPublicRecoveryResource(path, "POST"), false);
+  }
+  for (const path of ["/api/auth/password-rotation", "/api/aluno/private.js", "/escola/school/professor", "/reset-password/extra", "/_next/static/../api/private", "/_next/static/%2e%2e/api/private"]) {
+    assert.equal(isPublicRecoveryResource(path, "GET"), false);
+  }
+  const middleware = readFileSync(new URL("../../src/middleware.ts", import.meta.url), "utf8");
+  assert.ok(middleware.includes("isSupabaseSessionCookieName(name)"));
+  assert.ok(middleware.indexOf("if (isPublicRecoveryResource(pathname, request.method))") < middleware.indexOf("const hasCookie = hasLikelySupabaseSessionCookie(request)"));
+  const providers = readFileSync(new URL("../../src/components/providers/AppRouteProviders.tsx", import.meta.url), "utf8");
+  assert.ok(providers.includes("schoolPublic || recoveryPublic"));
+  const worker = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
+  assert.ok(worker.includes("!networkResponse.redirected"));
+  assert.ok(worker.includes('!contentType.includes("text/html")'));
 });
