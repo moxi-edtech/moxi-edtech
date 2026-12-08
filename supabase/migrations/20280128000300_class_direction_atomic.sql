@@ -266,7 +266,7 @@ CREATE UNIQUE INDEX ux_horario_director_proposal_decision
 CREATE OR REPLACE FUNCTION public.class_timetable_proposals(
  p_escola_id uuid,p_ano_letivo_id uuid,p_turma_id uuid,p_action text,
  p_request_id uuid DEFAULT NULL,p_version_id uuid DEFAULT NULL,p_message text DEFAULT NULL,
- p_decision text DEFAULT NULL,p_before timestamptz DEFAULT NULL
+ p_decision text DEFAULT NULL,p_before timestamptz DEFAULT NULL,p_published_at timestamptz DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $proposals$
 DECLARE
  v_actor uuid:=auth.uid(); v_role text; v_director boolean; v_manager boolean;
@@ -300,7 +300,7 @@ BEGIN
  SELECT h.id,h.publicado_em INTO v_version,v_published_at FROM public.horario_versoes h
  WHERE h.escola_id=p_escola_id AND h.turma_id=p_turma_id AND h.status='publicada' FOR SHARE;
  IF p_action='submit' THEN
-   IF p_request_id IS NULL OR p_version_id IS NULL OR p_decision IS NOT NULL
+   IF p_request_id IS NULL OR p_version_id IS NULL OR p_published_at IS NULL OR p_decision IS NOT NULL
      OR pg_catalog.char_length(v_message) NOT BETWEEN 10 AND 1500
    THEN RAISE EXCEPTION 'TIMETABLE_PROPOSAL_INPUT' USING ERRCODE='22023'; END IF;
    -- Retrying an already committed proposal is safe even if publication changed.
@@ -308,12 +308,12 @@ BEGIN
    IF FOUND THEN
      IF v_proposal.escola_id=p_escola_id AND v_proposal.turma_id=p_turma_id
      AND v_proposal.tipo='DIRECTOR_PROPOSAL' AND v_proposal.created_by=v_actor
-     AND v_proposal.payload->>'base_version_id'=p_version_id::text
+     AND v_proposal.payload->>'base_version_id'=p_version_id::text AND (v_proposal.payload->>'base_published_at')::timestamptz=p_published_at
      AND v_proposal.payload->>'message'=v_message
      THEN RETURN pg_catalog.jsonb_build_object('id',p_request_id,'created',false); END IF;
      RAISE EXCEPTION 'TIMETABLE_PROPOSAL_CONFLICT' USING ERRCODE='40001';
    END IF;
-   IF v_version IS NULL OR v_version IS DISTINCT FROM p_version_id
+   IF v_version IS NULL OR v_version IS DISTINCT FROM p_version_id OR v_published_at IS DISTINCT FROM p_published_at
    THEN RAISE EXCEPTION 'TIMETABLE_PROPOSAL_STALE' USING ERRCODE='40001'; END IF;
    INSERT INTO public.horario_eventos(id,escola_id,turma_id,versao_id,tipo,payload,created_by)
    VALUES(p_request_id,p_escola_id,p_turma_id,v_version,'DIRECTOR_PROPOSAL',
@@ -323,7 +323,7 @@ BEGIN
     SELECT * INTO v_proposal FROM public.horario_eventos e WHERE e.id=p_request_id;
     IF v_proposal.escola_id=p_escola_id AND v_proposal.turma_id=p_turma_id
     AND v_proposal.tipo='DIRECTOR_PROPOSAL' AND v_proposal.created_by=v_actor
-    AND v_proposal.payload->>'base_version_id'=p_version_id::text AND v_proposal.payload->>'message'=v_message
+    AND v_proposal.payload->>'base_version_id'=p_version_id::text AND (v_proposal.payload->>'base_published_at')::timestamptz=p_published_at AND v_proposal.payload->>'message'=v_message
     THEN RETURN pg_catalog.jsonb_build_object('id',p_request_id,'created',false); END IF;
     RAISE EXCEPTION 'TIMETABLE_PROPOSAL_CONFLICT' USING ERRCODE='40001';
    END IF;
@@ -353,10 +353,11 @@ BEGIN
    RETURN pg_catalog.jsonb_build_object('id',p_request_id,'changed',true);
  END IF;
 
+ IF (p_before IS NULL) IS DISTINCT FROM (p_request_id IS NULL) THEN RAISE EXCEPTION 'TIMETABLE_PROPOSAL_INPUT' USING ERRCODE='22023'; END IF;
  WITH page AS MATERIALIZED (
  SELECT e.id,e.created_at,e.payload,e.created_by FROM public.horario_eventos e
  WHERE e.escola_id=p_escola_id AND e.turma_id=p_turma_id AND e.tipo='DIRECTOR_PROPOSAL'
- AND (p_before IS NULL OR e.created_at<p_before)
+ AND (p_before IS NULL OR (e.created_at,e.id)<(p_before,p_request_id))
  ORDER BY e.created_at DESC,e.id DESC LIMIT 31
  ), items AS (
  SELECT e.id,e.created_at,e.payload->>'message' AS message,e.payload->>'base_version_id' AS base_version_id,
@@ -371,10 +372,10 @@ BEGIN
  SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(i) ORDER BY i.created_at DESC,i.id DESC),'[]'::jsonb),
  (SELECT count(*)>30 FROM page) INTO v_items,v_has_more FROM items i;
  RETURN pg_catalog.jsonb_build_object('items',v_items,'has_more',v_has_more,'published_version_id',v_version,
-  'can_submit',v_director,'can_decide',v_manager);
+  'published_at',v_published_at,'can_submit',v_director,'can_decide',v_manager);
 END $proposals$;
-REVOKE ALL ON FUNCTION public.class_timetable_proposals(uuid,uuid,uuid,text,uuid,uuid,text,text,timestamptz) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.class_timetable_proposals(uuid,uuid,uuid,text,uuid,uuid,text,text,timestamptz) TO authenticated;
+REVOKE ALL ON FUNCTION public.class_timetable_proposals(uuid,uuid,uuid,text,uuid,uuid,text,text,timestamptz,timestamptz) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.class_timetable_proposals(uuid,uuid,uuid,text,uuid,uuid,text,text,timestamptz,timestamptz) TO authenticated;
 
 NOTIFY pgrst,'reload schema';
 COMMIT;
