@@ -3,12 +3,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type MensalidadesStatusRow = { status_operacional: string | null; total: number | null };
 export type MensalidadesResumo = { pago: number; pendente: number; inadimplente: number; ajuste: number };
 
-export async function readMensalidadesStatus(supabase: SupabaseClient, escolaId: string) {
-  return supabase.from("vw_mensalidades_operacional_status_ano_ativo")
-    .select("status_operacional, total")
-    .eq("escola_id", escolaId)
-    .order("status_operacional", { ascending: true })
-    .limit(50);
+type DashboardCoreCounts = {
+  alunos_ativos: number;
+  turmas_total: number;
+  professores_total: number;
+  avaliacoes_total: number;
+};
+type DashboardCore = { counts: DashboardCoreCounts | null; mensalidades_status: MensalidadesStatusRow[] };
+
+/** Both consumers use the installed, tenant-checked RPC; never fall back to an unscoped read. */
+export async function readDashboardCore(supabase: SupabaseClient, escolaId: string) {
+  const result = await supabase.rpc("klasse_dashboard_core_v1", { p_escola_id: escolaId });
+  return { data: result.data as DashboardCore | null, error: result.error };
 }
 
 /** Null means unavailable, never an empty successful result. */

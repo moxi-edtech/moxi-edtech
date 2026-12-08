@@ -28,4 +28,10 @@ test("dashboard route reuses verified request-local user and fails on read error
   assert.match(authz, /const \{ data, error: authError \} = await supabase\.auth\.getUser\(\)/);
   assert.match(authz, /authorizeVerifiedSchoolRole\(\{ \.\.\.params, supabase \}, user\)/);
   assert.match(route, /status: 503/);
+  const component = readFileSync(new URL("../../src/components/layout/escola-admin/EscolaAdminDashboardData.tsx", import.meta.url), "utf8");
+  const helper = readFileSync(new URL("../../src/lib/dashboard-mensalidades.ts", import.meta.url), "utf8");
+  assert.match(route, /readDashboardCore\(supabase, resolvedEscolaId\)/);
+  assert.match(component, /readDashboardCore\(s, validId\)/);
+  assert.match(helper, /rpc\("klasse_dashboard_core_v1"/);
+  assert.doesNotMatch(route, /from\([\x27\x22]vw_mensalidades_operacional_status_ano_ativo/);
 });

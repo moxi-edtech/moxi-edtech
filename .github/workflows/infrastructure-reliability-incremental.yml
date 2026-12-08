@@ -4,7 +4,7 @@ on:
     paths:
       - 'supabase/migrations/*secretaria_productivity_projection.sql'
       - 'supabase/migrations/*school_catalog_skip_unchanged.sql'
-      - 'supabase/migrations/*dashboard_rls_statement_scope.sql'
+      - 'supabase/migrations/20280127000600_dashboard_scoped_reads.sql'
       - 'supabase/ops/tests/infrastructure_reliability_*'
       - 'scripts/ci/verify_infrastructure_incremental_scope.py'
       - '.github/workflows/infrastructure-reliability-incremental.yml'
@@ -60,7 +60,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280128000200_school_catalog_skip_unchanged.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/infrastructure_reliability_phase1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/infrastructure_reliability_installed_phase1.sql
-      - name: Apply exact dashboard candidate in rollback — two tenants and revoked session
+      - name: Verify installed canonical dashboard SQL in rollback — two tenants and revoked session
         run: |
           set -euo pipefail
           python3 supabase/ops/tests/render_dashboard_rls_statement_scope.py | psql -X -v ON_ERROR_STOP=1

@@ -438,6 +438,27 @@ BEGIN
   );
 END;
 $function$;
+CREATE OR REPLACE FUNCTION public.has_access_to_escola_fast(p_escola_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select exists (
+    select 1
+    from public.escola_users eu
+    where eu.escola_id = p_escola_id
+      and eu.user_id = auth.uid()
+    limit 1
+  )
+  or exists (
+    select 1
+    from public.profiles p
+    where p.user_id = auth.uid()
+      and (p.current_escola_id = p_escola_id or p.escola_id = p_escola_id)
+    limit 1
+  );
+$function$;
 GRANT EXECUTE ON FUNCTION public.get_secretaria_produtividade_hoje(uuid) TO anon,authenticated,service_role;
 GRANT USAGE ON SCHEMA auth TO anon,authenticated,service_role;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated,anon;

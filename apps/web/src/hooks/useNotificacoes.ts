@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePageVisible } from "@/hooks/usePageVisible";
 import { createClient } from "@/lib/supabase/client";
 
 export type Prioridade = "info" | "aviso" | "urgente";
@@ -54,6 +55,7 @@ const isAbortLikeError = (error: unknown) => {
 
 export function useNotificacoes(): UseNotificacoesReturn {
   const supabase = useMemo(() => createClient(), []);
+  const pageVisible = usePageVisible();
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const activeUserRef = useRef<string | null>(null);
   const inFlight = useRef<AbortController | null>(null);
@@ -136,10 +138,11 @@ export function useNotificacoes(): UseNotificacoesReturn {
   }, [supabase]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !pageVisible) return;
 
     Promise.resolve().then(() => fetchNotificacoes());
     let realtimeLive = false;
+    let disposed = false;
     const onVisible = () => { if (document.visibilityState === "visible") void fetchNotificacoes(); };
     document.addEventListener("visibilitychange", onVisible);
     const interval = window.setInterval(() => {
@@ -147,6 +150,7 @@ export function useNotificacoes(): UseNotificacoesReturn {
       void fetchNotificacoes();
     }, NOTIFICACOES_POLL_MS);
     const stopPolling = () => {
+      disposed = true;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
       const current = inFlight.current;
@@ -166,7 +170,7 @@ export function useNotificacoes(): UseNotificacoesReturn {
           filter: `destinatario_id=eq.${userId}`,
         },
         (payload) => {
-          if (activeUserRef.current !== userId) return;
+          if (disposed || activeUserRef.current !== userId) return;
           const nova = payload.new as Notificacao;
           setNotificacoes((prev) => [nova, ...prev.filter(n => n.id !== nova.id)].slice(0, 50));
         }
@@ -180,14 +184,18 @@ export function useNotificacoes(): UseNotificacoesReturn {
           filter: `destinatario_id=eq.${userId}`,
         },
         (payload) => {
-          if (activeUserRef.current !== userId) return;
+          if (disposed || activeUserRef.current !== userId) return;
           const atualizada = payload.new as Notificacao;
           setNotificacoes((prev) =>
             prev.map((n) => (n.id === atualizada.id ? atualizada : n))
           );
         }
       )
-      .subscribe(status => { realtimeLive = status === "SUBSCRIBED"; });
+      .subscribe(status => {
+        if (disposed) return;
+        realtimeLive = status === "SUBSCRIBED";
+        if (realtimeLive) void fetchNotificacoes();
+      });
 
     channelRef.current = channel;
 
@@ -200,7 +208,7 @@ export function useNotificacoes(): UseNotificacoesReturn {
       channelRef.current = null;
       stopPolling();
     };
-  }, [fetchNotificacoes, supabase, userId]);
+  }, [fetchNotificacoes, supabase, userId, pageVisible]);
 
   const marcarLida = useCallback(
     async (id: string) => {
