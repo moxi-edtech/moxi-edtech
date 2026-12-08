@@ -30,3 +30,21 @@ test("provider disables only automatic timer, retains manual lock, presence and 
   assert.match(source, /supabase\.rpc\("klasse_touch_presence"\)/);
   assert.match(source, /if \(excluded \|\| !user \|\| locked\) return;/);
 });
+
+
+test("student and guardian account menu exposes the same session settings on mobile and desktop", () => {
+  const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const header = read("components/aluno/layout/AlunoHeader.tsx");
+  const menu = header.slice(header.indexOf("<details"), header.indexOf("</details>"));
+  assert.match(menu, /<LockScreenButton[\s\S]*?label="Bloquear ecrã"/);
+  assert.match(menu, /requestSessionConfig\(\);[\s\S]*?Preferências de sessão/);
+  assert.match(menu, /if \(menu\) menu\.open = false;/);
+  assert.match(menu, /<SignOutButton/);
+  assert.doesNotMatch(menu, /hidden sm:|hidden md:|sm:hidden|md:hidden/);
+  const layout = read("app/(portal-aluno)/aluno/AlunoLayoutClient.tsx");
+  assert.match(layout, /<AlunoHeader[\s\S]*?educandos=\{educandos\}/);
+  const topbar = read("components/layout/klasse/Topbar.tsx");
+  assert.match(topbar, /requestSessionConfig\(\);[\s\S]*?Preferências de Sessão/);
+  const provider = read("components/providers/AppRouteProviders.tsx");
+  assert.match(provider, /<SessionLockProvider>\{children\}<\/SessionLockProvider>/);
+});

@@ -59,7 +59,7 @@ export async function GET(req: Request) {
     let query = s
       .from("financeiro_tabelas")
       .select(
-        "id, escola_id, ano_letivo, curso_id, classe_id, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual, created_at, updated_at"
+        "id, escola_id, ano_letivo, curso_id, classe_id, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual, created_at, updated_at, propina_zero_confirmada"
       )
       .eq("escola_id", escolaId)
       .eq("ano_letivo", anoLetivo)
@@ -229,12 +229,12 @@ export async function PATCH(req: Request) {
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
     const body = await req.json().catch(() => ({}));
-    const { id, ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual, expected_updated_at, escola_id } = body || {};
+    const { id, ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual, expected_updated_at, escola_id, confirmar_propina_zero } = body || {};
     if (!id) return NextResponse.json({ ok: false, error: "id é obrigatório" }, { status: 400 });
 
     const { data: existente, error: findErr } = await s
       .from("financeiro_tabelas")
-      .select("id, escola_id, ano_letivo")
+      .select("id, escola_id, ano_letivo, valor_mensalidade")
       .eq("id", id)
       .maybeSingle();
     if (findErr) return NextResponse.json({ ok: false, error: findErr.message }, { status: 400 });
@@ -252,6 +252,14 @@ export async function PATCH(req: Request) {
     const auth=await requireRoleInSchool({supabase:s,escolaId:allowedEscolaId,roles:["admin","admin_escola","staff_admin","admin_financeiro","financeiro"],productContext:"k12"});
     if(auth.error)return auth.error;
     const updates: any = { updated_at: new Date().toISOString() };
+    // Confirmation changes intent only, not monetary values, scope or existing charges.
+    if (confirmar_propina_zero !== undefined) {
+      if (confirmar_propina_zero !== true || expected_updated_at === undefined || existente.valor_mensalidade !== 0 ||
+          [ano_letivo, valor_matricula, valor_mensalidade, valor_confirmacao, dia_vencimento, multa_atraso_percentual].some(v=>v!==undefined)) {
+        return NextResponse.json({ok:false,error:"Confirme apenas uma regra existente de propina a zero, sem alterar valores."},{status:409});
+      }
+      updates.propina_zero_confirmada = true;
+    }
     if (ano_letivo !== undefined) {
       const parsedAno = parseAnoLetivo(ano_letivo);
       if (!parsedAno) return NextResponse.json({ ok: false, error: "Ano letivo inválido" }, { status: 400 });
@@ -292,7 +300,8 @@ export async function PATCH(req: Request) {
     }
     const { data, error } = await updateQuery.select().single();
 
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    if (error) return NextResponse.json({ ok: false, error: confirmar_propina_zero ? "Não foi possível confirmar. Actualize a regra e tente novamente." : error.message }, { status: confirmar_propina_zero ? 409 : 400 });
+    if (confirmar_propina_zero) return NextResponse.json({ok:true,item:data});
 
     const { data: escolaRow } = await s
       .from("escolas")
