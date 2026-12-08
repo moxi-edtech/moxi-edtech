@@ -6,6 +6,7 @@ on:
       - 'supabase/ops/tests/*school_setup_resolution_pg17*'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -28,6 +29,17 @@ jobs:
       PGDATABASE: setup_resolution_fixture
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact owner-authorized incremental scope for PR 612
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 612
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verify_school_setup_incremental_scope.py
         with:
           persist-credentials: false
       - name: Incremental migration and exact price targets
