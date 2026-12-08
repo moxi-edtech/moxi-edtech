@@ -126,7 +126,7 @@ export default function FinanceiroConfiguracoesPage() {
       const response = await fetch(`/api/escola/${escolaParam}/admin/financeiro/agregados-familiares`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agregado_id: familyGroupId || undefined, aluno_id: familyStudentId, nome: familyName, telefone: familyPhone || null }),
+        body: JSON.stringify({ confirmado: familyConfirmed, agregado_id: familyGroupId || undefined, aluno_id: familyStudentId, nome: familyName, telefone: familyPhone || null }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Falha ao associar aluno.");
@@ -153,7 +153,7 @@ export default function FinanceiroConfiguracoesPage() {
       const response = await fetch(`/api/escola/${escolaParam}/admin/financeiro/agregados-familiares`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agregado_id: agregadoId, aluno_id: alunoId }),
+        body: JSON.stringify({ confirmado: true, agregado_id: agregadoId, aluno_id: alunoId }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Falha ao remover aluno.");
