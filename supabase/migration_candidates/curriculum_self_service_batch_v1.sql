@@ -10,7 +10,7 @@ DECLARE
  v_scope_count integer; v_subject_count integer; v_count integer;
  v_preview jsonb:='[]'::jsonb; v_token text; v_target uuid; v_pub record;
  v_inserted integer:=0; v_updated integer:=0; v_retained integer:=0;
- v_subjects jsonb; v_scope_list jsonb;
+ v_subjects jsonb; v_scope_list jsonb; v_catalogue jsonb; v_draft_result jsonb;
 BEGIN
  IF auth.uid() IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
  OR NOT coalesce(public.user_has_role_in_school(p_escola_id,
@@ -45,18 +45,23 @@ BEGIN
   END LOOP;
   IF NOT pg_try_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||p_escola_id::text,0))
   THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
+  -- Existing catalogue identities must not change between review and materialization.
+  PERFORM 1 FROM public.disciplinas_catalogo d WHERE d.escola_id=p_escola_id
+    AND (d.id=p_source_id OR d.nome_norm IN (SELECT x->>'norm' FROM jsonb_array_elements(v_subjects) x))
+    ORDER BY d.id FOR SHARE;
  END IF;
  IF p_source_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE id=p_source_id AND escola_id=p_escola_id)
  THEN RAISE EXCEPTION 'CURRICULO_SOURCE_INVALID' USING ERRCODE='22023'; END IF;
- FOR s IN SELECT x."cursoId" AS curso,x."classeId" AS classe FROM jsonb_to_recordset(v_scope_list) AS x("cursoId" uuid,"classeId" uuid) LOOP
+ FOR s IN SELECT x."cursoId" AS curso,x."classeId" AS classe FROM jsonb_to_recordset(v_scope_list) AS x("cursoId" uuid,"classeId" uuid) ORDER BY 1,2 LOOP
   IF NOT EXISTS(SELECT 1 FROM public.classes c WHERE c.id=s.classe AND c.curso_id=s.curso AND c.escola_id=p_escola_id
     AND (c.ano_letivo_id IS NULL OR c.ano_letivo_id=p_ano_letivo_id))
-  THEN RAISE EXCEPTION 'CURRICULO_SCOPE_INVALID' USING ERRCODE='23514'; END IF;
+  THEN RAISE EXCEPTION 'CURRICULO_SCOPE_INVALID' USING ERRCODE='23514',DETAIL=s.classe::text; END IF;
   IF EXISTS(SELECT 1 FROM public.curso_curriculos cc WHERE cc.escola_id=p_escola_id AND cc.curso_id=s.curso
    AND cc.classe_id=s.classe AND cc.ano_letivo_id=p_ano_letivo_id AND cc.status='draft')
-  THEN RAISE EXCEPTION 'CURRICULO_DRAFT_PENDING' USING ERRCODE='23514'; END IF;
-  SELECT cc.id INTO STRICT v_curr FROM public.curso_curriculos cc WHERE cc.escola_id=p_escola_id AND cc.curso_id=s.curso
+  THEN RAISE EXCEPTION 'CURRICULO_DRAFT_PENDING' USING ERRCODE='23514',DETAIL=s.classe::text; END IF;
+  SELECT cc.id INTO v_curr FROM public.curso_curriculos cc WHERE cc.escola_id=p_escola_id AND cc.curso_id=s.curso
    AND cc.classe_id=s.classe AND cc.ano_letivo_id=p_ano_letivo_id AND cc.status='published';
+  IF v_curr IS NULL THEN RAISE EXCEPTION 'CURRICULO_SCOPE_INVALID' USING ERRCODE='23514',DETAIL=s.classe::text; END IF;
   IF p_source_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.curso_matriz m
     JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id AND d.escola_id=m.escola_id
     LEFT JOIN public.curriculum_preset_subjects ps ON ps.id=m.preset_subject_id
@@ -64,14 +69,14 @@ BEGIN
     AND m.disciplina_id=p_source_id AND m.ativo AND m.grupo_opcao_turma IS NULL
     AND m.avaliacao_mode='inherit_school' AND m.modelo_excecao_id IS NULL
     AND coalesce(ps.subject_type,'core') IN ('core','eletiva','optativa','complementar'))
-  THEN RAISE EXCEPTION 'CURRICULO_SOURCE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+  THEN RAISE EXCEPTION 'CURRICULO_SOURCE_REVIEW_REQUIRED' USING ERRCODE='23514',DETAIL=s.classe::text; END IF;
   IF EXISTS(SELECT 1 FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id AND d.escola_id=m.escola_id
     JOIN jsonb_array_elements(v_subjects) j ON d.nome_norm=j->>'norm'
     WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=v_curr)
-  THEN RAISE EXCEPTION 'CURRICULO_SUBJECT_ALREADY_PRESENT' USING ERRCODE='23514'; END IF;
+  THEN RAISE EXCEPTION 'CURRICULO_SUBJECT_ALREADY_PRESENT' USING ERRCODE='23514',DETAIL=s.classe::text; END IF;
   IF p_source_id IS NOT NULL AND EXISTS(SELECT 1 FROM public.curso_matriz m WHERE m.escola_id=p_escola_id
     AND m.curso_curriculo_id=v_curr AND m.ativo AND m.avaliacao_disciplina_id=p_source_id AND m.disciplina_id<>p_source_id)
-  THEN RAISE EXCEPTION 'CURRICULO_SOURCE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+  THEN RAISE EXCEPTION 'CURRICULO_SOURCE_REVIEW_REQUIRED' USING ERRCODE='23514',DETAIL=s.classe::text; END IF;
   SELECT count(*)::integer INTO v_count FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=s.curso
     AND t.classe_id=s.classe AND t.ano_letivo_id=p_ano_letivo_id AND t.status_validacao='ativo' AND t.status_fecho='ABERTO';
   v_preview:=v_preview||jsonb_build_array(jsonb_build_object('cursoId',s.curso,'classeId',s.classe,'curriculoId',v_curr,'turmas',v_count,
@@ -79,22 +84,35 @@ BEGIN
       FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=v_curr)));
  END LOOP;
  -- Include catalogue resolution in revision, so a changed target cannot be silently substituted.
+ SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb) INTO v_catalogue
+ FROM public.disciplinas_catalogo d WHERE d.escola_id=p_escola_id AND (d.id=p_source_id OR d.nome_norm IN
+  (SELECT x->>'norm' FROM jsonb_array_elements(v_subjects) x));
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_catalogue) d JOIN jsonb_array_elements(v_subjects) j ON d->>'nome_norm'=j->>'norm'
+ WHERE (d->>'is_avaliavel')::boolean IS DISTINCT FROM true)
+ THEN RAISE EXCEPTION 'CURRICULO_CATALOGUE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  v_token:=md5(jsonb_build_object('school',p_escola_id,'year',p_ano_letivo_id,'source',p_source_id,
-   'subjects',v_subjects,'scopes',v_preview,'catalogue',(SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)
-   FROM public.disciplinas_catalogo d WHERE d.escola_id=p_escola_id AND (d.id=p_source_id OR d.nome_norm IN
-    (SELECT x->>'norm' FROM jsonb_array_elements(v_subjects) x))))::text);
- IF p_expected IS NULL THEN RETURN jsonb_build_object('ok',true,'revision',v_token,'scopes',v_preview,
-   'subjects',v_subjects,'sourceId',p_source_id); END IF;
+   'subjects',v_subjects,'scopes',v_preview,'catalogue',v_catalogue)::text);
+ IF p_expected IS NULL THEN
+  RETURN jsonb_build_object('ok',true,'revision',v_token,'scopes',v_preview,'sourceId',p_source_id,
+   'subjects',(SELECT jsonb_agg(jsonb_build_object('nome',coalesce(d->>'nome',j->>'nome'),'carga',(j->>'carga')::integer,
+   'classificacao',j->>'classificacao','existing',d IS NOT NULL) ORDER BY j->>'norm')
+   FROM jsonb_array_elements(v_subjects) j LEFT JOIN jsonb_array_elements(v_catalogue) d ON d->>'nome_norm'=j->>'norm'));
+ END IF;
  IF p_expected IS DISTINCT FROM v_token THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
  -- Reuse names only for exact local identity. Never rename or change metadata of existing subjects.
  FOR n IN SELECT * FROM jsonb_to_recordset(v_subjects) AS x(nome text,norm text,carga integer,classificacao text) ORDER BY norm LOOP
-  INSERT INTO public.disciplinas_catalogo(escola_id,nome,is_avaliavel)
-  VALUES(p_escola_id,n.nome,true) ON CONFLICT(escola_id,nome_norm) DO NOTHING;
-  SELECT id INTO STRICT v_target FROM public.disciplinas_catalogo WHERE escola_id=p_escola_id AND nome_norm=n.norm;
+  SELECT (d->>'id')::uuid INTO v_target FROM jsonb_array_elements(v_catalogue) d WHERE d->>'nome_norm'=n.norm;
+  IF v_target IS NULL THEN
+   INSERT INTO public.disciplinas_catalogo(escola_id,nome,is_avaliavel)
+   VALUES(p_escola_id,n.nome,true) ON CONFLICT(escola_id,nome_norm) DO NOTHING RETURNING id INTO v_target;
+   IF v_target IS NULL THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
+  END IF;
   IF v_target=p_source_id THEN RAISE EXCEPTION 'CURRICULO_SOURCE_INVALID' USING ERRCODE='23514'; END IF;
  END LOOP;
- FOR s IN SELECT x."cursoId" AS curso,x."classeId" AS classe FROM jsonb_to_recordset(v_scope_list) AS x("cursoId" uuid,"classeId" uuid) LOOP
-  v_draft:=(public.curriculo_ensure_editable_class(p_escola_id,s.curso,s.classe,p_ano_letivo_id)->>'draftCurriculoId')::uuid;
+ FOR s IN SELECT x."cursoId" AS curso,x."classeId" AS classe FROM jsonb_to_recordset(v_scope_list) AS x("cursoId" uuid,"classeId" uuid) ORDER BY 1,2 LOOP
+  v_draft_result:=public.curriculo_ensure_editable_class(p_escola_id,s.curso,s.classe,p_ano_letivo_id);
+  IF (v_draft_result->>'createdDraft')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001',DETAIL=s.classe::text; END IF;
+  v_draft:=(v_draft_result->>'draftCurriculoId')::uuid;
   SELECT version INTO STRICT v_version FROM public.curso_curriculos WHERE id=v_draft AND escola_id=p_escola_id AND status='draft';
   IF p_source_id IS NOT NULL THEN
    -- Remove only the cloned row. Never delete the official matrix or operational offering.
