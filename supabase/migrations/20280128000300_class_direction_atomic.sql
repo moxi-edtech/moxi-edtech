@@ -168,5 +168,81 @@ END $direction_grades$;
 REVOKE ALL ON FUNCTION public.read_directed_student_grades(uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.read_directed_student_grades(uuid,uuid,uuid,uuid,uuid) TO authenticated;
 
+
+-- One class/term read. Use the same canonical grade calculation and current
+-- curriculum eligibility as individual readings. Never infer missing notes
+-- from the legacy MAC/NPP/NPT cross product or from absent snapshot rows.
+CREATE OR REPLACE FUNCTION public.read_directed_class_overview(
+ p_escola_id uuid,p_ano_letivo_id uuid,p_turma_id uuid,p_periodo_letivo_id uuid
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $overview$
+DECLARE v_term smallint; v_result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.klasse_auth_session_live()
+    OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+    OR NOT EXISTS (SELECT 1 FROM public.read_my_directed_classes(p_escola_id,p_ano_letivo_id) d WHERE d.id=p_turma_id)
+ THEN RAISE EXCEPTION 'CLASS_DIRECTION_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM public.turmas t WHERE t.id=p_turma_id
+    AND t.escola_id=p_escola_id AND t.ano_letivo_id=p_ano_letivo_id AND t.session_id=p_ano_letivo_id)
+ THEN RAISE EXCEPTION 'CLASS_DIRECTION_YEAR_MISMATCH' USING ERRCODE='22023'; END IF;
+ SELECT pl.numero INTO v_term FROM public.periodos_letivos pl WHERE pl.id=p_periodo_letivo_id
+ AND pl.escola_id=p_escola_id AND pl.ano_letivo_id=p_ano_letivo_id AND pl.tipo='TRIMESTRE' AND pl.numero BETWEEN 1 AND 3;
+ IF NOT FOUND THEN RAISE EXCEPTION 'CLASS_DIRECTION_INVALID_PERIOD' USING ERRCODE='22023'; END IF;
+ WITH enrolled AS MATERIALIZED (
+   SELECT m.id,m.aluno_id,m.ano_letivo FROM public.matriculas m
+   WHERE m.escola_id=p_escola_id AND m.turma_id=p_turma_id AND m.session_id=p_ano_letivo_id
+   AND m.ativo AND m.status IN ('ativo','ativa','active')
+ ), offered AS MATERIALIZED (
+   SELECT td.id,cm.disciplina_id,dc.nome,coalesce(td.conta_para_media_med,true) AS counts
+   FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
+   JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id
+   WHERE td.escola_id=p_escola_id AND td.turma_id=p_turma_id
+ ), eligible AS MATERIALIZED (
+   SELECT e.id AS matricula_id,e.aluno_id,e.ano_letivo,o.disciplina_id,
+     bool_or(o.counts) AS counts
+   FROM enrolled e CROSS JOIN offered o
+   WHERE internal.matricula_curricular_eligible_v1(p_escola_id,e.id,o.id)
+   GROUP BY e.id,e.aluno_id,e.ano_letivo,o.disciplina_id
+ ), rows AS MATERIALIZED (
+   SELECT e.matricula_id,e.disciplina_id,e.counts,b.nota_final,
+    CASE WHEN NOT e.counts THEN 'NAO_CONTA'
+         WHEN b.matricula_id IS NULL OR b.conta_para_media_med IS DISTINCT FROM e.counts THEN 'SEM_RESUMO'
+         WHEN b.status='ISENTO' THEN 'ISENTO'
+         WHEN b.needs_config OR b.status='PENDENTE_CONFIG' THEN 'CONFIG'
+         WHEN coalesce(b.total_avaliacoes,0)=0 THEN 'SEM_AVALIACAO'
+         WHEN b.has_missing AND b.missing_count>0 THEN 'NOTAS_PENDENTES'
+         WHEN b.nota_final IS NOT NULL AND b.has_missing IS FALSE THEN 'CLASSIFICADO'
+         ELSE 'EM_APURAMENTO' END AS estado,
+    CASE WHEN b.has_missing AND b.total_avaliacoes>0 AND b.missing_count>0
+      THEN b.missing_count ELSE 0 END AS faltam
+   FROM eligible e LEFT JOIN internal.mv_boletim_por_matricula b
+    ON b.escola_id=p_escola_id AND b.turma_id=p_turma_id AND b.matricula_id=e.matricula_id
+    AND b.aluno_id=e.aluno_id AND b.ano_letivo=e.ano_letivo AND b.disciplina_id=e.disciplina_id AND b.trimestre=v_term
+ ), disciplines AS (
+   SELECT o.disciplina_id,min(o.nome) AS nome FROM offered o GROUP BY o.disciplina_id
+ ), grouped AS (
+   SELECT d.disciplina_id,d.nome,count(r.matricula_id) AS elegiveis,
+    count(r.matricula_id) FILTER(WHERE r.estado='CLASSIFICADO') AS classificados,
+    round(avg(r.nota_final) FILTER(WHERE r.estado='CLASSIFICADO'),2) AS media,
+    count(r.matricula_id) FILTER(WHERE r.estado='NOTAS_PENDENTES') AS alunos_notas_pendentes,
+    coalesce(sum(r.faltam) FILTER(WHERE r.estado='NOTAS_PENDENTES'),0) AS notas_pendentes,
+    count(r.matricula_id) FILTER(WHERE r.estado='SEM_RESUMO') AS sem_resumo,
+    count(r.matricula_id) FILTER(WHERE r.estado='SEM_AVALIACAO') AS sem_avaliacao,
+    count(r.matricula_id) FILTER(WHERE r.estado='CONFIG') AS por_configurar,
+    count(r.matricula_id) FILTER(WHERE r.estado='EM_APURAMENTO') AS em_apuramento,
+    count(r.matricula_id) FILTER(WHERE r.estado IN ('ISENTO','NAO_CONTA')) AS sem_classificacao_aplicavel
+   FROM disciplines d LEFT JOIN rows r ON r.disciplina_id=d.disciplina_id
+   GROUP BY d.disciplina_id,d.nome
+ )
+ SELECT jsonb_build_object(
+   'alunos',(SELECT count(*) FROM enrolled),
+   'alunos_com_notas_pendentes',(SELECT count(DISTINCT matricula_id) FROM rows WHERE estado='NOTAS_PENDENTES'),
+   'disciplinas_com_notas_pendentes',(SELECT count(*) FROM grouped WHERE notas_pendentes>0),
+   'disciplinas',coalesce((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.nome,g.disciplina_id) FROM grouped g),'[]'::jsonb)
+ ) INTO v_result;
+ RETURN v_result;
+END $overview$;
+REVOKE ALL ON FUNCTION public.read_directed_class_overview(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.read_directed_class_overview(uuid,uuid,uuid,uuid) TO authenticated;
+
 NOTIFY pgrst,'reload schema';
 COMMIT;
