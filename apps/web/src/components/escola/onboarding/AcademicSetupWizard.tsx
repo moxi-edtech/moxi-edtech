@@ -33,9 +33,12 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { ConfirmacaoContextual } from "@/components/harmonia";
 import {
   fetchSetupState,
+  getOperationalBlockerAction,
   invalidateSetupStateCache,
   type OperationalReadiness,
+  type SetupBadges,
 } from "@/lib/setupStateClient";
+import { setupStepSummary } from "@/lib/setupStateContract";
 
 import {
   onboardingChoicesComplete,
@@ -80,7 +83,8 @@ type SetupGuideState = {
   next_action?: { key?: string; label?: string; href?: string };
   blockers?: Array<{ title?: string; detail?: string; severity?: string }>;
   completion_percent?: number;
-  operational_readiness?: OperationalReadiness;
+  badges?: SetupBadges;
+  operational_readiness?: OperationalReadiness | null;
 } | null;
 
 type FinalizeSummary = {
@@ -98,11 +102,7 @@ type FinalizeSummary = {
   next_steps: string[];
 };
 
-type ReadinessBlocker = NonNullable<OperationalReadiness["blockers"]>[number];
 
-type ReadinessBlockerAction =
-  | { kind: "link"; label: string; href: string }
-  | { kind: "auto"; label: string; action: "teachers" | "horarios" };
 
 const toDateInput = (value?: string | null) => {
   if (!value) return "";
@@ -145,54 +145,6 @@ function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
       return 5;
     default:
       return null;
-  }
-}
-
-function getReadinessBlockerAction(
-  escolaParam: string | null,
-  blocker?: ReadinessBlocker,
-  pathname?: string | null
-): ReadinessBlockerAction | null {
-  if (!blocker || !escolaParam) return null;
-  const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
-
-  if (blocker.fix_cta?.href) {
-    return {
-      kind: "link",
-      label: blocker.fix_cta.label || "Abrir correção",
-      href: portalHref(blocker.fix_cta.href),
-    };
-  }
-
-  switch (blocker.code) {
-    case "TEAM_TEACHERS_MISSING":
-      return { kind: "link", label: "Cadastrar professores", href: portalHref("/admin/professores") };
-    case "TEAM_TEACHER_CONSISTENCY":
-    case "TEACHER_ASSIGNMENT_INCONSISTENCY":
-    case "PORTAL_PROFESSOR_BLOCKED":
-      return { kind: "auto", label: "Auto-atribuir professores", action: "teachers" };
-    case "HORARIOS_SLOTS_MISSING":
-    case "HORARIOS_PUBLISH_MISSING":
-      return { kind: "auto", label: "Auto-gerar horários", action: "horarios" };
-    case "FINANCE_IBAN_MISSING":
-    case "FINANCE_PRICING_MISSING":
-    case "FINANCE_CONFIG_MISSING":
-      return { kind: "link", label: "Abrir financeiro", href: portalHref("/admin/configuracoes/financeiro") };
-    case "PORTAL_ALUNO_DISABLED":
-      return { kind: "link", label: "Revisar sistema", href: portalHref("/admin/configuracoes/sistema") };
-    case "STUDENTS_MISSING":
-      return { kind: "link", label: "Importar alunos", href: portalHref("/admin/migracao") };
-    case "ACADEMIC_COURSES_MISSING":
-    case "ACADEMIC_CURRICULUM_UNPUBLISHED":
-    case "ACADEMIC_TURMAS_INVALID":
-      return { kind: "link", label: "Abrir turmas e currículo", href: portalHref("/admin/configuracoes/turmas") };
-    case "ACADEMIC_YEAR_MISSING":
-    case "ACADEMIC_PERIODS_INVALID":
-      return { kind: "link", label: "Abrir calendário", href: portalHref("/admin/configuracoes/calendario") };
-    case "ACADEMIC_EVALUATION_MISSING":
-      return { kind: "link", label: "Abrir avaliação", href: portalHref("/admin/configuracoes/avaliacao-frequencia") };
-    default:
-      return { kind: "link", label: "Ver painel do sistema", href: portalHref("/admin/configuracoes/sistema") };
   }
 }
 
@@ -314,6 +266,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           next_action: response.data.next_action,
           blockers: response.data.blockers,
           completion_percent: response.data.completion_percent,
+          badges: response.data.badges,
           operational_readiness: response.data.operational_readiness,
         });
       }
@@ -869,6 +822,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         next_action: refreshed.data.next_action,
         blockers: refreshed.data.blockers,
         completion_percent: refreshed.data.completion_percent,
+        badges: refreshed.data.badges,
         operational_readiness: refreshed.data.operational_readiness,
       });
     }
@@ -916,6 +870,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
   const selectedModeloMeta = modelosAvaliacao.find((item) => item.id === modeloAvaliacao);
   const setupGuideStep = mapSetupActionKeyToWizardStep(setupGuide?.next_action?.key);
+  const setupSteps = setupStepSummary(setupGuide?.badges);
   const primaryGuideBlocker = setupGuide?.blockers?.[0] ?? null;
   const stepIsRecommended = setupGuideStep === step;
   const readinessSummary = setupGuide?.operational_readiness?.summary;
@@ -955,7 +910,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const topReadinessBlockers = readinessBlockers.slice(0, 3);
   const readinessBlockersWithActions = topReadinessBlockers.map((blocker) => ({
     blocker,
-    action: getReadinessBlockerAction(escolaParam, blocker, pathname),
+    action: getOperationalBlockerAction(escolaParam, blocker, pathname),
   }));
   const wizardStatusMeta: WizardStatusMeta = step === 1
     ? {
@@ -1034,10 +989,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               </p>
             </div>
             <div className="rounded-lg bg-card/80 px-4 py-3 text-xs shadow-sm md:min-w-[210px]">
-              <p className="font-black uppercase tracking-widest text-muted-foreground">Progresso real</p>
+              <p className="font-black uppercase tracking-widest text-muted-foreground">Configuração</p>
               <p className="mt-1 font-semibold text-foreground">
-                {typeof setupGuide?.completion_percent === "number"
-                  ? `${setupGuide.completion_percent}% concluído`
+                {setupGuide?.badges
+                  ? `${setupSteps.completed} de ${setupSteps.total} passos`
                   : "Em andamento"}
               </p>
               {setupGuideStep ? (
