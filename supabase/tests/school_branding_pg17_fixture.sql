@@ -1,0 +1,21 @@
+-- Isolated schema projection; not a replay or hosted DB.
+CREATE ROLE anon;
+CREATE ROLE authenticated;
+CREATE SCHEMA auth;
+CREATE SCHEMA storage;
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(auth.jwt()->>'sub','')::uuid $$;
+CREATE TABLE auth.users(id uuid PRIMARY KEY,deleted_at timestamptz,banned_until timestamptz);
+CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid NOT NULL REFERENCES auth.users(id),not_after timestamptz);
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,role text,deleted_at timestamptz);
+CREATE TABLE public.escolas(id uuid PRIMARY KEY);
+CREATE TABLE public.escola_users(user_id uuid,escola_id uuid,papel text,PRIMARY KEY(user_id,escola_id));
+CREATE TABLE storage.objects(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),bucket_id text NOT NULL,name text NOT NULL,metadata jsonb);
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA auth,storage TO authenticated;
+GRANT SELECT,INSERT,UPDATE,DELETE ON storage.objects TO authenticated;
+INSERT INTO public.escolas VALUES ('10000000-0000-4000-8000-000000000001'),('10000000-0000-4000-8000-000000000002');
+INSERT INTO auth.users(id) VALUES ('20000000-0000-4000-8000-000000000001');
+INSERT INTO auth.sessions VALUES ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',now()+interval '1 hour');
+INSERT INTO public.profiles VALUES ('20000000-0000-4000-8000-000000000001','admin_financeiro',NULL);
+INSERT INTO public.escola_users VALUES ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','admin_financeiro');
