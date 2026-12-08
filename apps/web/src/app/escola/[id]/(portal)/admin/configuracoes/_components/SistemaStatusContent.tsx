@@ -119,13 +119,13 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) {
         toast.error(json?.error || "Não foi possível concluir a operação.");
-        if(action==="horarios"){setPlan(null);setPlanError("Prepare novamente os horários antes de confirmar.");}
+        if(action==="horarios"){setPlan(null);setPlanError("Prepare novamente os horários.");}
         return;
       }
       toast.success(typeof json?.message === "string" ? json.message : "Operação concluída. A actualizar o estado.");
       setConfirmAuto(null);setPlan(null);refresh();
     } catch {
-      if(action==="horarios"){setPlan(null);setPlanError("Não foi possível confirmar o resultado. Prepare novamente para consultar o estado actual.");}
+      if(action==="horarios"){setPlan(null);setPlanError("Não foi possível confirmar. Tente preparar novamente.");}
       toast.error("Não foi possível concluir a operação.");
     } finally {
       mutation.current=false;setResolving(null);
@@ -139,7 +139,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
   const stepSummary = setupStepSummary(state?.badges);
   const areas = operationalAreaStates(readiness);
   const conflictDescription = confirmAuto === "teachers"
-    ? "Vai distribuir professores pelas disciplinas das turmas."
+    ? "Distribuir professores pelas disciplinas?"
     : "Vai gerar e publicar os horários das turmas que ainda não têm versão publicada.";
 
   const renderBlocker = (blocker: Blocker, index: number, optional = false) => {
@@ -222,7 +222,7 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">{sortedPending.map((blocker,index)=>renderBlocker(blocker,index))}</ul>
         </section>}
         {ready && <p className="text-sm text-muted-foreground">Não há tarefas obrigatórias por concluir.</p>}
-        {advisory.length > 0 && <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões opcionais ({advisory.length})</summary><ul className="mt-3 divide-y divide-border">{advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul><p className="mt-2 text-xs text-muted-foreground">Estas sugestões não impedem o funcionamento da escola.</p></details>}
+        {advisory.length > 0 && <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões opcionais ({advisory.length})</summary><ul className="mt-3 divide-y divide-border">{advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul></details>}
         <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Todas as configurações</summary><section aria-label="Configurações da escola" className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {STATUS_MODULES.map(mod => {
             const Icon = CONFIG_MODULE_ICONS[mod.icon];
@@ -239,12 +239,12 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
       </div>;
 
   const dialog = confirmAuto === "horarios" ? (
-    <ModalShell open title="Preparar horários" description="Os horários já publicados serão preservados." onClose={()=>{if(!mutation.current){setConfirmAuto(null);setPlan(null);}}}
+    <ModalShell open title="Preparar horários" onClose={()=>{if(!mutation.current){setConfirmAuto(null);setPlan(null);}}}
       footer={<div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={preparing||!!resolving} onClick={()=>{setConfirmAuto(null);setPlan(null);}} className="rounded-xl border border-border px-3 py-2 text-sm">Fechar</button><button type="button" disabled={preparing||!!resolving} onClick={()=>void prepareHorarios()} className="rounded-xl border border-border px-3 py-2 text-sm">Preparar novamente</button><button type="button" disabled={preparing||!!resolving||!plan?.summary.prepared} onClick={()=>void resolve("horarios")} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{resolving?"A publicar…":"Gerar e publicar"}</button></div>}>
       <div className="space-y-3 text-sm">
         {preparing && <p role="status">A preparar os horários…</p>}
         {planError && <p role="alert" className="text-destructive">{planError}</p>}
-        {plan && <><dl className="divide-y divide-border rounded-xl border border-border">{[["Turmas sem horário publicado",plan.summary.pending],["Com proposta de horário",plan.summary.prepared],["Sem proposta",plan.summary.review.length]].map(([label,value])=><div key={label} className="flex justify-between gap-3 p-3"><dt>{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}</dl><p className="text-muted-foreground">A proposta será novamente validada antes de publicar. Uma proposta não garante ausência de conflitos.</p>{plan.summary.review.length>0&&<details><summary className="cursor-pointer font-medium">Turmas por rever</summary><ul className="mt-2 space-y-1">{plan.summary.review.map(t=><li key={t.id}>{t.nome}</li>)}</ul></details>}<Link href={href("/horarios/quadro")} className="text-sm underline">Abrir montador de horários</Link></>}
+        {plan && <><dl className="divide-y divide-border rounded-xl border border-border">{[["Turmas sem horário publicado",plan.summary.pending],["Com proposta de horário",plan.summary.prepared],["Sem proposta",plan.summary.review.length]].map(([label,value])=><div key={label} className="flex justify-between gap-3 p-3"><dt>{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}</dl>{plan.summary.review.length>0&&<details><summary className="cursor-pointer font-medium">Turmas por rever</summary><ul className="mt-2 space-y-1">{plan.summary.review.map(t=><li key={t.id}>{t.nome}</li>)}</ul></details>}<Link href={href("/horarios/quadro")} className="text-sm underline">Abrir montador de horários</Link></>}
       </div>
     </ModalShell>
   ) : confirmAuto === "teachers" ? (

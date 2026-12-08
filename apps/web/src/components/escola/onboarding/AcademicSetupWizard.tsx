@@ -203,7 +203,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const { toast, dismiss, success, error, warning } = useToast();
   const confirm = useConfirm();
   const { escolaId: escolaUuid, escolaSlug } = useEscolaId();
-  
+
   const explicitEscolaParam = escolaId && escolaId !== "null" ? escolaId : null;
   const escolaUuidResolved = escolaUuid && escolaUuid !== "null" ? escolaUuid : null;
   const escolaParam = explicitEscolaParam || escolaSlug || escolaUuidResolved;
@@ -417,7 +417,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
     const cursoNome = primeiraClasse?.cursoNome || "Curso";
     const classeNome = primeiraClasse?.nome || "10ª Classe";
     const turnoAtivo = turnos["Manhã"] ? "manha" : turnos["Tarde"] ? "tarde" : "noite";
-    
+
     const sigla = cursoNome.substring(0,3).toUpperCase();
     const ano = anoLetivo ? `(${anoLetivo})` : "";
     const turnoCode = turnoAtivo.toUpperCase().charAt(0);
@@ -510,7 +510,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         const n = j?.nome ?? j?.data?.nome;
         const nif = j?.nif ?? j?.data?.nif;
         const plano = j?.plano ?? j?.data?.plano;
-        
+
         if (n) setSchoolDisplayName(n);
         if (nif) setSchoolNif(nif);
         if (plano) setSchoolPlan(plano);
@@ -925,24 +925,24 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
           title: selectedModeloMeta
             ? `Confirme as regras de avaliação com base em ${selectedModeloMeta.nome}.`
             : "Defina frequência e modelo de avaliação.",
-          description: "Pode começar pelo modelo recomendado e ajustar depois, sem travar o setup.",
+          description: "",
         }
       : step === 3
         ? {
             badge: "Próximo passo",
             title: "Monte a matriz e a estrutura de turmas.",
-            description: "Nesta etapa a escola define a base operacional para currículo, classes e turnos.",
+            description: "",
           }
         : step === 4
           ? {
               badge: "Próximo passo",
               title: "Confirme preços, matrícula e vencimento.",
-              description: "Estes dados alimentam o financeiro inicial da escola e fazem parte do readiness operacional.",
+              description: "",
             }
           : {
               badge: "Reta final",
-              title: "Gerar os artefactos iniciais da escola.",
-              description: "Ao finalizar, o setup base é concluído e a escola segue para a verificação de prontidão operacional.",
+              title: "Concluir configuração inicial.",
+              description: "",
             };
 
   return (
@@ -957,7 +957,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
       <div className="mx-auto mb-8 max-w-5xl rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-5 text-left">
         <p className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-700">{wizardStatusMeta.badge}</p>
         <h2 className="mt-1 text-lg font-bold text-foreground">{wizardStatusMeta.title}</h2>
-        <p className="mt-2 text-sm leading-relaxed text-foreground/80">{wizardStatusMeta.description}</p>
+        {wizardStatusMeta.description && <p className="mt-2 text-sm leading-relaxed text-foreground/80">{wizardStatusMeta.description}</p>}
       </div>
 
       {setupGuide?.next_action?.label || primaryGuideBlocker?.title ? (
@@ -1083,10 +1083,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                       <Check className="h-8 w-8" />
                     </div>
                     <h3 className="text-xl font-bold text-foreground">
-                      {finalSummary.school_name || schoolDisplayName || "Escola"} saiu do onboarding com base operacional criada
+                      {finalSummary.school_name || schoolDisplayName || "Escola"} — configuração inicial concluída
                     </h3>
                     <p className="text-sm leading-relaxed text-foreground/80">
-                      O currículo foi publicado, as turmas base foram geradas e o sistema tentou deixar a escola pronta para começar. Abaixo está o resumo e os atalhos para ajustes finos.
+                      Veja o resumo da configuração.
                     </p>
                   </div>
 
@@ -1282,14 +1282,12 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-[10px] font-black uppercase tracking-[0.2em] text-violet-700">
-                      Prontidão operacional
+                      Estado da escola
                     </p>
-                    <h4 className="mt-1 text-sm font-bold text-foreground">
-                      O setup base termina aqui, mas a escola só fica operacional quando as áreas abaixo estiverem verdes.
-                    </h4>
+
                   </div>
                   <div className="rounded-full bg-card px-3 py-1 text-[11px] font-semibold text-violet-700 shadow-sm">
-                    {readinessSummary?.operational_ok ? "Operacional" : "Go-live pendente"}
+                    {readinessSummary?.operational_ok ? "Pronta" : "Por concluir"}
                   </div>
                 </div>
 
@@ -1315,7 +1313,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                           {area.ok ? "OK" : "Pendente"}
                         </span>
                       </div>
-                      <p className="mt-2 text-[11px] leading-relaxed text-foreground/80">{area.description}</p>
+
                     </div>
                   ))}
                 </div>
@@ -1323,18 +1321,16 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                 {topReadinessBlockers.length > 0 ? (
                   <div className="rounded-xl border border-amber-200 bg-card p-4">
                     <p className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-700">
-                      O que ainda impede a escola de operar
+                      O que falta fazer
                     </p>
                     <div className="mt-3 space-y-3">
                       {readinessBlockersWithActions.map(({ blocker, action }, index) => (
                         <div key={`${blocker.code || blocker.title || "blocker"}-${index}`} className="rounded-lg border border-border bg-muted px-3 py-3">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-sm font-semibold text-foreground">
-                              {blocker.title || "Bloqueador operacional"}
+                              {blocker.title || "Tarefa por rever"}
                             </p>
-                            <span className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-                              {blocker.area || "setup"}
-                            </span>
+
                           </div>
                           {blocker.detail ? (
                             <p className="mt-1 text-xs leading-relaxed text-foreground/80">{blocker.detail}</p>
@@ -1366,7 +1362,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                   </div>
                 ) : (
                   <div className="rounded-xl border border-emerald-200 bg-card p-4 text-sm text-emerald-800">
-                    Nenhum bloqueador operacional crítico foi identificado neste momento. Ao finalizar, a escola pode seguir para a validação final de go-live.
+                    Não há tarefas obrigatórias identificadas.
                   </div>
                 )}
               </div>

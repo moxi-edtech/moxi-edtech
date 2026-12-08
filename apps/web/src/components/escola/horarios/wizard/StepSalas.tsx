@@ -86,7 +86,7 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
     if (mutation.current || saving || loading || loadError || !online) return;
     mutation.current = true;
     setSaving(true); onBusyChange?.(true);
-    
+
     try {
       if (!(await confirm({ title: "Remover sala?", message: "A remoção pode afectar os horários que utilizam esta sala.", confirmLabel: "Remover sala", variant: "danger" }))) return;
       const res = await fetch(`/api/escolas/${escolaId}/salas?id=${encodeURIComponent(id)}`, {
@@ -106,7 +106,7 @@ export function StepSalas({ escolaId, onComplete, onBusyChange }: StepSalasProps
 
   return (
     <section className="space-y-4">
-      <div><h2 className="text-base font-semibold text-foreground">Salas</h2><p className="text-sm text-muted-foreground">As salas são opcionais. Quando atribuídas, ajudam a identificar conflitos de espaço.</p></div>
+      <div><h2 className="text-base font-semibold text-foreground">Salas</h2><p className="text-sm text-muted-foreground">As salas são opcionais.</p></div>
       {!online && <p role="status" className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Sem ligação. A gestão de salas requer internet.</p>}
       <form onSubmit={handleAdd} className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-[1fr_8rem_auto] sm:items-end">
         <label className="text-sm font-medium">Nome da sala<input type="text" required disabled={saving} value={nome} onChange={e=>setNome(e.target.value)} placeholder="Ex.: Sala 01" className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>

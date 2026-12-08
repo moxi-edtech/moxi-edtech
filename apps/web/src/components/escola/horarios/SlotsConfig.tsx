@@ -372,7 +372,7 @@ function GeradorPanel({ turno, dia, onGenerate, onCancel }: { turno: string; dia
   try { result = buildTurnoTemplate({ ...config, turno, dias:config.semana?[1,2,3,4,5]:[dia] }); }
   catch(e) { failure=e instanceof Error?e.message:"Verifique a configuração."; }
   return <form className="space-y-4 rounded-xl border border-border bg-card p-4" onSubmit={e=>{e.preventDefault();if(result)onGenerate(result.items.map(item=>({...item,id:crypto.randomUUID()})))}}>
-    <div><h3 className="text-base font-semibold">Gerar tempos para dias vazios</h3><p className="text-sm text-muted-foreground">Os dias que já têm tempos serão preservados.</p></div>
+    <div><h3 className="text-base font-semibold">Gerar tempos para dias vazios</h3></div>
     <div className="grid grid-cols-2 gap-3">
       <label className="text-sm">Início<input type="time" required value={config.inicio} onChange={e=>setConfig(v=>({...v,inicio:e.target.value}))} className="mt-1 block w-full rounded-xl border border-border bg-card p-2"/></label>
       {([{key:"aulas",label:"Aulas por dia",min:1,max:16},{key:"minutos",label:"Minutos por aula",min:15,max:120},{key:"pausaApos",label:"Intervalo após aula",min:0,max:15},{key:"pausaMinutos",label:"Minutos de intervalo",min:0,max:120},{key:"intervaloEntre",label:"Pausa entre aulas",min:0,max:30}] as const).map(f=><label key={f.key} className="text-sm">{f.label}<input type="number" required min={f.min} max={f.max} value={config[f.key]} onChange={e=>setConfig(v=>({...v,[f.key]:Number(e.target.value)}))} className="mt-1 block w-full rounded-xl border border-border bg-card p-2"/></label>)}

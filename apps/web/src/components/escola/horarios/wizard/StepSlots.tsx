@@ -140,7 +140,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
     // The existing endpoint is an upsert, not a deletion API. Never advertise a
     // successful removal or regenerate existing IDs behind published schedules.
     if(slots.some(s=>!updatedIds.has(s.id))){
-      setAdvancedError("A remoção ou substituição de tempos existentes exige uma operação própria que preserve os horários publicados. Mantenha os tempos existentes e ajuste apenas os necessários.");
+      setAdvancedError("Não é possível remover tempos guardados nesta página.");
       return;
     }
     const normalize=(value:string)=>value.slice(0,5);
@@ -153,7 +153,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
     mutation.current=true;setSavingSlot(true);onBusyChange?.(true);setAdvancedError(null);
     try{
       if(changed.some(slot=>originalIds.has(slot.id))){
-        const accepted=await confirm({title:"Alterar tempos existentes?",message:"Os tempos são partilhados pelas turmas e a alteração pode reflectir-se nos quadros que os utilizam. Confirme apenas se a escola decidiu alterar a estrutura.",confirmLabel:"Guardar tempos"});
+        const accepted=await confirm({title:"Alterar tempos existentes?",message:"Esta alteração afecta os horários das turmas deste turno.",confirmLabel:"Guardar tempos"});
         if(!accepted)return;
       }
       const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed})});
