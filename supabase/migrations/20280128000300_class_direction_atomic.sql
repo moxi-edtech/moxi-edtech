@@ -97,5 +97,33 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
 $$;
 REVOKE ALL ON FUNCTION public.read_my_directed_classes(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.read_my_directed_classes(uuid,uuid) TO authenticated;
+-- Minimal candidate list for the administrative form. No contact/financial data.
+CREATE OR REPLACE FUNCTION public.list_class_director_candidates(
+ p_escola_id uuid,p_query text,p_offset integer
+) RETURNS TABLE(professor_id uuid,nome text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $
+BEGIN
+ IF auth.uid() IS NULL OR NOT public.klasse_auth_session_live()
+    OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
+    OR NOT EXISTS (
+      SELECT 1 FROM public.escola_users eu JOIN public.profiles pr ON pr.user_id=eu.user_id AND pr.deleted_at IS NULL
+      WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid()
+      AND eu.papel IN ('admin','admin_escola','admin_financeiro','admin_secretaria','admin_secretario','diretor','staff_admin')
+    ) THEN RAISE EXCEPTION 'CLASS_DIRECTION_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF p_offset IS NULL OR p_offset<0 OR p_offset>100000 OR pg_catalog.length(coalesce(p_query,''))>100 THEN
+   RAISE EXCEPTION 'CLASS_DIRECTION_INVALID_INPUT' USING ERRCODE='22023';
+ END IF;
+ RETURN QUERY
+ SELECT p.id,t.nome_completo FROM public.professores p
+ JOIN public.teachers t ON t.escola_id=p.escola_id AND t.profile_id=p.profile_id
+ JOIN public.escola_users eu ON eu.escola_id=p.escola_id AND eu.user_id=p.profile_id AND eu.papel='professor'
+ JOIN public.profiles pr ON pr.user_id=p.profile_id AND pr.deleted_at IS NULL
+ JOIN auth.users au ON au.id=p.profile_id AND au.deleted_at IS NULL AND (au.banned_until IS NULL OR au.banned_until<=pg_catalog.now())
+ WHERE p.escola_id=p_escola_id AND (coalesce(pg_catalog.btrim(p_query),'')='' OR
+   pg_catalog.strpos(pg_catalog.lower(t.nome_completo),pg_catalog.lower(pg_catalog.btrim(p_query)))>0)
+ ORDER BY t.nome_completo,p.id LIMIT 31 OFFSET p_offset;
+END $;
+REVOKE ALL ON FUNCTION public.list_class_director_candidates(uuid,text,integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.list_class_director_candidates(uuid,text,integer) TO authenticated;
 NOTIFY pgrst,'reload schema';
 COMMIT;
