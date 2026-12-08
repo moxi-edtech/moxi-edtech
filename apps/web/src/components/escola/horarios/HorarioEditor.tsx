@@ -1501,16 +1501,17 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             </div>
           </DialogHeader>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border bg-card px-3 py-2 text-sm">
-        <span><strong>{filledSlots}/{totalSlots}</strong> tempos</span>
-        <span><strong>{disciplinasCompletas}/{aulas.length}</strong> disciplinas</span>
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
+        <span className="tabular-nums"><strong>{filledSlots}/{totalSlots}</strong> tempos</span>
+        <span className="hidden sm:inline tabular-nums"><strong>{disciplinasCompletas}/{aulas.length}</strong> disciplinas</span>
         <span role="status" className={conflitosCount ? "font-semibold text-destructive" : "text-muted-foreground"}>{conflitosCount ? conflitosCount+" conflito(s)" : validated ? "Sem conflitos" : "Por validar"}</span>
         {isLoading && <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground"><Spinner size={14}/> A carregar…</span>}
         {showOfflineStatus && <span className="inline-flex items-center gap-1 text-xs text-amber-700"><WifiOff size={14}/> Offline</span>}
       </div>
       {[baseError,turmaError,versionError,saveError].filter(Boolean).map((message,index)=><p key={index} role="alert" className="mb-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive">{message}</p>)}
-      <details className="mb-3 rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-3 py-3 text-sm font-semibold">Mais opções</summary>
+
+      <details className="mb-2 rounded-xl border border-border bg-card">
+        <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Mais opções</summary>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-3 pb-3">
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="outline" size="sm" onClick={openSetup} disabled={saving||publishing||validating||autoScheduling||baseLoading} className="gap-2"><Wand2 size={16}/> Configurar tempos e salas</Button>
@@ -1563,7 +1564,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               <Button type="button" variant="outline" disabled={!canSyncMissingTeachers} onClick={() => void handleSyncMissingTeachers()}><UserCheck size={16}/> Sincronizar docentes</Button>
             </div>
           )}
-          <div className="mb-3 flex flex-wrap items-center gap-2"><button type="button" disabled={!canPublicar||autoScheduling} onClick={()=>void submitQuadro(grid,"validate")} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><CheckCircle2 size={16}/> Validar conflitos</button><button type="button" disabled={!undoStack.length||saving||publishing||validating||autoScheduling} onClick={undoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Undo2 size={16}/> Desfazer</button><button type="button" disabled={!redoStack.length||saving||publishing||validating||autoScheduling} onClick={redoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Redo2 size={16}/> Refazer</button></div>
+          <div className="mb-2 flex flex-wrap items-center gap-2"><button type="button" disabled={!canPublicar||autoScheduling} onClick={()=>void submitQuadro(grid,"validate")} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><CheckCircle2 size={16}/> Validar conflitos</button><button type="button" disabled={!undoStack.length||saving||publishing||validating||autoScheduling} onClick={undoGrid} className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-2 text-xs disabled:opacity-40"><Undo2 size={16}/> Desfazer</button><button type="button" disabled={!redoStack.length||saving||publishing||validating||autoScheduling} onClick={redoGrid} className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-2 text-xs disabled:opacity-40"><Redo2 size={16}/> Refazer</button></div>
           <SchedulerBoard
             externalActions
             key={turmaId}
@@ -1593,9 +1594,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           </>
         )}
 
+
         {turmaId && (
           <details className="mt-4 rounded-xl border border-border bg-card p-4">
-            <summary className="cursor-pointer text-sm font-semibold text-foreground">Planeamento curricular</summary>
+            <summary className="cursor-pointer text-sm font-semibold text-foreground">Referências curriculares <span className="ml-2 text-xs font-normal text-muted-foreground">Opcionais para publicar</span>{(missingLoadCount > 0 || excessoCarga > 0 || disciplinasPendentes.length > 0 || hasCurriculoDraft) && <span className="ml-2 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">A rever</span>}</summary>
             {autoDraftDirty && <p className="mt-2 text-sm text-muted-foreground">Guarde o rascunho antes de efectuar alterações ao currículo.</p>}
             <fieldset disabled={autoDraftDirty || saving || publishing || validating || autoScheduling}>
             <p className="mt-2 mb-4 text-sm text-muted-foreground">As referências curriculares são opcionais para publicar o horário.</p>

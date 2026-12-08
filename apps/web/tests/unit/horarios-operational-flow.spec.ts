@@ -238,3 +238,16 @@ test("horários: keep full name and errors visible outside collapsed options",()
   for(const action of ["Importar Excel","Copiar de outra turma","Histórico","Limpar edição"])assert.ok(editor.slice(options,end).includes(action));
   assert.ok(editor.indexOf("<SchedulerBoard",end)>end);
 });
+
+test("horários: quadro compacto retains exceptional times, conflicts and accessible editing", () => {
+  const board = readFileSync("src/components/escola/horarios/SchedulerBoard.tsx", "utf8");
+  const editor = readFileSync("src/components/escola/horarios/HorarioEditor.tsx", "utf8");
+  assert.match(board, /showTime=\{hasDifferentTimes \|\| \(horarios\[dia\] && horarios\[dia\] !== tempo\.labelDefault\)\}/);
+  assert.match(board, /!aula && showTime/);
+  assert.match(board, /hasConflict && conflictReason\?\.length/);
+  assert.match(board, /aria-label=\{\x60\$\{aula \? "Editar" : "Adicionar"\} disciplina:/);
+  assert.match(board, /aria-label="Pesquisar disciplinas"/);
+  assert.match(board, /visibleDisciplines\.map/);
+  assert.match(editor, /Referências curriculares/);
+  assert.match(editor, /Opcionais para publicar/);
+});
