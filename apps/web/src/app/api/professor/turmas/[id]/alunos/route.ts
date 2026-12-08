@@ -1,5 +1,6 @@
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
+import { resolveRegimeAcademico } from "@/lib/academico/regime-academico";
 import { filterCurricularRoster } from "@/lib/academico/matricula-curricular";
 import { sortProfessorStudentRoster } from "@/lib/professor/sort-student-roster";
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
@@ -54,6 +55,8 @@ export async function GET(
     const direction = searchParams.get("scope") === "direccao";
     const attendance = searchParams.get("view") === "assiduidade";
     const grades = searchParams.get("view") === "notas";
+    const overview = searchParams.get("view") === "aproveitamento";
+    if (overview && !direction) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     if (grades && !direction) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     if (attendance && !direction) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     // Direction grants only the generic class roster, never subject operations.
@@ -75,10 +78,8 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
-    // Individual grade projection: same class read boundary, no raw grade access.
-    if (grades) {
-      const matricula = z.string().uuid().safeParse(searchParams.get("matricula_id"));
-      if (!matricula.success) return NextResponse.json({ ok: false, error: "Matrícula inválida" }, { status: 400 });
+    // Both academic views share the verified trimester and class scope.
+    if (grades || overview) {
       const periods = await readVerifiedAcademicTrimesters(supabase, {
         escolaId, anoLetivoId: academicContext.anoLetivoId,
         yearBase: Number(academicContext.anoLetivoLabel.split("/")[0]),
@@ -88,7 +89,27 @@ export async function GET(
       const period = requested ? requireVerifiedTrimester(periods, { id: requested })
         : periods.find(p => Boolean(p.data_inicio && p.data_fim && today >= p.data_inicio && today <= p.data_fim));
       const periodos = periods.map(p => ({ id: p.id, numero: p.numero }));
-      if (!period) return NextResponse.json({ ok: true, turmaId, matriculaId: matricula.data, periodoId: null, periodos, items: [] }, { headers: { "Cache-Control": "private, no-store" } });
+      const headers = { "Cache-Control": "private, no-store" };
+      if (overview) {
+        if (!period) return NextResponse.json({ ok: true, turmaId, periodoId: null, periodos, resumo: null }, { headers });
+        const [summary, regime] = await Promise.all([
+          (supabase as any).rpc("read_directed_class_overview", {
+            p_escola_id: escolaId, p_ano_letivo_id: academicContext.anoLetivoId,
+            p_turma_id: turmaId, p_periodo_letivo_id: period.id,
+          }),
+          resolveRegimeAcademico(supabase, turmaId),
+        ]);
+        if (summary.error || !summary.data || !Array.isArray(summary.data.disciplinas)) {
+          const status = summary.error?.code === "42501" ? 403 : summary.error?.code === "40001" ? 409 : 503;
+          return NextResponse.json({ ok: false, error: "Não foi possível consultar o resumo académico." }, { status });
+        }
+        const escala = regime.escala === "quantitativa_primario" ? 10 : regime.escala === "quantitativa_secundario" ? 20 : null;
+        return NextResponse.json({ ok: true, turmaId, periodoId: period.id, periodos,
+          resumo: summary.data, escala }, { headers });
+      }
+      const matricula = z.string().uuid().safeParse(searchParams.get("matricula_id"));
+      if (!matricula.success) return NextResponse.json({ ok: false, error: "Matrícula inválida" }, { status: 400 });
+      if (!period) return NextResponse.json({ ok: true, turmaId, matriculaId: matricula.data, periodoId: null, periodos, items: [] }, { headers });
       const { data, error } = await (supabase as any).rpc("read_directed_student_grades", {
         p_escola_id: escolaId, p_ano_letivo_id: academicContext.anoLetivoId,
         p_turma_id: turmaId, p_matricula_id: matricula.data, p_periodo_letivo_id: period.id,
