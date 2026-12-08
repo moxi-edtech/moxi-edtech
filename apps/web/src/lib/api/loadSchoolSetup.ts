@@ -33,20 +33,35 @@ export async function loadSchoolSetup(
   const lifecycle = { onboardingFinalizado, needsAcademicSetup, requestedYear, anoLetivo };
   if (anoLetivo === null) return { ok: true as const, ...lifecycle, state: null, operationalReadiness: null, readinessUnavailable: false, progress: 0 };
   const args = { p_escola_id: escolaId, p_ano_letivo: anoLetivo };
-  const { data: state, error: stateError } = await measured("setup_state_rpc", () => supabase.rpc("get_setup_state", args));
-  if (stateError || !state) return { ok: false as const, status: 500, error: "Erro ao consultar configuração académica." };
-  const { data: operationalReadiness, error: readinessError } = await measured("readiness_rpc", () => supabase.rpc("get_school_operational_readiness", args));
-  // Readiness is a separate read. Its failure must not hide the academic setup
-  // the school can still edit; callers render "estado operacional indisponível".
-  const readinessUnavailable = Boolean(readinessError) || !operationalReadiness || operationalReadiness.ok !== true;
-  if (readinessUnavailable) {
-    console.warn("get_school_operational_readiness indisponível; a devolver apenas o setup académico.", readinessError?.message ?? "");
+  const overview = await measured("setup_overview_rpc", () => supabase.rpc("get_school_setup_overview", args));
+  let state: any = null;
+  let operationalReadiness: any = null;
+  let readinessUnavailable = false;
+
+  if (!overview.error && overview.data?.ok === true) {
+    state = overview.data.setup_state;
+    const readiness = overview.data.operational_readiness;
+    readinessUnavailable = !readiness || readiness.ok !== true;
+    operationalReadiness = readinessUnavailable ? null : readiness;
+  } else {
+    // Transition fallback for environments without the overview RPC (or when
+    // the combined read fails): keep the academic setup visible and mark
+    // readiness as unavailable.
+    const fallback = await measured("setup_state_rpc", () => supabase.rpc("get_setup_state", args));
+    if (fallback.error || !fallback.data || fallback.data.ok === false) {
+      return { ok: false as const, status: 500, error: "Erro ao consultar configuração académica." };
+    }
+    state = fallback.data;
+    readinessUnavailable = true;
+    console.warn("get_school_setup_overview indisponível; a devolver setup sem prontidão.", overview.error?.message ?? "");
   }
+  if (!state) return { ok: false as const, status: 500, error: "Erro ao consultar configuração académica." };
+
   return {
     ok: true as const,
     ...lifecycle,
     state,
-    operationalReadiness: readinessUnavailable ? null : operationalReadiness,
+    operationalReadiness,
     readinessUnavailable,
     progress: setupProgressFromBadges(state.badges),
   };
