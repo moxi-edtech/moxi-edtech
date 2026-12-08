@@ -4,7 +4,8 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import { WebsitePaletteSettings } from "@/components/escola/settings/WebsitePaletteSettings";
 import { IdentitySettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { Badge } from "@/components/ui/Badge";
@@ -252,6 +253,11 @@ export default function IdentidadePage({ params }: Props) {
               solicite ao suporte.
             </p>
           </div>
+          {!loading && escolaSlug && formData.status === "ativa" && (
+            <Link href={`/escolas/${encodeURIComponent(escolaSlug)}`} target="_blank" rel="noopener noreferrer" prefetch={false} className="inline-flex items-center gap-2 self-start rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted">
+              <ExternalLink size={16} aria-hidden="true" /> Ver portal da escola
+            </Link>
+          )}
         </div>
 
       {loading ? (
@@ -259,6 +265,7 @@ export default function IdentidadePage({ params }: Props) {
         ) : (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.2fr_0.8fr]">
             <div className="space-y-6">
+              <WebsitePaletteSettings key={escolaParam} escolaParam={escolaParam} />
               <div className="rounded-xl border border-border bg-card p-6 space-y-4 shadow-sm">
                 <div className="flex items-center justify-between border-b border-border pb-4 mb-2">
                   <h3 className="text-xs font-black text-foreground uppercase tracking-widest">Identidade Oficial</h3>

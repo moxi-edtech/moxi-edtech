@@ -1,5 +1,7 @@
 // apps/web/src/middleware.ts
 import { NextResponse } from 'next/server';
+import { isRecoveryResponsePath } from '@/lib/auth/recovery-fragment';
+import { isPublicSchoolPageRequest, isPublicAdmissionApiRequest } from '@/lib/auth/public-school-routes';
 import type { NextRequest } from 'next/server';
 import { isEscolaUuid } from '@/lib/tenant/escolaSlug';
 import { resolveEscolaParam } from '@/lib/tenant/resolveEscolaParam';
@@ -243,7 +245,13 @@ function applyCorsHeaders(response: NextResponse, allowedOrigin: string | null) 
 function applySecurityHeaders(request: NextRequest, response: NextResponse) {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'SAMEORIGIN');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (isRecoveryResponsePath(request.nextUrl.pathname)) {
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('Cache-Control', 'private, no-store');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  } else {
+    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   response.headers.set('X-DNS-Prefetch-Control', 'off');
   if (request.nextUrl.protocol === 'https:') {
@@ -823,9 +831,16 @@ async function runMiddleware(request: NextRequest, response: NextResponse) {
     .trim()
     .toLowerCase();
 
+  // Public institutional pages never consume a browser session or resolve a private tenant.
+  if (isPublicSchoolPageRequest(pathname, request.method)) {
+    applySecurityHeaders(request, response);
+    return response;
+  }
+
   // Before any signed tenant-cookie fast path or service-backed handler.
   // Internal jobs use their own secret and do not represent a browser user.
-  if (request.method !== 'OPTIONS' && !isPasswordRotationExemptPath(pathname) &&
+  if (request.method !== 'OPTIONS' && !isPublicAdmissionApiRequest(pathname, request.method) &&
+      !isPasswordRotationExemptPath(pathname) &&
       !pathname.startsWith('/api/jobs/')) {
     const hasCookie = hasLikelySupabaseSessionCookie(request);
     const authorization = request.headers.get('authorization');
@@ -1272,6 +1287,7 @@ export const config = {
     '/login',
     '/redirect',
     '/mudar-senha',
+    '/reset-password',
     '/escola/:path*',
     '/api/escola/:path*',
     '/api/escolas/:path*',

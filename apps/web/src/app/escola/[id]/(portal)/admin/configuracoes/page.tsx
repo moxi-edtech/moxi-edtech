@@ -12,11 +12,18 @@ import SettingsHub from "@/components/escola/settings/SettingsHub";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import {
   fetchSetupState,
-  getOperationalBlockerAction,
   invalidateSetupStateCache,
-  setupProgressFromBadges,
 } from "@/lib/setupStateClient";
 import { buildContextualPortalHref } from "@/lib/navigation";
+import {
+  isSchoolOperational,
+  mergeSetupBlockers,
+  operationalAreaStates,
+  setupStepSummary,
+  sortSetupBlockers,
+  type SetupBlocker,
+  type OperationalReadiness,
+} from "@/lib/setupStateContract";
 
 // Definição de Props para Next.js 15
 type Props = {
@@ -36,7 +43,7 @@ function mapSetupActionKeyToWizardStep(actionKey?: string | null) {
     case "GENERATE_TURMAS":
       return 5;
     default:
-      return 1;
+      return null;
   }
 }
 
@@ -61,10 +68,9 @@ export default function ConfiguracoesPage({ params }: Props) {
     has_turmas_no_ano: boolean;
     onboarding_finalizado?: boolean;
     needs_academic_setup?: boolean;
-    percentage?: number;
-    progress_percent?: number;
     next_action?: { key?: string; label?: string; href?: string };
-    blockers?: Array<{ title?: string; detail?: string; severity?: string }>;
+    blockers?: SetupBlocker[];
+    operational_readiness?: OperationalReadiness | null;
   } | null>(null);
 
   async function refreshSetupStatus() {
@@ -84,10 +90,6 @@ export default function ConfiguracoesPage({ params }: Props) {
 
       if (setupRes.ok && setupRes.data) {
         const badges = setupRes.data.badges ?? {};
-        const progress_percent =
-          typeof setupRes.data.completion_percent === "number"
-            ? setupRes.data.completion_percent
-            : setupProgressFromBadges(badges);
 
         setAuthRequired(false);
         setPageSetupStatus({
@@ -101,9 +103,9 @@ export default function ConfiguracoesPage({ params }: Props) {
             typeof setupRes.data.needs_academic_setup === "boolean"
               ? setupRes.data.needs_academic_setup
               : undefined,
-          progress_percent,
           next_action: setupRes.data.next_action,
           blockers: setupRes.data.blockers,
+          operational_readiness: setupRes.data.operational_readiness,
         });
       } else {
         setPageSetupStatus(null);
@@ -136,10 +138,6 @@ export default function ConfiguracoesPage({ params }: Props) {
 
         if (setupRes.ok && setupRes.data) {
           const badges = setupRes.data.badges ?? {};
-          const progress_percent =
-            typeof setupRes.data.completion_percent === "number"
-              ? setupRes.data.completion_percent
-              : setupProgressFromBadges(badges);
 
           setAuthRequired(false);
           setPageSetupStatus({
@@ -153,9 +151,9 @@ export default function ConfiguracoesPage({ params }: Props) {
               typeof setupRes.data.needs_academic_setup === "boolean"
                 ? setupRes.data.needs_academic_setup
                 : undefined,
-            progress_percent,
             next_action: setupRes.data.next_action,
             blockers: setupRes.data.blockers,
+            operational_readiness: setupRes.data.operational_readiness,
           });
         } else {
           setPageSetupStatus(null);
@@ -178,6 +176,44 @@ export default function ConfiguracoesPage({ params }: Props) {
     };
   }, [escolaParam]);
 
+  const cameFromPublicOnboarding = searchParams?.get("source") === "public-onboarding";
+  const requestedWizardView = searchParams?.get("setup") === "wizard";
+  const requestedStep = Number(searchParams?.get("step") || "");
+  const setupComplete = Boolean(
+    pageSetupStatus &&
+      (pageSetupStatus.onboarding_finalizado || pageSetupStatus.needs_academic_setup === false)
+  );
+  const operational = isSchoolOperational(pageSetupStatus?.operational_readiness);
+  const pending = sortSetupBlockers(
+    mergeSetupBlockers(pageSetupStatus?.blockers, pageSetupStatus?.operational_readiness?.blockers)
+  );
+  const primaryBlocker = pending[0];
+  const nextActionLabel = pageSetupStatus?.next_action?.label ?? "Continuar configuração";
+  const nextActionWizardStep = mapSetupActionKeyToWizardStep(pageSetupStatus?.next_action?.key);
+  const suggestedWizardStep =
+    Number.isFinite(requestedStep) && requestedStep >= 1 && requestedStep <= 5
+      ? requestedStep
+      : nextActionWizardStep ?? 1;
+  const nextActionHref = pageSetupStatus?.next_action?.href
+    ? buildContextualPortalHref(escolaParam, pageSetupStatus.next_action.href, pathname)
+    : null;
+  const primaryOpensWizard = !pageSetupStatus?.next_action?.key || nextActionWizardStep !== null;
+  const stepSummary = setupStepSummary({
+    ano_letivo_ok: pageSetupStatus?.has_ano_letivo_ativo,
+    periodos_ok: pageSetupStatus?.has_3_trimestres,
+    avaliacao_ok: pageSetupStatus?.avaliacao_frequencia_ok,
+    curriculo_published_ok: pageSetupStatus?.has_curriculo_published,
+    turmas_ok: pageSetupStatus?.has_turmas_no_ano,
+  });
+  const operationAreas = operationalAreaStates(pageSetupStatus?.operational_readiness);
+  const stepLabel = `${stepSummary.completed} de ${stepSummary.total} passos`;
+
+  useEffect(() => {
+    if (pageSetupStatus && (cameFromPublicOnboarding || requestedWizardView) && !setupComplete) {
+      setForceWizard(true);
+    }
+  }, [cameFromPublicOnboarding, requestedWizardView, setupComplete, pageSetupStatus]);
+
   // 3. Estado de Carregamento
   if (authRequired) {
     const nextPath = buildContextualPortalHref(escolaParam, "/admin/configuracoes", pathname);
@@ -190,51 +226,6 @@ export default function ConfiguracoesPage({ params }: Props) {
       </div>
     );
   }
-
-  const progressPercent = pageSetupStatus?.progress_percent ?? pageSetupStatus?.percentage ?? 0;
-  const cameFromPublicOnboarding = searchParams?.get("source") === "public-onboarding";
-  const requestedWizardView = searchParams?.get("setup") === "wizard";
-  const requestedStep = Number(searchParams?.get("step") || "");
-  const setupComplete = Boolean(
-    pageSetupStatus &&
-      (pageSetupStatus.onboarding_finalizado || pageSetupStatus.needs_academic_setup === false)
-  );
-  const primaryBlocker = pageSetupStatus?.blockers?.[0];
-  const nextActionLabel = pageSetupStatus?.next_action?.label ?? "Continuar configuração";
-  const nextActionHref = pageSetupStatus?.next_action?.href
-    ? buildContextualPortalHref(escolaParam, pageSetupStatus.next_action.href, pathname)
-    : null;
-  const suggestedWizardStep =
-    Number.isFinite(requestedStep) && requestedStep >= 1 && requestedStep <= 5
-      ? requestedStep
-      : mapSetupActionKeyToWizardStep(pageSetupStatus?.next_action?.key);
-  const primaryBlockerAction = getOperationalBlockerAction(
-    escolaParam,
-    primaryBlocker
-      ? {
-          code: undefined,
-          area: undefined,
-          severity: primaryBlocker.severity,
-          title: primaryBlocker.title,
-          detail: primaryBlocker.detail,
-        }
-      : undefined,
-    pathname
-  );
-
-  const checklistItems = [
-    { label: "Ano letivo ativo", ok: pageSetupStatus?.has_ano_letivo_ativo },
-    { label: "3 trimestres configurados", ok: pageSetupStatus?.has_3_trimestres },
-    { label: "Avaliação e frequência configuradas", ok: pageSetupStatus?.avaliacao_frequencia_ok },
-    { label: "Currículo publicado", ok: pageSetupStatus?.has_curriculo_published },
-    { label: "Turmas geradas no ano", ok: pageSetupStatus?.has_turmas_no_ano },
-  ];
-
-  useEffect(() => {
-    if ((cameFromPublicOnboarding || requestedWizardView) && !setupComplete) {
-      setForceWizard(true);
-    }
-  }, [cameFromPublicOnboarding, requestedWizardView, setupComplete]);
 
   // 4. MODO WIZARD (apenas quando forçado)
   if (forceWizard) {
@@ -256,7 +247,7 @@ export default function ConfiguracoesPage({ params }: Props) {
                   </div>
                 </div>
                 <div className="rounded-full bg-card px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shadow-sm">
-                  {statusLoading ? "A carregar progresso..." : `Setup interno: ${progressPercent}%`}
+                  {statusLoading ? "A carregar progresso..." : `Setup interno: ${stepLabel}`}
                 </div>
               </div>
             </div>
@@ -291,6 +282,10 @@ export default function ConfiguracoesPage({ params }: Props) {
   return (
     <div className="min-h-full bg-muted">
       <div className={`${PORTAL_PAGE_HORIZONTAL_INSET} pt-6`}>
+        <header className="mb-4">
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Configurações</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Configuração académica, operação e políticas da escola.</p>
+        </header>
         {cameFromPublicOnboarding && (
           <div className="mb-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-5 text-foreground shadow-sm">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -306,8 +301,63 @@ export default function ConfiguracoesPage({ params }: Props) {
                 </div>
               </div>
               <div className="rounded-full bg-card px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm">
-                {statusLoading ? "A carregar progresso..." : `Setup interno: ${progressPercent}%`}
+                {statusLoading ? "A carregar progresso..." : `Setup interno: ${stepLabel}`}
               </div>
+            </div>
+          </div>
+        )}
+        {setupComplete && pageSetupStatus && (
+          <div className="rounded-xl border border-border bg-card p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-semibold">
+                    {operational
+                      ? "Pronta a operar"
+                      : pageSetupStatus.operational_readiness
+                        ? "Operação por concluir"
+                        : "Estado operacional indisponível"}
+                  </p>
+                  <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-foreground/80">
+                    Configuração: {stepLabel}
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {operationAreas.map((area) => {
+                    const statusLabel = area.ok === true ? "pronta" : area.ok === false ? "pendente" : "sem dados";
+                    return (
+                      <span
+                        key={area.key}
+                        aria-label={`${area.label}: ${statusLabel}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+                          area.ok === true
+                            ? "border-emerald/20 bg-emerald/10 text-foreground"
+                            : area.ok === false
+                              ? "border-amber-200 bg-amber-50 text-foreground dark:border-amber-500/30 dark:bg-amber-500/10"
+                              : "border-border bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            area.ok === true ? "bg-emerald" : area.ok === false ? "bg-amber-500" : "bg-border"
+                          }`}
+                        />
+                        {area.label}
+                        <span className="font-normal opacity-70">· {statusLabel}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+              {pending.length > 0 && (
+                <Link
+                  href={buildContextualPortalHref(escolaParam, "/admin/configuracoes/sistema", pathname)}
+                  className="inline-flex items-center justify-center rounded-xl border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted"
+                >
+                  Ver pendências ({pending.length})
+                </Link>
+              )}
             </div>
           </div>
         )}
@@ -327,7 +377,7 @@ export default function ConfiguracoesPage({ params }: Props) {
                 {pageSetupStatus && (
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <span className="rounded-full bg-muted px-2.5 py-1 font-medium text-foreground/80">
-                      Progresso: {statusLoading ? "..." : `${progressPercent}%`}
+                      Configuração: {statusLoading ? "..." : stepLabel}
                     </span>
                     {pageSetupStatus.next_action?.label && (
                       <span className="rounded-full bg-emerald/10 px-2.5 py-1 font-medium text-foreground">
@@ -337,52 +387,53 @@ export default function ConfiguracoesPage({ params }: Props) {
                   </div>
                 )}
               </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <button
-                  type="button"
-                  onClick={() => setForceWizard(true)}
-                  className="inline-flex items-center justify-center rounded-xl bg-emerald px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
-                >
-                  {nextActionLabel}
-                </button>
-                {nextActionHref ? (
+              <div className="flex flex-col gap-2 sm:flex-row">
+                {primaryOpensWizard || !nextActionHref ? (
+                  <button
+                    type="button"
+                    onClick={() => setForceWizard(true)}
+                    className="inline-flex items-center justify-center rounded-xl bg-emerald px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                  >
+                    {nextActionLabel}
+                  </button>
+                ) : (
                   <Link
                     href={nextActionHref}
-                    className="inline-flex items-center justify-center rounded-xl border border-emerald/20 bg-emerald/10 px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-emerald/10"
+                    className="inline-flex items-center justify-center rounded-xl bg-emerald px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
                   >
-                    Abrir módulo recomendado
+                    {nextActionLabel}
                   </Link>
-                ) : null}
-                {!nextActionHref && primaryBlockerAction?.kind === "link" ? (
+                )}
+                {pending.length > 0 && (
                   <Link
-                    href={primaryBlockerAction.href}
-                    className="inline-flex items-center justify-center rounded-xl border border-emerald/20 bg-emerald/10 px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-emerald/10"
+                    href={buildContextualPortalHref(escolaParam, "/admin/configuracoes/sistema", pathname)}
+                    className="inline-flex items-center justify-center rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted"
                   >
-                    {primaryBlockerAction.label}
+                    Ver pendências ({pending.length})
                   </Link>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => setShowChecklist((prev) => !prev)}
-                  className="inline-flex items-center justify-center rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-foreground hover:bg-muted"
-                >
-                  {showChecklist ? "Ocultar checklist" : "Ver checklist"}
-                </button>
+                )}
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowChecklist((prev) => !prev)}
+              className="mt-3 text-xs font-semibold text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              {showChecklist ? "Ocultar checklist" : "Ver checklist da configuração"}
+            </button>
             {showChecklist && (
               <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
-                {checklistItems.map((item) => (
+                {stepSummary.steps.map((step) => (
                   <div
-                    key={item.label}
+                    key={step.key}
                     className={`flex items-center gap-2 rounded-xl border px-3 py-2 ${
-                      item.ok
+                      step.ok
                         ? "border-emerald/20 bg-emerald/10 text-foreground"
                         : "border-border bg-muted text-foreground/80"
                     }`}
                   >
-                    <span className={`inline-block h-2 w-2 rounded-full ${item.ok ? "bg-emerald" : "bg-border"}`} />
-                    <span>{item.label}</span>
+                    <span className={`inline-block h-2 w-2 rounded-full ${step.ok ? "bg-emerald" : "bg-border"}`} />
+                    <span>{step.label}</span>
                   </div>
                 ))}
               </div>

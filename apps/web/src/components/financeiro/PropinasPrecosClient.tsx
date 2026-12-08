@@ -7,12 +7,13 @@ import CalendarioCobrancaClient from "@/components/financeiro/CalendarioCobranca
 import { ModalShell } from "@/components/ui/ModalShell";
 import { inheritedPrice, priceScopeKey } from "@/lib/financeiro/price-scope";
 import { fetchSchoolSessions } from "@/lib/schoolSessionsClient";
+import { invalidateSetupStateCache } from "@/lib/setupStateClient";
 import { invalidateFinanceiroTabelasCache } from "@/lib/financeiroTabelasClient";
 
 type Session = { id: string; nome?: string | null; status?: string | null; ano_letivo?: number | null; data_inicio?: string | null };
 type Classe = { id: string; nome: string; curso_id?: string | null; ano_letivo_id?: string | null };
 type Curso = { id: string; nome: string };
-type Price = { id: string; ano_letivo: number; curso_id: string | null; classe_id: string | null; valor_mensalidade: number | null; valor_matricula: number | null; valor_confirmacao: number | null; dia_vencimento: number | null; multa_atraso_percentual?: number | null; updated_at?: string | null };
+type Price = { propina_zero_confirmada?: boolean; id: string; ano_letivo: number; curso_id: string | null; classe_id: string | null; valor_mensalidade: number | null; valor_matricula: number | null; valor_confirmacao: number | null; dia_vencimento: number | null; multa_atraso_percentual?: number | null; updated_at?: string | null };
 type Tab = "propinas" | "matriculas" | "cobranca";
 type WorkspaceTab = Tab | "calendario";
 type Target = { classe: Classe; curso: string; own: Price | undefined; inherited: Price | undefined };
@@ -21,6 +22,7 @@ const field = "w-full rounded-xl border border-border bg-background px-3 py-2.5 
 const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-amber px-4 py-2.5 text-sm font-semibold text-amber-900 hover:brightness-95 disabled:opacity-50";
 const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50";
 const money = (n: number | null | undefined) => n == null ? "Não definido" : new Intl.NumberFormat("pt-AO", { maximumFractionDigits: 2 }).format(n) + " Kz";
+const configuredPrice = (p?: Price) => !!p && p.valor_mensalidade !== null && (Number(p.valor_mensalidade)>0 || (Number(p.valor_mensalidade)===0 && p.propina_zero_confirmada===true));
 const raw = (n: number | null | undefined) => n == null ? "" : String(n);
 const yearOf = (s: Session | undefined) => {
   const value = s?.ano_letivo ?? s?.nome ?? s?.data_inicio;
@@ -81,6 +83,8 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
   const [onlyMissing, setOnlyMissing] = useState(false);
+  const [zeroRule,setZeroRule]=useState<Price|null>(null);
+  const [zeroError,setZeroError]=useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [reprice,setReprice]=useState<{id:string;label:string;amount:number}|null>(null);
@@ -128,8 +132,8 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         inherited: inheritedPrice(byKey,course,classe.id) };
     }).sort((a,b) => a.curso.localeCompare(b.curso, "pt") || a.classe.nome.localeCompare(b.classe.nome, "pt", { numeric: true }));
   }, [classes, courses, rows, sessionId]);
-  const configured = targets.filter(t => Number((t.own ?? t.inherited)?.valor_mensalidade ?? 0) > 0).length;
-  const visible = targets.filter(t => (!onlyMissing || Number((t.own ?? t.inherited)?.valor_mensalidade ?? 0) <= 0) && (t.curso + " " + t.classe.nome).toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+  const configured = targets.filter(t => configuredPrice(t.own ?? t.inherited)).length;
+  const visible = targets.filter(t => (!onlyMissing || !configuredPrice(t.own ?? t.inherited)) && (t.curso + " " + t.classe.nome).toLocaleLowerCase().includes(search.toLocaleLowerCase()));
   const groups = new Map<string, Target[]>();
   for (const t of visible) { const key = t.classe.curso_id ?? ""; groups.set(key, [...(groups.get(key) ?? []), t]); }
   function toggle(ids: string[], checked: boolean) {
@@ -148,6 +152,17 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
   function openDefault(rule:Price){if(!ready||tab==="calendario"||busy)return;setEditError("");setNotice("");setEdit({ids:[],defaultRule:rule,tab,propina:raw(rule.valor_mensalidade),matricula:raw(rule.valor_matricula),confirmacao:raw(rule.valor_confirmacao),dia:raw(rule.dia_vencimento),multa:raw(rule.multa_atraso_percentual)});}
   function openNewDefault(){if(!ready||tab==='calendario'||busy)return;setEditError('');setEdit({ids:[],newScope:{curso:'',classe:''},tab,propina:'',matricula:'',confirmacao:'',dia:'',multa:''});}
   const defaultLabel=(p:Price)=>[p.curso_id?courses.find(c=>c.id===p.curso_id)?.nome??"Curso indisponível":null,p.classe_id?classes.find(c=>c.id===p.classe_id)?.nome??"Classe indisponível":null].filter(Boolean).join(" · ")||"Toda a escola";
+  function openZeroConfirmation(p:Price) { if (!ready || busy || p.valor_mensalidade!==0 || p.propina_zero_confirmada) return; setZeroError("");setZeroRule(p); }
+  async function confirmZero() {
+    if(!zeroRule||!ready||saving.current)return;
+    saving.current=true;setBusy(true);setZeroError("");
+    try {
+      await json("/api/financeiro/tabelas",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:zeroRule.id,escola_id:escolaId,expected_updated_at:zeroRule.updated_at??null,confirmar_propina_zero:true})});
+      invalidateFinanceiroTabelasCache(escolaId);invalidateSetupStateCache(escolaId);
+      setNotice("Propina gratuita confirmada. As cobranças existentes não foram alteradas.");setZeroRule(null);setRefresh(n=>n+1);
+    } catch(e) {setZeroError(e instanceof Error?e.message:"Não foi possível confirmar.");}
+    finally {saving.current=false;setBusy(false);}
+  }
   function updateEdit(key: "propina" | "matricula" | "confirmacao" | "dia" | "multa", value: string) {
     setEdit(old => old ? { ...old, [key]: value } : old);
   }
@@ -239,15 +254,18 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
           {items.map(t=>{ const p=t.own??t.inherited; return <div key={t.classe.id} className="flex flex-wrap items-center gap-3 border-t border-border py-3">
             <input type="checkbox" aria-label={"Seleccionar "+t.curso+" "+t.classe.nome} checked={selected.includes(t.classe.id)} onChange={e=>toggle([t.classe.id],e.target.checked)}/>
             <div className="min-w-24 flex-1"><p className="font-medium">{t.classe.nome}</p><p className="text-xs text-muted-foreground">{t.own ? "Preço próprio" : p ? "Herdado no ano" : "Sem regra no ano"}</p></div>
-            <div className="text-right font-semibold">{tab==="propinas" ? money(p?.valor_mensalidade) : tab==="matriculas" ? <><div>{money(p?.valor_matricula)}</div><div className="text-xs font-normal text-muted-foreground">Rematrícula: {p?.valor_confirmacao == null ? "Não definida" : money(p.valor_confirmacao)}</div></> : <><div>{p?.dia_vencimento ? "Dia "+p.dia_vencimento : "Não definido"}</div><div className="text-xs font-normal text-muted-foreground">Multa: {p?.multa_atraso_percentual == null ? "Não definida" : p.multa_atraso_percentual+"%"}</div></>}</div>
-            <div className="flex flex-wrap gap-2"><button type="button" className={secondary} onClick={()=>{if(tab==="propinas"&&sessions.find(s=>s.id===sessionId)?.status==="ativa"&&t.own&&t.classe.curso_id){setReprice({id:t.own.id,label:t.curso+" · "+t.classe.nome,amount:Number(t.own.valor_mensalidade??0)});}else open([t.classe.id]);}}><Pencil size={16}/> Editar</button>{tab==="propinas" && sessions.find(s=>s.id===sessionId)?.status==="ativa" && t.own && t.classe.curso_id && <button type="button" className={secondary} onClick={()=>{if(t.own)setReprice({id:t.own.id,label:t.curso+" · "+t.classe.nome,amount:Number(t.own.valor_mensalidade??0)});}}>{Number(t.own.valor_mensalidade??0)>0?"Actualizar propinas":"Configurar e gerar"}</button>}</div>
+            <div className="text-right font-semibold">{tab==="propinas" ? <>{money(p?.valor_mensalidade)}{p?.valor_mensalidade===0&&<div className="text-xs font-normal text-muted-foreground">{p.propina_zero_confirmada?"Gratuita confirmada":"Por confirmar"}</div>}</> : tab==="matriculas" ? <><div>{money(p?.valor_matricula)}</div><div className="text-xs font-normal text-muted-foreground">Rematrícula: {p?.valor_confirmacao == null ? "Não definida" : money(p.valor_confirmacao)}</div></> : <><div>{p?.dia_vencimento ? "Dia "+p.dia_vencimento : "Não definido"}</div><div className="text-xs font-normal text-muted-foreground">Multa: {p?.multa_atraso_percentual == null ? "Não definida" : p.multa_atraso_percentual+"%"}</div></>}</div>
+            <div className="flex flex-wrap gap-2">{tab==="propinas"&&t.own?.valor_mensalidade===0&&!t.own.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(t.own!)}>Confirmar gratuidade</button>}<button type="button" className={secondary} onClick={()=>{if(tab==="propinas"&&sessions.find(s=>s.id===sessionId)?.status==="ativa"&&t.own&&t.classe.curso_id){setReprice({id:t.own.id,label:t.curso+" · "+t.classe.nome,amount:Number(t.own.valor_mensalidade??0)});}else open([t.classe.id]);}}><Pencil size={16}/> Editar</button>{tab==="propinas" && sessions.find(s=>s.id===sessionId)?.status==="ativa" && t.own && t.classe.curso_id && <button type="button" className={secondary} onClick={()=>{if(t.own)setReprice({id:t.own.id,label:t.curso+" · "+t.classe.nome,amount:Number(t.own.valor_mensalidade??0)});}}>{Number(t.own.valor_mensalidade??0)>0?"Actualizar propinas":t.own.propina_zero_confirmada?"Definir preço":"Configurar e gerar"}</button>}</div>
           </div>;})}
         </div>
       </details>)}
-      {<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer font-medium">Regras padrão da escola e dos cursos</summary><div className="mt-3 space-y-2"><button type="button" className={secondary} disabled={busy||!ready} onClick={openNewDefault}>Nova regra padrão</button></div><div className="mt-3 divide-y divide-border">{inheritedRules.map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-3"><span className="flex-1">{defaultLabel(p)}</span><span>{tab==="propinas"?money(p.valor_mensalidade):tab==="matriculas"?money(p.valor_matricula):p.dia_vencimento?"Dia "+p.dia_vencimento:"Não definido"}</span><button type="button" className={secondary} disabled={busy} onClick={()=>openDefault(p)}><Pencil size={16}/> Editar</button></div>)}</div></details>}
+      {<details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer font-medium">Regras padrão da escola e dos cursos</summary><div className="mt-3 space-y-2"><button type="button" className={secondary} disabled={busy||!ready} onClick={openNewDefault}>Nova regra padrão</button></div><div className="mt-3 divide-y divide-border">{inheritedRules.map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-3"><span className="flex-1">{defaultLabel(p)}</span><span>{tab==="propinas"?<>{money(p.valor_mensalidade)}{p.valor_mensalidade===0&&<span className="ml-2 text-xs text-muted-foreground">{p.propina_zero_confirmada?"Gratuita confirmada":"Por confirmar"}</span>}</>:tab==="matriculas"?money(p.valor_matricula):p.dia_vencimento?"Dia "+p.dia_vencimento:"Não definido"}</span>{tab==="propinas"&&p.valor_mensalidade===0&&!p.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(p)}>Confirmar gratuidade</button>}<button type="button" className={secondary} disabled={busy} onClick={()=>openDefault(p)}><Pencil size={16}/> Editar</button></div>)}</div></details>}
       <p className="text-xs text-muted-foreground">Os valores apresentados correspondem às regras do ano seleccionado. Regras de outros anos não contam como configuração deste ano.</p>
     </>}
     {reprice&&<ReaplicarPrecoModal escolaId={escolaId} sessionId={sessionId} tabelaId={reprice.id} classe={reprice.label} valorActual={reprice.amount} onClose={()=>setReprice(null)} onSuccess={(updated,protectedCount,generated,generationProtected)=>{setReprice(null);invalidateFinanceiroTabelasCache(escolaId);setNotice(generated+" propina(s) gerada(s); "+updated+" actualizada(s); "+protectedCount+" protegida(s)."+(generationProtected>0?" "+generationProtected+" matrícula(s) a rever.":""));setRefresh(n=>n+1);}}/>}
+    <ModalShell open={!!zeroRule} title="Confirmar propina gratuita" onClose={()=>{if(!busy)setZeroRule(null);}} footer={<div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={()=>setZeroRule(null)}>Cancelar</button><button type="button" className={primary} disabled={busy||!ready} onClick={confirmZero}><Check size={16}/>{busy?"A confirmar…":"Confirmar gratuidade"}</button></div>}>
+      {zeroRule&&<div className="space-y-3"><p className="font-medium">{defaultLabel(zeroRule)} · {zeroRule.ano_letivo}</p><p>Confirma que esta oferta tem propina mensal gratuita? As cobranças já emitidas não serão alteradas.</p>{zeroError&&<p role="alert" className="text-red-600">{zeroError}</p>}</div>}
+    </ModalShell>
     <ModalShell open={!!edit} title={edit?.newScope?"Nova regra padrão":edit?.defaultRule?"Editar regra padrão":edit?.ids.length===1 ? "Editar preços da classe" : "Definir valores em massa"} onClose={()=>{if(!busy)setEdit(null);}} mobileFullscreen footer={<div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={()=>setEdit(null)}>Cancelar</button><button type="button" className={primary} disabled={busy || !ready} onClick={save}><Check size={16}/>{busy?"A guardar…":"Guardar valores"}</button></div>}>
       {edit && <div className="space-y-4">
         <p className="font-medium">{edit.newScope?"Regra padrão":edit.defaultRule?defaultLabel(edit.defaultRule):edit.ids.length+" classe(s)"} · {year}</p>

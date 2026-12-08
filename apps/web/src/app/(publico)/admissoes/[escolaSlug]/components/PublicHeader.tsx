@@ -8,7 +8,7 @@ export function PublicHeader({ config }: { config: AdmissionConfig }) {
   return (
     <header className="sticky top-0 z-50 w-full border-b border-slate-200 bg-white/80 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-        <div className="flex items-center gap-3">
+        <Link href={`/escolas/${encodeURIComponent(config.escola.slug)}`} prefetch={false} className="flex min-w-0 items-center gap-3" aria-label={`Portal de ${config.escola.nome}`}>
           {config.escola.logo_url ? (
             <img 
               src={config.escola.logo_url} 
@@ -23,7 +23,7 @@ export function PublicHeader({ config }: { config: AdmissionConfig }) {
           <span className="text-sm font-black text-slate-900 truncate max-w-[150px] sm:max-w-none">
             {config.escola.nome}
           </span>
-        </div>
+        </Link>
 
         <nav className="flex items-center gap-2">
           <Link

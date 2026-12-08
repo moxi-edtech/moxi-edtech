@@ -26,3 +26,109 @@ test("the teacher/student topbar does not offer unsupported theme controls", () 
   assert.match(topbar, /showThemeControls && <ThemeToggle/);
   assert.match(topbar, /showThemeControls && \(/);
 });
+
+
+test("institutional landing is isolated from private session providers", () => {
+  const wrapper = source("components/providers/AppRouteProviders.tsx");
+  assert.match(wrapper, /if \(schoolPublic\) return <ThemeProvider>\{children\}<\/ThemeProvider>/);
+  assert.match(wrapper, /<UserRoleProvider>\s*<SessionLockProvider>/);
+  const landing = source("app/(publico)/escolas/[escolaSlug]/page.tsx");
+  assert.match(landing, /\.eq\("slug", slug\)\.eq\("status", "ativa"\)/);
+  assert.doesNotMatch(landing, /\.from\("turmas"\)|admissao_turma_ocupacao_reservada/);
+});
+
+test("admission page avoids per-turma capacity requests but submit retains the check", () => {
+  const page = source("app/(publico)/admissoes/[escolaSlug]/candidatar/page.tsx");
+  const form = source("app/(publico)/admissoes/[escolaSlug]/AdmissionForm.tsx");
+  const submit = source("app/api/public/admissoes/[escolaSlug]/candidatar/route.ts");
+  assert.doesNotMatch(page, /admissao_turma_ocupacao_reservada/);
+  assert.doesNotMatch(form, /<PublicHero|<CourseCatalog/);
+  assert.match(submit, /admissao_turma_ocupacao_reservada/);
+  assert.match(submit, /p_escola_id: escolaId/);
+  assert.match(submit, /p_turma_id: turma\.id/);
+});
+
+
+test("school website palette is persisted with tenant-scoped reads and writes", () => {
+  const landing = source("app/(publico)/escolas/[escolaSlug]/page.tsx");
+  const route = source("app/api/escola/[id]/admin/configuracoes/website/route.ts");
+  const resolver = source("lib/school-public-theme.ts");
+  assert.match(landing, /from\("school_website_theme"\)/);
+  assert.match(landing, /\.eq\("escola_id", school.id\)/);
+  assert.doesNotMatch(resolver, /colegio-zinga|PILOT_PRESETS/);
+  assert.match(route, /db\.auth\.getUser\(\)/);
+  assert.match(route, /user_has_role_in_school/);
+  assert.match(route, /\.eq\("escola_id", escolaId\)\.eq\("revision", revision\)/);
+  assert.match(route, /23505/);
+  assert.doesNotMatch(route, /supabaseServerRole/);
+});
+
+test("website palette migration enables tenant RLS without granting anonymous writes", () => {
+  const sql = readFileSync(new URL("../../../../supabase/migrations/20280126000600_school_public_website_theme.sql", import.meta.url), "utf8");
+  assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
+  assert.match(sql, /REVOKE ALL ON public\.school_website_theme FROM PUBLIC, anon, authenticated/);
+  assert.match(sql, /WITH CHECK \(public\.user_has_role_in_school\(escola_id/);
+  assert.match(sql, /klasse_auth_session_live\(\)/);
+  assert.match(sql, /ON CONFLICT \(escola_id\) DO NOTHING/);
+});
+
+
+test("public candidate choice exposes only academic groups and resolves official turma internally", () => {
+  const page = source("app/(publico)/admissoes/[escolaSlug]/candidatar/page.tsx");
+  const api = source("app/api/public/admissoes/[escolaSlug]/configuracao/route.ts");
+  const form = source("app/(publico)/admissoes/[escolaSlug]/AdmissionForm.tsx");
+  const submit = source("app/api/public/admissoes/[escolaSlug]/candidatar/route.ts");
+  assert.match(page, /oferta: publicAcademicOptions/);
+  assert.match(api, /publicAcademicOptions\(turmasAtivas\)/);
+  assert.doesNotMatch(api, /admissao_turma_ocupacao_reservada/);
+  assert.match(form, /const TOTAL_STEPS = 5/);
+  assert.match(form, /name="classe_id"/);
+  assert.match(form, /name="turno"/);
+  assert.doesNotMatch(form, /name="turma_preferencial_id"/);
+  assert.match(submit, /\.eq\("escola_id", escolaId\)\.eq\("curso_id", data.curso_id\)\.eq\("ano_letivo", anoLetivo!\)/);
+  assert.match(submit, /\.eq\("status_validacao", "ativo"\)/);
+  assert.match(submit, /data.turma_preferencial_id = chosen.id/);
+});
+
+test("editorial content uses existing website authority and tenant-bound image paths", () => {
+  const route = source("app/api/escola/[id]/admin/configuracoes/website/route.ts");
+  const landing = source("app/(publico)/escolas/[escolaSlug]/page.tsx");
+  assert.match(route, /websiteContentSchema.optional\(\)/);
+  assert.match(route, /websiteGalleryPath\(escolaId, file\)/);
+  assert.match(route, /upsert: false/);
+  assert.match(landing, /websiteGalleryPath\(school.id, photo.file\)/);
+  assert.doesNotMatch(landing, /dangerouslySetInnerHTML/);
+  assert.match(landing, /photos.length > 0/);
+  assert.match(landing, /content.news.length > 0/);
+});
+
+
+test("legacy admissions URL opens institutional website and explicit CTA opens application", () => {
+  const entry = source("app/(publico)/admissoes/[escolaSlug]/page.tsx");
+  const landing = source("app/(publico)/escolas/[escolaSlug]/page.tsx");
+  assert.match(entry, /redirect\("\/escolas\/" \+ encodeURIComponent\(escolaSlug\)\)/);
+  assert.doesNotMatch(entry, /AdmissionForm/);
+  assert.match(landing, /const application = admission \+ "\/candidatar"/);
+  assert.match(landing, /title: "Matrículas",[^\n]+href: application/);
+  assert.match(landing, /href=\{href\} prefetch=\{false\}/);
+  assert.ok(landing.indexOf('id="instituicao"') < landing.indexOf('id="servicos"'));
+  assert.ok(landing.indexOf('id="oferta"') < landing.indexOf('id="servicos"'));
+  assert.match(landing, /href="#instituicao" className=\{primary\}/);
+  assert.match(landing, /admission \+ "\/consultar"/);
+});
+
+
+test("candidate journey uses native accessible choice cards and a compact progress header", () => {
+  const form = source("app/(publico)/admissoes/[escolaSlug]/AdmissionForm.tsx");
+  const upload = source("app/(publico)/admissoes/[escolaSlug]/DocumentUpload.tsx");
+  for (const field of ["curso_id", "classe_id", "turno"]) {
+    assert.ok(form.includes('type="radio" name="' + field + '"'));
+    assert.ok(!form.includes('<select\n                      required\n                      name="' + field + '"'));
+  }
+  assert.match(form, /Progresso do pedido de matrícula/);
+  assert.match(form, /if \(step !== TOTAL_STEPS \|\| loading\) return/);
+  assert.match(form, /campo\.required/);
+  assert.match(form, /Copiar protocolo/);
+  assert.match(upload, /Carregar ficheiro/);
+  assert.match(upload, /Remover ficheiro/);
+});
