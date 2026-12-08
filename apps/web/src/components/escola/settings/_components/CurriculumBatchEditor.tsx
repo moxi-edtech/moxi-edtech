@@ -12,6 +12,7 @@ type Props = {
   escolaId: string;
   anoLetivoId: string;
   initialClassId: string | null;
+  initialDraftOnly?:boolean;
   source: { id: string; nome: string } | null;
   onCancel: () => void;
   onApplied: (result: Result) => void;
@@ -23,7 +24,8 @@ const secondary = "inline-flex items-center justify-center gap-2 rounded-xl bord
 const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50";
 const newSubject = (key: number): Subject => ({ key, nome: "", carga: "", classificacao: "core" });
 
-export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialClassId, source, onCancel, onApplied, onBusyChange }: Props) {
+export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialClassId, initialDraftOnly=false, source, onCancel, onApplied, onBusyChange }: Props) {
+  const [draftOnly,setDraftOnly]=useState(initialDraftOnly);
   const [scopes, setScopes] = useState<Scope[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialCl
     setLoading(true);
     setLoadError("");
     try {
-      const params = new URLSearchParams({ year: anoLetivoId });
+      const params = new URLSearchParams({ year: anoLetivoId,mode:draftOnly?"draft":"published" });
       if (sourceId) params.set("source", sourceId);
       if (cursor) params.set("cursor", cursor);
       const res = await fetch(`${endpoint}?${params}`, { cache: "no-store", signal });
@@ -63,11 +65,12 @@ export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialCl
 
   useEffect(() => {
     const controller = new AbortController();
+    setScopes([]);setSelected([]);setNext(null);setPreview(null);
     void load(null, controller.signal);
     return () => controller.abort();
     // The editor is keyed by school, year and source; changes remount it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [endpoint, anoLetivoId, sourceId, initialClassId]);
+  }, [endpoint, anoLetivoId, sourceId, initialClassId,draftOnly]);
 
   const chosen = scopes.filter(s => selected.includes(s.classeId));
   const groups = useMemo(() => {
@@ -106,7 +109,7 @@ export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialCl
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          anoLetivoId, sourceId,
+          anoLetivoId, sourceId,draftOnly,
           scopes: chosen.map(({ cursoId, classeId }) => ({ cursoId, classeId })),
           subjects: subjects.map(({ nome, carga, classificacao }) => ({ nome: nome.trim(), carga: Number(carga), classificacao })),
           ...(apply && preview ? { revision: preview.revision } : {}),
@@ -136,6 +139,7 @@ export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialCl
 
   return <div className="space-y-4">
     <button type="button" onClick={onCancel} disabled={busy} className={secondary}><ArrowLeft size={16}/> Voltar às disciplinas</button>
+    {!preview&&<label className="block text-sm font-medium">Currículos<select disabled={busy||loading} className={field} value={draftOnly?"draft":"published"} onChange={e=>{setDraftOnly(e.target.value==="draft");resetPreview();}}><option value="published">Publicados</option><option value="draft">Por publicar</option></select></label>}
     {source && <div className="rounded-xl border border-border bg-muted p-3 text-sm"><p className="text-xs text-muted-foreground">Substituir</p><p className="font-semibold">{source.nome}</p></div>}
     {preview ? <>
       <section className="rounded-xl border border-border p-4 space-y-3" aria-label="Resumo das alterações">
@@ -148,9 +152,9 @@ export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialCl
         {source && <p className="text-sm"><span className="text-muted-foreground">Sai:</span> {source.nome}</p>}
         {preview.subjects.map(s => <div key={s.nome} className="flex flex-wrap items-center gap-2 border-t border-border pt-2 text-sm"><Plus size={16} className="text-klasse-green"/><strong>{s.nome.trim()}</strong><span className="text-muted-foreground">{s.carga} tempos · {s.classificacao === "core" ? "Obrigatória" : s.classificacao === "optativa" ? "Facultativa" : "Complementar"} · {s.existing ? "Já no catálogo" : "Nova disciplina"}</span></div>)}
         <details><summary className="cursor-pointer text-sm font-medium">Ver classes seleccionadas</summary><ul className="mt-2 space-y-1 text-xs text-muted-foreground">{chosen.map(s => <li key={s.classeId}>{s.curso} · {s.classe}</li>)}</ul></details>
-        <p className="text-xs text-muted-foreground">As turmas existentes e os registos anteriores serão preservados. Se uma alteração não puder ser aplicada, nenhuma das classes será alterada.</p>
+        <p className="text-xs text-muted-foreground">{draftOnly?"As alterações serão guardadas nos currículos seleccionados, sem publicar nem alterar as turmas.":"As turmas existentes e os registos anteriores serão preservados. Se uma alteração não puder ser aplicada, nenhuma das classes será alterada."}</p>
       </section>
-      <div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={busy} onClick={resetPreview} className={secondary}>Editar selecção</button><button type="button" disabled={busy} onClick={()=>void submit(true)} className={primary}><Check size={16}/>{busy ? "A aplicar…" : "Aplicar alterações"}</button></div>
+      <div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={busy} onClick={resetPreview} className={secondary}>Editar selecção</button><button type="button" disabled={busy} onClick={()=>void submit(true)} className={primary}><Check size={16}/>{busy ? "A aplicar…" : draftOnly?"Guardar alterações":"Aplicar alterações"}</button></div>
     </> : <fieldset disabled={busy} className="space-y-4">
       <section className="space-y-2">
         <h3 className="font-semibold text-klasse-green">1. Onde aplicar?</h3>

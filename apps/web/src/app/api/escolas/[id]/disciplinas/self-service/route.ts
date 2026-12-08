@@ -17,14 +17,16 @@ const subject = z.object({
 const bodySchema = z.object({
   anoLetivoId: uuid,
   sourceId: uuid.nullable(),
+  draftOnly: z.boolean().default(false),
   scopes: z.array(scope).min(1).max(30),
   subjects: z.array(subject).min(1).max(8),
   revision: z.string().regex(/^[a-f0-9]{32}$/).optional(),
 });
 
-const prepareSchema = z.object({ action:z.literal("prepare"), anoLetivoId:uuid, scope }).strict();
+const prepareSchema = z.object({ action:z.literal("prepare"), anoLetivoId:uuid, scope, model:z.string().trim().min(1).max(128).optional() }).strict();
 
 const messages: Record<string, string> = {
+  CURRICULO_MODELO_INVALIDO: "Seleccione um modelo disponível para esta classe.",
   CURRICULO_MODELO_NECESSARIO: "Esta classe ainda não tem um modelo curricular associado.",
   CURRICULO_BASE_REVER: "Confirme as disciplinas e o ano lectivo desta classe.",
   CURRICULO_RASCUNHO_VAZIO_REQUER_RECONCILIACAO: "Confirme as disciplinas que pertencem a esta classe.",
@@ -70,18 +72,37 @@ export async function GET(req: NextRequest, { params }: Context) {
     const { id } = await params;
     const auth = await access(id);
     if ("response" in auth) return auth.response;
-    const query = z.object({ year: uuid, source: uuid.optional(), cursor: uuid.optional() }).safeParse({
+    const query = z.object({ year: uuid, source: uuid.optional(), cursor: uuid.optional(), mode:z.enum(["published","draft"]).default("published"), modelClass:uuid.optional(), modelCourse:uuid.optional() }).safeParse({
       year: req.nextUrl.searchParams.get("year"),
       source: req.nextUrl.searchParams.get("source") ?? undefined,
       cursor: req.nextUrl.searchParams.get("cursor") ?? undefined,
+      mode:req.nextUrl.searchParams.get("mode")??undefined,
+      modelClass:req.nextUrl.searchParams.get("modelClass")??undefined,modelCourse:req.nextUrl.searchParams.get("modelCourse")??undefined,
     });
     if (!query.success) return failure("Seleccione o ano lectivo.", 400);
-    const { year, source, cursor } = query.data;
+    const { year, source, cursor, mode, modelClass, modelCourse } = query.data;
     const { db, school } = auth;
     const yr = await db.from("anos_letivos").select("id").eq("id", year).eq("escola_id", school).eq("ativo", true).maybeSingle();
     if (yr.error || !yr.data) return failure("Ano lectivo indisponível.", 409);
+    if(modelClass||modelCourse){
+      if(!modelClass||!modelCourse)return failure("Seleccione a classe.",400);
+      const c=await db.from("classes").select("nome,ano_letivo_id").eq("escola_id",school).eq("id",modelClass).eq("curso_id",modelCourse).maybeSingle();
+      if(c.error||!c.data||(c.data.ano_letivo_id&&c.data.ano_letivo_id!==year))return failure("Classe indisponível.",409);
+      const rows=await db.from("curriculum_preset_subjects").select("preset_id,subject_type,is_avaliavel,avaliacao_mode").eq("grade_level",c.data.nome.trim()).eq("is_active",true).limit(1000);
+      if(rows.error||(rows.data?.length??0)>=1000)return failure("Não foi possível carregar todos os modelos.",503);
+      const grouped=new Map<string,boolean>();
+      for(const r of rows.data??[]){
+        if(!r.preset_id)continue;
+        grouped.set(r.preset_id,(grouped.get(r.preset_id)??true)&&["core","eletivo","eletiva","optativa","complementar"].includes(r.subject_type??"core")&&r.is_avaliavel!==false&&(r.avaliacao_mode??"inherit_school")==="inherit_school");
+      }
+      const ids=[...grouped].filter(([,ok])=>ok).map(([id])=>id);
+      if(!ids.length)return NextResponse.json({ok:true,models:[]});
+      const presets=await db.from("curriculum_presets").select("id,name,category").in("id",ids).order("name");
+      if(presets.error)return failure("Não foi possível carregar os modelos.",503);
+      return NextResponse.json({ok:true,models:presets.data??[]},{headers:{"Cache-Control":"no-store"}});
+    }
     let list = db.from("curso_curriculos").select("id,curso_id,classe_id")
-      .eq("escola_id", school).eq("ano_letivo_id", year).eq("status", "published")
+      .eq("escola_id", school).eq("ano_letivo_id", year).eq("status", mode)
       .not("classe_id", "is", null).order("id").limit(101);
     if (cursor) list = list.gt("id", cursor);
     const result = await list;
@@ -122,9 +143,9 @@ export async function POST(req: NextRequest, { params }: Context) {
     const payload:unknown=await req.json().catch(()=>null);
     const preparation=prepareSchema.safeParse(payload);
     if(preparation.success){
-      const {anoLetivoId,scope:target}=preparation.data;
+      const {anoLetivoId,scope:target,model}=preparation.data;
       const {data,error}=await (auth.db as any).rpc("curriculo_ensure_editable_class",{
-        p_escola_id:auth.school,p_curso_id:target.cursoId,p_classe_id:target.classeId,p_ano_letivo_id:anoLetivoId
+        p_escola_id:auth.school,p_curso_id:target.cursoId,p_classe_id:target.classeId,p_ano_letivo_id:anoLetivoId,...(model?{p_model:model}:{})
       });
       if(error){
         if(error.code==="42501")return failure("Sem permissão para personalizar o currículo.",403);
@@ -138,10 +159,10 @@ export async function POST(req: NextRequest, { params }: Context) {
     }
     const parsed = bodySchema.safeParse(payload);
     if (!parsed.success) return failure("Confirme as classes, os nomes e as cargas semanais.", 400);
-    const { anoLetivoId, sourceId, scopes, subjects, revision } = parsed.data;
+    const { anoLetivoId, sourceId, scopes, subjects, revision, draftOnly } = parsed.data;
     const { data, error } = await (auth.db as any).rpc("curriculo_self_service_batch_v1", {
-      p_escola_id: auth.school, p_ano_letivo_id: anoLetivoId, p_scopes: scopes,
-      p_source_id: sourceId, p_subjects: subjects, p_expected: revision ?? null,
+      p_escola_id: auth.school, p_ano_letivo_id: anoLetivoId, p_scopes: scopes.map(s=>({...s,draftOnly})),
+      p_source_id: sourceId, p_subjects: subjects, p_expected: revision ?? null,...(draftOnly?{p_draft_only:true}:{})
     });
     if (error) {
       if (error.code === "42501") return failure("Sem permissão para personalizar o currículo.", 403);
@@ -150,7 +171,12 @@ export async function POST(req: NextRequest, { params }: Context) {
       return failure("Não foi possível concluir a operação. Reveja as alterações e tente novamente.", 503);
     }
     if (data?.ok !== true) return failure("Não foi possível confirmar a operação.", 503);
+    if(draftOnly&&data.draftOnly!==true)return failure("Não foi possível confirmar a edição do rascunho.",503);
     if (!revision) return NextResponse.json({ ok: true, data });
+    if(draftOnly){
+      if(data.draftOnly!==true||!Array.isArray(data.published)||data.published.length!==0)return failure("Não foi possível confirmar a gravação do rascunho.",503);
+      return NextResponse.json({ok:true,data});
+    }
     const committed = z.array(scope.extend({ version: z.number().int(), publishedId: uuid })).safeParse(data.published);
     if (!committed.success) return NextResponse.json({ ok: true, data: { ...data, followUp: { eventsPending: true, notificationPending: true, scheduleReviewPending: true, scheduleReview: [] } } });
     const followUp = await afterCurriculumPublication({ supabase: auth.db, escolaId: auth.school, anoLetivoId, actorId: auth.actorId, scopes: committed.data });

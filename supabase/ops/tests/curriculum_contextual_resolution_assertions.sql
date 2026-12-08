@@ -104,3 +104,36 @@ END $test$;
 RESET ROLE;
 ROLLBACK;
 SELECT 'PASS: single RLS-bound preparation, legacy copy and publication, school overrides, model-required without writes';
+
+BEGIN;
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',batch_id(55),'escola_id',batch_id(1))::text,true);
+SET LOCAL ROLE authenticated;
+DO $test$
+DECLARE a jsonb; b jsonb; preview jsonb; done jsonb; scopes jsonb; subj jsonb:='[{"nome":"Nova disciplina","carga":3,"classificacao":"core"}]';
+BEGIN
+ BEGIN
+   PERFORM public.curriculo_ensure_editable_class(batch_id(1),batch_id(803),batch_id(813),batch_id(31),'unknown');
+   RAISE EXCEPTION 'INVALID_MODEL_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'CURRICULO_MODELO_INVALIDO' THEN RAISE; END IF; END;
+ a:=public.curriculo_ensure_editable_class(batch_id(1),batch_id(803),batch_id(813),batch_id(31),'esg_puniv_cej');
+ b:=public.curriculo_ensure_editable_class(batch_id(1),batch_id(802),batch_id(812),batch_id(31));
+ IF a->>'source'<>'preset' OR b->>'source'<>'preset' THEN RAISE EXCEPTION 'MODEL_NOT_PREPARED'; END IF;
+ scopes:=jsonb_build_array(jsonb_build_object('cursoId',batch_id(803),'classeId',batch_id(813),'draftOnly',true),
+ jsonb_build_object('cursoId',batch_id(802),'classeId',batch_id(812),'draftOnly',true));
+ preview:=public.curriculo_self_service_batch_v1(batch_id(1),batch_id(31),scopes,NULL,subj,NULL,true);
+ IF EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE nome='Nova disciplina' AND escola_id=batch_id(1)) THEN RAISE EXCEPTION 'PREVIEW_MUTATED'; END IF;
+ BEGIN
+  PERFORM public.curriculo_self_service_batch_v1(batch_id(1),batch_id(31),scopes,NULL,subj,'stale',true);
+  RAISE EXCEPTION 'STALE_ACCEPTED';
+ EXCEPTION WHEN serialization_failure THEN NULL; END;
+ done:=public.curriculo_self_service_batch_v1(batch_id(1),batch_id(31),scopes,NULL,subj,preview->>'revision',true);
+ IF done->>'draftOnly'<>'true' OR jsonb_array_length(done->'published')<>0 OR (done->>'classes')::int<>2
+ OR (SELECT count(*) FROM public.curso_curriculos WHERE id IN((a->>'draftCurriculoId')::uuid,(b->>'draftCurriculoId')::uuid) AND status='draft')<>2
+ OR (SELECT count(*) FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id WHERE m.curso_curriculo_id IN((a->>'draftCurriculoId')::uuid,(b->>'draftCurriculoId')::uuid) AND d.nome='Nova disciplina')<>2
+ THEN RAISE EXCEPTION 'BATCH_DRAFT_NOT_ATOMIC: %',done; END IF;
+ IF EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE curso_matriz_id IN(SELECT id FROM public.curso_matriz WHERE curso_curriculo_id IN((a->>'draftCurriculoId')::uuid,(b->>'draftCurriculoId')::uuid))) THEN RAISE EXCEPTION 'DRAFT_SYNCED'; END IF;
+ IF EXISTS(SELECT 1 FROM public.cursos WHERE id=batch_id(803) AND curriculum_key IS NOT NULL) THEN RAISE EXCEPTION 'COURSE_MODEL_MUTATED'; END IF;
+END $test$;
+RESET ROLE;
+ROLLBACK;
+SELECT 'PASS: explicit class model and atomic batch draft save without publication';

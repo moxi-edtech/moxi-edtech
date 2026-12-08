@@ -2,7 +2,10 @@
 -- Disposable fixture. Uses the actual draft helper and v2 publication wrapper;
 -- class validator/materializer remain fixture doubles, not evidence of real RAA.
 \ir curriculum_template_first_atomic_fixture.sql
+\if :{?reuse_roles}
+\else
 CREATE ROLE service_role NOLOGIN;
+\endif
 CREATE FUNCTION public.immutable_unaccent(text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT $1 $$;
 ALTER TABLE public.disciplinas_catalogo ADD COLUMN nome_norm text GENERATED ALWAYS AS (lower(regexp_replace(btrim(nome),'\s+',' ','g'))) STORED;
 ALTER TABLE public.disciplinas_catalogo ADD COLUMN is_avaliavel boolean DEFAULT true;

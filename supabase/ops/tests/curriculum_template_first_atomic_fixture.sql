@@ -6,15 +6,18 @@
 CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE anon NOLOGIN;
 \endif
+\if :{?real_auth}
+\else
 CREATE SCHEMA auth;
-CREATE SCHEMA internal;
-CREATE SCHEMA extensions;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
  SELECT (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
 $$;
+\endif
+CREATE SCHEMA IF NOT EXISTS internal;
+CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE FUNCTION public.safe_auth_uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT auth.uid() $$;
 CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE AS $$
- SELECT (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'escola_id')::uuid
+ SELECT coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'escola_id',nullif(current_setting('request.jwt.claims',true),'')::jsonb#>>'{app_metadata,escola_id}')::uuid
 $$;
 CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text);
 CREATE TABLE public.fixture_global_admin(user_id uuid);
@@ -180,7 +183,11 @@ AS $function$
  FROM public.curriculo_publish_atomic_v2(p_escola_id,p_curso_id,p_ano_letivo_id,p_version,p_rebuild_turmas,p_classe_id) r
 $function$;
 
+\if :{?real_auth}
+GRANT USAGE ON SCHEMA internal,public TO authenticated;
+\else
 GRANT USAGE ON SCHEMA auth,internal,public TO authenticated;
+\endif
 GRANT SELECT ON public.anos_letivos,public.classes,public.cursos,public.curso_curriculos,public.curso_matriz,public.onboarding_requests TO authenticated;
 GRANT UPDATE ON public.cursos,public.curso_curriculos,public.onboarding_requests TO authenticated;
 GRANT INSERT ON public.curso_curriculos,public.curso_matriz TO authenticated;

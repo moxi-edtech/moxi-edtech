@@ -352,7 +352,7 @@ BEGIN
   RETURN v_rows;
 END $function$;
 
-CREATE OR REPLACE FUNCTION public.curriculo_ensure_editable_class(p_escola_id uuid, p_curso_id uuid, p_classe_id uuid, p_ano_letivo_id uuid DEFAULT NULL::uuid)
+CREATE OR REPLACE FUNCTION public.curriculo_ensure_editable_class(p_escola_id uuid, p_curso_id uuid, p_classe_id uuid, p_ano_letivo_id uuid,p_model text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SET search_path TO ''
@@ -411,6 +411,7 @@ BEGIN
       AND cc.ano_letivo_id=v_year AND cc.status='draft'
     ORDER BY cc.version DESC,cc.id LIMIT 1;
   IF v_draft IS NOT NULL THEN
+    IF p_model IS NOT NULL THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
     IF NOT EXISTS(SELECT 1 FROM public.curso_matriz cm WHERE cm.escola_id=p_escola_id
       AND cm.curso_id=p_curso_id AND cm.classe_id=p_classe_id AND cm.curso_curriculo_id=v_draft)
     THEN RAISE EXCEPTION 'CURRICULO_RASCUNHO_VAZIO_REQUER_RECONCILIACAO'; END IF;
@@ -420,6 +421,7 @@ BEGIN
   SELECT cc.id INTO v_source FROM public.curso_curriculos cc
     WHERE cc.escola_id=p_escola_id AND cc.curso_id=p_curso_id AND cc.classe_id=p_classe_id
       AND cc.ano_letivo_id=v_year AND cc.status='published' FOR SHARE;
+  IF v_source IS NOT NULL AND p_model IS NOT NULL THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
   IF v_source IS NULL THEN
     -- Do not shadow an archived or course-level published curriculum. A
     -- course-level source requires a separate evidence-aware conversion.
@@ -430,6 +432,7 @@ BEGIN
     SELECT count(*) INTO v_existing FROM public.curso_matriz m WHERE m.escola_id=p_escola_id
       AND m.curso_id=p_curso_id AND m.classe_id=p_classe_id AND m.curso_curriculo_id IS NULL;
     IF v_existing>0 THEN
+      IF p_model IS NOT NULL THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
       -- A null-parent matrix has no year of its own. Accept an exact
       -- year-bound class or an operational class in this year only.
       IF v_bound_year IS DISTINCT FROM v_year AND (
@@ -453,6 +456,12 @@ BEGIN
     ELSE
       -- Never infer a model from a course title or silently replace existing
       -- school_subjects choices. Use the associated preset and exact grade.
+      IF p_model IS NOT NULL THEN
+        IF nullif(btrim(v_preset),'') IS NOT NULL THEN RAISE EXCEPTION 'CURRICULO_CHANGED' USING ERRCODE='40001'; END IF;
+        IF length(p_model) NOT BETWEEN 1 AND 128 OR NOT EXISTS(SELECT 1 FROM public.curriculum_presets cp WHERE cp.id=p_model)
+        THEN RAISE EXCEPTION 'CURRICULO_MODELO_INVALIDO' USING ERRCODE='23514'; END IF;
+        v_preset:=p_model;
+      END IF;
       IF nullif(btrim(v_preset),'') IS NULL THEN RAISE EXCEPTION 'CURRICULO_MODELO_NECESSARIO' USING ERRCODE='23514'; END IF;
       SELECT jsonb_agg(to_jsonb(x) ORDER BY x.norm,x.preset_subject_id) INTO v_seed FROM (
         SELECT ps.id AS preset_subject_id, btrim(coalesce(nullif(ss.custom_name,''),ps.name)) AS nome,
@@ -514,6 +523,12 @@ BEGIN
   RETURN jsonb_build_object('draftCurriculoId',v_draft,'anoLetivoId',v_year,'createdDraft',true,'source',v_mode,'version',v_version);
 END;
 $function$;
+
+CREATE OR REPLACE FUNCTION public.curriculo_ensure_editable_class(p_escola_id uuid,p_curso_id uuid,p_classe_id uuid,p_ano_letivo_id uuid DEFAULT NULL::uuid)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=''
+AS $$ SELECT public.curriculo_ensure_editable_class(p_escola_id,p_curso_id,p_classe_id,p_ano_letivo_id,NULL::text) $$;
+REVOKE ALL ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_ensure_editable_class(uuid,uuid,uuid,uuid,text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.curriculo_publish_atomic_v2(p_escola_id uuid, p_curso_id uuid, p_ano_letivo_id uuid, p_version integer, p_rebuild_turmas boolean, p_classe_id uuid)
  RETURNS TABLE(ok boolean, message text, published_curriculo_id uuid, previous_published_curriculo_id uuid, pendencias jsonb, pendencias_count integer, sync_summary jsonb)

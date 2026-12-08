@@ -94,3 +94,7 @@ ALTER TABLE public.curriculum_preset_subjects ADD COLUMN is_avaliavel boolean DE
 ALTER TABLE public.school_subjects ENABLE ROW LEVEL SECURITY;
 CREATE POLICY fixture_school_subject_read ON public.school_subjects FOR SELECT TO authenticated USING(escola_id=public.current_tenant_escola_id());
 GRANT SELECT ON public.school_subjects TO authenticated;
+
+ALTER TABLE public.curriculum_presets ENABLE ROW LEVEL SECURITY;
+CREATE POLICY fixture_preset_catalogue_read ON public.curriculum_presets FOR SELECT TO authenticated USING(true);
+GRANT SELECT ON public.curriculum_presets TO authenticated;
