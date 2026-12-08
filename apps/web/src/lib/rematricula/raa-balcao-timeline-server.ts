@@ -1,3 +1,4 @@
+import { readAnnualMedCalendarProfiles, selectAnnualMedEvents, type AnnualMedCourse } from "@/lib/academic-calendar/annual-med-profile-reader";
 import { selectApplicableCalendarRecords, selectApplicablePeriods, summarizeRaaBalcaoTimeline, type RaaBalcaoTimeline } from "@/lib/rematricula/raa-balcao-timeline";
 
 /**
@@ -14,15 +15,26 @@ export async function loadRaaBalcaoAcademicTimeline(
   try {
     if (matriculaOrigem.session_id && matriculaOrigem.turma_id) {
       const { data: sourceClass, error: sourceClassError } = await supabase.from("turmas")
-        .select("curso_id").eq("escola_id", escolaId)
+        .select("curso_id,ano_letivo,classe_num,is_classe_exame,session_id").eq("escola_id", escolaId)
         .eq("id", matriculaOrigem.turma_id).maybeSingle();
       // Never present another course's timetable when the source offer is unknown.
-      if (sourceClassError || !sourceClass?.curso_id) return null;
-      const { data: sourceOfferings, error: sourceOfferingsError } = await supabase
-        .from("school_education_offerings").select("id")
-        .eq("escola_id", escolaId).eq("course_id", sourceClass.curso_id).limit(2);
-      if (sourceOfferingsError || sourceOfferings?.length !== 1) return null;
-      const sourceOfferingId: string = sourceOfferings[0].id;
+      if (sourceClassError || !sourceClass?.curso_id || sourceClass.session_id!==matriculaOrigem.session_id) return null;
+      let annualProfile:AnnualMedCourse|undefined;
+      let sourceOfferingId:string;
+      if(Number(sourceClass.ano_letivo)>=2026){
+        annualProfile=(await readAnnualMedCalendarProfiles(supabase,{
+          escolaId,anoLetivoId:matriculaOrigem.session_id,yearBase:Number(sourceClass.ano_letivo),
+          cursoIds:[sourceClass.curso_id],
+        })).get(sourceClass.curso_id);
+        if(!annualProfile)return null;
+        sourceOfferingId=annualProfile.offering_id;
+      }else{
+        const {data:sourceOfferings,error:sourceOfferingsError}=await supabase
+          .from("school_education_offerings").select("id")
+          .eq("escola_id",escolaId).eq("course_id",sourceClass.curso_id).limit(2);
+        if(sourceOfferingsError||sourceOfferings?.length!==1)return null;
+        sourceOfferingId=sourceOfferings[0].id;
+      }
       const offeringScope = sourceOfferingId
         ? "offering_id.is.null,offering_id.eq." + sourceOfferingId : "offering_id.is.null";
       const [periodsResult, eventsResult, examsResult, pautasResult, petitionsResult] = await Promise.all([
@@ -31,7 +43,7 @@ export async function loadRaaBalcaoAcademicTimeline(
           .eq("escola_id", escolaId).eq("ano_letivo_id", matriculaOrigem.session_id)
           .or(offeringScope).limit(100),
         supabase.from("calendario_eventos")
-          .select("tipo,nome,data_inicio,data_fim,offering_id,source_item_id")
+          .select("id,tipo,nome,data_inicio,data_fim,offering_id,source_item_id,source_template_id,source_version")
           .eq("escola_id", escolaId).eq("ano_letivo_id", matriculaOrigem.session_id)
           .or(offeringScope)
           .in("tipo", ["PROVA_TRIMESTRAL", "EXAME_NACIONAL", "EXAME_ORAL", "EXAME_ESCRITO", "EXAME_EXTRAORDINARIO", "PUBLICACAO_PAUTA", "CONSELHO_CLASSE"])
@@ -52,7 +64,7 @@ export async function loadRaaBalcaoAcademicTimeline(
         && (periodsResult.data?.length ?? 0) < 100
         && (eventsResult.data?.length ?? 0) < 300) {
         type PeriodRecord = { id: string; tipo: string; numero: number; data_inicio: string; data_fim: string; offering_id: string | null };
-        type EventRecord = { tipo: string; nome: string | null; data_inicio: string; data_fim: string; offering_id: string | null; source_item_id: string | null };
+        type EventRecord = { id:string; tipo: string; nome: string; data_inicio: string; data_fim: string; offering_id: string | null; source_item_id: string | null; source_template_id:string|null;source_version:string|null };
         const sessoes = examsResult.data ?? [];
         const { data: resultados, error: resultsError } = sessoes.length
           ? await supabase.from("exame_resultados")
@@ -64,7 +76,7 @@ export async function loadRaaBalcaoAcademicTimeline(
           academicTimeline = summarizeRaaBalcaoTimeline({
             hoje: new Date().toLocaleDateString("sv-SE", { timeZone: "Africa/Luanda" }),
             periodos: selectApplicablePeriods((periodsResult.data ?? []) as PeriodRecord[], sourceOfferingId),
-            eventos: selectApplicableCalendarRecords((eventsResult.data ?? []) as EventRecord[], sourceOfferingId),
+            eventos: selectApplicableCalendarRecords(annualProfile ? selectAnnualMedEvents((eventsResult.data ?? []) as EventRecord[],annualProfile,sourceClass.classe_num==null?null:String(sourceClass.classe_num),sourceClass.is_classe_exame===true) : (eventsResult.data ?? []) as EventRecord[], sourceOfferingId),
             sessoes,
             resultados: resultados ?? [],
             pautas: pautasResult.data ?? [],

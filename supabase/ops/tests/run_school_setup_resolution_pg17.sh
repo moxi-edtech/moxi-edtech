@@ -16,7 +16,8 @@ for file,name,tag in [
  ('20271109030000_balcao_notas_historicas_individuais.sql','public.block_notas_after_lock_date','$function$'),
  ('20271109030000_balcao_notas_historicas_individuais.sql','public.guard_notas_when_turma_fechada','$function$'),
  ('20271109030000_balcao_notas_historicas_individuais.sql','public.guard_avaliacoes_when_turma_fechada','$function$'),
- ('20260301000000_harden_rpc_guards_and_boletim_refresh.sql','public.fechar_periodo_academico','$$')
+ ('20260301000000_harden_rpc_guards_and_boletim_refresh.sql','public.fechar_periodo_academico','$$'),
+ ('20271029235910_lifecycle_persisted_status_contract_v3.sql','public.finalizar_matricula_blindada','$function$')
 ]:
  s=(m/file).read_text(); a=s.index('CREATE OR REPLACE FUNCTION '+name+'('); b=s.index('AS '+tag,a)+len('AS '+tag); e=s.index(tag+';',b); print(s[a:e+len(tag)+1])
 print("REVOKE EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) TO authenticated;")

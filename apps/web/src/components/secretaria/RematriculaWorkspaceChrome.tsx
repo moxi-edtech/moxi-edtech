@@ -205,7 +205,7 @@ export function RematriculaWorkspaceHeader({
               <p><span className="font-medium text-foreground">Provas:</span> {provaLabel(timeline)}</p>
             )}
             {(timeline.pautaFinalPublicada || timeline.publicacaoPautaPrevistaEm) && (
-              <p><span className="font-medium text-foreground">Pauta:</span> {timeline.pautaFinalPublicada
+              <p><span className="font-medium text-foreground">{timeline.pautaFinalPublicada ? "Pauta final:" : "Próxima publicação no calendário:"}</span> {timeline.pautaFinalPublicada
                 ? "Publicada" : "Prevista para " + formatAcademicDate(timeline.publicacaoPautaPrevistaEm!)}</p>
             )}
             {(timeline.exames !== "sem_sessao" || (timeline.pedidosReapreciacao ?? 0) > 0) && (

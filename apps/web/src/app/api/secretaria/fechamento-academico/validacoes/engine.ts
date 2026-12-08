@@ -1,3 +1,4 @@
+import { readAnnualMedCalendarProfiles } from "@/lib/academic-calendar/annual-med-profile-reader";
 import { effectiveGradeDeadline, gradePeriodState } from "@/lib/academico/grade-period-context";
 import { randomUUID } from "crypto";
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
@@ -35,11 +36,22 @@ export async function executarValidacoesFechamento(params: {
   const chosenPeriod = acao === "fechar_trimestre"
     ? requireVerifiedTrimester(verifiedPeriods, { id: periodoLetivoId })
     : null;
-  let turmaIds = params.turmaIds ?? [];
-
-  if (turmaIds.length === 0) {
-    const { data: turmas } = await supabase.from("turmas").select("id").eq("escola_id", escolaId).eq("ano_letivo", anoNumero);
-    turmaIds = (turmas ?? []).map((t: any) => String(t.id));
+  const requested=[...new Set(params.turmaIds??[])];
+  let turmaQuery=supabase.from("turmas").select("id,curso_id",{count:"exact"}).eq("escola_id",escolaId)
+    .eq("session_id",anoLetivoId).eq("ano_letivo_id",anoLetivoId);
+  if(requested.length)turmaQuery=turmaQuery.in("id",requested);
+  const {data:turmas,error:turmasError,count:turmasCount}=await turmaQuery.limit(1000);
+  if(turmasError||turmasCount!==(turmas??[]).length||(requested.length&&requested.length!==(turmas??[]).length))
+    throw new CanonicalPeriodReadError("Não foi possível confirmar todas as turmas do ano lectivo.");
+  const turmaIds=(turmas??[]).map((t:{id:string})=>t.id);
+  if(anoNumero>=2026){
+    if((turmas??[]).some((t:{curso_id:string|null})=>!t.curso_id))throw new CanonicalPeriodReadError("Existe uma turma sem curso oficial associado.");
+    const cursoIds=[...new Set<string>((turmas??[]).map((t:{curso_id:string})=>t.curso_id))];
+    try {
+      await readAnnualMedCalendarProfiles(supabase,{escolaId,anoLetivoId,yearBase:anoNumero,cursoIds,includeActivities:false});
+    } catch {
+      throw new CanonicalPeriodReadError("Não foi possível confirmar o perfil oficial das turmas para este ano lectivo.");
+    }
   }
 
   const pendencias: PendenciaFechamento[] = [];
@@ -79,7 +91,7 @@ export async function executarValidacoesFechamento(params: {
       .select("id,aluno_id,status,turma_id")
       .eq("escola_id", escolaId)
       .eq("turma_id", turmaId)
-      .eq("ano_letivo", anoNumero);
+      .eq("ano_letivo", anoNumero).eq("session_id",anoLetivoId);
 
     const turmaMatriculas = matriculas ?? [];
     const ativos = turmaMatriculas.filter((m: any) => ["ativo", "ativa", "active"].includes(String(m.status || "").toLowerCase()));

@@ -1251,6 +1251,43 @@ $window$;
 REVOKE ALL ON FUNCTION public.academic_grade_window_state(date,date,timestamptz,timestamptz) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.academic_grade_window_state(date,date,timestamptz,timestamptz) TO authenticated,service_role;
 
+-- Resolve the exact annual binding for an official class. This verifies
+-- provenance only: an activity date is not permission to launch or close grades.
+-- Private, invoker, called by the already-authorized canonical writers.
+CREATE FUNCTION internal.med_class_profile_id(p_school uuid,p_class uuid,p_year uuid,p_period uuid DEFAULT NULL)
+RETURNS uuid LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $med$
+  SELECT (array_agg(ct.id ORDER BY o.id))[1]
+  FROM public.turmas t
+  JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=t.escola_id
+  JOIN public.school_education_offerings o ON o.escola_id=t.escola_id AND o.course_id=t.curso_id
+  LEFT JOIN public.school_offering_med_year_profiles m ON m.escola_id=t.escola_id AND m.offering_id=o.id AND m.ano_letivo_id=y.id
+  LEFT JOIN public.calendario_templates ct ON ct.id=m.calendar_profile_id
+  LEFT JOIN public.calendarios_oficiais_anos c ON c.ano_base=y.ano
+  WHERE t.id=p_class AND t.escola_id=p_school AND t.session_id=p_year
+    AND t.ano_letivo_id=t.session_id AND t.ano_letivo=y.ano AND y.ano>=2026
+    AND ((y.ativo IS TRUE AND o.status='active') OR (y.ativo IS FALSE AND m.offering_id IS NOT NULL))
+  HAVING count(*)=1 AND bool_and(coalesce(
+    ct.ano_base=y.ano AND ct.calendario_canonico_ano=y.ano AND ct.subsistema=o.education_subsystem
+    AND ct.is_oficial AND ct.estado='PUBLICADO' AND c.estado='PUBLICADO'
+    AND ct.versao_documento=c.versao_documento AND ct.data_inicio=c.data_inicio AND ct.data_fim=c.data_fim
+    AND y.data_inicio=c.data_inicio AND y.data_fim=c.data_fim
+    AND (p_period IS NULL OR EXISTS(
+      SELECT 1 FROM public.periodos_letivos p
+      JOIN public.calendario_templates source ON source.id=p.source_template_id
+      JOIN public.calendario_template_items si ON si.id=p.source_item_id AND si.template_id=source.id
+      JOIN public.calendario_template_items pi ON pi.template_id=ct.id AND pi.tipo::text='PERIODO_LETIVO' AND pi.numero=p.numero
+      WHERE p.id=p_period AND p.escola_id=p_school AND p.ano_letivo_id=p_year AND p.tipo::text='TRIMESTRE'
+        AND p.offering_id IS NULL AND p.numero BETWEEN 1 AND 3
+        AND source.ano_base=y.ano AND source.calendario_canonico_ano=y.ano AND source.is_oficial AND source.estado='PUBLICADO'
+        AND source.versao_documento=c.versao_documento AND p.source_version=c.versao_documento
+        AND source.data_inicio=c.data_inicio AND source.data_fim=c.data_fim
+        AND si.tipo::text='PERIODO_LETIVO' AND si.numero=p.numero AND si.data_inicio=p.data_inicio AND si.data_fim=p.data_fim
+        AND si.peso IS NOT DISTINCT FROM p.peso
+        AND pi.data_inicio=p.data_inicio AND pi.data_fim=p.data_fim AND pi.peso IS NOT DISTINCT FROM p.peso
+    )),false));
+$med$;
+REVOKE ALL ON FUNCTION internal.med_class_profile_id(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Transform the actual installed bodies, preserving existing search paths,
 -- ACL, role checks, historical RAA and narrow Curtume documentary exceptions.
 -- Only the known predecessor or the reviewed documentary successor is accepted.
@@ -1276,11 +1313,90 @@ BEGIN
     SELECT 1 FROM public.school_education_offerings o WHERE o.id=v.period_offering
       AND o.escola_id=NEW.escola_id AND o.course_id=v.turma_course
   )) THEN RAISE EXCEPTION 'ACADEMIC_PERIOD_SCOPE_MISMATCH' USING ERRCODE='23514'; END IF;
+  IF v.turma_year>=2026 AND internal.med_class_profile_id(NEW.escola_id,v.turma_id,v.turma_year_id,v.period_id) IS NULL THEN
+    RAISE EXCEPTION 'ACADEMIC_MED_PROFILE_NOT_RECONCILED' USING ERRCODE='23514';
+  END IF;
   IF v.turma_year >= 2026 AND ($scope$);
    END IF;
    EXECUTE def;
  END LOOP;
 END $consumers$;
+
+-- Assessment guard: keep audited historical/documentary exceptions and the
+-- existing lock logic. Only reconcile the official class/period identity.
+DO $assessment$
+DECLARE f regprocedure:='public.guard_avaliacoes_when_turma_fechada()'::regprocedure; body text; def text;
+BEGIN
+ SELECT prosrc,pg_get_functiondef(oid) INTO STRICT body,def FROM pg_proc WHERE oid=f;
+ IF md5(body) NOT IN ('b61c8ddb77c23b78a9b10567d66bc4bf','8fd9ecaf259609599c00926086a9f313')
+   OR position('  SELECT status_fecho INTO v_status FROM public.turmas WHERE id = v_turma_id;' in body)=0
+ THEN RAISE EXCEPTION 'ACADEMIC_ASSESSMENT_PROFILE_CONSUMER_DRIFT'; END IF;
+ def:=replace(def,'  SELECT status_fecho INTO v_status FROM public.turmas WHERE id = v_turma_id;',$profile$
+  IF NEW.ano_letivo>=2026 AND NEW.periodo_letivo_id IS NOT NULL AND NOT EXISTS(
+    SELECT 1 FROM public.turmas t WHERE t.id=v_turma_id AND t.escola_id=NEW.escola_id AND t.ano_letivo=NEW.ano_letivo
+      AND internal.med_class_profile_id(NEW.escola_id,t.id,t.session_id,NEW.periodo_letivo_id) IS NOT NULL
+  ) THEN RAISE EXCEPTION 'ACADEMIC_MED_PROFILE_NOT_RECONCILED' USING ERRCODE='23514'; END IF;
+  SELECT status_fecho INTO v_status FROM public.turmas WHERE id = v_turma_id;$profile$);
+ EXECUTE def;
+END $assessment$;
+
+-- The annual outcome remains under GradeEngine and RAA. Check the source
+-- profile only in ordinary academic finalisation, never manual withdrawal
+-- or transfer, and never substitute an examination date for the result.
+DO $annual$
+DECLARE f regprocedure:='public.finalizar_matricula_blindada(uuid,uuid,text,boolean,text)'::regprocedure; body text; def text;
+BEGIN
+ SELECT prosrc,pg_get_functiondef(oid) INTO STRICT body,def FROM pg_proc WHERE oid=f;
+ IF md5(body)<>'5122ea8adfddc5b8101edf723072d7c8' THEN RAISE EXCEPTION 'ACADEMIC_ANNUAL_CONSUMER_DRIFT'; END IF;
+ def:=replace(def,'    v_grade := public.gradeengine_calcular_situacao(p_matricula_id);',$profile$
+    IF v_matricula.ano_letivo>=2026 AND internal.med_class_profile_id(v_escola_id,v_matricula.turma_id,v_matricula.session_id,NULL) IS NULL THEN
+      RAISE EXCEPTION 'ACADEMIC_MED_PROFILE_NOT_RECONCILED' USING ERRCODE='23514';
+    END IF;
+    v_grade := public.gradeengine_calcular_situacao(p_matricula_id);$profile$);
+ EXECUTE def;
+END $annual$;
+
+-- Pauta reservation/conclusion use exact class/year/profile provenance.
+-- No extra public RPC, no clock gate, and existing publication tokens,
+-- evidence, completeness and idempotence remain the authority.
+CREATE FUNCTION internal.guard_med_publication_profile()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $pub$
+DECLARE v_class uuid; v_year uuid; v_base int;
+BEGIN
+ IF TG_TABLE_NAME='pautas_oficiais' THEN
+   IF NEW.status NOT IN ('PROCESSING','SUCCESS') THEN RETURN NEW; END IF;
+   IF TG_OP='UPDATE' AND NEW.status='SUCCESS' AND OLD.status='SUCCESS'
+      AND NEW.turma_id IS NOT DISTINCT FROM OLD.turma_id
+      AND NEW.periodo_letivo_id IS NOT DISTINCT FROM OLD.periodo_letivo_id
+      AND NEW.escola_id IS NOT DISTINCT FROM OLD.escola_id
+      AND NEW.pdf_path IS NOT DISTINCT FROM OLD.pdf_path AND NEW.generated_at IS NOT DISTINCT FROM OLD.generated_at THEN RETURN NEW; END IF;
+   -- Restoring the previous official PDF after a failed render must not
+   -- destroy evidence or strand a claim; a new success changes generated_at.
+   IF TG_OP='UPDATE' AND NEW.status='SUCCESS' AND OLD.status='PROCESSING'
+      AND nullif(OLD.pdf_path,'') IS NOT NULL AND OLD.generated_at IS NOT NULL
+      AND NEW.pdf_path IS NOT DISTINCT FROM OLD.pdf_path
+      AND NEW.generated_at IS NOT DISTINCT FROM OLD.generated_at
+      AND NEW.turma_id IS NOT DISTINCT FROM OLD.turma_id
+      AND NEW.periodo_letivo_id IS NOT DISTINCT FROM OLD.periodo_letivo_id
+      AND NEW.escola_id IS NOT DISTINCT FROM OLD.escola_id THEN RETURN NEW; END IF;
+   v_class:=NEW.turma_id;
+ ELSE
+   SELECT td.turma_id INTO v_class FROM public.turma_disciplinas td WHERE td.id=NEW.turma_disciplina_id AND td.escola_id=NEW.escola_id;
+ END IF;
+ SELECT t.session_id,t.ano_letivo INTO v_year,v_base FROM public.turmas t WHERE t.id=v_class AND t.escola_id=NEW.escola_id;
+ IF (v_base>=2026 OR EXISTS(SELECT 1 FROM public.periodos_letivos p JOIN public.anos_letivos y ON y.id=p.ano_letivo_id AND y.escola_id=p.escola_id WHERE p.id=NEW.periodo_letivo_id AND y.ano>=2026))
+   AND (NEW.periodo_letivo_id IS NULL OR internal.med_class_profile_id(NEW.escola_id,v_class,v_year,NEW.periodo_letivo_id) IS NULL) THEN
+   RAISE EXCEPTION 'ACADEMIC_MED_PROFILE_NOT_RECONCILED' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END $pub$;
+REVOKE ALL ON FUNCTION internal.guard_med_publication_profile() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER trg_guard_med_pauta_profile
+ BEFORE INSERT OR UPDATE OF status,periodo_letivo_id,turma_id,escola_id,pdf_path,generated_at ON public.pautas_oficiais
+ FOR EACH ROW EXECUTE FUNCTION internal.guard_med_publication_profile();
+CREATE TRIGGER trg_guard_med_pauta_conclusion_profile
+ BEFORE INSERT OR UPDATE OF turma_disciplina_id,periodo_letivo_id,escola_id ON public.pauta_conclusoes
+ FOR EACH ROW EXECUTE FUNCTION internal.guard_med_publication_profile();
 
 -- Closure of one class must not rewrite the shared school deadline.
 -- Retain invoker/RLS and original authority. The ordinary grade window must
@@ -1324,5 +1440,39 @@ $old$,'');
  def:=replace(def,'Período fechado para frequências e notas.','Frequências consolidadas após o prazo efectivo de notas.');
  EXECUTE def;
 END $closure$;
+-- Annual bindings are read-only. Portal readers may see only the offering
+-- of their own enrolment or their canonical teaching/director assignment.
+-- Existing staff policy is unchanged; no service-role client is introduced.
+CREATE POLICY annual_med_portal_reader ON public.school_offering_med_year_profiles
+FOR SELECT TO authenticated USING (
+  escola_id=(SELECT public.current_tenant_escola_id())
+  AND (SELECT auth.uid()) IS NOT NULL
+  AND (SELECT public.klasse_auth_session_live()) IS TRUE
+  AND EXISTS (
+    SELECT 1 FROM public.school_education_offerings o
+    JOIN public.turmas t ON t.escola_id=o.escola_id AND t.curso_id=o.course_id
+    WHERE o.id=school_offering_med_year_profiles.offering_id
+      AND o.escola_id=school_offering_med_year_profiles.escola_id
+      AND t.session_id=school_offering_med_year_profiles.ano_letivo_id
+      AND t.ano_letivo_id=t.session_id
+      AND (
+        EXISTS(SELECT 1 FROM public.matriculas m
+          JOIN public.anos_letivos y ON y.id=m.session_id AND y.escola_id=m.escola_id
+          WHERE m.escola_id=t.escola_id AND m.turma_id=t.id AND m.session_id=t.session_id
+            AND (m.ativo IS TRUE OR y.ativo IS FALSE)
+            AND public.portal_user_can_access_aluno(m.aluno_id))
+        OR EXISTS(SELECT 1 FROM public.professores p
+          WHERE p.escola_id=t.escola_id AND p.profile_id=(SELECT auth.uid())
+          AND (t.diretor_turma_id=p.id OR EXISTS(
+            SELECT 1 FROM public.turma_disciplinas td
+            JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
+            JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id
+            WHERE td.escola_id=t.escola_id AND td.turma_id=t.id AND td.professor_id=p.id
+              AND cm.ativo IS TRUE AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
+              AND cc.ano_letivo_id=t.session_id AND cc.status='published'
+          )))
+      )
+  )
+);
 NOTIFY pgrst,'reload schema';
 COMMIT;
