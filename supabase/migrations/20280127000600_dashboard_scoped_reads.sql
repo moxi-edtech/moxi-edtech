@@ -69,7 +69,8 @@ WITH (security_invoker=true) AS
 CREATE FUNCTION public.klasse_dashboard_core_v1(p_escola_id uuid)
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
 BEGIN
- IF auth.uid() IS NULL OR NOT coalesce(public.has_access_to_escola_fast(p_escola_id),false) THEN
+ IF auth.uid() IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false)
+    OR NOT coalesce(public.has_access_to_escola_fast(p_escola_id),false) THEN
   RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE='42501';
  END IF;
  RETURN jsonb_build_object(

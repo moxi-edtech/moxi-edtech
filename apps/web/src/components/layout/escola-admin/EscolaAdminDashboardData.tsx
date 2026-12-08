@@ -224,9 +224,6 @@ export default async function EscolaAdminDashboardData({
       pagamentosRecentesRes,
       estadoVitalRes,
       avisosRes,
-      whatsappProviderRes,
-      whatsappFailedCountRes,
-      metricasAcessoRes,
     ] = await Promise.all([
       (s as any).rpc("klasse_dashboard_core_v1", { p_escola_id: validId }),
 
@@ -328,18 +325,6 @@ export default async function EscolaAdminDashboardData({
         .order("created_at", { ascending: false })
         .limit(5),
 
-      s.from("school_notification_providers")
-        .select("status, session_name")
-        .eq("school_id", validId)
-        .eq("provider_type", "whatsapp_waha")
-        .maybeSingle(),
-
-      s.from("communication_outbox")
-        .select("id", { count: "exact", head: true })
-        .eq("school_id", validId)
-        .eq("status", "failed"),
-
-      s.rpc("get_metricas_acesso_alunos", { p_escola_id: validId }),
     ]);
 
     const criticalReadErrors = [coreResult.error, anoLetivoResult.error, financeiroKpiResult.error,
@@ -614,24 +599,6 @@ export default async function EscolaAdminDashboardData({
       resumo: aviso.resumo?.trim() || undefined,
       tipo: resolveAvisoTipo(aviso.origem),
     }));
-
-    const whatsappProvider = whatsappProviderRes?.data
-      ? {
-          status: whatsappProviderRes.data.status,
-          sessionNameMasked: whatsappProviderRes.data.session_name ? `${whatsappProviderRes.data.session_name.slice(0, 3)}***` : null,
-        }
-      : null;
-    const whatsappFailedCount = Number(whatsappFailedCountRes?.count ?? 0);
-    const rawMetricas = metricasAcessoRes?.data;
-    const metricasAcessoData = Array.isArray(rawMetricas) ? rawMetricas[0] : rawMetricas;
-    const metricasAcesso = metricasAcessoData
-      ? {
-          total_alunos: Number(metricasAcessoData.total_alunos ?? 0),
-          acesso_liberado: Number(metricasAcessoData.acesso_liberado ?? 0),
-          sem_acesso: Number(metricasAcessoData.sem_acesso ?? 0),
-          enviados_whatsapp: Number(metricasAcessoData.enviados_whatsapp ?? 0),
-        }
-      : null;
 
     return (
       <EscolaAdminDashboardContent

@@ -92,6 +92,12 @@ DO $$ DECLARE r record; actual jsonb; v jsonb; BEGIN
  PERFORM public.klasse_dashboard_core_v1('10000000-0000-0000-0000-000000000002');
  RAISE EXCEPTION 'FAIL cross tenant';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.fixture_snapshot('revoked','30000000-0000-0000-0000-000000000004');
+ BEGIN
+ PERFORM public.klasse_dashboard_core_v1('10000000-0000-0000-0000-000000000001');
+ RAISE EXCEPTION 'FAIL revoked RPC access';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM public.fixture_snapshot('admin','30000000-0000-0000-0000-000000000004');
  RAISE NOTICE 'OK: parity for six profiles, live session restriction and scoped RPC';
 END $$;
 EXPLAIN (ANALYZE,BUFFERS) SELECT * FROM public.vw_mensalidades_operacional_status_ano_ativo WHERE escola_id='10000000-0000-0000-0000-000000000001';
