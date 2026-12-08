@@ -7,7 +7,7 @@ export type DirectedClass = { id: string; nome: string; turno: string | null; sa
 type DirectionState =
   | { status: "loading" }
   | { status: "error" }
-  | { status: "ready"; items: DirectedClass[]; anoLetivo: string };
+  | { status: "ready"; items: DirectedClass[]; anoLetivo: string; anoLetivoId: string };
 const loading: DirectionState = { status: "loading" };
 const DirectionContext = createContext<{ state: DirectionState; reload: () => void }>({ state: loading, reload: () => {} });
 
@@ -40,9 +40,9 @@ export function ProfessorDirectionProvider({ escola, children }: { escola: strin
         });
         const data = await response.json();
         if (controller.signal.aborted) return;
-        if (!response.ok || !data.ok || data.actorId !== actor || !Array.isArray(data.items))
+        if (!response.ok || !data.ok || data.actorId !== actor || !Array.isArray(data.items) || typeof data.anoLetivoId !== "string")
           throw new Error("Direcção indisponível");
-        setResult({ scope, revision, state: { status: "ready", items: data.items, anoLetivo: data.anoLetivo } });
+        setResult({ scope, revision, state: { status: "ready", items: data.items, anoLetivo: data.anoLetivo, anoLetivoId: data.anoLetivoId } });
       } catch {
         if (!controller.signal.aborted) setResult({ scope, revision, state: { status: "error" } });
       }
