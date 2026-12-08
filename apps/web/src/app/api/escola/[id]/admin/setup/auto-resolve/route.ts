@@ -1,13 +1,12 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { supabaseServerTyped } from '@/lib/supabaseServer';
-import { assertEscolaAccessAndPermissions } from '@/lib/api/assertEscolaAccessAndPermissions';
-import { PAPEL_GROUP_ESCOLA_ADMIN_SETUP } from '@/lib/permissions';
 import type { Database } from '~types/supabase';
 import {
   buildBaseHorariosPayload,
   type PreparedBaseHorarios,
 } from '@/lib/horarios/buildBaseHorariosPayload';
+import { authenticateSetupRequest, resolveSetupAccess } from '@/lib/api/setupAccess';
 import { instrumentSupabaseClient, withRequestTelemetry } from '@/lib/perf/requestTelemetry';
 
 export const dynamic = 'force-dynamic';
@@ -31,26 +30,16 @@ export const POST = withRequestTelemetry<RouteContext>(
     const supabase = instrumentSupabaseClient(await supabaseServerTyped<Database>(), telemetry);
 
     telemetry.count('auth');
-    const auth = await telemetry.measure('auth', async (): Promise<{ response: Response } | { user: { id: string } }> => {
-      const { data: { user } } = await supabase.auth.getUser();
-      return user ? { user } : { response: NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 }) };
-    });
-    if ('response' in auth) return auth.response;
+    const auth = await telemetry.measure('auth', () => authenticateSetupRequest(supabase));
+    if (!auth.ok) return auth.response;
 
-    const access = await telemetry.measure('access', async (): Promise<{ response: Response } | { escolaId: string }> => {
-      const result = await assertEscolaAccessAndPermissions({
-        client: supabase as any,
-        userId: auth.user.id,
-        requestedEscolaId,
-        allowedPapels: PAPEL_GROUP_ESCOLA_ADMIN_SETUP,
-        route: '/api/escola/[id]/admin/setup/auto-resolve',
-      });
-      if (!result.ok) {
-        return { response: NextResponse.json({ ok: false, error: result.error, code: result.code }, { status: result.status }) };
-      }
-      return { escolaId: result.escolaId };
-    });
-    if ('response' in access) return access.response;
+    const access = await telemetry.measure('access', () => resolveSetupAccess({
+      supabase,
+      user: auth.user,
+      requestedEscolaId,
+      route: '/api/escola/[id]/admin/setup/auto-resolve',
+    }));
+    if (!access.ok) return access.response;
     const escolaId = access.escolaId;
 
     const body = await req.json().catch(() => ({}));
