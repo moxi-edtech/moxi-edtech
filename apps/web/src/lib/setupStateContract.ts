@@ -75,6 +75,7 @@ export type SetupResolutionSnapshot = {
   official_profiles?: SetupMedProfile[];
   financial_start?: SetupFinancialStartTarget[];
   teachers?:SetupTeacherSnapshot;
+  timetables?:{id:string;nome:string|null;turno:string|null;disciplinas:number;status:"sem_horario"|"rascunho"|"publicado"|"publicacao_por_rever";slots_ok:boolean}[];
   academic_followups?:SetupBlocker[];
   assessment_realization_pending?:number;
 };

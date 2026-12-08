@@ -39,3 +39,7 @@ CREATE FUNCTION public.gerar_historico_anual(uuid) RETURNS void LANGUAGE sql AS 
 ALTER TABLE public.turmas ADD COLUMN nome text, ADD COLUMN status_validacao text DEFAULT 'ativo';
 ALTER TABLE public.curso_matriz ADD COLUMN disciplina_id uuid;
 CREATE TABLE public.turma_disciplinas_professores(escola_id uuid,turma_id uuid,disciplina_id uuid,professor_id uuid);
+
+ALTER TABLE public.turmas ADD COLUMN turno text DEFAULT 'M';
+ALTER TABLE public.horario_slots ADD COLUMN turno_id text,ADD COLUMN dia_semana integer,ADD COLUMN inicio time,ADD COLUMN fim time,ADD COLUMN is_intervalo boolean;
+ALTER TABLE public.quadro_horarios ADD COLUMN turma_id uuid;

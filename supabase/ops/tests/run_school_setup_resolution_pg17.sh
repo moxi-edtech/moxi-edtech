@@ -35,6 +35,14 @@ s=Path('supabase/migrations/20261119155654_calendario_avaliacoes_turma_ativa_202
 print(s[s.index('CREATE OR REPLACE FUNCTION'):])
 PY_CALENDAR
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assessment_fixture.sql
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_timetable_fixture.sql
+python3 - <<'PY_TIMETABLE' | psql -X -v ON_ERROR_STOP=1
+from pathlib import Path
+s=Path('supabase/migrations/20271204031100_horarios_publication_guard.sql').read_text()
+for name in ['horario_guard_row_lock','publish_horario_versao','upsert_quadro_horarios_versao_atomic','horario_assert_writer']:
+ if name=='horario_assert_writer':s=Path('supabase/migrations/20280127000200_setup_timetable_live_session_guard.sql').read_text()
+ a=s.index('CREATE OR REPLACE FUNCTION public.'+name+'('); b=s.index('AS $$',a); e=s.index('$$;',b+5); print(s[a:e+3])
+PY_TIMETABLE
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assertions.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_deadlines.sql
@@ -45,3 +53,5 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_pr
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assessment_assertions.sql
 
 python3 supabase/ops/tests/school_setup_resolution_pg17_assessment_concurrency.py
+
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_timetable_assertions.sql

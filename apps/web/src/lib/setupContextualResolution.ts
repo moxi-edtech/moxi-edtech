@@ -1,6 +1,8 @@
-export type ResolutionKind = "prices" | "financial-start" | "teachers" | "banking" | "evaluation" | "assessment-realization" | "calendar" | "curriculum" | "academic";
+export type ResolutionKind = "prices" | "financial-start" | "teachers" | "timetables" | "banking" | "evaluation" | "assessment-realization" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
   switch (code) {
+    case "HORARIOS_SLOTS_MISSING":
+    case "HORARIOS_PUBLISH_MISSING": return "timetables";
     case "TEAM_TEACHERS_MISSING":
     case "TEAM_TEACHER_CONSISTENCY":
     case "TEACHER_ASSIGNMENTS_MISSING":

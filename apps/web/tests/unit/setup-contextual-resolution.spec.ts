@@ -9,6 +9,8 @@ test("known blockers reuse the canonical resolution workspace", () => {
   for(const code of ["TEAM_TEACHERS_MISSING","TEAM_TEACHER_CONSISTENCY","TEACHER_ASSIGNMENTS_MISSING","TEACHER_ASSIGNMENT_INCONSISTENCY"])assert.equal(contextualResolution(code),"teachers");
   assert.equal(contextualResolution("FINANCE_IBAN_MISSING"), "banking");
   assert.equal(contextualResolution("NO_AVALIACAO_MODEL"), "evaluation");
+  assert.equal(contextualResolution("HORARIOS_SLOTS_MISSING"),"timetables");
+  assert.equal(contextualResolution("HORARIOS_PUBLISH_MISSING"),"timetables");
   assert.equal(contextualResolution("ASSESSMENT_REALIZATION_PENDING"),"assessment-realization");
   assert.equal(contextualResolution("ACADEMIC_YEAR_MISSING"), "calendar");
   assert.equal(academicResolutionStep("ACADEMIC_YEAR_MISSING"), 1);

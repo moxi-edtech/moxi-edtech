@@ -111,7 +111,7 @@ test("horários: validação é anterior à criação da versão e nunca chama a
   const route=readFileSync("src/app/api/escolas/[id]/horarios/quadro/route.ts","utf8");
   const validation=route.indexOf("if (mode === 'validate') {");
   const create=route.indexOf("supabase.rpc('ensure_horario_versao'");
-  const write=route.indexOf("supabase.rpc('upsert_quadro_horarios_versao_atomic'");
+  const write=route.indexOf(".rpc('upsert_quadro_horarios_versao_atomic'");
   assert.ok(validation>=0&&create>validation&&write>create);
   assert.match(route.slice(validation,create),/return NextResponse\.json\(\{ ok: true, validated: true/);
 });
@@ -262,7 +262,17 @@ test("setup preview returns before canonical write and stale plans are rejected"
   assert.match(route,/auth\.user\.id, escolaId, normalized/);
   assert.match(route,/status:409/);
   const ui=readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusContent.tsx","utf8");
-  assert.match(ui,/preview:true/);
-  assert.match(ui,/expected_plan:plan\?\.plan/);
+  // The old bulk endpoint retains its preview contract; Sistema now opens
+  // the existing editor and never invokes the mutating prepare RPC on entry.
+  assert.doesNotMatch(ui,/auto-resolve|preview:true/);
+  const panel=readFileSync("src/components/escola/horarios/PendingTimetableResolution.tsx","utf8");
+  assert.match(panel,/<HorarioEditor[^>]*inlineContext/);
+  assert.match(panel,/pendingIds=\{editable\}/);
+  assert.match(panel,/t.status==="sem_horario"\|\|t.status==="rascunho"/);
+  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+  assert.match(editor,/inlineContext\?\{only_unpublished:true\}/);
+  const quadro=readFileSync("src/app/api/escolas/[id]/horarios/quadro/route.ts","utf8");
+  assert.match(quadro,/p_only_unpublished:true/);
+
   assert.match(ui,/Aguarda professores/);
 });

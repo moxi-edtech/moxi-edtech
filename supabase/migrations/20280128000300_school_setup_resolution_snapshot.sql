@@ -101,6 +101,37 @@ BEGIN
 END;
 $$;
 
+-- First-publication context: use the same lock and writer, not a second scheduler.
+DO $timetable_preflight$
+BEGIN
+ IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.upsert_quadro_horarios_versao_atomic(uuid,uuid,uuid,jsonb,boolean)')) IS DISTINCT FROM 'd301b15f293f9e45e9a1ffbd4a82d5d1'
+ OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.horario_assert_writer(uuid)')) IS DISTINCT FROM 'ec15a862ebb465aae4f42bcfc8bfac1c'
+ OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.horario_guard_row_lock(uuid)')) IS DISTINCT FROM 'fb14eccee36899b828dcc59c25eefb90'
+ THEN RAISE EXCEPTION 'TIMETABLE_WRITER_DRIFT'; END IF;
+END $timetable_preflight$;
+CREATE FUNCTION public.upsert_quadro_horarios_versao_atomic(
+ p_escola_id uuid,p_turma_id uuid,p_versao_id uuid,p_items jsonb,p_publish boolean,p_only_unpublished boolean
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $first_publication$
+BEGIN
+ IF p_only_unpublished IS DISTINCT FROM true THEN RAISE EXCEPTION 'HORARIO_INVALID_CONTEXT' USING ERRCODE='22023'; END IF;
+ IF auth.uid() IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false)
+ OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
+ THEN RAISE EXCEPTION 'HORARIO_UPSERT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM public.horario_assert_writer(p_escola_id);
+ PERFORM public.horario_guard_row_lock(p_escola_id);
+ IF NOT EXISTS(SELECT 1 FROM public.turmas t JOIN public.anos_letivos a
+   ON a.id=t.session_id AND a.escola_id=t.escola_id AND a.id=t.ano_letivo_id AND a.ano=t.ano_letivo
+   WHERE t.id=p_turma_id AND t.escola_id=p_escola_id AND a.ativo AND a.arquivado_em IS NULL
+   AND t.status_validacao='ativo' AND t.status_fecho='ABERTO')
+ THEN RAISE EXCEPTION 'HORARIO_STALE: turma indisponivel' USING ERRCODE='40001'; END IF;
+ IF EXISTS(SELECT 1 FROM public.horario_versoes hv WHERE hv.escola_id=p_escola_id
+   AND hv.turma_id=p_turma_id AND hv.status='publicada')
+ THEN RAISE EXCEPTION 'HORARIO_STALE: horario ja publicado' USING ERRCODE='40001'; END IF;
+ RETURN public.upsert_quadro_horarios_versao_atomic(p_escola_id,p_turma_id,p_versao_id,p_items,p_publish);
+END $first_publication$;
+REVOKE ALL ON FUNCTION public.upsert_quadro_horarios_versao_atomic(uuid,uuid,uuid,jsonb,boolean,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.upsert_quadro_horarios_versao_atomic(uuid,uuid,uuid,jsonb,boolean,boolean) TO authenticated;
+
 CREATE OR REPLACE FUNCTION klasse_private.school_operational_readiness_core(p_escola_id uuid, p_ano_letivo integer, p_include_resolution boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -143,6 +174,8 @@ DECLARE
   v_horario_required_disciplinas integer := 0;
   v_horario_required_turmas integer := 0;
   v_slots_count integer := 0;
+  v_horario_targets jsonb:='[]'::jsonb;
+  v_turnos_missing integer:=0;
   v_slots_ok boolean := false;
   v_turmas_publicadas integer := 0;
   v_horarios_publicados_ok boolean := false;
@@ -309,31 +342,7 @@ BEGIN
 
     v_precos_ok := v_precos_count > 0;
 
-    SELECT count(*)::int
-      INTO v_horario_required_disciplinas
-    FROM public.turma_disciplinas td
-    JOIN public.turmas t
-      ON t.id = td.turma_id
-     AND t.escola_id = td.escola_id
-    LEFT JOIN public.curso_matriz cm
-      ON cm.id = td.curso_matriz_id
-    WHERE td.escola_id = p_escola_id
-      AND t.ano_letivo = v_ano_letivo
-      AND coalesce(td.entra_no_horario, cm.entra_no_horario, true) = true
-      AND coalesce(td.carga_horaria_semanal, cm.carga_horaria_semanal, 0) > 0;
 
-    SELECT count(DISTINCT td.turma_id)::int
-      INTO v_horario_required_turmas
-    FROM public.turma_disciplinas td
-    JOIN public.turmas t
-      ON t.id = td.turma_id
-     AND t.escola_id = td.escola_id
-    LEFT JOIN public.curso_matriz cm
-      ON cm.id = td.curso_matriz_id
-    WHERE td.escola_id = p_escola_id
-      AND t.ano_letivo = v_ano_letivo
-      AND coalesce(td.entra_no_horario, cm.entra_no_horario, true) = true
-      AND coalesce(td.carga_horaria_semanal, cm.carga_horaria_semanal, 0) > 0;
   END IF;
 
   SELECT EXISTS (
@@ -416,34 +425,55 @@ BEGIN
   FROM public.horario_slots hs
   WHERE hs.escola_id = p_escola_id;
 
-  v_slots_ok := v_horario_required_disciplinas = 0 OR v_slots_count > 0;
+  -- One exact session-scoped projection for both readiness and resolution.
+  -- Existing drafts and published versions are never modified by this read.
+  IF v_ano_letivo_id IS NOT NULL AND v_ano_ativo THEN
+    WITH required AS MATERIALIZED (
+      SELECT t.id,t.nome,t.turno,count(*)::int AS disciplines,
+        CASE upper(t.turno) WHEN 'M' THEN 'matinal' WHEN 'T' THEN 'tarde' WHEN 'N' THEN 'noite' END turno_id
+      FROM public.turmas t
+      JOIN public.turma_disciplinas td ON td.turma_id=t.id AND td.escola_id=t.escola_id
+      LEFT JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
+      WHERE t.escola_id=p_escola_id AND t.ano_letivo=v_ano_letivo
+        AND t.session_id=v_ano_letivo_id AND t.ano_letivo_id=v_ano_letivo_id
+        AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+        AND coalesce(td.entra_no_horario,cm.entra_no_horario,true)
+        AND coalesce(td.carga_horaria_semanal,cm.carga_horaria_semanal,0)>0
+      GROUP BY t.id,t.nome,t.turno
+    ), version_state AS (
+      SELECT hv.turma_id,
+        bool_or(hv.status='publicada') AS published_exists,
+        bool_or(hv.status='draft') AS draft_exists,
+        bool_or(hv.status='publicada' AND EXISTS(
+          SELECT 1 FROM public.quadro_horarios qh WHERE qh.escola_id=hv.escola_id
+            AND qh.turma_id=hv.turma_id AND qh.versao_id=hv.id
+        )) AS published_valid
+      FROM public.horario_versoes hv JOIN required r ON r.id=hv.turma_id
+      WHERE hv.escola_id=p_escola_id AND hv.status IN ('publicada','draft')
+      GROUP BY hv.turma_id
+    ), slots AS (
+      SELECT hs.turno_id FROM public.horario_slots hs
+      WHERE hs.escola_id=p_escola_id AND hs.dia_semana BETWEEN 1 AND 5
+        AND NOT coalesce(hs.is_intervalo,false) AND hs.inicio<hs.fim
+      GROUP BY hs.turno_id
+    ), projected AS (
+      SELECT r.*,coalesce(v.published_valid,false) published_valid,
+        coalesce(v.published_exists,false) published_exists,coalesce(v.draft_exists,false) draft_exists,
+        sl.turno_id IS NOT NULL AS slots_ok
+      FROM required r LEFT JOIN version_state v ON v.turma_id=r.id LEFT JOIN slots sl ON sl.turno_id=r.turno_id
+    )
+    SELECT coalesce(sum(disciplines),0)::int,count(*)::int,count(*) FILTER(WHERE published_valid)::int,
+      count(DISTINCT coalesce(turno_id,'unknown')) FILTER(WHERE NOT slots_ok)::int,
+      CASE WHEN p_include_resolution THEN coalesce(jsonb_agg(jsonb_build_object(
+        'id',id,'nome',nome,'turno',turno,'disciplinas',disciplines,
+        'status',CASE WHEN published_valid THEN 'publicado' WHEN published_exists THEN 'publicacao_por_rever' WHEN draft_exists THEN 'rascunho' ELSE 'sem_horario' END,
+        'slots_ok',slots_ok
+      ) ORDER BY nome,id) FILTER(WHERE NOT published_valid OR NOT slots_ok),'[]'::jsonb) ELSE '[]'::jsonb END
+    INTO v_horario_required_disciplinas,v_horario_required_turmas,v_turmas_publicadas,v_turnos_missing,v_horario_targets
+    FROM projected;
 
-  IF v_horario_required_turmas > 0 THEN
-    SELECT count(DISTINCT hv.turma_id)::int
-      INTO v_turmas_publicadas
-    FROM public.horario_versoes hv
-    WHERE hv.escola_id = p_escola_id
-      AND hv.status = 'publicada'
-      AND hv.turma_id IN (
-        SELECT DISTINCT td.turma_id
-        FROM public.turma_disciplinas td
-        JOIN public.turmas t
-          ON t.id = td.turma_id
-         AND t.escola_id = td.escola_id
-        LEFT JOIN public.curso_matriz cm
-          ON cm.id = td.curso_matriz_id
-        WHERE td.escola_id = p_escola_id
-          AND t.ano_letivo = v_ano_letivo
-          AND coalesce(td.entra_no_horario, cm.entra_no_horario, true) = true
-          AND coalesce(td.carga_horaria_semanal, cm.carga_horaria_semanal, 0) > 0
-      )
-      AND EXISTS (
-        SELECT 1
-        FROM public.quadro_horarios qh
-        WHERE qh.escola_id = hv.escola_id
-          AND qh.versao_id = hv.id
-      );
   END IF;
+  v_slots_ok:=v_horario_required_turmas=0 OR v_turnos_missing=0;
 
   v_horarios_publicados_ok := v_horario_required_turmas = 0 OR v_turmas_publicadas = v_horario_required_turmas;
 
@@ -841,7 +871,7 @@ BEGIN
         'area', 'horarios',
         'severity', 'high',
         'title', 'Slots de horário ausentes',
-        'detail', 'Cadastre os slots necessários antes de publicar o quadro.'
+        'detail', format('%s turno(s) com tempos por confirmar.',v_turnos_missing)
       ));
     END IF;
 
@@ -851,7 +881,7 @@ BEGIN
         'area', 'horarios',
         'severity', 'high',
         'title', 'Quadro horário não publicado',
-        'detail', 'As turmas que exigem horário ainda não têm uma versão publicada do quadro.'
+        'detail', format('%s turma(s) com horário por publicar ou rever.',v_horario_required_turmas-v_turmas_publicadas)
       ));
     END IF;
   END IF;
@@ -963,6 +993,7 @@ BEGIN
     'curricula',v_curriculum_targets,'calendar',v_calendar_snapshot,'official_profiles',v_med_profile_targets,
     'academic_followups',v_academic_followups,
     'assessment_realization_pending',v_assessment_realization_pending,
+    'timetables',v_horario_targets,
     'financial_start',v_finance_start_targets,'teachers',jsonb_build_object('registered',v_professores_count,'checks',v_teacher_checks,'classes',v_teacher_targets)
   )) ELSE '{}'::jsonb END;
 END;

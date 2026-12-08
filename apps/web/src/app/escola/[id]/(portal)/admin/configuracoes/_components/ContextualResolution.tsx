@@ -1,11 +1,12 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useState,type MutableRefObject } from "react";
 import { academicResolutionStep, type ResolutionKind } from "@/lib/setupContextualResolution";
 import type { SetupResolutionSnapshot } from "@/lib/setupStateContract";
 import type { BankingData } from "../identidade/BankingDataForm";
 const loading = () => <p role="status" className="text-sm text-muted-foreground">A carregar configuração...</p>;
 const AssessmentRealization = dynamic(() => import("@/components/academico/AssessmentRealizationPanel"), { loading });
+const Timetables = dynamic(() => import("@/components/escola/horarios/PendingTimetableResolution"), { loading });
 const Teachers = dynamic(() => import("@/components/professores/PendingTeacherResolution"), { loading });
 const FinancialStart = dynamic(() => import("@/components/financeiro/PendingFinancialStartResolution"), { loading });
 const Prices = dynamic(() => import("@/components/financeiro/PendingPriceResolution"), { loading });
@@ -19,9 +20,10 @@ function BankingResolution({ escolaId, onSaved }: { escolaId: string; onSaved: (
   const [data,setData] = useState<BankingData>({banco:"",titular_conta:"",iban:"",numero_conta:"",kwik_chave:""});
   return <Banking escolaParam={escolaId} data={data} onChange={setData} onSaved={onSaved} compact />;
 }
-export function ContextualResolution({ kind, code, escolaId, year, expectedCount, snapshot, onSaved, onComplete }: { kind: ResolutionKind; code?: string; escolaId: string; year?: number | null; expectedCount?: number | null; snapshot?: SetupResolutionSnapshot; onSaved: () => void; onComplete: () => void }) {
+export function ContextualResolution({ kind, code, escolaId, year, expectedCount, snapshot, onSaved, onComplete, closeGuardRef }:  { kind: ResolutionKind; code?: string; escolaId: string; year?: number | null; expectedCount?: number | null; snapshot?: SetupResolutionSnapshot; onSaved: () => void; onComplete: () => void;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   switch (kind) {
     case "assessment-realization": return <AssessmentRealization escolaId={escolaId} sessionId={snapshot?.session_id} onSaved={onComplete}/>;
+    case "timetables": return <Timetables escolaId={escolaId} snapshot={snapshot} code={code} closeGuardRef={closeGuardRef} onComplete={onComplete}/>;
     case "teachers": return <Teachers escolaId={escolaId} snapshot={snapshot} code={code} onSaved={onComplete}/>;
     case "financial-start": return <FinancialStart escolaId={escolaId} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete}/>;
     case "prices": return <Prices key={escolaId} escolaId={escolaId} reason={code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : "preco"} year={year} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete} onRefresh={onComplete} />;
