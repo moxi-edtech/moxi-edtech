@@ -11,6 +11,8 @@ DECLARE
   v_changed integer;
   v_count integer := 0;
   v_titles integer := 0;
+  v_preserved integer := 0;
+  v_open integer;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.anos_letivos y WHERE y.id=p_ano_letivo_id AND y.escola_id=p_escola_id) THEN
     RAISE EXCEPTION 'ANO_INVALIDO' USING ERRCODE='22023';
@@ -40,6 +42,7 @@ BEGIN
       ORDER BY p.minimo_filhos DESC LIMIT 1;
     v_percent := coalesce(v_percent,0);
     IF v_percent=v_old THEN CONTINUE; END IF;
+    IF EXISTS (SELECT 1 FROM public.financeiro_contratos c WHERE c.escola_id=p_escola_id AND c.matricula_id=m.id AND coalesce(c.desconto_percentual,0)<>0) THEN CONTINUE; END IF;
     UPDATE public.matriculas SET percentagem_desconto=v_percent,
       motivo_desconto=CASE WHEN v_percent>0 THEN format('Desconto familiar automático · %s filhos',v_total) ELSE NULL END,
       updated_at=now()
@@ -48,6 +51,7 @@ BEGIN
     -- Lock eligible titles before checking dependent payment and fiscal records.
     PERFORM 1 FROM public.mensalidades b WHERE b.escola_id=p_escola_id AND b.matricula_id=m.id
       AND b.status='pendente' ORDER BY b.id FOR UPDATE;
+    SELECT count(*)::integer INTO v_open FROM public.mensalidades b WHERE b.escola_id=p_escola_id AND b.matricula_id=m.id AND b.status IN ('pendente','atrasado','pago_parcial');
     UPDATE public.mensalidades b SET
       valor_original=coalesce(b.valor_original,b.valor),
       desconto_aplicado=round(coalesce(b.valor_original,b.valor)*v_percent/100,2),
@@ -71,9 +75,10 @@ BEGIN
         AND NOT EXISTS (SELECT 1 FROM public.financeiro_cobrancas p WHERE p.escola_id=p_escola_id AND p.mensalidade_id=b.id);
     GET DIAGNOSTICS v_changed=ROW_COUNT;
     v_titles:=v_titles+v_changed;
+    v_preserved:=v_preserved+greatest(0,v_open-v_changed);
     v_count:=v_count+1;
   END LOOP;
-  RETURN jsonb_build_object('ok',true,'matriculas_aplicadas',v_count,'mensalidades_atualizadas',v_titles);
+  RETURN jsonb_build_object('ok',true,'matriculas_aplicadas',v_count,'mensalidades_atualizadas',v_titles,'mensalidades_preservadas',v_preserved);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.klasse_recalcular_familia_v1(uuid,uuid,uuid[]) FROM PUBLIC,anon,authenticated;
@@ -108,8 +113,8 @@ BEGIN
  PERFORM 1 FROM public.alunos a WHERE a.id=p_aluno_id AND a.escola_id=p_escola_id AND a.deleted_at IS NULL FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'ALUNO_INVALIDO' USING ERRCODE='22023'; END IF;
  IF v_year IS NULL THEN
-   v_year := (SELECT y.id FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.ativo);
- ELSIF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_year AND y.escola_id=p_escola_id) THEN
+   v_year := (SELECT y.id FROM public.anos_letivos y WHERE y.escola_id=p_escola_id AND y.ativo AND y.data_fim>=current_date);
+ ELSIF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=v_year AND y.escola_id=p_escola_id AND y.data_fim>=current_date) THEN
    RAISE EXCEPTION 'ANO_INVALIDO' USING ERRCODE='22023';
  END IF;
  SELECT am.agregado_id INTO v_existing FROM public.financeiro_agregados_membros am WHERE am.aluno_id=p_aluno_id;
@@ -145,4 +150,4 @@ $$;
 REVOKE ALL ON FUNCTION public.klasse_alterar_agregado_v1(uuid,uuid,uuid,boolean,boolean,text,text,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.klasse_alterar_agregado_v1(uuid,uuid,uuid,boolean,boolean,text,text,uuid) TO authenticated;
 -- All authenticated membership mutations must pass through the confirmed RPC.
-REVOKE INSERT,UPDATE,DELETE ON public.financeiro_agregados_membros, public.financeiro_agregados_familiares FROM authenticated,anon;
+REVOKE INSERT,UPDATE,DELETE ON public.financeiro_agregados_membros, public.financeiro_agregados_familiares FROM PUBLIC,authenticated,anon;
