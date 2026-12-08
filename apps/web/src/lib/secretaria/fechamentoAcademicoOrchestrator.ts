@@ -82,17 +82,19 @@ export async function runFechamentoOrchestration(params: {
 }) {
   const { supabase, runId, escolaId, executorUserId, acao, anoLetivoId, periodoLetivoId, turmaIds } = params;
 
+  let annualTarget: { id: string; ano: number } | null = null;
   // Check the next MED year before closing *any* student records. A late
   // failure to activate the next session would otherwise leave this run
   // partially finalized with no usable course calendar.
   if (acao === "fechar_ano") {
     const { data: source, error: sourceError } = await supabase.from("anos_letivos")
-      .select("ano").eq("escola_id", escolaId).eq("id", anoLetivoId).single();
-    if (sourceError || !source) throw sourceError ?? new Error("Ano de origem não encontrado.");
+      .select("ano,ativo").eq("escola_id", escolaId).eq("id", anoLetivoId).single();
+    if (sourceError || !source || !source.ativo) throw sourceError ?? new Error("Ano de origem não encontrado.");
     const { data: next, error: nextError } = await supabase.from("anos_letivos")
-      .select("id,ano").eq("escola_id", escolaId).eq("ano", source.ano + 1).maybeSingle();
+      .select("id,ano,ativo,arquivado_em").eq("escola_id", escolaId).eq("ano", source.ano + 1).maybeSingle();
     if (nextError) throw nextError;
-    if (!next) throw new Error("O ano letivo de destino ainda não foi preparado.");
+    if (!next || next.ativo || next.arquivado_em) throw new Error("O ano lectivo de destino ainda não está disponível para a virada.");
+    annualTarget = { id: next.id, ano: next.ano };
     if (next.ano >= 2026) {
       const review = await readCanonicalCutoverTargetReview(supabase as any, {
         escolaId, targetYearId: next.id,
@@ -299,67 +301,27 @@ export async function runFechamentoOrchestration(params: {
     status: "STARTED",
   });
 
-  if (acao === "fechar_trimestre" && periodoLetivoId) {
-    const [{ data: currentPeriod, error: periodError },
-      { data: academicYear, error: yearError }] = await Promise.all([
-      supabase.from("periodos_letivos")
-        .select("numero,tipo")
-        .eq("escola_id", escolaId)
-        .eq("ano_letivo_id", anoLetivoId)
-        .eq("id", periodoLetivoId)
-        .single(),
-      supabase.from("anos_letivos")
-        .select("ano").eq("escola_id", escolaId).eq("id", anoLetivoId).single(),
-    ]);
-    if (periodError || yearError || !currentPeriod || !academicYear) {
-      throw periodError ?? yearError ?? new Error("Período letivo incompatível com a sessão.");
+  // Closing a trimester never changes the next trimester's grade deadline.
+  // This also protects legacy years: an explicit deadline adjustment must
+  // use the existing authorized period RPC, not a direct table write.
+  if (acao === "fechar_ano") {
+    if (!annualTarget) throw new Error("O ano lectivo de destino não foi validado.");
+    if (annualTarget.ano >= 2026) {
+      const review = await readCanonicalCutoverTargetReview(supabase as any, {
+        escolaId, targetYearId: annualTarget.id,
+      });
+      if (!review.ready) throw new Error(review.blockers.join("; "));
     }
-    // From 2026 onward the next trimester inherits its lock from MED and
-    // from the academic direction. Closing the previous term must not clear
-    // that lock or bypass a formal pauta reopening.
-    if (academicYear.ano < 2026 && currentPeriod.numero) {
-      const { error: nextLockError } = await supabase.from("periodos_letivos")
-        .update({ trava_notas_em: null })
-        .eq("escola_id", escolaId)
-        .eq("ano_letivo_id", anoLetivoId)
-        .eq("tipo", currentPeriod.tipo)
-        .eq("numero", Number(currentPeriod.numero) + 1);
-      if (nextLockError) throw nextLockError;
-    }
-  } else {
-    const { data: currentYear } = await supabase.from("anos_letivos").select("ano").eq("escola_id", escolaId).eq("id", anoLetivoId).single();
-    if (currentYear?.ano) {
-      const { data: nextYear } = await supabase
-        .from("anos_letivos")
-        .select("id")
-        .eq("escola_id", escolaId)
-        .eq("ano", Number(currentYear.ano) + 1)
-        .maybeSingle();
-      if (nextYear?.id) {
-        const { data: selectedTarget, error: selectedTargetError } = await supabase
-          .from("anos_letivos").select("ano")
-          .eq("escola_id", escolaId).eq("id", nextYear.id).single();
-        if (selectedTargetError || !selectedTarget) {
-          throw selectedTargetError ?? new Error("Ano de destino não encontrado.");
-        }
-        if (selectedTarget.ano >= 2026) {
-          const review = await readCanonicalCutoverTargetReview(supabase as any, {
-            escolaId, targetYearId: nextYear.id,
-          });
-          if (!review.ready) throw new Error(review.blockers.join("; "));
-        }
-        // Reuse the same transactional lifecycle authority as the Balcão.
-        // No independent pointer writes or partial deactivation from the worker.
-        const { data: transition, error: transitionError } = await supabase.rpc("cutover_ano_letivo_v3", {
-          p_escola_id: escolaId,
-          p_from_session_id: anoLetivoId,
-          p_to_session_id: nextYear.id,
-        });
-        if (transitionError) throw transitionError;
-        if ((transition as { ok?: boolean } | null)?.ok !== true) {
-          throw new Error("Não foi possível concluir a transição do ano lectivo.");
-        }
-      }
+    // Use exactly the target checked before closure; the RPC revalidates
+    // both year identities, current status and readiness under the school lock.
+    const { data: transition, error: transitionError } = await supabase.rpc("cutover_ano_letivo_v3", {
+      p_escola_id: escolaId,
+      p_from_session_id: anoLetivoId,
+      p_to_session_id: annualTarget.id,
+    });
+    if (transitionError) throw transitionError;
+    if ((transition as { ok?: boolean } | null)?.ok !== true) {
+      throw new Error("Não foi possível concluir a transição do ano lectivo.");
     }
   }
 

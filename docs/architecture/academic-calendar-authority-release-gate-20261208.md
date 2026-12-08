@@ -19,3 +19,12 @@ Calendar settings display the active school year only. The official dates and pe
 4. Confirm historical reads, role-specific deadline changes, and local-event policy protections; test the calendar on mobile. Full CI and coordinated production deployment are required.
 
 No production data was altered, no historical year was deleted, and no financial changes were made.
+
+## Compatibility verification — 2026-12-08
+
+- Homologation PostgreSQL 17.12: migration 20261207093613 is registered. Re-executed the existing rollback-only SQL regression; final passed=true. Initial activation, MED reuse, V3 and retroactive transitions, deadline-only updates, cross-school denial and expired-session denial passed.
+- Ran a separate rollback-only provisioning scenario with synthetic super-admin, live session, school without academic years, reviewed onboarding request, and approved commercial terms. The actual provisionar_escola_from_onboarding RPC created the active year with dates matching the published MED calendar. Retrying returned the same year ID and already_provisioned=true. Exactly one subscription existed, then the transaction rolled back. The fixture initially failed length and review guards; corrected the synthetic token and performed the real structure-review update before calling the RPC. No guards were disabled.
+- Synchronous and Inngest closure now use the same orchestrator. The synchronous route claims a pending job for the exact school/executor before executing, and records a failure if execution throws. The validated annual destination is held across execution and checked again before the atomic V3 RPC. Missing/inactive origin or invalid destination fail before closure writes.
+- Deliberate behavior change for pre-2026 legacy periods: closing a trimester no longer automatically clears the next period's grade-entry lock. Any explicit change belongs to the existing deadline-only authority; do not replace the removed direct write with a privileged bypass. The 2026+ behavior is unchanged.
+- Local targeted unit/contract tests: 63/63 passed. No production database changes, no production deploy, no history replay.
+- Release still blocked on central-exclusive authorization design for formal MED preparation/activation, end-to-end actual provisioner including Auth and curricular installation, realistic enrollment/financial transition and concurrency tests, and full CI. The successful SQL provision test is not a full onboarding E2E.
