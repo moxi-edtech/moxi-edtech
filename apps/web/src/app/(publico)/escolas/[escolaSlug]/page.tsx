@@ -1,9 +1,10 @@
 import { cache, type CSSProperties } from "react";
 import { resolvePublicSchoolTheme } from "@/lib/school-public-theme";
+import { readWebsiteContent, websiteGalleryPath } from "@/lib/school-website-content";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowRight, BookOpen, ClipboardList, GraduationCap, LogIn, MessageCircle, School, Search } from "lucide-react";
+import { BookOpen, ClipboardList, GraduationCap, LogIn, MessageCircle, School, Search, MapPin, Mail, Phone, Menu, CalendarDays } from "lucide-react";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import { getAnoLetivoAdmissoesFromConfig, getAnoLetivoFormaisAbertasFromConfig, getModoPortalAdmissoesFromConfig } from "@/lib/admissoes/reserva";
 
@@ -31,7 +32,7 @@ function safeLogo(value: string | null) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const school = await getSchool((await params).escolaSlug);
-  return school ? { title: school.nome + " | Portal da escola", description: "Serviços escolares e admissões de " + school.nome + "." } : { title: "Escola não encontrada" };
+  return school ? { title: school.nome + " | Portal da escola", description: "Conheça a instituição, a oferta formativa e os serviços de " + school.nome + "." } : { title: "Escola não encontrada" };
 }
 
 export default async function SchoolPublicPage({ params }: Props) {
@@ -69,9 +70,14 @@ export default async function SchoolPublicPage({ params }: Props) {
   const whatsapp = /^[1-9]\d{7,14}$/.test(phone) ? "https://wa.me/" + phone : null;
   const logo = safeLogo(school.logo_url);
   const { data: palette, error: paletteError } = await db.from("school_website_theme")
-    .select("primary_color, accent_color, footer_color").eq("escola_id", school.id).maybeSingle();
+    .select("primary_color, accent_color, footer_color, content").eq("escola_id", school.id).maybeSingle();
   if (paletteError) throw paletteError;
   const theme = resolvePublicSchoolTheme(school.cor_primaria, palette);
+  const content = readWebsiteContent(palette?.content);
+  const photos = content.gallery.flatMap(photo => { const path = websiteGalleryPath(school.id, photo.file); return path ? [{ ...photo, url: db.storage.from("school-branding").getPublicUrl(path).data.publicUrl }] : []; });
+  const hasAbout = Boolean(content.mission || content.values || content.facilities);
+  const cover = photos.find(photo => photo.file === content.coverFile);
+  const hasContacts = Boolean(content.address || content.email || content.phone || whatsapp);
   const brandStyle = {
     "--school-primary": theme.primary,
     "--school-primary-fg": theme.primaryForeground,
@@ -82,73 +88,108 @@ export default async function SchoolPublicPage({ params }: Props) {
     "--school-heading": theme.heading,
   } as CSSProperties;
   const admission = "/admissoes/" + encodeURIComponent(escolaSlug);
+  const application = admission + "/candidatar";
   const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--school-accent)] px-5 py-3 text-sm font-semibold text-[var(--school-accent-fg)] transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
   const secondary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-5 py-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
+  const navigation = [
+    { label: "Início", href: "#inicio" },
+    { label: "O colégio", href: "#instituicao" },
+    ...(offer.length ? [{ label: "Ensino", href: "#oferta" }] : []),
+    ...(photos.length ? [{ label: "Vida escolar", href: "#galeria" }] : []),
+    ...(content.news.length ? [{ label: "Notícias e eventos", href: "#noticias" }] : []),
+    ...(hasContacts ? [{ label: "Contactos", href: "#contactos" }] : []),
+    { label: "Matrículas", href: "#matriculas" },
+  ];
+  const sectionTitle = "text-2xl font-bold tracking-tight text-[var(--school-heading)] sm:text-3xl";
+  const heroTitle = content.heroTitle || school.nome;
   return (
     <div className="min-h-screen bg-card text-foreground" style={brandStyle}>
+      <a href="#inicio" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded-xl focus:bg-card focus:p-3">Saltar para o conteúdo</a>
       <header className="border-b border-border bg-card">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-5 py-4 sm:px-8">
           <Link href={"/escolas/" + encodeURIComponent(escolaSlug)} className="flex min-w-0 items-center gap-3">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-card">
-              {logo ? <img src={logo} alt="" className="h-full w-full object-contain p-1" referrerPolicy="no-referrer" /> : <School className="h-6 w-6 text-[var(--school-heading)]" aria-hidden="true" />}
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-card">
+              {logo ? <img src={logo} alt="" className="h-full w-full object-contain" referrerPolicy="no-referrer" /> : <School className="h-7 w-7 text-[var(--school-heading)]" aria-hidden="true" />}
             </span>
-            <span className="max-w-xs text-sm font-semibold sm:text-base">{school.nome}</span>
+            <span className="min-w-0 break-words text-sm font-bold sm:text-base">{school.nome}</span>
           </Link>
-          <nav aria-label="Navegação principal" className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm font-medium">
-            <a href="#servicos" className="hover:underline">Serviços</a>
-            {offer.length > 0 && <a href="#oferta" className="hover:underline">Oferta formativa</a>}
-            {whatsapp && <a href="#contactos" className="hover:underline">Contactos</a>}
-            <Link href="/redirect" prefetch={false} className="inline-flex items-center gap-2 text-[var(--school-heading)] hover:underline"><LogIn size={16} aria-hidden="true" /> Área reservada</Link>
+          <nav aria-label="Navegação principal" className="hidden flex-wrap items-center justify-end gap-x-5 gap-y-2 text-sm font-medium lg:flex">
+            {navigation.map(item => <a key={item.href} href={item.href} className="hover:underline">{item.label}</a>)}
+            <Link href="/redirect" prefetch={false} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-[var(--school-heading)]"><LogIn size={16} aria-hidden="true" /> Área reservada</Link>
           </nav>
+          <details className="relative shrink-0 lg:hidden">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Menu size={18} aria-hidden="true" /> Menu</summary>
+            <nav aria-label="Navegação móvel" className="absolute right-0 top-full z-20 mt-2 grid w-56 max-w-[calc(100vw-2.5rem)] gap-1 rounded-xl border border-border bg-card p-2 shadow-sm">
+              {navigation.map(item => <a key={item.href} href={item.href} className="rounded-xl px-3 py-2 text-sm hover:bg-muted">{item.label}</a>)}
+              <Link href="/redirect" prefetch={false} className="rounded-xl px-3 py-2 text-sm font-medium">Área reservada</Link>
+            </nav>
+          </details>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
-        <section className="overflow-hidden rounded-xl bg-[var(--school-primary)] text-[var(--school-primary-fg)]">
-          <div className="h-2 bg-[var(--school-accent)]" />
-          <div className="grid gap-8 px-6 py-12 sm:px-12 sm:py-16 md:grid-cols-[1fr_220px] md:items-center">
-            <div>
-              <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-[var(--school-primary-fg)]">Portal da escola</p>
-              <h1 className="text-3xl font-bold leading-tight sm:text-5xl">{school.nome}</h1>
-              <p className="mt-5 max-w-xl text-sm leading-relaxed text-[var(--school-primary-fg)] sm:text-base">Conheça a nossa oferta formativa, acompanhe a sua candidatura e aceda aos serviços escolares online.</p>
-              <div className="mt-7 flex flex-wrap gap-3">
-                <Link href={admission} prefetch={false} className={primary}>Admissões <ArrowRight size={16} aria-hidden="true" /></Link>
-                <Link href="/redirect" prefetch={false} className={secondary}>Área reservada <LogIn size={16} aria-hidden="true" /></Link>
+      <main id="inicio">
+        <section className="bg-[var(--school-primary)] text-[var(--school-primary-fg)]">
+          <div className={"mx-auto grid max-w-7xl items-stretch " + (cover ? "lg:grid-cols-[1fr_1.1fr]" : "md:grid-cols-[1fr_auto]")}>
+            <div className="flex min-w-0 flex-col justify-center px-5 py-14 sm:px-8 sm:py-24 lg:py-28">
+              <span className="mb-5 h-1 w-14 rounded-full bg-[var(--school-accent)]" />
+              <h1 className="break-words text-4xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-6xl">{heroTitle}</h1>
+              {content.heroTitle && <p className="mt-3 text-lg font-medium">{school.nome}</p>}
+              {content.heroIntro && <p className="mt-5 max-w-xl whitespace-pre-line break-words text-base leading-relaxed sm:text-lg">{content.heroIntro}</p>}
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                <a href="#instituicao" className={primary}>Conheça o colégio</a>
+                <a href="#matriculas" className="inline-flex min-h-12 items-center gap-2 px-2 py-3 text-sm font-medium underline underline-offset-4">Matrículas</a>
               </div>
             </div>
-            {logo && <div className="hidden aspect-square items-center justify-center rounded-xl bg-card p-6 md:flex"><img src={logo} alt="" className="max-h-full max-w-full object-contain" referrerPolicy="no-referrer" /></div>}
+            {cover ? <figure className="relative min-w-0"><img src={cover.url} alt={cover.caption || "Fotografia da escola"} fetchPriority="high" decoding="async" referrerPolicy="no-referrer" className="aspect-[16/10] h-full max-h-[640px] w-full object-cover lg:aspect-auto" /></figure> : <div className="hidden items-center justify-center px-12 md:flex">{logo ? <div className="rounded-xl bg-card p-8"><img src={logo} alt="" referrerPolicy="no-referrer" className="h-36 w-36 object-contain lg:h-48 lg:w-48" /></div> : <School size={112} strokeWidth={1} aria-hidden="true" />}</div>}
           </div>
         </section>
-        <section id="servicos" className="mt-12 scroll-mt-8">
-          <h2 className="text-xl font-semibold text-[var(--school-heading)] sm:text-2xl">Serviços escolares</h2>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[
-              { title: "Admissões", description: "Informações e candidatura à escola.", icon: ClipboardList, href: admission },
-              { title: "Consultar candidatura", description: "Acompanhe o estado do seu processo.", icon: Search, href: admission + "/consultar" },
-              { title: "Área reservada", description: "Acesso de alunos, professores e funcionários.", icon: GraduationCap, href: "/redirect" },
-            ].map(({ title, description, icon: Icon, href }) => (
-              <Link key={title} href={href} prefetch={false} className="group flex flex-col gap-3 rounded-xl border border-border p-5 hover:border-[var(--school-accent)] focus-visible:outline focus-visible:outline-2">
-                <Icon size={24} className="text-[var(--school-heading)]" aria-hidden="true" />
-                <h3 className="font-semibold">{title}</h3>
-                <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
-                <span className="mt-auto flex items-center gap-2 text-sm font-medium text-[var(--school-heading)]">Aceder <ArrowRight size={16} aria-hidden="true" /></span>
-              </Link>
-            ))}
-          </div>
-        </section>
-        {offer.length > 0 && <section id="oferta" className="mt-12 scroll-mt-8">
-          <h2 className="text-xl font-semibold text-[var(--school-heading)] sm:text-2xl">Oferta formativa</h2>
-          <p className="mt-2 text-sm text-muted-foreground">Conheça os cursos e classes apresentados no processo de admissões.</p>
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {offer.map((course, i) => <div key={i} className="flex gap-3 rounded-xl border border-border p-5"><BookOpen className="h-5 w-5 shrink-0 text-[var(--school-heading)]" aria-hidden="true" /><div><h3 className="font-semibold">{course.name}</h3><p className="mt-1 text-sm text-muted-foreground">{course.classes.join(" · ")}</p></div></div>)}
-          </div>
-        </section>}
-        {whatsapp && <section id="contactos" className="mt-12 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border p-6">
-          <div><h2 className="text-xl font-semibold text-[var(--school-heading)]">Contactos</h2><p className="mt-1 text-sm text-muted-foreground">Fale com a secretaria pelo WhatsApp.</p></div>
-          <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={secondary}><MessageCircle size={16} aria-hidden="true" /> Contactar secretaria</a>
-        </section>}
+        <div className="mx-auto max-w-7xl space-y-16 px-5 py-12 sm:px-8 sm:py-20">
+          <section id="instituicao" className="scroll-mt-8 border-b border-border pb-10">
+            <h2 className={sectionTitle}>Conheça o colégio</h2>
+            {content.about ? <p className="mt-5 max-w-3xl whitespace-pre-line break-words text-base leading-relaxed text-foreground">{content.about}</p> : <p className="mt-4 max-w-3xl text-base leading-relaxed text-muted-foreground">{offer.length ? "Explore os cursos e classes da nossa oferta formativa." : "Encontre aqui os serviços escolares e as informações disponibilizadas pela instituição."}</p>}
+          </section>
+          {hasAbout && <section id="sobre" className="scroll-mt-8">
+            <h2 className={sectionTitle}>O nosso colégio</h2>
+            <div className="mt-6 grid gap-4 md:grid-cols-2">{([["Missão",content.mission],["Valores",content.values],["Instalações e vida escolar",content.facilities]] as const).filter(([,value]) => value).map(([title,value]) => <article key={title} className="min-w-0 border-t border-border py-5"><h3 className="text-lg font-semibold text-[var(--school-heading)]">{title}</h3><p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed">{value}</p></article>)}</div>
+          </section>}
+          {offer.length > 0 && <section id="oferta" className="scroll-mt-8">
+            <h2 className={sectionTitle}>Oferta formativa</h2>
+            <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {offer.map((course, i) => <article key={i} className="min-w-0 border-t-2 border-[var(--school-primary)] py-5"><h3 className="break-words text-xl font-semibold">{course.name}</h3><p className="mt-3 break-words text-sm text-muted-foreground">{course.classes.join(" · ")}</p></article>)}
+            </div>
+          </section>}
+          {photos.length > 0 && <section id="galeria" className="scroll-mt-8">
+            <h2 className={sectionTitle}>Vida escolar</h2>
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {photos.map((photo,i) => <figure key={photo.file} className={"overflow-hidden " + (i === 0 && photos.length >= 3 ? "sm:col-span-2 lg:row-span-2" : "")}><img src={photo.url} alt={photo.caption || "Fotografia da escola " + (i+1)} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={"w-full object-cover " + (i === 0 && photos.length >= 3 ? "aspect-[4/3]" : "aspect-[4/3]")} />{photo.caption && <figcaption className="break-words p-3 text-sm text-muted-foreground">{photo.caption}</figcaption>}</figure>)}
+            </div>
+          </section>}
+          {content.news.length > 0 && <section id="noticias" className="scroll-mt-8">
+            <h2 className={sectionTitle}>Notícias e eventos</h2>
+            <div className="mt-6 grid gap-5 sm:grid-cols-2">{content.news.map((item,i) => <article key={i} className="min-w-0 border-t border-border py-5"><span className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">{item.kind === "event" ? <CalendarDays size={16} aria-hidden="true" /> : <BookOpen size={16} aria-hidden="true" />}{item.kind === "event" ? "Evento" : "Notícia ou comunicado"}</span><h3 className="mt-4 break-words text-lg font-semibold text-[var(--school-heading)]">{item.title}</h3><p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{item.body}</p></article>)}</div>
+          </section>}
+          {hasContacts && <section id="contactos" className="scroll-mt-8">
+            <h2 className={sectionTitle}>Contactos e localização</h2>
+            <div className="mt-6 grid gap-4 rounded-xl bg-muted p-6 sm:grid-cols-2">
+              {content.address && <div className="min-w-0"><div className="flex items-center gap-2 font-semibold"><MapPin size={18} aria-hidden="true" /> Morada</div><p className="mt-2 whitespace-pre-line break-words text-sm">{content.address}</p><a className="mt-2 inline-block text-sm underline" href={"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(school.nome+", "+content.address)} target="_blank" rel="noopener noreferrer">Ver localização no mapa</a></div>}
+              {content.email && <div className="min-w-0"><div className="flex items-center gap-2 font-semibold"><Mail size={18} aria-hidden="true" /> E-mail</div><a className="mt-2 block break-all text-sm underline" href={"mailto:"+content.email}>{content.email}</a></div>}
+              {content.phone && <div><div className="flex items-center gap-2 font-semibold"><Phone size={18} aria-hidden="true" /> Telefone</div><a className="mt-2 block text-sm underline" href={"tel:"+content.phone.replace(/[^+0-9]/g, "")}>{content.phone}</a></div>}
+              {whatsapp && <div><a href={whatsapp} target="_blank" rel="noopener noreferrer" className={secondary}><MessageCircle size={16} aria-hidden="true" /> Contactar secretaria</a></div>}
+            </div>
+          </section>}
+          <section id="servicos" className="scroll-mt-8 border-t border-border pt-10">
+            <h2 id="matriculas" className={sectionTitle}>Matrículas e serviços escolares</h2>
+            <div className="mt-6 grid gap-3 md:grid-cols-3">
+              {[
+                { title: "Matrículas", description: "Inicie o pedido de matrícula do aluno.", icon: ClipboardList, href: application },
+                { title: "Consultar pedido de matrícula", description: "Acompanhe o estado do seu processo.", icon: Search, href: admission + "/consultar" },
+                { title: "Área reservada", description: "Alunos, professores e funcionários.", icon: GraduationCap, href: "/redirect" },
+              ].map(({ title, description, icon: Icon, href }) => <Link key={title} href={href} prefetch={false} className="flex items-center gap-3 border-b border-border py-4 hover:text-[var(--school-heading)]"><Icon size={22} className="shrink-0 text-[var(--school-heading)]" aria-hidden="true" /><div className="min-w-0 flex-1"><h3 className="font-semibold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{description}</p></div></Link>)}
+            </div>
+          </section>
+        </div>
       </main>
-      <footer className="border-t border-border bg-[var(--school-footer)] text-[var(--school-footer-fg)]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm sm:px-8"><span>{school.nome}</span><span>Tecnologia <strong>KLASSE</strong></span></div>
+      <footer className="bg-[var(--school-footer)] text-[var(--school-footer-fg)]">
+        <div className="mx-auto max-w-7xl px-5 py-10 sm:px-8"><div className="flex flex-wrap justify-between gap-6"><div><p className="text-lg font-semibold">{school.nome}</p>{content.address && <p className="mt-2 max-w-md break-words text-sm">{content.address}</p>}</div><nav aria-label="Rodapé" className="flex flex-wrap gap-4 text-sm">{navigation.filter(item => item.href !== "#inicio").map(item => <a key={item.href} href={item.href} className="hover:underline">{item.label}</a>)}</nav></div><div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-current pt-5 text-xs"><span>{school.nome}</span><span>Powered by <strong>KLASSE</strong></span></div></div>
       </footer>
     </div>
   );
