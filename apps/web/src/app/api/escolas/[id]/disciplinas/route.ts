@@ -178,7 +178,7 @@ export async function POST(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
-    const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
+    const { allowed } = await authorizeDisciplinaManage(supabase as any, userEscolaId, user.id);
     if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const body = await req.json().catch(() => ({}));
