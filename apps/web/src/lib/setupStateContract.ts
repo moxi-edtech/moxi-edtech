@@ -32,7 +32,7 @@ export type SetupPriceTarget = {
 };
 export type SetupCurriculumTarget = {
   curso_id: string | null; classe_id: string | null; curso_nome: string | null; classe_nome: string | null;
-  turmas_count: number; draft_version: number | null;
+  turmas_count: number; draft_version: number | null; preset_key?: string | null;
 };
 export type SetupCalendarPeriod = {
   id: string; ano_letivo_id: string; tipo: string; numero: number; data_inicio: string; data_fim: string;

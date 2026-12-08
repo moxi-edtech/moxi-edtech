@@ -9,7 +9,7 @@ CREATE TABLE public.escolas(id uuid PRIMARY KEY,status text,onboarding_finalizad
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano int,ativo bool,data_inicio date,data_fim date,arquivado_em timestamptz,created_at timestamptz DEFAULT now());
 CREATE TABLE public.periodos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_id uuid,data_inicio date,data_fim date,peso int,trava_notas_em timestamptz,offering_id uuid,tipo text,numero int,updated_at timestamptz,source_template_id uuid,source_item_id uuid,source_version text,UNIQUE(escola_id,ano_letivo_id,tipo,numero));
 CREATE TABLE public.configuracoes_escola(escola_id uuid,modelo_avaliacao jsonb);
-CREATE TABLE public.cursos(id uuid PRIMARY KEY,escola_id uuid,nome text);
+CREATE TABLE public.cursos(id uuid PRIMARY KEY,escola_id uuid,nome text,curriculum_key text,is_custom bool);
 CREATE TABLE public.classes(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,nome text,ano_letivo_id uuid);
 CREATE TABLE public.curso_curriculos(escola_id uuid,ano_letivo_id uuid,curso_id uuid,classe_id uuid,status text,version int);
 CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,ano_letivo int,session_id uuid,curso_id uuid,classe_id uuid,sala text);

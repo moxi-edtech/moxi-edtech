@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 MIGRATION = "supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql"
-EXPECTED_SHA256 = "354b9b597cd3000f56fdb11baaef73e8b081af3b0a87c376867285e619fb337c"
+EXPECTED_SHA256 = "7130def8d25f70653284b85fa3f0e509d9cffdbb83f2f6855c5e5890f1623e3b"
 base, head = (os.environ[key] for key in ("BASE_SHA", "HEAD_SHA"))
 for ref in (base, head):
     if not re.fullmatch(r"[0-9a-f]{40}", ref):

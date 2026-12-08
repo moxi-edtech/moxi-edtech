@@ -14,6 +14,7 @@ export const revalidate = 0;
 
 const bodySchema = z.object({
   presetKey: z.string().min(1),
+  contextualClass: z.object({ cursoId:z.string().uuid(), classeId:z.string().uuid() }).strict().optional(),
   ano_letivo_id: z.string().uuid().optional(),
   customData: z
     .object({
@@ -91,7 +92,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: false, error: 'Dados inválidos.', issues: parsed.error.issues }, { status: 400 });
     }
 
-    const { presetKey, ano_letivo_id, customData, advancedConfig, options } = parsed.data;
+    const { presetKey, ano_letivo_id, customData, advancedConfig, options, contextualClass } = parsed.data;
+    if (contextualClass && (!ano_letivo_id || customData || advancedConfig || options.autoPublish || options.generateTurmas)) {
+      return NextResponse.json({ok:false,error:"A instalação contextual exige a classe e o ano lectivo, sem publicação ou geração de turmas."},{status:422});
+    }
     const effectiveAnoLetivoId = ano_letivo_id ?? null;
     const { data: anoLetivo, error: anoError } = await (effectiveAnoLetivoId
       ? supabase
@@ -128,6 +132,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // The installer holds its transaction-scoped lock inside the RPC.
     // A separate REST request cannot retain that lock.
     const orchestratorIdempotencyKey = req.headers.get('Idempotency-Key') ?? randomUUID();
+    if(contextualClass) {
+      // A capability check via existing snapshot cannot prove deployed writer version.
+      // The dedicated scoped wrapper below is atomic and absent on older schemas.
+      const {data,error}=await (supabase as any).rpc("curriculo_install_contextual_class",{
+        p_escola_id:resolvedEscolaId,p_curso_id:contextualClass.cursoId,p_classe_id:contextualClass.classeId,
+        p_ano_letivo_id:anoLetivo.id,p_preset_key:presetKey,p_idempotency_key:orchestratorIdempotencyKey,
+      });
+      if(error)return NextResponse.json({ok:false,error:error.message},{status:["42883","PGRST202"].includes(error.code)?503:error.code==="42501"?403:409});
+      const a=data?.applied;
+      if(data?.ok!==true||data.ano_letivo_id!==anoLetivo.id||a?.curso_id!==contextualClass.cursoId||a?.classe_id!==contextualClass.classeId||a.status!=="draft"||a.classes_count!==1)
+        return NextResponse.json({ok:false,error:"Instalação contextual não confirmada. Actualize os currículos."},{status:409});
+      return NextResponse.json(data,{headers:{"Cache-Control":"no-store"}});
+    }
     const { data: orchestratedDataRaw, error: orchestratedError } = await (supabase as any).rpc(
       'curriculo_install_orchestrated',
       {

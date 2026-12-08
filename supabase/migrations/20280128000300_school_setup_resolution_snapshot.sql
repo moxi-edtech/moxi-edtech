@@ -379,7 +379,8 @@ BEGIN
     SELECT coalesce(sum(o.turmas_count),0)::int,
       CASE WHEN p_include_resolution THEN coalesce(jsonb_agg(jsonb_build_object(
         'curso_id',o.curso_id,'classe_id',o.classe_id,'curso_nome',c.nome,'classe_nome',cl.nome,
-        'turmas_count',o.turmas_count,'draft_version',draft.version
+        'turmas_count',o.turmas_count,'draft_version',draft.version,
+        'preset_key',CASE WHEN NOT coalesce(c.is_custom,false) THEN c.curriculum_key END
       ) ORDER BY c.nome,cl.nome,o.curso_id,o.classe_id),'[]'::jsonb) ELSE '[]'::jsonb END
     INTO v_curriculum_pending,v_curriculum_targets
     FROM missing o
@@ -1474,5 +1475,119 @@ FOR SELECT TO authenticated USING (
       )
   )
 );
+-- BEGIN CONTEXTUAL CURRICULUM INSTALL
+DO $contextual_install$
+DECLARE def text;
+BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.curriculo_install_orchestrated(uuid,text,uuid,boolean,boolean,jsonb,jsonb,text)'))
+    IS DISTINCT FROM '33d346136a7682a1b89d8a60fd22a50d'
+  THEN RAISE EXCEPTION 'CURRICULO_CONTEXT_SOURCE_DRIFT'; END IF;
+  SELECT pg_get_functiondef('public.curriculo_install_orchestrated(uuid,text,uuid,boolean,boolean,jsonb,jsonb,text)'::regprocedure) INTO def;
+  def:=replace(def,$before$  v_curso_id uuid;$before$,$after$  v_curso_id uuid;
+  v_context_class uuid;
+  v_context_course uuid;
+  v_context_grade text;
+  v_context_mode boolean := coalesce(p_advanced_config ? 'contextual_class_id',false)
+    OR coalesce(p_advanced_config ? 'contextual_course_id',false);$after$);
+  def:=replace(def,$before$  IF p_auto_publish AND NOT coalesce$before$,$after$  IF v_context_mode THEN
+    IF NOT coalesce(public.klasse_auth_session_live(),false)
+      OR p_auto_publish IS DISTINCT FROM false OR p_generate_turmas IS DISTINCT FROM false
+      OR p_custom_data IS NOT NULL OR jsonb_typeof(p_advanced_config) IS DISTINCT FROM 'object'
+      OR (p_advanced_config - ARRAY['contextual_class_id','contextual_course_id']) <> '{}'::jsonb
+      OR nullif(p_advanced_config->>'contextual_class_id','') IS NULL
+      OR nullif(p_advanced_config->>'contextual_course_id','') IS NULL
+    THEN RAISE EXCEPTION 'CURRICULO_CONTEXT_INVALIDO' USING ERRCODE='42501'; END IF;
+    v_context_class := (p_advanced_config->>'contextual_class_id')::uuid;
+    v_context_course := (p_advanced_config->>'contextual_course_id')::uuid;
+  END IF;
+
+  IF p_auto_publish AND NOT coalesce$after$);
+  def:=replace(def,$before$  IF v_curso_id IS NULL THEN
+  INSERT INTO public.cursos$before$,$after$  IF v_context_mode AND (v_curso_id IS DISTINCT FROM v_context_course OR NOT EXISTS(
+    SELECT 1 FROM public.cursos c WHERE c.id=v_context_course AND c.escola_id=v_escola_id
+      AND c.curriculum_key=p_preset_key AND NOT coalesce(c.is_custom,false)
+  )) THEN RAISE EXCEPTION 'CURRICULO_CONTEXT_CURSO_INVALIDO' USING ERRCODE='23514'; END IF;
+  IF v_curso_id IS NULL THEN
+  INSERT INTO public.cursos$after$);
+  def:=replace(def,$before$  SELECT EXISTS (
+    SELECT 1 FROM public.curso_curriculos cc
+    WHERE cc.escola_id = v_escola_id$before$,$after$  IF v_context_mode THEN
+    IF NOT EXISTS(SELECT 1 FROM public.cursos c WHERE c.id=v_context_course AND c.escola_id=v_escola_id
+      AND c.curriculum_key=p_preset_key AND NOT coalesce(c.is_custom,false))
+    THEN RAISE EXCEPTION 'CURRICULO_CONTEXT_CURSO_INVALIDO' USING ERRCODE='23514'; END IF;
+    -- Same course/year transaction lock as edition and publication. Recheck
+    -- the exact existing class after acquiring it; never create a class.
+    PERFORM 1 FROM public.anos_letivos y WHERE y.id=p_ano_letivo_id
+      AND y.escola_id=v_escola_id AND y.ativo IS TRUE AND y.arquivado_em IS NULL FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'CURRICULUM_YEAR_NOT_ACTIVE'; END IF;
+    SELECT c.nome INTO v_context_grade FROM public.classes c
+      WHERE c.id=v_context_class AND c.escola_id=v_escola_id AND c.curso_id=v_curso_id
+        AND (c.ano_letivo_id IS NULL OR c.ano_letivo_id=p_ano_letivo_id) FOR SHARE;
+    IF NOT FOUND OR nullif(btrim(v_context_grade),'') IS NULL
+    THEN RAISE EXCEPTION 'CURRICULO_CONTEXT_CLASSE_INVALIDA'; END IF;
+    IF EXISTS(SELECT 1 FROM public.curso_curriculos cc
+      WHERE cc.escola_id=v_escola_id AND cc.curso_id=v_curso_id AND cc.ano_letivo_id=p_ano_letivo_id
+        AND (cc.classe_id=v_context_class OR cc.classe_id IS NULL))
+      OR EXISTS(SELECT 1 FROM public.curso_matriz cm
+        WHERE cm.escola_id=v_escola_id AND cm.curso_id=v_curso_id
+          AND (cm.classe_id=v_context_class OR cm.classe_id IS NULL) AND cm.curso_curriculo_id IS NULL)
+    THEN RAISE EXCEPTION 'CURRICULO_CONTEXT_BASE_EXISTENTE'; END IF;
+    p_advanced_config:=jsonb_build_object('classes',jsonb_build_array(v_context_grade));
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.curso_curriculos cc
+    WHERE cc.escola_id = v_escola_id$after$);
+  def:=replace(def,$before$  IF v_published_exists OR EXISTS ($before$,$after$  IF NOT v_context_mode AND (v_published_exists OR EXISTS ($after$);
+  def:=replace(def,$before$      AND cm.curso_curriculo_id IS NULL
+  ) THEN
+    RETURN jsonb_build_object($before$,$after$      AND cm.curso_curriculo_id IS NULL
+  )) THEN
+    RETURN jsonb_build_object($after$);
+  def:=replace(def,$before$  INSERT INTO public.classes (escola_id, curso_id, nome, numero, ordem)$before$,$after$  IF NOT v_context_mode THEN
+  INSERT INTO public.classes (escola_id, curso_id, nome, numero, ordem)$after$);
+  def:=replace(def,$before$  ON CONFLICT (escola_id, curso_id, nome) DO NOTHING;$before$,$after$  ON CONFLICT (escola_id, curso_id, nome) DO NOTHING;
+  END IF;$after$);
+  def:=replace(def,$before$      AND c.curso_id = v_curso_id
+    RETURNING classe_id, id$before$,$after$      AND c.curso_id = v_curso_id
+      AND (NOT v_context_mode OR c.id=v_context_class)
+    RETURNING classe_id, id$after$);
+  def:=replace(def,$before$    SELECT dc.id
+      INTO v_disciplina_id$before$,$after$    IF v_context_mode AND (SELECT count(*) FROM public.disciplinas_catalogo dc
+      WHERE dc.escola_id=v_escola_id AND lower(trim(dc.nome))=lower(trim(v_subject_name)))>1
+    THEN RAISE EXCEPTION 'CURRICULO_CONTEXT_CATALOGO_AMBIGUO'; END IF;
+    SELECT dc.id
+      INTO v_disciplina_id$after$);
+  def:=replace(def,$before$  v_matrix_count := v_apply_rows;$before$,$after$  IF v_context_mode AND (v_apply_rows<>(SELECT count(*) FROM tmp_selected_subjects)
+    OR (SELECT count(*) FROM tmp_curriculos)<>1
+    OR NOT EXISTS(SELECT 1 FROM tmp_curriculos WHERE classe_id=v_context_class))
+  THEN RAISE EXCEPTION 'CURRICULO_CONTEXT_MATRIZ_INVALIDA'; END IF;
+  v_matrix_count := v_apply_rows;$after$);
+  def:=replace(def,$before$  SELECT count(*)
+    INTO v_apply_rows
+    FROM public.curso_matriz cm$before$,$after$  IF v_context_mode THEN
+    -- Stop after preparing the scoped draft; never execute course-wide
+    -- backfill, publish or turma generation in contextual mode.
+    RETURN jsonb_build_object('ok',true,'status','success','ano_letivo_id',p_ano_letivo_id,
+      'applied',jsonb_build_object('curso_id',v_curso_id,'classe_id',v_context_class,
+        'curso_curriculo_id',v_new_curriculo_id,'version',v_new_version,'status','draft',
+        'classes_count',v_class_count,'subjects_count',v_subject_count,'matrix_count',v_matrix_count),
+      'message','Currículo base da classe preparado.');
+  END IF;
+
+  SELECT count(*)
+    INTO v_apply_rows
+    FROM public.curso_matriz cm$after$);
+  EXECUTE def;
+END $contextual_install$;
+CREATE FUNCTION public.curriculo_install_contextual_class(
+  p_escola_id uuid,p_curso_id uuid,p_classe_id uuid,p_ano_letivo_id uuid,p_preset_key text,p_idempotency_key text
+) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=''
+AS $$ SELECT public.curriculo_install_orchestrated(p_escola_id,p_preset_key,p_ano_letivo_id,
+  false,false,NULL,jsonb_build_object('contextual_class_id',p_classe_id,'contextual_course_id',p_curso_id),p_idempotency_key) $$;
+REVOKE ALL ON FUNCTION public.curriculo_install_contextual_class(uuid,uuid,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.curriculo_install_contextual_class(uuid,uuid,uuid,uuid,text,text) TO authenticated;
+-- END CONTEXTUAL CURRICULUM INSTALL
+
 NOTIFY pgrst,'reload schema';
 COMMIT;

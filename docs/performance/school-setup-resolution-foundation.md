@@ -158,3 +158,7 @@ and secretaria, not pupil/teacher readers; their scoped readers require
 explicit authorized integration without widening tenant access. No production
 data, new tables, RLS policies, network APIs or runtime feature activation
 in this revision.
+
+### Instalação contextual de currículo base
+
+A resolução usa o modelo associado ao curso já existente e o UUID da classe e da sessão. O endpoint de instalação chama o adaptador invoker `curriculo_install_contextual_class`, que delega no escritor transaccional `curriculo_install_orchestrated` (predecessor verificado por hash). O adaptador não existe em versões antigas, evitando que um cliente novo invoque acidentalmente o instalador global. O modo contextual exige sessão viva, ano activo não arquivado, curso não personalizado com modelo inequívoco e ausência de versões/matriz legada na classe. O mesmo lock curso/ano serializa edição e publicação; a instalação termina após criar um único rascunho, sem alteração de cursos/classes existentes, reconstrução, publicação, matrículas ou geração de turmas. A publicação posterior continua explícita e aditiva pelo escritor existente. Uma classe com base existente ou identidade ambígua é encaminhada para revisão, não reinstalada. A fixture compara o conteúdo integral dos registos anteriores e simula duas conexões concorrentes; não substitui sessões Auth reais.

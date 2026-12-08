@@ -20,6 +20,10 @@ for file,name,tag in [
  ('20271029235910_lifecycle_persisted_status_contract_v3.sql','public.finalizar_matricula_blindada','$function$')
 ]:
  s=(m/file).read_text(); a=s.index('CREATE OR REPLACE FUNCTION '+name+'('); b=s.index('AS '+tag,a)+len('AS '+tag); e=s.index(tag+';',b); print(s[a:e+len(tag)+1])
+src=Path('supabase/migration_candidates/curriculum_template_first_atomic.sql').read_text()
+a=src.index('CREATE OR REPLACE FUNCTION public.curriculo_install_orchestrated(')
+b=src.index('$function$;',src.index('AS $function$',a))+len('$function$;')
+print(src[a:b])
 print("REVOKE EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.upsert_bulk_periodos_letivos(uuid,jsonb) TO authenticated;")
 print("REVOKE ALL ON FUNCTION public.get_school_setup_overview(uuid,integer) FROM PUBLIC,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.get_school_setup_overview(uuid,integer) TO authenticated,service_role;")
 PY
@@ -30,3 +34,13 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_de
 python3 supabase/ops/tests/school_setup_resolution_pg17_concurrency.py
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_grade_consumers.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_profiles.sql
+
+# Separate schema for the installed curriculum writer and its exact predecessor.
+# Roles are cluster-wide; the database itself is newly created.
+createdb school_setup_contextual_class_fixture
+export PGDATABASE=school_setup_contextual_class_fixture
+psql -X -v ON_ERROR_STOP=1 -v reuse_roles=1 -f supabase/ops/tests/curriculum_template_first_atomic_fixture.sql
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_class_fixture.sql
+sed -n '/^-- BEGIN CONTEXTUAL CURRICULUM INSTALL$/,/^-- END CONTEXTUAL CURRICULUM INSTALL$/p' supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql | psql -X -v ON_ERROR_STOP=1
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_class.sql
+python3 supabase/ops/tests/school_setup_resolution_pg17_class_concurrency.py
