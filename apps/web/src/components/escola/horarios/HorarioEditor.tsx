@@ -20,6 +20,7 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { HorarioWizard } from "@/components/escola/horarios/HorarioWizard";
 import { Button } from "@/components/ui/Button";
 import { useEscolaId } from "@/hooks/useEscolaId";
+import { invalidateSetupStateCache } from "@/lib/setupStateClient";
 import { downloadHorarioTurmaPdf } from "@/lib/horarios/downloadHorarioTurmaPdf";
 
 const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"];
@@ -210,6 +211,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       const query = new URLSearchParams(searchParams.toString()); query.delete("configurar");
       router.replace(pathname + (query.size ? `?${query.toString()}` : ""), { scroll:false });
     }
+    invalidateSetupStateCache(escolaId);
+    if(escolaParam!==escolaId) invalidateSetupStateCache(escolaParam);
     refreshBaseData();
     if (turmaId) refreshTurmaData();
   };
@@ -968,7 +971,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
       setConflictSlots({});
       setConflictReasons({});
-      if (mode === "validate") { setValidated(true); success("Validação concluída", "Nenhum conflito identificado neste momento. A publicação valida novamente."); return true; }
+      if (mode === "validate") { setValidated(true); success("Validação concluída", "Nenhum conflito encontrado."); return true; }
       setAutoDraftDirty(false);
       const persistedVersion = json?.versao_id;
       if (typeof persistedVersion === "string") {
@@ -1023,13 +1026,13 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     && !autoScheduling && !baseError && !turmaError && !versionError && Boolean(versaoId);
   const handleSyncMissingTeachers = async () => {
     if (!canSyncMissingTeachers) return;
-    if (!(await confirm({ title: "Sincronizar docentes?", message: "Os tempos sem professor e com atribuições concordantes serão preenchidos num novo rascunho. O horário oficial será preservado até validar e publicar.", confirmLabel: "Preparar rascunho" }))) return;
+    if (!(await confirm({ title: "Sincronizar docentes?", message: "Preencher os tempos sem professor num rascunho?", confirmLabel: "Preparar rascunho" }))) return;
     await submitQuadro(grid, "draft", { syncMissingTeachers: true, successTitle: "Docentes sincronizados no rascunho" });
   };
 
   const handleSalvar = (nextGrid: Record<string, string | null>) => submitQuadro(nextGrid, "draft");
   const handlePublicar = async (nextGrid: Record<string, string | null>) => {
-    if (!(await confirm({title: "Publicar horário?",message: "O horário em edição ficará disponível para consulta nos portais. O horário oficial anterior será substituído apenas se a validação passar.",confirmLabel: "Publicar horário"}))) return;
+    if (!(await confirm({title: "Publicar horário?",message: "O novo horário ficará disponível nos portais.",confirmLabel: "Publicar horário"}))) return;
     await submitQuadro(nextGrid, "publish");
   };
 
@@ -1229,7 +1232,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         total: totalSlots,
         unmet: Array.isArray(json?.unmet) ? json.unmet.length : 0,
       });
-      success(`${added} tempo(s) preenchido(s)`, "As aulas já distribuídas foram preservadas. Nada foi guardado ainda.");
+      success(`${added} tempo(s) preenchido(s)`, "Guarde o rascunho para manter as alterações.");
       if (Array.isArray(json?.unmet) && json.unmet.length > 0) {
         const reasonLabel = (reason: string) => {
           switch (reason) {
@@ -1261,7 +1264,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
 
   const handleAssignProfessor = async (aula: (typeof aulas)[number], professorUserId: string) => {
     if (!turmaId || saving || publishing || validating || autoScheduling) return false;
-    if (autoDraftDirty) { warning("Guarde o rascunho primeiro", "A atribuição docente recarrega os vínculos. As suas alterações serão preservadas."); return false; }
+    if (autoDraftDirty) { warning("Guarde o rascunho primeiro", ""); return false; }
     if (!aula?.cursoMatrizId) {
       error("Disciplina sem vínculo de currículo.");
       return false;
@@ -1501,16 +1504,17 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             </div>
           </DialogHeader>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border bg-card px-3 py-2 text-sm">
-        <span><strong>{filledSlots}/{totalSlots}</strong> tempos</span>
-        <span><strong>{disciplinasCompletas}/{aulas.length}</strong> disciplinas</span>
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
+        <span className="tabular-nums"><strong>{filledSlots}/{totalSlots}</strong> tempos</span>
+        <span className="hidden sm:inline tabular-nums"><strong>{disciplinasCompletas}/{aulas.length}</strong> disciplinas</span>
         <span role="status" className={conflitosCount ? "font-semibold text-destructive" : "text-muted-foreground"}>{conflitosCount ? conflitosCount+" conflito(s)" : validated ? "Sem conflitos" : "Por validar"}</span>
         {isLoading && <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground"><Spinner size={14}/> A carregar…</span>}
         {showOfflineStatus && <span className="inline-flex items-center gap-1 text-xs text-amber-700"><WifiOff size={14}/> Offline</span>}
       </div>
       {[baseError,turmaError,versionError,saveError].filter(Boolean).map((message,index)=><p key={index} role="alert" className="mb-2 rounded-xl border border-destructive/30 px-3 py-2 text-sm text-destructive">{message}</p>)}
-      <details className="mb-3 rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-3 py-3 text-sm font-semibold">Mais opções</summary>
+
+      <details className="mb-2 rounded-xl border border-border bg-card">
+        <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Mais opções</summary>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-3 pb-3">
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="outline" size="sm" onClick={openSetup} disabled={saving||publishing||validating||autoScheduling||baseLoading} className="gap-2"><Wand2 size={16}/> Configurar tempos e salas</Button>
@@ -1546,11 +1550,11 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           </div>
         </div>
       </details>
-        {!baseLoading && !baseError && !selectedTurma && <p role="alert" className="mb-4 rounded-xl border border-destructive/30 p-4 text-sm text-destructive">Esta turma não está disponível no ano lectivo activo. Seleccione uma turma elegível ou feche o editor.</p>}
+        {!baseLoading && !baseError && !selectedTurma && <p role="alert" className="mb-4 rounded-xl border border-destructive/30 p-4 text-sm text-destructive">Esta turma não está disponível no ano lectivo activo.</p>}
         {turmaId && !isLoading && !Object.keys(slotLookup).length && (
           <div className="mb-4 rounded-xl border border-border bg-card p-4 text-sm">
             <p className="font-semibold">Ainda não existem tempos para o turno desta turma.</p>
-            <p className="mt-1 text-muted-foreground">As disciplinas estão disponíveis abaixo. Configure os tempos para montar o horário.</p>
+
             <Button type="button" tone="gold" onClick={openSetup} disabled={saving||publishing||validating||autoScheduling||baseLoading} className="mt-2">Configurar tempos do turno</Button>
           </div>
         )}
@@ -1563,7 +1567,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               <Button type="button" variant="outline" disabled={!canSyncMissingTeachers} onClick={() => void handleSyncMissingTeachers()}><UserCheck size={16}/> Sincronizar docentes</Button>
             </div>
           )}
-          <div className="mb-3 flex flex-wrap items-center gap-2"><button type="button" disabled={!canPublicar||autoScheduling} onClick={()=>void submitQuadro(grid,"validate")} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><CheckCircle2 size={16}/> Validar conflitos</button><button type="button" disabled={!undoStack.length||saving||publishing||validating||autoScheduling} onClick={undoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Undo2 size={16}/> Desfazer</button><button type="button" disabled={!redoStack.length||saving||publishing||validating||autoScheduling} onClick={redoGrid} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm disabled:opacity-40"><Redo2 size={16}/> Refazer</button></div>
+          <div className="mb-2 flex flex-wrap items-center gap-2"><button type="button" disabled={!canPublicar||autoScheduling} onClick={()=>void submitQuadro(grid,"validate")} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold disabled:opacity-40"><CheckCircle2 size={16}/> Validar conflitos</button><button type="button" disabled={!undoStack.length||saving||publishing||validating||autoScheduling} onClick={undoGrid} className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-2 text-xs disabled:opacity-40"><Undo2 size={16}/> Desfazer</button><button type="button" disabled={!redoStack.length||saving||publishing||validating||autoScheduling} onClick={redoGrid} className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2.5 py-2 text-xs disabled:opacity-40"><Redo2 size={16}/> Refazer</button></div>
           <SchedulerBoard
             externalActions
             key={turmaId}
@@ -1593,12 +1597,13 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           </>
         )}
 
+
         {turmaId && (
           <details className="mt-4 rounded-xl border border-border bg-card p-4">
-            <summary className="cursor-pointer text-sm font-semibold text-foreground">Planeamento curricular</summary>
+            <summary className="cursor-pointer text-sm font-semibold text-foreground">Referências curriculares <span className="ml-2 text-xs font-normal text-muted-foreground">Opcionais para publicar</span>{(missingLoadCount > 0 || excessoCarga > 0 || disciplinasPendentes.length > 0 || hasCurriculoDraft) && <span className="ml-2 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">A rever</span>}</summary>
             {autoDraftDirty && <p className="mt-2 text-sm text-muted-foreground">Guarde o rascunho antes de efectuar alterações ao currículo.</p>}
             <fieldset disabled={autoDraftDirty || saving || publishing || validating || autoScheduling}>
-            <p className="mt-2 mb-4 text-sm text-muted-foreground">As referências curriculares são opcionais para publicar o horário.</p>
+
                     {turmaId && excessoCarga > 0 && (
           <div className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
             <p className="font-semibold">Referência curricular acima da capacidade do turno</p>
@@ -1607,16 +1612,14 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             </p>
             {allCurriculoAtMed ? (
               <p className="text-xs text-rose-700 mt-1">
-                O currículo já está no padrão MED. Se a escola pretender cumprir esta referência, pode rever os tempos do turno.
+                Pode rever os tempos do turno.
               </p>
             ) : (
               <p className="text-xs text-rose-700 mt-1">
-                Compare a referência curricular com o horário praticado pela escola antes de efectuar alterações.
+                Reveja a carga semanal ou os tempos do turno.
               </p>
             )}
-            <p className="text-[11px] text-rose-600 mt-2">
-              Capacidade do turno = número de aulas úteis por semana. Carga vem do currículo publicado.
-            </p>
+
             <div className="mt-3 flex flex-wrap gap-2">
               {selectedTurma?.curso_id && (
                 <>
@@ -1686,7 +1689,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         )}
         {turmaId && (overloadProfessores.length > 0 || overloadSalas.length > 0) && (
           <div className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-            <p className="font-semibold">Tempos programados por recurso</p>
+            <p className="font-semibold">Tempos por professor e sala</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {overloadProfessores.map((prof) => (
                 <span
@@ -1710,7 +1713,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         {missingLoadCount > 0 && (
           <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             <div className="font-semibold">{missingLoadCount} disciplina(s) sem carga horária.</div>
-            <div className="mt-1">A configuração da carga é opcional para publicar o horário.</div>
+
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
