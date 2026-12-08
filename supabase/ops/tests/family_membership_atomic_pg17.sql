@@ -15,7 +15,7 @@ CREATE FUNCTION public.user_has_role_in_school(uuid,text[]) RETURNS boolean LANG
  SELECT EXISTS(SELECT 1 FROM public.escola_users WHERE escola_id=$1 AND user_id=auth.uid() AND papel=ANY($2))
 $$;
 GRANT SELECT,INSERT,UPDATE,DELETE ON public.financeiro_agregados_familiares,public.financeiro_agregados_membros TO authenticated;
-\ir ../../migrations/20280127000300_family_membership_atomic.sql
+\ir ../../migrations/20280127000500_family_membership_atomic.sql
 DO $$
 DECLARE
  s uuid:=gen_random_uuid(); other_school uuid:=gen_random_uuid(); actor uuid:=gen_random_uuid();
