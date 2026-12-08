@@ -239,6 +239,111 @@ END $council$;
 REVOKE ALL ON FUNCTION public.school_council_minutes_v1(uuid,uuid,text,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.school_council_minutes_v1(uuid,uuid,text,uuid,uuid,jsonb) TO authenticated;
 
+-- Repair only a known identity or an unambiguous assignment. Never choose
+-- between two teachers, manufacture staff details or re-provision Auth.
+DO $teacher_repair_preflight$
+BEGIN
+ IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.assign_professor_turma_disciplina_atomic(uuid,uuid,uuid,uuid,jsonb,jsonb)')) IS DISTINCT FROM 'b8708beb1d910c9e146110153a11e62f'
+ THEN RAISE EXCEPTION 'TEACHER_REPAIR_WRITER_DRIFT'; END IF;
+END $teacher_repair_preflight$;
+CREATE FUNCTION public.school_teacher_repair_v1(p_escola_id uuid,p_year uuid,p_action text,p_kind text DEFAULT NULL,p_target uuid DEFAULT NULL,p_owner uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $teacher_repair$
+DECLARE v_actor uuid:=auth.uid(); v_profile uuid; v_turma uuid; v_matrix uuid; v_subject uuid; v_owner uuid; v_mirror uuid; v_teacher uuid; v_count int; v_rows jsonb; v_new uuid;
+BEGIN
+ IF v_actor IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false)
+ OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
+ THEN RAISE EXCEPTION 'TEACHER_REPAIR_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM public.horario_assert_writer(p_escola_id);
+ IF NOT EXISTS(SELECT 1 FROM public.anos_letivos y WHERE y.id=p_year AND y.escola_id=p_escola_id AND y.ativo AND y.arquivado_em IS NULL)
+ THEN RAISE EXCEPTION 'TEACHER_REPAIR_SCOPE' USING ERRCODE='40001'; END IF;
+ IF p_action='list' THEN
+   WITH candidates AS (
+     SELECT 'academic_mirror'::text kind,t.id target,t.profile_id owner,t.nome_completo professor,NULL::text turma,NULL::text disciplina
+     FROM public.teachers t JOIN public.profiles p ON p.user_id=t.profile_id AND p.deleted_at IS NULL
+     WHERE t.escola_id=p_escola_id AND EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=t.profile_id AND eu.papel='professor')
+       AND NOT EXISTS(SELECT 1 FROM public.professores pr WHERE pr.escola_id=t.escola_id AND pr.profile_id=t.profile_id)
+     UNION ALL
+     SELECT 'assignment',td.id,coalesce(td.professor_id,tdp.professor_id),te.nome_completo,t.nome,dc.nome
+     FROM public.turma_disciplinas td JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+     JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.ativo AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
+     JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=td.escola_id AND cc.ano_letivo_id=p_year AND cc.status='published'
+     JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=td.escola_id
+     LEFT JOIN public.turma_disciplinas_professores tdp ON tdp.escola_id=td.escola_id AND tdp.turma_id=t.id AND tdp.disciplina_id=cm.disciplina_id
+     JOIN public.professores pr ON pr.id=coalesce(td.professor_id,tdp.professor_id) AND pr.escola_id=td.escola_id
+     JOIN public.teachers te ON te.escola_id=pr.escola_id AND te.profile_id=pr.profile_id
+     WHERE td.escola_id=p_escola_id AND t.session_id=p_year AND t.ano_letivo_id=p_year AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+       AND ((td.professor_id IS NULL AND tdp.professor_id IS NOT NULL) OR (td.professor_id IS NOT NULL AND tdp.professor_id IS NULL))
+       AND NOT EXISTS(SELECT 1 FROM public.turma_disciplinas x JOIN public.curso_matriz xm ON xm.id=x.curso_matriz_id AND xm.escola_id=x.escola_id
+         WHERE x.escola_id=td.escola_id AND x.turma_id=t.id AND xm.disciplina_id=cm.disciplina_id AND x.professor_id IS NOT NULL AND x.professor_id<>pr.id)
+     UNION ALL
+     SELECT DISTINCT 'skill',tdp.id,te.id,te.nome_completo,t.nome,dc.nome
+     FROM public.turma_disciplinas_professores tdp JOIN public.turmas t ON t.id=tdp.turma_id AND t.escola_id=tdp.escola_id
+     JOIN public.professores pr ON pr.id=tdp.professor_id AND pr.escola_id=tdp.escola_id
+     JOIN public.teachers te ON te.escola_id=pr.escola_id AND te.profile_id=pr.profile_id
+     JOIN public.disciplinas_catalogo dc ON dc.id=tdp.disciplina_id AND dc.escola_id=tdp.escola_id
+     WHERE tdp.escola_id=p_escola_id AND t.session_id=p_year AND t.ano_letivo_id=p_year AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+       AND NOT EXISTS(SELECT 1 FROM public.teacher_skills sk WHERE sk.teacher_id=te.id AND sk.escola_id=p_escola_id AND sk.disciplina_id=dc.id)
+   )
+   SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.kind,c.professor,c.target),'[]'::jsonb) INTO v_rows
+   FROM (SELECT * FROM candidates ORDER BY kind,professor,target LIMIT 100) c;
+   RETURN jsonb_build_object('ok',true,'items',v_rows);
+ END IF;
+ IF p_action IS DISTINCT FROM 'repair' OR p_target IS NULL OR p_owner IS NULL THEN RAISE EXCEPTION 'TEACHER_REPAIR_INVALID' USING ERRCODE='22023'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('klasse:teacher-assign:'||p_escola_id::text,0));
+ PERFORM public.horario_guard_row_lock(p_escola_id);
+ PERFORM 1 FROM public.anos_letivos y WHERE y.id=p_year AND y.escola_id=p_escola_id AND y.ativo AND y.arquivado_em IS NULL FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_REPAIR_SCOPE' USING ERRCODE='40001'; END IF;
+ IF p_kind='academic_mirror' THEN
+   SELECT t.profile_id INTO STRICT v_profile FROM public.teachers t
+   WHERE t.id=p_target AND t.escola_id=p_escola_id AND t.profile_id=p_owner FOR UPDATE;
+   IF NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=v_profile AND p.deleted_at IS NULL)
+   OR NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=v_profile AND eu.papel='professor')
+   OR EXISTS(SELECT 1 FROM public.professores pr WHERE pr.escola_id=p_escola_id AND pr.profile_id=v_profile)
+   THEN RAISE EXCEPTION 'TEACHER_REPAIR_CHANGED' USING ERRCODE='40001'; END IF;
+   INSERT INTO public.professores(escola_id,profile_id) VALUES(p_escola_id,v_profile) RETURNING id INTO v_new;
+ ELSIF p_kind='assignment' THEN
+   SELECT td.turma_id,td.curso_matriz_id,cm.disciplina_id,td.professor_id
+   INTO STRICT v_turma,v_matrix,v_subject,v_owner FROM public.turma_disciplinas td
+   JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+   JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.ativo AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
+   JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=td.escola_id AND cc.ano_letivo_id=p_year AND cc.status='published'
+   WHERE td.id=p_target AND td.escola_id=p_escola_id AND t.session_id=p_year AND t.ano_letivo_id=p_year AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+   FOR UPDATE OF td,t;
+   SELECT tdp.professor_id INTO v_mirror FROM public.turma_disciplinas_professores tdp WHERE tdp.escola_id=p_escola_id AND tdp.turma_id=v_turma AND tdp.disciplina_id=v_subject FOR UPDATE;
+   IF ((v_owner=p_owner AND v_mirror IS NULL) OR (v_mirror=p_owner AND v_owner IS NULL)) IS DISTINCT FROM TRUE
+   THEN RAISE EXCEPTION 'TEACHER_REPAIR_CHANGED' USING ERRCODE='40001'; END IF;
+   IF NOT EXISTS(SELECT 1 FROM public.professores pr JOIN public.teachers te ON te.escola_id=pr.escola_id AND te.profile_id=pr.profile_id
+     JOIN public.profiles p ON p.user_id=pr.profile_id AND p.deleted_at IS NULL
+     JOIN public.escola_users eu ON eu.escola_id=pr.escola_id AND eu.user_id=pr.profile_id AND eu.papel='professor'
+     WHERE pr.escola_id=p_escola_id AND pr.id=p_owner)
+   THEN RAISE EXCEPTION 'TEACHER_REPAIR_CHANGED' USING ERRCODE='40001'; END IF;
+   PERFORM public.assign_professor_turma_disciplina_atomic(p_escola_id,v_turma,v_matrix,p_owner,NULL,NULL);
+   v_new:=p_target;
+ ELSIF p_kind='skill' THEN
+   SELECT te.id,tdp.disciplina_id INTO STRICT v_teacher,v_subject FROM public.turma_disciplinas_professores tdp
+   JOIN public.turmas t ON t.id=tdp.turma_id AND t.escola_id=tdp.escola_id
+   JOIN public.professores pr ON pr.id=tdp.professor_id AND pr.escola_id=tdp.escola_id
+   JOIN public.teachers te ON te.escola_id=pr.escola_id AND te.profile_id=pr.profile_id
+   JOIN public.disciplinas_catalogo dc ON dc.id=tdp.disciplina_id AND dc.escola_id=tdp.escola_id
+   WHERE tdp.id=p_target AND tdp.escola_id=p_escola_id AND te.id=p_owner
+     AND t.session_id=p_year AND t.ano_letivo_id=p_year AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+   FOR UPDATE OF tdp,te,t;
+   IF NOT EXISTS(SELECT 1 FROM public.teachers te JOIN public.profiles p ON p.user_id=te.profile_id AND p.deleted_at IS NULL
+     JOIN public.escola_users eu ON eu.escola_id=te.escola_id AND eu.user_id=te.profile_id AND eu.papel='professor'
+     WHERE te.escola_id=p_escola_id AND te.id=v_teacher)
+   OR EXISTS(SELECT 1 FROM public.teacher_skills sk WHERE sk.teacher_id=v_teacher AND sk.disciplina_id=v_subject)
+   THEN RAISE EXCEPTION 'TEACHER_REPAIR_CHANGED' USING ERRCODE='40001'; END IF;
+   INSERT INTO public.teacher_skills(escola_id,teacher_id,disciplina_id) VALUES(p_escola_id,v_teacher,v_subject) RETURNING id INTO v_new;
+ ELSE RAISE EXCEPTION 'TEACHER_REPAIR_INVALID' USING ERRCODE='22023'; END IF;
+ INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
+ VALUES(p_escola_id,v_actor,'TEACHER_LINK_RECONCILED','teacher_repair',v_new::text,'admin',jsonb_build_object('kind',p_kind,'target',p_target,'owner',p_owner,'year',p_year));
+ RETURN jsonb_build_object('ok',true,'id',v_new);
+EXCEPTION WHEN no_data_found OR too_many_rows OR unique_violation THEN
+ RAISE EXCEPTION 'TEACHER_REPAIR_CHANGED' USING ERRCODE='40001';
+END $teacher_repair$;
+REVOKE ALL ON FUNCTION public.school_teacher_repair_v1(uuid,uuid,text,text,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.school_teacher_repair_v1(uuid,uuid,text,text,uuid,uuid) TO authenticated;
+
 CREATE OR REPLACE FUNCTION klasse_private.school_operational_readiness_core(p_escola_id uuid, p_ano_letivo integer, p_include_resolution boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -275,6 +380,7 @@ DECLARE
   v_teacher_targets jsonb := '[]'::jsonb;
   v_teacher_unassigned integer := 0;
   v_teacher_conflicting integer := 0;
+  v_teacher_mirror_pending integer:=0;
   v_assessment_realization_pending integer:=0;
   v_academic_followups jsonb:='[]'::jsonb;
   v_professor_consistency_ok boolean := false;
@@ -510,19 +616,31 @@ BEGIN
       SELECT p.turma_id,p.disciplina_id,x.professor_id FROM pairs p
       JOIN public.turma_disciplinas_professores x ON x.escola_id=p_escola_id AND x.turma_id=p.turma_id AND x.disciplina_id=p.disciplina_id
       WHERE x.professor_id IS NOT NULL
+    ), direct_counts AS (
+      SELECT sc.turma_id,sc.disciplina_id,count(*) FILTER(WHERE d.professor_id IS NOT NULL) AS direct_count
+      FROM scoped sc JOIN public.turma_disciplinas d ON d.escola_id=p_escola_id AND d.turma_id=sc.turma_id AND d.curso_matriz_id=sc.curso_matriz_id
+      GROUP BY sc.turma_id,sc.disciplina_id
+    ), mirror_counts AS (
+      SELECT x.turma_id,x.disciplina_id,count(*) FILTER(WHERE x.professor_id IS NOT NULL) AS mirror_count
+      FROM public.turma_disciplinas_professores x JOIN pairs p USING(turma_id,disciplina_id)
+      WHERE x.escola_id=p_escola_id GROUP BY x.turma_id,x.disciplina_id
+    ), owner_counts AS (
+      SELECT turma_id,disciplina_id,count(*) AS owners FROM owners GROUP BY turma_id,disciplina_id
     ), states AS (
-      SELECT p.turma_id,p.disciplina_id,count(o.professor_id) AS owners
-      FROM pairs p LEFT JOIN owners o USING(turma_id,disciplina_id) GROUP BY p.turma_id,p.disciplina_id
+      SELECT p.turma_id,p.disciplina_id,coalesce(o.owners,0) owners,coalesce(d.direct_count,0) direct_count,coalesce(m.mirror_count,0) mirror_count
+      FROM pairs p LEFT JOIN owner_counts o USING(turma_id,disciplina_id)
+      LEFT JOIN direct_counts d USING(turma_id,disciplina_id) LEFT JOIN mirror_counts m USING(turma_id,disciplina_id)
     ), grouped AS (
       SELECT st.turma_id,count(*) FILTER(WHERE st.owners=0)::int missing,
-        count(*) FILTER(WHERE st.owners>1)::int conflicts
-      FROM states st GROUP BY st.turma_id HAVING bool_or(st.owners<>1)
+        count(*) FILTER(WHERE st.owners>1)::int conflicts,
+        count(*) FILTER(WHERE st.owners=1 AND (st.direct_count<>1 OR st.mirror_count<>1))::int mirrors
+      FROM states st GROUP BY st.turma_id HAVING bool_or(st.owners<>1 OR st.direct_count<>1 OR st.mirror_count<>1)
     )
-    SELECT coalesce(sum(g.missing),0)::int,coalesce(sum(g.conflicts),0)::int,
+    SELECT coalesce(sum(g.missing),0)::int,coalesce(sum(g.conflicts),0)::int,coalesce(sum(g.mirrors),0)::int,
       CASE WHEN p_include_resolution THEN coalesce(jsonb_agg(jsonb_build_object(
-        'id',g.turma_id,'nome',t.nome,'missing',g.missing,'conflicts',g.conflicts
+        'id',g.turma_id,'nome',t.nome,'missing',g.missing,'conflicts',g.conflicts,'mirrors',g.mirrors
       ) ORDER BY t.nome,g.turma_id),'[]'::jsonb) ELSE '[]'::jsonb END
-    INTO v_teacher_unassigned,v_teacher_conflicting,v_teacher_targets
+    INTO v_teacher_unassigned,v_teacher_conflicting,v_teacher_mirror_pending,v_teacher_targets
     FROM grouped g JOIN public.turmas t ON t.id=g.turma_id AND t.escola_id=p_escola_id;
   END IF;
 
@@ -750,7 +868,7 @@ BEGIN
       FROM classified r LEFT JOIN public.cursos c ON p_include_resolution AND c.escola_id=p_escola_id AND c.id=r.curso_id;
     END IF;
 
-    IF p_include_resolution AND NOT v_periodos_ok THEN
+    IF p_include_resolution THEN
       WITH periods AS (
         SELECT p.*, coalesce(sum(p.peso) OVER (PARTITION BY p.offering_id),0) AS scope_weight
         FROM public.periodos_letivos p
@@ -765,7 +883,7 @@ BEGIN
         'official_structure_invalid',v_ano_letivo>=2026 AND (v_calendar_scope_invalid OR v_periodos_count<>3 OR v_periodos_overlap OR v_periodos_peso_total NOT IN (0,100)),
         'periods',coalesce((SELECT jsonb_agg(jsonb_build_object(
           'id',i.id,'ano_letivo_id',i.ano_letivo_id,'tipo',i.tipo,'numero',i.numero,
-          'data_inicio',i.data_inicio,'data_fim',i.data_fim,'peso',i.peso,'trava_notas_em',i.trava_notas_em,
+          'data_inicio',i.data_inicio,'data_fim',i.data_fim,'peso',i.peso,'trava_notas_em',i.trava_notas_em,'prazo_efectivo_em',public.academic_grade_deadline(i.data_fim,i.trava_notas_em),
           'offering_id',i.offering_id,'scope_weight',i.scope_weight,'invalid_lock',i.invalid_lock,'overlap',i.overlap,
           'updated_at',i.updated_at,
           'offering_name',(SELECT coalesce(c.nome,o.education_level) FROM public.school_education_offerings o LEFT JOIN public.cursos c ON c.id=o.course_id AND c.escola_id=o.escola_id WHERE o.id=i.offering_id AND o.escola_id=p_escola_id),
@@ -966,6 +1084,9 @@ BEGIN
   END IF;
   IF v_teacher_unassigned>0 THEN
     v_blockers:=v_blockers||jsonb_build_array(jsonb_build_object('code','TEACHER_ASSIGNMENTS_MISSING','area','equipe','severity','medium','title','Disciplinas sem professor','detail',format('%s disciplinas aguardam atribuição.',v_teacher_unassigned)));
+  END IF;
+  IF v_teacher_mirror_pending>0 THEN
+    v_blockers:=v_blockers||jsonb_build_array(jsonb_build_object('code','TEACHER_ASSIGNMENT_MIRROR_PENDING','area','equipe','severity','medium','title','Vínculos docentes por confirmar','detail',format('%s disciplinas com vínculo incompleto.',v_teacher_mirror_pending)));
   END IF;
   IF v_teacher_conflicting>0 THEN
     v_blockers:=v_blockers||jsonb_build_array(jsonb_build_object('code','TEACHER_ASSIGNMENT_INCONSISTENCY','area','equipe','severity','medium','title','Atribuições divergentes','detail',format('%s disciplinas têm vínculos docentes divergentes.',v_teacher_conflicting)));

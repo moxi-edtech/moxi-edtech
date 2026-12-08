@@ -1,5 +1,7 @@
 "use client";
 import { useRef,useState } from "react";
+import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
+import {toLuandaDeadline} from "@/lib/academico/calendar-deadline-client";
 import { CalendarDeadlineField } from "./CalendarDeadlineField";
 import { CalendarDeadlineConflict, saveCalendarDeadlines } from "@/lib/academico/calendar-deadline-client";
 import type { SetupMedProfile, SetupResolutionSnapshot } from "@/lib/setupStateContract";
@@ -9,7 +11,7 @@ function ProfileIssues({profiles}:{profiles:SetupMedProfile[]}) {
   if(!issues.length)return null;
   return <section className="space-y-2">
     <p className="font-medium">Cursos por associar ao calendário oficial</p>
-    {issues.map(p=><article key={p.curso_id} className="rounded-xl border border-border p-3">
+    {periods.map(p=><article key={p.curso_id} className="rounded-xl border border-border p-3">
       <p className="font-semibold">{p.curso_nome??"Curso por identificar"}</p>
       <p className="text-sm text-muted-foreground">{p.issue==="OFFERING_MISSING"?"Oferta educativa por associar":p.issue==="OFFERING_AMBIGUOUS"?"Mais de uma oferta activa":"Perfil oficial do ano por conciliar"}</p>
     </article>)}
@@ -33,10 +35,10 @@ export default function PendingCalendarResolution({ escolaId,snapshot,onSaved }:
       : <p className="rounded-xl border border-border p-4 text-sm">O calendário oficial precisa de ser preparado ou conciliado pela equipa KLASSE.</p>;
   const periods=calendar.periods;
   const issues=periods.filter(p=>p.invalid_lock||p.overlap||p.scope_invalid||![0,100].includes(p.scope_weight));
-  const editable=(p:typeof periods[number])=>!calendar.official_structure_invalid&&p.invalid_lock&&!p.scope_invalid&&!p.overlap&&[0,100].includes(p.scope_weight)&&
+  const editable=(p:typeof periods[number])=>!calendar.official_structure_invalid&&!p.scope_invalid&&!p.overlap&&[0,100].includes(p.scope_weight)&&
     periods.filter(q=>q.offering_id===p.offering_id).every(q=>!q.scope_invalid&&!q.overlap&&[0,100].includes(q.scope_weight));
-  const invalid=issues.filter(editable);
-  const edits=invalid.filter(p=>Object.prototype.hasOwnProperty.call(values,p.id));
+  const invalid=periods.filter(editable);
+  const edits=invalid.filter(p=>Object.prototype.hasOwnProperty.call(values,p.id)&&values[p.id]!==p.trava_notas_em);
   const ready=!conflicted&&edits.length>0&&edits.every(p=>!values[p.id]||new Intl.DateTimeFormat("sv-SE",{timeZone:"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(values[p.id]!))>=p.data_fim)&&motivo.trim().length>=5;
   async function save(){
     if(!ready||saving.current||!calendar||!snapshot?.session_id)return;
@@ -50,13 +52,21 @@ export default function PendingCalendarResolution({ escolaId,snapshot,onSaved }:
   }
   return <section className="space-y-3 text-sm">
     <ProfileIssues profiles={profiles}/>
+    <p className="text-muted-foreground">O prazo efectivo corresponde à regra de lançamento actualmente instalada no KLASSE. As janelas do MED são apresentadas separadamente; uma data prevista não autoriza alterações de notas.</p>
+    {profiles.filter(p=>!p.issue&&p.activities.length>0).map(p=><details key={p.curso_id} className="rounded-xl border border-border p-3"><summary className="cursor-pointer font-medium">{p.curso_nome??"Curso"} · {p.profile_name??"Calendário oficial"}</summary><p className="mt-2 text-muted-foreground">{p.source_reference??"Fonte documental por verificar"} · {p.source_version??"Versão por verificar"}</p>{p.activities.map(a=><p className="mt-2" key={a.id}>{a.nome}: {a.data_inicio} — {a.data_fim}{a.grade_codes?.length?" · "+a.grade_codes.join(", "):""}</p>)}</details>)}
+
     {issues.map(p=><article key={p.id} className="space-y-2 rounded-xl border border-border bg-card p-4">
       <p className="font-semibold">{p.numero}.º {p.tipo.toLowerCase()}{p.offering_id?" · "+(p.offering_name??"Oferta por verificar"):" · Calendário comum"}</p>
       <p className="text-muted-foreground">{p.data_inicio} — {p.data_fim}</p>
       {p.scope_invalid&&<p>Este período não corresponde ao calendário oficial da oferta. Solicite conciliação à equipa KLASSE.</p>}
       {p.overlap&&<p>Sobreposição de datas.</p>}
       {![0,100].includes(p.scope_weight)&&<p>Peso total da oferta: {p.scope_weight}%.</p>}
-      {p.invalid_lock&&<><p>Prazo de notas anterior ao fim do período.</p>{editable(p)&&<CalendarDeadlineField value={Object.prototype.hasOwnProperty.call(values,p.id)?values[p.id]:p.trava_notas_em} disabled={busy||conflicted} onChange={v=>setValues(old=>({...old,[p.id]:v}))}/>}</>}
+      <p>Prazo efectivo: <strong>{toLuandaDeadline(p.prazo_efectivo_em??effectiveGradeDeadline(p)).replace("T"," às ")||"Por verificar"}</strong> (Luanda)</p>
+      {p.trava_notas_em&&Date.parse(p.trava_notas_em)>Date.parse(effectiveGradeDeadline(p)??"")&&<p className="text-muted-foreground">O prazo configurado é posterior ao limite efectivo actualmente aplicado.</p>}
+      {p.invalid_lock&&<p>Prazo de notas anterior ao fim do período.</p>}
+      {editable(p)&&<><CalendarDeadlineField value={Object.prototype.hasOwnProperty.call(values,p.id)?values[p.id]:p.trava_notas_em} disabled={busy||conflicted} onChange={v=>setValues(old=>({...old,[p.id]:v}))}/>
+        {Object.prototype.hasOwnProperty.call(values,p.id)&&<p>Após ajuste: {toLuandaDeadline(effectiveGradeDeadline({...p,trava_notas_em:values[p.id]})).replace("T"," às ")} (Luanda)</p>}</>}
+
     </article>)}
     {(calendar.official_structure_invalid||issues.some(p=>!editable(p)))&&<p>Solicite à equipa KLASSE a conciliação dos períodos oficiais assinalados.</p>}
     {invalid.length>0&&<><label className="block space-y-1">Motivo do ajuste<input value={motivo} disabled={busy} onChange={e=>setMotivo(e.target.value)} className="w-full rounded-xl border border-border bg-card px-3 py-2"/></label>

@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import {UserPlus,UserCheck,Copy} from "lucide-react";
+import TeacherLinkRepair from "./TeacherLinkRepair";
 import TeacherRegistrationForm,{type CreatedTeacherCredentials} from "./TeacherRegistrationForm";
 import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue";
 import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuirProfessoresModal";
@@ -24,12 +25,14 @@ export default function PendingTeacherResolution({escolaId,snapshot,code,onSaved
  const [selected,setSelected]=useState<SetupTeacherSnapshot["classes"][number]|null>(null);
  const [created,setCreated]=useState<{creds:CreatedTeacherCredentials|null;delivered:boolean}|null>(null);
  const [copied,setCopied]=useState(false);
+ const [repair,setRepair]=useState(false);
  useEffect(()=>{
   if(!register||created)return;
   const controller=new AbortController();setError("");setCatalogue(null);
   void loadTeacherRegistrationCatalogue(escolaId,controller.signal).then(rows=>{if(!controller.signal.aborted)setCatalogue(rows);}).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Não foi possível carregar as disciplinas.");});
   return ()=>controller.abort();
  },[escolaId,register,retry,created]);
+ if(repair&&snapshot?.session_id)return <TeacherLinkRepair escolaId={escolaId} yearId={snapshot.session_id} onSaved={onSaved}/>;
  if(created)return <section className="space-y-3 text-sm">
   <p className="font-semibold text-klasse-green">Professor registado.</p>
   <p>{created.delivered?"As credenciais foram enviadas por e-mail.":"Não foi possível confirmar o envio das credenciais."}</p>
@@ -44,8 +47,9 @@ export default function PendingTeacherResolution({escolaId,snapshot,code,onSaved
  return <section className="space-y-4 text-sm">
   <div className="flex flex-wrap justify-between gap-3"><p className="font-medium">{data.registered} professor(es) registado(s)</p><button type="button" className={primary} onClick={()=>setRegister(true)}><UserPlus size={16}/> Registar professor</button></div>
   {!!data.checks.length&&<section className="space-y-2 rounded-xl border border-border p-3"><h3 className="font-semibold">Vínculos por rever</h3>{data.checks.map(check=><p key={check.key}>{labels[check.key]??"Vínculo docente por verificar"} · {check.count}</p>)}<p className="text-muted-foreground">Não são corrigidos substituindo professores automaticamente. Os vínculos precisam de ser confirmados antes de alterar atribuições.</p></section>}
+  {snapshot.session_id&&<button type="button" className={secondary} onClick={()=>setRepair(true)}>Rever vínculos existentes</button>}
   <h3 className="font-semibold">Turmas com disciplinas por atribuir</h3>
   {data.classes.length===0&&<p>Nenhuma turma com atribuições pendentes.</p>}
-  {data.classes.map(t=><article key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-semibold">{t.nome??"Turma"}</p>{t.missing>0&&<p>{t.missing} disciplina(s) sem professor</p>}{t.conflicts>0&&<p className="text-muted-foreground">{t.conflicts} vínculo(s) divergente(s)</p>}</div>{t.conflicts===0&&t.missing>0&&<button type="button" className={primary} disabled={!data.registered} onClick={()=>setSelected(t)}><UserCheck size={16}/> Atribuir professores</button>}</article>)}
+  {data.classes.map(t=><article key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-semibold">{t.nome??"Turma"}</p>{t.missing>0&&<p>{t.missing} disciplina(s) sem professor</p>}{!!t.mirrors&&<p>{t.mirrors} vínculo(s) incompleto(s)</p>}{t.conflicts>0&&<p className="text-muted-foreground">{t.conflicts} vínculo(s) divergente(s)</p>}</div>{t.conflicts===0&&t.missing>0&&<button type="button" className={primary} disabled={!data.registered} onClick={()=>setSelected(t)}><UserCheck size={16}/> Atribuir professores</button>}</article>)}
  </section>;
 }

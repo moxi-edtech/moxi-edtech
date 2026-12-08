@@ -45,3 +45,16 @@ test("teacher resolver shares the registration and canonical assignment componen
  assert.doesNotMatch(registration,/localStorage|1990-01-01/);
  assert.match(registration,/submitting.current/);
 });
+
+test("teacher repair is explicit and calendar exposes the actual effective deadline",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const read=(path:string)=>readFileSync(new URL("../../"+path,import.meta.url),"utf8");
+ assert.equal(contextualResolution("TEACHER_ASSIGNMENT_MIRROR_PENDING"),"teachers");
+ const repair=read("src/components/professores/TeacherLinkRepair.tsx");
+ assert.match(repair,/owner:selected.owner/);
+ assert.match(repair,/Confirma que este docente está habilitado/);
+ const calendar=read("src/components/escola/settings/PendingCalendarResolution.tsx");
+ assert.match(calendar,/prazo_efectivo_em\?\?effectiveGradeDeadline/);
+ assert.match(calendar,/Após ajuste:/);
+ assert.match(calendar,/uma data prevista não autoriza alterações de notas/);
+});

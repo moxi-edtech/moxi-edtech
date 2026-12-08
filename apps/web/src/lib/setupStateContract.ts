@@ -36,7 +36,7 @@ export type SetupCurriculumTarget = {
 };
 export type SetupCalendarPeriod = {
   id: string; ano_letivo_id: string; tipo: string; numero: number; data_inicio: string; data_fim: string;
-  peso: number | null; trava_notas_em: string | null; offering_id: string | null;
+  peso: number | null; trava_notas_em: string | null; prazo_efectivo_em?:string|null; offering_id: string | null;
   scope_weight: number; invalid_lock: boolean; overlap: boolean;
   updated_at: string | null; offering_name?: string | null; scope_invalid: boolean;
 };
@@ -64,7 +64,7 @@ export type SetupFinancialStartTarget = {
 export type SetupTeacherSnapshot = {
   registered:number;
   checks:{key:string;count:number}[];
-  classes:{id:string;nome:string|null;missing:number;conflicts:number}[];
+  classes:{id:string;nome:string|null;missing:number;conflicts:number;mirrors?:number}[];
 };
 export type SetupResolutionSnapshot = {
   session_id: string | null;
@@ -269,7 +269,7 @@ export function isAcademicFollowup(blocker:SetupBlocker):boolean{
 
 /** Advisory findings do not make a school unready; all unknown findings remain pending. */
 export function isSetupAdvisory(blocker: SetupBlocker): boolean {
-  return isAcademicFollowup(blocker) || blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY";
+  return isAcademicFollowup(blocker) || blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY" || blocker.code === "TEACHER_ASSIGNMENT_MIRROR_PENDING";
 }
 
 const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {

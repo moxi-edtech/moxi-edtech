@@ -86,7 +86,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
 
   function closeContextual() {
     if(closeGuardRef.current?.()){toast.info("Volte às turmas ou guarde a edição antes de sair.");return;}
-    if(contextual?.kind==="assessment-realization"||contextual?.kind==="timetables"||contextual?.kind==="council-minutes")refresh();
+    if(contextual?.kind==="assessment-realization"||contextual?.kind==="timetables"||contextual?.kind==="council-minutes"||contextual?.kind==="teachers"||contextual?.kind==="calendar")refresh();
     setContextual(null);
   }
   function completeContextual() { setContextual(null); refresh(); }
@@ -176,6 +176,7 @@ function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuar
         {showAcademic && <section aria-label="Acompanhamento académico" className="space-y-2 rounded-xl border border-border bg-card p-4">
           <h3 className="text-base font-semibold text-foreground">Acompanhamento académico {academic.length>0&&<span className="text-sm font-normal text-muted-foreground">({academic.length})</span>}</h3>
           <p className="text-sm text-muted-foreground">Actividades do ano lectivo. Não fazem parte da configuração inicial.</p>
+          {state.escola_id&&readiness?.resolution?.calendar&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-semibold text-sm">Calendário e prazos de notas</p><p className="text-sm text-muted-foreground">Consulte os prazos em vigor e as janelas oficiais.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"calendar",code:"CALENDAR_REVIEW",title:"Calendário e prazos de notas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Consultar calendário</button></div>}
           {state.escola_id&&readiness?.resolution?.session_id&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="text-sm font-semibold">Conselhos de notas e actas</p><p className="text-sm text-muted-foreground">Registe ou consulte os conselhos realizados.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"council-minutes",code:"COUNCIL_MINUTES",title:"Conselhos de notas e actas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Abrir actas</button></div>}
           {academic.length>0?<ul className="divide-y divide-border">{academic.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul>:<p className="text-sm text-muted-foreground">{academicReported?"Nenhuma avaliação publicada por confirmar neste momento.":"Acompanhamento por verificar."}</p>}
         </section>}

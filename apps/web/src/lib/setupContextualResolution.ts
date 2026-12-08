@@ -6,6 +6,7 @@ export function contextualResolution(code?: string): ResolutionKind | null {
     case "TEAM_TEACHERS_MISSING":
     case "TEAM_TEACHER_CONSISTENCY":
     case "TEACHER_ASSIGNMENTS_MISSING":
+    case "TEACHER_ASSIGNMENT_MIRROR_PENDING":
     case "TEACHER_ASSIGNMENT_INCONSISTENCY": return "teachers";
     case "FINANCE_START_PENDING": return "financial-start";
     case "FINANCE_ZERO_PRICE_REVIEW":
