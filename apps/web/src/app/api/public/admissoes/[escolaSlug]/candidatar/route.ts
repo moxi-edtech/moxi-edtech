@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
-import { getAnoLetivoAdmissoesFromConfig, getAnoLetivoFormaisAbertasFromConfig, getModoPortalAdmissoesFromConfig } from "@/lib/admissoes/reserva";
+import { getAnoLetivoAdmissoesFromConfig, getAnoLetivoFormaisAbertasFromConfig, getModoPortalAdmissoesFromConfig, isFormalAdmissionYearOpen } from "@/lib/admissoes/reserva";
 import { normalizeAdmissionShift } from "@/lib/admissoes/public-academic-options";
 import type { Json } from "~types/supabase";
 
@@ -303,8 +303,7 @@ export async function POST(
     data.turno = shift;
     const activeAnoLetivo = getAnoLetivoAdmissoesFromConfig(escolaConfig.config_portal_admissao, activeAnoRes.data?.ano ?? null);
     const anoLetivo = isPreCandidatura ? null : activeAnoLetivo;
-    const formalYearOpen = configuredFormalYear ?? (activeAnoRes.data?.ativo ? activeAnoRes.data.ano : null);
-    if (!isPreCandidatura && (anoLetivo == null || !Number.isInteger(anoLetivo) || anoLetivo !== formalYearOpen || (data.ano_letivo != null && data.ano_letivo !== anoLetivo))) {
+    if (!isPreCandidatura && (!isFormalAdmissionYearOpen(anoLetivo, configuredFormalYear, activeAnoRes.data?.ativo ? activeAnoRes.data.ano : null) || (data.ano_letivo != null && data.ano_letivo !== anoLetivo))) {
       return NextResponse.json({ ok: false, code: "ADMISSION_FORMAL_NOT_OPEN", error: "As candidaturas formais não estão abertas para este ano lectivo." }, { status: 409 });
     }
     let disponibilidade: DisponibilidadePublica = "disponivel";

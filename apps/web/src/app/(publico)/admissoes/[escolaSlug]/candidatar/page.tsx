@@ -12,6 +12,7 @@ import type { Json } from "~types/supabase";
 import {
   getAnoLetivoAdmissoesFromConfig,
   getAnoLetivoFormaisAbertasFromConfig,
+  isFormalAdmissionYearOpen,
   getDocumentosAdmissaoCatalogoFromConfig,
   getModoPortalAdmissoesFromConfig,
 } from "@/lib/admissoes/reserva";
@@ -161,7 +162,7 @@ export default async function PublicAdmissionPage({ params }: PageProps) {
   const isPreCandidatura = getModoPortalAdmissoesFromConfig(escolaRes.data.config_portal_admissao) === "pre_candidatura_proximo_ano";
   const anoFormaisAberto = getAnoLetivoFormaisAbertasFromConfig(escolaRes.data.config_portal_admissao);
   const anoAtivoReal = Number(anosLetivos.find((ano) => ano.ativo)?.ano);
-  const candidaturasFormaisAbertas = isPreCandidatura || anoFormaisAberto === activeAno || (anoFormaisAberto === null && anoAtivoReal === activeAno);
+  const candidaturasFormaisAbertas = isPreCandidatura || isFormalAdmissionYearOpen(activeAno, anoFormaisAberto, anoAtivoReal);
   if (!isPreCandidatura && !candidaturasFormaisAbertas) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center p-8 text-center">

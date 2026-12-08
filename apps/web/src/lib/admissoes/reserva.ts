@@ -123,6 +123,14 @@ export function getAnoLetivoFormaisAbertasFromConfig(config: unknown) {
   );
 }
 
+export function isFormalAdmissionYearOpen(
+  targetYear: number | null,
+  explicitlyOpenYear: number | null,
+  activeYear: number | null,
+) {
+  return targetYear !== null && Number.isInteger(targetYear) && targetYear === (explicitlyOpenYear ?? activeYear);
+}
+
 export function getDocumentosAdmissaoCatalogoFromConfig(config: unknown) {
   if (!config || typeof config !== "object" || Array.isArray(config)) {
     return [...DEFAULT_DOCUMENTOS_ADMISSAO];

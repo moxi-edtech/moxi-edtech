@@ -5,6 +5,8 @@ import { z } from 'zod'
 
 import { requireRoleInSchool } from '@/lib/authz';
 import { applyKf2ListInvariants } from '@/lib/kf2';
+import { isEscolaUuid } from '@/lib/tenant/escolaSlug'
+import { resolveEscolaParam } from '@/lib/tenant/resolveEscolaParam'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import {
   DEFAULT_DOCUMENTOS_ADMISSAO,
@@ -28,7 +30,8 @@ import type { Json } from '~types/supabase'
 import { resolveAnoLetivoScope } from '@/lib/financeiro/resolveAnoLetivoScope'
 
 const searchParamsSchema = z.object({
-  escolaId: z.string().uuid(),
+  escolaId: z.string().trim().min(1).max(120),
+  contexto: z.literal('regras').optional(),
 })
 
 const patchPayloadSchema = z.object({
@@ -42,6 +45,7 @@ const patchPayloadSchema = z.object({
     label: z.string().trim().min(2).max(120),
   })).min(1).max(30).optional(),
   abrir_admissoes_formais: z.boolean().optional(),
+  ano_confirmado_abertura: z.number().int().min(2000).max(2100).optional(),
 })
 
 type JsonObject = { [key: string]: Json | undefined }
@@ -68,12 +72,15 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: validation.error.format() }, { status: 400 })
   }
 
-  const { escolaId } = validation.data
+  const { escolaId: escolaParam, contexto } = validation.data
   const supabase = await createClient()
 
   const { data: userRes } = await supabase.auth.getUser()
   const user = userRes?.user
   if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
+
+  const escolaId = isEscolaUuid(escolaParam) ? escolaParam : (await resolveEscolaParam(supabase, escolaParam)).escolaId
+  if (!escolaId) return NextResponse.json({ error: 'Escola não encontrada' }, { status: 404 })
 
   const resolvedEscolaId = await resolveEscolaIdForUser(supabase, user.id, escolaId)
   if (!resolvedEscolaId || resolvedEscolaId !== escolaId) {
@@ -88,17 +95,17 @@ export async function GET(request: Request) {
   if (authError) return authError;
 
   try {
-    const cursosQuery = applyKf2ListInvariants(
+    const cursosQuery = contexto === 'regras' ? null : applyKf2ListInvariants(
       supabase.from('cursos').select('id, nome').eq('escola_id', escolaId),
       { defaultLimit: 50, order: [{ column: 'nome', ascending: true }] }
     )
-    const classesQuery = applyKf2ListInvariants(
+    const classesQuery = contexto === 'regras' ? null : applyKf2ListInvariants(
       supabase.from('classes').select('id, nome, curso_id').eq('escola_id', escolaId),
       { defaultLimit: 50, order: [{ column: 'nome', ascending: true }] }
     )
     const escolaQuery = supabase
       .from('escolas')
-      .select('config_portal_admissao')
+      .select('config_portal_admissao, status')
       .eq('id', escolaId)
       .maybeSingle()
     const anosLetivosQuery = supabase
@@ -108,6 +115,8 @@ export async function GET(request: Request) {
       .order('ano', { ascending: false })
 
     const [cursos, classes, escola, anosLetivos] = await Promise.all([cursosQuery, classesQuery, escolaQuery, anosLetivosQuery])
+    if (escola.error || anosLetivos.error) throw escola.error || anosLetivos.error
+    if (!escola.data) return NextResponse.json({ error: 'Escola não encontrada' }, { status: 404 })
     const anos = (Array.isArray(anosLetivos.data) ? anosLetivos.data : []).map((ano) => ({
       ...ano,
       label: formatAnoLetivoDisplay(ano),
@@ -121,8 +130,10 @@ export async function GET(request: Request) {
     const anoLetivoAdmissoesEfetivo = getAnoLetivoAdmissoesFromConfig(configAdmissoes, fallbackAno)
 
     return NextResponse.json({
-      cursos: cursos.data,
-      classes: classes.data,
+      escola_id: escolaId,
+      portal_publico_ativo: escola.data.status === 'ativa',
+      cursos: cursos?.data ?? [],
+      classes: classes?.data ?? [],
       anos_letivos: anos,
       admissoes: {
         ano_letivo_admissoes: anoLetivoAdmissoesConfigurado,
@@ -153,7 +164,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: validation.error.format() }, { status: 400 })
   }
 
-  const { escolaId, reserva_expiracao_horas, pendencia_sla_horas, ano_letivo_admissoes, modo_portal_admissoes, documentos_admissao_catalogo, abrir_admissoes_formais } = validation.data
+  const { escolaId, reserva_expiracao_horas, pendencia_sla_horas, ano_letivo_admissoes, modo_portal_admissoes, documentos_admissao_catalogo, abrir_admissoes_formais, ano_confirmado_abertura } = validation.data
 
   const { data: userRes } = await supabase.auth.getUser()
   const user = userRes?.user
@@ -174,7 +185,7 @@ export async function PATCH(request: Request) {
   try {
     const { data: escola, error: fetchError } = await supabase
       .from('escolas')
-      .select('config_portal_admissao')
+      .select('config_portal_admissao, status')
       .eq('id', escolaId)
       .maybeSingle()
 
@@ -194,7 +205,11 @@ export async function PATCH(request: Request) {
       }
     }
 
+    let confirmedOpenYear: number | null = null
     if (abrir_admissoes_formais === true) {
+      if (ano_confirmado_abertura !== undefined && escola.status !== 'ativa') {
+        return NextResponse.json({ error: 'O portal público desta escola não está activo.' }, { status: 409 })
+      }
       const fallbackYear = await resolveAnoLetivoScope(supabase, escolaId)
       const targetYear = getAnoLetivoAdmissoesFromConfig(
         ano_letivo_admissoes !== undefined
@@ -203,6 +218,10 @@ export async function PATCH(request: Request) {
         fallbackYear?.ano ?? null,
       )
       if (!targetYear) return NextResponse.json({ error: 'Defina o ano de admissões antes de abrir candidaturas.' }, { status: 409 })
+
+      if (ano_confirmado_abertura !== undefined && (ano_confirmado_abertura !== targetYear || ano_confirmado_abertura !== fallbackYear?.ano)) {
+        return NextResponse.json({ error: 'O ano activo mudou. Actualize a página antes de abrir as matrículas.' }, { status: 409 })
+      }
 
       const { data: readiness, error: readinessError } = await (supabase as any).rpc('get_school_operational_readiness', {
         p_escola_id: escolaId,
@@ -220,6 +239,7 @@ export async function PATCH(request: Request) {
       if (missing.length > 0) {
         return NextResponse.json({ error: 'Resolva os requisitos antes de abrir candidaturas formais.', missing }, { status: 409 })
       }
+      confirmedOpenYear = targetYear
     }
 
     const currentConfig = isJsonObject(escola.config_portal_admissao) ? escola.config_portal_admissao : {}
@@ -241,10 +261,7 @@ export async function PATCH(request: Request) {
         ? { documentos_admissao_catalogo }
         : {}),
       ...(abrir_admissoes_formais !== undefined
-        ? { ano_letivo_formais_aberto: abrir_admissoes_formais ? getAnoLetivoAdmissoesFromConfig(
-          ano_letivo_admissoes !== undefined ? { ano_letivo_admissoes } : currentConfig,
-          null,
-        ) : null }
+        ? { ano_letivo_formais_aberto: confirmedOpenYear }
         : {}),
     }
 
