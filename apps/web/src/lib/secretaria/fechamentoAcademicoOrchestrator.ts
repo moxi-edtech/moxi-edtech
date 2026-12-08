@@ -94,6 +94,11 @@ export async function runFechamentoOrchestration(params: {
       .select("id,ano,ativo,arquivado_em").eq("escola_id", escolaId).eq("ano", source.ano + 1).maybeSingle();
     if (nextError) throw nextError;
     if (!next || next.ativo || next.arquivado_em) throw new Error("O ano lectivo de destino ainda não está disponível para a virada.");
+    const { data: released, error: releaseError } = await supabase.rpc("academic_year_transition_is_released", {
+      p_escola_id: escolaId, p_ano_base: next.ano, p_from_session_id: anoLetivoId,
+    });
+    if (releaseError) throw releaseError;
+    if (released !== true) throw new Error("Aguarde a liberação da virada do ano lectivo pelo KLASSE.");
     annualTarget = { id: next.id, ano: next.ano };
     if (next.ano >= 2026) {
       const review = await readCanonicalCutoverTargetReview(supabase as any, {
