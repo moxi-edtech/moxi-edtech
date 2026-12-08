@@ -1,3 +1,4 @@
+import { hasOfficialAnnualPauta, type MedPautaEvidence, type MedOperationalEvidence } from "../academic-calendar/med-activity-evidence";
 import type { MedActivityPlan } from "../academic-calendar/med-activity-plan";
 /**
  * Informational academic timeline for the source enrolment. No phase or
@@ -6,6 +7,7 @@ import type { MedActivityPlan } from "../academic-calendar/med-activity-plan";
  */
 export type RaaBalcaoTimeline = {
   planoActividades?: MedActivityPlan;
+  evidenciasOperacionais?: MedOperationalEvidence[];
   fase: "primeiro" | "segundo" | "terceiro" | "intervalo" | "antes_inicio" | "apos_fim" | "desconhecida";
   faseLabel: string;
   proximaEtapa: string;
@@ -84,7 +86,7 @@ export function summarizeRaaBalcaoTimeline(input: {
   eventos: readonly Evento[];
   sessoes: readonly Sessao[];
   resultados: readonly Resultado[];
-  pautas: readonly { status: string; pdf_path: string | null; periodo_letivo_id: string | null }[];
+  pautas: readonly MedPautaEvidence[];
   pedidosReapreciacao?: number | null;
 }): RaaBalcaoTimeline {
   const { hoje } = input;
@@ -123,9 +125,7 @@ export function summarizeRaaBalcaoTimeline(input: {
   // Only a successful, stored *final-period* official pauta is evidence of
   // final publication. A first/second-trimester pauta is not a final result.
   const finalPeriodIds = new Set(periodos.filter((p) => p.numero === 3).map((p) => p.id).filter(Boolean));
-  const pautaFinalPublicada = input.pautas.some((p) =>
-    p.status === "SUCCESS" && !!p.pdf_path?.trim() &&
-    !!p.periodo_letivo_id && finalPeriodIds.has(p.periodo_letivo_id));
+  const pautaFinalPublicada = finalPeriodIds.size === 1 && hasOfficialAnnualPauta(input.pautas,[...finalPeriodIds][0] ?? null);
 
   const sessaoIds = new Set(input.sessoes.map((s) => s.id));
   const notasExameRegistadas = input.resultados.filter((r) =>

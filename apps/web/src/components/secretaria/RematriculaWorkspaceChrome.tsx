@@ -2,6 +2,7 @@
 
 import { CheckCircle2, ChevronRight, GraduationCap, LockKeyhole, CalendarDays } from "lucide-react";
 import type { RematriculaCardState, TurmaOption } from "@/hooks/useRematriculaBalcao";
+import { MED_ACTIVITIES } from "@/lib/academic-calendar/med-activity-contract";
 import { MedActivityPlanDetails } from "@/components/portal/ui/MedActivityPlanDetails";
 import type { RaaBalcaoTimeline } from "@/lib/rematricula/raa-balcao-timeline";
 import { nextAcademicActionForBalcao, pendingSubjectsActionForBalcao } from "@/lib/rematricula/raa-balcao-next-action";
@@ -216,6 +217,17 @@ export function RematriculaWorkspaceHeader({
             )}
           </div>
           {timeline.planoActividades&&<div className="mt-3"><MedActivityPlanDetails plans={[timeline.planoActividades]}/></div>}
+          {timeline.evidenciasOperacionais&&<details className="mt-3 rounded-xl border border-border p-3">
+            <summary className="cursor-pointer text-xs font-medium text-foreground">Registos das actividades</summary>
+            <dl className="mt-2 divide-y divide-border text-xs">
+              {timeline.evidenciasOperacionais.map(row=><div key={row.atividade} className="py-2">
+                <dt className="font-medium text-foreground">{MED_ACTIVITIES.find(([id])=>id===row.atividade)?.[1]}</dt>
+                <dd className="mt-1 text-muted-foreground">{row.estado==="conclusao_documentada"?"Conclusão documentada":row.estado==="evidencia_registada"?"Evidência registada":row.estado==="sem_registo_visivel"?"Sem registo visível":"Por confirmar"}{row.registos!==null?" · "+row.registos:""}{row.ambito==="turma"?" · Turma":row.ambito==="matricula"?" · Matrícula":""}
+                  <p>{row.detalhe}</p>
+                </dd>
+              </div>)}
+            </dl>
+          </details>}
         </details>
       )}
 
