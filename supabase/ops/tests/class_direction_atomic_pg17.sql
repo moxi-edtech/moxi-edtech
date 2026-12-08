@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 -- Fixture disposable only: no historical migration replay.
 CREATE SCHEMA auth;
+CREATE SCHEMA internal;
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
 CREATE TABLE auth.users(id uuid PRIMARY KEY, deleted_at timestamptz, banned_until timestamptz);
@@ -12,8 +13,14 @@ CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text,PRIMARY 
 CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_id uuid NOT NULL,UNIQUE(escola_id,id));
 CREATE TABLE public.teachers(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_id uuid NOT NULL,is_diretor_turma boolean NOT NULL DEFAULT false,nome_completo text NOT NULL DEFAULT 'Docente');
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ativo boolean NOT NULL,arquivado_em timestamptz);
-CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ano_letivo_id uuid NOT NULL,nome text NOT NULL,turno text,sala text,diretor_turma_id uuid,status_fecho text NOT NULL DEFAULT 'ABERTO',updated_at timestamptz,updated_by uuid);
+CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid NOT NULL,ano_letivo_id uuid NOT NULL,nome text NOT NULL,turno text,sala text,diretor_turma_id uuid,status_fecho text NOT NULL DEFAULT 'ABERTO',updated_at timestamptz,updated_by uuid,session_id uuid GENERATED ALWAYS AS (ano_letivo_id) STORED);
 CREATE TABLE public.audit_logs(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,escola_id uuid,user_id uuid,actor_id uuid,acao text,tabela text,registro_id text,portal text,actor_role text,details jsonb,before jsonb,after jsonb);
+CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,aluno_id uuid,ano_letivo integer,session_id uuid,ativo boolean,status text);
+CREATE TABLE public.periodos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_id uuid,tipo text,numero smallint);
+CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,disciplina_id uuid);
+CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,curso_matriz_id uuid);
+CREATE TABLE internal.mv_boletim_por_matricula(escola_id uuid,matricula_id uuid,turma_id uuid,aluno_id uuid,ano_letivo integer,disciplina_id uuid,disciplina_nome text,trimestre smallint,nota_final numeric,status text,needs_config boolean,has_missing boolean);
+CREATE FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $ SELECT $3 <> '00000000-0000-0000-0000-000000000063'::uuid $;
 GRANT USAGE ON SCHEMA auth TO authenticated;
 GRANT SELECT ON public.turmas,public.professores,public.escola_users,public.anos_letivos TO authenticated;
 ALTER TABLE public.turmas ENABLE ROW LEVEL SECURITY;
@@ -45,6 +52,22 @@ INSERT INTO public.turmas(id,escola_id,ano_letivo_id,nome,status_fecho) VALUES
 ('00000000-0000-0000-0000-000000000043','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000031','C','FECHADO'),
 ('00000000-0000-0000-0000-000000000044','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','D','ABERTO');
 
+-- Two grades: one eligible, one no longer eligible; third grade belongs to another class.
+INSERT INTO public.matriculas VALUES
+('00000000-0000-0000-0000-000000000051','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000071',2026,'00000000-0000-0000-0000-000000000031',true,'ativo'),
+('00000000-0000-0000-0000-000000000052','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000043','00000000-0000-0000-0000-000000000072',2026,'00000000-0000-0000-0000-000000000031',true,'ativo');
+INSERT INTO public.periodos_letivos VALUES
+('00000000-0000-0000-0000-000000000081','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000031','TRIMESTRE',1),
+('00000000-0000-0000-0000-000000000082','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','TRIMESTRE',1);
+INSERT INTO public.curso_matriz VALUES
+('00000000-0000-0000-0000-000000000091','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000101'),
+('00000000-0000-0000-0000-000000000092','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000102');
+INSERT INTO public.turma_disciplinas VALUES
+('00000000-0000-0000-0000-000000000061','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000091'),
+('00000000-0000-0000-0000-000000000063','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000041','00000000-0000-0000-0000-000000000092');
+INSERT INTO internal.mv_boletim_por_matricula
+SELECT m.escola_id,m.id,m.turma_id,m.aluno_id,m.ano_letivo,cm.disciplina_id,'Disciplina',1,14,null,false,false
+FROM public.matriculas m CROSS JOIN public.curso_matriz cm;
 SET ROLE authenticated;
 SELECT set_config('fixture.school','00000000-0000-0000-0000-000000000001',false);
 SELECT set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
@@ -53,6 +76,7 @@ DO $$
 DECLARE s uuid:='00000000-0000-0000-0000-000000000001'; y uuid:='00000000-0000-0000-0000-000000000031';
  t uuid:='00000000-0000-0000-0000-000000000041'; p uuid:='00000000-0000-0000-0000-000000000022'; q uuid:='00000000-0000-0000-0000-000000000023';
  r jsonb;
+ m uuid:='00000000-0000-0000-0000-000000000051'; term uuid:='00000000-0000-0000-0000-000000000081';
 BEGIN
  IF (SELECT count(*) FROM public.list_class_director_candidates(s,'',0))<>2 THEN RAISE EXCEPTION 'candidate list not scoped to school'; END IF;
  IF (SELECT count(*) FROM public.list_class_director_candidates(s,'inexistente',0))<>0 THEN RAISE EXCEPTION 'candidate search failed'; END IF;
@@ -69,9 +93,14 @@ BEGIN
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
  BEGIN PERFORM public.list_class_director_candidates(s,'',0); RAISE EXCEPTION 'teacher accessed manager list'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>1 THEN RAISE EXCEPTION 'director cannot see own class'; END IF;
+ IF (SELECT count(*) FROM public.read_directed_student_grades(s,y,t,m,term))<>1 THEN RAISE EXCEPTION 'grade eligibility failed'; END IF;
+ IF (SELECT nota_final FROM public.read_directed_student_grades(s,y,t,m,term))<>14 THEN RAISE EXCEPTION 'canonical grade not preserved'; END IF;
+ BEGIN PERFORM public.read_directed_student_grades(s,y,t,'00000000-0000-0000-0000-000000000052',term); RAISE EXCEPTION 'foreign enrolment accepted'; EXCEPTION WHEN no_data_found THEN NULL; END;
+ BEGIN PERFORM public.read_directed_student_grades(s,y,t,m,'00000000-0000-0000-0000-000000000082'); RAISE EXCEPTION 'foreign period accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'teacher modified assignment'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000013',false);
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>0 THEN RAISE EXCEPTION 'legacy flag granted access'; END IF;
+ BEGIN PERFORM public.read_directed_student_grades(s,y,t,m,term); RAISE EXCEPTION 'legacy flag granted grades'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
  PERFORM set_config('fixture.live','false',false);
  BEGIN PERFORM public.set_class_director_atomic(s,y,t,q,p); RAISE EXCEPTION 'revoked session accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
@@ -79,9 +108,12 @@ BEGIN
  PERFORM public.set_class_director_atomic(s,y,t,q,p);
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000012',false);
  IF (SELECT count(*) FROM public.read_my_directed_classes(s,y))<>0 THEN RAISE EXCEPTION 'previous director retained access'; END IF;
+ BEGIN PERFORM public.read_directed_student_grades(s,y,t,m,term); RAISE EXCEPTION 'previous director retained grades'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('fixture.actor','00000000-0000-0000-0000-000000000011',false);
  PERFORM public.set_class_director_atomic(s,y,t,null,q);
  IF has_column_privilege('authenticated','public.turmas','diretor_turma_id','UPDATE') THEN RAISE EXCEPTION 'direct write allowed'; END IF;
+ IF has_function_privilege('anon','public.read_directed_student_grades(uuid,uuid,uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'anon grade RPC allowed'; END IF;
+ IF has_table_privilege('authenticated','internal.mv_boletim_por_matricula','SELECT') THEN RAISE EXCEPTION 'private projection granted'; END IF;
  IF has_function_privilege('anon','public.set_class_director_atomic(uuid,uuid,uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'anon RPC allowed'; END IF;
 END $$;
 RESET ROLE;
