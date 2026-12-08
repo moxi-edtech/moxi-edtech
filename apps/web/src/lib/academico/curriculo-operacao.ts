@@ -1,3 +1,23 @@
+export type SelfServicePublicationScope = {
+  cursoId: string;
+  anoLetivoId: string;
+  version: number;
+};
+
+// An explicit Apply click authorises additive synchronisation only.
+// Creating turmas remains a separate school action.
+export function buildSelfServicePublicationRequest(scope: SelfServicePublicationScope) {
+  return {
+    cursoId: scope.cursoId,
+    anoLetivoId: scope.anoLetivoId,
+    version: scope.version,
+    rebuildTurmas: false,
+    confirmNoRebuildWithExistingTurmas: true,
+    autoGenerateTurmas: false,
+    bulk: true,
+  } as const;
+}
+
 export type NoRebuildConfirmInput = {
   rebuildTurmas: boolean;
   existingTurmasCount: number;
