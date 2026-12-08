@@ -5,7 +5,7 @@ import { ArrowLeft, Check, Plus, Search, Trash2 } from "lucide-react";
 
 type Scope = { cursoId: string; classeId: string; curso: string; classe: string };
 type Subject = { key: number; nome: string; carga: string; classificacao: "core" | "optativa" | "complementar" };
-type Preview = { revision: string; scopes: { classeId: string; turmas: number }[] };
+type Preview = { revision: string; scopes: { classeId: string; turmas: number }[]; subjects: { nome: string; carga: number; classificacao: Subject["classificacao"]; existing: boolean }[] };
 type Result = { classes: number; inserted: number; updated: number; archivedRetained: number };
 type Props = {
   escolaId: string;
@@ -112,12 +112,15 @@ export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialCl
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json.error || "Não foi possível concluir a alteração.");
+      if (!res.ok || !json.ok) {
+        const failed = chosen.find(s => s.classeId === json.classeId);
+        throw new Error(`${failed ? `${failed.curso} · ${failed.classe}: ` : ""}${json.error || "Não foi possível concluir a alteração."}`);
+      }
       if (apply) {
         if (typeof json.data?.classes !== "number") throw new Error("Actualize o currículo para confirmar a alteração.");
         onApplied(json.data as Result);
       } else {
-        if (typeof json.data?.revision !== "string" || !Array.isArray(json.data?.scopes)) throw new Error("Não foi possível confirmar a revisão.");
+        if (typeof json.data?.revision !== "string" || !Array.isArray(json.data?.scopes) || !Array.isArray(json.data?.subjects)) throw new Error("Não foi possível confirmar a revisão.");
         setPreview(json.data as Preview);
       }
     } catch (err) {
@@ -142,7 +145,7 @@ export default function CurriculumBatchEditor({ escolaId, anoLetivoId, initialCl
           <div><strong className="block">{preview.scopes.reduce((sum,s)=>sum+s.turmas,0)}</strong>Turmas activas</div>
         </div>
         {source && <p className="text-sm"><span className="text-muted-foreground">Sai:</span> {source.nome}</p>}
-        {subjects.map(s => <div key={s.key} className="flex flex-wrap items-center gap-2 border-t border-border pt-2 text-sm"><Plus size={16} className="text-klasse-green"/><strong>{s.nome.trim()}</strong><span className="text-muted-foreground">{s.carga} tempos · {s.classificacao === "core" ? "Obrigatória" : s.classificacao === "optativa" ? "Facultativa" : "Complementar"}</span></div>)}
+        {preview.subjects.map(s => <div key={s.nome} className="flex flex-wrap items-center gap-2 border-t border-border pt-2 text-sm"><Plus size={16} className="text-klasse-green"/><strong>{s.nome.trim()}</strong><span className="text-muted-foreground">{s.carga} tempos · {s.classificacao === "core" ? "Obrigatória" : s.classificacao === "optativa" ? "Facultativa" : "Complementar"} · {s.existing ? "Já no catálogo" : "Nova disciplina"}</span></div>)}
         <details><summary className="cursor-pointer text-sm font-medium">Ver classes seleccionadas</summary><ul className="mt-2 space-y-1 text-xs text-muted-foreground">{chosen.map(s => <li key={s.classeId}>{s.curso} · {s.classe}</li>)}</ul></details>
         <p className="text-xs text-muted-foreground">As turmas existentes e os registos anteriores serão preservados. Se uma alteração não puder ser aplicada, nenhuma das classes será alterada.</p>
       </section>
