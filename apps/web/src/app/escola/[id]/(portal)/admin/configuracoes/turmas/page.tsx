@@ -1570,7 +1570,7 @@ export default function TurmasConfiguracoesPage() {
         </ModalShell>
       )}
 
-      {modal === "disciplinas" && (
+      {modal === "disciplinas" && !disciplinaModalOpen && (
         <ModalShell
           title="Personalizar currículo"
           subtitle={selectedCurso?.nome ?? "Disciplinas do curso"}
