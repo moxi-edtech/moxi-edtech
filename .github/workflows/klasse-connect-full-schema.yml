@@ -32,8 +32,9 @@ jobs:
     # #592 owner-approved: two incremental migrations and installed PG17 contract.
     # #604: owner-authorized no-replay scope; central-academic-year-pg17.yml
     # validates the exact candidate, scope, RLS, initial activation, rollover and concurrency.
+    # #555: owner-authorized no-replay scope; crm-email-incremental.yml validates exact SQL and tenant contracts.
     # Manual dispatch and other PRs retain the original replay gate.
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.number != 517 && github.event.pull_request.number != 533 && github.event.pull_request.number != 535 && github.event.pull_request.number != 608 && github.event.pull_request.number != 592 && github.event.pull_request.number != 604)
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.number != 517 && github.event.pull_request.number != 533 && github.event.pull_request.number != 535 && github.event.pull_request.number != 608 && github.event.pull_request.number != 592 && github.event.pull_request.number != 604 && github.event.pull_request.number != 555)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
