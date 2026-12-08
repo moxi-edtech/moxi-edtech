@@ -613,3 +613,21 @@ BEGIN
 END $rpc_contract$;
 """)
 print("STAGED-COMPAT exact September zero-price RPC; source guard retained; no production probes")
+
+# PostgreSQL standard_conforming_strings makes the original two-backslash
+# ESCAPE literal invalid. Use an explicit single-character escape in the
+# disposable copy, preserving literal underscores and the three exclusions.
+audit_history = root / "20261006205358_standardize_updated_by_and_full_audit_history.sql"
+audit_bytes = audit_history.read_bytes()
+assert hashlib.sha256(audit_bytes).hexdigest() == "76ef094ef96360d5235c0327a2dff0c275128419f3669c783787e4824ac9753b", "Unexpected historical audit migration content"
+audit_text = audit_bytes.decode("utf-8")
+audit_escape_replacements = (
+    (r"c.relname not like '\\_bk\\_%' escape '\\'", "c.relname not like '!_bk!_%' escape '!'"),
+    (r"c.relname not like '%\\_archive' escape '\\'", "c.relname not like '%!_archive' escape '!'"),
+    (r"c.relname not like '%\\_audit' escape '\\'", "c.relname not like '%!_audit' escape '!'"),
+)
+for old, new in audit_escape_replacements:
+    assert audit_text.count(old) == 1, "Unexpected audit table filter"
+    audit_text = audit_text.replace(old, new, 1)
+audit_history.write_text(audit_text)
+print("STAGED-COMPAT historical audit filters: single-character ESCAPE; literal underscores and exclusions retained")
