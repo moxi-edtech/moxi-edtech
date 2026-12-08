@@ -1,5 +1,7 @@
 "use client";
 
+import { getSetupStateAuthEpoch, invalidateSetupStateCache } from "./setupStateClient";
+
 type TabelaItem = Record<string, unknown>;
 type FinanceiroTabelasResponse = {
   ok: boolean;
@@ -47,12 +49,14 @@ export async function fetchFinanceiroTabelas(
   const current = inFlight.get(key);
   if (current) return current;
 
-  const request = fetch(buildUrl(params), { cache: "no-store" })
+  const requestEpoch = getSetupStateAuthEpoch();
+  const request: Promise<FinanceiroTabelasResponse> = fetch(buildUrl(params), { cache: "no-store" })
     .then(async (res) => {
       const json = (await res.json().catch(() => null)) as any;
+      if (requestEpoch !== getSetupStateAuthEpoch()) return { ok: false, error: "Sessão alterada." };
       if (!res.ok || !json?.ok) {
         const result = { ok: false, error: json?.error ?? "Erro ao carregar preços" } as FinanceiroTabelasResponse;
-        cache.set(key, { value: result, expiresAt: Date.now() + 1_000 });
+        if (inFlight.get(key) === request) cache.set(key, { value: result, expiresAt: Date.now() + 1_000 });
         return result;
       }
       const result = {
@@ -60,11 +64,11 @@ export async function fetchFinanceiroTabelas(
         items: Array.isArray(json?.items) ? (json.items as TabelaItem[]) : [],
         resolved: json?.resolved ?? null,
       } as FinanceiroTabelasResponse;
-      cache.set(key, { value: result, expiresAt: Date.now() + FINANCEIRO_TABELAS_TTL_MS });
+      if (inFlight.get(key) === request) cache.set(key, { value: result, expiresAt: Date.now() + FINANCEIRO_TABELAS_TTL_MS });
       return result;
     })
     .finally(() => {
-      inFlight.delete(key);
+      if (inFlight.get(key) === request) inFlight.delete(key);
     });
 
   inFlight.set(key, request);
@@ -84,4 +88,21 @@ export function invalidateFinanceiroTabelasCache(escolaId?: string) {
   for (const inflightKey of [...inFlight.keys()]) {
     if (inflightKey.startsWith(`${key}|`)) inFlight.delete(inflightKey);
   }
+}
+
+/** Both pricing surfaces persist through the canonical protected API. */
+export async function saveFinanceiroPriceRule(
+  escolaId: string,
+  method: "POST" | "PATCH",
+  payload: Record<string, unknown>,
+) {
+  const res = await fetch("/api/financeiro/tabelas", {
+    method, cache: "no-store", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, escola_id: escolaId }),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.ok) throw new Error(body?.error || "Não foi possível guardar os valores.");
+  invalidateFinanceiroTabelasCache(escolaId);
+  invalidateSetupStateCache(escolaId);
+  return body;
 }

@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fetchSetupState, invalidateSetupStateCache, setSetupStateAuthScope } from "../../src/lib/setupStateClient";
+
+test("deduplicates concurrent reads, invalidates canonical alias and drops old actor responses", async t=>{
+  const original = globalThis.fetch;
+  t.after(()=>{globalThis.fetch=original;invalidateSetupStateCache();});
+  setSetupStateAuthScope("actor-A");
+  const requests: Array<(response:Response)=>void> = [];
+  globalThis.fetch=(()=>new Promise<Response>(resolve=>requests.push(resolve))) as typeof fetch;
+  const response=(label:string)=>new Response(JSON.stringify({ok:true,data:{escola_id:"school-id",stage:label}}),{status:200});
+  const a=fetchSetupState("school-slug"), b=fetchSetupState("school-slug");
+  assert.equal(requests.length,1);
+  requests[0](response("A"));
+  await Promise.all([a,b]);
+  assert.equal((await fetchSetupState("school-id")).data?.stage,"A");
+  assert.equal(requests.length,1);
+  invalidateSetupStateCache("school-id");
+  const old=fetchSetupState("school-slug");
+  assert.equal(requests.length,2);
+  setSetupStateAuthScope("actor-B");
+  const fresh=fetchSetupState("school-slug");
+  assert.equal(requests.length,3);
+  requests[1](response("old"));
+  requests[2](response("B"));
+  const [oldResult] = await Promise.all([old,fresh]);
+  assert.equal(oldResult.ok,false);
+  assert.equal((await fetchSetupState("school-id")).data?.stage,"B");
+  assert.equal(requests.length,3);
+});

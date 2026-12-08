@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Only on a newly-created disposable database; never replay historical migrations.
+cd "$(git rev-parse --show-toplevel)"
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_fixture.sql
+python3 - <<'PY' | psql -X -v ON_ERROR_STOP=1
+from pathlib import Path
+m=Path('supabase/migrations')
+for file,name,tag in [
+ ('20261207172221_financeiro_taxas_propinas_ssot_v1.sql','public.financeiro_resolver_preco_v1','$resolver$'),
+ ('20261207233227_school_readiness_tenant_hardening.sql','klasse_private.school_operational_readiness_core','$function$'),
+ ('20280127000300_school_setup_published_curriculum_consistency.sql','klasse_private.school_setup_metrics_core','$$'),
+ ('20280127000100_school_setup_metrics_overview.sql','public.get_school_setup_overview','$$')
+]:
+ s=(m/file).read_text(); a=s.index('CREATE OR REPLACE FUNCTION '+name+'('); b=s.index('AS '+tag,a)+len('AS '+tag); e=s.index(tag+';',b); print(s[a:e+len(tag)+1])
+print("REVOKE ALL ON FUNCTION public.get_school_setup_overview(uuid,integer) FROM PUBLIC,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.get_school_setup_overview(uuid,integer) TO authenticated,service_role;")
+PY
+psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assertions.sql

@@ -7,7 +7,37 @@ export type SetupBadges = {
   turmas_ok?: boolean;
 };
 
+/** Editing snapshot from the same authorized readiness query. No client-side diagnosis. */
+export type SetupPriceRule = {
+  id: string;
+  curso_id: string | null;
+  classe_id: string | null;
+  valor_mensalidade: number | null;
+  valor_matricula: number | null;
+  valor_confirmacao: number | null;
+  dia_vencimento: number | null;
+  multa_atraso_percentual: number | null;
+  propina_zero_confirmada: boolean;
+  updated_at: string | null;
+};
+export type SetupPriceTarget = {
+  curso_id: string | null;
+  classe_id: string | null;
+  curso_nome: string | null;
+  classe_nome: string | null;
+  reason: "preco" | "gratuidade";
+  missing_amount: boolean;
+  missing_due: boolean;
+  rule: SetupPriceRule | null;
+};
+export type SetupResolutionSnapshot = {
+  session_id: string | null;
+  active: boolean;
+  prices: SetupPriceTarget[];
+};
+
 export type OperationalReadiness = {
+  resolution?: SetupResolutionSnapshot;
   ok?: boolean;
   ano_letivo?: number | null;
   summary?: {
