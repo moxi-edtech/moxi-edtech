@@ -126,10 +126,116 @@ def adapt_audit(raw):
     return sql.encode("utf-8")
 
 
+
+PROFILE_CAST = "20261128020002_fix_tenant_profiles_by_ids_role_cast.sql"
+PROFILE_SCOPE = "20280126000200_school_staff_effective_read_scope.sql"
+PROFILE_DIGESTS = {
+    PROFILE_CAST: "26bcd404734d8308f13a12cd5464e1568938b05e9d2bf186676a8f46f184251f",
+    PROFILE_SCOPE: "14051f08f6cc805fb9901182833932a8191ff87a966c54cb21f4ec9a39d3dd35",
+}
+
+
+def adapt_profile_return(name, raw):
+    if sha256(raw).hexdigest() != PROFILE_DIGESTS[name]:
+        raise RuntimeError(f"Unreviewed historical SQL: {name}")
+    sql = raw.decode("utf-8")
+    if name == PROFILE_CAST:
+        begin, end = "create or replace function public.tenant_profiles_by_ids(", "\n$$;"
+        previous, following = "numero_processo_login", "numero_login"
+    elif name == PROFILE_SCOPE:
+        begin, end = "CREATE OR REPLACE FUNCTION public.tenant_profiles_by_ids(", "\nEND $$;"
+        previous, following = "numero_login", "numero_processo_login"
+    else:
+        raise RuntimeError("Unsupported profile transition")
+    if sql.count(begin) != 1:
+        raise RuntimeError("Unexpected profile function definition")
+    start = sql.index(begin)
+    stop = sql.index(end, start) + len(end)
+    definition = sql[start:stop]
+    # Execute the authentic definition verbatim, within one atomic SQL block.
+    # All ACL entries, grant options, owner and comment are restored and
+    # compared; no CASCADE, no inferred/default grant as a replacement.
+    block = """DO $ci_profile_return$
+DECLARE
+  signature CONSTANT text := 'public.tenant_profiles_by_ids(uuid[])';
+  old_oid oid := to_regprocedure(signature);
+  new_oid oid;
+  old_owner oid;
+  new_owner oid;
+  old_acl jsonb;
+  new_acl jsonb;
+  old_comment text;
+  old_names text[];
+  expected_names CONSTANT text[] := ARRAY['p_user_ids','user_id','nome','email','telefone','role','@PREVIOUS@','escola_id','current_escola_id','created_at','last_login'];
+  expected_new_names CONSTANT text[] := ARRAY['p_user_ids','user_id','nome','email','telefone','role','@FOLLOWING@','escola_id','current_escola_id','created_at','last_login'];
+  entry record;
+  grantee_name text;
+BEGIN
+  IF old_oid IS NULL THEN RAISE EXCEPTION 'CI_PROFILE_MISSING_PREDECESSOR'; END IF;
+  SELECT p.proowner,p.proargnames,obj_description(p.oid,'pg_proc')
+    INTO STRICT old_owner,old_names,old_comment FROM pg_proc p WHERE p.oid=old_oid;
+  IF old_names IS DISTINCT FROM expected_names THEN
+    RAISE EXCEPTION 'CI_PROFILE_UNEXPECTED_PREDECESSOR: %',old_names;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_depend d WHERE d.refclassid='pg_proc'::regclass AND d.refobjid=old_oid) THEN
+    RAISE EXCEPTION 'CI_PROFILE_DEPENDENCY_REQUIRES_REVIEW';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_proc'::regclass AND d.objid=old_oid AND d.deptype IN ('e','i')) THEN
+    RAISE EXCEPTION 'CI_PROFILE_EXTENSION_OR_INTERNAL_DEPENDENCY';
+  END IF;
+  SELECT coalesce(jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+    ORDER BY a.grantor,a.grantee,a.privilege_type,a.is_grantable),'[]'::jsonb)
+    INTO old_acl FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+    WHERE p.oid=old_oid;
+  -- Only owner-issued EXECUTE grants are expected here. Delegated chains
+  -- require a reviewed restoration order, never a lossy approximation.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(old_acl) a
+    WHERE (a->>0)::oid<>old_owner OR a->>2<>'EXECUTE') THEN
+    RAISE EXCEPTION 'CI_PROFILE_UNEXPECTED_ACL_GRANTOR';
+  END IF;
+  EXECUTE 'DROP FUNCTION ' || signature || ' RESTRICT';
+  EXECUTE $ci_authentic_profile_definition$@DEFINITION@$ci_authentic_profile_definition$;
+  new_oid := to_regprocedure(signature);
+  IF new_oid IS NULL THEN RAISE EXCEPTION 'CI_PROFILE_RECREATE_FAILED'; END IF;
+  EXECUTE format('ALTER FUNCTION %s OWNER TO %I',signature,pg_get_userbyid(old_owner));
+  -- Remove every default grant, including PUBLIC. Rebuild the exact snapshot.
+  FOR entry IN SELECT DISTINCT a.grantee FROM pg_proc p
+    CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=new_oid
+  LOOP
+    grantee_name := CASE WHEN entry.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(entry.grantee)) END;
+    EXECUTE format('REVOKE ALL PRIVILEGES ON FUNCTION %s FROM %s RESTRICT',signature,grantee_name);
+  END LOOP;
+  FOR entry IN SELECT (a->>1)::oid grantee,(a->>3)::boolean grantable FROM jsonb_array_elements(old_acl) a
+  LOOP
+    grantee_name := CASE WHEN entry.grantee=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(entry.grantee)) END;
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %s%s',signature,grantee_name,
+      CASE WHEN entry.grantable THEN ' WITH GRANT OPTION' ELSE '' END);
+  END LOOP;
+  IF old_comment IS NOT NULL THEN
+    EXECUTE format('COMMENT ON FUNCTION %s IS %L',signature,old_comment);
+  END IF;
+  SELECT p.proowner,p.proargnames INTO STRICT new_owner,old_names FROM pg_proc p WHERE p.oid=new_oid;
+  SELECT coalesce(jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable)
+    ORDER BY a.grantor,a.grantee,a.privilege_type,a.is_grantable),'[]'::jsonb)
+    INTO new_acl FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+    WHERE p.oid=new_oid;
+  IF new_owner IS DISTINCT FROM old_owner OR new_acl IS DISTINCT FROM old_acl OR old_names IS DISTINCT FROM expected_new_names
+     OR obj_description(new_oid,'pg_proc') IS DISTINCT FROM old_comment THEN
+    RAISE EXCEPTION 'CI_PROFILE_RECREATE_PARITY_FAILED: owner %, acl %, names %',new_owner,new_acl,old_names;
+  END IF;
+  RAISE NOTICE 'CI: profile OUT transition @PREVIOUS@ -> @FOLLOWING@; owner and ACL preserved';
+END $ci_profile_return$;"""
+    block = block.replace("@PREVIOUS@", previous).replace("@FOLLOWING@", following).replace("@DEFINITION@", definition)
+    if block.count(definition) != 1:
+        raise RuntimeError("Historical profile definition changed")
+    return (sql[:start] + block + sql[stop:]).encode("utf-8")
+
+
 def stage(root: Path):
-    # Compute both before writing either; any source drift fails closed.
+    # Compute every adaptation before writing; any source drift fails closed.
     staged = {name: adapt(name, (root / name).read_bytes()) for name in DIGESTS}
     staged[AUDIT] = adapt_audit((root / AUDIT).read_bytes())
+    staged.update({name: adapt_profile_return(name, (root / name).read_bytes()) for name in PROFILE_DIGESTS})
     for name, body in staged.items():
         (root / name).write_bytes(body)
-        print("STAGED-COMPAT historical SQL compatibility", name, "original sha256", DIGESTS.get(name, AUDIT_DIGEST))
+        print("STAGED-COMPAT historical SQL compatibility", name, "original sha256", DIGESTS.get(name, PROFILE_DIGESTS.get(name, AUDIT_DIGEST)))

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from balcao_finance_replay_psql_compat import DIGESTS, PAYMENT, TUITION, AUDIT, AUDIT_DIGEST, adapt, adapt_audit, stage
+from balcao_finance_replay_psql_compat import DIGESTS, PAYMENT, TUITION, AUDIT, AUDIT_DIGEST, adapt, adapt_audit, PROFILE_DIGESTS, adapt_profile_return, stage
 
 ROOT = Path(__file__).resolve().parents[2] / "migrations"
 
@@ -58,6 +58,22 @@ class HistoricalPsqlCompat(unittest.TestCase):
         self.assertEqual(adapted.split("do $$", 1)[0], before)
         with self.assertRaises(RuntimeError):
             adapt_audit(original + b"\n-- drift")
+
+
+    def test_profile_return_transitions_preserve_original_definitions(self):
+        for name, digest in PROFILE_DIGESTS.items():
+            original = (ROOT / name).read_bytes()
+            self.assertEqual(hashlib.sha256(original).hexdigest(), digest)
+            staged = adapt_profile_return(name, original).decode()
+            self.assertIn("CI_PROFILE_DEPENDENCY_REQUIRES_REVIEW", staged)
+            self.assertIn("DROP FUNCTION ' || signature || ' RESTRICT", staged)
+            self.assertIn("new_acl IS DISTINCT FROM old_acl", staged)
+            self.assertIn("new_owner IS DISTINCT FROM old_owner", staged)
+            self.assertNotIn("DROP CASCADE", staged)
+            definition = staged.split("EXECUTE $ci_authentic_profile_definition$",1)[1].split("$ci_authentic_profile_definition$;",1)[0]
+            self.assertIn(definition, original.decode())
+            with self.assertRaises(RuntimeError):
+                adapt_profile_return(name, original + b"\n-- drift")
 
 
 if __name__ == "__main__":
