@@ -101,7 +101,7 @@ GRANT EXECUTE ON FUNCTION public.read_my_directed_classes(uuid,uuid) TO authenti
 CREATE OR REPLACE FUNCTION public.list_class_director_candidates(
  p_escola_id uuid,p_query text,p_offset integer
 ) RETURNS TABLE(professor_id uuid,nome text)
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $candidate$
 BEGIN
  IF auth.uid() IS NULL OR NOT public.klasse_auth_session_live()
     OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
@@ -122,7 +122,7 @@ BEGIN
  WHERE p.escola_id=p_escola_id AND (coalesce(pg_catalog.btrim(p_query),'')='' OR
    pg_catalog.strpos(pg_catalog.lower(t.nome_completo),pg_catalog.lower(pg_catalog.btrim(p_query)))>0)
  ORDER BY t.nome_completo,p.id LIMIT 31 OFFSET p_offset;
-END $;
+END $candidate$;
 REVOKE ALL ON FUNCTION public.list_class_director_candidates(uuid,text,integer) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.list_class_director_candidates(uuid,text,integer) TO authenticated;
 NOTIFY pgrst,'reload schema';
