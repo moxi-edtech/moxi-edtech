@@ -20,6 +20,7 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { HorarioWizard } from "@/components/escola/horarios/HorarioWizard";
 import { Button } from "@/components/ui/Button";
 import { useEscolaId } from "@/hooks/useEscolaId";
+import { invalidateSetupStateCache } from "@/lib/setupStateClient";
 import { downloadHorarioTurmaPdf } from "@/lib/horarios/downloadHorarioTurmaPdf";
 
 const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"];
@@ -210,6 +211,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       const query = new URLSearchParams(searchParams.toString()); query.delete("configurar");
       router.replace(pathname + (query.size ? `?${query.toString()}` : ""), { scroll:false });
     }
+    invalidateSetupStateCache(escolaId);
+    if(escolaParam!==escolaId) invalidateSetupStateCache(escolaParam);
     refreshBaseData();
     if (turmaId) refreshTurmaData();
   };
