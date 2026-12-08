@@ -534,3 +534,42 @@ pedagogical_version = root / "20260815215900_ci_only_early_pedagogical_config.sq
 assert not pedagogical_version.exists()
 pedagogical_version.write_text(pedagogical_start + pedagogical_ddl)
 print("STAGED-COMPAT exact historical pedagogical configuration prelude before RAA policy")
+
+# September 2026 payment repair was a one-time, production-data-bound psql
+# script. Stage the exact RPC definition only on an empty disposable DB.
+# Preserve the backup table shape for later DDL; do not create fake payments
+# or impersonate the original actor. The historical file stays unchanged.
+ledger_repair = root / "20260924000000_fix_registrar_pagamento_ledger_pago.sql"
+ledger_bytes = ledger_repair.read_bytes()
+assert hashlib.sha256(ledger_bytes).hexdigest() == "a945e4ddf154794ede2113afa89826de1dd5a3fbfd79f22e50cec18f2dd409f6", "Unexpected historical payment repair content"
+ledger_text = ledger_bytes.decode("utf-8")
+fn_start = "CREATE OR REPLACE FUNCTION public.registrar_pagamento("
+fn_end = "\n$function$;"
+assert ledger_text.count(fn_start) == 1
+start = ledger_text.index(fn_start)
+end = ledger_text.index(fn_end, start) + len(fn_end)
+exact_rpc = ledger_text[start:end]
+ledger_repair.write_text("""-- CI STAGING ONLY: historical file remains byte-for-byte unchanged in git.
+DO $empty_finance$
+BEGIN
+ IF EXISTS(SELECT 1 FROM public.mensalidades)
+    OR EXISTS(SELECT 1 FROM public.pagamentos)
+    OR EXISTS(SELECT 1 FROM public.financeiro_lancamentos) THEN
+   RAISE EXCEPTION 'CI_PAYMENT_REPAIR_REQUIRES_EMPTY_FINANCIAL_TABLES';
+ END IF;
+END $empty_finance$;
+CREATE TABLE IF NOT EXISTS public._bk_20260924_mensalidades_caroline AS
+ SELECT * FROM public.mensalidades WITH NO DATA;
+""" + exact_rpc + """\n
+DO $rpc_contract$
+DECLARE def text;
+BEGIN
+ def:=pg_get_functiondef('public.registrar_pagamento(uuid,text,text,numeric,date)'::regprocedure);
+ IF strpos(def,'status IS DISTINCT FROM ''pago''')=0
+    OR strpos(def,'ORDER BY (matricula_id IS DISTINCT FROM')=0 THEN
+   RAISE EXCEPTION 'CI_PAYMENT_RPC_CONTRACT_MISMATCH';
+ END IF;
+END $rpc_contract$;
+""")
+assert exact_rpc.encode("utf-8") in ledger_bytes
+print("STAGED-COMPAT exact September payment RPC; empty backup schema; no production-data repair or smoke actor")

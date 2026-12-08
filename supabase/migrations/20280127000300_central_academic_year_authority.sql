@@ -1,6 +1,31 @@
 -- Central release of an exact school/year transition. School operators retain
 -- the existing canonical execution paths; they cannot authorize themselves.
 SET LOCAL lock_timeout = '5s';
+-- This is an additive successor to the installed #575 authority. Fail
+-- closed if the grants or session dependency have not been reconciled.
+DO $preflight$
+DECLARE r text; t regclass; f regprocedure;
+BEGIN
+ IF to_regprocedure('public.klasse_auth_session_live()') IS NULL
+    OR to_regprocedure('public.check_super_admin_role()') IS NULL THEN
+   RAISE EXCEPTION 'ACADEMIC_YEAR_SESSION_AUTHORITY_REQUIRED';
+ END IF;
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+   FOREACH t IN ARRAY ARRAY['public.anos_letivos'::regclass,'public.periodos_letivos'::regclass] LOOP
+     IF has_table_privilege(r,t,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
+       OR has_any_column_privilege(r,t,'INSERT,UPDATE') THEN
+       RAISE EXCEPTION 'ACADEMIC_YEAR_BASE_AUTHORITY_REQUIRED';
+     END IF;
+   END LOOP;
+   FOREACH f IN ARRAY ARRAY['public.cutover_ano_letivo_v1(uuid,uuid,uuid)'::regprocedure,
+     'public.cutover_ano_letivo_v2(uuid,uuid,uuid,text)'::regprocedure] LOOP
+     IF has_function_privilege(r,f,'EXECUTE') THEN
+       RAISE EXCEPTION 'ACADEMIC_YEAR_LEGACY_WRITER_STILL_EXPOSED';
+     END IF;
+   END LOOP;
+ END LOOP;
+END $preflight$;
+
 CREATE TABLE internal.academic_year_releases (
   escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
   ano_base integer NOT NULL CHECK (ano_base BETWEEN 2026 AND 2100),
@@ -30,7 +55,7 @@ CREATE FUNCTION public.academic_year_transition_is_released(p_escola_id uuid,p_a
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 BEGIN
   IF auth.uid() IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM TRUE THEN RETURN false; END IF;
-  IF public.check_super_admin_role() IS TRUE THEN RETURN true; END IF;
+  IF public.check_super_admin_role() IS TRUE THEN RETURN internal.academic_year_release_exists(p_escola_id,p_ano_base,p_from_session_id); END IF;
   IF public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id OR
     public.user_has_role_in_school(p_escola_id,ARRAY['admin','admin_escola','staff_admin','diretor','admin_secretaria','secretaria','admin_financeiro']) IS DISTINCT FROM TRUE THEN RETURN false; END IF;
   RETURN internal.academic_year_release_exists(p_escola_id,p_ano_base,p_from_session_id);
@@ -118,15 +143,21 @@ BEGIN
     RAISE EXCEPTION 'ACADEMIC_SESSION_NOT_LIVE' USING ERRCODE='42501';
   END IF;
   IF public.check_super_admin_role() IS TRUE THEN RETURN NEW; END IF;
-  IF public.current_tenant_escola_id() IS DISTINCT FROM NEW.escola_id THEN
+  IF public.current_tenant_escola_id() IS DISTINCT FROM NEW.escola_id
+     OR public.user_has_role_in_school(NEW.escola_id,ARRAY['admin','admin_escola','staff_admin','diretor','admin_secretaria','secretaria','admin_financeiro']) IS DISTINCT FROM TRUE THEN
     RAISE EXCEPTION 'ACADEMIC_YEAR_CENTRAL_AUTHORITY_REQUIRED' USING ERRCODE='42501';
   END IF;
+  -- Serialize with central approval and the canonical writers. The target
+  -- calendar row is also locked against a version change until commit.
+  PERFORM 1 FROM public.escolas WHERE id=NEW.escola_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ACADEMIC_SCHOOL_NOT_AVAILABLE' USING ERRCODE='23514'; END IF;
   IF TG_OP='UPDATE' THEN
     IF (NEW.escola_id,NEW.ano,NEW.data_inicio,NEW.data_fim) IS DISTINCT FROM (OLD.escola_id,OLD.ano,OLD.data_inicio,OLD.data_fim) THEN
       RAISE EXCEPTION 'ACADEMIC_YEAR_CENTRAL_AUTHORITY_REQUIRED' USING ERRCODE='42501';
     END IF;
     IF NEW.ativo IS NOT DISTINCT FROM OLD.ativo THEN RETURN NEW; END IF;
     IF OLD.ativo IS TRUE AND NEW.ativo IS FALSE THEN
+      PERFORM 1 FROM public.calendarios_oficiais_anos WHERE ano_base=OLD.ano+1 FOR SHARE;
       IF NOT internal.academic_year_release_exists(OLD.escola_id,OLD.ano+1,OLD.id) THEN
         RAISE EXCEPTION 'ACADEMIC_YEAR_RELEASE_REQUIRED' USING ERRCODE='23514';
       END IF;
@@ -138,6 +169,7 @@ BEGIN
   ELSE
     SELECT a.id INTO v_source FROM public.anos_letivos a WHERE a.escola_id=NEW.escola_id AND a.ativo IS TRUE;
   END IF;
+  PERFORM 1 FROM public.calendarios_oficiais_anos WHERE ano_base=NEW.ano FOR SHARE;
   IF NOT internal.academic_year_release_exists(NEW.escola_id,NEW.ano,v_source) THEN
     RAISE EXCEPTION 'ACADEMIC_YEAR_RELEASE_REQUIRED' USING ERRCODE='23514';
   END IF;
