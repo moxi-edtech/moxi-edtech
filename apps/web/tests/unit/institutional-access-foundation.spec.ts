@@ -83,3 +83,14 @@ test("canonical authority response must belong to exact identity and school",()=
   assert.equal(parseInstitutionalAuthority(bad,"u","s"),null);
  }
 });
+
+test("both school directors request curriculum management without implicit financial mutations",()=>{
+ for(const role of ["director_escola","pedagogico"] as const){
+  const caps=recognizedCapabilities(institutionalPresets[role].requested);
+  assert.ok(caps.has("curriculum.read"));
+  assert.ok(caps.has("curriculum.manage"));
+  assert.ok(!caps.has("finance.pricing"));
+  assert.ok(!caps.has("payments.reverse"));
+  assert.ok(!caps.has("access.manage"));
+ }
+});
