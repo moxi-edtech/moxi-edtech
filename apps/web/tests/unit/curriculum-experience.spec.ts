@@ -43,3 +43,75 @@ test("compact settings never hide the primary save or show empty options",()=>{
   assert.doesNotMatch(source,/compactSaveInOptions/);
  }
 });
+
+import { buildClassCurriculumApplicationRequest } from "../../src/lib/academico/curriculo-operacao";
+test("class apply is explicitly scoped and cannot rebuild or publish unrelated classes",()=>{
+ assert.deepEqual(buildClassCurriculumApplicationRequest({cursoId:"course",classeId:"class",anoLetivoId:"year",version:4}),{cursoId:"course",anoLetivoId:"year",version:4,rebuildTurmas:false,confirmNoRebuildWithExistingTurmas:true,autoGenerateTurmas:false,syncMode:"additive",bulk:false,classeId:"class"});
+ assert.match(page,/version: selectedClassDraft.version/);
+ assert.match(page,/classeId: disciplineClassId/);
+ assert.match(page,/onClick=\{handleApplySelectedClass\}/);
+ assert.match(page,/fieldset disabled=\{modalActionLoading\}/);
+ assert.match(page,/classApplyLock.current = true/);
+ assert.doesNotMatch(page,/Rever e aplicar/);
+});
+
+test("single drawer embeds the discipline editor and gates atomic edits",()=>{
+ assert.match(page,/SharedModalShell open presentation="drawer" mobileFullscreen/);
+ assert.match(page,/closeDisabled=\{disciplinaModalOpen \|\| batchBusy \|\| modalActionLoading\}/);
+ assert.match(page,/disciplinaModalOpen \? \(\s*<DisciplinaModal/);
+ assert.match(page,/embedded\s+submitLabel=\{atomicEditSelected/);
+ assert.match(page,/NEXT_PUBLIC_KLASSE_CURRICULUM_ATOMIC_EDIT/);
+ assert.equal((page.match(/await handleAtomicEdit\(payload\)/g)??[]).length,2);
+ assert.match(page,/disciplinas\/atomic-edit/);
+ const candidate=readFileSync("../../supabase/migration_candidates/curriculum_atomic_edit_v1.sql","utf8");
+ assert.match(candidate,/curriculo_ensure_editable_class/);
+ assert.match(candidate,/curriculo_publish_atomic_v2/);
+ assert.match(candidate,/IF v_pub.ok IS DISTINCT FROM true THEN RAISE EXCEPTION/);
+ assert.match(candidate,/OWNER TO klasse_curriculum_writer/);
+ assert.match(candidate,/status='draft'/);
+});
+
+test("the gated atomic class writer covers creation removal groups and evaluation settings",()=>{
+ const candidate=readFileSync("../../supabase/migration_candidates/curriculum_atomic_edit_v1.sql","utf8");
+ const api=readFileSync("src/app/api/escolas/[id]/disciplinas/atomic-edit/route.ts","utf8");
+ for(const action of ["create","edit","remove","group"]){assert.ok(candidate.includes("'"+action+"'"));assert.ok(api.includes('z.literal("'+action+'")'));assert.ok(page.includes('action:"'+action+'"'));}
+ assert.match(candidate,/CURRICULO_REMOVAL_REVIEW_REQUIRED/);assert.match(candidate,/CURRICULO_EVALUATION_REVIEW_REQUIRED/);
+ assert.match(candidate,/ON CONFLICT\(escola_id,nome_norm\) DO NOTHING/);assert.match(candidate,/curso_curriculo_id=v_draft_id/);
+ assert.match(candidate,/curriculo_publish_atomic_v2\(p_escola_id,p_curso_id,p_ano_letivo_id,v_version,false,p_classe_id\)/);
+ assert.match(page,/mutationLock.current=true/);
+ assert.match(candidate,/v_group_result:=public.curriculo_assign_cohort_group/);
+ assert.match(page,/groupManagedSeparately=\{atomicEditSelected\}/);
+ assert.match(editor,/!groupManagedSeparately && form.classificacao === "optativa"/);
+});
+
+test("atomic candidate is one coherent transaction and checks exact canonical cohort writer",()=>{
+ const candidate=readFileSync("../../supabase/migration_candidates/curriculum_atomic_edit_v1.sql","utf8");
+ const baseline=readFileSync("../../supabase/migration_candidates/curriculum_template_first_atomic.sql","utf8");
+ const fixture=readFileSync("../../supabase/ops/tests/curriculum_director_policy_fixture.sql","utf8");
+ assert.equal((candidate.match(/^COMMIT;$/gm)??[]).length,1);
+ assert.equal((candidate.match(/^BEGIN;$/gm)??[]).length,1);
+ assert.equal((candidate.match(/^CREATE FUNCTION public\.curriculo_atomic_edit_v1\(/gm)??[]).length,1);
+ for(const tag of ["$preflight$","$group_preflight$","$expected_group$","$batch$","$body$"]) assert.equal(candidate.split(tag).length,3);
+ const expected=candidate.split("$expected_group$")[1];
+ const original=baseline.match(/CREATE OR REPLACE FUNCTION public\.curriculo_assign_cohort_group\([\s\S]*?AS \$batch\$([\s\S]*?)\$batch\$;/)?.[1];
+ const installed=fixture.match(/CREATE OR REPLACE FUNCTION public\.curriculo_assign_cohort_group\([\s\S]*?AS \$batch\$([\s\S]*?)\$batch\$;/)?.[1];
+ assert.ok(original);
+ assert.equal(expected,original);
+ assert.equal(installed,original);
+});
+
+test("group exits are explicit, gated and share the atomic publication boundary",()=>{
+ const candidate=readFileSync("../../supabase/migration_candidates/curriculum_atomic_edit_v1.sql","utf8");
+ const api=readFileSync("src/app/api/escolas/[id]/disciplinas/atomic-edit/route.ts","utf8");
+ const choice=readFileSync("src/components/escola/settings/_components/CurricularChoiceEditor.tsx","utf8");
+ assert.match(candidate,/CURRICULAR_GROUP_EXIT_REQUIRED/);
+ assert.match(candidate,/CURRICULAR_GROUP_LIVE_REVIEW_REQUIRED/);
+ assert.match(candidate,/cardinality\(v_ids\)=1/);
+ assert.match(candidate,/v_count\+v_exit_count<>cardinality\(v_removed\)/);
+ assert.match(candidate,/v_exits->>m\.disciplina_id::text='remove'/);
+ assert.match(candidate,/v_group_result:=public\.curriculo_assign_cohort_group/);
+ assert.match(api,/exits:z\.record/);
+ assert.match(choice,/outgoing\.every/);
+ assert.match(choice,/Dissolver esta escolha/);
+ assert.match(page,/allowRemoval=\{atomicEditEnabled&&Boolean\(officialClass\)&&!selectedClassDraft\}/);
+});
