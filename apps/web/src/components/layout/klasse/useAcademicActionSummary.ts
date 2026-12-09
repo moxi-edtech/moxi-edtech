@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { academicDecisionQuery, isActionCount, type ActionPortal, type AcademicActionCounts } from "@/lib/portal-actions/academic";
 
 const POLL_MS = 120_000;
-type State = { scope: string; counts: AcademicActionCounts | null; denied: boolean; loading: boolean };
+type State = { scope: string; counts: AcademicActionCounts | null; denied: boolean; forbidden?: boolean; loading: boolean };
 type ContextValue = {
   managed: boolean;
   school: string | null;
@@ -12,6 +12,7 @@ type ContextValue = {
   scope: string | null;
   counts: AcademicActionCounts | null;
   denied: boolean;
+  forbidden: boolean;
   loading: boolean;
   refresh: () => void;
 };
@@ -50,7 +51,7 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
         if (controller.signal.aborted) throw new Error("UNAVAILABLE");
         if (response.status === 401 || response.status === 403) {
           retryAfter = Date.now() + 300_000;
-          setState({ scope, counts: null, denied: true, loading: false });
+          setState({ scope, counts: null, denied: true, forbidden: true, loading: false });
           return;
         }
         const payload = await response.json();
@@ -59,12 +60,12 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
             !(payload.reabertura === null || isActionCount(payload.reabertura)) ||
             !(payload.planos === null || isActionCount(payload.planos)) ||
             ![payload.documentos, payload.provas, payload.fechos].every(value => value === null || isActionCount(value)) ||
-            typeof payload.academicAuthorized !== "boolean") throw new Error("UNAVAILABLE");
+            typeof payload.academicAuthorized !== "boolean" || typeof payload.examAuthorized !== "boolean") throw new Error("UNAVAILABLE");
         if (disposed) return;
         if (controller.signal.aborted) throw new Error("UNAVAILABLE");
         failures = 0;
         retryAfter = 0;
-        setState({ scope, counts: { escolaId: payload.escolaId, userId: actor, reabertura: payload.reabertura, planos: payload.planos, documentos: payload.documentos, provas: payload.provas, fechos: payload.fechos, academicAuthorized: payload.academicAuthorized }, denied: managed && !payload.academicAuthorized, loading: false });
+        setState({ scope, counts: { escolaId: payload.escolaId, userId: actor, reabertura: payload.reabertura, planos: payload.planos, documentos: payload.documentos, provas: payload.provas, fechos: payload.fechos, academicAuthorized: payload.academicAuthorized, examAuthorized: payload.examAuthorized }, denied: managed && !payload.academicAuthorized, loading: false });
       } catch {
         if (disposed) return;
         failures++;
@@ -107,5 +108,5 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
   }, [scope, school, actor, portal, managed]);
 
   const current = scope && state?.scope === scope ? state : null;
-  return { managed, school, userId: actor, scope, counts: current?.counts ?? null, denied: current?.denied ?? false, loading: Boolean(portal) && (!current || current.loading), refresh };
+  return { managed, school, userId: actor, scope, counts: current?.counts ?? null, denied: current?.denied ?? false, forbidden: current?.forbidden ?? false, loading: Boolean(portal) && (!current || current.loading), refresh };
 }
