@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   const supabase = await supabaseServerTyped<any>();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id);
+  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, new URL(req.url).searchParams.get("escolaId") ?? undefined);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
   if (authz.error) return authz.error;
@@ -42,7 +42,7 @@ export async function PATCH(req: Request) {
   const supabase = await supabaseServerTyped<any>();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
-  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id);
+  const escolaId = await resolveEscolaIdForUser(supabase, auth.user.id, new URL(req.url).searchParams.get("escolaId") ?? undefined);
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...ROLES] });
   if (authz.error) return authz.error;
