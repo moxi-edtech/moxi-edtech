@@ -857,7 +857,8 @@ function unavailableResponse(request: NextRequest, response: NextResponse) {
   const headers = { 'Cache-Control': 'private, no-store', 'Retry-After': '30' };
   // Do not replay POST or retain recovery tokens in query strings.
   const safePath = request.method === 'GET' && !request.nextUrl.pathname.startsWith('//') && !request.nextUrl.pathname.includes('\\') ? request.nextUrl.pathname : '/';
-  const retry = safePath.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] ?? ''));
+  const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const retry = safePath.replace(/[&<>"']/g, char => escapes[char] ?? '');
   const html = '<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KLASSE — Serviço temporariamente indisponível</title><style>body{font:16px system-ui,sans-serif;background:#f8fafc;color:#0f172a;margin:0;min-height:100vh;display:grid;place-items:center}main{box-sizing:border-box;max-width:480px;margin:24px;padding:32px;background:white;border:1px solid #e2e8f0;border-radius:12px}strong{color:#1F6B3B;letter-spacing:.08em}h1{font-size:24px;color:#1F6B3B}p{line-height:1.6}a{display:inline-block;padding:12px 20px;background:#E3B23C;color:#020617;border-radius:12px;font-weight:600;text-decoration:none}</style></head><body><main><strong>KLASSE</strong><h1>Serviço temporariamente indisponível</h1><p>Não foi possível confirmar o acesso neste momento. Aguarde alguns instantes e tente novamente.</p><p>Se estava a efectuar uma operação, confirme o seu estado antes de a repetir.</p><a href="' + (retry.startsWith('//') ? '/' : retry) + '">Tentar novamente</a></main></body></html>';
   const unavailable = isApiPath(request.nextUrl.pathname)
     ? NextResponse.json({ error: 'AUTHORIZATION_UNAVAILABLE' }, { status: 503, headers })
