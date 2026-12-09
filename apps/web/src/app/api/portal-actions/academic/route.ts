@@ -58,5 +58,5 @@ export async function GET(req: Request) {
     result.status === "fulfilled" && !result.value.error && isActionCount(result.value.count) ? result.value.count : null;
   const [reabertura, planos, documentos, provas, fechos] = results.map(count);
   if ([reabertura, planos, documentos, provas, fechos].every(value => value === null)) return json({ ok: false }, 503);
-  return json({ ok: true, escolaId, userId: actor, academicAuthorized, reabertura, planos, documentos, provas, fechos });
+  return json({ ok: true, escolaId, userId: actor, academicAuthorized, examAuthorized: canExams, reabertura, planos, documentos, provas, fechos });
 }
