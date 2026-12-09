@@ -16,6 +16,8 @@ type ConfigSystemShellProps = {
   nextHref?: string;
   testHref?: string;
   embedded?: boolean;
+  /** Standalone settings workspace: compact header and no redundant enclosing card. */
+  compact?: boolean;
   showInternalMenu?: boolean;
   backHref?: string;
   impact?: {
@@ -41,6 +43,7 @@ export default function ConfigSystemShell({
   nextHref,
   testHref,
   embedded = false,
+  compact = false,
   showInternalMenu = true,
   backHref,
   impact,
@@ -59,8 +62,8 @@ export default function ConfigSystemShell({
   const hasActionControls = Boolean(onSave || testHref);
   const showRightPanel = hasStatusData || hasActionControls;
   return (
-    <div className={embedded ? "h-full w-full min-w-0 space-y-6" : `${PORTAL_PAGE_INSET} space-y-6`}>
-      <header className="flex flex-col gap-2">
+    <div className={embedded ? (compact ? "w-full min-w-0 space-y-3" : "h-full w-full min-w-0 space-y-6") : `${PORTAL_PAGE_INSET} space-y-6`}>
+      <header className={compact ? "flex flex-col gap-1" : "flex flex-col gap-2"}>
         {!embedded && backHref && (
           <Link
             href={backHref}
@@ -69,13 +72,24 @@ export default function ConfigSystemShell({
             Voltar ao painel
           </Link>
         )}
-        <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
-        <p className="text-sm text-foreground/80">{subtitle}</p>
+        <h1 className={compact ? "text-xl font-semibold text-foreground" : "text-2xl font-semibold text-foreground"}>{title}</h1>
+        {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </header>
 
       {embedded ? (
-        <main className="rounded-xl border border-border bg-card p-6 space-y-4 w-full h-full">
+        <main className={compact ? "w-full min-w-0 space-y-4" : "rounded-xl border border-border bg-card p-6 space-y-4 w-full h-full"}>
           {children}
+          {compact ? (
+            <details className="rounded-xl border border-border bg-card p-3">
+              <summary className="cursor-pointer text-sm font-medium text-foreground">Opções de configuração</summary>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {prevHref && <Link href={prevHref} className="rounded-xl border border-border px-3 py-2 text-sm">Anterior</Link>}
+                {nextHref && <Link href={nextHref} className="rounded-xl border border-border px-3 py-2 text-sm">Próximo</Link>}
+                {onSave && <button type="button" onClick={onSave} disabled={saveDisabled} className="rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50">{customSaveLabel || "Confirmar configuração"}</button>}
+                {testHref && <Link href={testHref} className="rounded-xl border border-border px-3 py-2 text-sm">Testar fluxo</Link>}
+              </div>
+            </details>
+          ) : <>
           <div className="flex flex-wrap gap-3">
             {prevHref && (
               <Link
@@ -113,6 +127,7 @@ export default function ConfigSystemShell({
               </Link>
             )}
           </div>
+          </>}
         </main>
       ) : (
         <div

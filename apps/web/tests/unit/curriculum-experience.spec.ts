@@ -21,3 +21,13 @@ test("one submit chooses quick writer only when full fields have not changed",()
  assert.match(editor,/!errors.class_ids/);
  assert.doesNotMatch(editor,/onClick=\{handleQuickSave\}/);
 });
+
+const shell = readFileSync("src/components/escola/settings/ConfigSystemShell.tsx", "utf8");
+const navigation = readFileSync("src/lib/sidebarNav.ts", "utf8");
+test("curriculum uses compact shell and both portals retain direct contextual access",()=>{
+ assert.match(page,/embedded\s+compact/);
+ assert.match(shell,/compact \? "w-full min-w-0 space-y-3"/);
+ assert.match(shell,/Opções de configuração/);
+ for(const portal of ["admin","operacoes"]) assert.ok(navigation.includes('/'+portal+'/configuracoes/turmas", label: "Turmas e currículo"'));
+ assert.match(page,/ctx\?\.classesBase\?\.find/);
+});

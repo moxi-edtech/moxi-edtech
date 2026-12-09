@@ -1,3 +1,7 @@
 # Experiência curricular — Direção e Gestão Pedagógica
 
 Refactorização de apresentação da página partilhada /admin/configuracoes/turmas e /operacoes/configuracoes/turmas. Pesquisa local de cursos e disciplinas; prioridade à personalização; estado de configuração recolhível; modal de lista com scroll e rodapé independentes usando ModalShell canónico. Formulário de disciplina neutro, compacto, com uma acção primária. Se nenhum campo de configuração completa mudou, o escritor de carga existente é usado e o alcance é explicado. Se mudou classificação, avaliação, identidade ou grupo, exige validação completa e usa o escritor completo. Não ampliar escopos, grants ou flags; personalização batch continua dependente da homologação SQL separada. Não altera APIs/RPCs, migrações ou critérios de publicação. Testar desktop, mobile, zoom, tema e ambas as rotas antes de promover.
+
+## Cabeçalho e acesso
+
+A opção existente Turmas passa a chamar-se Turmas e currículo e sobe no submenu Configurações de ambos os portais. Sem rota nova. Modo compacto opt-in no ConfigSystemShell, sem cartão exterior e sem títulos duplicados; ano lectivo no cabeçalho, pesquisa e lista imediatamente a seguir. Navegação do assistente, confirmação e teste preservados em opções de configuração recolhíveis. Restantes páginas mantêm a apresentação do shell. Corrige acesso opcional a classesBase identificado pelo typecheck no primeiro incremento.

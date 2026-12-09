@@ -943,10 +943,11 @@ export default function TurmasConfiguracoesPage() {
       <ConfigSystemShell
         escolaId={escolaId ?? ""}
         title="Turmas e currículo"
-        subtitle="Consulte e personalize as disciplinas, classes e turmas da escola."
+        subtitle={contextYear ? "Ano lectivo " + contextYear : "Ano lectivo por definir"}
         menuItems={menuItems}
         showInternalMenu={false}
         embedded
+        compact
         backHref={base}
         prevHref={portalHref(`${baseRaw}/avaliacao`)}
         nextHref={portalHref(`${baseRaw}/financeiro`)}
@@ -967,10 +968,11 @@ export default function TurmasConfiguracoesPage() {
     <ConfigSystemShell
       escolaId={escolaId ?? ""}
       title="Turmas e currículo"
-      subtitle="Consulte e personalize as disciplinas, classes e turmas da escola."
+      subtitle={contextYear ? "Ano lectivo " + contextYear : "Ano lectivo por definir"}
       menuItems={menuItems}
       showInternalMenu={false}
       embedded
+      compact
       backHref={base}
       prevHref={portalHref(`${baseRaw}/avaliacao`)}
       nextHref={portalHref(`${baseRaw}/financeiro`)}
@@ -979,12 +981,9 @@ export default function TurmasConfiguracoesPage() {
       onSave={handleConfirmSetup}
       saveDisabled={modalActionLoading}
     >
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-foreground">Cursos e disciplinas</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{contextYear ? "Ano lectivo " + contextYear : "Ano lectivo por definir"} · {cursos.length} curso(s)</p>
-          </div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium text-muted-foreground">{cursos.length} {cursos.length === 1 ? "curso" : "cursos"}</p>
           <label className="relative w-full sm:w-72">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
             <input aria-label="Pesquisar cursos" value={courseSearch} onChange={e=>setCourseSearch(e.target.value)} placeholder="Pesquisar curso" className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20" />
@@ -1051,7 +1050,7 @@ export default function TurmasConfiguracoesPage() {
             Nenhum curso cadastrado na escola.
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4">
+          <div className="grid grid-cols-1 gap-2">
             {filteredCourses.length === 0 && <p className="py-6 text-sm text-muted-foreground">Nenhum curso corresponde à pesquisa.</p>}
             {filteredCourses.map((curso) => {
               const courseCurriculos = curriculos.filter((c) => c.curso_id === curso.id);
@@ -1079,7 +1078,7 @@ export default function TurmasConfiguracoesPage() {
               return (
                 <div
                   key={curso.id}
-                  className="rounded-xl border border-border bg-card p-5 shadow-sm flex flex-col gap-4"
+                  className="rounded-xl border border-border bg-card p-3 sm:p-4 flex flex-col gap-2"
                 >
                   <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                     <div className="flex items-start gap-3">
@@ -1589,7 +1588,7 @@ export default function TurmasConfiguracoesPage() {
         existingNames={visibleDisciplines.map((d) => d.nome)}
         existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
         classOptions={disciplineClassOptions}
-        contextLabel={[selectedCurso?.nome, ctx?.classesBase.find(c=>c.id===disciplineClassId)?.nome].filter(Boolean).join(" · ")}
+        contextLabel={[selectedCurso?.nome, ctx?.classesBase?.find(c=>c.id===disciplineClassId)?.nome].filter(Boolean).join(" · ")}
         onClose={() => setDisciplinaModalOpen(false)}
         onSave={handleSaveDisciplina}
         onQuickSave={handleQuickSaveDisciplina}
