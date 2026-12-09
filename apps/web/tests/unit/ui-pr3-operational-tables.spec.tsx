@@ -136,10 +136,10 @@ test("Secretary teachers debounce queries, ignore aborted results and preserve e
 test("financial validation paginates grouped receipts at the server and preserves complete totals", () => {
   const body = source("components/financeiro/FilaValidacaoPagamentos.tsx");
   assert.match(body, /const stats = summary\.reduce/);
-  assert.match(body, /getUnifiedReceivingQueue\(escolaId,\{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter,period,candidaturaId\}\)/);
+  assert.match(body, /getUnifiedReceivingQueue\(escolaId,\{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter,period,candidaturaId,paymentId:initialPaymentId\}\)/);
   assert.match(body, /setFilteredCount\(result\.total\)/);
   assert.match(body, /setSummary\(result\.summary\)/);
-  assert.match(body, /\[escolaId,page,debouncedQuery,entityFilter,period,candidaturaId\]/);
+  assert.match(body, /\[escolaId,page,debouncedQuery,entityFilter,period,candidaturaId,initialPaymentId\]/);
   const actions = source("features/financeiro/actions.ts");
   const queue = actions.slice(actions.indexOf("export async function getPagamentosPendentes("), actions.indexOf("export async function getManualReceivingCount("));
   assert.match(queue, /requireFinanceiroAccess\(supabase, escolaId\)/);
