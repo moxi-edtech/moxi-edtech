@@ -28,6 +28,7 @@ import AulasOperacionaisPanel from "./AulasOperacionaisPanel";
 import PlanosAulaReviewPanel from "./PlanosAulaReviewPanel";
 import NotasReaberturaPanel from "./NotasReaberturaPanel";
 import { useOperacoesPendencias } from "./useOperacoesPendencias";
+import { useSharedAcademicActions } from "../klasse/useAcademicActionSummary";
 
 type Props = {
   escolaId: string;
@@ -52,7 +53,9 @@ export default function OperacoesPainelHub(props: Props) {
 function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyReopen = false, inlineReopen = false, afterCounters, onRefreshDashboard, dashboardRefreshing = false }: Props) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
-  const { summary, available, authorized, loading, refreshing, error, refresh } = useOperacoesPendencias({ onlyReopen });
+  const { summary, available, authorized, loading, refreshing, error, refresh } = useOperacoesPendencias({ onlyReopen, escolaId });
+  const sharedAcademic = useSharedAcademicActions();
+  const academicScope = sharedAcademic?.managed && sharedAcademic.counts && (sharedAcademic.counts.escolaId === escolaId || sharedAcademic.school === escolaId) ? sharedAcademic.counts : null;
   const [aberto, setAberto] = useState<PainelId | null>(null);
 
   const counterTrigger = useRef<HTMLButtonElement | null>(null);
@@ -226,7 +229,7 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
         title="Revisão de planos de aula"
         description="Aprovar ou devolver planos submetidos pelos professores"
       >
-        <PlanosAulaReviewPanel />
+        <PlanosAulaReviewPanel escolaId={academicScope?.escolaId} userId={academicScope?.userId} pendingOnly={Boolean(academicScope)} />
       </ModalShell>
 
       <ModalShell
@@ -235,7 +238,7 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, onlyR
         title="Reabertura de notas"
         description="Pedidos de professores a aguardar decisão"
       >
-        <NotasReaberturaPanel onDecided={refresh} />
+        <NotasReaberturaPanel onDecided={refresh} escolaId={academicScope?.escolaId} userId={academicScope?.userId} />
       </ModalShell>
 
       <ModalShell
