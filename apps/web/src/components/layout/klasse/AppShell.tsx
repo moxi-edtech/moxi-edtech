@@ -174,15 +174,15 @@ export default function AppShell({
   const receivingBadge = useManualReceivingBadge(navEscolaId ?? null,userScope,showReceivingBadge);
   const receivingCount = receivingBadge?.count ?? null;
   const receivingScope = showReceivingBadge && userScope && navEscolaId ? JSON.stringify([userScope,navEscolaId,moduleRole]) : null;
-  const [receivingModal, setReceivingModal] = useState<{scope:string;schoolId:string} | null>(null);
+  const [receivingModal, setReceivingModal] = useState<{scope:string;schoolId:string;paymentId?:string} | null>(null);
   const receivingCloseGuard = useRef<(() => boolean) | null>(null);
   const [receivingCloseWarning, setReceivingCloseWarning] = useState(false);
   const activeReceivingModal = receivingModal && receivingModal.scope === receivingScope ? receivingModal : null;
   useEffect(() => { setReceivingModal(null); setReceivingCloseWarning(false); }, [receivingScope]);
-  const openReceivingModal = () => {
+  const openReceivingModal = (paymentId?: string) => {
     if (!receivingScope || !receivingBadge?.schoolId) return false;
     setReceivingCloseWarning(false);
-    setReceivingModal({scope:receivingScope,schoolId:receivingBadge.schoolId});
+    setReceivingModal({scope:receivingScope,schoolId:receivingBadge.schoolId,paymentId});
     return true;
   };
   const closeReceivingModal = () => {
@@ -223,7 +223,7 @@ export default function AppShell({
     const scope = activeInbox;
     setInbox(null);
     if (kind === "recebimentos") {
-      if (!openReceivingModal()) setInbox(scope);
+      if (!openReceivingModal(item?.id)) setInbox(scope);
     } else if (kind === "reabertura" || kind === "planos") {
       setAcademicModal({ ...scope, kind, requestId: item?.id });
     } else if (kind === "provas") {
@@ -531,7 +531,7 @@ export default function AppShell({
             escolaId={escolaIdFromSession}
             escolaParam={navEscolaId}
             portal={navRole ?? undefined}
-            onOpenReceivings={showReceivingBadge ? openReceivingModal : undefined}
+            onOpenReceivings={showReceivingBadge ? () => openReceivingModal() : undefined}
           />
           <Suspense fallback={null}>
             <AcademicContextBanner />
@@ -553,7 +553,7 @@ export default function AppShell({
       <ModalShell open={Boolean(activeReceivingModal)} size="wide" title="Recebimentos" description="Conferência de propinas e serviços." onClose={closeReceivingModal}
         onRestoreFocus={() => inboxTrigger.current?.focus({preventScroll:true})}
         footer={receivingCloseWarning ? <p role="status" className="text-sm text-muted-foreground">Conclua ou cancele a validação aberta antes de fechar.</p> : undefined}>
-        {activeReceivingModal && (moduleRole==="secretaria" ? <SecretariaRecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} closeGuardRef={receivingCloseGuard}/> : <RecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} closeGuardRef={receivingCloseGuard} />)}
+        {activeReceivingModal && (moduleRole==="secretaria" ? <SecretariaRecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} initialPaymentId={activeReceivingModal.paymentId} closeGuardRef={receivingCloseGuard}/> : <RecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} initialPaymentId={activeReceivingModal.paymentId} closeGuardRef={receivingCloseGuard} />)}
       </ModalShell>
       <ModalShell open={Boolean(activeInbox)} size="wide" title="Central de Aprovações" description="Pedidos que aguardam uma decisão da sua responsabilidade." onClose={() => setInbox(null)} onRestoreFocus={() => inboxTrigger.current?.focus({ preventScroll: true })}>
         {activeInbox && actionPortal && <ApprovalInbox key={activeInbox.scope} escolaId={activeInbox.escolaId} userId={activeInbox.userId} portal={actionPortal} onOpen={item => openApprovalDomain(item.kind, item)} onOpenDomain={openApprovalDomain} />}
