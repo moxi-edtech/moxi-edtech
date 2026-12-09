@@ -54,3 +54,19 @@ test("class apply is explicitly scoped and cannot rebuild or publish unrelated c
  assert.match(page,/classApplyLock.current = true/);
  assert.doesNotMatch(page,/Rever e aplicar/);
 });
+
+test("single drawer embeds the discipline editor and gates atomic edits",()=>{
+ assert.match(page,/SharedModalShell open presentation="drawer" mobileFullscreen/);
+ assert.match(page,/closeDisabled=\{disciplinaModalOpen \|\| batchBusy \|\| modalActionLoading\}/);
+ assert.match(page,/disciplinaModalOpen \? \(\s*<DisciplinaModal/);
+ assert.match(page,/embedded\s+submitLabel=\{atomicEditSelected/);
+ assert.match(page,/NEXT_PUBLIC_KLASSE_CURRICULUM_ATOMIC_EDIT/);
+ assert.equal((page.match(/await handleAtomicEdit\(payload\)/g)??[]).length,2);
+ assert.match(page,/disciplinas\/atomic-edit/);
+ const candidate=readFileSync("../../supabase/migration_candidates/curriculum_atomic_edit_v1.sql","utf8");
+ assert.match(candidate,/curriculo_ensure_editable_class/);
+ assert.match(candidate,/curriculo_publish_atomic_v2/);
+ assert.match(candidate,/IF v_pub.ok IS DISTINCT FROM true THEN RAISE EXCEPTION/);
+ assert.match(candidate,/OWNER TO klasse_curriculum_writer/);
+ assert.match(candidate,/status='draft'/);
+});

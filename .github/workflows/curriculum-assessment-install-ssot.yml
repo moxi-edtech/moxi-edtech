@@ -10,6 +10,9 @@ on:
       - "apps/web/tests/unit/curriculo-operacao.spec.ts"
       - "supabase/migration_candidates/curriculum_self_service_batch_v1.sql"
       - "supabase/migration_candidates/curriculum_director_*"
+      - "supabase/migration_candidates/curriculum_atomic_edit_v1.sql"
+      - "supabase/ops/tests/curriculum_atomic_edit_assertions.sql"
+      - "apps/web/tests/unit/curriculum-experience.spec.ts"
       - "supabase/ops/tests/curriculum_director_*"
       - "apps/web/src/app/escola/**/direccao/page.tsx"
       - "apps/web/src/components/institutional-access/DirectorCurriculumWorkspace.tsx"
@@ -76,7 +79,7 @@ jobs:
       - run: node --test --import tsx apps/web/tests/unit/curriculum-assessment-install-root-cause.spec.ts
       - name: Template-first curriculum contracts
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/curriculum-template-first.spec.ts tests/unit/academic-course-class-linkage.spec.ts tests/unit/curriculum-class-option-groups.spec.ts tests/unit/curriculo-operacao.spec.ts
+        run: node --test --import tsx tests/unit/curriculum-template-first.spec.ts tests/unit/academic-course-class-linkage.spec.ts tests/unit/curriculum-class-option-groups.spec.ts tests/unit/curriculo-operacao.spec.ts tests/unit/curriculum-experience.spec.ts
       - run: pnpm -C apps/web typecheck
 
   template-first-postgres:
@@ -158,3 +161,5 @@ jobs:
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_director_write_boundary_v1.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_director_policy_assertions.sql
           psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_contextual_resolution_assertions.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/curriculum_atomic_edit_v1.sql
+          psql "$PGURL" -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_atomic_edit_assertions.sql

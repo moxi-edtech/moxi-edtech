@@ -65,6 +65,7 @@ type Props = {
   escolaId?: string;
   open: boolean;
   embedded?: boolean;
+  submitLabel?: string;
   matrixOnly?: boolean;
   mode: "create" | "edit";
   initial?: DisciplinaForm | null;
@@ -164,6 +165,7 @@ export function DisciplinaModal({
   escolaId,
   open,
   embedded = false,
+  submitLabel = "Guardar alterações",
   matrixOnly = false,
   mode,
   initial,
@@ -1017,7 +1019,7 @@ export function DisciplinaModal({
             {form.periodos_ativos.length} trimestre(s) · {form.carga_horaria_semanal} tempos por semana
             {classOptions.length > 0 && " · " + (applyScope === "all" ? allClassIds.length : classIds.length) + " classe(s)"}
           </p>
-          {useQuickWriter && <p className="text-xs text-muted-foreground">Guarda carga, períodos, horário e média. Os restantes dados permanecem inalterados.</p>}
+          {useQuickWriter && submitLabel !== "Aplicar alterações" && <p className="text-xs text-muted-foreground">Guarda carga, períodos, horário e média. Os restantes dados permanecem inalterados.</p>}
           {!canSubmit && <div role="alert" className="rounded-xl border border-amber-200 px-3 py-2 text-sm text-foreground">
             {(useQuickWriter ? [...quickSaveErrors, ...(errors.class_ids ? [errors.class_ids] : [])] : blockingMessages).map(message=><p key={message}>{message}</p>)}
           </div>}
@@ -1048,7 +1050,7 @@ export function DisciplinaModal({
               className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 flex items-center gap-2 disabled:opacity-50"
             >
               <Check className="w-5 h-5" />
-              {saving ? "A guardar..." : "Guardar alterações"}
+              {saving ? "A guardar..." : submitLabel}
             </button>
           </div>
         </div>

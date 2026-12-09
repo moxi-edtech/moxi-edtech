@@ -172,6 +172,7 @@ export default function TurmasConfiguracoesPage() {
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
   const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
   const batchEnabled = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true";
+  const atomicEditEnabled = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_ATOMIC_EDIT === "true";
   const [batch, setBatch] = useState<{ source: { id: string; nome: string } | null; draftOnly?:boolean } | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
   const [publicationFollowUp, setPublicationFollowUp] = useState<CurriculumFollowUp | null>(null);
@@ -737,9 +738,49 @@ export default function TurmasConfiguracoesPage() {
     setDisciplinaModalOpen(true);
   };
 
+  // The atomic writer is deliberately restricted to an existing official
+  // ordinary subject. Never silently fall back to a two-request mutation
+  // after an atomic request fails or its result cannot be confirmed.
+  const atomicEditSelected = atomicEditEnabled && disciplinaModalMode === "edit" &&
+    Boolean(disciplinaEditing?.id && ctx?.disciplinas?.find(d => d.id === disciplinaEditing.id && d.curriculo_status === "published"));
+  const handleAtomicEdit = async (payload: DisciplinaForm) => {
+    if (!escolaId || !selectedCursoId || !disciplineClassId || !anoLetivo?.id || !disciplinaEditing?.id) throw new Error("Seleccione a disciplina e a classe.");
+    const source = ctx?.disciplinas?.find(d => d.id === disciplinaEditing.id && d.class_ids?.includes(disciplineClassId));
+    if (!source || source.curriculo_status !== "published") throw new Error("Actualize o currículo antes de aplicar.");
+    if (payload.nome !== disciplinaEditing.nome || payload.codigo !== disciplinaEditing.codigo ||
+        (payload.area ?? null) !== (disciplinaEditing.area ?? null) ||
+        payload.is_avaliavel !== disciplinaEditing.is_avaliavel ||
+        payload.avaliacao.mode !== "inherit_school" || disciplinaEditing.avaliacao.mode !== "inherit_school" ||
+        source.grupo_opcao_turma || payload.grupo_opcao_turma != null ||
+        (payload.class_ids && (payload.class_ids.length !== 1 || payload.class_ids[0] !== disciplineClassId))) {
+      throw new Error("Esta configuração exige revisão curricular. Nenhuma alteração foi aplicada.");
+    }
+    const courseId = selectedCursoId;
+    const res = await fetch(`/api/escolas/${escolaId}/disciplinas/atomic-edit`, {
+      method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({cursoId: courseId, classeId: disciplineClassId, anoLetivoId: anoLetivo.id,
+        matrixId: source.id, curriculumId: source.curriculoId, carga: payload.carga_horaria_semanal,
+        periodos: payload.periodos_ativos, horario: payload.entra_no_horario,
+        media: payload.conta_para_media_med, classificacao: payload.classificacao}),
+    });
+    const json = await res.json().catch(()=>null);
+    if (!res.ok || json?.ok !== true) throw new Error(json?.error || "Não foi possível confirmar a alteração. Actualize o currículo antes de repetir.");
+    invalidateSetupStateCache(escolaId);
+    setPublicationFollowUp(json.data?.followUp ?? null);
+    success(json.data?.unchanged ? "Não há alterações por aplicar." : "Alterações aplicadas.");
+    try {
+      const disciplinas = await fetchCourseDisciplinas(courseId);
+      setCtx(prev=>prev?.cursoId===courseId?{...prev,disciplinas}:prev);
+      await fetchCurriculoStatus();
+    } catch {
+      error("Actualize a página para consultar o currículo actualizado.");
+    }
+  };
+
   const handleSaveDisciplina = async (payload: DisciplinaForm) => {
     if (!escolaId || !selectedCursoId || !ctx?.classesBase) throw new Error("Seleccione o curso e a classe.");
     try {
+      if (atomicEditSelected) { await handleAtomicEdit(payload); return; }
       if (disciplinaModalMode === "create") {
         if (!ctx.classesBase.length) {
           throw new Error("Cadastre classes antes.");
@@ -853,6 +894,7 @@ export default function TurmasConfiguracoesPage() {
     }
 
     try {
+      if (atomicEditSelected) { await handleAtomicEdit(payload); return; }
       await Promise.all(
         matrixIds.map(async (matrixId) => {
           const res = await fetch(`/api/escolas/${escolaId}/disciplinas/${matrixId}`, {
@@ -1554,12 +1596,13 @@ export default function TurmasConfiguracoesPage() {
         </ModalShell>
       )}
 
-      {modal === "disciplinas" && !disciplinaModalOpen && (
-        <ModalShell
-          title={batch ? (batch.source ? "Substituir disciplina" : "Adicionar disciplinas") : "Disciplinas do curso"}
-          subtitle={batch ? "Escolha os cursos e classes que pretende personalizar." : selectedCurso?.nome ?? "Disciplinas do curso"}
-          onClose={() => { if (!classApplyLock.current) closeModal(); }}
-          footer={batch ? undefined : (
+      {modal === "disciplinas" && (
+        <SharedModalShell open presentation="drawer" mobileFullscreen
+          title="Gerir currículo"
+          description={selectedCurso?.nome ?? "Disciplinas do curso"}
+          closeDisabled={disciplinaModalOpen || batchBusy || modalActionLoading}
+          onClose={() => { if (!classApplyLock.current && !disciplinaModalOpen) closeModal(); }}
+          footer={batch || disciplinaModalOpen ? undefined : (
             <div className="flex flex-wrap items-center justify-end gap-2">
               {batchEnabled && anoLetivo && <button type="button" disabled={modalLoading || modalActionLoading} onClick={()=>setBatch({source:null})} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Adicionar em várias classes</button>}
               
@@ -1575,7 +1618,23 @@ export default function TurmasConfiguracoesPage() {
             </div>
           )}
         >
-          {batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
+          {disciplinaModalOpen ? (
+            <DisciplinaModal escolaId={escolaId ?? undefined}
+        open={disciplinaModalOpen}
+        embedded
+        submitLabel={atomicEditSelected ? "Aplicar alterações" : "Guardar alterações"}
+        mode={disciplinaModalMode}
+        initial={disciplinaEditing}
+        existingCodes={visibleDisciplines.map((d) => d.codigo)}
+        existingNames={visibleDisciplines.map((d) => d.nome)}
+        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
+        classOptions={disciplineClassOptions}
+        contextLabel={[selectedCurso?.nome, ctx?.classesBase?.find(c=>c.id===disciplineClassId)?.nome].filter(Boolean).join(" · ")}
+        onClose={() => setDisciplinaModalOpen(false)}
+        onSave={handleSaveDisciplina}
+        onQuickSave={handleQuickSaveDisciplina}
+      />
+          ) : batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
             <div className="py-10 flex justify-center">
               <RefreshCw className="animate-spin text-muted-foreground" />
             </div>
@@ -1619,22 +1678,9 @@ export default function TurmasConfiguracoesPage() {
               {!visibleDisciplines.length && <p className="text-sm text-muted-foreground">Ainda não há disciplinas nesta classe.</p>}
             </fieldset>
           )}
-        </ModalShell>
+        </SharedModalShell>
       )}
 
-      <DisciplinaModal escolaId={escolaId ?? undefined}
-        open={disciplinaModalOpen}
-        mode={disciplinaModalMode}
-        initial={disciplinaEditing}
-        existingCodes={visibleDisciplines.map((d) => d.codigo)}
-        existingNames={visibleDisciplines.map((d) => d.nome)}
-        existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
-        classOptions={disciplineClassOptions}
-        contextLabel={[selectedCurso?.nome, ctx?.classesBase?.find(c=>c.id===disciplineClassId)?.nome].filter(Boolean).join(" · ")}
-        onClose={() => setDisciplinaModalOpen(false)}
-        onSave={handleSaveDisciplina}
-        onQuickSave={handleQuickSaveDisciplina}
-      />
     </ConfigSystemShell>
   );
 }
