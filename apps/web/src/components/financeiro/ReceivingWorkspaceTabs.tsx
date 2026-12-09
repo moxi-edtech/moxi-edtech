@@ -24,7 +24,7 @@ export function ReceivingWorkspaceTabs({escolaId,pending,guard}:{escolaId:string
 }
 function HistoryList({escolaId,state}:{escolaId:string;state:ReceivingHistoryState|"all"}) {
  const [period,setPeriod]=useState<ReceivingPeriodFilter>({period:"all"});
- const [entity,setEntity]=useState<"all"|"mensalidade"|"servico">("all");
+ const [entity,setEntity]=useState<"all"|"mensalidade"|"servico"|"matricula">("all");
  const [query,setQuery]=useState("");
  const [search,setSearch]=useState("");
  const [page,setPage]=useState(1);
@@ -37,8 +37,8 @@ function HistoryList({escolaId,state}:{escolaId:string;state:ReceivingHistorySta
  },[escolaId,state,entity,period,search,page,revision]);
  return <section className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
  <div className="grid gap-3 sm:grid-cols-2">
- <label className="text-xs font-semibold text-muted-foreground">Pesquisar aluno<div className="mt-1 flex gap-2"><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){setSearch(query);setPage(1)}}} placeholder="Nome do aluno" className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm text-foreground"/><button type="button" onClick={()=>{setSearch(query);setPage(1)}} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground">Pesquisar</button></div></label>
- <label className="text-xs font-semibold text-muted-foreground">Tipo<select value={entity} onChange={e=>{setEntity(e.target.value as typeof entity);setPage(1)}} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground"><option value="all">Todos</option><option value="mensalidade">Propinas</option><option value="servico">Serviços</option></select></label>
+ <label className="text-xs font-semibold text-muted-foreground">Pesquisar aluno ou candidato<div className="mt-1 flex gap-2"><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){setSearch(query);setPage(1)}}} placeholder="Nome do aluno ou candidato" className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm text-foreground"/><button type="button" onClick={()=>{setSearch(query);setPage(1)}} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground">Pesquisar</button></div></label>
+ <label className="text-xs font-semibold text-muted-foreground">Tipo<select value={entity} onChange={e=>{setEntity(e.target.value as typeof entity);setPage(1)}} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground"><option value="all">Todos</option><option value="mensalidade">Propinas</option><option value="servico">Serviços</option><option value="matricula">Matrículas</option></select></label>
  <ReceivingPeriodControl value={period} onChange={next=>{setPeriod(next);setPage(1)}}/>
  <div className="self-end"><button type="button" onClick={()=>setRevision(v=>v+1)} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold">Actualizar histórico</button></div>
  </div>
@@ -52,12 +52,13 @@ function HistoryList({escolaId,state}:{escolaId:string;state:ReceivingHistorySta
  </section>;
 }
 function Student({row}:{row:ReceivingHistoryRow}) {
- return <div className="min-w-0"><p className="break-words font-semibold text-foreground">{row.aluno_nome}</p><p className="text-xs text-muted-foreground">{row.competencias?.length?row.competencias.map(competenceLabel).join(" · "):row.servico_nome??"Serviço"} · {money.format(Number(row.valor_declarado))}</p></div>;
+ return <div className="min-w-0"><p className="break-words font-semibold text-foreground">{row.aluno_nome}</p><p className="text-xs text-muted-foreground">{row.competencias?.length?row.competencias.map(competenceLabel).join(" · "):row.servico_nome??"Serviço"} · {row.valor_declarado===null?"Valor não registado":money.format(row.valor_declarado)}</p></div>;
 }
 function Status({row}:{row:ReceivingHistoryRow}) {
  return <span className={"inline-flex rounded-full border border-border px-2 py-1 text-xs font-semibold "+(row.estado==="approved"?"text-primary":row.estado==="rejected"?"text-destructive":"text-foreground")}>{{approved:"Aprovado",rejected:"Rejeitado",mixed:"Parcial / rever",other:"Outro estado"}[row.estado]}</span>;
 }
 function Proof({row}:{row:ReceivingHistoryRow}) {
- const href="/api/financeiro/recebimentos/comprovativo?"+new URLSearchParams({escolaId:row.escola_id,pagamentoId:row.pagamento_id});
+ if(row.proof_available===false || (row.tipo_entidade==="matricula"&&!row.candidatura_id))return <span className="text-xs text-muted-foreground">Não registado</span>;
+ const href="/api/financeiro/recebimentos/comprovativo?"+new URLSearchParams({escolaId:row.escola_id,...(row.tipo_entidade==="matricula"?{candidaturaId:row.candidatura_id!}:{pagamentoId:row.pagamento_id})});
  return <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary underline"><ExternalLink aria-hidden className="h-4 w-4"/>Abrir comprovativo</a>;
 }

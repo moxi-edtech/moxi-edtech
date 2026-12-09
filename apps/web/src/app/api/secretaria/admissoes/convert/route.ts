@@ -1,3 +1,4 @@
+import { readAdmissionLedger, type AdmissionLedgerRow } from "@/lib/financeiro/admission-ledger-proof";
 import { identityConflictResponse, isIdentityConflict } from "@/lib/student-integrity/conflict-response";
 // apps/web/src/app/api/secretaria/admissoes/convert/route.ts
 import { NextResponse } from 'next/server'
@@ -55,7 +56,8 @@ function isOfficialMatriculaStatus(status: unknown): boolean {
 async function getFinalizedAdmissionResult(
   supabase: Awaited<ReturnType<typeof createClient>>,
   candidaturaId: string,
-  escolaId: string | null
+  escolaId: string | null,
+  expectedTurmaId: string
 ) {
   if (!escolaId) return null;
 
@@ -68,17 +70,23 @@ async function getFinalizedAdmissionResult(
   const statusAfter = String(candAfter?.status ?? "").toLowerCase();
   if (statusAfter !== "matriculado" || !candAfter?.matricula_id) return null;
 
-  const { data: matricula } = await supabase
+  const { data: matricula, error: matriculaError } = await supabase
     .from("matriculas")
-    .select("numero_matricula")
+    .select("numero_matricula,turma_id,aluno_id")
     .eq("id", candAfter.matricula_id)
     .eq("escola_id", escolaId)
     .maybeSingle();
 
+  if(matriculaError || !matricula || matricula.aluno_id!==candAfter.aluno_id || matricula.turma_id!==expectedTurmaId)return null;
+  const {data:ledger,error:ledgerError}=await supabase.from("pagamentos").select("id,status,valor_pago,mensalidade_id,meta")
+    .eq("escola_id",escolaId).eq("aluno_id",matricula.aluno_id).eq("meta->>origem","admissao").eq("meta->>matricula_id",candAfter.matricula_id).limit(34);
+  const proof=ledgerError?null:readAdmissionLedger((ledger??[]) as AdmissionLedgerRow[],true);
+  if(!proof)return null;
   return {
     ok: true,
     idempotent: true,
-    message: "Matrícula já havia sido finalizada.",
+    ...proof,
+    message: proof.payment_status==="settled"?"Matrícula e pagamento já registados.":"Matrícula registada; pagamento pendente de liquidação.",
     matricula_id: candAfter.matricula_id,
     aluno_id: candAfter.aluno_id,
     numero_matricula: (matricula?.numero_matricula as string | null) ?? null,
@@ -263,7 +271,6 @@ export async function POST(request: Request) {
     }
 
     if (statusAtual === "matriculado" && candidatura.matricula_id) {
-      let numeroMatricula: string | null = null;
       const { data: matricula } = await supabase
         .from("matriculas")
         .select("numero_matricula, turma_id")
@@ -283,16 +290,9 @@ export async function POST(request: Request) {
           matricula_id: candidatura.matricula_id,
         }, { status: 409 });
       }
-      numeroMatricula = (matricula.numero_matricula as string | null) ?? null;
-
-      return NextResponse.json({
-        ok: true,
-        idempotent: true,
-        message: "Matrícula já havia sido finalizada.",
-        matricula_id: candidatura.matricula_id,
-        aluno_id: candidatura.aluno_id,
-        numero_matricula: numeroMatricula,
-      });
+      const finalized = await getFinalizedAdmissionResult(supabase,candidatura_id,escolaIdContext,turma_id);
+      if(finalized)return NextResponse.json(finalized);
+      return NextResponse.json({ok:false,code:"ADMISSION_FINANCIAL_RECONCILIATION_REQUIRED",error:"Matrícula existente, mas o checkout financeiro não está comprovado. Reveja o histórico; não repita a cobrança."},{status:409});
     }
 
     // Idempotência canônica: se já temos resultado persistido para esta chave/scope, devolvemos.
@@ -318,7 +318,9 @@ export async function POST(request: Request) {
             error: "A chave de operação já está vinculada a outra candidatura ou turma.",
           }, { status: 409 });
         }
-        return NextResponse.json(idempotencyResult);
+        const finalized = await getFinalizedAdmissionResult(supabase,candidatura_id,escolaIdContext,turma_id);
+        if(finalized)return NextResponse.json(finalized);
+        return NextResponse.json({ok:false,code:"ADMISSION_FINANCIAL_RECONCILIATION_REQUIRED",error:"Existe uma operação anterior sem confirmação financeira completa. Reveja o histórico."},{status:409});
       }
     }
 
@@ -753,6 +755,7 @@ export async function POST(request: Request) {
       ...result,
       matricula_id: matriculaId,
       pagamento_id: pagamento?.id ?? null,
+      payment_status: pagamento?.status ?? null,
       valor_total: valorTotal,
       valor_mensalidades: valorMensalidades,
       mensalidades_competencias,
@@ -784,23 +787,9 @@ export async function POST(request: Request) {
       /idempotency_keys|idempotency_keys_pkey|admissao_finalizar_matricula/i.test(`${errorMessage} ${errorDetails}`);
 
     if (isIdempotencyUniqueViolation || isAlreadyProcessedMessage) {
-      // 1) Tenta recuperar resultado idempotente já gravado pela RPC.
-      if (idempotencyKey && escolaIdContext) {
-        const { data: existingIdempotency } = await supabase
-          .from("idempotency_keys")
-          .select("result")
-          .eq("escola_id", escolaIdContext)
-          .eq("scope", "admissao_finalizar_matricula")
-          .eq("key", idempotencyKey)
-          .maybeSingle();
-        const idempotencyResult = existingIdempotency?.result ?? null;
-        if (isJsonObject(idempotencyResult)) {
-          return NextResponse.json(idempotencyResult);
-        }
-      }
-
+      // Never return an enrolment-only idempotency record as a completed checkout.
       // 2) Fallback: verifica estado final da candidatura/matrícula.
-      const finalizedResult = await getFinalizedAdmissionResult(supabase, candidatura_id, escolaIdContext);
+      const finalizedResult = await getFinalizedAdmissionResult(supabase, candidatura_id, escolaIdContext,turma_id);
       if (finalizedResult) return NextResponse.json(finalizedResult);
 
       return NextResponse.json(
@@ -813,7 +802,7 @@ export async function POST(request: Request) {
       );
     }
     if (isUniqueViolation) {
-      const finalizedResult = await getFinalizedAdmissionResult(supabase, candidatura_id, escolaIdContext);
+      const finalizedResult = await getFinalizedAdmissionResult(supabase, candidatura_id, escolaIdContext,turma_id);
       if (finalizedResult) return NextResponse.json(finalizedResult);
 
       const conflictText = `${errorMessage} ${errorDetails}`;

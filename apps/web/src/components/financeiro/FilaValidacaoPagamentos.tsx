@@ -517,5 +517,6 @@ async function decideCandidature(row: Extract<UnifiedReceivingRow,{tipo_entidade
     body:JSON.stringify(body),
   });
   const result=await response.json().catch(()=>null);
+  if(approve&&response.ok&&result?.ok===true&&result.payment_status!=="settled")return {success:false,error:"Matrícula registada, mas a liquidação não está confirmada. Consulte o histórico financeiro."};
   return {success:response.ok&&result?.ok===true,error:typeof result?.error==="string"?result.error:"Não foi possível concluir a decisão."};
 }
