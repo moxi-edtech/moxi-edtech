@@ -59,6 +59,13 @@ BEGIN
       WHERE x.school_id=p_school AND x.user_id=v_uid);
  IF NOT FOUND THEN RETURN NULL; END IF;
  IF v_role IS NULL AND NOT (p_context_only IS TRUE AND v_global) THEN RETURN NULL; END IF;
+ -- A recovered managed membership never regains legacy role authority.
+ -- Capability-based domain cutover is separate; no permissive bridge here.
+ IF to_regclass('klasse_identity.membership_state') IS NOT NULL THEN
+   IF EXISTS(SELECT 1 FROM klasse_identity.membership_state st
+     JOIN public.escola_users eu ON eu.id=st.membership_id
+     WHERE eu.escola_id=p_school AND eu.user_id=v_uid AND st.legacy_blocked) THEN RETURN NULL; END IF;
+ END IF;
  IF v_role IS NOT NULL AND v_role NOT IN ('admin','admin_escola','staff_admin','admin_financeiro','admin_secretaria','admin_secretario','diretor','secretaria','secretaria_financeiro','financeiro','professor','aluno','encarregado','diretor_geral','diretor_pedagogico') THEN RETURN NULL; END IF;
  IF v_role IN ('diretor_geral','diretor_pedagogico') AND NOT EXISTS (
    SELECT 1 FROM klasse_presence_private.institutional_staff_rollout g

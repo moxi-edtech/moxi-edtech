@@ -2,8 +2,9 @@
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE SCHEMA auth; CREATE SCHEMA klasse_presence_private;
 CREATE TABLE auth.users(id uuid PRIMARY KEY);
-CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users);
+CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users,created_at timestamptz NOT NULL DEFAULT clock_timestamp());
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid',true),'')::uuid $$;
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('session_id',nullif(current_setting('test.sid',true),'')) $$;
 CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT EXISTS(SELECT 1 FROM auth.sessions WHERE id=nullif(current_setting('test.sid',true),'')::uuid AND user_id=auth.uid()) $$;
 CREATE FUNCTION public.klasse_password_rotation_status() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('required',coalesce(nullif(current_setting('test.rotation',true),''),'false')::boolean,'session_stale',false) $$;
 CREATE TABLE public.escolas(id uuid PRIMARY KEY,tenant_type text DEFAULT 'k12',status text DEFAULT 'ativa');

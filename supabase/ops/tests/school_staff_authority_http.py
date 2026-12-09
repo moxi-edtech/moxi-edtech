@@ -292,10 +292,37 @@ assert code==200 and res["candidate_allowed"] is False,(code,res)
 other={"p_school":ib,"p_capability":"academic.summary"}
 code,res=rpc("klasse_identity_preview",bt,other)
 assert code==200 and res["candidate_allowed"] is True,(code,res)
+# Recover only the membership using the authenticated authority writer.
+# The original JWT must remain valid in B and unusable in A, even after
+# an explicit new grant. No Auth ban, membership deletion or snapshot replay.
+recover={"p_school":ia,"p_target":itarget,"p_action":"reactivate","p_operation":uid(),"p_reason":"reviewed institutional recovery"}
+deny(*rpc("klasse_identity_lifecycle",service,recover,service))
+code,res=rpc("klasse_identity_lifecycle",at,recover)
+assert code==200 and res["authority_restored"] is False and res["reauthentication_required"] is True,(code,res)
+assert rpc("klasse_identity_lifecycle",at,recover)==(code,res)
+assert sql(f"select state='active' and legacy_blocked from klasse_identity.membership_state where membership_id='{target_mem}'")=="t"
+assert sql(f"select count(*) from klasse_identity.assignments where membership_id='{target_mem}' and revoked_at is null and superseded_at is null")=="0"
+assert sql(f"select count(*) from klasse_identity.delegations where membership_id='{target_mem}' and revoked_at is null")=="0"
+code,res=rpc("klasse_institutional_membership_authority",bt,{"p_school":ia,"p_context_only":True})
+assert code==200 and res is None,(code,res)
+fresh_identity_token=login(target_email,tpw)
+code,res=rpc("klasse_identity_preview",fresh_identity_token,preview)
+assert code==200 and res["candidate_allowed"] is False,(code,res)
+new_grant={**cmd,"p_operation":uid(),"p_reason":"explicit role after recovery"}
+code,res=rpc("klasse_identity_change",at,new_grant)
+assert code==200 and res,(code,res)
+code,res=rpc("klasse_identity_preview",bt,preview)
+assert code==200 and res["candidate_allowed"] is False,(code,res)
+code,res=rpc("klasse_identity_preview",fresh_identity_token,preview)
+assert code==200 and res["candidate_allowed"] is True,(code,res)
+code,res=rpc("klasse_identity_preview",bt,other)
+assert code==200 and res["candidate_allowed"] is True,(code,res)
+assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
+print("PASS authenticated recovery: no restored authority, fresh session required locally, other school preserved")
 sql(f"delete from auth.sessions where user_id='{itarget}'")
 code,res=rpc("klasse_identity_preview",bt,other)
 assert code==200 and res["candidate_allowed"] is False,(code,res)
-assert sql(f"select count(*) from klasse_identity.authority_events where school_id='{ia}'")=="2"
+assert sql(f"select count(*) from klasse_identity.authority_events where school_id='{ia}'")=="4"
 # Existing canonical service writer refuses to delete or rewrite a managed
 # membership before lifecycle cutover. No shadow grant is used as permission.
 legacy_manager_email=f"identity-legacy-{uuid.uuid4().hex[:12]}@example.invalid"

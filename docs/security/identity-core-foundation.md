@@ -51,10 +51,10 @@ Não há editor de catálogo nem papéis personalizados.
 Suspender/encerrar um vínculo revoga as atribuições desse vínculo e não bane
 Auth nem toca noutras escolas. Não existe reactivação implícita. O estado é uma
 extensão 1:1 de escola_users; a FK impede apagar memberships com histórico.
-O lifecycle legado que apaga memberships precisa ser adaptado antes de qualquer
-bootstrap real. Não importar papéis antigos automaticamente nem criar estado
-activo para todos os vínculos. O writer novo gere atribuições; não provisiona
-contas ou memberships em concorrência com o lifecycle existente.
+O lifecycle autenticado preserva memberships geridos. O writer legado que apaga
+memberships continua bloqueado para esses vínculos; não importar papéis antigos
+automaticamente nem criar estado activo para todos os vínculos. O provisionamento
+e o bootstrap de memberships continuam uma entrega separada.
 
 ## Verificação e gates
 
@@ -78,7 +78,7 @@ DDL não aplicado: implementar a base não constitui autorização de produção
 ## Hardening pós-auditoria de 5bbf5431
 
 - Executor dedicado NOLOGIN/NOBYPASSRLS, não dono das tabelas, sem associação aos papéis API, grants de coluna mínimos e políticas de escrita por tenant. A leitura privada continua a derivar a identidade de auth.uid(); nenhuma tabela de negócio é escrita. Validar ACLs efectivas e privilégios do instalador hosted antes de migração.
-- Suspensão/fecho revogam papéis e delegações válidas ou futuras, exigindo delegação do actor para cada papel afectado. A PK de delegações mantém a necessidade de definir renovação no futuro escritor de plataforma. Não há reactivação pública.
+- Suspensão/fecho revogam papéis e delegações, incluindo expirados e futuros, exigindo delegação do actor para cada papel afectado. A PK de delegações mantém a necessidade de definir renovação no futuro escritor de plataforma. Reactivação autenticada é explícita e não restaura autoridade.
 - Locks por escola e memberships em ordem estável; lock das delegações, revalidação da identidade e clock_timestamp após espera. Falta integrar o protocolo com lifecycle legado, revogação Auth e domínio. Não remover FKs nem usar CASCADE. Bootstrap e instalação hosted bloqueados.
 - Renovação de grant expirado marca superseded_at, preserva validade original e liga evento ao grant anterior. Idempotência inclui papel em revoke; comandos com parâmetros incompatíveis são rejeitados.
 - Batch resolve membership uma vez, escopos distintos e capacidades em conjunto; preview simples usa o batch. Resposta vincula turma e td. Comparador TS recebe decisão legada real. Primeiro observador em GET curriculo/status, somente para o guard de leitura; opt-in KLASSE_IDENTITY_SHADOW_COMPARE=true, por defeito desligado, timeout 500 ms, sem alteração da decisão e sem IDs pessoais no log. Não compara RLS efectiva ou outros domínios; não activar hosted sem pré-requisitos.
@@ -97,6 +97,52 @@ DDL não aplicado: implementar a base não constitui autorização de produção
 - O executor restrito não recebe grants directos no schema auth: helper privado read-only actor_uid deriva auth.uid() do request. O instalador recebe SET temporário apenas para ALTER OWNER, sem INHERIT; o SET é removido antes do COMMIT. ACL de chamada é estabelecida antes de transferir ownership. O workflow HTTP anterior falhou por ausência de SET ROLE; correção validada em PG17 descartável, novo workflow HTTP ainda pendente.
 - Escopo de docência verifica a mesma sessão académica, currículo publicado/activo, disciplina não nula, identidade docente não ambígua e ausência de oferta concorrente da mesma disciplina/turma. Direcção de turma exige ano activo/não arquivado e sessão compatível, conforme #610. Não introduzir autorização por espelho. Testes novos negam duplicidade de professor, disciplina concorrente, sessão divergente e ano arquivado.
 - Os dois escritores de staff candidatos usam o lock por escola do Identity Core quando o schema está presente. O lifecycle legado recusa explicitamente alterar, activar ou apagar memberships geridos até existir integração definitiva. Isto é uma fence de transição, não conclusão do lifecycle multi-institucional: adaptação do provisionamento, reactivação explícita, audit retention e cutover de RLS continuam bloqueadores. Sem backfill hosted.
+
+### Lifecycle e reactivação sem restauro de autoridade
+
+O mesmo writer `change_authority` suporta `reactivate`; a RPC autenticada
+`klasse_identity_lifecycle` limita a entrada a UUID da escola/alvo, acção,
+identificador de operação e motivo. O actor vem da sessão. A API existente
+`POST /api/escolas/{id}/usuarios/toggle` aceita a variante estrita:
+
+```json
+{"mode":"institutional","userId":"UUID","action":"reactivate","operationId":"UUID","reason":"Vínculo revisto pela instituição"}
+```
+
+`KLASSE_IDENTITY_LIFECYCLE=true` habilita esta variante após instalar e homologar
+o candidato. O contrato antigo por email permanece apenas para vínculos legados;
+o writer SQL antigo continua a recusar vínculos geridos. Não há fallback de
+comando institucional para Auth admin ou para o lifecycle por email. A resposta
+nova exige `authorityRestored=false`; reactivação indica reautenticação necessária.
+
+Suspensão preserva o UUID de escola_users, revoga todas as atribuições/delegações
+não revogadas (incluindo futuras/expiradas) e grava evento na mesma transacção.
+Reactivação exige evento de suspensão, estado suspended, ausência de grants
+residuais e delegação viva do actor para cada papel removido na suspensão.
+A RLS verifica a recuperação independentemente do writer. Estado closed é terminal.
+Não se desrevoga, copia, renova ou recria nenhuma atribuição/delegação. Uma nova
+atribuição requer outro comando explícito. Motivo e operationId tornam as
+transições auditáveis e as repetições idempotentes.
+
+`session_valid_after` pertence ao vínculo. A decisão verifica a created_at da
+sessão real em auth.sessions; claims de papel não intervêm. Uma sessão anterior
+à recuperação é recusada nessa escola mesmo depois de conceder um papel novo.
+Auth não é banido e as sessões não são apagadas globalmente: a outra escola
+continua a funcionar. Sessão sem data verificável é recusada. A projecção legada
+de papel único fica permanentemente bloqueada nesse vínculo (`legacy_blocked`),
+para não reabrir acesso por escola_users.papel depois da recuperação.
+
+Validação local: contrato PG17 de suspender → reactivar → login novo → atribuição
+explícita → fecho, repetição idempotente, negação sem delegação, sessão antiga/nova,
+preservação da segunda escola e grants revogados; seis testes TS de transporte e
+shadow; teste concorrente de expiração preservado. O workflow HTTP foi ampliado
+com login GoTrue real e JWT PostgREST; a execução remota do novo head precisa ser
+confirmada. Não se aplica SQL em produção neste incremento.
+
+O cutover das políticas de negócio/RLS/Storage/Realtime e o provisionamento
+estável ainda são gates. Esta integração não certifica que políticas legadas de
+todos os módulos respeitam o estado institucional; os perfis continuam sem
+activação hosted até fechar esses limites. Não altera o lifecycle de Formação.
 
 ### Revisão da fence de suspensão
 

@@ -10,5 +10,6 @@ sql=("$pg/psql" -X -v ON_ERROR_STOP=1 -h "$scratch" -p 55439 -d postgres)
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_core_fixture.sql"
 "${sql[@]}" -f "$root/supabase/ops/candidates/identity_core.sql"
 "${sql[@]}" -f "$root/supabase/ops/tests/identity_core.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/identity_lifecycle.sql"
 
 PATH="$pg:$PATH" PGHOST="$scratch" PGPORT=55439 PGDATABASE=postgres python3 "$root/supabase/ops/tests/identity_core_concurrency.py"
