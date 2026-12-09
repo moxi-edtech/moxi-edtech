@@ -207,12 +207,15 @@ BEGIN
    LEFT JOIN granted g ON g.capability=r.capability
  );
 END $$;
+-- Public wrappers are the only callable surface for API principals. They run as
+-- the installer, which owns the private evaluator; the private function itself
+-- is not granted to authenticated.
 CREATE FUNCTION public.klasse_identity_preview(p_school uuid,p_capability text,p_turma uuid DEFAULT NULL,p_td uuid DEFAULT NULL)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT klasse_identity.decide_batch(p_school,ARRAY[p_capability],p_turma,p_td)->0
 $$;
 CREATE FUNCTION public.klasse_identity_preview_batch(p_school uuid,p_capabilities text[],p_turma uuid DEFAULT NULL,p_td uuid DEFAULT NULL)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT klasse_identity.decide_batch(p_school,p_capabilities,p_turma,p_td)
 $$;
 
@@ -406,14 +409,14 @@ BEGIN
  RETURN result_id;
 END $$;
 CREATE FUNCTION public.klasse_identity_change(p_school uuid,p_target uuid,p_action text,p_role text,p_assignment uuid,p_operation uuid,p_reason text,p_until timestamptz DEFAULT NULL)
-RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
+RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
  SELECT klasse_identity.change_authority(p_school,p_target,p_action,p_role,p_assignment,p_operation,p_reason,p_until)
 $$;
 
 -- Authenticated lifecycle entry point: UUID target, explicit reason and retry ID;
 -- never accepts an actor ID, legacy role or an authority snapshot to restore.
 CREATE FUNCTION public.klasse_identity_lifecycle(p_school uuid,p_target uuid,p_action text,p_operation uuid,p_reason text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  IF p_action IS NULL OR p_action NOT IN ('suspend','close','reactivate') THEN
    RAISE EXCEPTION 'IDENTITY_INVALID_COMMAND' USING ERRCODE='22023'; END IF;
@@ -469,9 +472,13 @@ CREATE POLICY executor_memberships_suspend ON klasse_identity.membership_state F
    OR (state='active' AND klasse_identity.can_reactivate(membership_id))));
 CREATE POLICY executor_events_append ON klasse_identity.authority_events FOR INSERT TO klasse_identity_executor
  WITH CHECK(actor_id=klasse_identity.actor_uid() AND school_id=klasse_identity.write_school(membership_id));
--- Set callable ACL while the installer still owns the function. ALTER
--- OWNER transfers the existing ACL; the installer then loses SET privilege.
-GRANT EXECUTE ON FUNCTION klasse_identity.decide_batch(uuid,text[],uuid,uuid),klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO authenticated;
+-- The public SECURITY DEFINER wrapper runs as the installer, so the installer
+-- needs EXECUTE on the private writer. Grant it while the installer still owns
+-- the function; ALTER OWNER preserves the ACL. API principals receive only the
+-- public wrapper grants below.
+DO $$ BEGIN
+ EXECUTE format('GRANT EXECUTE ON FUNCTION klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO %I',current_user);
+END $$;
 GRANT CREATE ON SCHEMA klasse_identity TO klasse_identity_executor;
 ALTER FUNCTION klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) OWNER TO klasse_identity_executor;
 REVOKE CREATE ON SCHEMA klasse_identity FROM klasse_identity_executor;
