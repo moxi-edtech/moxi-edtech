@@ -135,7 +135,9 @@ BEGIN
  BEGIN
   PERFORM public.curriculo_language_transition_v1(batch_id(1),batch_id(301),batch_id(910),batch_id(31),batch_id(911),choices,true);
   RAISE EXCEPTION 'LANGUAGE_STALE_ACCEPTED';
- EXCEPTION WHEN serialization_failure THEN NULL; END;
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+  IF SQLERRM<>'LANGUAGE_TRANSITION_SOURCE_CHANGED' THEN RAISE; END IF;
+ END;
 END $success$;
 RESET ROLE;
 DO $verify$
