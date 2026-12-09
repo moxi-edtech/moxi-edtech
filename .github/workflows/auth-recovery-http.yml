@@ -61,7 +61,8 @@ jobs:
           assert config["auth"]["mfa"]["totp"]["verify_enabled"] is True
           p.write_text(s)
           PYCONFIG
-          supabase start
+          # Recovery exercises GoTrue/PostgREST/PostgreSQL, not Edge Functions.
+          supabase start --exclude edge-runtime
       - name: Install only recovery and session authorities
         run: |
           set -euo pipefail

@@ -1,9 +1,12 @@
 // apps/web/next.config.ts
 import path from 'path';
+import { existsSync } from 'node:fs';
 import { withSentryConfig } from "@sentry/nextjs";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
-const LUCIDE_SOURCEMAP_STRIPPER = path.join(__dirname, "loaders", "strip-lucide-sourcemap.js");
+const appRoot = path.resolve(process.cwd(), "apps/web");
+const configDir = typeof __dirname === "string" ? __dirname : existsSync(path.join(appRoot, "next.config.ts")) ? appRoot : process.cwd();
+const LUCIDE_SOURCEMAP_STRIPPER = path.join(configDir, "loaders", "strip-lucide-sourcemap.cjs");
 const IS_VERCEL = process.env.VERCEL === "1";
 
 const REQUIRED_PUBLIC_ENV = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"];
@@ -138,7 +141,7 @@ const nextConfig = {
   },
   
   // Suas configurações existentes
-  outputFileTracingRoot: path.join(__dirname, "../.."),
+  outputFileTracingRoot: path.join(configDir, "../.."),
   outputFileTracingIncludes: {
     "/api/escola/*/provas": ["./public/insignia_med.png"],
     "/api/escola/*/provas/print": ["./public/insignia_med.png"],

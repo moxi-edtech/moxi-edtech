@@ -8,7 +8,7 @@ import {
   mapOtpVerificationError,
 } from "../../lib/talent-pool/onboarding";
 
-const repoRoot = path.resolve(__dirname, "..", "..");
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 test("Talent Pool onboarding: classificação de domínio corporativo", () => {
   assert.equal(isCorporatePreferredEmail("rh@unitel.ao"), true);
