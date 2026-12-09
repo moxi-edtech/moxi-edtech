@@ -5,14 +5,13 @@ import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { CalendarCheck, FileText, GraduationCap, ClipboardCheck, History, ArrowRight, AlertTriangle, Clock } from "lucide-react";
 import { buildPortalHref } from "@/lib/navigation";
 import Link from "next/link";
-import { buildCutoverHealthReport } from "@/lib/operacoes-academicas/cutover-health";
 import type { Database } from "~types/supabase";
 import { NextYearFlowCard } from "@/components/secretaria/operacoes/NextYearFlowCard";
 import { CurtumeFechoHistoricoLote } from "@/components/secretaria/CurtumeFechoHistoricoLote";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { academicActivityLabel, academicActivityState, academicYearLabel } from "@/lib/operacoes-academicas/presentation";
+import { academicActivityLabel, academicActivityState } from "@/lib/operacoes-academicas/presentation";
 
-type SearchParams = { periodo?: string; status?: string; tipo?: string; verificacao?: string };
+type SearchParams = { periodo?: string; status?: string; tipo?: string };
 const PERIOD_OPTIONS = [{ value:"24h",label:"Últimas 24 horas",hours:24 },{value:"7d",label:"Últimos 7 dias",hours:168},{value:"30d",label:"Últimos 30 dias",hours:720}];
 const card = "min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5";
 const linkClass = "inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted";
@@ -32,9 +31,7 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
   const selectedTipo=["all","fechamento","documentos"].includes(filters?.tipo??"")?filters!.tipo!:"all";
   const monitorQuery=new URLSearchParams({periodo:period.value,status:selectedStatus,tipo:selectedTipo}).toString();
   const minDate=new Date(Date.now()-period.hours*3600000).toISOString();
-  const checking=filters?.verificacao==="1";
   const base=buildPortalHref(escolaParam,"/operacoes/academico");
-  const wizardHref=buildPortalHref(escolaParam,"/operacoes/academico/wizard");
   const closingHref=buildPortalHref(escolaParam,"/operacoes/academico/fechamento-academico");
   const docsHref=buildPortalHref(escolaParam,"/operacoes/documentos-oficiais");
   const historicHref=buildPortalHref(escolaParam,"/operacoes/academico/reconciliacao-historica");
@@ -43,10 +40,9 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
   if(selectedStatus==="success"){closings=closings.eq("estado","DONE");documents=documents.eq("status","SUCCESS");}
   if(selectedStatus==="failed"){closings=closings.eq("estado","FAILED");documents=documents.eq("status","FAILED");}
   if(selectedStatus==="processing"){closings=closings.in("estado",["PENDING_VALIDATION","CLOSING_PERIOD","FINALIZING_ENROLLMENTS","GENERATING_HISTORY","OPENING_NEXT_PERIOD"]);documents=documents.in("status",["PENDING","RUNNING","PROCESSING","QUEUED"]);}
-  const [closureResult,documentResult,health]=await Promise.all([
+  const [closureResult,documentResult]=await Promise.all([
     selectedTipo==="documentos"?Promise.resolve(null):closings.order("created_at",{ascending:false}).limit(5),
     selectedTipo==="fechamento"?Promise.resolve(null):documents.order("created_at",{ascending:false}).limit(5),
-    checking?buildCutoverHealthReport(s,escolaId).catch(error=>{console.error("[academic overview] year check",error);return null;}):Promise.resolve(null),
   ]);
   if(closureResult?.error||documentResult?.error)console.error("[academic overview] activity unavailable",closureResult?.error,documentResult?.error);
   const activity=[
@@ -62,16 +58,6 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
     {icon:History,title:"Histórico escolar",description:"Reveja e corrija os registos de anos anteriores.",href:historicHref},
     {icon:FileText,title:"Documentos oficiais",description:"Emita e acompanhe pautas e outros documentos.",href:docsHref},
   ];
-  const reviewItems=health&&!health.technical_errors.length?[
-    {label:"Turmas sem ano lectivo",count:health.metrics.turmas_session_id_null},
-    {label:"Matrículas sem ano lectivo",count:health.metrics.matriculas_session_id_null},
-    {label:"Classes com currículo por publicar",count:health.metrics.curriculos_classes_pendentes},
-    {label:"Turmas com pauta anual por emitir",count:health.metrics.pautas_anuais_pendentes},
-    {label:"Matrículas com resultado final por confirmar",count:health.metrics.matriculas_status_final_pendente},
-    {label:"Registos escolares por fechar",count:health.metrics.snapshot_locks_pendentes},
-    {label:"Propinas sem matrícula associada",count:health.metrics.mensalidades_sem_matricula_id},
-    {label:"Propinas fora do período do ano lectivo",count:health.metrics.mensalidades_competencia_fora_janela},
-  ].filter(item=>item.count>0):[];
   return <>
     <AuditPageView portal="secretaria" acao="PAGE_VIEW" entity="operacoes_academicas"/>
     <main className={`${PORTAL_PAGE_INSET} space-y-6`}>
@@ -96,22 +82,13 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
       </details>}
       <section className={`${card} space-y-3`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><h2 className="text-base font-semibold text-foreground">Registos a rever</h2><p className="mt-1 text-sm text-muted-foreground">Consulte as pendências de anos anteriores e verifique se a escola está preparada para fechar o ano.</p></div>
+          <div><h2 className="text-base font-semibold text-foreground">Registos a rever</h2><p className="mt-1 text-sm text-muted-foreground">Acompanhe alunos que aguardam uma decisão ou regularização do ano anterior.</p></div>
           <Link href={buildPortalHref(escolaParam,"/operacoes/academico/pendencias-pos-virada")} className={linkClass}>Ver pendências</Link>
         </div>
-        {checking?<div className="space-y-3 border-t border-border pt-3">
-          {!health||health.technical_errors.length>0?<p role="alert" className="text-sm text-muted-foreground">Não foi possível concluir a verificação. Tente novamente antes de tomar decisões.</p>:<>
-            <p className="text-sm font-medium text-foreground">{health.active_year?academicYearLabel(health.active_year.ano):"Ano lectivo não definido"} · {health.can_cutover?"Verificação concluída":"Existem registos por resolver"}</p>
-            {reviewItems.length>0&&<div className="divide-y divide-border">{reviewItems.map(item=><div key={item.label} className="flex justify-between gap-3 py-2 text-sm"><span>{item.label}</span><strong className="tabular-nums">{item.count}</strong></div>)}</div>}
-            {health.blockers.length>0&&<p className="text-sm text-muted-foreground">A preparação do ano pode ter outros requisitos. Confirme-os no assistente antes de avançar.</p>}
-          </>}
-          <div className="flex flex-wrap gap-2"><Link href={wizardHref} className={linkClass}>Preparar ano lectivo</Link><Link href={closingHref} className={linkClass}>Rever fecho de notas</Link><Link href={`?${monitorQuery}`} className={linkClass}>Ocultar verificação</Link></div>
-        </div>:<Link prefetch={false} href={`?${monitorQuery}&verificacao=1`} className="inline-flex items-center gap-2 text-sm font-medium text-klasse-green dark:text-klasse-green-300 hover:underline">Verificar registos <ArrowRight className="h-4 w-4" aria-hidden/></Link>}
       </section>
       <section className={`${card} space-y-4`} aria-labelledby="academic-activity">
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="academic-activity" className="text-base font-semibold text-foreground">Actividade recente</h2><p className="mt-1 text-sm text-muted-foreground">Acompanhe o fecho de notas e a emissão de documentos.</p></div><Link href={`${closingHref}?${monitorQuery}`} className={linkClass}>Ver fechos</Link></div>
         <form method="get" className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-          {checking&&<input type="hidden" name="verificacao" value="1"/>}
           <label className="text-sm text-muted-foreground">Período<select name="periodo" defaultValue={period.value} className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground">{PERIOD_OPTIONS.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
           <label className="text-sm text-muted-foreground">Estado<select name="status" defaultValue={selectedStatus} className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"><option value="all">Todos</option><option value="success">Concluídos</option><option value="failed">Por rever</option><option value="processing">Em curso</option></select></label>
           <label className="text-sm text-muted-foreground">Actividade<select name="tipo" defaultValue={selectedTipo} className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground"><option value="all">Todas</option><option value="fechamento">Fecho de notas</option><option value="documentos">Documentos</option></select></label>
