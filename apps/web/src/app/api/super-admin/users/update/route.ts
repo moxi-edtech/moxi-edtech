@@ -53,6 +53,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'Somente Super Admin' }, { status: 403 })
     }
 
+    if ([updates.role, updates.papel_escola].some(role => ["diretor_geral","diretor_pedagogico"].includes(String(role ?? "").trim().toLowerCase()))) {
+      return NextResponse.json({ok:false,error:"Altere este perfil na gestão de funcionários da escola."},{status:409});
+    }
     const { data: targetProfile, error: targetProfileErr } = await s
       .from('profiles')
       .select('user_id,email,email_real,email_auth,role,escola_id,current_escola_id')
@@ -64,6 +67,11 @@ export async function POST(request: Request) {
     if (!targetProfile) {
       return NextResponse.json({ ok: false, error: 'Usuário não encontrado.' }, { status: 404 })
     }
+    if (["diretor_geral","diretor_pedagogico"].includes(String(targetProfile.role)) &&
+      (updates.role!==undefined || updates.papel_escola!==undefined || updates.escola_id!==undefined || updates.email!==undefined)) {
+      return NextResponse.json({ok:false,error:"Administre a autoridade deste director pela gestão de funcionários da escola."},{status:409});
+    }
+
 
     const emailAudit: {
       old_email: string | null

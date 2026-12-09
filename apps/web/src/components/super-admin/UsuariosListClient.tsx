@@ -49,10 +49,14 @@ const ROLE_META: Record<string, { bg: string; border: string; text: string; dot:
   formacao_secretaria: { bg: "bg-cyan-50", border: "border-cyan-200", text: "text-cyan-700", dot: "bg-cyan-500", label: "Centro Sec." },
   formacao_financeiro: { bg: "bg-teal-50", border: "border-teal-200", text: "text-teal-700", dot: "bg-teal-500", label: "Centro Fin." },
   formador: { bg: "bg-violet-50", border: "border-violet-200", text: "text-violet-700", dot: "bg-violet-500", label: "Formador" },
+  diretor_geral: {bg:"bg-muted",border:"border-border",text:"text-foreground",dot:"bg-klasse-green",label:"Director Geral"},
+  diretor_pedagogico: {bg:"bg-muted",border:"border-border",text:"text-foreground",dot:"bg-klasse-green",label:"Director Pedagógico"},
   user:         { bg: "bg-card",      border: "border-border", text: "text-muted-foreground", dot: "bg-border", label: "User"         },
 };
 
 const PAPEL_LABEL: Record<string, string> = {
+  diretor_geral: "Director Geral",
+  diretor_pedagogico: "Director Pedagógico",
   admin_escola:           "Director(a)",
   admin:                  "Administrador(a)",
   staff_admin:            "Coordenador(a)",

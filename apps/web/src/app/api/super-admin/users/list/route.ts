@@ -64,6 +64,8 @@ export async function GET(request: Request) {
       'secretaria',
       'secretaria_financeiro',
       'admin_financeiro',
+      'diretor_geral',
+      'diretor_pedagogico',
       'formacao_admin',
       'formacao_secretaria',
       'formacao_financeiro',
