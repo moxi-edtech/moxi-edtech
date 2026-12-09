@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 100 previously reviewed migrations + the SHA256-pinned student access migration.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 101);
+  // 101 previously reviewed migrations + the SHA256-pinned batch fence.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 102);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -758,4 +758,12 @@ test("Student access incremental migration is hash-pinned without weakening fisc
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n-- drift").some(x => x.includes("Student access migration differs")));
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nUPDATE public.pagamentos SET valor_pago=0;").some(x => x.includes("cannot rewrite academic/financial records")));
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nSELECT public.agt_activate();").some(x => x.includes("Fiscal/AGT activation")));
+});
+
+test("only exact document cancellation fence is permitted, never fiscal or official rewrite", () => {
+  const path = "supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql";
+  assert.deepEqual(checkFiscalAndSchemaScope([path]), []);
+  assert.ok(checkFiscalAndSchemaScope([path], () => readFileSync(path, "utf8") + "\n-- tampered").some(v => /differs from tested SQL/.test(v)));
+  assert.ok(checkFiscalAndSchemaScope([path], () => "UPDATE public.pautas_oficiais SET status='FAILED';").some(v => /cannot rewrite official/.test(v)));
+  assert.ok(checkFiscalAndSchemaScope([path], () => "CREATE TABLE public.fiscal_config (enabled boolean);").some(v => /Fiscal[/]AGT/.test(v)));
 });

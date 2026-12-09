@@ -16,6 +16,7 @@ import {
   ExternalLink,
   Eye,
   NotebookPen,
+  Printer,
 } from "lucide-react";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { ModalShell } from "@/components/ui/ModalShell";
@@ -53,6 +54,7 @@ type JobItem = {
   cancel_requested_at?: string | null;
   created_at: string;
   download_url?: string | null;
+  itens?: Array<{ turma_id: string; status: string }>;
 };
 
 type ToastState = { message: string; type: "success" | "error" } | null;
@@ -439,7 +441,7 @@ export default function DocumentosOficiaisBatchClient() {
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || "Falha ao cancelar lote");
       }
-      setToast({ message: "Cancelamento solicitado. Aguarde a confirmação do processamento.", type: "success" });
+      setToast({ message: json.status === "CANCELLED" ? "Lote cancelado." : "Cancelamento solicitado. Aguarde a confirmação do processamento.", type: "success" });
       setOptimisticJob(null);
       loadJobs();
     } catch (e: any) {
@@ -482,11 +484,11 @@ export default function DocumentosOficiaisBatchClient() {
         setToast({ message: "Selecione o trimestre.", type: "error" });
         return;
       }
-      const params = new URLSearchParams({ periodoLetivoId: periodoId });
+      const params = new URLSearchParams({ periodoLetivoId: periodoId, ano_letivo_id: academicYearId });
       window.open(`/api/secretaria/turmas/${turmaId}/pauta-geral?${params.toString()}`, "_blank");
       return;
     }
-    window.open(`/api/secretaria/turmas/${turmaId}/pauta-anual`, "_blank");
+    window.open(`/api/secretaria/turmas/${turmaId}/pauta-anual?ano_letivo_id=${encodeURIComponent(academicYearId)}`, "_blank");
   };
 
   const handleDownloadModelo = (turmaId: string) => {
@@ -819,6 +821,23 @@ export default function DocumentosOficiaisBatchClient() {
                   >
                     <Download size={12} /> ZIP
                   </a>
+                )}
+                {job.status === "SUCCESS" && !job.cancel_requested_at && ["trimestral", "anual"].includes(job.tipo) &&
+                  (job.itens ?? []).some(item => item.status === "SUCCESS") && (
+                  <details className="relative">
+                    <summary className="cursor-pointer inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 font-semibold">
+                      <Printer className="h-4 w-4" /> Imprimir pautas
+                    </summary>
+                    <div className="mt-2 flex flex-col gap-2">
+                      {(job.itens ?? []).filter(item => item.status === "SUCCESS").map((item, index) => (
+                        <a key={item.turma_id} target="_blank" rel="noopener noreferrer"
+                          href={`/api/secretaria/documentos-oficiais/lote/${encodeURIComponent(job.id)}/download?turma_id=${encodeURIComponent(item.turma_id)}`}
+                          className="inline-flex items-center gap-2 text-foreground underline">
+                          <Printer className="h-4 w-4" /> {turmas.find(t => t.id === item.turma_id)?.nome ?? `Pauta ${index + 1}`}
+                        </a>
+                      ))}
+                    </div>
+                  </details>
                 )}
                 {job.status === "FAILED" && !job.cancel_requested_at && (
                   <button

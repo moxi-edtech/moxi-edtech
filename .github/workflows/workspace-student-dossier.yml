@@ -26,6 +26,8 @@ on:
       - "supabase/migration_candidates/pauta_publication_cutover_v1.sql"
       - "supabase/migration_candidates/pauta_lote_job_authority_v1.sql"
       - "supabase/ops/tests/pauta_publication_source_*"
+      - "supabase/ops/tests/pautas_lote_cancel_*"
+      - "supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql"
       - "apps/web/tests/unit/pauta-publication-source-fence.spec.ts"
       - "apps/web/src/lib/pedagogico/balcao-pauta-publication.ts"
       - "apps/web/src/lib/pedagogico/legacy-pauta-publication.ts"
@@ -142,7 +144,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [student_dossier_privacy_v1, student_record_column_boundary_v1, student_record_crm_import_v1, student_staging_transaction, student_year_intake_v1, matricula_curricular_selection_v1, pauta_publication_source_fence_v1, curricular_cohort_resolution_v1, curricular_cohort_enrollment_v1, curricular_cohort_admission_v1, curricular_cohort_template_integration_v1]
+        fixture: [student_dossier_privacy_v1, student_record_column_boundary_v1, student_record_crm_import_v1, student_staging_transaction, student_year_intake_v1, matricula_curricular_selection_v1, pauta_publication_source_fence_v1, pautas_lote_cancel_fence, curricular_cohort_resolution_v1, curricular_cohort_enrollment_v1, curricular_cohort_admission_v1, curricular_cohort_template_integration_v1]
     services:
       postgres:
         image: postgres:17
@@ -184,6 +186,15 @@ jobs:
           PGUSER: postgres
           PGDATABASE: postgres
         run: python3 supabase/ops/tests/pauta_publication_source_concurrency.py
+
+      - name: Concurrent cancellation versus batch claim and completion
+        if: matrix.fixture == 'pautas_lote_cancel_fence'
+        env:
+          PGPASSWORD: ${{ github.run_id }}
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGDATABASE: postgres
+        run: python3 supabase/ops/tests/pautas_lote_cancel_concurrency.py
 
       - name: Concurrent cohort enrollment and curriculum republication
         if: matrix.fixture == 'curricular_cohort_template_integration_v1'

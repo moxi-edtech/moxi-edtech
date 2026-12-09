@@ -42,7 +42,7 @@ const getSupabaseAdmin = () => {
 
 export const pautasLote = inngest.createFunction(
   { id: "pautas-lote", concurrency: [{ limit: 2 }, { limit: 1, key: "event.data.job_id" }], triggers: [{ event: "docs/pautas-lote.requested" }] },
-  async ({ event, step }) => {
+  async ({ event, step, runId }) => {
     const supabase = getSupabaseAdmin()
     const { job_id, escola_id, turma_ids, tipo, periodo_letivo_id } = event.data as PautasLoteEventData
 
@@ -52,13 +52,21 @@ export const pautasLote = inngest.createFunction(
     // Use the existing FAILED terminal contract for cancelled batches. Never
     // revoke an official artifact already committed by its canonical writer.
     const finishRequestedCancellation = async () => {
-      const { data, error } = await supabase.from("pautas_lote_jobs")
-        .update({ status: "FAILED", error_message: "Cancelado pelo usuário" })
-        .eq("id", job_id).eq("escola_id", escola_id).eq("tipo", tipo)
-        .eq("status", "PROCESSING").not("cancel_requested_at", "is", null)
-        .select("id").maybeSingle()
+      const { data, error } = await (supabase as any).rpc("pautas_lote_cancel_v1", {
+        p_job_id: job_id, p_escola_id: escola_id, p_request: false,
+      })
       if (error) throw error
-      return Boolean(data)
+      return data?.status === "CANCELLED"
+    }
+    const finishItem = async (turmaId: string, success: boolean, pdfPath: string | null, checksum: string | null, message: string | null) => {
+      const { data, error } = await (supabase as any).rpc("pautas_lote_finish_item_v1", {
+        p_job_id: job_id, p_escola_id: escola_id, p_turma_id: turmaId, p_run: runId,
+        p_success: success, p_pdf_path: pdfPath, p_checksum: checksum,
+        p_expires_at: success ? new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString() : null,
+        p_error: message,
+      })
+      if (error) throw error
+      return data === true
     }
 
     let scopeVerified = false
@@ -88,15 +96,13 @@ export const pautasLote = inngest.createFunction(
       }
       scopeVerified = true
       if (currentJob.cancel_requested_at) {
-        await finishRequestedCancellation()
-        return { ok: false, cancelled: true }
+        const cancelled = await finishRequestedCancellation()
+        return { ok: false, cancelled, processing: !cancelled }
       }
 
-      if (currentJob.status !== "PROCESSING") {
-        // Official reprocessing is dispatched only after the existing API starts the job.
-        if (officialBatch) return { ok: false, skipped: true }
-        await supabase.from("pautas_lote_jobs").update({ status: "PROCESSING", error_message: null }).eq("id", job_id)
-      }
+      // Only the human-facing start/reprocess API may open a job. Old events
+      // must never resurrect a terminal cancelled batch.
+      if (currentJob.status !== "PROCESSING") return { ok: false, skipped: true }
 
       const periodoContext = await step.run("resolve-periodo", async () => {
         if (tipo === "trimestral") {
@@ -162,15 +168,15 @@ export const pautasLote = inngest.createFunction(
         turma_ids.map((turmaId) =>
           step.run(`turma-${turmaId}`, async () => {
             let pdfPath = ""
-            let currentRetryCount = 0
+            let claimed = false
             try {
-              const { data: item } = await supabase
-                .from("pautas_lote_itens")
-                .upsert({ job_id, turma_id: turmaId, status: "PROCESSING" }, { onConflict: "job_id,turma_id" })
-                .select("id,retry_count")
-                .maybeSingle()
-              if (!item?.id) throw new Error("Falha ao iniciar item")
-              currentRetryCount = item.retry_count ?? 0
+              const { data: item, error: claimError } = await (supabase as any).rpc("pautas_lote_claim_item_v1", {
+                p_job_id: job_id, p_escola_id: escola_id, p_turma_id: turmaId, p_tipo: tipo, p_run: runId,
+              })
+              if (claimError) throw claimError
+              if (item?.status === "BUSY") return { turmaId, ok: false, deferred: true as const }
+              if (item?.status !== "CLAIMED") return { turmaId, ok: false, skipped: true as const }
+              claimed = true
 
               let pdfBuffer: Buffer
               let filePrefix = "pauta"
@@ -223,15 +229,9 @@ export const pautasLote = inngest.createFunction(
                 if (uploadError) throw new Error(uploadError.message)
               }
 
-              await supabase.from("pautas_lote_itens").update({
-                status: "SUCCESS",
-                pdf_path: pdfPath,
-                checksum_sha256: checksum,
-                artifact_expires_at: new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString(),
-                error_message: null,
-              }).eq("job_id", job_id).eq("turma_id", turmaId)
-
-              await supabase.rpc("increment_pautas_lote_job", { p_job_id: job_id, p_success: true, p_failed: false })
+              if (!await finishItem(turmaId, true, pdfPath, checksum, null)) {
+                return { turmaId, ok: false, skipped: true as const }
+              }
               return { turmaId, ok: true, pdfPath, checksum, nominalRows }
             } catch (err) {
               // Another execution owns this exact item. Do not mark its
@@ -241,12 +241,10 @@ export const pautasLote = inngest.createFunction(
               const { code, isDomainError } = classifyBatchFailure(err)
               console.error("[documents-batch] item generation failed", { jobId: job_id, turmaId, tipo, code, officialBatch })
               const message = isDomainError ? "Emissão incompleta: regularize documentos pendentes da turma e reprocesse o lote." : "Falha ao gerar o documento desta turma"
-              await supabase.from("pautas_lote_itens").update({
-                status: "FAILED",
-                error_message: message,
-                retry_count: currentRetryCount + 1,
-              }).eq("job_id", job_id).eq("turma_id", turmaId)
-              await supabase.rpc("increment_pautas_lote_job", { p_job_id: job_id, p_success: false, p_failed: true })
+              if (!claimed) throw err
+              if (!await finishItem(turmaId, false, null, null, message)) {
+                return { turmaId, ok: false, skipped: true as const }
+              }
               return { turmaId, ok: false, error: message }
             }
           })
@@ -297,13 +295,13 @@ export const pautasLote = inngest.createFunction(
         .select("turma_id,status,pdf_path,checksum_sha256")
         .eq("job_id", job_id)
       if (stateError || !allItems) throw new Error("Falha ao reconciliar o lote")
-      if (officialBatch && results.some(item => "deferred" in item && item.deferred)) {
-        return { ok: false, processing: true }
-      }
-      if (officialBatch && allItems.some(item => item.status === "PROCESSING" || item.status === "QUEUED")) {
-        return { ok: false, processing: true }
-      }
       if (await finishRequestedCancellation()) return { ok: false, cancelled: true }
+      if (results.some(item => "deferred" in item && item.deferred)) {
+        return { ok: false, processing: true }
+      }
+      if (allItems.some(item => item.status === "PROCESSING" || item.status === "QUEUED")) {
+        return { ok: false, processing: true }
+      }
       const metrics = progressoLote(allItems)
       const successItems = allItems.filter(
         item => item.status === "SUCCESS" && Boolean(item.pdf_path) && Boolean(item.checksum_sha256)
