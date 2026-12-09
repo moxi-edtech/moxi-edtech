@@ -3,19 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, usePathname } from "next/navigation";
 import Link from "next/link";
-import { 
-  FileText, // Ícone de validação (papel)
-  User,     // Ícone de professor
-  Users,    // Ícone de conselho
-  ShieldCheck, // Ícone de sistema
-  Clock, 
-  CalendarClock,
-
-
-
-
-  CheckCircle2,
-} from "lucide-react";
+import { CalendarClock, CheckCircle2 } from "lucide-react";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 import { useToast } from "@/components/feedback/FeedbackSystem";
@@ -23,16 +11,7 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref, buildPortalHref } from "@/lib/navigation";
 
 // --- TYPES ---
-type WorkflowStep = {
-  id: string;
-  title: string;
-  description: string;
-  role: string;
-  icon: any;
-  mandatory: boolean;
-  active: boolean;
-  sla_hours?: number;
-};
+type CalendarPeriod = { id:string; tipo:string; numero:number; data_inicio:string|null; data_fim:string|null; trava_notas_em:string|null; offering_id:string|null };
 
 type DocumentoAdmissao = {
   id: string;
@@ -119,50 +98,22 @@ export default function FluxosConfiguracaoPage() {
   const futureIntake = activeYear !== null && selectedYear === activeYear + 1;
   const formalAdmissionsOpen = selectedYear !== null && (futureIntake ? nextIntake?.year === selectedYear && nextIntake.formal && ["ABERTA","AGENDADA"].includes(nextIntake.status) : formalAdmissionsYear === selectedYear);
   
-  // Estado inicial fiel à imagem do print
-  const [steps, setSteps] = useState<WorkflowStep[]>([
-    {
-      id: "step_1",
-      title: "Lançamento de Notas",
-      description: "O professor insere as notas e fecha o diário.",
-      role: "PROFESSOR",
-      icon: User,
-      mandatory: true,
-      active: true,
-      sla_hours: 48
-    },
-    {
-      id: "step_2",
-      title: "Validação Pedagógica",
-      description: "Coordenação verifica conformidade e médias.",
-      role: "COORDENADOR",
-      icon: FileText,
-      mandatory: false,
-      active: true,
-      sla_hours: 24
-    },
-    {
-      id: "step_3",
-      title: "Conselho de Classe",
-      description: "Deliberação sobre casos especiais e aprovação final.",
-      role: "SECRETARIA (ATA)",
-      icon: Users,
-      mandatory: false,
-      active: false, // Desativado na imagem (Cinza)
-      sla_hours: 0
-    },
-    {
-      id: "step_4",
-      title: "Publicação Oficial",
-      description: "Boletins são liberados no portal e app dos pais.",
-      role: "SISTEMA (AUTO)",
-      icon: ShieldCheck,
-      mandatory: true,
-      active: true, // Ativo na imagem (Escudo verde)
-      sla_hours: 0
-    }
-  ]);
-
+  const [periods,setPeriods] = useState<CalendarPeriod[]>([]);
+  const [periodError,setPeriodError] = useState("");
+  const [periodLoading,setPeriodLoading] = useState(true);
+  const activeYearId = anosLetivos.find(ano=>ano.ativo)?.id;
+  useEffect(()=>{
+    setPeriods([]);setPeriodError("");setPeriodLoading(false);
+    if(!escolaId||!activeYearId||!configLoaded)return;
+    const controller=new AbortController();
+    setPeriodLoading(true);
+    fetch(`/api/escola/${encodeURIComponent(escolaId)}/admin/periodos-letivos?ano_letivo_id=${encodeURIComponent(activeYearId)}`,{cache:"no-store",signal:controller.signal})
+      .then(async res=>{const json=await res.json();if(!res.ok||!json?.ok)throw new Error(json?.message||json?.error||"Não foi possível consultar o calendário.");return json;})
+      .then(json=>{if(!controller.signal.aborted)setPeriods(json.periodos??[]);})
+      .catch(err=>{if(!controller.signal.aborted)setPeriodError(err.message);})
+      .finally(()=>{if(!controller.signal.aborted)setPeriodLoading(false);});
+    return ()=>controller.abort();
+  },[escolaId,activeYearId,configLoaded,reloadConfig]);
 
   useEffect(() => {
     if (!escolaId) return;
@@ -173,14 +124,9 @@ export default function FluxosConfiguracaoPage() {
       setConfigLoaded(false);
       setConfigError("");
       try {
-        const [res, workflowRes] = await Promise.all([
-          fetch(`/api/secretaria/admissoes/config?escolaId=${encodeURIComponent(escolaId as string)}`, { cache: "no-store" }),
-          fetch(`/api/escola/${encodeURIComponent(escolaId as string)}/admin/configuracoes/fluxos`, { cache: "no-store" }),
-        ]);
+        const res = await fetch(`/api/secretaria/admissoes/config?escolaId=${encodeURIComponent(escolaId as string)}`, { cache: "no-store" });
         const json = await res.json();
         if (!res.ok) throw new Error(json?.error || "Falha ao carregar configuração de admissões");
-        const workflowJson = await workflowRes.json();
-        if (!workflowRes.ok) throw new Error(workflowJson?.error || "Falha ao carregar pipeline de notas");
         if (!cancelled) {
           setReservaExpiracaoHoras(Number(json?.admissoes?.reserva_expiracao_horas) || 48);
           setPendenciaSlaHoras(Number(json?.admissoes?.pendencia_sla_horas) || 72);
@@ -191,12 +137,6 @@ export default function FluxosConfiguracaoPage() {
           setDocumentosAdmissao(Array.isArray(json?.admissoes?.documentos_admissao_catalogo) ? json.admissoes.documentos_admissao_catalogo : []);
           setFormalAdmissionsYear(parseOptionalAcademicYear(json?.admissoes?.ano_letivo_formais_aberto));
           setConfigLoaded(true);
-          if (Array.isArray(workflowJson?.config?.grade_workflow)) {
-            setSteps((current) => current.map((step) => {
-              const saved = workflowJson.config.grade_workflow.find((item: { id?: string }) => item?.id === step.id);
-              return saved ? { ...step, ...saved, icon: step.icon } : step;
-            }));
-          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -623,77 +563,23 @@ export default function FluxosConfiguracaoPage() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-              
-              <p className="mb-4 text-sm text-muted-foreground">Configuração guardada do fluxo. A execução das etapas deve ser validada nos módulos académicos antes de disponibilizar alterações operacionais.</p>
-              <div className="relative space-y-0">
-                {steps.map((step, index) => (
-                  <div key={step.id} className="relative flex gap-4 pb-6 last:pb-0">
-                    
-                    {/* Linha Conectora */}
-                    {index !== steps.length - 1 && (
-                      <div className={`absolute left-[19px] top-10 h-full w-[2px] border-l-2 border-dashed z-0 ${step.active ? 'border-border' : 'border-border'}`} />
-                    )}
-
-                    {/* Ícone Redondo */}
-                    <div className={`relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
-                      step.active 
-                        ? 'border-klasse-green bg-card text-klasse-green dark:text-klasse-green-300'
-                        : 'border-border bg-muted text-muted-foreground'
-                    }`}>
-                      <step.icon className="h-5 w-5" strokeWidth={1.5} />
-                    </div>
-
-                    {/* Card do Passo */}
-                    <div className={`flex flex-1 flex-col justify-between gap-4 rounded-xl border p-4 sm:flex-row sm:items-center transition-all ${
-                      step.active 
-                        ? 'border-border bg-card'
-                        : 'border-border bg-muted/50 opacity-70'
-                    }`}>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-sm font-bold text-foreground">{step.title}</span>
-                          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wide">
-                            {step.role}
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground leading-relaxed">{step.description}</p>
-                      </div>
-
-                      {/* Controles (Badge Horas + Toggle) */}
-                      <div className="flex items-center gap-4">
-                        {step.sla_hours && step.sla_hours > 0 && step.active && (
-                          <div className="flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-100 px-2 py-1 rounded-full">
-                            <Clock className="h-3 w-3" />
-                            {step.sla_hours}h
-                          </div>
-                        )}
-                        
-                        <label className={`relative inline-flex cursor-pointer items-center ${step.mandatory ? 'opacity-50 cursor-not-allowed' : ''}`}>
-                          <input 
-                            type="checkbox" 
-                            className="peer sr-only"
-                            checked={step.active} readOnly
-                            
-                            disabled
-                          />
-                          <div className="peer h-6 w-11 rounded-full bg-muted-foreground/15
-                            peer-focus:outline-none 
-                            peer-checked:bg-klasse-green
-                            after:content-[''] 
-                            after:absolute after:top-[2px] after:left-[2px] 
-                            after:bg-card after:border-border after:border
-                            after:rounded-full after:h-5 after:w-5 
-                            after:transition-all 
-                            peer-checked:after:translate-x-full peer-checked:after:border-border">
-                          </div>
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+            <section className="rounded-xl border border-border bg-card p-5">
+              <h3 className="text-sm font-bold text-foreground">Lançamento e avaliação de notas</h3>
+              <p className="mt-1 text-sm text-muted-foreground">Estado do calendário oficial do ano operacional. A validação das notas e a publicação são executadas nos módulos académicos, não por interruptores nesta página.</p>
+              {periodLoading||loadingAdmissoes ? <p role="status" className="mt-3 text-sm text-muted-foreground">A consultar períodos…</p> : periodError ? <div role="alert" className="mt-3 text-sm text-destructive">{periodError} <button type="button" onClick={()=>setReloadConfig(v=>v+1)} className="underline">Tentar novamente</button></div> : !periods.length ? <p className="mt-3 text-sm text-muted-foreground">Não existem períodos disponíveis no ano operacional.</p> : <div className="mt-3 space-y-2">
+                {periods.filter(p=>!p.offering_id).map(p=>{
+                  const today = new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+                  const state = !p.data_inicio||!p.data_fim?"Datas incompletas":today<p.data_inicio?"Agendado":today>p.data_fim||(p.trava_notas_em&&Date.parse(p.trava_notas_em)<=Date.now())?"Lançamento encerrado":"Dentro do calendário";
+                  return <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>{p.numero}.º {p.tipo.toLowerCase()}</span><span className="font-medium">{state}</span></div>;
+                })}
+                {periods.some(p=>p.offering_id) && <p className="text-xs text-muted-foreground">Há períodos específicos por oferta. Consulte o calendário para ver os prazos de cada oferta.</p>}
+              </div>}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Link href={`${base}/calendario`} className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Gerir calendário</Link>
+                <Link href={`${base}/avaliacao`} className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Modelos e conceitos de avaliação</Link>
+                <Link href={`${base}/excecoes`} className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Gerir reaberturas</Link>
               </div>
-            </div>
+            </section>
           </div>
 
           
