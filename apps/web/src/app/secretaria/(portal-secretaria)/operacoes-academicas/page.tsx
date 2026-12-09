@@ -319,7 +319,7 @@ export default async function OperacoesAcademicasPage({
           </div>
         )}
 
-        <NextYearFlowCard href={(path) => buildPortalHref(escolaParam, path)} />
+        <NextYearFlowCard escolaParam={escolaParam} />
 
         <RetroactivePendingPanel />
 
