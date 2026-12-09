@@ -156,6 +156,5 @@ BEGIN
    UPDATE public.alunos SET profile_id=candidate,usuario_auth_id=candidate,acesso_liberado=true,data_ativacao=coalesce(data_ativacao,now()) WHERE id=a.id AND escola_id=p_escola_id;
  END IF;
  RETURN jsonb_build_object('user_id',candidate,'email',login_email,'login',label,'nome',a.nome,'bound',bound);
-END $function$
-
+END $function$;
 COMMIT;
