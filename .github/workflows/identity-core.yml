@@ -26,7 +26,7 @@ permissions:
 jobs:
   postgres:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17
@@ -46,9 +46,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
       - name: PostgreSQL candidate and negative contracts
         run: |
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_core_fixture.sql
@@ -62,5 +66,6 @@ jobs:
           python3 supabase/ops/tests/identity_core_concurrency.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_admin_read.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_admin_read.sql
+      - run: pnpm install --frozen-lockfile --filter web...
       - name: Transport and portal composition
         run: node --experimental-strip-types --test apps/web/tests/unit/identity-core.spec.ts apps/web/tests/unit/identity-lifecycle.spec.ts apps/web/tests/unit/identity-admin.spec.ts apps/web/tests/unit/super-admin-profile.spec.ts

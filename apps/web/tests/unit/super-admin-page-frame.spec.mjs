@@ -9,7 +9,7 @@ test("Super Admin shares the reference portal inset once, at the layout boundary
   const layout = load("app/super-admin/layout.tsx");
   assert.match(layout, /import \{ PORTAL_PAGE_INSET \} from "@\/lib\/layout\/portal-page"/);
   assert.equal((layout.match(/\$\{PORTAL_PAGE_INSET\}/g) ?? []).length, 1);
-  assert.match(layout, /<AppShell>[\s\S]*data-testid="super-admin-page-frame"[\s\S]*<RequireSuperAdmin>\{children\}<\/RequireSuperAdmin>/);
+  assert.match(layout, /<AppShell identityAdminReadEnabled=\{process\.env\.KLASSE_IDENTITY_ADMIN_READ === "true"\}>[\s\S]*data-testid="super-admin-page-frame"[\s\S]*<RequireSuperAdmin>\{children\}<\/RequireSuperAdmin>/);
   for (const path of ["app/secretaria/(portal-secretaria)/Dashboard.tsx", "components/layout/operacoes/OperacoesDashboard.tsx", "components/layout/escola-admin/EscolaAdminDashboard.tsx"]) {
     assert.match(load(path), /PORTAL_PAGE_INSET/, path);
   }
@@ -53,12 +53,16 @@ test("Super Admin route inventory has an explicit page-by-page review boundary",
     "page.tsx", "nova/page.tsx", "dashboard/page.tsx", "health/page.tsx",
     "diagnostics/page.tsx", "klasse-connect/page.tsx", "debug/page.tsx", "debug/email-preview/page.tsx",
     "escolas/page.tsx", "escolas/nova/page.tsx", "escolas/[id]/page.tsx", "escolas/[id]/edit/page.tsx",
-    "usuarios/page.tsx", "usuarios/novo/page.tsx", "centros-formacao/page.tsx", "centros-formacao/novo/page.tsx",
+    "identidades/page.tsx", "usuarios/page.tsx", "usuarios/novo/page.tsx", "centros-formacao/page.tsx", "centros-formacao/novo/page.tsx",
     "crm/page.tsx", "analise/comercial/page.tsx", "onboarding/page.tsx", "marketing/page.tsx", "parceiros/page.tsx", "planos/page.tsx",
     "cobrancas/page.tsx", "subscricoes/page.tsx", "comissoes/page.tsx", "comunicacao/page.tsx",
     "operacoes-alunos/page.tsx", "fluxos/criacao-admin/page.tsx",
   ].sort();
   assert.deepEqual(pages, reviewed, "new or removed page needs design review");
+  const identities = load("app/super-admin/identidades/page.tsx");
+  assert.match(identities, /await identityAdminClient\(\)/);
+  assert.match(identities, /<section className="space-y-5">/);
+  assert.doesNotMatch(identities, /PORTAL_PAGE_INSET|\bmax-w-[^\s"]+\b/);
   for (const page of ["page.tsx", "comunicacao/page.tsx", "escolas/[id]/edit/page.tsx"]) {
     assert.doesNotMatch(load("app/super-admin/" + page), /className="(?:min-w-0 )?space-y-6 pb-(?:12|16|20)"/, page);
   }

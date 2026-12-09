@@ -57,7 +57,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/school-staff-http"
           cd "$RUNNER_TEMP/school-staff-http"
           supabase init
-          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/; s/5432([0-9])/5532\1/g' supabase/config.toml
           supabase start
       - name: Install fixture and exact forward candidates (no historical replay)
         run: |
