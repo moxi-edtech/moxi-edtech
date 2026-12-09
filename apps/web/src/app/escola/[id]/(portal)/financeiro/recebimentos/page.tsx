@@ -59,10 +59,10 @@ export default async function RecebimentosPage({
           ariaLabel="Vistas de recebimentos"
           actions={
             <Link
-              href={`/escola/${escolaParam}/operacoes/financeiro/cobrancas`}
+              href={`/escola/${escolaParam}/financeiro/turmas-alunos`}
               className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
             >
-              <Plus className="h-4 w-4" /> Registar recebimento
+              <Plus className="h-4 w-4" /> Abrir carteira de cobranças
             </Link>
           }
           tabs={[

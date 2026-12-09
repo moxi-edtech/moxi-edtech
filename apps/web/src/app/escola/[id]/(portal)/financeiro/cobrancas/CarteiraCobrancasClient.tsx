@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ChevronLeft,
@@ -117,22 +117,22 @@ const riskClass: Record<RiskStatus, string> = {
   critico: "text-rose-700",
 };
 
-function navigateWithinFinance(path: string, query = "") {
-  const currentPath = window.location.pathname;
-  const marker = "/financeiro/";
-  const markerIndex = currentPath.indexOf(marker);
-  const financeRoot =
-    markerIndex >= 0
-      ? currentPath.slice(0, markerIndex + "/financeiro".length)
-      : currentPath.replace(/\/+$/, "");
-  window.location.assign(`${financeRoot}/${path}${query}`);
-}
-
 export default function CarteiraCobrancasClient() {
   const params = useParams<{ id: string }>();
   const escolaId = params?.id;
+  const router = useRouter();
   const searchParams = useSearchParams();
   const anoLetivoId = searchParams?.get("ano_letivo_id") ?? "";
+  const navigateWithinFinance = (path: "turmas-alunos" | "radar") => {
+    if (!escolaId) return;
+    const query = anoLetivoId
+      ? `?ano_letivo_id=${encodeURIComponent(anoLetivoId)}`
+      : "";
+    router.push(
+      `/escola/${encodeURIComponent(escolaId)}/financeiro/${path}${query}`
+    );
+  };
+
   const confirm = useConfirm();
   const { error: showError, success, warning } = useToast();
   const [smsEnabled,setSmsEnabled]=useState(false);
