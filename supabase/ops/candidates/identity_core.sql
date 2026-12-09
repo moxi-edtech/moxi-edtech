@@ -8,7 +8,11 @@ GRANT USAGE ON SCHEMA klasse_identity TO authenticated;
 CREATE ROLE klasse_identity_executor NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 GRANT USAGE ON SCHEMA klasse_identity TO klasse_identity_executor;
 -- The installer may administer the role, but API principals cannot assume it.
-GRANT klasse_identity_executor TO CURRENT_USER WITH ADMIN TRUE, SET TRUE, INHERIT FALSE;
+-- Use a resolved identifier: older Supabase supautils builds crash on the
+-- CURRENT_USER RoleSpec in GRANT/REVOKE (supabase/postgres#2348).
+DO $$ BEGIN
+ EXECUTE format('GRANT klasse_identity_executor TO %I WITH ADMIN TRUE, SET TRUE, INHERIT FALSE',current_user);
+END $$;
 
 -- Global, platform-owned catalogs. No tenant-customized definitions.
 CREATE TABLE klasse_identity.roles (
@@ -459,7 +463,9 @@ GRANT EXECUTE ON FUNCTION klasse_identity.decide_batch(uuid,text[],uuid,uuid),kl
 GRANT CREATE ON SCHEMA klasse_identity TO klasse_identity_executor;
 ALTER FUNCTION klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) OWNER TO klasse_identity_executor;
 REVOKE CREATE ON SCHEMA klasse_identity FROM klasse_identity_executor;
-GRANT klasse_identity_executor TO CURRENT_USER WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;
+DO $$ BEGIN
+ EXECUTE format('GRANT klasse_identity_executor TO %I WITH ADMIN TRUE, SET FALSE, INHERIT FALSE',current_user);
+END $$;
 REVOKE ALL ON FUNCTION public.klasse_identity_preview(uuid,text,uuid,uuid),public.klasse_identity_change(uuid,uuid,text,text,uuid,uuid,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_identity_preview(uuid,text,uuid,uuid),public.klasse_identity_change(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO authenticated;
 REVOKE ALL ON FUNCTION public.klasse_identity_preview_batch(uuid,text[],uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
