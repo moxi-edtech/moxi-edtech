@@ -68,8 +68,14 @@ node --experimental-strip-types --test \
 2. **KID-03/06/08/09/10/11:** cutover de domínio, bootstrap auditável de
    delegações/rollout, paridade de escopos, `productContext` explícito e
    allowlist exacta no contrato de apresentação.
-3. CI verde no head: `postgres` e `authenticated-http` (este último falhou por
-   porta ocupada; a limpeza acima deve resolver o flake), e confirmar o
-   `Theme preference tests`.
+3. CI no PR #621: `postgres` (Identity Core) verde. `authenticated-http`
+   passou os contratos de staff/Identity Core (incluindo os wrappers públicos)
+   e falhou depois no novo writer de perfil do Admin Center: a segunda chamada
+   a `klasse_identity_admin_update_profile` (linha 385) excede o timeout de
+   30 s do cliente. O diagnóstico com `pg_stat_activity`/`pg_locks` mostrou o
+   backend PostgREST **activo, sem espera de lock**, com AccessShare em tabelas
+   `auth`; é um problema separado da tranche do Admin Center, reproduzido duas
+   vezes. `Theme preference tests` também continua vermelho e aparenta ser fora
+   da frente.
 
 Nada nesta branch instala SQL, altera dados, activa flags ou muda produção.
