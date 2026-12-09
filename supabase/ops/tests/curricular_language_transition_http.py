@@ -87,7 +87,7 @@ body={"p_school":school,"p_course":course,"p_class":cls,"p_year":year,"p_expecte
 def rpc(name,token,payload): return http("/rest/v1/rpc/"+name,token,payload)
 def denied(result): assert 400<=result[0]<500,result
 # Only test environment receives the otherwise disabled grant.
-sql("GRANT EXECUTE ON FUNCTION public.curriculo_language_transition_v1(uuid,uuid,uuid,uuid,uuid,jsonb,boolean) TO authenticated; NOTIFY pgrst,'reload schema'")
+sql("SET ROLE klasse_curriculum_writer; GRANT EXECUTE ON FUNCTION public.curriculo_language_transition_v1(uuid,uuid,uuid,uuid,uuid,jsonb,boolean) TO authenticated; RESET ROLE; NOTIFY pgrst,'reload schema'")
 for i in range(20):
     result=rpc(rpcname,teacher,body)
     if result[0]!=404: break
