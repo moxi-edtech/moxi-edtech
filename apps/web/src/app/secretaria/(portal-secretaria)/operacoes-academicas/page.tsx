@@ -13,7 +13,7 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { academicActivityLabel, academicActivityState, academicYearLabel } from "@/lib/operacoes-academicas/presentation";
 
 type SearchParams = { periodo?: string; status?: string; tipo?: string; verificacao?: string };
-const PERIOD_OPTIONS = [{ value:"24h",label:"Hoje (24 horas)",hours:24 },{value:"7d",label:"Últimos 7 dias",hours:168},{value:"30d",label:"Últimos 30 dias",hours:720}];
+const PERIOD_OPTIONS = [{ value:"24h",label:"Últimas 24 horas",hours:24 },{value:"7d",label:"Últimos 7 dias",hours:168},{value:"30d",label:"Últimos 30 dias",hours:720}];
 const card = "min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5";
 const linkClass = "inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted";
 function dateLabel(value:string|null) {
@@ -42,7 +42,7 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
   let documents=s.from("pautas_lote_jobs").select("id,status,tipo,documento_tipo,created_at,updated_at,processed,total_turmas",{count:"exact"}).eq("escola_id",escolaId).gte("created_at",minDate);
   if(selectedStatus==="success"){closings=closings.eq("estado","DONE");documents=documents.eq("status","SUCCESS");}
   if(selectedStatus==="failed"){closings=closings.eq("estado","FAILED");documents=documents.eq("status","FAILED");}
-  if(selectedStatus==="processing"){closings=closings.in("estado",["PENDING","RUNNING","PROCESSING","QUEUED"]);documents=documents.in("status",["PENDING","RUNNING","PROCESSING","QUEUED"]);}
+  if(selectedStatus==="processing"){closings=closings.in("estado",["PENDING_VALIDATION","CLOSING_PERIOD","FINALIZING_ENROLLMENTS","GENERATING_HISTORY","OPENING_NEXT_PERIOD"]);documents=documents.in("status",["PENDING","RUNNING","PROCESSING","QUEUED"]);}
   const [closureResult,documentResult,health]=await Promise.all([
     selectedTipo==="documentos"?Promise.resolve(null):closings.order("created_at",{ascending:false}).limit(5),
     selectedTipo==="fechamento"?Promise.resolve(null):documents.order("created_at",{ascending:false}).limit(5),
@@ -51,7 +51,7 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
   if(closureResult?.error||documentResult?.error)console.error("[academic overview] activity unavailable",closureResult?.error,documentResult?.error);
   const activity=[
     ...(closureResult?.data??[]).map(job=>({id:job.run_id,label:academicActivityLabel("fechamento",job.fechamento_tipo),state:academicActivityState(job.estado),date:job.created_at,updated:job.updated_at,progress:null as string|null,href:closingHref})),
-    ...(documentResult?.data??[]).map(job=>({id:job.id,label:academicActivityLabel("documentos",job.documento_tipo??job.tipo),state:academicActivityState(job.status),date:job.created_at,updated:job.updated_at,progress:job.total_turmas!==null&&job.total_turmas>0&&job.processed!==null?`${job.processed} de ${job.total_turmas} turmas`:null,href:docsHref})),
+    ...(documentResult?.data??[]).map(job=>({id:job.id,label:academicActivityLabel("documentos",job.documento_tipo??job.tipo),state:academicActivityState(job.status),date:job.created_at,updated:job.updated_at,progress:typeof job.total_turmas==="number"&&job.total_turmas>0&&typeof job.processed==="number"?`${job.processed} de ${job.total_turmas} turmas`:null,href:docsHref})),
   ].sort((a,b)=>Date.parse(b.date??"")-Date.parse(a.date??"")).slice(0,8);
   const failedRead=Boolean(closureResult?.error||documentResult?.error);
   const total=(closureResult?.count??0)+(documentResult?.count??0);
@@ -106,7 +106,7 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
             {health.blockers.length>0&&<p className="text-sm text-muted-foreground">A preparação do ano pode ter outros requisitos. Confirme-os no assistente antes de avançar.</p>}
           </>}
           <div className="flex flex-wrap gap-2"><Link href={wizardHref} className={linkClass}>Preparar ano lectivo</Link><Link href={closingHref} className={linkClass}>Rever fecho de notas</Link><Link href={`?${monitorQuery}`} className={linkClass}>Ocultar verificação</Link></div>
-        </div>:<Link href={`?${monitorQuery}&verificacao=1`} className="inline-flex items-center gap-2 text-sm font-medium text-klasse-green dark:text-klasse-green-300 hover:underline">Verificar registos <ArrowRight className="h-4 w-4" aria-hidden/></Link>}
+        </div>:<Link prefetch={false} href={`?${monitorQuery}&verificacao=1`} className="inline-flex items-center gap-2 text-sm font-medium text-klasse-green dark:text-klasse-green-300 hover:underline">Verificar registos <ArrowRight className="h-4 w-4" aria-hidden/></Link>}
       </section>
       <section className={`${card} space-y-4`} aria-labelledby="academic-activity">
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 id="academic-activity" className="text-base font-semibold text-foreground">Actividade recente</h2><p className="mt-1 text-sm text-muted-foreground">Acompanhe o fecho de notas e a emissão de documentos.</p></div><Link href={`${closingHref}?${monitorQuery}`} className={linkClass}>Ver fechos</Link></div>
