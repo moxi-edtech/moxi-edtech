@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, X, ShieldX } from "lucide-react";
 
-type Status = "PENDENTE" | "APROVADO";
+type Status = "PENDENTE" | "APROVADO" | "HISTORICO";
 type Decision = "APROVADO" | "REJEITADO" | "EXPIRADO";
 type Item = {
   id: string;
@@ -28,6 +28,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
   const [editingId, setEditingId] = useState<string | null>(null);
   const [decision, setDecision] = useState<"REJEITADO" | "EXPIRADO">("REJEITADO");
   const [reason, setReason] = useState("");
+  const [duration, setDuration] = useState(24);
   const [actingId, setActingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -73,11 +74,12 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
         body: JSON.stringify({
           id, status,
           motivo_decisao: status === "APROVADO" ? null : reason.trim(),
+          ...(status === "APROVADO" ? { duracao_horas: duration } : {}),
         }),
       });
       const payload = await res.json().catch(() => null);
       if (!res.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível decidir o pedido.");
-      setMessage(status === "APROVADO" ? "Reabertura aprovada por 24 horas." :
+      setMessage(status === "APROVADO" ? `Reabertura aprovada por ${duration} hora(s).` :
         status === "EXPIRADO" ? "Autorização revogada." : "Pedido rejeitado.");
       setEditingId(null);
       setReason("");
@@ -98,18 +100,19 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Estado dos pedidos">
-        {(["PENDENTE", "APROVADO"] as const).map((status) => (
+        {(["PENDENTE", "APROVADO", "HISTORICO"] as const).map((status) => (
           <button
             type="button" role="tab" aria-selected={tab === status}
             key={status}
             onClick={() => { setTab(status); setEditingId(null); setReason(""); }}
             className={`rounded-full px-3 py-2 text-xs font-semibold ${tab === status ? "bg-foreground text-background" : "border border-border bg-card text-muted-foreground"}`}
           >
-            {status === "PENDENTE" ? "Por decidir" : "Autorizadas"}
+            {status === "PENDENTE" ? "Por decidir" : status === "APROVADO" ? "Autorizadas" : "Histórico"}
           </button>
         ))}
       </div>
 
+      {tab === "PENDENTE" && <label className="flex flex-wrap items-center gap-2 text-sm">Duração da próxima autorização<select value={duration} onChange={e=>setDuration(Number(e.target.value))} disabled={Boolean(actingId)} className="rounded-xl border-border text-sm">{[1,4,12,24].map(h=><option key={h} value={h}>{h} hora(s)</option>)}</select></label>}
       {loading ? <div className="h-14 animate-pulse rounded-xl bg-muted" /> :
         loadError ? <div role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm">
           <p>{loadError}</p>
@@ -125,6 +128,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
                     <p className="text-sm font-semibold text-foreground">{item.turma_nome} · {item.disciplina_nome}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{item.professor_nome} · {item.trimestre}.º trimestre</p>
                     <p className="mt-2 text-sm text-foreground">{item.motivo}</p>
+                    {tab === "HISTORICO" && <p className="mt-1 text-xs text-muted-foreground">{item.status === "REJEITADO" ? "Rejeitada" : "Encerrada"}</p>}
                     {item.expira_em && tab === "APROVADO" && (
                       <p className="mt-1 text-xs text-muted-foreground">{expired ? "Prazo expirado" : `Válido até ${formatDate(item.expira_em)}`}</p>
                     )}
@@ -154,7 +158,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId }: { onDecide
                             className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground">
                             <X className="h-4 w-4" aria-hidden="true" /> Rejeitar
                           </button>
-                        </> : !expired && (
+                        </> : tab === "APROVADO" && !expired && (
                           <button type="button" disabled={Boolean(actingId)} onClick={() => { setEditingId(item.id); setDecision("EXPIRADO"); }}
                             className="inline-flex items-center gap-1 rounded-xl border border-destructive/30 px-3 py-2 text-xs font-semibold text-destructive">
                             <ShieldX className="h-4 w-4" aria-hidden="true" /> Revogar
