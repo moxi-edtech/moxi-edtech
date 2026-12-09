@@ -86,3 +86,15 @@ test("activation token rejects tampering and expiry and preserves exact delivery
   else process.env.ACTIVATION_LINK_SECRET=previous;
  }
 });
+
+
+test("digital access queues both available channels independently with honest partial results",()=>{
+ const route=read("../../src/app/api/secretaria/alunos/liberar-acesso/route.ts");
+ const ui=read("../../src/components/secretaria/AcessoPortalManager.tsx");
+ assert.match(route,/canal === "digital" \? \["whatsapp", "email"\]/);
+ assert.match(route,/p_canal: deliveryChannel/);
+ assert.match(route,/channelErrors\.push\(deliveryChannel\)/);
+ assert.match(route,/channelErrors\.length > 0 \|\| activationFailed/);
+ assert.match(route,/const returned = new Set\(detalhes\.map\(d => d\.id\)\)/);
+ assert.match(ui,/Envio digital \(recomendado\)/);
+});

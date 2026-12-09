@@ -20,11 +20,11 @@ export async function POST(req: Request) {
 
     const body = await req.json().catch(() => null);
     const alunoIds = Array.isArray(body?.alunoIds) ? [...new Set<string>(body.alunoIds.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))] : [];
-    const canal = (body?.canal || body?.metodoEnvio || "whatsapp") as string;
+    const canal = (body?.canal || body?.metodoEnvio || "digital") as string;
     const escolaIdRequest = (body?.escolaId || body?.escola_id || null) as string | null;
     const gerarCredenciais = body?.gerarCredenciais !== false;
 
-    if (!["whatsapp", "email", "print"].includes(canal) || (canal === "print" && !gerarCredenciais)) {
+    if (!["digital", "whatsapp", "email", "print"].includes(canal) || (canal === "print" && !gerarCredenciais)) {
       return NextResponse.json({ ok: false, error: "Seleccione um método de entrega válido." }, { status: 400 });
     }
 
@@ -51,19 +51,32 @@ export async function POST(req: Request) {
     const authz = await authorizeEscolaAction(s as any, escolaId, user.id, []);
     if (!authz.allowed) return NextResponse.json({ ok: false, error: `Sem permissão: ${authz.reason || "Ação não autorizada"}` }, { status: 403 });
 
-    const { data: rpcRes, error: rpcErr } = await (s as any).rpc("request_liberar_acesso", {
-      p_escola_id: escolaId,
-      p_aluno_ids: alunoIds,
-      p_canal: canal || "whatsapp",
-    });
-
-    if (rpcErr) {
-      console.error("[student-access] request failed", { code: rpcErr.code, canal });
-      return NextResponse.json({ ok: false, error: rpcErr.message === "PLAN_LIMIT" ? "O limite de licenças do plano foi atingido." : "Não foi possível preparar a liberação de acesso." }, { status: rpcErr.code === "42501" ? 403 : rpcErr.message === "PLAN_LIMIT" ? 409 : 400 });
+    // Digital delivery uses both independent canonical channels. A missing
+    // contact on one channel must not prevent the other from being queued.
+    const channels = canal === "digital" ? ["whatsapp", "email"] : [canal];
+    const channelErrors: string[] = [];
+    const rows: Array<{aluno_id:string;request_id:string;enfileirado:boolean;canal:string}> = [];
+    for (const deliveryChannel of channels) {
+      const { data: rpcRes, error: rpcErr } = await (s as any).rpc("request_liberar_acesso", {
+        p_escola_id: escolaId,
+        p_aluno_ids: alunoIds,
+        p_canal: deliveryChannel,
+      });
+      if (rpcErr) {
+        console.error("[student-access] request failed", { code: rpcErr.code, canal: deliveryChannel });
+        if (channels.length === 1) {
+          return NextResponse.json({ ok: false, error: rpcErr.message === "PLAN_LIMIT" ? "O limite de licenças do plano foi atingido." : "Não foi possível preparar a liberação de acesso." }, { status: rpcErr.code === "42501" ? 403 : rpcErr.message === "PLAN_LIMIT" ? 409 : 400 });
+        }
+        channelErrors.push(deliveryChannel);
+        continue;
+      }
+      for (const row of Array.isArray(rpcRes) ? rpcRes : []) rows.push({...row,canal:deliveryChannel});
+    }
+    if (channelErrors.length === channels.length) {
+      return NextResponse.json({ok:false,error:"Não foi possível preparar os convites de acesso.",channelErrors},{status:409,headers:{"Cache-Control":"no-store"}});
     }
 
-    const rows = Array.isArray(rpcRes) ? rpcRes : [];
-    const alunoIdsLiberados = rows.map((row: any) => row.aluno_id).filter(Boolean);
+    const alunoIdsLiberados = [...new Set(rows.map(row => row.aluno_id).filter(Boolean))];
     let alunosMap = new Map<
       string,
       { nome: string | null }
@@ -92,6 +105,7 @@ export async function POST(req: Request) {
       id: string;
       status: string;
       request_id?: string | null;
+      canal?: string;
       nome?: string | null;
       codigo_ativacao?: string | null;
       login?: string | null;
@@ -142,6 +156,7 @@ export async function POST(req: Request) {
         id: row.aluno_id,
         status,
         request_id: row.request_id,
+        canal: row.canal,
         nome: extra.nome,
         codigo_ativacao: null,
         login,
@@ -156,9 +171,9 @@ export async function POST(req: Request) {
       if (!returned.has(id)) detalhes.push({ id, status: "not_eligible", error: "Aluno indisponível, já liberado ou sem BI/contacto para activação remota. Escolha impressão se aplicável.", delivery_status: "not_delivered" });
     }
     const liberados = detalhes.filter((detalhe) => detalhe.status === "activated" || detalhe.status === "already_activated").length;
-    const partial = activationFailed || detalhes.some(d => d.status === "not_eligible" || ["delivery_failed", "requires_password_reset"].includes(d.delivery_status));
+    const partial = channelErrors.length > 0 || activationFailed || detalhes.some(d => d.status === "not_eligible" || ["delivery_failed", "requires_password_reset"].includes(d.delivery_status));
     return NextResponse.json(
-      { ok: !partial, liberados, detalhes, ...(partial ? { error: "Nem todos os acessos ou entregas foram concluídos. Consulte o resultado." } : {}) },
+      { ok: !partial, liberados, detalhes, channelErrors, ...(partial ? { error: "Nem todos os acessos ou entregas foram concluídos. Consulte o resultado." } : {}) },
       { status: partial ? 207 : 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (e) {

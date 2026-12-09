@@ -122,7 +122,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
   const [showBlockModal, setShowBlockModal] = useState(false);
   const [blockReason, setBlockReason] = useState("");
   const [showDistributionModal, setShowDistributionModal] = useState(false);
-  const [selectedChannel, setSelectedChannel] = useState<'whatsapp' | 'email' | 'print'>('whatsapp');
+  const [selectedChannel, setSelectedChannel] = useState<'digital' | 'whatsapp' | 'email' | 'print'>('digital');
 
   const handleAction = async (action: 'gerar' | 'bloquear' | 'restaurar' | 'reset-senha') => {
     if (selecionados.length === 0) return;
@@ -184,7 +184,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
         const accepted = detalhes.filter((item: any) => item.delivery_status === 'invitation_sent').length;
         const needsReset = detalhes.filter((item: any) => item.delivery_status === 'requires_password_reset').length;
         const failed = detalhes.filter((item: any) => ['activation_failed', 'not_eligible'].includes(item.status) || item.delivery_status === 'delivery_failed').length;
-        const summary = [`${json.liberados ?? 0} acesso(s) liberado(s).`, ready ? `${ready} pronto(s) para imprimir.` : '', queued ? `${queued} convite(s) por ${selectedChannel === "email" ? "e-mail" : "WhatsApp"} em fila. Aguardam activação.` : '', accepted ? `${accepted} convite(s) já enviado(s).` : '', needsReset ? `${needsReset} conta(s) já existente(s): use Redefinir senha se necessário.` : '', failed ? `${failed} operação(ões) não concluída(s). Verifique se o aluno tem BI e contacto para envio remoto ou utilize impressão.` : ''].filter(Boolean).join(' ');
+        const summary = [`${json.liberados ?? 0} acesso(s) liberado(s).`, ready ? `${ready} pronto(s) para imprimir.` : '', queued ? `${queued} convite(s) em fila (WhatsApp: ${detalhes.filter((item: any) => item.delivery_status === "queued" && item.canal === "whatsapp").length}, e-mail: ${detalhes.filter((item: any) => item.delivery_status === "queued" && item.canal === "email").length}). Aguardam activação.` : '', accepted ? `${accepted} convite(s) já enviado(s).` : '', needsReset ? `${needsReset} conta(s) já existente(s): use Redefinir senha se necessário.` : '', failed ? `${failed} operação(ões) não concluída(s). Verifique se o aluno tem BI e contacto para envio remoto ou utilize impressão.` : '', Array.isArray(json.channelErrors) && json.channelErrors.length ? `Não foi possível preparar: ${json.channelErrors.map((channel: string) => channel === 'email' ? 'e-mail' : 'WhatsApp').join(', ')}.` : ''].filter(Boolean).join(' ');
         setActionMessage({ type: json.ok ? 'success' : 'error', text: summary });
       } else if (action === 'reset-senha') {
         const credenciais = Array.isArray(json.resultados)
@@ -502,8 +502,9 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
               
               <div className="space-y-3">
                 {[
-                  { id: 'whatsapp', label: 'WhatsApp (Automático)', icon: MessageSquare, desc: 'Envia via bot do sistema' },
-                  { id: 'email', label: 'E-mail', icon: Mail, desc: 'Envia convite de activação para o e-mail registado' },
+                  { id: 'digital', label: 'Envio digital (recomendado)', icon: MessageSquare, desc: 'WhatsApp e e-mail, conforme os contactos registados' },
+                  { id: 'whatsapp', label: 'Apenas WhatsApp', icon: MessageSquare, desc: 'Envia convite pelo WhatsApp' },
+                  { id: 'email', label: 'Apenas e-mail', icon: Mail, desc: 'Envia convite de activação para o e-mail registado' },
                   { id: 'print', label: 'Apenas Gerar (Imprimir)', icon: Printer, desc: 'Gera credenciais para entrega presencial' },
                 ].map((channel) => (
                   <label 

@@ -77,7 +77,7 @@ export function LiberarAcessoAlunos({ escolaId }: Props) {
       const res = await fetch('/api/secretaria/alunos/liberar-acesso', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ escolaId, alunoIds: selecionados, canal: 'whatsapp', gerarCredenciais: true }),
+        body: JSON.stringify({ escolaId, alunoIds: selecionados, canal: 'digital', gerarCredenciais: true }),
       });
       const json = await res.json().catch(() => null);
       
@@ -87,7 +87,7 @@ export function LiberarAcessoAlunos({ escolaId }: Props) {
       setLiberados(detalhes.filter((item: any) => item.login && item.senha && ['activated', 'already_activated'].includes(item.status)));
       const sent = detalhes.filter((item: any) => item.delivery_status === "invitation_sent").length;
       const queued = detalhes.filter((item: any) => item.delivery_status === 'queued').length;
-      setMessage(`${json.liberados ?? 0} acesso(s) liberado(s). ${queued} convite(s) WhatsApp em fila. ${sent ? ` ${sent} convite(s) já enviado(s).` : ""} Aguardam activação.${json.ok ? '' : ' Algumas operações não foram concluídas.'}`);
+      setMessage(`${json.liberados ?? 0} acesso(s) liberado(s). ${queued} convite(s) digitais em fila (WhatsApp e/ou e-mail). ${sent ? ` ${sent} convite(s) já enviado(s).` : ""} Aguardam activação.${json.ok ? '' : ' Algumas operações não foram concluídas.'}`);
       limparSelecao();
       refetch();
     } catch (e: any) {
