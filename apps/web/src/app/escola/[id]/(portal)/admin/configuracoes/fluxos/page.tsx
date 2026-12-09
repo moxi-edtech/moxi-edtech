@@ -104,6 +104,7 @@ export default function FluxosConfiguracaoPage() {
   const [anosLetivos, setAnosLetivos] = useState<AnoLetivoOption[]>([]);
   const [documentosAdmissao, setDocumentosAdmissao] = useState<DocumentoAdmissao[]>([]);
   const [loadingAdmissoes, setLoadingAdmissoes] = useState(true);
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [admissionReadiness, setAdmissionReadiness] = useState<AdmissionReadiness | null>(null);
   const [formalAdmissionsOpen, setFormalAdmissionsOpen] = useState(false);
   
@@ -158,6 +159,7 @@ export default function FluxosConfiguracaoPage() {
 
     async function loadAdmissoesConfig() {
       setLoadingAdmissoes(true);
+      setConfigLoaded(false);
       try {
         const [res, workflowRes] = await Promise.all([
           fetch(`/api/secretaria/admissoes/config?escolaId=${encodeURIComponent(escolaId as string)}`, { cache: "no-store" }),
@@ -198,6 +200,7 @@ export default function FluxosConfiguracaoPage() {
           } else {
             setAdmissionReadiness(null);
           }
+          setConfigLoaded(true);
           if (Array.isArray(workflowJson?.config?.grade_workflow)) {
             setSteps((current) => current.map((step) => {
               const saved = workflowJson.config.grade_workflow.find((item: { id?: string }) => item?.id === step.id);
@@ -220,13 +223,9 @@ export default function FluxosConfiguracaoPage() {
     };
   }, [escolaId]);
 
-  const toggleStep = (id: string) => {
-    setSteps(prev => prev.map(step => 
-      step.id === id && !step.mandatory ? { ...step, active: !step.active } : step
-    ));
-  };
 
   const handleSave = async () => {
+    if (!configLoaded || loadingAdmissoes || !escolaId) return;
     setSaving(true);
     try {
       if (escolaId) {
@@ -280,7 +279,7 @@ export default function FluxosConfiguracaoPage() {
 
   const handleOpenFormalAdmissions = async () => {
     const targetYear = admissionReadiness?.ano_letivo ?? anoLetivoAdmissoes;
-    if (!escolaId || !formalAdmissionsReady || !targetYear) return;
+    if (!escolaId || !configLoaded || loadingAdmissoes || !formalAdmissionsReady || !targetYear) return;
     setSaving(true);
     try {
       const currentYear = anosLetivos.find((ano) => ano.ativo)?.ano ?? null;
@@ -341,7 +340,7 @@ export default function FluxosConfiguracaoPage() {
       { label: "Preços configurados", ok: Boolean(badges.precos_ok) },
     ];
   }, [admissionReadiness]);
-  const formalAdmissionsReady = admissionChecks.length > 0 && admissionChecks.every((check) => check.ok);
+  const formalAdmissionsReady = configLoaded && !loadingAdmissoes && admissionReadiness?.ano_letivo === (anoLetivoAdmissoes ?? anoLetivoOperacional) && admissionChecks.every((check) => check.ok);
   const targetYear = admissionReadiness?.ano_letivo ?? anoLetivoAdmissoes;
   const targetYearIsCurrent = targetYear !== null && targetYear === anoLetivoOperacional;
 
@@ -359,8 +358,7 @@ export default function FluxosConfiguracaoPage() {
         nextHref={`${base}/avancado`}
 
         onSave={handleSave}
-        saveDisabled={saving}
-        testHref={`${base}/sandbox`} // Botão "Testar" Dourado
+        saveDisabled={saving || loadingAdmissoes || !configLoaded}
       >
         <div className="mb-3 border-b border-border pb-3">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -463,7 +461,7 @@ export default function FluxosConfiguracaoPage() {
           </Link>
         </div>
         <div className="flex items-center justify-between mb-6">
-            <h3 className="text-sm font-bold text-foreground">Pipeline de Aprovação de Notas</h3>
+            <h3 className="text-sm font-bold text-foreground">Configuração do fluxo de notas</h3>
             
         </div>
         <div className="grid grid-cols-1 gap-6">
@@ -622,6 +620,7 @@ export default function FluxosConfiguracaoPage() {
 
             <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
               
+              <p className="mb-4 text-sm text-muted-foreground">Configuração guardada do fluxo. A execução das etapas deve ser validada nos módulos académicos antes de disponibilizar alterações operacionais.</p>
               <div className="relative space-y-0">
                 {steps.map((step, index) => (
                   <div key={step.id} className="relative flex gap-4 pb-6 last:pb-0">
@@ -669,9 +668,9 @@ export default function FluxosConfiguracaoPage() {
                           <input 
                             type="checkbox" 
                             className="peer sr-only"
-                            checked={step.active}
-                            onChange={() => !step.mandatory && toggleStep(step.id)}
-                            disabled={step.mandatory}
+                            checked={step.active} readOnly
+                            
+                            disabled
                           />
                           <div className="peer h-6 w-11 rounded-full bg-muted-foreground/15
                             peer-focus:outline-none 
