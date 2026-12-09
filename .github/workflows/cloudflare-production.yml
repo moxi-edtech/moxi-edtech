@@ -1,0 +1,121 @@
+name: Cloudflare Production
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cloudflare-release-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'production' }}
+  cancel-in-progress: false
+env:
+  CI: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+  COREPACK_ENABLE_AUTO_PIN: "0"
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck Auth, Web and Landing
+        run: |
+          pnpm -C apps/auth typecheck
+          pnpm -C apps/web typecheck
+          pnpm -C apps/landing typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+      - name: Security, session and finance contracts
+        run: |
+          pnpm -C apps/auth test:unit
+          cd apps/web
+          node --test --import tsx tests/unit/auth-cookie-session-contract.spec.ts tests/unit/auth-idle-session-policy.spec.ts tests/unit/auth-refresh-recovery.spec.ts tests/unit/auth-revoked-session-integration.spec.ts tests/unit/security-legacy-tenant-routes-20261121.spec.ts tests/unit/fiscal-engine-deterministico.spec.ts tests/unit/curricular-pauta-render.spec.ts tests/unit/saas-billing-bank-details.spec.ts
+      - run: python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_release.py'
+  build-pr:
+    if: github.event_name == 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [auth, web, landing]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build production shape without real credentials
+        run: pnpm -C "apps/${{ matrix.app }}" build:vinext
+        env:
+          KLASSE_CF_TARGET: production
+          NEXT_PUBLIC_SUPABASE_URL: https://build-only.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: build-only-placeholder
+          NODE_OPTIONS: --max-old-space-size=6144
+      - run: python3 scripts/ci/cloudflare_release.py check "${{ matrix.app }}"
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: validate
+    environment: cloudflare-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KLASSE_CF_TARGET: production
+      CLOUDFLARE_ACCOUNT_ID: 0af60d45b087ac9bda2bcbc3485d9ebf
+      NEXT_PUBLIC_SUPABASE_URL: https://wjtifcpxxxotsbmvbgoq.supabase.co
+      NEXT_PUBLIC_KLASSE_K12_URL: https://app.klasse.ao
+      NEXT_PUBLIC_KLASSE_AUTH_URL: https://auth.klasse.ao
+      NEXT_PUBLIC_KLASSE_FORMACAO_URL: https://formacao.klasse.ao
+      NEXT_PUBLIC_KLASSE_COOKIE_DOMAIN: .klasse.ao
+      NEXT_PUBLIC_KLASSE_AUTH_COOKIE_DOMAIN: .klasse.ao
+      NEXT_PUBLIC_KLASSE_COOKIE_SAMESITE: lax
+      NEXT_PUBLIC_KLASSE_AUTH_COOKIE_SAMESITE: lax
+      NEXT_PUBLIC_BASE_URL: https://klasse.ao
+      NEXT_PUBLIC_APP_URL: https://app.klasse.ao
+      NEXT_PUBLIC_VALIDATION_BASE_URL: https://app.klasse.ao
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build all three before publishing any
+        env:
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.KLASSE_PUBLIC_SUPABASE_KEY }}
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+          for app in auth web landing; do
+            pnpm -C "apps/$app" build:vinext
+            python3 scripts/ci/cloudflare_release.py check "$app"
+          done
+      - name: Deploy, verify and rollback on failed smoke
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/cloudflare_release.py deploy
