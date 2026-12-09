@@ -27,7 +27,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId, userId, requ
   const [partial, setPartial] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [decision, setDecision] = useState<"REJEITADO" | "EXPIRADO">("REJEITADO");
+  const [decision, setDecision] = useState<Decision>("REJEITADO");
   const [reason, setReason] = useState("");
   const [actingId, setActingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -60,8 +60,8 @@ export default function NotasReaberturaPanel({ onDecided, escolaId, userId, requ
 
   const decide = async (id: string, status: Decision) => {
     if (actingId) return;
-    if (status !== "APROVADO" && reason.trim().length < 5) {
-      setMessage("Indica o motivo da decisão (mínimo de 5 caracteres).");
+    if (reason.trim().length < 5 || reason.trim().length > 1000) {
+      setMessage("Indica o motivo da decisão (5 a 1000 caracteres).");
       return;
     }
     setActingId(id);
@@ -72,7 +72,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId, userId, requ
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id, status,
-          motivo_decisao: status === "APROVADO" ? null : reason.trim(),
+          motivo_decisao: reason.trim(),
         }),
       });
       const payload = await res.json().catch(() => null);
@@ -132,11 +132,11 @@ export default function NotasReaberturaPanel({ onDecided, escolaId, userId, requ
                     {editingId === item.id ? (
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <input
-                          aria-label="Motivo da decisão" autoFocus value={reason}
+                          aria-label="Motivo da decisão" required maxLength={1000} autoFocus value={reason}
                           onChange={(event) => setReason(event.target.value)}
                           placeholder="Motivo da decisão" className="min-w-0 flex-1 rounded-xl border border-border px-3 py-2 text-sm"
                         />
-                        <button type="button" disabled={Boolean(actingId)} onClick={() => void decide(item.id, decision)}
+                        <button type="button" disabled={Boolean(actingId) || reason.trim().length < 5} onClick={() => void decide(item.id, decision)}
                           className="rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-foreground disabled:opacity-60">
                           Confirmar
                         </button>
@@ -146,7 +146,7 @@ export default function NotasReaberturaPanel({ onDecided, escolaId, userId, requ
                     ) : (
                       <div className="mt-3 flex flex-wrap gap-2">
                         {tab === "PENDENTE" ? <>
-                          <button type="button" disabled={Boolean(actingId)} onClick={() => void decide(item.id, "APROVADO")}
+                          <button type="button" disabled={Boolean(actingId)} onClick={() => { setEditingId(item.id); setDecision("APROVADO"); setReason(""); }}
                             className="inline-flex items-center gap-1 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-background disabled:opacity-60">
                             <Check className="h-4 w-4" aria-hidden="true" /> Aprovar
                           </button>

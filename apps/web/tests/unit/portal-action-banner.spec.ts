@@ -146,3 +146,15 @@ test("selected approval IDs stay scoped and use existing writers", () => {
   const exam = source("app/api/escola/[id]/provas/route.ts");
   assert.match(exam, /list\.eq\("id",requestId\)\.eq\("estado","em_revisao"\)/);
 });
+
+
+test("all reopening decisions require a reason, including approval", () => {
+  const route = source("app/api/secretaria/notas/reabertura/route.ts");
+  const panel = source("components/layout/operacoes/NotasReaberturaPanel.tsx");
+  assert.match(route, /motivo_decisao: z\.string\(\)\.trim\(\)\.min\(5\)\.max\(1000\)/);
+  assert.match(route, /decisao_motivo: parsed\.data\.motivo_decisao[,}]/);
+  assert.match(route, /duracao_horas: z\.number\(\)\.int\(\)\.min\(1\)\.max\(24\)\.optional\(\)/);
+  assert.match(panel, /setDecision\("APROVADO"\)/);
+  assert.match(panel, /motivo_decisao: reason\.trim\(\)/);
+  assert.doesNotMatch(panel, /motivo_decisao:.*null/);
+});
