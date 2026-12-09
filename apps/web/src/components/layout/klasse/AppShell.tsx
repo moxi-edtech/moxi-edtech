@@ -15,7 +15,7 @@ import { type UserRole } from "@/hooks/useUserRole";
 import { useUserRoleContext } from "@/components/auth/UserRoleProvider";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { sidebarConfig, isOperationsPortalPath, type NavItem, type SidebarRole } from "@/lib/sidebarNav";
-import { preservesDirectionContext, type DirectionScope } from "@/lib/directionNavigation";
+import { resolvePortalNavigationRole, type DirectionScope } from "@/lib/directionNavigation";
 import { useMemo, useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
@@ -112,7 +112,7 @@ export default function AppShell({
 
   const escolaIdFromPath = useMemo(() => {
     if (!safePathname) return null;
-    const match = safePathname.match(/\/escola\/([^\/]+)\/(admin|operacoes|secretaria|financeiro|professor|aluno|professores|alunos|horarios)/);
+    const match = safePathname.match(/^\/escola\/([^/]+)(?:\/|$)/);
     return match?.[1] ?? null;
   }, [safePathname]);
 
@@ -140,21 +140,10 @@ export default function AppShell({
     return userRole;
   }, [userRole, safePathname]);
 
-  const navRole = useMemo<SidebarRole | null>(() => {
-    if (preservesDirectionContext(safePathname, directionScope, userScope)) return "operacoes";
-    if (isOperationsPortalPath(safePathname)) return "operacoes";
-    // The academic rollover wizard still lives under the legacy admin path,
-    // but it belongs to the Operations Academic menu. Keeping the operations
-    // role here preserves the full submenu while navigating that wizard.
-    if (
-      safePathname.startsWith("/admin/operacoes-academicas") ||
-      safePathname.includes("/admin/operacoes-academicas/") ||
-      safePathname.includes("/escola/") && safePathname.includes("/admin/operacoes-academicas")
-    ) {
-      return "operacoes";
-    }
-    return inferredRole;
-  }, [inferredRole, safePathname, directionScope, userScope]);
+  const navRole = useMemo(
+    () => resolvePortalNavigationRole(safePathname, inferredRole, directionScope, userScope),
+    [inferredRole, safePathname, directionScope, userScope],
+  );
 
   const aiWidgetContext = useMemo<AiWidgetContext>(
     () => deriveWidgetContext(safePathname),
