@@ -92,3 +92,19 @@ test("shared layout wires the exact authenticated school membership into the rea
   assert.match(shell, /resolvePortalNavigationRole\(safePathname, inferredRole, directionScope, userScope\)/);
   assert.match(shell, /setUserScope\(session\?\.user.id \?\? null\)/);
 });
+
+test("presentation does not change module receiving or assistant eligibility", () => {
+  const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /const moduleRole = resolvePortalNavigationRole\(safePathname, inferredRole, null, null\)/);
+  assert.match(shell, /showReceivingBadge = !staleDirectionScope && \(moduleRole === "secretaria"/);
+  assert.match(shell, /activeReceivingModal && \(moduleRole==="secretaria"/);
+  assert.match(shell, /const aiAccessRole = staleDirectionScope \? null : moduleRole/);
+});
+test("an in-place actor change invalidates the old server scope before rendering the shell", () => {
+  const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
+  const layout = readFileSync(new URL("../../src/app/escola/[id]/(portal)/layout.tsx", import.meta.url), "utf8");
+  assert.match(shell, /directionScope && directionScope.userId !== userScope/);
+  assert.match(shell, /if \(staleDirectionScope && userScope\) router.refresh\(\)/);
+  assert.match(shell, /if \(staleDirectionScope\) \{[\s\S]*?return <div/);
+  assert.match(layout, /key=\{directionScope\?\.userId \?\? "school-portal"\}/);
+});

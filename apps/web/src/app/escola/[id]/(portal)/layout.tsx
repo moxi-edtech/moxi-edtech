@@ -14,7 +14,7 @@ export default async function PortalLayout({
   const { canManageConnect, canManageSecretaries, showAcademicYearRollover, directionScope } = await requireSchoolActive(id, true);
 
   return (
-    <AppShell canManageConnect={canManageConnect} canManageSecretaries={canManageSecretaries} showAcademicYearRollover={showAcademicYearRollover} directionScope={directionScope}>
+    <AppShell key={directionScope?.userId ?? "school-portal"} canManageConnect={canManageConnect} canManageSecretaries={canManageSecretaries} showAcademicYearRollover={showAcademicYearRollover} directionScope={directionScope}>
       {children}
       {modal}
     </AppShell>
