@@ -1,0 +1,42 @@
+name: Operational settings — isolated PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/operational_settings_*.sql'
+      - 'supabase/ops/tests/operational_settings_*_pg17.sql'
+      - '.github/workflows/operational-settings-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  database-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        contract: [family_lookup, family_batch, intake, admin_exception]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: operational_settings_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: operational_settings_fixture
+      CONTRACT: ${{ matrix.contract }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Execute isolated contract
+        run: |
+          set -euo pipefail
+          psql -X -At -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
+          psql -X -v ON_ERROR_STOP=1 -f "supabase/ops/tests/operational_settings_${CONTRACT}_pg17.sql"
