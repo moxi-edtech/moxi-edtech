@@ -36,6 +36,7 @@ const RecebimentosWorkspace = dynamic(() => import("@/components/financeiro/Fila
 
 const SecretariaRecebimentosWorkspace = dynamic(() => import("@/components/secretaria/PagamentosPendentesWindow"), { ssr: false, loading: () => <div role="status" className="p-4 text-sm text-muted-foreground">A carregar recebimentos…</div> });
 
+const DocumentReview = dynamic(() => import("@/components/secretaria/DocumentosAprovacoesQueue"), { ssr: false });
 const ApprovalInbox = dynamic(() => import("./ApprovalInbox"), { ssr: false, loading: () => <p role="status" className="p-3 text-sm text-muted-foreground">A carregar aprovações…</p> });
 const ProvasReviewModal = dynamic(() => import("@/components/provas/ProvasModal"), { ssr: false });
 const ReaberturaWorkspace = dynamic(() => import("@/components/layout/operacoes/NotasReaberturaPanel"), { ssr: false });
@@ -191,13 +192,16 @@ export default function AppShell({
   const actionPortal = !staleDirectionScope && !safePathname.includes("/print") &&
     (navRole === "admin" || navRole === "operacoes" || navRole === "secretaria" || navRole === "financeiro") ? navRole : null;
   const academic = useAcademicActionSummary(navEscolaId ?? null, userScope, actionPortal);
-  const [examScope, setExamScope] = useState<{ scope: string; escolaId: string } | null>(null);
+  const [examScope, setExamScope] = useState<{ scope: string; escolaId: string; requestId?: string } | null>(null);
   const activeExamModal = examScope && examScope.scope === academic.scope && !academic.forbidden && academic.counts?.examAuthorized !== false ? examScope : null;
   useEffect(() => { setExamScope(null); }, [academic.scope]);
   const [academicModal, setAcademicModal] = useState<{ scope: string; kind: "reabertura" | "planos"; requestId?: string; escolaId: string; userId: string } | null>(null);
   const inboxTrigger = useRef<HTMLButtonElement>(null);
   const [inbox, setInbox] = useState<{ scope: string; escolaId: string; userId: string } | null>(null);
-  const activeInbox = inbox && inbox.scope === academic.scope && !academic.forbidden ? inbox : null;
+  const activeInbox = inbox && inbox.scope === academic.scope ? inbox : null;
+  const [documentScope, setDocumentScope] = useState<{ scope: string; escolaId: string; userId: string; requestId: string; page: number } | null>(null);
+  const activeDocument = documentScope && documentScope.scope === academic.scope && !academic.forbidden ? documentScope : null;
+  useEffect(() => { setDocumentScope(null); }, [academic.scope]);
   useEffect(() => { setInbox(null); }, [academic.scope]);
   const activeAcademicModal = academicModal && academicModal.scope === academic.scope && !academic.forbidden && academic.counts?.academicAuthorized !== false ? academicModal : null;
   useEffect(() => { setAcademicModal(null); }, [academic.scope]);
@@ -211,7 +215,7 @@ export default function AppShell({
   const pendingTotal = approvalTotal({ recebimentos: hasReceivings ? receivingCount : 0, reabertura: reopenCount, planos: plansCount, documentos: documentCount, provas: examCount, fechos: cashCount });
   function openInbox() {
     const school = academic.counts?.escolaId ?? receivingBadge?.schoolId;
-    if (!academic.scope || !school || !userScope || activeReceivingModal || activeAcademicModal || activeExamModal) return;
+    if (!academic.scope || !school || !userScope || activeReceivingModal || activeAcademicModal || activeExamModal || activeDocument) return;
     setInbox({ scope: academic.scope, escolaId: school, userId: userScope });
   }
   function openApprovalDomain(kind: ApprovalKind, item?: ApprovalItem) {
@@ -223,9 +227,10 @@ export default function AppShell({
     } else if (kind === "reabertura" || kind === "planos") {
       setAcademicModal({ ...scope, kind, requestId: item?.id });
     } else if (kind === "provas") {
-      setExamScope({ scope: scope.scope, escolaId: scope.escolaId });
+      setExamScope({ scope: scope.scope, escolaId: scope.escolaId, requestId: item?.id });
     } else if (kind === "documentos") {
-      router.push(buildPortalHref(navEscolaId, "/secretaria/documentos?tab=solicitacoes"));
+      if (item) setDocumentScope({ ...scope, requestId: item.id, page: item.page ?? 1 });
+      else router.push(buildPortalHref(navEscolaId, "/secretaria/documentos?tab=solicitacoes"));
     } else {
       const path = actionPortal === "operacoes" ? "/operacoes/fecho-diario" : "/financeiro/fecho-diario";
       router.push(buildPortalHref(navEscolaId, path + (item?.date ? "?date=" + encodeURIComponent(item.date) : "?view=pendencias")));
@@ -562,7 +567,10 @@ export default function AppShell({
           ? <ReaberturaWorkspace key={activeAcademicModal.scope + ":" + activeAcademicModal.requestId} escolaId={activeAcademicModal.escolaId} userId={activeAcademicModal.userId} requestId={activeAcademicModal.requestId} />
           : <PlanosWorkspace key={activeAcademicModal.scope + ":" + activeAcademicModal.requestId} escolaId={activeAcademicModal.escolaId} userId={activeAcademicModal.userId} requestId={activeAcademicModal.requestId} pendingOnly />)}
       </ModalShell>
-      {activeExamModal && <ProvasReviewModal key={activeExamModal.scope} escolaId={activeExamModal.escolaId} initialReview onClose={() => { setExamScope(null); academic.refresh(); }} />}
+      <ModalShell open={Boolean(activeDocument)} size="wide" title="Analisar documento" onClose={() => { setDocumentScope(null); academic.refresh(); }} onRestoreFocus={() => inboxTrigger.current?.focus({ preventScroll: true })}>
+        {activeDocument && <DocumentReview key={activeDocument.scope + ":" + activeDocument.requestId} escolaId={activeDocument.escolaId} userId={activeDocument.userId} requestId={activeDocument.requestId} initialPage={activeDocument.page} />}
+      </ModalShell>
+      {activeExamModal && <ProvasReviewModal key={activeExamModal.scope + ":" + activeExamModal.requestId} escolaId={activeExamModal.escolaId} initialReview requestId={activeExamModal.requestId} onClose={() => { setExamScope(null); academic.refresh(); }} />}
       {mobileNav ? <div className="md:hidden">{mobileNav}</div> : null}
       {aiWidgetSchoolId && navEscolaId && (
         <AiChatWidget
