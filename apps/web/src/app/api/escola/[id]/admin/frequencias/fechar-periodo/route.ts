@@ -232,6 +232,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
 
     if (error) {
+      if(error.message==="ACADEMIC_CLOSURE_WINDOW_NOT_CLOSED")
+        return NextResponse.json({ok:false,code:error.message,error:"O prazo de lançamento deste trimestre ainda não terminou."},{status:409});
       console.error('Error calling fechar_periodo_academico RPC:', error);
       return NextResponse.json({ ok: false, error: 'Erro ao fechar o período.' }, { status: 500 });
     }

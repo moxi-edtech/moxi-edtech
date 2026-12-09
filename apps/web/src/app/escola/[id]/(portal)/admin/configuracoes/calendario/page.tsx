@@ -12,6 +12,8 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { fetchPeriodosLetivos } from "@/lib/periodosLetivosClient";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { createClient } from "@/lib/supabaseClient";
+import { CalendarDeadlineField } from "@/components/escola/settings/CalendarDeadlineField";
+import { CalendarDeadlineConflict, saveCalendarDeadlines } from "@/lib/academico/calendar-deadline-client";
 import { ModalShell } from "@/components/ui/ModalShell";
 import type { Database } from "~types/supabase";
 
@@ -25,6 +27,8 @@ type Periodo = {
   data_fim: string;
   trava_notas_em?: string | null;
   peso?: number | null;
+  offering_id: string | null;
+  updated_at: string | null;
 };
 
 type EventoTipo = Database['public']['Enums']['tipo_evento_calendario'];
@@ -43,18 +47,6 @@ type Props = {
   params: Promise<{ id: string }>;
 };
 
-const toInputDate = (isoString?: string | null) => {
-  if (!isoString) return "";
-  const date = new Date(isoString);
-  if (!Number.isFinite(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Africa/Luanda", year: "numeric", month: "2-digit",
-    day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(date);
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value;
-  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
-};
-
 export default function CalendarioConfigPage({ params }: Props) {
   const { id: escolaIdFromParams } = use(params);
   const { escolaId: escolaUuid, escolaSlug } = useEscolaId();
@@ -69,6 +61,8 @@ export default function CalendarioConfigPage({ params }: Props) {
   const [activeTab, setActiveTab] = useState<'trimestres' | 'eventos'>('trimestres');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [conflicted,setConflicted]=useState(false);
+  const savingRef=useRef(false);
   const [periodos, setPeriodos] = useState<Periodo[]>([]);
   const [eventos, setEventos] = useState<EventoCalendario[]>([]);
   const [anoLetivo, setAnoLetivo] = useState<{ id: string; ano: number; ativo: boolean; data_inicio: string; data_fim: string } | null>(null);
@@ -90,6 +84,7 @@ export default function CalendarioConfigPage({ params }: Props) {
     if (!escolaUuid) return;
     const request = ++requestId.current;
     setLoading(true);
+    setConflicted(false);
     setAnoLetivo(null);
     setPeriodos([]);
     setOriginalPeriodos([]);
@@ -129,31 +124,28 @@ export default function CalendarioConfigPage({ params }: Props) {
 
   // The academic lifecycle owns creation, official calendar application and activation.
   const handleSave = async () => {
-    if (!anoLetivo?.ativo || !hasDeadlineChanges || saving || loading) return;
+    if (!anoLetivo?.ativo || !hasDeadlineChanges || savingRef.current || loading || conflicted) return;
+    savingRef.current=true;
     setSaving(true);
     const tid = toast({ variant: "syncing", title: "A guardar alterações...", duration: 0 });
     try {
       if (!anoLetivo) throw new Error("Selecione um ano letivo antes de guardar.");
-      const res = await fetch(`/api/escola/${escolaParam}/admin/calendario/ajustes`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ano_letivo_id: anoLetivo.id,
-          data_inicio: anoLetivo.data_inicio,
-          data_fim: anoLetivo.data_fim,
-          periodos: periodos.map((periodo) => ({ ...periodo, ano_letivo_id: periodo.ano_letivo_id || anoLetivo.id })),
-          motivo: "Ajuste manual no calendário escolar",
-        }),
+      const edits=periodos.flatMap(periodo=>{
+        const original=originalPeriodos.find(o=>o.id===periodo.id);
+        if(!original||(periodo.trava_notas_em??null)===(original.trava_notas_em??null))return [];
+        return [{id:periodo.id,ano_letivo_id:anoLetivo.id,tipo:periodo.tipo,numero:periodo.numero,
+          data_inicio:periodo.data_inicio,data_fim:periodo.data_fim,peso:periodo.peso??null,
+          offering_id:original.offering_id??null,expected_updated_at:original.updated_at??null,trava_notas_em:periodo.trava_notas_em??null}];
       });
-      const payload = await res.json().catch(() => null);
-      if (!res.ok || !payload?.ok) throw new Error(payload?.error ?? "Erro ao salvar o calendário");
-      
+      await saveCalendarDeadlines(escolaParam, anoLetivo, edits, "Ajuste manual no calendário escolar");
       success("Configurações guardadas.");
       await loadData();
     } catch (err) {
+      if(err instanceof CalendarDeadlineConflict)setConflicted(true);
       error(err instanceof Error ? err.message : "Erro ao guardar.");
     } finally {
       dismiss(tid);
+      savingRef.current=false;
       setSaving(false);
     }
   };
@@ -248,7 +240,7 @@ export default function CalendarioConfigPage({ params }: Props) {
             <button
               type="button"
               onClick={handleSave}
-              disabled={loading || saving || !anoLetivo?.ativo || !hasDeadlineChanges}
+              disabled={loading || saving || conflicted || !anoLetivo?.ativo || !hasDeadlineChanges}
               className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-6 py-2.5 text-sm font-bold text-klasse-gold-900 shadow-sm transition-all hover:brightness-95 disabled:opacity-70"
             >
               {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -286,6 +278,7 @@ export default function CalendarioConfigPage({ params }: Props) {
           <p className="mt-1 text-xs text-muted-foreground">Datas e pesos oficiais definidos pelo KLASSE. Apenas os prazos de lançamento de notas e os eventos próprios da escola podem ser geridos aqui.</p>
         </section>
 
+        {conflicted && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4"><p className="text-sm">O calendário foi alterado. Actualize para consultar os prazos actuais.</p><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>void loadData()}>Actualizar calendário</button></div>}
         {loading ? (
           <CalendarSettingsSkeleton tab={activeTab} />
         ) : (
@@ -360,14 +353,8 @@ export default function CalendarioConfigPage({ params }: Props) {
                           <p className="text-sm font-semibold text-foreground">{p.peso == null ? "—" : `${p.peso}%`}</p>
                         </div>
                         <div className="md:col-span-4">
-                          <label className="text-[10px] font-bold text-muted-foreground uppercase mb-1 block flex items-center gap-1"><Lock className="h-3 w-3" /> Prazo de lançamento de notas (Luanda)</label>
-                          <input 
-                            type="datetime-local" 
-                            className="w-full rounded-lg border-border text-xs"
-                            value={toInputDate(p.trava_notas_em)}
-                            disabled={!anoLetivo?.ativo || saving || loading}
-                            onChange={(e) => setPeriodos(prev => prev.map(item => item.id === p.id ? { ...item, trava_notas_em: e.target.value ? new Date(e.target.value + "+01:00").toISOString() : null } : item))}
-                          />
+                          <CalendarDeadlineField value={p.trava_notas_em} disabled={!anoLetivo?.ativo || saving || loading || conflicted}
+                            onChange={value=>setPeriodos(prev=>prev.map(item=>item.id===p.id?{...item,trava_notas_em:value}:item))}/>
                         </div>
                       </div>
                     ))}
@@ -408,7 +395,7 @@ export default function CalendarioConfigPage({ params }: Props) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:col-span-2">
                     <button 
                       onClick={() => setIsModalOpen(true)}
-                      disabled={!anoLetivo?.ativo || saving || loading}
+                      disabled={!anoLetivo?.ativo || saving || loading || conflicted}
                       className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-border p-6 text-muted-foreground hover:border-amber hover:text-amber transition-all"
                     >
                       <Plus className="h-6 w-6 mb-2" />

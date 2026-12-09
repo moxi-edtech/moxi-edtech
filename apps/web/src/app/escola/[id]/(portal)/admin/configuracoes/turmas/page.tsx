@@ -1,4 +1,5 @@
 "use client";
+import {isAcademicFollowup} from "@/lib/setupStateContract";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -18,13 +19,17 @@ import {
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import { buildConfigMenuItems } from "../_shared/menuItems";
+import CurriculumBatchEditor, { type CurriculumFollowUp } from "@/components/escola/settings/_components/CurriculumBatchEditor";
 import { CurricularChoiceEditor } from "@/components/escola/settings/_components/CurricularChoiceEditor";
 import { DisciplinaModal, type DisciplinaForm } from "@/components/escola/settings/_components/DisciplinaModal";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { CoursesSettingsSkeleton } from "@/components/escola/settings/SettingsLoadingSkeletons";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
-import { getOperationalBlockerLink } from "@/lib/setupStateClient";
+import { invalidateSetupStateCache,getOperationalBlockerLink } from "@/lib/setupStateClient";
+import { fetchCurriculumRows } from "@/lib/academico/curriculum-class-client";
+import { publishCurriculum } from "@/lib/academico/curriculum-publication-client";
+import { buildSelfServicePublicationRequest } from "@/lib/academico/curriculo-operacao";
 import { cohortGroupLabel, loadPublishedCohortGroups, resizeCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
 
 type Curso = { id: string; nome: string };
@@ -158,7 +163,7 @@ export default function TurmasConfiguracoesPage() {
   const pathname = usePathname();
   const portalHref = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
   const base = portalHref(baseRaw);
-  const { success, error, warning, toast: rawToast, dismiss } = useToast();
+  const { success, error, toast: rawToast, dismiss } = useToast();
   const confirm = useConfirm();
   const menuItems = buildConfigMenuItems(base);
 
@@ -178,16 +183,16 @@ export default function TurmasConfiguracoesPage() {
   const [modalLoading, setModalLoading] = useState(false);
   const [modalActionLoading, setModalActionLoading] = useState(false);
 
-  const [publishRebuild, setPublishRebuild] = useState(false);
-  const [publishConfirm, setPublishConfirm] = useState(false);
-  const [publishNoRebuildAcknowledge, setPublishNoRebuildAcknowledge] = useState(false);
-  const [publishExistingTurmasCount, setPublishExistingTurmasCount] = useState(0);
   const [publishIdempotencyKey, setPublishIdempotencyKey] = useState<string | null>(null);
   const [activeReadinessBlocker, setActiveReadinessBlocker] = useState<ReadinessBlocker | null>(null);
 
   const [classesDrafts, setClassesDrafts] = useState<ClassDraft[]>([]);
   const [generateRows, setGenerateRows] = useState<GenerateRow[]>([]);
   const [choiceEditorOpen,setChoiceEditorOpen]=useState(false);
+  const batchEnabled = process.env.NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE === "true";
+  const [batch, setBatch] = useState<{ source: { id: string; nome: string } | null; draftOnly?:boolean } | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [publicationFollowUp, setPublicationFollowUp] = useState<CurriculumFollowUp | null>(null);
   const [disciplineClassId,setDisciplineClassId] = useState<string | null>(null);
   const autoOpen = useRef(false);
   const modalRequest = useRef(0);
@@ -286,20 +291,7 @@ export default function TurmasConfiguracoesPage() {
   const fetchCourseDisciplinas = useCallback(
     async (cursoId: string): Promise<DisciplinaItem[]> => {
       if (!anoLetivo?.id) throw new Error("Seleccione o ano lectivo.");
-      const rows: any[] = [];
-      const seen = new Set<string>();
-      let cursor: string | null = null;
-      do {
-        const query = new URLSearchParams({curso_id:cursoId,curriculum_year_id:anoLetivo.id,limit:"200"});
-        if (cursor) query.set("cursor",cursor);
-        const res = await fetch(`/api/escolas/${escolaId}/disciplinas?${query}`,{cache:"no-store"});
-        const json = await res.json();
-        if (!res.ok || json?.ok !== true || !Array.isArray(json.data)) throw new Error("Falha ao carregar disciplinas.");
-        rows.push(...json.data);
-        cursor = json.next_cursor ?? null;
-        if (cursor && (seen.has(cursor)||seen.size>=99)) throw new Error("Não foi possível carregar todas as disciplinas.");
-        if(cursor) seen.add(cursor);
-      } while(cursor);
+      const rows=await fetchCurriculumRows(escolaId!,cursoId,anoLetivo.id);
       const draftVersions = new Map<string,Set<string>>();
       for (const row of rows.filter(row=>row.curriculo_status==="draft")) {
         const versions = draftVersions.get(row.classe_id) ?? new Set<string>();
@@ -376,13 +368,12 @@ export default function TurmasConfiguracoesPage() {
   );
 
   const closeModal = () => {
+    if (batchBusy) return;
+    setBatch(null);
+    setPublicationFollowUp(null);
     setModal(null);
     setSelectedCursoId(null);
     setCtx(null);
-    setPublishConfirm(false);
-    setPublishRebuild(false);
-    setPublishNoRebuildAcknowledge(false);
-    setPublishExistingTurmasCount(0);
     setPublishIdempotencyKey(null);
     setClassesDrafts([]);
     modalRequest.current += 1;
@@ -392,16 +383,12 @@ export default function TurmasConfiguracoesPage() {
     setDisciplinaModalOpen(false);
   };
 
-  const openModal = async (cursoId: string, key: ModalKey) => {
+  const openModal = async (cursoId: string, key: ModalKey, requestedClassId?: string) => {
     if (!escolaId) return;
     const request = ++modalRequest.current;
     setSelectedCursoId(cursoId);
     setModal(key);
     setModalLoading(true);
-    setPublishConfirm(false);
-    setPublishRebuild(false);
-    setPublishNoRebuildAcknowledge(false);
-    setPublishExistingTurmasCount(0);
     if (key === "publish") setPublishIdempotencyKey(crypto.randomUUID());
 
     try {
@@ -420,8 +407,9 @@ export default function TurmasConfiguracoesPage() {
         throw new Error("Publique o currículo das classes antes de criar turmas.");
       }
       if (request !== modalRequest.current) return;
+      if (requestedClassId && !classesBase?.some(c=>c.id===requestedClassId)) throw new Error("A classe já não está disponível. Actualize o estado da escola.");
       setCtx({ cursoId, classesBase, disciplinas });
-      setDisciplineClassId(classesBase?.[0]?.id ?? null);
+      setDisciplineClassId(classesBase?.find(c=>c.id===requestedClassId)?.id ?? classesBase?.[0]?.id ?? null);
 
       if (classesBase) {
         setClassesDrafts(
@@ -455,6 +443,13 @@ export default function TurmasConfiguracoesPage() {
   useEffect(()=>{
     if (autoOpen.current || loading || !anoLetivo?.id) return;
     const query = new URLSearchParams(window.location.search);
+    const editCourse=query.get("editarCurso");
+    const editClass=query.get("editarClasse");
+    if(editCourse&&editClass&&cursos.some(c=>c.id===editCourse)){
+      autoOpen.current=true;
+      void openModal(editCourse,"disciplinas",editClass);
+      return;
+    }
     const requested = query.get("criarTurmas");
     if (!requested || !cursos.some(c=>c.id===requested)) return;
     autoOpen.current=true;
@@ -490,7 +485,6 @@ export default function TurmasConfiguracoesPage() {
 
   const buildPublishSyncMessage = (json: any) => {
     const syncInfo = json?.sync_turmas;
-    const turmasAfetadas = Number(syncInfo?.turmas_afetadas ?? 0);
     const existingSync = json?.sync_existing_turmas;
     const existingSyncExecuted = Boolean(existingSync?.executed);
     const existingSyncInserted = Number(existingSync?.inserted ?? 0);
@@ -499,10 +493,10 @@ export default function TurmasConfiguracoesPage() {
     const draftScheduleCount = Number(json?.silent_schedule?.draft_turmas?.length ?? 0);
 
     const baseMessage = syncInfo
-      ? `Sincronização: ${syncInfo?.rebuild_executado ? "rebuild executado" : "sem rebuild"} · turmas afetadas: ${turmasAfetadas}.`
+      ? "As turmas existentes foram preservadas."
       : "";
     const syncMessage = existingSyncExecuted
-      ? `${baseMessage}${baseMessage ? " " : ""}Turmas existentes: ${existingSyncInserted} vínculo(s) criado(s), ${existingSyncUpdated} actualizado(s).`
+      ? `${baseMessage}${baseMessage ? " " : ""}Disciplinas nas turmas: ${existingSyncInserted} adicionada(s), ${existingSyncUpdated} actualizada(s).`
       : baseMessage;
     const scheduleMessage = draftScheduleCount > 0
       ? `${syncMessage ? `${syncMessage} ` : ""}Proposta de horário criada para ${draftScheduleCount} turma(s); revise antes de publicar.`
@@ -532,40 +526,18 @@ export default function TurmasConfiguracoesPage() {
 
   const handlePublish = async () => {
     if (!escolaId || !selectedCurriculo || !selectedCursoId) return;
-    if (!publishConfirm) {
-      error("Confirme a publicação para continuar.");
-      return;
-    }
+    if (modalActionLoading) return;
 
     setModalActionLoading(true);
     try {
       const idempotencyKey = publishIdempotencyKey ?? crypto.randomUUID();
       if (!publishIdempotencyKey) setPublishIdempotencyKey(idempotencyKey);
-      const res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-        body: JSON.stringify({
+      const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
           cursoId: selectedCursoId,
           anoLetivoId: selectedCurriculo.ano_letivo_id,
           version: selectedCurriculo.version,
-          rebuildTurmas: publishRebuild,
-          confirmNoRebuildWithExistingTurmas: publishNoRebuildAcknowledge,
-          bulk: true,
-        }),
-      });
-      const json = await res.json().catch(() => null);
+        }),idempotencyKey);
       if (!res.ok || json?.ok === false) {
-        if (json?.code === "CURRICULO_REBUILD_CONFIRM_REQUIRED") {
-          const existing = Number(json?.details?.existing_turmas ?? 0);
-          setPublishExistingTurmasCount(existing);
-          warning(
-            "Confirmação adicional necessária",
-            existing > 0
-              ? `Existem ${existing} turma(s) já criada(s). Confirme publicação sem reconstrução para continuar.`
-              : "Existem turmas já criadas. Confirme publicação sem reconstrução para continuar."
-          );
-          return;
-        }
         throw new Error(json?.error || "Falha ao publicar currículo.");
       }
       await fetchCurriculoStatus();
@@ -573,11 +545,7 @@ export default function TurmasConfiguracoesPage() {
         "Currículo publicado.",
         buildPublishSyncMessage(json)
       );
-      const activatedCursoId = selectedCursoId;
       closeModal();
-      if (activatedCursoId) {
-        void openModal(activatedCursoId, "generate");
-      }
     } catch (e: any) {
       const networkIssue = resolvePublishNetworkIssue(e);
       if (networkIssue) {
@@ -818,15 +786,12 @@ export default function TurmasConfiguracoesPage() {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                nome: payload.nome,
-                sigla: payload.codigo,
                 carga_horaria_semanal: payload.carga_horaria_semanal,
                 carga_horaria: payload.carga_horaria_semanal,
                 classificacao: payload.classificacao,
                 grupo_opcao_turma: payload.grupo_opcao_turma,
-                is_avaliavel: payload.is_avaliavel ?? true,
+                ...(payload.is_avaliavel !== disciplinaEditing?.is_avaliavel ? { is_avaliavel: payload.is_avaliavel } : {}),
                 conta_para_media_med: payload.conta_para_media_med ?? true,
-                area: payload.area ?? null,
                 periodos_ativos: payload.periodos_ativos,
                 entra_no_horario: payload.entra_no_horario,
                 avaliacao_mode: payload.avaliacao.mode,
@@ -847,7 +812,9 @@ export default function TurmasConfiguracoesPage() {
 
       const disciplinas = await fetchCourseDisciplinas(selectedCursoId);
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
-      success("Disciplina salva.");
+      await fetchCurriculoStatus();
+      invalidateSetupStateCache(escolaId);
+      success("Disciplina guardada.");
     } catch (e: any) {
       error(e?.message || "Falha ao salvar disciplina.");
       throw e;
@@ -893,9 +860,11 @@ export default function TurmasConfiguracoesPage() {
 
       const disciplinas = await fetchCourseDisciplinas(selectedCursoId);
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
-      success("Carga da disciplina salva.");
+      await fetchCurriculoStatus();
+      success("Carga da disciplina guardada.");
     } catch (e: any) {
-      error(e?.message || "Falha ao salvar carga da disciplina.");
+      error(e?.message || "Falha ao guardar carga da disciplina.");
+      throw e;
     }
   };
 
@@ -918,9 +887,11 @@ export default function TurmasConfiguracoesPage() {
       );
       const disciplinas = await fetchCourseDisciplinas(selectedCursoId);
       setCtx((prev) => (prev ? { ...prev, disciplinas } : prev));
-      success("Disciplina removida.");
+      await fetchCurriculoStatus();
+      success("Disciplina removida do rascunho.");
     } catch (e: any) {
       error(e?.message || "Falha ao remover disciplina.");
+      throw e;
     }
   };
 
@@ -990,7 +961,7 @@ export default function TurmasConfiguracoesPage() {
     : setupReadiness
       ? "Existem pendências"
       : "A consultar estado";
-  const readinessBlockers = setupReadiness?.operational_readiness?.blockers ?? [];
+  const readinessBlockers = (setupReadiness?.operational_readiness?.blockers ?? []).filter(b=>!isAcademicFollowup(b));
 
 
   if (authRequired) {
@@ -1089,38 +1060,11 @@ export default function TurmasConfiguracoesPage() {
                 setModalActionLoading(true);
                 const idempotencyKey = crypto.randomUUID();
                 try {
-                  const buildPublishBody = (confirmNoRebuildWithExistingTurmas: boolean) => ({
-                    cursoId: selectedCursoId,
-                    anoLetivoId: selectedCurriculo.ano_letivo_id,
-                    version: selectedCurriculo.version,
-                    rebuildTurmas: false,
-                    confirmNoRebuildWithExistingTurmas,
-                    bulk: true,
-                  });
-
-                  let res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-                    body: JSON.stringify(buildPublishBody(false)),
-                  });
-                  let json = await res.json().catch(() => null);
-                  if (json?.code === "CURRICULO_REBUILD_CONFIRM_REQUIRED") {
-                    const existing = Number(json?.details?.existing_turmas ?? 0);
-                    const confirmed = await confirm({
-                      title: "Publicar sem reconstruir turmas",
-                      message: existing > 0
-                        ? `Existem ${existing} turma(s) já criada(s). A publicação irá sincronizar novas disciplinas sem apagar ou reconstruir as turmas existentes. Deseja continuar?`
-                        : "Existem turmas já criadas. A publicação irá sincronizar novas disciplinas sem reconstruir as turmas. Deseja continuar?",
-                      confirmLabel: "Publicar e sincronizar",
-                    });
-                    if (!confirmed) return;
-                    res = await fetch(`/api/escola/${escolaParam}/admin/curriculo/publish`, {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
-                      body: JSON.stringify(buildPublishBody(true)),
-                    });
-                    json = await res.json().catch(() => null);
-                  }
+                  const {res,json}=await publishCurriculum(escolaId!,buildSelfServicePublicationRequest({
+                      cursoId: selectedCursoId,
+                      anoLetivoId: selectedCurriculo.ano_letivo_id,
+                      version: selectedCurriculo.version,
+                    }),idempotencyKey);
                   if (!res.ok || json?.ok === false) {
                     throw new Error(json?.error || "Falha ao publicar currículo.");
                   }
@@ -1306,7 +1250,7 @@ export default function TurmasConfiguracoesPage() {
                           className="inline-flex items-center gap-2 rounded-xl bg-amber px-3 py-2 text-xs font-semibold text-white hover:brightness-95"
                         >
                           <BookOpenCheck className="h-4 w-4" />
-                          Ativar currículo
+                          Aplicar currículo
                         </button>
                       ) : (
                         <button
@@ -1391,31 +1335,20 @@ export default function TurmasConfiguracoesPage() {
 
       {modal === "publish" && selectedCurso && selectedCurriculo && (
         <ModalShell
-          title="Ativar currículo"
-          subtitle="Passo 1 de 2 · confirme o contexto antes de preparar as turmas."
+          title="Aplicar alterações ao currículo"
+          subtitle="As turmas existentes serão actualizadas sem as recriar."
           onClose={closeModal}
           footer={
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={publishConfirm}
-                  onChange={(e) => setPublishConfirm(e.target.checked)}
-                />
-                Confirmo que entendo a publicação.
-              </div>
+              <button type="button" onClick={closeModal} disabled={modalActionLoading} className="rounded-xl border border-border px-4 py-2 text-sm font-medium">Cancelar</button>
               <button
                 type="button"
                 onClick={handlePublish}
-                disabled={
-                  !publishConfirm ||
-                  modalActionLoading ||
-                  (!publishRebuild && publishExistingTurmasCount > 0 && !publishNoRebuildAcknowledge)
-                }
+                disabled={modalActionLoading}
                 className="inline-flex items-center gap-2 rounded-xl bg-amber px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
               >
                 {modalActionLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : <BookOpenCheck className="h-4 w-4" />}
-                Publicar e continuar
+                Aplicar alterações
               </button>
             </div>
           }
@@ -1437,61 +1370,15 @@ export default function TurmasConfiguracoesPage() {
                   <span className="font-semibold text-foreground">{selectedCurso.nome}</span>
                 </div>
                 <div className="rounded-lg border border-border bg-card px-3 py-2">
-                  <span className="block text-muted-foreground">Versão / classes</span>
-                  <span className="font-semibold text-foreground">v.{selectedCurriculo.version} · {classes.filter((item) => item.curso_id === selectedCurso.id).length}</span>
+                  <span className="block text-muted-foreground">Classes do curso</span>
+                  <span className="font-semibold text-foreground">{classes.filter((item) => item.curso_id === selectedCurso.id).length}</span>
                 </div>
               </div>
             </div>
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-              <p className="font-semibold">Próximo estado</p>
-              <p className="mt-1">O currículo ficará publicado e qualquer horário automático será criado apenas como proposta para revisão posterior.</p>
+              <p className="font-semibold">Horários</p>
+              <p className="mt-1">Se houver alterações nos horários, reveja as propostas antes de as publicar.</p>
             </div>
-            <div className="rounded-xl border border-border bg-card p-4 text-xs">
-              <p className="font-semibold text-foreground">Impacto estimado</p>
-              <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div className="rounded-lg border border-border px-3 py-2">
-                  Turmas afetadas: {impact.turmas ?? "-"}
-                </div>
-                <div className="rounded-lg border border-border px-3 py-2">
-                  Alunos afetados: {impact.alunos ?? "-"}
-                </div>
-                <div className="rounded-lg border border-border px-3 py-2">
-                  Professores: {impact.professores ?? "-"}
-                </div>
-              </div>
-            </div>
-            <label className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={publishRebuild}
-                onChange={(e) => {
-                  setPublishRebuild(e.target.checked);
-                  if (e.target.checked) {
-                    setPublishNoRebuildAcknowledge(false);
-                    setPublishExistingTurmasCount(0);
-                  }
-                }}
-              />
-              Reconstruir turmas (opcional, destrutivo)
-            </label>
-            {!publishRebuild && publishExistingTurmasCount > 0 && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-2">
-                <p className="font-semibold">
-                  Existem {publishExistingTurmasCount} turma(s) já criada(s) neste curso/ano letivo.
-                </p>
-                <p>
-                  Publicar sem rebuild sincroniza disciplinas novas nas turmas existentes, sem reconstruir turmas.
-                </p>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={publishNoRebuildAcknowledge}
-                    onChange={(e) => setPublishNoRebuildAcknowledge(e.target.checked)}
-                  />
-                  Confirmo publicar sem reconstruir turmas existentes.
-                </label>
-              </div>
-            )}
           </div>
         </ModalShell>
       )}
@@ -1677,13 +1564,15 @@ export default function TurmasConfiguracoesPage() {
         </ModalShell>
       )}
 
-      {modal === "disciplinas" && (
+      {modal === "disciplinas" && !disciplinaModalOpen && (
         <ModalShell
-          title="Personalizar currículo"
-          subtitle={selectedCurso?.nome ?? "Disciplinas do curso"}
+          title={batch ? (batch.source ? "Substituir disciplina" : "Adicionar disciplinas") : "Personalizar currículo"}
+          subtitle={batch ? "Escolha os cursos e classes que pretende personalizar." : selectedCurso?.nome ?? "Disciplinas do curso"}
           onClose={closeModal}
-          footer={
-            <div className="flex justify-end">
+          footer={batch ? undefined : (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {batchEnabled && anoLetivo && <button type="button" disabled={modalLoading} onClick={()=>setBatch({source:null})} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Adicionar em várias classes</button>}
+              {curriculos.some(c=>c.curso_id===selectedCursoId && c.status==="draft") && <button type="button" disabled={modalActionLoading || modalLoading} onClick={()=>{if(selectedCursoId) void openModal(selectedCursoId,"publish");}} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900"><BookOpenCheck size={16}/> Rever e aplicar</button>}
               <button
                 type="button"
                 onClick={openCreateDisciplina}
@@ -1693,14 +1582,22 @@ export default function TurmasConfiguracoesPage() {
                 <Plus className="h-4 w-4" /> Nova disciplina
               </button>
             </div>
-          }
+          )}
         >
-          {modalLoading ? (
+          {batch && escolaId && anoLetivo ? <CurriculumBatchEditor key={`${escolaId}:${anoLetivo.id}:${batch.source?.id ?? "new"}`} escolaId={escolaId} anoLetivoId={anoLetivo.id} initialClassId={disciplineClassId} initialDraftOnly={batch.draftOnly} source={batch.source} onBusyChange={setBatchBusy} onCancel={()=>setBatch(null)} onApplied={(result)=>{setBatch(null);setPublicationFollowUp(result.followUp ?? null);success("Currículo actualizado",`${result.classes} classe(s) actualizada(s).${result.archivedRetained ? ` ${result.archivedRetained} vínculo(s) anteriores preservados para revisão.` : ""}`); void fetchCurriculoStatus();if(selectedCursoId)void fetchCourseDisciplinas(selectedCursoId).then(disciplinas=>setCtx(prev=>prev?.cursoId===selectedCursoId?{...prev,disciplinas}:prev)).catch(()=>error("Actualize a página para consultar o currículo."));}}/> : modalLoading ? (
             <div className="py-10 flex justify-center">
               <RefreshCw className="animate-spin text-muted-foreground" />
             </div>
           ) : (
             <div className="space-y-3">
+              {publicationFollowUp && <section className="rounded-xl border border-border p-3 space-y-2" aria-label="Após publicação">
+                <p className="font-semibold text-sm text-klasse-green">Currículo actualizado</p>
+                {publicationFollowUp.notificationPending && <p className="text-xs text-muted-foreground">O envio do aviso aos professores não foi confirmado.</p>}
+                {publicationFollowUp.scheduleReviewPending && <p className="text-xs text-muted-foreground">Não foi possível confirmar todas as turmas. Consulte os horários.</p>}
+                {publicationFollowUp.scheduleReview.length>0 && <details><summary className="cursor-pointer text-sm font-medium">Rever horários de {publicationFollowUp.scheduleReview.length} turma(s)</summary><ul className="mt-2 text-xs text-muted-foreground space-y-1">{publicationFollowUp.scheduleReview.map(t=><li key={t.id}>{t.nome}</li>)}</ul></details>}
+                {(publicationFollowUp.scheduleReviewPending || publicationFollowUp.scheduleReview.length>0) && <Link href={portalHref("/horarios/quadro")} className="inline-flex items-center gap-2 text-sm font-semibold text-klasse-green"><ArrowRight size={16}/> Abrir quadro de horários</Link>}
+                <button type="button" onClick={()=>setPublicationFollowUp(null)} className="block text-xs text-muted-foreground">Fechar resumo</button>
+              </section>}
               <div className="flex flex-wrap gap-2" aria-label="Classes">
                 {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>{setChoiceEditorOpen(false);setDisciplineClassId(cls.id);}} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
               </div>
@@ -1717,12 +1614,13 @@ export default function TurmasConfiguracoesPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <button type="button" onClick={()=>openEditDisciplina(disc)} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Editar</button>
-                    <button type="button" onClick={()=>handleDeleteDisciplina(disc.id)} className="rounded-xl border border-border px-3 py-2 text-xs text-red-600">Remover</button>
+                    {batchEnabled && anoLetivo && ["published","draft"].includes(disc.curriculo_status??"") && !disc.grupo_opcao_turma && <button type="button" onClick={()=>setBatch({source:{id:disc.catalogId,nome:disc.nome},draftOnly:disc.curriculo_status==="draft"})} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Substituir</button>}
+                    <button type="button" onClick={async()=>{const accepted=await confirm({title:"Remover disciplina?",message:`Remover ${disc.nome} do currículo desta classe?`,confirmLabel:"Remover disciplina"});if(accepted) await handleDeleteDisciplina(disc.id).catch(()=>undefined);}} className="rounded-xl border border-border px-3 py-2 text-xs text-red-600">Remover</button>
                   </div>
                 </div>)}
               </section>)}
               {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Criar escolha da turma</button>}
-              {choiceEditorOpen && <CurricularChoiceEditor key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);success("Escolha guardada.");}}/>}
+              {choiceEditorOpen && <CurricularChoiceEditor key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);await fetchCurriculoStatus();success("Escolha guardada.");}}/>}
               {!visibleDisciplines.length && <p className="text-sm text-muted-foreground">Ainda não há disciplinas nesta classe.</p>}
             </div>
           )}
@@ -1740,7 +1638,6 @@ export default function TurmasConfiguracoesPage() {
         onClose={() => setDisciplinaModalOpen(false)}
         onSave={handleSaveDisciplina}
         onQuickSave={handleQuickSaveDisciplina}
-        onDelete={disciplinaModalMode === "edit" ? handleDeleteDisciplina : undefined}
       />
     </ConfigSystemShell>
   );

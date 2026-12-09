@@ -62,7 +62,7 @@ export async function GET(
 
     let periodosQuery = supabase
       .from('periodos_letivos')
-      .select('id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso, offering_id, source_template_id, source_item_id, source_version')
+      .select('id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso, updated_at, offering_id, source_template_id, source_item_id, source_version')
       .eq('escola_id', userEscolaId)
       .eq('ano_letivo_id', anoLetivo.id)
 
@@ -86,8 +86,8 @@ export async function GET(
     return NextResponse.json({
       ok: true, context: academicContext, ano_letivo: anoLetivo,
       periodos: (periodos ?? []).map(
-        ({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso }) =>
-          ({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso })
+        ({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso, updated_at, offering_id }) =>
+          ({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso, updated_at, offering_id })
       ),
     });
   } catch (e: unknown) {

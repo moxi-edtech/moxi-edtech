@@ -38,7 +38,7 @@ import {
   type OperationalReadiness,
   type SetupBadges,
 } from "@/lib/setupStateClient";
-import { setupStepSummary } from "@/lib/setupStateContract";
+import { setupStepSummary,isAcademicFollowup } from "@/lib/setupStateContract";
 
 import {
   onboardingChoicesComplete,
@@ -907,7 +907,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
       description: "Portais de alunos, encarregados e professores.",
     },
   ];
-  const readinessBlockers = setupGuide?.operational_readiness?.blockers ?? [];
+  const readinessBlockers = (setupGuide?.operational_readiness?.blockers ?? []).filter(b=>!isAcademicFollowup(b));
   const topReadinessBlockers = readinessBlockers.slice(0, 3);
   const readinessBlockersWithActions = topReadinessBlockers.map((blocker) => ({
     blocker,

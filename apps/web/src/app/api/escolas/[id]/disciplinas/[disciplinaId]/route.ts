@@ -59,6 +59,8 @@ export async function PUT(
   try {
     const raw = await req.json();
     const schema = z.object({
+      expected_ano_letivo_id: z.string().uuid().optional(),
+      expected_curriculo_id: z.string().uuid().optional(),
       nome: z.string().trim().min(1).optional(),
       tipo: z.enum(['core','eletivo']).optional(),
       curso_id: z.string().uuid().nullable().optional(),
@@ -86,18 +88,45 @@ export async function PUT(
       return NextResponse.json({ ok: false, error: msg }, { status: 400 });
     }
 
-    const { data: cmRow } = await (supabase as any)
+    const { data: cmRow, error: cmError } = await (supabase as any)
       .from('curso_matriz')
       .select('id, disciplina_id, classe_id, curso_id, obrigatoria, carga_horaria, ordem, curso_curriculo_id, curriculo:curso_curriculos(id,status,curso_id,ano_letivo_id,version), carga_horaria_semanal, classificacao, grupo_opcao_turma, periodos_ativos, entra_no_horario, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, modelo_excecao_id, conta_para_media_med')
       .eq('escola_id', resolvedEscolaId)
       .eq('id', disciplinaId)
       .maybeSingle();
 
+    if (cmError) return NextResponse.json({ ok: false, error: 'Não foi possível consultar a disciplina.' }, { status: 503 });
     if (!cmRow?.id || !cmRow?.disciplina_id || !cmRow?.classe_id || !cmRow?.curso_id) {
       return NextResponse.json({ ok: false, error: 'Disciplina não encontrada.' }, { status: 404 });
     }
 
+    // Contextual resolution edits an existing draft only, not the shared catalog or a historical version.
+    const scopedDraft = parsed.data.expected_ano_letivo_id !== undefined || parsed.data.expected_curriculo_id !== undefined;
+    if (scopedDraft) {
+      if (!parsed.data.expected_ano_letivo_id || !parsed.data.expected_curriculo_id ||
+          cmRow.curriculo?.status !== "draft" ||
+          cmRow.curriculo?.ano_letivo_id !== parsed.data.expected_ano_letivo_id ||
+          cmRow.curso_curriculo_id !== parsed.data.expected_curriculo_id ||
+          ["nome","sigla","is_avaliavel","area","curso_id","classe_id"].some(k=>Object.prototype.hasOwnProperty.call(parsed.data,k))) {
+        return NextResponse.json({ok:false,error:"O rascunho mudou ou a alteração não pertence à classe seleccionada."},{status:409});
+      }
+      const {data:year,error:yearError}=await supabase.from("anos_letivos").select("id").eq("escola_id",resolvedEscolaId)
+        .eq("id",parsed.data.expected_ano_letivo_id).eq("ativo",true).maybeSingle();
+      if(yearError||!year)return NextResponse.json({ok:false,error:"Ano lectivo indisponível."},{status:409});
+    }
+
     const disciplinaCatalogoId = cmRow?.disciplina_id ?? disciplinaId;
+
+    // A class edit must never change the identity shared by other classes or historic records.
+    const { data: catalogue, error: catalogueError } = await (supabase as any)
+      .from('disciplinas_catalogo').select('id,nome,sigla,is_avaliavel,area')
+      .eq('id', disciplinaCatalogoId).eq('escola_id', resolvedEscolaId).maybeSingle();
+    if (catalogueError || !catalogue) return NextResponse.json({ ok: false, error: 'Não foi possível confirmar a disciplina.' }, { status: 409 });
+    const identity = { nome: parsed.data.nome, sigla: parsed.data.sigla, is_avaliavel: parsed.data.is_avaliavel, area: parsed.data.area };
+    if (Object.entries(identity).some(([key, value]) => value !== undefined && value !== catalogue[key])) {
+      return NextResponse.json({ ok: false, code: 'DISCIPLINA_CATALOGO_PARTILHADO', error: 'Para alterar a identidade da disciplina, utilize Substituir no currículo da classe.' }, { status: 409 });
+    }
+    if (cmRow.curriculo?.status === 'archived') return NextResponse.json({ ok: false, error: 'Este currículo está arquivado.' }, { status: 409 });
 
     let targetMatrizId = cmRow?.id ?? null;
     if (cmRow?.curriculo?.status === 'published' || !cmRow?.curso_curriculo_id) {
@@ -141,21 +170,6 @@ export async function PUT(
         return NextResponse.json({ ok: false, error: 'Falha ao preparar rascunho para edição.' }, { status: 409 });
       }
     }
-    const catalogUpdates: Record<string, any> = {};
-    if (parsed.data.nome !== undefined) catalogUpdates.nome = parsed.data.nome;
-    if (parsed.data.sigla !== undefined) catalogUpdates.sigla = parsed.data.sigla;
-    if (parsed.data.is_avaliavel !== undefined) catalogUpdates.is_avaliavel = parsed.data.is_avaliavel;
-    if (parsed.data.area !== undefined) catalogUpdates.area = parsed.data.area;
-
-    if (Object.keys(catalogUpdates).length > 0) {
-      const { error: catalogErr } = await (supabase as any)
-        .from('disciplinas_catalogo')
-        .update(catalogUpdates)
-        .eq('id', disciplinaCatalogoId)
-        .eq('escola_id', resolvedEscolaId);
-      if (catalogErr) return NextResponse.json({ ok: false, error: catalogErr.message }, { status: 400 });
-    }
-
     if (targetMatrizId) {
       const matrizUpdates: Record<string, any> = {};
       const modeloExcecaoId = parsed.data.modelo_excecao_id
@@ -214,12 +228,12 @@ export async function PUT(
       matrizUpdates.status_completude = statusCompletude;
 
       if (Object.keys(matrizUpdates).length > 0) {
-        const { error: matrizErr } = await (supabase as any)
+        const { data: updated, error: matrizErr } = await (supabase as any)
           .from('curso_matriz')
           .update(matrizUpdates)
           .eq('id', targetMatrizId)
-          .eq('escola_id', resolvedEscolaId);
-        if (matrizErr) return NextResponse.json({ ok: false, error: matrizErr.message }, { status: 400 });
+          .eq('escola_id', resolvedEscolaId).select('id').maybeSingle();
+        if (matrizErr || !updated) return NextResponse.json({ ok: false, error: 'Não foi possível actualizar a disciplina. Reveja o currículo.' }, { status: 409 });
       }
     }
 
@@ -257,14 +271,16 @@ export async function DELETE(
   const resolvedEscolaId = authz.resolvedEscolaId;
 
   try {
-    const { data: cmRow } = await (supabase as any)
+    const { data: cmRow, error: cmError } = await (supabase as any)
       .from('curso_matriz')
       .select('id, disciplina_id, classe_id, curso_id, curso_curriculo_id, curriculo:curso_curriculos(status,ano_letivo_id)')
       .eq('escola_id', resolvedEscolaId)
       .eq('id', disciplinaId)
       .maybeSingle();
 
+    if (cmError) return NextResponse.json({ ok: false, error: 'Não foi possível consultar a disciplina.' }, { status: 503 });
     if (cmRow?.id) {
+      if (cmRow.curriculo?.status === 'archived') return NextResponse.json({ ok: false, error: 'Este currículo está arquivado.' }, { status: 409 });
       let targetDeleteId = cmRow.id;
 
       if (cmRow?.curriculo?.status === 'published' || !cmRow?.curso_curriculo_id) {
@@ -309,37 +325,23 @@ export async function DELETE(
         }
       }
 
-      const { error } = await (supabase as any)
+      const { data: deleted, error } = await (supabase as any)
         .from('curso_matriz')
         .delete()
         .eq('id', targetDeleteId)
-        .eq('escola_id', resolvedEscolaId);
+        .eq('escola_id', resolvedEscolaId).select('id').maybeSingle();
+      if (!deleted && !error) return NextResponse.json({ ok: false, error: 'A disciplina mudou. Actualize o currículo.' }, { status: 409 });
       if (error) {
         return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
       }
       return NextResponse.json({ ok: true });
     }
 
-    const { data: links } = await (supabase as any)
-      .from('curso_matriz')
-      .select('id, curriculo:curso_curriculos(status)')
-      .eq('escola_id', resolvedEscolaId)
-      .eq('disciplina_id', disciplinaId)
-      .limit(25);
-
-    if ((links || []).length > 0) {
-      return NextResponse.json({ ok: false, error: 'Disciplina vinculada a currículos ativos.' }, { status: 409 });
-    }
-
-    const { error } = await (supabase as any)
-      .from('disciplinas_catalogo')
-      .delete()
-      .eq('id', disciplinaId)
-      .eq('escola_id', resolvedEscolaId);
-    if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-    }
-    return NextResponse.json({ ok: true });
+    // Catalogue deletion is not a class curriculum operation. Other consumers
+    // (historic grades, equivalences, timetable and evaluation inheritance)
+    // can reference a catalogue identity without a matrix row visible here.
+    return NextResponse.json({ ok: false, code: 'DISCIPLINA_CATALOGO_PARTILHADO',
+      error: 'Seleccione a disciplina na classe para a remover do currículo.' }, { status: 409 });
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Erro inesperado';
     return NextResponse.json({ ok: false, error: msg }, { status: 500 });

@@ -1,3 +1,5 @@
+import { Readable } from "node:stream"
+import { renderNativePauta, useNativeProcessor } from "../runtime/native-processor-client"
 import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import { renderToBuffer, renderToStream, type DocumentProps } from "@react-pdf/renderer"
 import type { SupabaseClient } from "@supabase/supabase-js"
@@ -253,11 +255,13 @@ export async function buildPautaGeralPayload({
 }
 
 export async function renderPautaGeralStream(payload: PautaGeralPayload) {
+  if (useNativeProcessor()) return Readable.from([await renderNativePauta("pauta-geral", payload)])
   const element = createElement(PautaGeralV1, payload) as unknown as ReactElement<DocumentProps>
   return renderToStream(element)
 }
 
 export async function renderPautaGeralBuffer(payload: PautaGeralPayload) {
+  if (useNativeProcessor()) return renderNativePauta("pauta-geral", payload)
   const element = createElement(PautaGeralV1, payload) as unknown as ReactElement<DocumentProps>
   return renderToBuffer(element)
 }

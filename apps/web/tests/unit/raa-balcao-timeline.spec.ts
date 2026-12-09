@@ -43,7 +43,7 @@ test("past scheduled dates do not constitute proof of a completed exam", () => {
   assert.equal(ended.exames, "sem_sessao");
   assert.equal(ended.pautaFinalPublicada, false);
 });
-test("only successful published third-trimester PDF counts as final pauta", () => {
+test("only a successful annual PDF in the final period counts as final pauta", () => {
   const wrongPeriod = summarizeRaaBalcaoTimeline({
     ...base, hoje: "2027-08-01",
     pautas: [{ status: "SUCCESS", pdf_path: "pauta.pdf", periodo_letivo_id: "p2" }],
@@ -54,11 +54,13 @@ test("only successful published third-trimester PDF counts as final pauta", () =
   });
   const published = summarizeRaaBalcaoTimeline({
     ...base, hoje: "2027-08-01",
-    pautas: [{ status: "SUCCESS", pdf_path: "pauta.pdf", periodo_letivo_id: "p3" }],
+    pautas: [{ tipo:"anual",status: "SUCCESS", pdf_path: "pauta.pdf", periodo_letivo_id: "p3",generated_at:"2020-07-16T08:00:00Z",updated_at:"2020-07-16T09:00:00Z" }],
   });
   assert.equal(wrongPeriod.pautaFinalPublicada, false);
   assert.equal(draft.pautaFinalPublicada, false);
   assert.equal(published.pautaFinalPublicada, true);
+  const quarterly=summarizeRaaBalcaoTimeline({...base,hoje:"2027-08-01",pautas:[{tipo:"trimestral",status:"SUCCESS",pdf_path:"p3.pdf",periodo_letivo_id:"p3",generated_at:"2020-07-16T08:00:00Z",updated_at:"2020-07-16T09:00:00Z"}]});
+  assert.equal(quarterly.pautaFinalPublicada,false);
 });
 test("exam grade evidence is distinct from a published official pauta", () => {
   const result = summarizeRaaBalcaoTimeline({
@@ -198,7 +200,7 @@ test("next action follows the official date only when academic decision is pendi
 test("published pauta triggers verification, while unknown period asks to check dates", () => {
   const published = summarizeRaaBalcaoTimeline({
     ...base, hoje: "2027-07-17",
-    pautas: [{ status: "SUCCESS", pdf_path: "final.pdf", periodo_letivo_id: "p3" }],
+    pautas: [{ tipo:"anual",status: "SUCCESS", pdf_path: "final.pdf", periodo_letivo_id: "p3",generated_at:"2020-07-16T08:00:00Z",updated_at:"2020-07-16T09:00:00Z" }],
   });
   const unknown = summarizeRaaBalcaoTimeline({ ...base, hoje: "2027-07-17", periodos: [] });
   assert.match(nextAcademicActionForBalcao("ACADEMIC_PENDING", published).message ?? "", /Pauta publicada/);

@@ -14,9 +14,10 @@ const Body = z.object({
   professor_id: z.string().uuid().optional(),
   professor_user_id: z.string().uuid().optional(),
   replace_existing: z.boolean().optional(),
+  proposal_year_id: z.string().uuid().optional(),
   horarios: z.any().optional(),
   planejamento: z.any().optional(),
-}).refine((d) => !!(d.professor_id || d.professor_user_id), {
+}).refine(d=>!d.proposal_year_id||(!d.replace_existing&&d.horarios==null&&d.planejamento==null),{message:'A proposta não permite substituição ou alteração de horários.'}).refine((d) => !!(d.professor_id || d.professor_user_id), {
   message: 'Informe professor_id ou professor_user_id',
 }).refine((d) => !!(d.curso_matriz_id || d.disciplina_id), {
   message: 'Informe curso_matriz_id',
@@ -173,8 +174,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
     }
 
     const { data: rpcRows, error: rpcErr } = await (supabase as any).rpc(
-      'assign_professor_turma_disciplina_atomic',
-      {
+      body.proposal_year_id ? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic',
+      body.proposal_year_id ? {p_escola_id:escolaId,p_year:body.proposal_year_id,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId} : {
         p_escola_id: escolaId,
         p_turma_id: turmaId,
         p_curso_matriz_id: cursoMatrizId,
@@ -187,6 +188,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
     if (rpcErr) {
       const msg = rpcErr.message || 'Falha ao atribuir professor'
       const status =
+        (rpcErr.code==='40001' || rpcErr.code==='PT409') ? 409 : rpcErr.code==='42501' ? 403 :
         msg.includes('NOT_FOUND')
           ? 404
           : msg.includes('SKILL_MISMATCH') || msg.includes('TURNO_MISMATCH') || msg.includes('QUADRO_CONFLICT') || msg.includes('ALREADY_ASSIGNED') || msg.includes('ANO_INCOMPATIVEL') || msg.includes('ANO_INATIVO')
@@ -199,7 +201,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }>;
         rpc_code: rpcErr.code,
         professor_id: professorId,
       })
-      const errorMessage = msg.includes('QUADRO_CONFLICT')
+      const errorMessage = msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
         ? 'O professor já está ocupado nesse horário noutra disciplina ou turma.'
         : msg.includes('ALREADY_ASSIGNED')
           ? 'O professor actual mudou. Actualize a turma antes de continuar.'

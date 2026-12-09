@@ -64,3 +64,28 @@ COMMIT;
 INSERT INTO public.avaliacoes(id,escola_id,turma_disciplina_id,periodo_letivo_id,ano_letivo,trimestre,nome,tipo,peso,nota_max)
 VALUES(sync_fixture_id(600),sync_fixture_id(1),sync_fixture_id(220),sync_fixture_id(511),2026,1,'MAC','MAC',1,20);
 INSERT INTO public.notas(avaliacao_id,valor) VALUES(sync_fixture_id(600),15);
+
+-- Model the effective attendance identity (aulas.id, turma_disciplina_id and
+-- frequencias.aula_id ON DELETE CASCADE), not a made-up direct offering FK.
+-- The exact hosted schema has no aula -> turma_disciplina FK, so assert the
+-- join independently: preserved orphan rows must not pass this test.
+CREATE TABLE public.aulas(
+ id uuid PRIMARY KEY,escola_id uuid NOT NULL,turma_disciplina_id uuid NOT NULL,
+ data date NOT NULL,conteudo text,professor_id uuid,status text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.frequencias(
+ id uuid PRIMARY KEY,matricula_id uuid NOT NULL,routine_id uuid,curso_oferta_id uuid,
+ data date NOT NULL,status text NOT NULL,escola_id uuid NOT NULL,
+ aula_id uuid REFERENCES public.aulas(id) ON DELETE CASCADE,observacao text,periodo_letivo_id uuid,
+ UNIQUE(escola_id,matricula_id,data,aula_id));
+INSERT INTO public.aulas(id,escola_id,turma_disciplina_id,data,conteudo,professor_id,status)
+VALUES(sync_fixture_id(610),sync_fixture_id(1),sync_fixture_id(220),DATE '2026-10-12','Aula anterior',sync_fixture_id(90),'finalizada'),
+(sync_fixture_id(611),sync_fixture_id(2),sync_fixture_id(223),DATE '2026-10-12','Outra escola',sync_fixture_id(93),'finalizada');
+INSERT INTO public.frequencias(id,matricula_id,data,status,escola_id,aula_id,observacao,periodo_letivo_id)
+VALUES(sync_fixture_id(620),sync_fixture_id(630),DATE '2026-10-12','presente',sync_fixture_id(1),sync_fixture_id(610),'Registo anterior',sync_fixture_id(511)),
+(sync_fixture_id(621),sync_fixture_id(631),DATE '2026-10-12','falta',sync_fixture_id(1),sync_fixture_id(610),'Justificação pendente',sync_fixture_id(511)),
+(sync_fixture_id(622),sync_fixture_id(632),DATE '2026-10-12','presente',sync_fixture_id(2),sync_fixture_id(611),'Outra escola',NULL);
+-- Keep a complete byte-for-byte snapshot independent of the publication role.
+CREATE TABLE internal.joint_attendance_snapshot AS
+ SELECT a.id aula_id,to_jsonb(a) aula,to_jsonb(f) frequencia
+ FROM public.aulas a JOIN public.frequencias f ON f.aula_id=a.id AND f.escola_id=a.escola_id;

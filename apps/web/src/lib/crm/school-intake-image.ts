@@ -1,16 +1,15 @@
-import sharp from "sharp";
-
-export const MAX_LOGO_BYTES=2*1024*1024;
-const mimeFormats: Record<string,string>={"image/png":"png","image/jpeg":"jpeg","image/webp":"webp"};
-
-export async function normalizeIntakeLogo(file:File) {
-  if(!Object.prototype.hasOwnProperty.call(mimeFormats,file.type)||file.size===0||file.size>MAX_LOGO_BYTES) throw new Error("Use uma imagem PNG, JPG ou WebP até 2 MB.");
+import { nativeProcessorRequest, useNativeProcessor, NATIVE_LOGO_LIMIT } from "../runtime/native-processor-client";
+export const MAX_LOGO_BYTES = NATIVE_LOGO_LIMIT;
+export async function normalizeIntakeLogo(file: File) {
+  if (!["image/png","image/jpeg","image/webp"].includes(file.type) || !file.size || file.size > MAX_LOGO_BYTES) throw new Error("Use uma imagem PNG, JPG ou WebP até 2 MB.");
+  if (!useNativeProcessor()) {
+    const { normalizeIntakeLogoNative } = await import("./school-intake-image-native");
+    return normalizeIntakeLogoNative(file);
+  }
   try {
-    const image=sharp(Buffer.from(await file.arrayBuffer()),{limitInputPixels:16_000_000,failOn:"warning"});
-    const metadata=await image.metadata();
-    if(metadata.format!==mimeFormats[file.type]||(metadata.pages??1)>1) throw Error("Formato inválido");
-    const bytes=await image.rotate().resize(1024,1024,{fit:"inside",withoutEnlargement:true}).png({compressionLevel:9,palette:true,quality:90}).toBuffer();
-    if(bytes.length>MAX_LOGO_BYTES)throw Error("Imagem demasiado grande");
+    const result = await nativeProcessorRequest("logo", file, file.type, MAX_LOGO_BYTES);
+    const bytes = Buffer.from(result.bytes);
+    if (result.contentType !== "image/png" || bytes.subarray(0,8).toString("hex") !== "89504e470d0a1a0a") throw new Error("Invalid processor response");
     return bytes;
   } catch { throw new Error("Não foi possível ler a imagem. Escolha outro logótipo."); }
 }

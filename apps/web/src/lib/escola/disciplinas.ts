@@ -21,12 +21,25 @@ export async function authorizeEscolaAction(
   return allowed ? { allowed: true } : { allowed: false, reason: "Sem permissão" };
 }
 
-export function authorizeDisciplinaManage(
+// Match the live curriculum writers. Do not authorize from a profile alias
+// or grant an institutional title the permissions of a full administrator.
+const CURRICULUM_WRITE_ROLES = [
+  "admin_escola", "admin", "admin_financeiro", "admin_secretaria",
+  "diretor", "super_admin", "global_admin",
+];
+
+export async function authorizeDisciplinaManage(
   s: Client,
   escolaId: string,
   userId: string
-) {
-  return authorizePedagogicalManage(s, escolaId, userId);
+): Promise<{ allowed: boolean; reason?: string }> {
+  if (!userId || !escolaId) return { allowed: false, reason: "Sem permissão" };
+  const { data, error } = await (s as any).rpc("user_has_role_in_school", {
+    p_escola_id: escolaId,
+    p_roles: CURRICULUM_WRITE_ROLES,
+  });
+  const allowed = !error && data === true;
+  return { allowed, reason: allowed ? undefined : "Sem permissão para gerir o currículo" };
 }
 
 /**

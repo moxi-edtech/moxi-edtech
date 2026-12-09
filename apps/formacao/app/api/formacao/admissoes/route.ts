@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { verifyAdmissionsTurnstile } from "@/lib/admissions-turnstile";
 import { supabaseServer } from "@/lib/supabaseServer";
 import type { FormacaoSupabaseClient } from "@/lib/db-types";
 import { sendMail, buildFormacaoCredentialsEmail } from "@/lib/mailer";
@@ -75,22 +76,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "via inválida" }, { status: 400 });
   }
 
-  // 1. Verificação de Captcha (Turnstile)
-  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY || "1x0000000000000000000000000000000AA"; // Secret de teste
-  if (captchaToken) {
-    const formData = new FormData();
-    formData.append("secret", turnstileSecret);
-    formData.append("response", captchaToken);
-
-    const result = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-      body: formData,
-      method: "POST",
-    });
-
-    const outcome = await result.json();
-    if (!outcome.success) {
-      return NextResponse.json({ ok: false, error: "Falha na verificação de segurança (Captcha)." }, { status: 403 });
-    }
+  // Verify every enrollment before any Auth or database operation.
+  const captcha = await verifyAdmissionsTurnstile(captchaToken, {
+    production: process.env.NODE_ENV === "production",
+    secret: process.env.TURNSTILE_SECRET_KEY,
+  });
+  if (!captcha.ok) {
+    return NextResponse.json(
+      { ok: false, error: captcha.status === 503 ? "Inscrições temporariamente indisponíveis." : "Falha na verificação de segurança. Tente novamente." },
+      { status: captcha.status },
+    );
   }
 
   if (!centroSlug || !cohortRef || !nome || !biNumero) {

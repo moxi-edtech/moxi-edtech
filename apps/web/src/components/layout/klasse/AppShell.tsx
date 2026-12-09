@@ -20,6 +20,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 import { PLAN_NAMES, type PlanTier } from "@/config/plans";
 import { createClient } from "@/lib/supabaseClient";
+import { setSetupStateAuthScope } from "@/lib/setupStateClient";
+import { invalidateFinanceiroTabelasCache } from "@/lib/financeiroTabelasClient";
 import { fetchEscolaInfo } from "@/lib/escolaInfoClient";
 import AcademicContextBanner from "@/components/academic/AcademicContextBanner";
 import { supportsAcademicContext } from "@/lib/academic-year/navigation";
@@ -315,6 +317,8 @@ export default function AppShell({
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
         if (cancelled) return;
+        const scope = session?.user ? JSON.stringify([session.user.id, session.user.app_metadata?.escola_id ?? null, session.user.app_metadata?.role ?? null]) : null;
+        if (setSetupStateAuthScope(scope, event === "USER_UPDATED")) invalidateFinanceiroTabelasCache();
         if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") {
           authVersion += 1;
           setUserScope(session?.user.id ?? null);

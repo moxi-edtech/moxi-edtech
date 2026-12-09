@@ -125,3 +125,21 @@ test("teacher portal depends on registration and follows the primary tasks", asy
   assert.deepEqual(pending.map(b=>b.code),["TEAM_TEACHERS_MISSING","FINANCE_START_PENDING","PORTAL_PROFESSOR_BLOCKED"]);
   assert.equal(pending[1].detail,"23 matrículas aguardam confirmação");
 });
+
+test("ongoing assessments never count towards configuration or onboarding readiness",async()=>{
+ const {schoolStatusFindings}=await import("../../src/lib/setupStateContract");
+ const badges={ano_letivo_ok:true,periodos_ok:true,avaliacao_ok:true,curriculo_published_ok:true,turmas_ok:true};
+ const event={code:"ASSESSMENT_REALIZATION_PENDING",severity:"medium",title:"Realização por confirmar"};
+ const base={ok:true,summary:{operational_ok:true}};
+ const before=schoolStatusFindings(badges,[],base);
+ const after=schoolStatusFindings(badges,[],{...base,resolution:{session_id:"active",active:true,prices:[],academic_followups:[event]}});
+ assert.equal(setupProgressFromBadges(badges),100);
+ assert.equal(isSchoolOperational(base),true);
+ assert.deepEqual(before.pending,after.pending);
+ assert.deepEqual(after.pending,[]);
+ assert.deepEqual(after.advisory,[]);
+ assert.deepEqual(after.academic,[event]);
+ const legacy=schoolStatusFindings(badges,[],{...base,blockers:[event]});
+ assert.deepEqual(legacy.pending,[]);
+ assert.deepEqual(legacy.academic,[event]);
+});
