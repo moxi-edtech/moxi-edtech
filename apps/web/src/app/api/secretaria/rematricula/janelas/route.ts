@@ -365,7 +365,11 @@ export async function PATCH(req: Request) {
       .eq("id", parsed.data.id)
       .eq("escola_id", access.escolaId);
     // Use the version supplied by the editor or the version read in this request.
-    update = update.eq("updated_at", parsed.data.expected_updated_at ?? existingWindow.updated_at);
+    if (parsed.data.expected_updated_at) {
+      update = update.eq("updated_at", parsed.data.expected_updated_at);
+    } else {
+      update = update.eq("updated_at", existingWindow.updated_at);
+    }
     const { data, error } = await update
       .select("id, escola_id, ano_letivo, data_inicio, data_fim, ativa, observacao, created_at, updated_at")
       .maybeSingle();
