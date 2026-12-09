@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { buildPortalHref } from "@/lib/navigation";
 import { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2, Loader2, Sparkles, TriangleAlert } from "lucide-react";
 
@@ -24,15 +25,16 @@ const items = [
   ["intake_window_open", "Inscrições e rematrículas abertas"],
 ] as const;
 
-export function NextYearFlowCard({ href }: { href: (path: string) => string }) {
+export function NextYearFlowCard({ escolaParam }: { escolaParam: string | null }) {
   const [state, setState] = useState<FlowState | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     fetch("/api/secretaria/operacoes-academicas/proximo-ano", { cache: "no-store" })
-      .then((response) => response.json())
+      .then((response) => response.ok ? response.json() : null)
       .then((json) => { if (!cancelled && json?.ok) setState(json); })
+      .catch(() => { if (!cancelled) setState(null); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
@@ -54,7 +56,7 @@ export function NextYearFlowCard({ href }: { href: (path: string) => string }) {
           <h2 className="text-lg font-bold text-foreground">{state.next_year ? `Prepare ${state.next_year} sem saltos` : "Prepare o próximo ano sem saltos"}</h2>
           <p className="mt-1 text-xs text-muted-foreground">O sistema encontrou o próximo passo mais importante para a escola.</p>
         </div>
-        <Link href={href(action.href)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-xs font-bold text-klasse-gold-900 hover:brightness-95">{action.label}<ArrowRight className="h-4 w-4" /></Link>
+        <Link href={buildPortalHref(escolaParam, action.href)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-xs font-bold text-klasse-gold-900 hover:brightness-95">{action.label}<ArrowRight className="h-4 w-4" /></Link>
       </div>
       <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {items.map(([key, label]) => {
