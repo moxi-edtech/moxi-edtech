@@ -187,7 +187,7 @@ export default function AppShell({
   };
   const closeReceivingModal = () => {
     if (receivingCloseGuard.current?.()) { setReceivingCloseWarning(true); return; }
-    setReceivingCloseWarning(false); setReceivingModal(null);
+    setReceivingCloseWarning(false); setReceivingModal(null); resumeInbox();
   };
   const actionPortal = !staleDirectionScope && !safePathname.includes("/print") &&
     (navRole === "admin" || navRole === "operacoes" || navRole === "secretaria" || navRole === "financeiro") ? navRole : null;
@@ -199,10 +199,11 @@ export default function AppShell({
   const inboxTrigger = useRef<HTMLButtonElement>(null);
   const [inbox, setInbox] = useState<{ scope: string; escolaId: string; userId: string } | null>(null);
   const activeInbox = inbox && inbox.scope === academic.scope ? inbox : null;
+  const [inboxReturn, setInboxReturn] = useState<typeof inbox>(null);
   const [documentScope, setDocumentScope] = useState<{ scope: string; escolaId: string; userId: string; requestId: string; page: number } | null>(null);
   const activeDocument = documentScope && documentScope.scope === academic.scope && !academic.forbidden ? documentScope : null;
   useEffect(() => { setDocumentScope(null); }, [academic.scope]);
-  useEffect(() => { setInbox(null); }, [academic.scope]);
+  useEffect(() => { setInbox(null); setInboxReturn(null); }, [academic.scope]);
   const activeAcademicModal = academicModal && academicModal.scope === academic.scope && !academic.forbidden && academic.counts?.academicAuthorized !== false ? academicModal : null;
   useEffect(() => { setAcademicModal(null); }, [academic.scope]);
 
@@ -218,12 +219,18 @@ export default function AppShell({
     if (!academic.scope || !school || !userScope || activeReceivingModal || activeAcademicModal || activeExamModal || activeDocument) return;
     setInbox({ scope: academic.scope, escolaId: school, userId: userScope });
   }
+  function resumeInbox() {
+    academic.refresh();
+    if (inboxReturn && inboxReturn.scope === academic.scope) setInbox(inboxReturn);
+    setInboxReturn(null);
+  }
   function openApprovalDomain(kind: ApprovalKind, item?: ApprovalItem) {
     if (!activeInbox || !actionPortal || !navEscolaId) return;
     const scope = activeInbox;
     setInbox(null);
+    setInboxReturn(kind === "fechos" || (kind === "documentos" && !item) ? null : scope);
     if (kind === "recebimentos") {
-      if (!openReceivingModal(item?.id)) setInbox(scope);
+      if (!openReceivingModal(item?.id)) { setInbox(scope); setInboxReturn(null); }
     } else if (kind === "reabertura" || kind === "planos") {
       setAcademicModal({ ...scope, kind, requestId: item?.id });
     } else if (kind === "provas") {
@@ -531,7 +538,7 @@ export default function AppShell({
             escolaId={escolaIdFromSession}
             escolaParam={navEscolaId}
             portal={navRole ?? undefined}
-            onOpenReceivings={showReceivingBadge ? () => openReceivingModal() : undefined}
+            onOpenReceivings={showReceivingBadge ? () => { if (activeInbox || activeAcademicModal || activeExamModal || activeDocument) return false; return openReceivingModal(); } : undefined}
           />
           <Suspense fallback={null}>
             <AcademicContextBanner />
@@ -561,16 +568,16 @@ export default function AppShell({
       <ModalShell open={Boolean(activeAcademicModal)} size="wide"
         title={activeAcademicModal?.kind === "planos" ? "Revisão de planos de aula" : "Reabertura de notas"}
         description={activeAcademicModal?.kind === "planos" ? "Aprovar ou devolver planos submetidos." : "Pedidos de professores a aguardar decisão."}
-        onClose={() => { setAcademicModal(null); academic.refresh(); }}
+        onClose={() => { setAcademicModal(null); resumeInbox(); }}
         onRestoreFocus={() => inboxTrigger.current?.focus({ preventScroll: true })}>
         {activeAcademicModal && (activeAcademicModal.kind === "reabertura"
           ? <ReaberturaWorkspace key={activeAcademicModal.scope + ":" + activeAcademicModal.requestId} escolaId={activeAcademicModal.escolaId} userId={activeAcademicModal.userId} requestId={activeAcademicModal.requestId} />
           : <PlanosWorkspace key={activeAcademicModal.scope + ":" + activeAcademicModal.requestId} escolaId={activeAcademicModal.escolaId} userId={activeAcademicModal.userId} requestId={activeAcademicModal.requestId} pendingOnly />)}
       </ModalShell>
-      <ModalShell open={Boolean(activeDocument)} size="wide" title="Analisar documento" onClose={() => { setDocumentScope(null); academic.refresh(); }} onRestoreFocus={() => inboxTrigger.current?.focus({ preventScroll: true })}>
+      <ModalShell open={Boolean(activeDocument)} size="wide" title="Analisar documento" onClose={() => { setDocumentScope(null); resumeInbox(); }} onRestoreFocus={() => inboxTrigger.current?.focus({ preventScroll: true })}>
         {activeDocument && <DocumentReview key={activeDocument.scope + ":" + activeDocument.requestId} escolaId={activeDocument.escolaId} userId={activeDocument.userId} requestId={activeDocument.requestId} initialPage={activeDocument.page} />}
       </ModalShell>
-      {activeExamModal && <ProvasReviewModal key={activeExamModal.scope + ":" + activeExamModal.requestId} escolaId={activeExamModal.escolaId} initialReview requestId={activeExamModal.requestId} onClose={() => { setExamScope(null); academic.refresh(); }} />}
+      {activeExamModal && <ProvasReviewModal key={activeExamModal.scope + ":" + activeExamModal.requestId} escolaId={activeExamModal.escolaId} initialReview requestId={activeExamModal.requestId} onClose={() => { setExamScope(null); resumeInbox(); }} />}
       {mobileNav ? <div className="md:hidden">{mobileNav}</div> : null}
       {aiWidgetSchoolId && navEscolaId && (
         <AiChatWidget
