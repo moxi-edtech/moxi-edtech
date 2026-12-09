@@ -14,6 +14,7 @@ APPS = {
     "web": ("klasse-app", ["app.klasse.ao"]),
     "landing": ("klasse-landing", ["klasse.ao", "www.klasse.ao"]),
 }
+BUILD_TARGETS = {**APPS, "formacao": ("klasse-formacao", ["formacao.klasse.ao"])}
 REQUIRED_BINDINGS = {
     "auth": {"SUPABASE_URL", "SUPABASE_ANON_KEY", "AUTH_ADMIN_JOB_TOKEN", "KLASSE_SESSION_HANDOFF_SECRET", "KLASSE_CONTEXT_COOKIE_SECRET"},
     "web": {"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "CRON_SECRET", "KLASSE_SESSION_HANDOFF_SECRET", "KLASSE_CONTEXT_COOKIE_SECRET"},
@@ -24,14 +25,14 @@ PROJECT = "wjtifcpxxxotsbmvbgoq.supabase.co"
 ROOT = Path(__file__).resolve().parents[2]
 
 def check(app):
-    worker, domains = APPS[app]
+    worker, domains = BUILD_TARGETS[app]
     output = ROOT / "apps" / app / ".cloudflare/output/v1/workers/default"
     cfg = json.loads((output / "worker.config.json").read_text())
     if (cfg["name"] != worker or sorted(cfg.get("domains", [])) != sorted(domains)
         or cfg.get("workersDev") is not False or cfg.get("previewUrls") is not False
         or "nodejs_compat" not in cfg.get("compatibilityFlags", [])):
         raise RuntimeError("Unexpected build target: " + app)
-    if app == "web" and any((output / "bundle").rglob("*.map")):
+    if app in {"web", "formacao"} and any((output / "bundle").rglob("*.map")):
         raise RuntimeError("Production source maps exceed the upload budget")
     print("Build target verified:", worker, flush=True)
 

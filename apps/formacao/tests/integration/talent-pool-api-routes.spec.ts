@@ -8,7 +8,7 @@ import {
   parseCandidatesQuery,
 } from "../../lib/talent-pool/routes-contract";
 
-const repoRoot = path.resolve(__dirname, "..", "..");
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 test("empresa-status contract: fallback de profile quando não existe registo", () => {
   const profile = buildEmpresaStatusProfile(null, "user-123");

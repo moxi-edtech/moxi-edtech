@@ -30,16 +30,19 @@ jobs:
           node-version: 24.21.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Typecheck Auth, Web and Landing
+      - name: Typecheck all four applications
         run: |
           pnpm -C apps/auth typecheck
           pnpm -C apps/web typecheck
           pnpm -C apps/landing typecheck
+          pnpm -C apps/formacao typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=6144
       - name: Security, session and finance contracts
         run: |
           pnpm -C apps/auth test:unit
+          pnpm -C apps/formacao test:unit
+          pnpm -C apps/formacao test:integration
           cd apps/web
           node --test --import tsx tests/unit/auth-cookie-session-contract.spec.ts tests/unit/auth-idle-session-policy.spec.ts tests/unit/auth-refresh-recovery.spec.ts tests/unit/auth-revoked-session-integration.spec.ts tests/unit/security-legacy-tenant-routes-20261121.spec.ts tests/unit/fiscal-engine-deterministico.spec.ts tests/unit/curricular-pauta-render.spec.ts tests/unit/saas-billing-bank-details.spec.ts
       - run: python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_release.py'
@@ -51,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [auth, web, landing]
+        app: [auth, web, landing, formacao]
     steps:
       - uses: actions/checkout@v4
         with:
