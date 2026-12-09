@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 99 previously reviewed migrations + the SHA256-pinned admission checkout migration.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 100);
+  // 101 main approvals plus the two exact PR #633 migrations.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 103);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -748,6 +748,16 @@ test("Admission checkout is exactly pinned, fiscal freeze and write boundaries r
   }
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nSELECT public.agt_activate();").some(x => x.includes("Fiscal/AGT activation")));
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280128000501_unreviewed.sql"])[0], /Unapproved database migration/);
+});
+
+test("Student access incremental migration is hash-pinned without weakening fiscal scope", () => {
+  const path = "supabase/migrations/20280129063500_student_access_delivery_contract.sql";
+  const content = readFileSync(path, "utf8");
+  assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has(path.split("/").at(-1)));
+  assert.deepEqual(checkFiscalAndSchemaScope([path]), []);
+  assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n-- drift").some(x => x.includes("Student access migration differs")));
+  assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nUPDATE public.pagamentos SET valor_pago=0;").some(x => x.includes("cannot rewrite academic/financial records")));
+  assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nSELECT public.agt_activate();").some(x => x.includes("Fiscal/AGT activation")));
 });
 
 test("Operational settings and academic support are byte-pinned without fiscal exemptions",()=>{
