@@ -7,6 +7,7 @@ const POLL_MS = 120_000;
 type State = { scope: string; counts: AcademicActionCounts | null; denied: boolean; loading: boolean };
 type ContextValue = {
   managed: boolean;
+  school: string | null;
   scope: string | null;
   counts: AcademicActionCounts | null;
   denied: boolean;
@@ -30,6 +31,7 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
     let retryAfter = 0;
     let failures = 0;
     let last = 0;
+    let decisionTimer: number | null = null;
     const endpoint = "/api/portal-actions/academic?" + academicDecisionQuery(school, actor).toString();
     const load = async (force = false) => {
       const now = Date.now();
@@ -42,7 +44,8 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
       const deadline = window.setTimeout(() => controller.abort(), 15_000);
       try {
         const response = await fetch(endpoint, { cache: "no-store", signal: controller.signal });
-        if (disposed || controller.signal.aborted) return;
+        if (disposed) return;
+        if (controller.signal.aborted) throw new Error("UNAVAILABLE");
         if (response.status === 401 || response.status === 403) {
           retryAfter = Date.now() + 300_000;
           setState({ scope, counts: null, denied: true, loading: false });
@@ -53,7 +56,8 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
             typeof payload.escolaId !== "string" ||
             !(payload.reabertura === null || isActionCount(payload.reabertura)) ||
             !(payload.planos === null || isActionCount(payload.planos))) throw new Error("UNAVAILABLE");
-        if (disposed || controller.signal.aborted) return;
+        if (disposed) return;
+        if (controller.signal.aborted) throw new Error("UNAVAILABLE");
         failures = 0;
         retryAfter = 0;
         setState({ scope, counts: { escolaId: payload.escolaId, userId: actor, reabertura: payload.reabertura, planos: payload.planos }, denied: false, loading: false });
@@ -69,7 +73,10 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
       }
     };
     const onVisible = () => { if (document.visibilityState === "visible") void load(); };
-    const onDecision = () => void load(true);
+    const onDecision = () => {
+      if (decisionTimer !== null) window.clearTimeout(decisionTimer);
+      decisionTimer = window.setTimeout(() => { decisionTimer = null; void load(true); }, 250);
+    };
     refreshRef.current = onDecision;
     setState({ scope, counts: null, denied: false, loading: true });
     void load();
@@ -83,6 +90,7 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
       disposed = true;
       refreshRef.current = () => {};
       inFlight?.abort();
+      if (decisionTimer !== null) window.clearTimeout(decisionTimer);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
@@ -93,5 +101,5 @@ export function useAcademicActionSummary(school: string | null, actor: string | 
   }, [scope, school, actor]);
 
   const current = scope && state?.scope === scope ? state : null;
-  return { managed, scope, counts: current?.counts ?? null, denied: current?.denied ?? false, loading: managed && (!current || current.loading), refresh };
+  return { managed, school, scope, counts: current?.counts ?? null, denied: current?.denied ?? false, loading: managed && (!current || current.loading), refresh };
 }
