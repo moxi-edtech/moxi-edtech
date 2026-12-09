@@ -70,7 +70,7 @@ export default function ApprovalInbox({ escolaId, userId, portal, onOpen, onOpen
 
   return <section className="space-y-4" aria-busy={busy}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-sm font-semibold text-foreground">{snapshot ? total + " decisões por tratar" : "Decisões por tratar"}</p>
+      <p className="text-sm font-semibold text-foreground">{snapshot ? total + (snapshot.unavailable.length ? " decisões confirmadas" : " decisões por tratar") : "Decisões por tratar"}</p>
       <Button variant="outline" size="sm" type="button" disabled={busy} onClick={() => { setFilter("all"); void read(); }}><RefreshCw className="size-4"/> Actualizar</Button>
     </div>
     {snapshot && <div className="flex flex-wrap gap-2" aria-label="Filtrar decisões">
@@ -84,7 +84,7 @@ export default function ApprovalInbox({ escolaId, userId, portal, onOpen, onOpen
     {error && <p role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
     {!!snapshot?.unavailable.length && <p role="alert" className="text-sm text-muted-foreground">Não foi possível consultar: {snapshot.unavailable.map(k => APPROVAL_LABELS[k]).join(", ")}. Os restantes pedidos continuam disponíveis.</p>}
     {!busy && !error && snapshot && items.length === 0 && <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">Não existem decisões nesta selecção.</p>}
-    {!busy && <ul className="divide-y divide-border rounded-xl border border-border">
+    {!busy && items.length > 0 && <ul className="divide-y divide-border rounded-xl border border-border">
       {items.map(item => <li key={item.kind + ":" + item.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium text-muted-foreground">{APPROVAL_LABELS[item.kind]} · {formatted(item.requestedAt)}</p>
