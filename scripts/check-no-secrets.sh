@@ -112,6 +112,12 @@ while read -r commit; do
       # Same already-committed CI-only fixture in this workflow. Only the
       # literal PGURL placeholder line; nothing else in the file is exempt.
       fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/postgres[[:space:]]*$'
+    elif [[ "$path" == ".github/workflows/financeiro-reaplicar-preco.yml" ]]; then
+      fixture_allowlist='^[0-9]+:[[:space:]]*PGURL: postgresql://postgres:postgres@127\.0\.0\.1:5432/financeiro_repreco_test[[:space:]]*$'
+    elif [[ "$path" == "apps/web/tests/unit/council-minutes.spec.ts" ]]; then
+      fixture_allowlist='^[0-9]+:[[:space:]]*assert\.doesNotMatch\(route,/\\\.from\\\(\|service_role\|console\\\.log/\);[[:space:]]*$'
+    elif [[ "$path" == "apps/web/tests/unit/setup-teacher-proposals.spec.ts" ]]; then
+      fixture_allowlist='^[0-9]+:[[:space:]]*assert\.doesNotMatch\(preview,/service_role\|\\\.insert\\\(\|\\\.update\\\(/\);[[:space:]]*$'
     fi
     if git show "${commit}:${path}" | LC_ALL=C grep -nE "$SECRET_REGEX" | LC_ALL=C grep -Ev "$ALLOWLIST_REGEX" | LC_ALL=C grep -Ev "$fixture_allowlist" >"$tmpdir/current.txt"; then
       while read -r line; do
