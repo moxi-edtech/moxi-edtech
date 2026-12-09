@@ -23,7 +23,7 @@ const expected = {
   ],
   financeiro: [
     ["", "Dashboard"],
-    ["Operações", "Pagamentos", "Candidaturas"],
+    ["Operações", "Pagamentos"],
     ["Gestão financeira", "Tabelas", "Relatórios", "Fiscal & Compliance"],
     ["Gestão escolar", "Turmas & Alunos"],
     ["Académico", "Calendário escolar", "Reclassificação de Finalistas", "Pendências pós-virada"],
@@ -60,7 +60,7 @@ test("direction dashboard and shell use the same visible institutional title", (
 
 test("Matrículas exposes each canonical workflow once, preserving aliases for active navigation", () => {
   const menu = sidebarConfig.operacoes!.find(item => item.label === "Matrículas")!;
-  assert.deepEqual(menu.children?.map(item => item.label), ["Lista de matrículas", "Nova matrícula", "Rematrículas", "Janelas de rematrícula", "Pendências de reconciliação", "Candidaturas com pagamento"]);
+  assert.deepEqual(menu.children?.map(item => item.label), ["Lista de matrículas", "Nova matrícula", "Rematrículas", "Janelas de rematrícula", "Pendências de reconciliação"]);
   assert.ok(menu.activePrefixes?.includes("/escola/[escolaId]/operacoes/matriculas"));
   const secretary = sidebarConfig.secretaria!.flatMap(item => [item, ...(item.children ?? [])]);
   assert.equal(secretary.filter(item => item.href.endsWith("/secretaria/matriculas")).length, 0);

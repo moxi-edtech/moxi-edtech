@@ -14,6 +14,8 @@ export const revalidate = 0;
 type SearchParams = {
   vista?: "validar" | "historico";
   q?: string;
+  tipo?: string;
+  candidatura?: string;
   days?: string;
 };
 
@@ -70,7 +72,7 @@ export default async function RecebimentosPage({
               id: "validar",
               label: "Por validar",
               icon: <Clock3 className="h-4 w-4" />,
-              content: <FilaValidacaoPagamentos escolaId={escolaId} />,
+              content: <FilaValidacaoPagamentos escolaId={escolaId} initialEntity={filters.tipo==="matricula"?"matricula":undefined} initialCandidaturaId={filters.candidatura} />,
             },
             {
               id: "historico",

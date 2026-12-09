@@ -7,6 +7,7 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { revalidatePath } from "next/cache";
 import { receivingPeriodBounds, type ReceivingPeriodFilter } from "@/lib/financeiro/receiving-history";
 import type { Database, Json } from "~types/supabase";
+import { CANDIDATURE_RECEIVING_STATES, candidateReceivingRow, receivingPageWindow, interleaveReceivingPage, type ReceivingEntity, type UnifiedReceivingRow } from "@/lib/financeiro/receiving-candidature";
 
 export type PagamentoMetodo = Database["public"]["Enums"]["pagamento_metodo"];
 
@@ -304,4 +305,54 @@ export async function validarPagamentoAction(
     console.error("Erro na Action validarPagamentoAction:", error);
     return { success: false, error: getErrorMessage(error, "Erro ao validar pagamento.") };
   }
+}
+
+/** The shared validation workspace reads both canonical sources under the same tenant grant.
+ * Keep getPagamentosPendentes unchanged for legacy consumers that accept only payment IDs. */
+export async function getUnifiedReceivingQueue(escolaId: string, options: {page?:number; pageSize?:number; search?:string; entity?:ReceivingEntity; period?:ReceivingPeriodFilter; candidaturaId?:string} = {}) {
+  const supabase = await createClient();
+  const school = await requireFinanceiroAccess(supabase, escolaId);
+  const size = Math.max(1,Math.min(50,Number.isSafeInteger(options.pageSize)?options.pageSize!:10));
+  const page = Math.max(1,Math.min(10000,Number.isSafeInteger(options.page)?options.page!:1));
+  const entity = options.entity ?? "todos";
+  const candidateId = typeof options.candidaturaId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(options.candidaturaId) ? options.candidaturaId : null;
+  const includeManual = entity !== "matricula" && !candidateId;
+  const includeCandidates = entity === "todos" || entity === "matricula" || Boolean(candidateId);
+  const bounds = receivingPeriodBounds(options.period ?? {period:"all"});
+  const search = typeof options.search === "string" ? options.search.trim().slice(0,100).replace(/[^\p{L}\p{N} .-]/gu," ").trim() : "";
+  const db = supabase as any;
+  const manual = (head:boolean) => {
+    let q = db.from("vw_recebimentos_manuais_datas").select("*",{count:"exact",head}).eq("escola_id",school);
+    if(entity==="mensalidade"||entity==="servico") q=q.eq("tipo_entidade",entity);
+    if(bounds)q=q.gte("comprovativo_enviado_em",bounds.from).lt("comprovativo_enviado_em",bounds.toExclusive);
+    if(search)q=q.ilike("search_text","%"+search+"%");
+    return q;
+  };
+  const candidates = (head:boolean,filtered:boolean) => {
+    let q=db.from("candidaturas").select(head?"id":"id,nome_candidato,turma_preferencial_id,status,created_at,pagamento:dados_candidato->pagamento,cursos(nome)",{count:"exact",head})
+      .eq("escola_id",school).in("status",[...CANDIDATURE_RECEIVING_STATES]);
+    if(filtered) {
+      if(candidateId)q=q.eq("id",candidateId);
+      if(search)q=q.ilike("nome_candidato","%"+search+"%");
+      if(bounds)q=q.gte("dados_candidato->pagamento->>uploaded_at",bounds.from).lt("dados_candidato->pagamento->>uploaded_at",bounds.toExclusive);
+    }
+    return q;
+  };
+  const empty={count:0,error:null,data:[]};
+  const [manualCount,candidateCount,manualSummary,candidateSummary]=await Promise.all([
+    includeManual?manual(true):Promise.resolve(empty),
+    includeCandidates?candidates(true,true):Promise.resolve(empty),
+    db.from("vw_recebimentos_manuais_resumo").select("tipo_entidade,quantidade,total").eq("escola_id",school),
+    candidates(true,false),
+  ]);
+  if([manualCount,candidateCount,manualSummary,candidateSummary].some(r=>r.error))throw Error("Não foi possível consultar os recebimentos.");
+  const counts=[manualCount.count??0,candidateCount.count??0];
+  const window=receivingPageWindow(counts,(page-1)*size,size);
+  const [m,c]=await Promise.all([
+    window.sizes[0]!>0?manual(false).order("estado_operacional",{ascending:true}).order("created_at",{ascending:true}).order("pagamento_id",{ascending:true}).range(window.offsets[0]!,window.offsets[0]!+window.sizes[0]!-1):Promise.resolve(empty),
+    window.sizes[1]!>0?candidates(false,true).order("status",{ascending:true}).order("created_at",{ascending:true}).order("id",{ascending:true}).range(window.offsets[1]!,window.offsets[1]!+window.sizes[1]!-1):Promise.resolve(empty),
+  ]);
+  if(m.error||c.error)throw Error("Não foi possível consultar os recebimentos.");
+  const rows=interleaveReceivingPage<UnifiedReceivingRow>(window.order,[(m.data??[]) as UnifiedReceivingRow[],(c.data??[]).map((row:unknown)=>candidateReceivingRow(row,school,process.env.NEXT_PUBLIC_SUPABASE_URL??""))]);
+  return {rows,total:counts[0]!+counts[1]!,summary:[...(manualSummary.data??[]) as {tipo_entidade:string;quantidade:number;total:number}[],{tipo_entidade:"matricula",quantidade:candidateSummary.count??0,total:null}]};
 }

@@ -73,8 +73,8 @@ test("sidebar de Operações simplifica o Financeiro sem expor rotas legadas", (
         child.href === "/escola/[escolaId]/operacoes/financeiro/candidaturas" &&
         child.label === "Candidaturas com pagamento"
     ),
-    true,
-    "candidaturas com validação financeira devem permanecer em Matrículas"
+    false,
+    "candidaturas com validação financeira usam a fila de Recebimentos"
   );
 });
 

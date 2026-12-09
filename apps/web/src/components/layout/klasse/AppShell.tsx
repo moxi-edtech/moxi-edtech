@@ -180,7 +180,7 @@ export default function AppShell({
     if (receivingCloseGuard.current?.()) { setReceivingCloseWarning(true); return; }
     setReceivingCloseWarning(false); setReceivingModal(null);
   };
-  const receivingPath = navRole === "financeiro" ? "/financeiro/pagamentos" : navRole === "operacoes" ? "/operacoes/financeiro/recebimentos" : "/secretaria/recebimentos";
+  const receivingPath = navRole === "financeiro" ? "/financeiro/recebimentos" : navRole === "operacoes" ? "/operacoes/financeiro/recebimentos" : "/secretaria/recebimentos";
   const displayedEscolaNome = navEscolaId ? escolaNome : null;
   const displayedPlanoNome = navEscolaId ? planoNome : null;
 
@@ -389,7 +389,6 @@ export default function AppShell({
         }
 
         const badges: Record<string, string> = {};
-        if (json.candidaturasPendentes > 0) badges["/financeiro/candidaturas"] = String(Math.min(json.candidaturasPendentes, 99));
         if (json.cobrancasPendentes > 0) badges["/financeiro/radar"] = String(Math.min(json.cobrancasPendentes, 99));
 
         setFinanceBadges(badges);

@@ -69,7 +69,6 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/rematricula", label: "Rematrículas" },
         { href: "/escola/[escolaId]/operacoes/rematricula/janelas", label: "Janelas de rematrícula" },
         { href: "/escola/[escolaId]/operacoes/rematricula/reconciliacao", label: "Pendências de reconciliação", badge: "Resolver" },
-        { href: "/escola/[escolaId]/operacoes/financeiro/candidaturas", label: "Candidaturas com pagamento" },
       ],
     },
     {
@@ -384,14 +383,14 @@ export const sidebarConfig: SidebarConfig = {
       label: "Pagamentos",
       icon: "Wallet",
       children: [
-        { href: "/escola/[escolaId]/financeiro/pagamentos", label: "Lista" },
+        { href: "/escola/[escolaId]/financeiro/recebimentos", label: "Recebimentos" },
+        { href: "/escola/[escolaId]/financeiro/pagamentos", label: "Histórico de pagamentos" },
         { href: "/escola/[escolaId]/financeiro/cobrancas", label: "Cobranças" },
         { href: "/escola/[escolaId]/financeiro/fecho-diario", label: "Fecho diário" },
         { href: "/escola/[escolaId]/financeiro/conciliacao", label: "Conciliação" },
         { href: "/escola/[escolaId]/secretaria/rematricula/reconciliacao", label: "Pendências de reconciliação", badge: "Resolver" },
       ],
     },
-    { section: "Operações", href: "/escola/[escolaId]/financeiro/candidaturas", label: "Candidaturas", icon: "FileText" },
     {
       section: "Gestão financeira",
       href: "/escola/[escolaId]/financeiro/tabelas-mensalidade",
