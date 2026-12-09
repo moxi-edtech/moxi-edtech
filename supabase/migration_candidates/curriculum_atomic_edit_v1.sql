@@ -352,7 +352,9 @@ BEGIN
 END $body$;
 REVOKE ALL ON FUNCTION public.curriculo_atomic_edit_v1(uuid,uuid,uuid,uuid,uuid,uuid,integer,integer[],boolean,boolean,text,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer;
+-- Set the entrypoint ACL while the migration principal still owns it.
+-- Hosted postgres is a NOINHERIT member of the dedicated writer.
+GRANT EXECUTE ON FUNCTION public.curriculo_atomic_edit_v1(uuid,uuid,uuid,uuid,uuid,uuid,integer,integer[],boolean,boolean,text,text,jsonb) TO authenticated;
 ALTER FUNCTION public.curriculo_atomic_edit_v1(uuid,uuid,uuid,uuid,uuid,uuid,integer,integer[],boolean,boolean,text,text,jsonb) OWNER TO klasse_curriculum_writer;
 REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer;
-GRANT EXECUTE ON FUNCTION public.curriculo_atomic_edit_v1(uuid,uuid,uuid,uuid,uuid,uuid,integer,integer[],boolean,boolean,text,text,jsonb) TO authenticated;
 COMMIT;
