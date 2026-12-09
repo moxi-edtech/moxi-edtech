@@ -99,3 +99,19 @@ test("atomic candidate is one coherent transaction and checks exact canonical co
  assert.equal(expected,original);
  assert.equal(installed,original);
 });
+
+test("group exits are explicit, gated and share the atomic publication boundary",()=>{
+ const candidate=readFileSync("../../supabase/migration_candidates/curriculum_atomic_edit_v1.sql","utf8");
+ const api=readFileSync("src/app/api/escolas/[id]/disciplinas/atomic-edit/route.ts","utf8");
+ const choice=readFileSync("src/components/escola/settings/_components/CurricularChoiceEditor.tsx","utf8");
+ assert.match(candidate,/CURRICULAR_GROUP_EXIT_REQUIRED/);
+ assert.match(candidate,/CURRICULAR_GROUP_LIVE_REVIEW_REQUIRED/);
+ assert.match(candidate,/cardinality\(v_ids\)=1/);
+ assert.match(candidate,/v_count\+v_exit_count<>cardinality\(v_removed\)/);
+ assert.match(candidate,/v_exits->>m\.disciplina_id::text='remove'/);
+ assert.match(candidate,/v_group_result:=public\.curriculo_assign_cohort_group/);
+ assert.match(api,/exits:z\.record/);
+ assert.match(choice,/outgoing\.every/);
+ assert.match(choice,/Dissolver esta escolha/);
+ assert.match(page,/allowRemoval=\{atomicEditEnabled&&Boolean\(officialClass\)&&!selectedClassDraft\}/);
+});
