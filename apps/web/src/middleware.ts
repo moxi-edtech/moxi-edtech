@@ -22,6 +22,7 @@ import {
   type TenantType,
 } from '@moxi/tenant-sdk';
 import { getDefaultK12PortalPathForRole, isRoleAllowedForProduct } from '@/lib/permissions';
+import { isDirectorRole, isDirectorSchoolPath, directorDashboardPath } from '@/lib/institutional-access/director-routes';
 
 type AuthContext = Pick<DbAuthContext, 'userId' | 'role' | 'tenantId' | 'tenantType'> & {
   escolaId: string | null;
@@ -1085,6 +1086,30 @@ async function runMiddleware(request: NextRequest, response: NextResponse) {
           if (!tenant.escolaId || tenant.escolaId !== resolved.id) {
             return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
           }
+        }
+
+        // Director portal routes retain their existing public URL. Rewrite
+        // only the exact dashboard to the independently authorized server
+        // projection; never enter the generic legacy portal layout.
+        if (isDirectorRole(tenant.role) || (!isApi && (suffix === "/direccao" || suffix.startsWith("/direccao/")))) {
+          const fresh = await resolveFreshAuthContext(request, response);
+          if (!fresh || fresh.escolaId !== resolved.id || !isDirectorRole(fresh.role) ||
+              isApi || !isDirectorSchoolPath(fresh.role,suffix) || process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true") {
+            return finalizeResponse(request, createForbiddenResponse(response,isApi), allowedOrigin);
+          }
+          const dashboard=directorDashboardPath(fresh.role);
+          if (suffix === "/direccao" || suffix === "/direccao/" || suffix === "" || suffix === "/" || isEscolaUuid(escolaParam) && resolved.slug !== escolaParam) {
+            const dest=request.nextUrl.clone();
+            dest.pathname=`/escola/${resolved.slug}${dashboard}`;
+            const redirect=NextResponse.redirect(dest,307);
+            applyResponseCookies(response,redirect);
+            return finalizeResponse(request,redirect,allowedOrigin);
+          }
+          const dest=request.nextUrl.clone();
+          dest.pathname=`/escola/${resolved.id}/direccao`;
+          const rewritten=NextResponse.rewrite(dest);
+          applyResponseCookies(response,rewritten);
+          return finalizeResponse(request,rewritten,allowedOrigin);
         }
 
         if (isEscolaUuid(escolaParam) && !isApi && resolved.slug !== escolaParam) {

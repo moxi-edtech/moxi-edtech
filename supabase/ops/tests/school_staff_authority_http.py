@@ -76,6 +76,89 @@ assert sql(f"select papel from public.escola_users where user_id='{u}'")=="admin
 assert sql(f"select papel from public.escola_users where user_id='{v}'")=="secretaria"
 assert sql(f"select role from public.profiles where user_id='{u}'")=="admin_financeiro"
 print("PASS signed JWT direct RLS and authority-field guards")
+# The same authenticated HTTP fixture must resolve institutional authority
+# exclusively from a live membership, without approving any domain routes.
+code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school":a})
+assert code==200 and res["membership_role"]=="secretaria" and res["school_id"]==a and res["user_id"]==v,(code,res)
+assert set(res["capabilities"])=={"dashboard.read","operations.summary"} and res["approved_route_templates"]==[]
+code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school":b})
+assert code==200 and res is None,(code,res)
+# Same RPC, explicit backend context. No client-provided subject or role claim.
+for jwt, roles, expected in ((target_token,["admin"],False),(target_token,["secretaria"],True),(token,["admin"],True),(token,["financeiro"],True)):
+    code,res=rpc("klasse_institutional_membership_authority",jwt,{"p_school":a,"p_context_only":True,"p_roles":roles})
+    assert code==200 and res["role_allowed"] is expected and res["global_actor"] is False and res["profile_role"] is None,(code,res)
+code,res=rpc("klasse_institutional_membership_authority",target_token,{"p_school":b,"p_context_only":True,"p_roles":["secretaria"]})
+assert code==200 and res is None,(code,res)
+code,res=rpc("klasse_institutional_membership_authority",super_token,{"p_school":a,"p_context_only":True,"p_roles":["admin"]})
+assert code==200 and res["global_actor"] is True and res["profile_role"]=="super_admin",(code,res)
+deny(*rpc("klasse_institutional_membership_authority",anon,{"p_school":a,"p_context_only":True,"p_roles":["admin"]}))
+print("PASS institutional authority with a signed JWT and exact school membership")
+
+# Both director roles use the existing provisioner and retain the exact
+# identity during role changes and suspension/reactivation.
+director_roles = ("diretor_geral", "diretor_pedagogico")
+for index, director_role in enumerate(director_roles):
+    email = f"director-{uuid.uuid4().hex[:12]}@example.invalid"
+    director_id, director_pw = create(email, pending={
+        "school_staff_pending_actor_id":boss, "school_staff_pending_school_id":a,
+        "school_staff_pending_papel":director_role})
+    provision = {"p_actor_id":boss,"p_escola_id":a,"p_user_id":director_id,
+        "p_papel":director_role,"p_nome":"Synthetic Director","p_email":email,"p_telefone":None}
+    sql(f"delete from klasse_presence_private.institutional_staff_rollout where school_id='{a}'")
+    deny(*rpc("complete_school_staff_provision_v1",service,provision,service))
+    assert sql(f"select count(*) from public.escola_users where user_id='{director_id}'")=="0"
+    sql(f"insert into klasse_presence_private.institutional_staff_rollout(school_id,enabled) values('{a}',true)")
+    for _ in range(2):
+        code,res=rpc("complete_school_staff_provision_v1",service,provision,service)
+        assert code in (200,204),(code,res)
+    assert sql(f"select role from public.profiles where user_id='{director_id}'")==director_role
+    assert sql(f"select count(*) from public.escola_users where user_id='{director_id}' and papel='{director_role}'")== "1"
+    director_token=login(email,director_pw)
+    code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":a})
+    assert code==200 and res["membership_role"]==director_role,(code,res)
+    expected_caps={"dashboard.read","academic.summary","staff.summary"}
+    assert set(res["capabilities"])==expected_caps
+    assert res["portal"]==("operacoes" if director_role=="diretor_geral" else "admin"),res
+    assert res["summary"]["docentes"]>=0,res
+    sql(f"insert into public.matriculas(escola_id,payload) values('{a}','fixture'); insert into public.pagamentos(escola_id,payload) values('{a}','fixture')")
+    for table in ("matriculas","pagamentos"):
+        code,rows=http(f"/rest/v1/{table}?escola_id=eq.{a}",director_token,method="GET")
+        assert code==200 and rows==[],(code,rows)
+        deny(*http(f"/rest/v1/{table}",director_token,{"escola_id":a,"payload":"forbidden"}))
+
+    assert res["approved_route_templates"]==[]
+    code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":b})
+    assert code==200 and res is None,(code,res)
+    life_director={"p_actor_id":boss,"p_escola_id":a,"p_email":email,"p_action":"update","p_papel":director_roles[1-index]}
+    deny(*rpc("school_staff_lifecycle_v1",service,{**life_director,"p_actor_id":u},service))
+    sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=false where school_id='{a}'")
+    code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":a})
+    assert code==200 and res is None,(code,res)
+    deny(*rpc("school_staff_lifecycle_v1",service,life_director,service))
+    assert sql(f"select papel from public.escola_users where user_id='{director_id}'")==director_role
+    sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=true where school_id='{a}'")
+    code,res=rpc("school_staff_lifecycle_v1",service,life_director,service)
+    assert code==200 and res["papel"]==director_roles[1-index],(code,res)
+    code,res=rpc("klasse_password_rotation_status",director_token,{})
+    assert code==200 and res["session_stale"] is True,(code,res)
+    new_director_token=login(email,director_pw)
+    sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=false where school_id='{a}'")
+    code,res=rpc("school_staff_lifecycle_v1",service,{**life_director,"p_action":"deactivate","p_papel":None},service)
+    assert code==200 and not res["active"],(code,res)
+    code,res=rpc("klasse_password_rotation_status",new_director_token,{})
+    assert code==200 and res["session_stale"] is True,(code,res)
+    for supplied in (None, director_roles[1-index], "secretaria"):
+        deny(*rpc("school_staff_lifecycle_v1",service,{**life_director,"p_action":"activate","p_papel":supplied},service))
+    assert sql(f"select count(*) from public.escola_users where user_id='{director_id}'")=="0"
+    assert sql(f"select count(*) from klasse_presence_private.school_staff_suspensions where user_id='{director_id}' and school_id='{a}'")=="1"
+    sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=true where school_id='{a}'")
+    code,res=rpc("school_staff_lifecycle_v1",service,{**life_director,"p_action":"activate","p_papel":None},service)
+    assert code==200 and res["active"] and res["papel"]==director_roles[1-index],(code,res)
+    assert login(email,director_pw)
+sql(f"delete from klasse_presence_private.institutional_staff_rollout where school_id=\'{a}\'")
+print("PASS director provision, role change, session revocation, reactivation and closed SQL rollout")
+
+
 # Newly created Auth identity carries a trusted pending marker, no school association.
 f,fpw=create(emails["new"],pending={"school_staff_pending_actor_id":u,"school_staff_pending_school_id":a,"school_staff_pending_papel":"secretaria"})
 assert sql(f"select (escola_id is null and current_escola_id is null) from public.profiles where user_id='{f}'")=="t"
@@ -101,6 +184,7 @@ code,res=rpc("klasse_password_rotation_status",target_token,{})
 assert code==200 and res["session_stale"] is True,(code,res)
 deny(*http(f"/rest/v1/profiles?user_id=eq.{v}",target_token,method="GET"))
 deny(*rpc("tenant_profiles_by_ids",target_token,{"p_user_ids":[v]}))
+deny(*rpc("klasse_institutional_membership_authority",target_token,{"p_school":a}))
 # A new session after changing role is legitimate; the old one is not.
 changed_token=login(emails["target"],vpw)
 code,res=rpc("school_staff_lifecycle_v1",service,{**life,"p_action":"deactivate","p_papel":None},service)

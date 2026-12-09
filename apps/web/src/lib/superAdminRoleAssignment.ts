@@ -11,6 +11,7 @@ type ProfileRole = Database["public"]["Enums"]["user_role"];
 
 const LEGACY_PAPEL_MAP: Record<string, EscolaUserPapel> = {
   diretor: "admin_escola",
+  // New institutional roles use the canonical staff writer.
   administrador: "admin",
   secretario: "secretaria",
   coordenador: "admin_escola",

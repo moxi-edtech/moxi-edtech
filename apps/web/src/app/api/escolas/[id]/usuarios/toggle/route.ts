@@ -5,13 +5,13 @@ import { hasPermission } from '@/lib/permissions'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { recordAuditServer } from '@/lib/audit'
 import { sanitizeEmail } from '@/lib/sanitize'
-import { papelEscolaSchema } from '@/lib/roles'
+import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff } from '@/lib/auth/institutional-staff'
 import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
 
 const BodySchema = z.object({
   email: z.string().email(),
   ativo: z.boolean(),
-  papel: papelEscolaSchema.optional(),
+  papel: schoolStaffPapelSchema.optional(),
 })
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -33,6 +33,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (!access) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     const userEscolaId = access.escolaId
     const papelReq = access.papel
+    if (isInstitutionalStaffRole(papel) && (!canAssignInstitutionalStaff(papelReq, access.globalActor) || (ativo && (!institutionalStaffEnabled() || process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true"))))
+      return NextResponse.json({ok:false,error:'Perfil indisponível para esta operação.'},{status:403})
+    if (!access.globalActor && isInstitutionalStaffRole(papelReq)) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     if (!access.globalActor && (!hasPermission(papelReq,'editar_usuario') || papelReq === 'admin_financeiro')) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
 
     const result = await callAuthAdminJob(req, 'schoolStaffLifecycle', {

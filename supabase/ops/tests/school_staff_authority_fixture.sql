@@ -1,10 +1,15 @@
 -- Disposable, incremental fixture. Auth schema is real local Supabase.
 -- Models the inspected production contracts for these tables, not the full schema.
 CREATE SCHEMA IF NOT EXISTS klasse_presence_private;
+-- Match the existing private schema contract installed by internal CRM.
+CREATE SCHEMA IF NOT EXISTS klasse_private;
+REVOKE ALL ON SCHEMA klasse_private FROM PUBLIC;
+GRANT USAGE ON SCHEMA klasse_private TO authenticated;
 CREATE TYPE public.user_role AS ENUM ('super_admin','global_admin','admin','professor','aluno','secretaria','financeiro','encarregado','secretaria_financeiro','admin_financeiro','admin_escola','staff_admin','formacao_admin','formacao_secretaria','formacao_financeiro','formador','formando');
 CREATE TABLE public.escolas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),nome text NOT NULL,status text NOT NULL DEFAULT 'ativa',tenant_type text NOT NULL DEFAULT 'k12');
 CREATE TABLE public.profiles(user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,nome text NOT NULL,email text,telefone text,role public.user_role NOT NULL DEFAULT 'aluno',global_role text,escola_id uuid REFERENCES public.escolas(id),current_escola_id uuid REFERENCES public.escolas(id),deleted_at timestamptz,numero_processo_login text,created_at timestamptz DEFAULT now());
 CREATE TABLE public.escola_users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL REFERENCES public.escolas(id),user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,papel text DEFAULT 'secretaria',role text DEFAULT 'staff',tenant_type text DEFAULT 'k12',created_at timestamptz DEFAULT now(),UNIQUE(escola_id,user_id));
+ALTER TABLE public.escola_users ADD CONSTRAINT escola_users_papel_check CHECK (papel IN ('admin','staff_admin','financeiro','secretaria','aluno','professor','admin_escola','admin_financeiro','secretaria_financeiro','diretor','formacao_admin','formacao_secretaria','formacao_financeiro','formador','formando','admin_secretaria','admin_secretario'));
 CREATE TABLE public.escola_administradores(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL REFERENCES public.escolas(id),user_id uuid NOT NULL REFERENCES auth.users(id),cargo text DEFAULT 'administrador_escolar',UNIQUE(escola_id,user_id));
 CREATE TABLE public.escola_user_polos(user_id uuid,escola_id uuid);
 CREATE TABLE public.fiscal_empresa_users(user_id uuid);
@@ -25,10 +30,8 @@ CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql SEC
 CREATE FUNCTION public.current_escola_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT (auth.jwt()->'raw_app_meta_data'->>'escola_id')::uuid $$;
 CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT coalesce((auth.jwt()->'app_metadata'->>'escola_id')::uuid,(SELECT p.current_escola_id FROM public.profiles p WHERE p.user_id=auth.uid())) $$;
 CREATE FUNCTION public.get_my_escola_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT escola_id FROM public.profiles WHERE user_id=auth.uid() $$;
-CREATE FUNCTION public.user_has_role_in_school(p_escola_id uuid,p_roles text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
- SELECT public.check_super_admin_role() OR EXISTS(SELECT 1 FROM public.escola_users e WHERE e.escola_id=p_escola_id AND e.user_id=auth.uid()
- AND (e.papel=ANY(p_roles) OR (e.papel='admin_financeiro' AND p_roles && ARRAY['admin','admin_escola','staff_admin','secretaria','financeiro'])))
-$$;
+-- Bootstrap dependency: replaced by the exact deployed SQL before validation.
+CREATE FUNCTION public.user_has_role_in_school(p_escola_id uuid,p_roles text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT false $$;
 ALTER TABLE public.escola_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.escola_administradores ENABLE ROW LEVEL SECURITY;
@@ -61,3 +64,19 @@ END $$;
 CREATE FUNCTION public.build_numero_login(p_escola_id uuid,p_numero_processo text) RETURNS text LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT upper(e.login_sigla)||regexp_replace(upper(trim(p_numero_processo)),'[^A-Z0-9]','','g') FROM public.escolas e WHERE e.id=p_escola_id
 $$;
+
+ALTER TABLE public.professores ADD COLUMN escola_id uuid REFERENCES public.escolas(id);
+-- Existing dashboard projection shape; test actor/tenant boundary, not count algorithm.
+CREATE VIEW public.vw_admin_dashboard_counts AS SELECT e.id escola_id, 0::integer alunos_ativos,0::integer turmas_total,(SELECT count(*)::integer FROM public.escola_users eu WHERE eu.escola_id=e.id AND eu.papel='professor') professores_total FROM public.escolas e;
+DO $$
+DECLARE rel text;
+BEGIN
+ FOREACH rel IN ARRAY ARRAY['matriculas','pagamentos','mensalidades','notas','turmas','curso_curriculos','curso_matriz','turma_disciplinas'] LOOP
+  EXECUTE format('CREATE TABLE public.%I (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid NOT NULL REFERENCES public.escolas(id), payload text)',rel);
+ END LOOP;
+ FOREACH rel IN ARRAY ARRAY['alunos','matriculas','professores','pagamentos','mensalidades','notas','turmas','curso_curriculos','curso_matriz','turma_disciplinas'] LOOP
+  EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',rel);
+  EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON public.%I TO authenticated',rel);
+  EXECUTE format('CREATE POLICY fixture_tenant_all ON public.%I FOR ALL TO authenticated USING (escola_id=public.current_tenant_escola_id()) WITH CHECK (escola_id=public.current_tenant_escola_id())',rel);
+ END LOOP;
+END $$;

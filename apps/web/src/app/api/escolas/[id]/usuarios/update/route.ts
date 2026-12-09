@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createRouteClient } from '@/lib/supabase/route-client'
-import { papelEscolaSchema } from '@/lib/roles'
+import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff } from '@/lib/auth/institutional-staff'
 import { hasPermission, mapPapelToGlobalRole } from '@/lib/permissions'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { recordAuditServer } from '@/lib/audit'
@@ -10,8 +10,8 @@ import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access
 
 const BodySchema = z.object({
   email: z.string().email(),
-  papel: papelEscolaSchema.optional(),
-  roleEnum: z.enum(['super_admin','admin','professor','aluno','secretaria','financeiro','secretaria_financeiro','admin_financeiro','global_admin','guest']).optional(),
+  papel: schoolStaffPapelSchema.optional(),
+  roleEnum: z.enum(['super_admin','admin','professor','aluno','secretaria','financeiro','secretaria_financeiro','admin_financeiro','global_admin','guest','diretor_geral','diretor_pedagogico']).optional(),
 })
 
 
@@ -23,7 +23,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     if (!parse.success) return NextResponse.json({ ok: false, error: parse.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
 
     const { email, papel, roleEnum } = parse.data
-    if (!papel || (roleEnum && roleEnum !== mapPapelToGlobalRole(papel))) return NextResponse.json({ ok: false, error: 'Seleccione um perfil válido.' }, { status: 400 })
+    if (!papel || (roleEnum && roleEnum !== (isInstitutionalStaffRole(papel) ? papel : mapPapelToGlobalRole(papel)))) return NextResponse.json({ ok: false, error: 'Seleccione um perfil válido.' }, { status: 400 })
 
     // permission check via papel -> permission mapping
     const supabase = await createRouteClient()
@@ -35,6 +35,9 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     if (!access) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     const userEscolaId = access.escolaId
     const papelReq = access.papel
+    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true" || !canAssignInstitutionalStaff(papelReq, access.globalActor)))
+      return NextResponse.json({ok:false,error:'Perfil indisponível para alteração.'},{status:403})
+    if (!access.globalActor && isInstitutionalStaffRole(papelReq)) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     if (!access.globalActor && (!hasPermission(papelReq,'editar_usuario') || papelReq === 'admin_financeiro')) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
 
     const result = await callAuthAdminJob(req, 'schoolStaffLifecycle', {

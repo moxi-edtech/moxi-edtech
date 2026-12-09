@@ -9,7 +9,7 @@ import { createRouteClient } from '@/lib/supabase/route-client'
 import { recordAuditServer } from '@/lib/audit'
 import { hasPermission, mapPapelToGlobalRole } from '@/lib/permissions'
 import { sanitizeEmail } from '@/lib/sanitize'
-import { papelEscolaSchema } from '@/lib/roles'
+import { schoolStaffPapelSchema, isInstitutionalStaffRole, institutionalStaffEnabled, canAssignInstitutionalStaff } from '@/lib/auth/institutional-staff'
 import { resolveSchoolStaffAccess } from '@/lib/auth/resolve-school-staff-access'
 import { callAuthAdminJob } from '@/lib/auth-admin-job'
 import { buildCredentialsEmail, buildInviteEmail, sendMail } from '@/lib/mailer'
@@ -20,7 +20,7 @@ const BodySchema = z.object({
   email: z.string().email(),
   nome: z.string().trim().min(1),
   telefone: z.string().trim().nullable().optional(),
-  papel: papelEscolaSchema.default('secretaria'),
+  papel: schoolStaffPapelSchema.default('secretaria'),
   scope: z.literal('secretaria').optional(),
 })
 
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return NextResponse.json({ ok: false, error: 'E-mail inválido.' }, { status: 400 })
     const nome = body.nome.trim()
     const papel = body.papel
-    const roleEnum = mapPapelToGlobalRole(papel) as Database["public"]["Enums"]["user_role"]
+    const roleEnum = (isInstitutionalStaffRole(papel) ? papel : mapPapelToGlobalRole(papel)) as Database["public"]["Enums"]["user_role"]
 
     // -------------------------------
     // 2) Permission (secretaria/admin/etc)
@@ -57,6 +57,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const escolaId = access.escolaId
     const papelReq = access.papel
     const secretaryOnly = canManageSchoolSecretaries(papelReq)
+    if (isInstitutionalStaffRole(papel) && (!institutionalStaffEnabled() || process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true" || !canAssignInstitutionalStaff(papelReq, access.globalActor)))
+      return NextResponse.json({ ok:false,error:'Perfil indisponível para criação.' }, {status:403})
+    if (!access.globalActor && isInstitutionalStaffRole(papelReq)) return NextResponse.json({ok:false,error:'Sem permissão'},{status:403})
     if ((body.scope === 'secretaria' && !secretaryOnly) || (!access.globalActor && !hasPermission(papelReq,'criar_usuario')) || (secretaryOnly && papel !== 'secretaria'))
       return NextResponse.json({ ok:false,error:'Sem permissão' },{status:403})
 

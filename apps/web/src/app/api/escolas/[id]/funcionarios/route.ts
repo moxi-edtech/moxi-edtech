@@ -4,10 +4,11 @@ import { createRouteClient } from "@/lib/supabase/route-client"
 import { resolveSchoolStaffAccess } from "@/lib/auth/resolve-school-staff-access"
 import { hasAnyPermission, normalizePapel } from "@/lib/permissions"
 import { applyKf2ListInvariants } from "@/lib/kf2"
+import { INSTITUTIONAL_STAFF_ROLES, isInstitutionalStaffRole } from "@/lib/auth/institutional-staff"
 
 export const dynamic = "force-dynamic"
 
-const FUNCIONARIO_PAPEIS = ["admin", "staff_admin", "secretaria", "financeiro"] as const
+const FUNCIONARIO_PAPEIS = ["admin", "staff_admin", "secretaria", "financeiro", ...INSTITUTIONAL_STAFF_ROLES] as const
 
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -26,6 +27,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     const access = await resolveSchoolStaffAccess(supabase,user.id,escolaId)
     if (!access) return NextResponse.json({ok:false,error:"Sem permissão"},{status:403})
     const userEscolaId = access.escolaId
+    if (isInstitutionalStaffRole(access.papel)) return NextResponse.json({ok:false,error:"Sem permissão"},{status:403})
     const papelReq = normalizePapel(access.papel)
     if ((!access.globalActor && !hasAnyPermission(papelReq,["criar_usuario","editar_usuario"])) ||
       (secretaryOnly && !canManageSchoolSecretaries(papelReq)))
@@ -74,9 +76,9 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       created_at: string | null
     }>
 
-    const scopedList = secretaryOnly ? list.filter(row => userIds.includes(row.user_id)) : list
+    const scopedList = list.filter(row => userIds.includes(row.user_id))
     const filtered = q && !secretaryOnly
-      ? list.filter((row) => {
+      ? scopedList.filter((row) => {
           const term = q.toLowerCase()
           return [row.nome, row.email, row.telefone]
             .filter(Boolean)
@@ -91,8 +93,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       return String(b.user_id).localeCompare(String(a.user_id))
     })
 
-    const from = (page - 1) * pageSize
-    const paged = secretaryOnly ? filtered : filtered.slice(from, from + pageSize)
+    const paged = filtered
     const vincMap = new Map(vincList.map((row) => [row.user_id, row]))
 
     const items = paged.map((row) => {
