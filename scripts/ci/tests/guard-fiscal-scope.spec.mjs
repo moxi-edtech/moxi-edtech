@@ -749,3 +749,23 @@ test("Admission checkout is exactly pinned, fiscal freeze and write boundaries r
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nSELECT public.agt_activate();").some(x => x.includes("Fiscal/AGT activation")));
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280128000501_unreviewed.sql"])[0], /Unapproved database migration/);
 });
+
+test("Operational settings and academic support are byte-pinned without fiscal exemptions",()=>{
+  for(const name of ["20280129000000_operational_school_settings.sql","20280130000000_academic_support_authority.sql"]){
+    const path="supabase/migrations/"+name;
+    const content=readFileSync(path,"utf8");
+    assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
+    assert.ok(checkFiscalAndSchemaScope([path],()=>content+"\n-- one byte drift").some(x=>x.includes("differs from reviewed SQL")));
+    for(const sql of ["UPDATE public.mensalidades SET valor=0;","DELETE FROM public.pagamentos;","ALTER TABLE public.alunos DISABLE ROW LEVEL SECURITY;"]){
+      const issues=checkFiscalAndSchemaScope([path],()=>content+"\n"+sql);
+      assert.ok(issues.some(x=>x.includes("differs from reviewed SQL")),sql);
+      assert.ok(issues.some(x=>x.includes("cannot rewrite financial/history records or disable security")),sql);
+    }
+    for(const sql of ["SELECT public.agt_activate();","CREATE TABLE public.fiscal_config(enabled boolean);","CREATE TABLE public.saft_exports(id uuid);"]){
+      const issues=checkFiscalAndSchemaScope([path],()=>content+"\n"+sql);
+      assert.ok(issues.some(x=>x.includes("differs from reviewed SQL")),sql);
+      assert.ok(issues.some(x=>x.includes("Fiscal/AGT activation")),sql);
+    }
+  }
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280130000001_unreviewed.sql"])[0],/Unapproved database migration/);
+});
