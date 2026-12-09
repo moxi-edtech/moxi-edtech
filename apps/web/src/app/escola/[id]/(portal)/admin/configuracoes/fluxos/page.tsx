@@ -10,15 +10,14 @@ import {
   ShieldCheck, // Ícone de sistema
   Clock, 
   CalendarClock,
-  Mail, 
-  Stamp, 
-  FileSignature,
-  LayoutDashboard,
+
+
+
+
   CheckCircle2,
 } from "lucide-react";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
-import { SistemaStatusModal } from "../_components/SistemaStatusModal";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref, buildPortalHref } from "@/lib/navigation";
@@ -97,8 +96,6 @@ export default function FluxosConfiguracaoPage() {
   const menuItems = buildConfigMenuItems(base);
 
   const [saving, setSaving] = useState(false);
-  const [auditStatus, setAuditStatus] = useState<string[]>([]);
-  const [isSistemaModalOpen, setIsSistemaModalOpen] = useState(false);
   const [reservaExpiracaoHoras, setReservaExpiracaoHoras] = useState(48);
   const [pendenciaSlaHoras, setPendenciaSlaHoras] = useState(72);
   const [anoLetivoAdmissoes, setAnoLetivoAdmissoes] = useState<number | null>(null);
@@ -154,14 +151,6 @@ export default function FluxosConfiguracaoPage() {
     }
   ]);
 
-  // Simula busca de status para bater com a imagem "Barra de status"
-  useEffect(() => {
-    setAuditStatus([
-      "null (01/02/2026)", 
-      "null (01/02/2026)", 
-      "UPDATE (01/02/2026)"
-    ]);
-  }, []);
 
   useEffect(() => {
     if (!escolaId) return;
@@ -368,7 +357,7 @@ export default function FluxosConfiguracaoPage() {
         backHref={base}
         prevHref={`${base}/financeiro`}
         nextHref={`${base}/avancado`}
-        statusItems={auditStatus}
+
         onSave={handleSave}
         saveDisabled={saving}
         testHref={`${base}/sandbox`} // Botão "Testar" Dourado
@@ -475,18 +464,12 @@ export default function FluxosConfiguracaoPage() {
         </div>
         <div className="flex items-center justify-between mb-6">
             <h3 className="text-sm font-bold text-foreground">Pipeline de Aprovação de Notas</h3>
-            <button 
-                onClick={() => setIsSistemaModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted-foreground/15"
-            >
-                <LayoutDashboard className="h-4 w-4" />
-                Ver Status do Sistema
-            </button>
+            
         </div>
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6">
           
           {/* COLUNA DA ESQUERDA: PIPELINE */}
-          <div className="lg:col-span-2 space-y-6">
+          <div className="space-y-6">
             <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -496,7 +479,7 @@ export default function FluxosConfiguracaoPage() {
                   </p>
                 </div>
                 <div className="rounded-full border border-amber-100 bg-amber-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-700">
-                  Reserva ativa
+                  Prazo de reserva: {reservaExpiracaoHoras}h
                 </div>
               </div>
 
@@ -709,49 +692,11 @@ export default function FluxosConfiguracaoPage() {
             </div>
           </div>
 
-          {/* COLUNA DA DIREITA: RECURSOS EXTRAS (Fiel ao print) */}
-          <div className="space-y-4">
-            <div className="rounded-xl bg-klasse-dark p-5 text-white shadow-md">
-              <h4 className="text-sm font-bold text-white">Automações Disponíveis</h4>
-              <p className="mt-1 text-xs text-muted-foreground">Recursos extras para turbinar seu fluxo.</p>
-              
-              <div className="mt-4 space-y-3">
-                <div className="flex items-start gap-3 rounded-lg bg-white/5 p-3 hover:bg-white/10 transition cursor-pointer group">
-                  <Mail className="h-4 w-4 mt-0.5 text-white" />
-                  <div>
-                    <p className="text-xs font-bold text-white">Notificação Automática</p>
-                    <p className="text-[10px] text-muted-foreground leading-tight">Email para pais ao publicar.</p>
-                  </div>
-                </div>
-                
-                <div className="flex items-start gap-3 rounded-lg bg-white/5 p-3 hover:bg-white/10 transition cursor-pointer group">
-                  <Stamp className="h-4 w-4 mt-0.5 text-muted-foreground group-hover:text-white" />
-                  <div>
-                    <p className="text-xs font-bold text-muted-foreground group-hover:text-white">Assinatura Digital</p>
-                    <p className="text-[10px] text-muted-foreground leading-tight">Exige e-CPF do Diretor (Em breve).</p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-3 rounded-lg bg-white/5 p-3 hover:bg-white/10 transition cursor-pointer group">
-                  <FileSignature className="h-4 w-4 mt-0.5 text-muted-foreground group-hover:text-white" />
-                  <div>
-                    <p className="text-xs font-bold text-muted-foreground group-hover:text-white">Ata de Conselho</p>
-                    <p className="text-[10px] text-muted-foreground leading-tight">Gera PDF da ata (Em breve).</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
-              <p className="text-xs text-amber-900 leading-relaxed">
-                <strong>Nota:</strong> Alterações no fluxo só valem para novos lançamentos. Notas em processo seguem o fluxo antigo.
-              </p>
-            </div>
-          </div>
+          
 
         </div>
       </ConfigSystemShell>
-      <SistemaStatusModal open={isSistemaModalOpen} onClose={() => setIsSistemaModalOpen(false)} />
+
     </>
   );
 }
