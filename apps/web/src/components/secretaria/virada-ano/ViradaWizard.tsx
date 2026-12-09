@@ -7,7 +7,6 @@ import {
   AlertCircle, 
   ShieldCheck, 
   Zap, 
-  Info,
   RefreshCcw,
   Users,
   Wand2
@@ -264,7 +263,7 @@ export function ViradaWizard() {
                  </div>
                ) : (
                  <div className="space-y-4">
-                    {step0Issues.length === 0 && health?.status === "OK" ? (
+                    {step0Issues.length === 0 && health?.can_cutover ? (
                         <div className="rounded-3xl border border-emerald-100 bg-card p-8 text-center shadow-sm">
                             <div className="h-16 w-16 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4">
                                 <CheckCircle2 className="h-10 w-10 text-emerald-500" />
@@ -305,12 +304,6 @@ export function ViradaWizard() {
                         ))
                     )}
                     
-                    {health?.warnings.map((warn, i) => (
-                        <div key={`warn-${i}`} className="flex items-center gap-3 px-5 py-3 rounded-2xl bg-blue-50/50 border border-blue-100 text-blue-700 shadow-sm">
-                            <Info className="h-4 w-4" />
-                            <span className="text-xs font-bold tracking-tight">{warn}</span>
-                        </div>
-                    ))}
                  </div>
                )}
             </div>
