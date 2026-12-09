@@ -1,7 +1,7 @@
 # Handoff KLASSE
 
 > Escrito em 2026-09-23, no fim da sessão que corrigiu o radar de admissões.
-> Para retomar: lê este ficheiro, o `AGENTS.md`, e o `git log`.
+> Para retomar qualquer frente: lê primeiro o [AGENTS.md](../AGENTS.md) completo (doutrina e protocolo de entrada), [Graciosidade](product/graciosidade.md), este handoff e o `git log`. Valida branch/HEAD/PR e consulta o contrato da main actual se a branch estiver antiga. Este handoff é histórico; não presume estado actual. Toda delegação/subagente herda o contrato.
 
 | | |
 |---|---|
@@ -177,7 +177,7 @@ O contrato de engenharia está em `AGENTS.md` — versão 2.0.0, com autoridade 
 opinião de agente ou de dev. Define formato obrigatório de evidência para findings, contrato
 de PASS, regras numeradas (SEC-001…005, PERF-001…004, CACHE-001/002), tabela de excepções de
 cache, matriz de MVs obrigatórias, e as regras do Agent 3 (executor, que nunca corre SQL
-destrutivo sem aprovação). **Não há `CLAUDE.md`** — é só o `AGENTS.md`.
+destrutivo sem aprovação). À data deste handoff não havia `CLAUDE.md`; os adaptadores posteriores remetem ao mesmo contrato canónico `AGENTS.md`.
 
 ### Modelo de dados e segurança
 
