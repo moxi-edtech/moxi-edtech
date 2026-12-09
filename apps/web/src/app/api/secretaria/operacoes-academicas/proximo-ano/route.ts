@@ -19,13 +19,13 @@ const OpenIntakeSchema = z.object({
   path: ["data_fim"],
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const supabase = await supabaseServerTyped<Database>();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, new URL(request.url).searchParams.get("escolaId"));
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     const authz = await authorizeEscolaAction(supabase as any, escolaId, user.id, ["configurar_escola", "criar_matricula"]);
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
@@ -36,6 +36,7 @@ export async function GET() {
       db.from("escolas").select("config_portal_admissao").eq("id", escolaId).maybeSingle(),
     ]);
 
+    if (!school) return NextResponse.json({ok:false,error:"Não foi possível consultar a configuração da escola."},{status:503});
     const currentYear = Number(activeYear?.ano);
     const nextYear = Number.isInteger(currentYear) ? currentYear + 1 : null;
     const now = new Date().toISOString();
@@ -70,6 +71,7 @@ export async function GET() {
         : Promise.resolve({ count: 0, error: null }),
     ]);
 
+    if (readinessResult.error || windowResult.error || pendingResult.error || candidatureResult.error) return NextResponse.json({ok:false,error:"Não foi possível confirmar o estado do próximo ano. Tente novamente."},{status:503});
     const config = school?.config_portal_admissao && typeof school.config_portal_admissao === "object"
       ? school.config_portal_admissao as Record<string, unknown>
       : {};
@@ -116,7 +118,7 @@ export async function POST(request: Request) {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, new URL(request.url).searchParams.get("escolaId"));
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     const authz = await authorizeEscolaAction(supabase as any, escolaId, user.id, ["configurar_escola", "criar_matricula"]);
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
@@ -125,6 +127,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message || "Dados inválidos" }, { status: 400 });
 
     const { ano_letivo, data_inicio, data_fim } = parsed.data;
+    if (Date.parse(data_fim) <= Date.now()) return NextResponse.json({ok:false,error:"A data final deve ser futura."},{status:400});
     const db = supabase as any;
     const [{ data: targetYear }, { data: school }] = await Promise.all([
       db.from("anos_letivos").select("id,ano,ativo").eq("escola_id", escolaId).eq("ano", ano_letivo).maybeSingle(),
@@ -133,8 +136,8 @@ export async function POST(request: Request) {
     if (!targetYear) return NextResponse.json({ ok: false, error: "Prepare este ano letivo antes de abrir inscrições." }, { status: 409 });
 
     const activeYear = await resolveAnoLetivoScope(supabase, escolaId);
-    if (activeYear?.ano !== undefined && ano_letivo <= Number(activeYear.ano)) {
-      return NextResponse.json({ ok: false, error: "Para abrir candidaturas do ano ativo, use a configuração de admissões. Esta operação é exclusiva para o próximo ano e rematrículas." }, { status: 409 });
+    if (!activeYear || ano_letivo !== Number(activeYear.ano) + 1) {
+      return NextResponse.json({ ok: false, error: "Esta operação é exclusiva para o ano imediatamente seguinte ao ano operacional." }, { status: 409 });
     }
 
     const { data: readiness, error: readinessError } = await db.rpc("get_school_operational_readiness", {
@@ -162,16 +165,20 @@ export async function POST(request: Request) {
     const { error: configError } = await db.from("escolas").update({ config_portal_admissao: nextConfig }).eq("id", escolaId);
     if (configError) throw configError;
 
-    const { data: existingWindow } = await db.from("rematricula_janelas").select("id").eq("escola_id", escolaId).eq("ano_letivo", ano_letivo).maybeSingle();
+    const { data: existingWindow, error: existingWindowError } = await db.from("rematricula_janelas").select("id").eq("escola_id", escolaId).eq("ano_letivo", ano_letivo).maybeSingle();
+    if (existingWindowError) return NextResponse.json({ok:false,code:"INTAKE_PARTIAL",error:"As candidaturas foram configuradas, mas não foi possível consultar a janela. Verifique o estado antes de repetir."},{status:409});
     const windowPayload = { data_inicio, data_fim, ativa: true, updated_at: new Date().toISOString(), updated_by: user.id };
     const windowMutation = existingWindow
       ? db.from("rematricula_janelas").update(windowPayload).eq("id", existingWindow.id).eq("escola_id", escolaId)
       : db.from("rematricula_janelas").insert({ escola_id: escolaId, ano_letivo, ...windowPayload, created_by: user.id });
     const { error: windowError } = await windowMutation;
-    if (windowError) throw windowError;
+    if (windowError) {
+      console.error("[proximo-ano] window write failed", windowError);
+      return NextResponse.json({ok:false,code:"INTAKE_PARTIAL",error:"As candidaturas foram configuradas, mas a janela de rematrícula não foi guardada. Consulte as janelas antes de tentar novamente."},{status:409});
+    }
 
     recordAuditServer({ escolaId, portal: "secretaria", acao: "ABRIR_INSCRICOES_E_REMATRICULAS", entity: "anos_letivos", entityId: targetYear.id, details: { ano_letivo, data_inicio, data_fim } }).catch(() => null);
-    return NextResponse.json({ ok: true, ano_letivo, data_inicio, data_fim, candidaturas_formais_abertas: true, rematriculas_abertas: true });
+    return NextResponse.json({ ok: true, ano_letivo, data_inicio, data_fim, candidaturas_formais_abertas: true, rematriculas_abertas: Date.parse(data_inicio) <= Date.now(), janela_agendada: Date.parse(data_inicio) > Date.now() });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Erro interno" }, { status: 500 });
   }
