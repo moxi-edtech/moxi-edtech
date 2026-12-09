@@ -149,7 +149,7 @@ export function ViradaWizard() {
   const targetSessionId = String(payload.target_session_id || "");
   const cutoverAlreadyCompleted = payload.cutover_completed === true;
 
-  const step0Issues:StepIssue[] = health ? health.issues.map((issue,index)=>({
+  const step0Issues:StepIssue[] = health ? health.issues.map<StepIssue>((issue,index)=>({
     id:issue.kind+":"+index,label:issue.label,severity:"critical",
     ...(issue.kind==="year"?{action:{label:"Configurar ano lectivo",handler:async()=>{window.location.href=`/escola/${health.escola_id}/admin/configuracoes/estrutura`;},loading:false}}:
        issue.kind==="history"?{action:{label:"Rever fecho do ano",handler:async()=>{window.location.href=`/escola/${health.escola_id}/admin/operacoes-academicas/fechamento-academico`;},loading:false}}:
