@@ -31,9 +31,31 @@ type SetupStateResponse = {
 const inFlight = new Map<string, Promise<SetupStateResponse>>();
 const cache = new Map<string, { expiresAt: number; value: SetupStateResponse }>();
 const SETUP_STATE_TTL_MS = 10_000;
+const schoolAliases = new Map<string, string>();
+let actorScope: string | null | undefined;
+let authEpoch = 0;
+const authListeners = new Set<() => void>();
+export const getSetupStateAuthEpoch = () => authEpoch;
+export function subscribeSetupStateAuthEpoch(listener: () => void) {
+  authListeners.add(listener);
+  return () => { authListeners.delete(listener); };
+}
+/** Driven by the existing AppShell auth listener, not another auth request. */
+export function setSetupStateAuthScope(scope: string | null, force = false) {
+  if (scope === actorScope && !force) return false;
+  const previouslyKnown = actorScope !== undefined;
+  actorScope = scope;
+  invalidateSetupStateCache();
+  if (previouslyKnown || force) {
+    authEpoch += 1;
+    for (const listener of authListeners) listener();
+  }
+  return true;
+}
 
 export async function fetchSetupState(escolaIdOrSlug: string): Promise<SetupStateResponse> {
-  const key = String(escolaIdOrSlug ?? "").trim();
+  const requestedKey = String(escolaIdOrSlug ?? "").trim();
+  const key = schoolAliases.get(requestedKey) ?? requestedKey;
   if (!key) return { ok: false, error: "Missing escola id" };
 
   const cached = cache.get(key);
@@ -42,9 +64,11 @@ export async function fetchSetupState(escolaIdOrSlug: string): Promise<SetupStat
   const current = inFlight.get(key);
   if (current) return current;
 
+  const requestEpoch = authEpoch;
   const request: Promise<SetupStateResponse> = fetch(`/api/escola/${encodeURIComponent(key)}/admin/setup/state`, { cache: "no-store" })
     .then(async (res) => {
       const json = (await res.json().catch(() => null)) as SetupStateResponse | null;
+      if (requestEpoch !== authEpoch) return { ok: false, error: "UNAUTHORIZED" };
       if (res.status === 401) return { ok: false, error: "UNAUTHORIZED" };
       if (!res.ok) {
         const result = { ok: false, error: json?.error ?? "Erro ao carregar setup" } as SetupStateResponse;
@@ -52,7 +76,15 @@ export async function fetchSetupState(escolaIdOrSlug: string): Promise<SetupStat
         return result;
       }
       const result = { ok: true, data: json?.data } as SetupStateResponse;
-      if (inFlight.get(key) === request) cache.set(key, { value: result, expiresAt: Date.now() + SETUP_STATE_TTL_MS });
+      if (inFlight.get(key) === request) {
+        cache.set(key, { value: result, expiresAt: Date.now() + SETUP_STATE_TTL_MS });
+        const canonical = result.data?.escola_id;
+        if (canonical) {
+          schoolAliases.set(requestedKey, canonical);
+          schoolAliases.set(key, canonical);
+          cache.set(canonical, { value: result, expiresAt: Date.now() + SETUP_STATE_TTL_MS });
+        }
+      }
       return result;
     })
     .finally(() => {
@@ -68,10 +100,16 @@ export function invalidateSetupStateCache(escolaIdOrSlug?: string) {
   if (!key) {
     cache.clear();
     inFlight.clear();
+    schoolAliases.clear();
     return;
   }
-  cache.delete(key);
-  inFlight.delete(key);
+  const canonical = schoolAliases.get(key) ?? key;
+  const keys = new Set([key, canonical]);
+  for (const [alias, id] of schoolAliases) if (id === canonical) keys.add(alias);
+  for (const alias of keys) {
+    cache.delete(alias);
+    inFlight.delete(alias);
+  }
 }
 
 export function getOperationalBlockerAction(

@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore,type MutableRefObject } from "react";
 import { useParams, usePathname } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
-import { fetchSetupState, invalidateSetupStateCache, getOperationalBlockerLink } from "@/lib/setupStateClient";
+import { fetchSetupState, invalidateSetupStateCache, getOperationalBlockerLink, getSetupStateAuthEpoch, subscribeSetupStateAuthEpoch } from "@/lib/setupStateClient";
 import {
   isSchoolOperational,
   schoolStatusFindings,
@@ -19,10 +19,8 @@ import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice"
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { CONFIG_MODULES, configModulePath } from "@/lib/config/configModules";
 import { CONFIG_MODULE_ICONS } from "@/components/escola/settings/configModuleIcons";
-import { ModalShell } from "@/components/ui/ModalShell";
 import { contextualResolution, type ResolutionKind } from "@/lib/setupContextualResolution";
 import { ContextualResolution } from "./ContextualResolution";
-import ConfirmDialog from "@/components/escola/settings/ConfirmDialog";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 
 type State = NonNullable<Awaited<ReturnType<typeof fetchSetupState>>["data"]>;
@@ -30,27 +28,29 @@ type Blocker = NonNullable<State["blockers"]>[number];
 
 const STATUS_MODULES = CONFIG_MODULES.filter((module) => module.id !== "sistema" && (module.menu || module.quick || module.statusGrid));
 
-export function SistemaStatusContent({ embedded = false }: { embedded?: boolean }) {
+export function SistemaStatusContent({ embedded = false, closeGuardRef }: { embedded?: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   const params = useParams() as { id?: string };
-  const { escolaSlug } = useEscolaId();
-  const escolaParam = params?.id && params.id !== "null" ? params.id : escolaSlug;
   const pathname = usePathname();
-  if (!escolaParam) return <p className="text-sm text-muted-foreground">A identificar a escola...</p>;
-  return <SchoolStatus key={escolaParam} escolaParam={escolaParam} pathname={pathname} embedded={embedded} />;
+  const authEpoch = useSyncExternalStore(subscribeSetupStateAuthEpoch, getSetupStateAuthEpoch, () => 0);
+  const escolaParam = params?.id && params.id !== "null" ? params.id : null;
+  return escolaParam ? <SchoolStatus key={escolaParam+":"+authEpoch} escolaParam={escolaParam} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} /> : <SchoolStatusFromContext key={authEpoch} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} />;
 }
 
-function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string; pathname: string | null; embedded: boolean }) {
+function SchoolStatusFromContext({ pathname, embedded, closeGuardRef }: { pathname: string | null; embedded: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
+  const { escolaSlug, escolaId } = useEscolaId();
+  const escolaParam = escolaSlug ?? escolaId;
+  if (!escolaParam) return <p className="text-sm text-muted-foreground">A identificar a escola...</p>;
+  return <SchoolStatus key={escolaParam} escolaParam={escolaParam} pathname={pathname} embedded={embedded} closeGuardRef={closeGuardRef} />;
+}
+
+function SchoolStatus({ escolaParam, pathname, embedded, closeGuardRef:outerGuard }: { escolaParam: string; pathname: string | null; embedded: boolean;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   const [state, setState] = useState<State | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<"auth" | "load" | null>(null);
   const [revision, setRevision] = useState(0);
-  const [resolving, setResolving] = useState<"teachers" | "horarios" | null>(null);
-  const mutation = useRef(false);
-  const [plan, setPlan] = useState<{plan:string;summary:{pending:number;prepared:number;review:Array<{id:string;nome:string}>}} | null>(null);
-  const [preparing, setPreparing] = useState(false);
-  const [planError, setPlanError] = useState("");
-  const [confirmAuto, setConfirmAuto] = useState<"teachers" | "horarios" | null>(null);
-  const [contextual, setContextual] = useState<{ kind: ResolutionKind; code?: string; title: string; escolaId: string } | null>(null);
+  const localGuard=useRef<(()=>boolean)|null>(null);
+  const closeGuardRef=outerGuard??localGuard;
+  const [contextual, setContextual] = useState<{ kind: ResolutionKind; code?: string; title: string; escolaId: string; year?: number | null } | null>(null);
   const href = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
   const base = href("/admin/configuracoes");
 
@@ -80,79 +80,32 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
 
   function refresh() {
     invalidateSetupStateCache(escolaParam);
+    if (state?.escola_id && state.escola_id !== escolaParam) invalidateSetupStateCache(state.escola_id);
     setRevision(value => value + 1);
   }
 
   function closeContextual() {
+    if(closeGuardRef.current?.()){toast.info("Volte às turmas ou guarde a edição antes de sair.");return;}
+    if(contextual?.kind==="assessment-realization"||contextual?.kind==="timetables"||contextual?.kind==="council-minutes"||contextual?.kind==="teachers"||contextual?.kind==="calendar"||contextual?.kind==="curriculum")refresh();
     setContextual(null);
-    refresh();
   }
-
-  async function prepareHorarios() {
-    if (mutation.current) return;
-    mutation.current = true; setPreparing(true); setPlan(null); setPlanError("");
-    try {
-      const res = await fetch(`/api/escola/${encodeURIComponent(escolaParam)}/admin/setup/auto-resolve`, {
-        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"horarios",preview:true}),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok || typeof json.plan!=="string" || !json.summary) throw new Error(json.error || "Não foi possível preparar os horários.");
-      setPlan(json);
-    } catch(e) {setPlanError(e instanceof Error?e.message:"Não foi possível preparar os horários.");}
-    finally {mutation.current=false;setPreparing(false);}
-  }
-  function openAuto(action: "teachers" | "horarios") {
-    if (mutation.current) return;
-    setConfirmAuto(action);
-    if (action==="horarios") void prepareHorarios();
-  }
-  async function resolve(action: "teachers" | "horarios") {
-    if (mutation.current || resolving || (action==="horarios" && (!plan || !plan.summary.prepared))) return;
-    mutation.current=true;
-    setResolving(action);
-    try {
-      const response = await fetch(`/api/escola/${encodeURIComponent(escolaParam)}/admin/setup/auto-resolve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, ...(action==="horarios"?{expected_plan:plan?.plan}:{}) }),
-      });
-      const json = await response.json().catch(() => null);
-      if (!response.ok || !json?.ok) {
-        toast.error(json?.error || "Não foi possível concluir a operação.");
-        if(action==="horarios"){setPlan(null);setPlanError("Prepare novamente os horários.");}
-        return;
-      }
-      toast.success(typeof json?.message === "string" ? json.message : "Operação concluída. A actualizar o estado.");
-      setConfirmAuto(null);setPlan(null);refresh();
-    } catch {
-      if(action==="horarios"){setPlan(null);setPlanError("Não foi possível confirmar. Tente preparar novamente.");}
-      toast.error("Não foi possível concluir a operação.");
-    } finally {
-      mutation.current=false;setResolving(null);
-    }
-  }
+  function completeContextual() { setContextual(null); refresh(); }
 
   const readiness = state?.operational_readiness;
-  const { pending: sortedPending, advisory } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
+  const { pending: sortedPending, advisory, academic } = schoolStatusFindings(state?.badges, state?.blockers, readiness);
   const ready = isSchoolOperational(readiness) && sortedPending.length === 0;
   const readinessReported = readiness?.ok === true;
+  const academicReported=readinessReported&&Array.isArray(readiness?.resolution?.academic_followups);
+  const showAcademic=state?.onboarding_finalizado===true||academic.length>0;
   const stepSummary = setupStepSummary(state?.badges);
   const areas = operationalAreaStates(readiness);
-  const conflictDescription = confirmAuto === "teachers"
-    ? "Distribuir professores pelas disciplinas?"
-    : "Vai gerar e publicar os horários das turmas que ainda não têm versão publicada.";
-
   const renderBlocker = (blocker: Blocker, index: number, optional = false) => {
     const action = getOperationalBlockerLink(escolaParam, blocker, pathname);
-    const auto = blocker.code === "HORARIOS_PUBLISH_MISSING" && readiness?.badges?.slots_ok === true
-      ? "horarios" : blocker.code === "TEAM_TEACHER_CONSISTENCY" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY"
-        ? "teachers" : null;
-    const financialFocus = blocker.code === "FINANCE_START_PENDING" ? "inicio" : blocker.code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : null;
-    const link = financialFocus ? {href:href("/financeiro/tabelas-mensalidade?pendencia="+financialFocus)} : action?.href !== href("/admin/configuracoes/sistema") ? action : null;
+    const link = action?.href !== href("/admin/configuracoes/sistema") ? action : null;
     const owner = setupBlockerOwner(blocker);
     const teacherDependency = blocker.code === "PORTAL_PROFESSOR_BLOCKED" && sortedPending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY" || item.code==="TEACHER_ASSIGNMENT_INCONSISTENCY");
     const candidate = owner === "escola" ? contextualResolution(blocker.code) : null;
-    const kind = financialFocus || candidate === "prices" || (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
+    const kind = (candidate === "academic" && state?.onboarding_finalizado) ? null : candidate;
     const targetId = state?.escola_id;
     const primary = "inline-flex shrink-0 items-center justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50";
     return (
@@ -163,10 +116,8 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
           {owner === "klasse" && <p className="mt-1 text-xs text-muted-foreground">Responsabilidade da equipa KLASSE</p>}
         </div>
         {teacherDependency ? <span className="text-xs text-muted-foreground">Aguarda professores</span> : owner === "escola" && (kind && targetId
-          ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId})} className={primary}>Resolver</button>
-          : auto && !optional
-            ? <div className="flex flex-wrap items-center gap-2"><button type="button" aria-label={"Resolver: "+blocker.title} disabled={resolving !== null} onClick={()=>openAuto(auto)} className={primary}>{resolving===auto?"A processar…":"Resolver"}</button>{link && <Link href={link.href} className="text-xs font-medium text-muted-foreground underline">Abrir módulo</Link>}</div>
-            : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{optional?"Rever":"Resolver"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
+          ? <button type="button" aria-label={"Resolver: "+blocker.title} onClick={()=>setContextual({kind,code:blocker.code,title:blocker.title || "Resolver pendência",escolaId:targetId,year:readiness?.ano_letivo ?? state?.ano_letivo})} className={primary}>Resolver</button>
+          : link ? <Link href={link.href} aria-label={(optional?"Rever: ":"Resolver: ")+blocker.title} onClick={()=>invalidateSetupStateCache(escolaParam)} className={optional?"rounded-xl border border-border px-3 py-2 text-sm":primary}>{optional?"Rever":"Resolver"}</Link> : <span className="text-xs text-muted-foreground">Contacte a equipa KLASSE</span>)}
       </li>
     );
   };
@@ -216,12 +167,19 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
             </div>
           </div>
         </section>
-        {state.next_action?.href && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
+        {state.next_action?.href && !state.onboarding_finalizado && !ready && sortedPending.length === 0 && !(state.next_action.key === "APPLY_PRESET" && state.badges?.curriculo_published_ok === true) && <Link href={href(state.next_action.href)} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2 text-sm font-medium">{state.next_action.label ?? "Continuar configuração"}<ArrowRight size={16} /></Link>}
         {sortedPending.length > 0 && <section className="space-y-3">
-          <h3 className="text-base font-semibold text-foreground">O que falta fazer <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>
+          <h3 className="text-base font-semibold text-foreground">O que falta configurar <span className="ml-1 text-sm font-normal text-muted-foreground">({sortedPending.length})</span></h3>
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">{sortedPending.map((blocker,index)=>renderBlocker(blocker,index))}</ul>
         </section>}
-        {ready && <p className="text-sm text-muted-foreground">Não há tarefas obrigatórias por concluir.</p>}
+        {ready && <p className="text-sm text-muted-foreground">Não há configurações obrigatórias por concluir.</p>}
+        {showAcademic && <section aria-label="Acompanhamento académico" className="space-y-2 rounded-xl border border-border bg-card p-4">
+          <h3 className="text-base font-semibold text-foreground">Acompanhamento académico {academic.length>0&&<span className="text-sm font-normal text-muted-foreground">({academic.length})</span>}</h3>
+          <p className="text-sm text-muted-foreground">Actividades do ano lectivo. Não fazem parte da configuração inicial.</p>
+          {state.escola_id&&readiness?.resolution?.calendar&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="font-semibold text-sm">Calendário e prazos de notas</p><p className="text-sm text-muted-foreground">Consulte os prazos em vigor e as janelas oficiais.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"calendar",code:"CALENDAR_REVIEW",title:"Calendário e prazos de notas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Consultar calendário</button></div>}
+          {state.escola_id&&readiness?.resolution?.session_id&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"><div><p className="text-sm font-semibold">Conselhos de notas e actas</p><p className="text-sm text-muted-foreground">Registe ou consulte os conselhos realizados.</p></div><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setContextual({kind:"council-minutes",code:"COUNCIL_MINUTES",title:"Conselhos de notas e actas",escolaId:state.escola_id!,year:readiness?.ano_letivo??state?.ano_letivo})}>Abrir actas</button></div>}
+          {academic.length>0?<ul className="divide-y divide-border">{academic.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul>:<p className="text-sm text-muted-foreground">{academicReported?"Nenhuma avaliação publicada por confirmar neste momento.":"Acompanhamento por verificar."}</p>}
+        </section>}
         {advisory.length > 0 && <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Sugestões opcionais ({advisory.length})</summary><ul className="mt-3 divide-y divide-border">{advisory.map((blocker,index)=>renderBlocker(blocker,index,true))}</ul></details>}
         <details className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Todas as configurações</summary><section aria-label="Configurações da escola" className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {STATUS_MODULES.map(mod => {
@@ -238,25 +196,10 @@ function SchoolStatus({ escolaParam, pathname, embedded }: { escolaParam: string
         </section></details>
       </div>;
 
-  const dialog = confirmAuto === "horarios" ? (
-    <ModalShell open title="Preparar horários" onClose={()=>{if(!mutation.current){setConfirmAuto(null);setPlan(null);}}}
-      footer={<div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={preparing||!!resolving} onClick={()=>{setConfirmAuto(null);setPlan(null);}} className="rounded-xl border border-border px-3 py-2 text-sm">Fechar</button><button type="button" disabled={preparing||!!resolving} onClick={()=>void prepareHorarios()} className="rounded-xl border border-border px-3 py-2 text-sm">Preparar novamente</button><button type="button" disabled={preparing||!!resolving||!plan?.summary.prepared} onClick={()=>void resolve("horarios")} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{resolving?"A publicar…":"Gerar e publicar"}</button></div>}>
-      <div className="space-y-3 text-sm">
-        {preparing && <p role="status">A preparar os horários…</p>}
-        {planError && <p role="alert" className="text-destructive">{planError}</p>}
-        {plan && <><dl className="divide-y divide-border rounded-xl border border-border">{[["Turmas sem horário publicado",plan.summary.pending],["Com proposta de horário",plan.summary.prepared],["Sem proposta",plan.summary.review.length]].map(([label,value])=><div key={label} className="flex justify-between gap-3 p-3"><dt>{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}</dl>{plan.summary.review.length>0&&<details><summary className="cursor-pointer font-medium">Turmas por rever</summary><ul className="mt-2 space-y-1">{plan.summary.review.map(t=><li key={t.id}>{t.nome}</li>)}</ul></details>}<Link href={href("/horarios/quadro")} className="text-sm underline">Abrir montador de horários</Link></>}
-      </div>
-    </ModalShell>
-  ) : confirmAuto === "teachers" ? (
-    <ConfirmDialog title="Atribuir professores automaticamente?" desc={conflictDescription} confirmLabel="Atribuir professores" onCancel={()=>setConfirmAuto(null)} onConfirm={()=>{setConfirmAuto(null);void resolve("teachers");}} />
-  ) : null;
-
-  const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} onSaved={refresh} onComplete={closeContextual} /> : null;
-  if (embedded) return contextual ? <div className="space-y-3"><button type="button" onClick={closeContextual} className="rounded-xl border border-border px-3 py-2 text-sm">Voltar às pendências</button><h2 className="text-lg font-semibold">{contextual.title}</h2>{resolutionBody}</div> : <>{body}{dialog}</>;
-  const resolutionModal = contextual ? <ModalShell open title={contextual.title} size="wide" mobileFullscreen onClose={closeContextual}>{resolutionBody}</ModalShell> : null;
+  const resolutionBody = contextual ? <ContextualResolution key={`${contextual.escolaId}:${contextual.code}`} kind={contextual.kind} code={contextual.code} escolaId={contextual.escolaId} year={contextual.year} expectedCount={contextual.code === "FINANCE_START_PENDING" ? readiness?.metrics?.matriculas_inicio_financeiro_pendente : contextual.code === "FINANCE_ZERO_PRICE_REVIEW" ? readiness?.metrics?.ofertas_preco_zero_revisao : readiness?.metrics?.ofertas_sem_preco} snapshot={readiness?.resolution} closeGuardRef={closeGuardRef} onSaved={refresh} onComplete={completeContextual} /> : null;
+  const contextualBody = contextual ? <div className="space-y-3"><button type="button" onClick={closeContextual} className="rounded-xl border border-border px-3 py-2 text-sm">Voltar às pendências</button><h2 className="text-lg font-semibold">{contextual.title}</h2>{resolutionBody}</div> : null;
+  if (embedded) return contextualBody ?? body;
   return <ConfigSystemShell escolaId={escolaParam} title="Estado da escola" subtitle="Veja o que está pronto e o que ainda precisa de atenção." menuItems={buildConfigMenuItems(base)} showInternalMenu={false} saveDisabled>
-    {body}
-    {dialog}
-    {resolutionModal}
+    {contextualBody ?? body}
   </ConfigSystemShell>;
 }

@@ -8,7 +8,7 @@ import {
 
 test("normaliza apelidos legados de papel da escola no fluxo do super admin", () => {
   assert.equal(normalizeSuperAdminPapelEscolaInput("secretario"), "secretaria");
-  assert.equal(normalizeSuperAdminPapelEscolaInput("diretor"), "admin_escola");
+  assert.equal(normalizeSuperAdminPapelEscolaInput("diretor"), "diretor");
   assert.equal(normalizeSuperAdminPapelEscolaInput("coordenador"), "admin_escola");
 });
 

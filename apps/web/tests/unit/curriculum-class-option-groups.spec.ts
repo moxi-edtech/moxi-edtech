@@ -133,3 +133,64 @@ test("class editor keeps one shared curriculum and does not expose custom turma 
   assert.match(dup, /source_actual IS DISTINCT FROM expected/);
   assert.match(dup, /published matrix owns curricular metadata/);
 });
+
+test("self-service creation uses the same pedagogical gate as editing", () => {
+  const source = readFileSync("src/app/api/escolas/[id]/disciplinas/route.ts", "utf8");
+  const post = source.split("export async function POST(")[1]?.split("export async function PATCH(")[0];
+  assert.ok(post);
+  assert.match(post, /authorizeDisciplinaManage\(supabase as any, userEscolaId, user\.id\)/);
+  assert.doesNotMatch(post, /canManageEscolaResources\(/);
+  assert.ok(post.indexOf("authorizeDisciplinaManage") < post.indexOf("req.json"));
+});
+
+test("school curriculum apply routes share the safe request and do not expose rebuild", () => {
+  const source = readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/turmas/page.tsx", "utf8");
+  assert.equal((source.match(/publishCurriculum\(escolaId!,buildSelfServicePublicationRequest\(/g) ?? []).length, 2);
+  const client=readFileSync("src/lib/academico/curriculum-publication-client.ts","utf8");
+  assert.match(client,/JSON\.stringify\(body\)/);
+  assert.match(client,/invalidateSetupStateCache\(escolaId\)/);
+  assert.doesNotMatch(source, /publishRebuild|Reconstruir turmas \(opcional, destrutivo\)/);
+  assert.match(source, /Rever e aplicar/);
+});
+
+test("legacy class writers never mutate or delete shared catalogue identities", () => {
+  const base = "src/app/api/escolas/[id]/disciplinas";
+  const create = readFileSync(base + "/route.ts", "utf8");
+  const edit = readFileSync(base + "/[disciplinaId]/route.ts", "utf8");
+  const install = readFileSync("src/features/curriculum/actions.ts", "utf8");
+  for (const source of [create, edit]) {
+    assert.doesNotMatch(source, /\.from\(['"]disciplinas_catalogo['"]\)\s*\.(update|delete)\(/);
+    assert.match(source, /DISCIPLINA_CATALOGO_PARTILHADO/);
+  }
+  assert.match(install, /\.upsert\(catalogRows,\s*\{\s*onConflict: "escola_id,nome_norm",\s*ignoreDuplicates: true/);
+  assert.ok(edit.indexOf("DISCIPLINA_CATALOGO_PARTILHADO") < edit.indexOf("let targetMatrizId"));
+});
+
+test("both publication entrypoints share follow-up without rewriting official timetables", () => {
+  const batch = readFileSync("src/app/api/escolas/[id]/disciplinas/self-service/route.ts", "utf8");
+  const single = readFileSync("src/app/api/escola/[id]/admin/curriculo/publish/route.ts", "utf8");
+  const helper = readFileSync("src/lib/curriculo/afterPublication.ts", "utf8");
+  assert.match(batch, /if \(!revision\) return NextResponse\.json/);
+  assert.match(batch, /afterCurriculumPublication\(/);
+  assert.match(single, /afterCurriculumPublication\(/);
+  assert.match(helper, /Promise\.allSettled/);
+  assert.match(helper, /dispatchProfessorNotificacao/);
+  assert.match(helper, /\.eq\("status_validacao", "ativo"\)\.eq\("status_fecho", "ABERTO"\)/);
+  assert.doesNotMatch(helper, /\.rpc\(|\.update\(|\.insert\(|\.delete\(/);
+  assert.match(helper, /notificationPending/);
+  assert.match(helper, /scheduleReviewPending/);
+});
+
+test("institutional curriculum portal, API and batch share one effective domain decision",()=>{
+ const page=readFileSync("src/app/escola/[id]/direccao/page.tsx","utf8");
+ const api=readFileSync("src/app/api/escolas/[id]/disciplinas/self-service/route.ts","utf8");
+ const sql=readFileSync("../../supabase/migration_candidates/curriculum_self_service_batch_v1.sql","utf8");
+ const editor=readFileSync("src/components/institutional-access/DirectorCurriculumWorkspace.tsx","utf8");
+ assert.match(page,/readInstitutionalAuthority\(db, escolaId\)/);
+ assert.match(page,/curriculo_self_service_allowed_v1/);
+ assert.match(api,/curriculo_self_service_allowed_v1/);
+ assert.match(sql,/IF NOT public.curriculo_self_service_allowed_v1\(p_escola_id\)/);
+ assert.match(sql,/klasse_institutional_membership_authority\(p_escola_id\)/);
+ assert.match(editor,/<CurriculumBatchEditor/);
+ assert.match(page,/process.env.KLASSE_INSTITUTIONAL_PORTAL !== "true"/);
+});

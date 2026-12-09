@@ -117,6 +117,9 @@ export async function POST(request: Request) {
       profilePatch.email_auth = nextEmail
       emailAudit.new_email = nextEmail
     }
+    if ([updates.role, updates.papel_escola].some(role => ["diretor","diretor_pedagogico"].includes(String(role ?? "").trim().toLowerCase()))) {
+      return NextResponse.json({ok:false,error:"Altere este perfil na gestão de funcionários da escola."},{status:409});
+    }
     if (updates.telefone !== undefined) profilePatch.telefone = updates.telefone
     if (updates.role !== undefined && updates.role !== null) profilePatch.role = updates.role as Database['public']['Enums']['user_role']
     if (updates.escola_id !== undefined) profilePatch.escola_id = updates.escola_id

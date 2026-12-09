@@ -1,3 +1,6 @@
+import { projectMedActivityPlan, type MedActivityPlan } from "@/lib/academic-calendar/med-activity-plan";
+import { readAnnualMedCalendarProfiles, selectAnnualMedEvents } from "@/lib/academic-calendar/annual-med-profile-reader";
+import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
 import { readTeacherAssignments } from "@/lib/professor/read-teacher-assignments";
 import { printAssessmentCalendar,parseAssessmentPrintTerm,assessmentPrintError } from "@/lib/academico/assessment-calendar-print-server";
 import { NextResponse } from "next/server";
@@ -125,14 +128,14 @@ export async function GET(req: Request) {
     // Never infer ownership from arbitrary turma query parameters.
     const [{ items: assignments }, { data: directedClasses, error: directedError }] = await Promise.all([
       readTeacherAssignments(supabase, user.id, academicContext),
-      supabase.from("turmas").select("id,curso_id").eq("escola_id", escolaId)
+      supabase.from("turmas").select("id,curso_id,classe_num,is_classe_exame").eq("escola_id", escolaId)
         .eq("ano_letivo_id", academicContext.anoLetivoId).eq("diretor_turma_id", professor.id).limit(200),
     ]);
     if (directedError) throw directedError;
     if ((directedClasses ?? []).length >= 200) return NextResponse.json({ ok: false, error: "Lista de direcção de turmas incompleta." }, { status: 409 });
     const turmaIds = [...new Set(assignments.map(item => item.turma.id))];
     const { data: linkedClasses, error: classError } = turmaIds.length
-      ? await supabase.from("turmas").select("id,curso_id")
+      ? await supabase.from("turmas").select("id,curso_id,classe_num,is_classe_exame")
           .eq("escola_id", escolaId)
           .eq("ano_letivo_id", academicContext.anoLetivoId)
           .in("id", turmaIds).limit(1000)
@@ -158,9 +161,9 @@ export async function GET(req: Request) {
       }, { status: 409 });
     }
     const courseIds = [...new Set(teacherClasses.map((row: { curso_id: string }) => row.curso_id))];
-    const offeringIds = await resolveCalendarOfferingIdsForCourses(supabase, {
-      escolaId, cursoIds: courseIds,
-    });
+    const yearBase=Number(academicContext.anoLetivoLabel.split("/")[0]);
+    const profiles=yearBase>=2026?await readAnnualMedCalendarProfiles(supabase,{escolaId,anoLetivoId:academicContext.anoLetivoId,yearBase,cursoIds:courseIds}):null;
+    const offeringIds=profiles?[...profiles.values()].map(row=>row.offering_id):await resolveCalendarOfferingIdsForCourses(supabase,{escolaId,cursoIds:courseIds});
 
     const [academicEvents, { data: genericEvents, error: genericError }] = await Promise.all([
       readScopedAcademicCalendarEvents(supabase, {
@@ -168,8 +171,8 @@ export async function GET(req: Request) {
         anoLetivoId: academicContext.anoLetivoId,
         offeringIds,
         rangeStart, rangeEnd,
-        columns: "id,escola_id,nome,data_inicio,data_fim,tipo,cor_hex,offering_id",
-        limit: 200,
+        columns: "id,escola_id,nome,data_inicio,data_fim,tipo,cor_hex,offering_id,source_template_id,source_item_id,source_version",
+        limit: 500,
       }),
       supabase.from("events")
         .select("id,escola_id,titulo,descricao,inicio_at,fim_at,publico_alvo")
@@ -192,10 +195,25 @@ export async function GET(req: Request) {
         tipo: "EVENTO_GERAL", publico_alvo: event.publico_alvo, cor_hex: "#64748b",
         offering_id: null,
       }));
-    const calendarItems: EventoRow[] = (academicEvents as Array<{
+    const scopedEvents = academicEvents as Array<{
       id: string; escola_id: string; nome: string; data_inicio: string;
-      data_fim: string; tipo: string; cor_hex: string | null; offering_id: string | null;
-    }>).map((event) => ({
+      data_fim: string; tipo: string; cor_hex: string | null; offering_id: string | null; source_template_id:string|null;source_item_id:string|null;source_version:string|null;
+    }>;
+    if(scopedEvents.length>=500)throw new CalendarEventScopeError("CALENDAR_INVALID_SCOPE","Lista de eventos incompleta.");
+    const acceptedIds=new Set<string>();
+    const activityPlans:MedActivityPlan[]=[];
+    if(profiles){
+      const distinctClasses=new Map<string,{curso_id:string;classe_num:number|null;is_classe_exame:boolean|null}>();
+      for(const turma of teacherClasses)distinctClasses.set(JSON.stringify([turma.curso_id,turma.classe_num,turma.is_classe_exame]),turma);
+      const official=scopedEvents.filter(event=>Boolean(event.source_template_id));
+      for(const turma of distinctClasses.values()){
+        const row=profiles.get(turma.curso_id);
+        if(!row)throw new CalendarEventScopeError("CALENDAR_COURSE_NOT_MAPPED","Perfil oficial não encontrado.");
+        activityPlans.push(projectMedActivityPlan(row,{gradeCode:turma.classe_num==null?null:String(turma.classe_num),isExamClass:turma.is_classe_exame===true},today));
+        for(const event of selectAnnualMedEvents(official,row,turma.classe_num==null?null:String(turma.classe_num),turma.is_classe_exame===true))acceptedIds.add(event.id);
+      }
+    }
+    const calendarItems: EventoRow[] = scopedEvents.filter(event=>!profiles||acceptedIds.has(event.id)||(!event.source_template_id&&event.tipo==="EVENTO_GERAL")).map((event) => ({
       ...event, descricao: "Evento do Calendário Académico", publico_alvo: "todos",
     }));
     const assessments = await readPublishedAssessmentEvents(supabase, {
@@ -241,8 +259,9 @@ export async function GET(req: Request) {
       periodos: ((periodos as PeriodoRow[] | null) ?? [])
         .filter(Boolean)
         .map(({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso }) =>
-          ({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso })),
+          ({ id, ano_letivo_id, tipo, numero, data_inicio, data_fim, trava_notas_em, peso, prazo_efectivo_em:effectiveGradeDeadline({data_fim,trava_notas_em}) })),
       items,
+      planos_actividades:activityPlans,
     });
   } catch (err) {
     if (err instanceof CanonicalPeriodReadError) {

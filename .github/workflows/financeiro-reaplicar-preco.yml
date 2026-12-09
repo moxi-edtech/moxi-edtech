@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'supabase/migration_candidates/financeiro_reaplicar_preco_v1.sql'
+      - 'supabase/migration_candidates/financeiro_start_only_v1.sql'
+      - 'supabase/ops/tests/run_financeiro_start_only_pg17.sh'
       - 'supabase/ops/tests/financeiro_reaplicar_preco*'
       - 'supabase/ops/tests/atomic_enrollment_tuition_sync.sql'
       - '.github/workflows/financeiro-reaplicar-preco.yml'
@@ -29,3 +31,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash supabase/ops/tests/financeiro_reaplicar_preco_concurrency.sh
+
+  start-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: financeiro_start_only_fixture
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture-only
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: financeiro_start_only_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash supabase/ops/tests/run_financeiro_start_only_pg17.sh

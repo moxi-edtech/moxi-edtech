@@ -173,6 +173,13 @@ export async function runFechamentoOrchestration(params: {
     error_message: fechamentoErrors.length > 0 ? "Falha ao fechar uma ou mais turmas." : null,
   });
 
+  if (fechamentoErrors.length > 0) {
+    await setJobState(supabase, runId, ESTADOS_FECHAMENTO.FAILED, {
+      finished_at: new Date().toISOString(), errors: fechamentoErrors,
+    });
+    throw new Error("O fecho do período falhou. Nenhuma matrícula será finalizada nesta execução.");
+  }
+
   await setJobState(supabase, runId, ESTADOS_FECHAMENTO.FINALIZING_ENROLLMENTS);
   await insertStep(supabase, {
     run_id: runId,

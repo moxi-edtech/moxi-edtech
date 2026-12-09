@@ -27,6 +27,7 @@ const BodySchema = z.object({
   ).max(500),
   mode: z.enum(['draft', 'publish', 'validate']).optional(),
   sync_missing_teachers: z.literal(true).optional(),
+  only_unpublished: z.literal(true).optional(),
 })
 
 type PublishWarning = {
@@ -181,6 +182,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       .maybeSingle()
 
     if (previousPublishedError) return NextResponse.json({ ok: false, error: 'Não foi possível consultar a versão publicada.' }, { status: 503 })
+    if(parsed.data.only_unpublished && previousPublishedVersion) return NextResponse.json({ok:false,error:'O horário já foi publicado. Actualize as pendências.'},{status:409})
     const mode = parsed.data.mode ?? 'draft'
     if (mode !== 'draft' && parsed.data.items.length === 0) {
       return NextResponse.json({ ok: false, error: 'Adicione pelo menos uma aula antes de publicar.' }, { status: 400 })
@@ -452,12 +454,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
     let versaoId = String(versionIdFromDb)
 
-    const { data: upsertResult, error: upsertError } = await supabase.rpc('upsert_quadro_horarios_versao_atomic', {
+    const { data: upsertResult, error: upsertError } = await (supabase as any).rpc('upsert_quadro_horarios_versao_atomic', {
       p_escola_id: escolaIdResolved,
       p_turma_id: parsed.data.turma_id,
       p_versao_id: versaoId,
       p_items: payload.map(item => ({ ...item, versao_id: versaoId })),
       p_publish: mode === 'publish',
+      ...(parsed.data.only_unpublished ? {p_only_unpublished:true} : {}),
     })
 
     if (upsertError) {

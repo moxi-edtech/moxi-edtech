@@ -76,7 +76,7 @@ function formatSlotSaveError(json: any) {
   return json?.error || "Falha ao salvar slots.";
 }
 
-export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onClose, onUpdated, dashboardModal = false, closeGuardRef }: { escolaId?: string; initialTurmaId?: string; onClose?: () => void; onUpdated?: () => void; dashboardModal?: boolean; closeGuardRef?: MutableRefObject<(() => boolean) | null> } = {}) {
+export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onClose, onUpdated, dashboardModal = false, closeGuardRef, inlineContext=false, pendingIds, initialSetup=false }:  { escolaId?: string; initialTurmaId?: string; onClose?: () => void; onUpdated?: () => void; dashboardModal?: boolean; closeGuardRef?: MutableRefObject<(() => boolean) | null>; inlineContext?:boolean; pendingIds?:readonly string[]; initialSetup?:boolean } = {}) {
   const embedded = Boolean(onClose);
   const params = useParams();
   const searchParams = useSearchParams();
@@ -90,7 +90,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const confirm = useConfirm();
   const [isMounted, setIsMounted] = useState(false);
 
-  const [showWizard, setShowWizard] = useState(false);
+  const [showWizard, setShowWizard] = useState(initialSetup);
   const [setupBusy, setSetupBusy] = useState(false);
   const setupBusyRef = useRef(false);
   const modalClosingRef = useRef(false);
@@ -159,6 +159,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     refreshBaseData,
   } = useHorarioDataContext();
 
+  const contextualTurmas=useMemo(()=>pendingIds?turmas.filter(t=>pendingIds.includes(t.id)&&t.horario_status!=="publicado"):turmas,[turmas,pendingIds]);
   const selectedTurma = useMemo(
     () => turmas.find((turma) => turma.id === turmaId) || null,
     [turmaId, turmas]
@@ -220,6 +221,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if(escolaParam!==escolaId) invalidateSetupStateCache(escolaParam);
     refreshBaseData();
     if (turmaId) refreshTurmaData();
+    if(inlineContext)onUpdated?.();
   };
 
   useEffect(() => {
@@ -269,6 +271,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         const json = await res.json();
         if (!active) return;
         if (!res.ok || !json?.ok) throw new Error(json?.error || "Não foi possível consultar o horário.");
+        if(inlineContext&&json.versao_publicada_id){setVersionError("O horário já foi publicado. Volte às turmas e actualize.");setTurmas(prev=>prev.map(t=>t.id===turmaId?{...t,horario_status:"publicado"}:t));return;}
         const versaoPreferida = json.versao_edicao_id ?? json.versao_publicada_id ?? json.versao_id;
         if (["sem_horario", "rascunho", "publicado"].includes(json.horario_status)) {
           setHorarioStatus(json.horario_status as TimetablePublicationState);
@@ -443,17 +446,17 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   }, [curriculoModalOpen, escolaId, turmaId, turmas, hasMissingLoadInAulas, loadCurriculoDisciplinas]);
 
   const turmaOptions = useMemo(() => {
-    if (turmas.length === 0) {
+    if (contextualTurmas.length === 0) {
       return [{ value: "", label: "Sem turmas" }];
     }
     return [
       { value: "", label: "Selecione uma turma" },
-      ...turmas.map((turma) => ({
+      ...contextualTurmas.map((turma) => ({
         value: turma.id,
         label: formatHorarioTurmaNome(turma),
       })),
     ];
-  }, [turmas]);
+  }, [contextualTurmas]);
 
 
 
@@ -514,7 +517,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     () => Object.values(grid).filter((value) => Boolean(value)).length,
     [grid]
   );
-  const canPublicar = !!selectedTurma && !isLoading && !baseError && !turmaError && !versionError && !!versaoId && online && !saving && !publishing && !validating && filledSlots > 0;
+  const canPublicar = (!inlineContext||horarioStatus!=="publicado") && !!selectedTurma && !isLoading && !baseError && !turmaError && !versionError && !!versaoId && online && !saving && !publishing && !validating && filledSlots > 0;
   const totalCarga = useMemo(
     () => aulasWithAllocations.reduce((acc, aula) => acc + (aula.temposTotal || 0), 0),
     [aulasWithAllocations]
@@ -759,6 +762,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   };
 
   const switchTurma = async (nextTurmaId: string | null) => {
+    if(nextTurmaId&&pendingIds&&!contextualTurmas.some(t=>t.id===nextTurmaId))return;
     if (nextTurmaId === turmaId || saving || publishing || validating || autoScheduling || adjustingSlots || generatingContraturno || autoConfiguring || publishingCurriculo || revertingAll || historyLoading || showWizard || modalClosingRef.current) return;
     if (autoDraftDirty) {
       modalClosingRef.current = true;
@@ -853,6 +857,8 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     mode: "draft" | "publish" | "validate",
     options?: { successTitle?: string; successMessage?: string; syncMissingTeachers?: boolean }
   ): Promise<boolean> => {
+    if(inlineContext&&horarioStatus==="publicado"){error("O horário já está publicado. Volte às turmas.");return false;}
+    if(inlineContext&&!online){error("Conecte-se para guardar ou publicar o horário.");return false;}
     if (!escolaId || !turmaId || !selectedTurma || !versaoId || isLoading || baseError || turmaError || versionError || saving || publishing || validating || !turnoId || !Object.keys(slotLookup).length) return false;
     if (Object.entries(nextGrid).some(([key, id]) => id && !slotLookup[key])) {
       error("Existem aulas fora dos tempos configurados. Recarregue antes de guardar.");
@@ -905,6 +911,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       turma_id: turmaId,
       items,
       mode,
+      ...(inlineContext?{only_unpublished:true}:{}),
       ...(options?.syncMissingTeachers ? { sync_missing_teachers: true } : {}),
     };
 
@@ -1492,24 +1499,16 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     }
   };
 
-  return (
-    <>
-      {!embedded && <div className={dashboardModal ? "min-w-0 text-foreground font-sans" : "min-h-screen bg-muted text-foreground font-sans"}>
-        <div className={dashboardModal ? "min-w-0" : "mx-auto max-w-7xl p-6"}>
-          <HorariosWorkspace turmas={turmas} loading={baseLoading} error={baseError} onOpen={(id)=>void switchTurma(id)} onRefresh={refreshBaseData} onConfigure={openSetup}/>
-        </div>
-      </div>}
-      {turmaId && <Dialog open={Boolean(turmaId)} onOpenChange={open=>{if(!open)void switchTurma(null)}}>
-        <DialogContent closeButton={false} onCloseAutoFocus={event=>{event.preventDefault();editorTriggerRef.current?.focus({preventScroll:true})}} onInteractOutside={event=>event.preventDefault()} className="flex h-[100dvh] w-screen max-w-[1600px] flex-col gap-0 overflow-hidden rounded-none border-border bg-card p-0 text-foreground sm:h-[96dvh] sm:w-[98vw] sm:rounded-xl">
-          <DialogHeader className="shrink-0 border-b border-border px-3 py-2 text-left sm:px-5 sm:py-3">
+  const editorBody=turmaId?<>{/* Shared timetable body; no second main dialog in Sistema. */}
+          <div className="shrink-0 border-b border-border px-3 py-2 text-left sm:px-5 sm:py-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1 basis-full sm:basis-0">
-                <DialogTitle className="whitespace-normal break-words text-base leading-snug text-klasse-green sm:text-xl">{selectedTurma ? formatHorarioTurmaNome(selectedTurma) : "Quadro de horários"}</DialogTitle>
-                <DialogDescription className="mt-1">{selectedTurma?.sala ? `${timetableStateLabels[horarioStatus]} · ${selectedTurma.sala}` : timetableStateLabels[horarioStatus]}</DialogDescription>
+                {inlineContext?<h3 className="break-words text-base font-semibold text-klasse-green">{selectedTurma ? formatHorarioTurmaNome(selectedTurma) : "Quadro de horários"}</h3>:<DialogTitle className="whitespace-normal break-words text-base leading-snug text-klasse-green sm:text-xl">{selectedTurma ? formatHorarioTurmaNome(selectedTurma) : "Quadro de horários"}</DialogTitle>}
+                {inlineContext?<p className="mt-1 text-sm text-muted-foreground">{timetableStateLabels[horarioStatus]}</p>:<DialogDescription className="mt-1">{selectedTurma?.sala ? `${timetableStateLabels[horarioStatus]} · ${selectedTurma.sala}` : timetableStateLabels[horarioStatus]}</DialogDescription>}
               </div>
-              <Button type="button" variant="outline" disabled={saving||publishing||validating||autoScheduling||adjustingSlots||generatingContraturno||autoConfiguring||publishingCurriculo||revertingAll||historyLoading} onClick={()=>void switchTurma(null)} className="gap-2"><ArrowLeft size={16}/> {embedded ? "Fechar" : "Voltar às turmas"}</Button>
+              <Button type="button" variant="outline" disabled={saving||publishing||validating||autoScheduling||adjustingSlots||generatingContraturno||autoConfiguring||publishingCurriculo||revertingAll||historyLoading} onClick={()=>void switchTurma(null)} className="gap-2"><ArrowLeft size={16}/> {embedded&&!inlineContext ? "Fechar" : "Voltar às turmas"}</Button>
             </div>
-          </DialogHeader>
+          </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-2 sm:p-4">
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
         <span className="tabular-nums"><strong>{filledSlots}/{totalSlots}</strong> tempos</span>
@@ -1525,14 +1524,14 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-3 pb-3">
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="outline" size="sm" onClick={openSetup} disabled={saving||publishing||validating||autoScheduling||baseLoading} className="gap-2"><Wand2 size={16}/> Configurar tempos e salas</Button>
-            <Select
+            {!inlineContext&&<Select
               value={turmaId ?? ""}
               options={turmaOptions}
               disabled={saving || publishing || validating || autoScheduling}
               onChange={(event) => void switchTurma(event.target.value || null)}
               aria-label="Selecionar turma"
               className="w-full min-w-0 rounded-xl border-border focus:border-amber focus:ring-amber text-foreground"
-            />          </div>
+            />}          </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -1594,9 +1593,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             conflictReasons={conflictReasons}
             salas={salas}
             professores={professores}
-            onAssignProfessor={autoDraftDirty ? undefined : handleAssignProfessor}
+            onAssignProfessor={inlineContext||autoDraftDirty ? undefined : handleAssignProfessor}
             turmaSala={selectedTurma?.sala ?? null}
-            onAssignTurmaSala={autoDraftDirty ? undefined : handleAssignTurmaSala}
+            onAssignTurmaSala={inlineContext||autoDraftDirty ? undefined : handleAssignTurmaSala}
             onAutoCompletar={handleAutoCompletar}
             autoCompleting={autoScheduling}
             onPublicar={handlePublicar}
@@ -1609,7 +1608,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
         )}
 
 
-        {turmaId && (
+        {turmaId && !inlineContext && (
           <details className="mt-4 rounded-xl border border-border bg-card p-4">
             <summary className="cursor-pointer text-sm font-semibold text-foreground">Referências curriculares <span className="ml-2 text-xs font-normal text-muted-foreground">Opcionais para publicar</span>{(missingLoadCount > 0 || excessoCarga > 0 || disciplinasPendentes.length > 0 || hasCurriculoDraft) && <span className="ml-2 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">A rever</span>}</summary>
             {autoDraftDirty && <p className="mt-2 text-sm text-muted-foreground">Guarde o rascunho antes de efectuar alterações ao currículo.</p>}
@@ -1818,9 +1817,21 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
           </div>
         </div>
       </footer>
+  </>:null;
+  const setupBody=<HorarioWizard escolaId={escolaId} initialTurno={turnoId} onFinish={closeSetup} onBusyChange={onSetupBusy} embedded/>;
+  return (
+    <>
+      {!embedded && (!inlineContext||(!turmaId&&!showWizard)) && <div className={dashboardModal ? "min-w-0 text-foreground font-sans" : "min-h-screen bg-muted text-foreground font-sans"}>
+        <div className={dashboardModal ? "min-w-0" : "mx-auto max-w-7xl p-6"}>
+          <HorariosWorkspace turmas={contextualTurmas} loading={baseLoading} error={baseError} onOpen={(id)=>void switchTurma(id)} onRefresh={refreshBaseData} onConfigure={openSetup}/>
+        </div>
+      </div>}
+      {turmaId && (inlineContext?<section hidden={showWizard} className="min-w-0 rounded-xl border border-border bg-card">{editorBody}</section>:<Dialog open={Boolean(turmaId)} onOpenChange={open=>{if(!open)void switchTurma(null)}}>
+        <DialogContent closeButton={false} onCloseAutoFocus={event=>{event.preventDefault();editorTriggerRef.current?.focus({preventScroll:true})}} onInteractOutside={event=>event.preventDefault()} className="flex h-[100dvh] w-screen max-w-[1600px] flex-col gap-0 overflow-hidden rounded-none border-border bg-card p-0 text-foreground sm:h-[96dvh] sm:w-[98vw] sm:rounded-xl">
+          {editorBody}
         </DialogContent>
-      </Dialog>}
-      {showWizard && <Dialog open={showWizard} onOpenChange={open=>{if(!open)closeSetup()}}>
+      </Dialog>)}
+      {showWizard && (inlineContext?<section className="space-y-3 rounded-xl border border-border p-3"><div className="flex items-center justify-between gap-3"><h3 className="font-semibold text-klasse-green">Configurar tempos e salas</h3><Button variant="outline" disabled={setupBusy} onClick={closeSetup}>Voltar</Button></div>{setupBody}</section>:<Dialog open={showWizard} onOpenChange={open=>{if(!open)closeSetup()}}>
         <DialogContent closeButton={false} onCloseAutoFocus={event=>{event.preventDefault();setupTriggerRef.current?.focus({preventScroll:true})}} onInteractOutside={event=>event.preventDefault()} className="flex max-h-[88vh] w-[92vw] max-w-5xl flex-col gap-0 overflow-hidden rounded-xl bg-card p-0">
           <DialogHeader className="shrink-0 border-b border-border px-5 py-4 text-left">
             <div className="flex items-center justify-between gap-3">
@@ -1829,10 +1840,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             </div>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto overscroll-contain p-5">
-            <HorarioWizard escolaId={escolaId} initialTurno={turnoId} onFinish={closeSetup} onBusyChange={onSetupBusy} embedded/>
+            {setupBody}
           </div>
         </DialogContent>
-      </Dialog>}
+      </Dialog>)}
       {historyOpen && <Dialog open={historyOpen} onOpenChange={v=>{if(!v&&!historyLoading)setHistoryOpen(false)}}><DialogContent className="rounded-xl"><DialogHeader><DialogTitle>Histórico de versões</DialogTitle><DialogDescription>Consulte a publicação actual, versões arquivadas e rascunhos. Este histórico não restaura nem altera horários.</DialogDescription></DialogHeader>
         {historyLoading?<p role="status" className="text-sm">A carregar versões…</p>:historyError?<p role="alert" className="text-sm text-red-700">{historyError}</p>:versionHistory.length===0?<p className="text-sm text-muted-foreground">Ainda não existem versões registadas.</p>:<div className="max-h-80 overflow-auto rounded-xl border border-border">{versionHistory.map(v=><div key={v.id} className="flex items-center justify-between gap-3 border-b border-border p-3 last:border-0"><div><p className="text-sm font-semibold">{v.status==="publicada"?"Publicação actual":v.status==="arquivada"?"Versão arquivada":"Rascunho"}{v.id===versaoId?" · Em edição":""}</p><p className="text-xs text-muted-foreground">{v.publicado_em?"Publicado em "+new Date(v.publicado_em).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"}):v.created_at?"Criado em "+new Date(v.created_at).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"}):"Data não indicada"}</p></div></div>)}</div>}
         <DialogFooter><Button variant="outline" disabled={historyLoading} onClick={()=>setHistoryOpen(false)}>Fechar</Button></DialogFooter></DialogContent></Dialog>}

@@ -1,6 +1,7 @@
 "use client"
 
-import { isTeacherBiValid } from "@/lib/escola/teacher-bi"
+import {loadTeacherRegistrationCatalogue} from "@/lib/professores/teacher-registration-catalogue"
+import TeacherRegistrationForm from "@/components/professores/TeacherRegistrationForm"
 import TeacherWorkloadEditor, { type TeacherWorkloadConfig } from "@/components/professores/TeacherWorkloadEditor"
 import { DEFAULT_TEACHER_WORKLOAD, parseTeacherWorkload, type TeacherWorkloadDraft } from "@/lib/professores/teacher-workload-form"
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
@@ -179,37 +180,6 @@ function PillTabs({ active, onChange }: { active: Tab; onChange: (t: Tab) => voi
 }
 
 // ─── Step indicator ───────────────────────────────────────────────────────────
-
-function StepIndicator({ step, labels }: { step: number; labels: string[] }) {
-  return (
-    <div className="flex items-center gap-2 mb-6">
-      {labels.map((label, idx) => (
-        <React.Fragment key={label}>
-          <div className="flex items-center gap-2">
-            <span className={`
-              flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold border transition-all
-              ${step === idx
-                ? "border-klasse-gold bg-klasse-gold text-klasse-gold-900"
-                : step > idx
-                ? "border-klasse-green bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300"
-                : "border-border text-muted-foreground"}
-            `}>
-              {step > idx ? <CheckCircle2 size={12} /> : idx + 1}
-            </span>
-            <span className={`text-xs font-semibold hidden sm:block ${
-              step === idx ? "text-klasse-gold-700 dark:text-klasse-gold-300" : step > idx ? "text-klasse-green dark:text-klasse-green-300" : "text-muted-foreground"
-            }`}>
-              {label}
-            </span>
-          </div>
-          {idx < labels.length - 1 && (
-            <div className={`h-px flex-1 transition-colors ${step > idx ? "bg-klasse-green/30" : "bg-muted-foreground/15"}`} />
-          )}
-        </React.Fragment>
-      ))}
-    </div>
-  )
-}
 
 // ─── Compliance badge ─────────────────────────────────────────────────────────
 
@@ -674,24 +644,6 @@ export default function ProfessoresPage() {
   const [bulkError, setBulkError] = useState<string | null>(null)
 
   // ── Adicionar state ──────────────────────────────────────────────────────────
-  const [teacherStep,       setTeacherStep]       = useState(0)
-  const [teacherSubmitting, setTeacherSubmitting] = useState(false)
-  const TEACHER_FORM_DEFAULT = {
-    nome_completo: "", genero: "M" as "M" | "F", data_nascimento: "",
-    numero_bi: "", email: "", telefone_principal: "",
-    habilitacoes: "Licenciatura" as "Ensino Médio" | "Bacharelato" | "Licenciatura" | "Mestrado" | "Doutoramento",
-    area_formacao: "",
-    vinculo_contratual: "Efetivo" as "Efetivo" | "Colaborador" | "Eventual",
-    carga_horaria_maxima: 20,
-    turnos_disponiveis: [] as Array<"Manhã" | "Tarde" | "Noite">,
-    disciplinas_habilitadas: [] as string[],
-    is_diretor_turma: false,
-  }
-  const [teacherForm, setTeacherForm] = useState(TEACHER_FORM_DEFAULT)
-  const [teacherWorkload, setTeacherWorkload] = useState<TeacherWorkloadDraft>(DEFAULT_TEACHER_WORKLOAD)
-  const updateTeacher = (key: keyof typeof TEACHER_FORM_DEFAULT, value: any) =>
-    setTeacherForm((prev) => ({ ...prev, [key]: value }))
-
   // ── Gerenciar state ──────────────────────────────────────────────────────────
   const [search,            setSearch]            = useState("")
   const [statusFilter,      setStatusFilter]      = useState("todos")
@@ -779,16 +731,7 @@ export default function ProfessoresPage() {
     ))
   }, [search, statusFilter, atribuicaoFilter, complianceFilter])
 
-  // ── Persist credentials ──────────────────────────────────────────────────────
-  useEffect(() => {
-    const stored = localStorage.getItem("lastTeacherCredentials")
-    if (!stored) return
-    try {
-      const parsed = JSON.parse(stored)
-      if (parsed?.email && parsed?.senha) setLastCredentials(parsed)
-    } catch { localStorage.removeItem("lastTeacherCredentials") }
-  }, [])
-
+  useEffect(() => { localStorage.removeItem("lastTeacherCredentials") }, [])
   useEffect(() => {
     if (!lastCredentials) return
     const t = setTimeout(() => setLastCredentials(null), 15000)
@@ -873,25 +816,18 @@ export default function ProfessoresPage() {
 
   // ── Load disciplinas catalogo ─────────────────────────────────────────────
   useEffect(() => {
-    if (tab !== "adicionar" && tab !== "gerenciar" && tab !== "atribuir") return
+    if (!escolaId || (tab !== "adicionar" && tab !== "gerenciar" && tab !== "atribuir")) return
     let cancelled = false
+    setDisciplinasCatalogo([])
     const load = async () => {
       try {
-        const res  = await fetch(`/api/secretaria/disciplinas`, { cache: "no-store" })
-        const json = await res.json().catch(() => null)
-        if (!res.ok || !json?.ok) return
-        const seen = new Map<string, string>()
-        for (const item of json.items || []) {
-          const id   = item.disciplina_id || item.id
-          const nome = item.nome || ""
-          if (id && !seen.has(id)) seen.set(id, nome)
-        }
-        if (!cancelled) setDisciplinasCatalogo(Array.from(seen.entries()).map(([id, nome]) => ({ id, nome })))
+        const rows=await loadTeacherRegistrationCatalogue(escolaId)
+        if(!cancelled)setDisciplinasCatalogo(rows)
       } catch {}
     }
     load()
     return () => { cancelled = true }
-  }, [tab])
+  }, [tab,escolaId])
 
   // ── Turmas elegíveis para uma disciplina (ano letivo ativo) ─────────────
   useEffect(() => {
@@ -1099,54 +1035,6 @@ export default function ProfessoresPage() {
     finally { setRemoving(false) }
   }
 
-  const validateStep = (step: number) => {
-    if (step === 0) {
-      if (!teacherForm.nome_completo.trim()) return "Informe o nome completo"
-      if (!teacherForm.email.trim()) return "Informe o email"
-      if (!teacherForm.data_nascimento) return "Informe a data de nascimento"
-      if (!isTeacherBiValid(teacherForm.numero_bi)) return "Informe um BI válido ou deixe em branco"
-      if (!teacherForm.telefone_principal.trim()) return "Informe o telefone"
-    }
-    if (step === 1) {
-      if (!teacherForm.habilitacoes) return "Informe as habilitações"
-      if (!teacherForm.vinculo_contratual) return "Informe o vínculo contratual"
-    }
-    if (step === 2) {
-      try { parseTeacherWorkload(teacherWorkload) } catch (err) { return err instanceof Error ? err.message : "Informe a carga lectiva." }
-      if (teacherForm.turnos_disponiveis.length === 0) return "Selecione ao menos um turno"
-    }
-    return null
-  }
-
-  const handleCreateProfessor = async () => {
-    if (teacherSubmitting) return
-    setTeacherSubmitting(true)
-    try {
-      const workload = parseTeacherWorkload(teacherWorkload)
-      const res  = await fetch(`/api/escolas/${escolaId}/professores/create`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...teacherForm,
-          carga_horaria_maxima: workload.carga_lectiva_unidade === "tempos" ? workload.carga_lectiva_limite : teacherForm.carga_horaria_maxima,
-          ...workload }),
-      })
-      const json = await res.json().catch(() => null)
-      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao criar professor")
-      const senhaTemp = json?.senha_temp as string | null
-      if (senhaTemp) {
-        const creds = { email: teacherForm.email.trim(), senha: senhaTemp }
-        setLastCredentials(creds)
-        localStorage.setItem("lastTeacherCredentials", JSON.stringify(creds))
-      }
-      showToast("Professor criado com sucesso!", "success")
-      setTeacherForm(TEACHER_FORM_DEFAULT)
-      setTeacherWorkload(DEFAULT_TEACHER_WORKLOAD)
-      setTeacherStep(0)
-      await loadBootstrapData()
-      setTab("gerenciar")
-    } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao criar professor", "error") }
-    finally { setTeacherSubmitting(false) }
-  }
-
   const handleCopyCredentials = async () => {
     if (!lastCredentials) return
     try {
@@ -1235,7 +1123,6 @@ export default function ProfessoresPage() {
       if (senhaTemp) {
         const creds = { email: prof.email, senha: senhaTemp }
         setLastCredentials(creds)
-        localStorage.setItem("lastTeacherCredentials", JSON.stringify(creds))
       }
       showToast("Senha temporária gerada.", "success")
     } catch (e) { showToast(e instanceof Error ? e.message : "Falha ao gerar senha", "error") }
@@ -1327,171 +1214,8 @@ export default function ProfessoresPage() {
       <PillTabs active={tab} onChange={setTab} />
 
       {/* ── Tab: Adicionar ─────────────────────────────────────────────────── */}
-      {tab === "adicionar" && (
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-          <div className="flex items-center gap-3 mb-6 pb-4 border-b border-border">
-            <div className="p-2 rounded-xl bg-klasse-gold/10">
-              <UserPlusIcon className="w-5 h-5 text-klasse-gold-700 dark:text-klasse-gold-300" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-foreground">Novo Professor</h2>
-              <p className="text-xs text-muted-foreground">Preencha os dados em 3 passos.</p>
-            </div>
-          </div>
-
-          <StepIndicator step={teacherStep} labels={["Dados pessoais", "Formação", "Disponibilidade"]} />
-
-          {teacherStep === 0 && (
-            <div className="grid gap-4 md:grid-cols-2">
-              <input className={inputCls} placeholder="Nome completo" value={teacherForm.nome_completo}
-                onChange={(e) => updateTeacher("nome_completo", e.target.value)} />
-              <select className={selectCls} value={teacherForm.genero}
-                onChange={(e) => updateTeacher("genero", e.target.value)}>
-                <option value="M">Masculino</option>
-                <option value="F">Feminino</option>
-              </select>
-              <input className={inputCls} type="date" value={teacherForm.data_nascimento}
-                onChange={(e) => updateTeacher("data_nascimento", e.target.value)} />
-              <div>
-                <input className={inputCls} placeholder="Número do BI (opcional)" value={teacherForm.numero_bi}
-                  maxLength={14} onChange={(e) => updateTeacher("numero_bi", e.target.value.toUpperCase())} />
-                <p className="text-[10px] text-muted-foreground mt-1 ml-1">Se ainda não tiver o BI, deixe em branco.</p>
-              </div>
-              <input className={inputCls} type="email" placeholder="Email institucional" value={teacherForm.email}
-                onChange={(e) => updateTeacher("email", e.target.value)} />
-              <input className={inputCls} type="tel" placeholder="Telefone principal" value={teacherForm.telefone_principal}
-                onChange={(e) => updateTeacher("telefone_principal", e.target.value)} />
-            </div>
-          )}
-
-          {teacherStep === 1 && (
-            <div className="grid gap-4 md:grid-cols-2">
-              <select className={selectCls} value={teacherForm.habilitacoes}
-                onChange={(e) => updateTeacher("habilitacoes", e.target.value)}>
-                {["Ensino Médio","Bacharelato","Licenciatura","Mestrado","Doutoramento"].map((o) => (
-                  <option key={o} value={o}>{o}</option>
-                ))}
-              </select>
-              <input className={inputCls} placeholder="Área de formação" value={teacherForm.area_formacao}
-                onChange={(e) => updateTeacher("area_formacao", e.target.value)} />
-              <select className={selectCls} value={teacherForm.vinculo_contratual}
-                onChange={(e) => updateTeacher("vinculo_contratual", e.target.value)}>
-                {["Efetivo","Colaborador","Eventual"].map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            </div>
-          )}
-
-          {teacherStep === 2 && (
-            <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <section className="md:col-span-2 rounded-xl border border-border p-4 space-y-3">
-                  <h3 className="text-sm font-semibold text-foreground">Carga lectiva semanal</h3>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block space-y-1">
-                      <span className="text-xs font-semibold text-muted-foreground">Referência semanal</span>
-                      <input className={inputCls} type="number" min={teacherWorkload.unidade === "tempos" ? 1 : 0.01}
-                        step={teacherWorkload.unidade === "tempos" ? 1 : "any"}
-                        value={teacherWorkload.limite} disabled={teacherSubmitting}
-                        onChange={(e) => setTeacherWorkload(p => ({ ...p, limite: e.target.value }))} />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-semibold text-muted-foreground">Unidade</span>
-                      <select className={selectCls} value={teacherWorkload.unidade} disabled={teacherSubmitting}
-                        onChange={(e) => setTeacherWorkload(p => ({ ...p, unidade: e.target.value as TeacherWorkloadDraft["unidade"], limite: "" }))}>
-                        <option value="tempos">Tempos</option>
-                        <option value="minutos">Horas</option>
-                      </select>
-                    </label>
-                  </div>
-                  <p className="text-xs text-muted-foreground">{teacherWorkload.unidade === "tempos" ? "Número de aulas por semana." : "Horas efectivas de aula por semana."}</p>
-                  <label className="block space-y-1">
-                    <span className="text-xs font-semibold text-muted-foreground">Carga contratual (horas por semana, opcional)</span>
-                    <input className={inputCls} type="number" min={0.01} step="any"
-                      placeholder="Ex.: 40" value={teacherWorkload.contratual} disabled={teacherSubmitting}
-                      onChange={(e) => setTeacherWorkload(p => ({ ...p, contratual: e.target.value }))} />
-                  </label>
-                </section>
-                <div className="flex flex-wrap gap-4 items-center rounded-xl border border-border px-3 py-2.5 bg-card">
-                  {(["Manhã","Tarde","Noite"] as const).map((turno) => (
-                    <label key={turno} className="flex items-center gap-2 text-sm cursor-pointer">
-                      <input type="checkbox" className="accent-klasse-gold"
-                        checked={teacherForm.turnos_disponiveis.includes(turno)}
-                        onChange={(e) => {
-                          const next = new Set(teacherForm.turnos_disponiveis)
-                          e.target.checked ? next.add(turno) : next.delete(turno)
-                          updateTeacher("turnos_disponiveis", Array.from(next))
-                        }} />
-                      {turno}
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="rounded-xl border border-border bg-muted p-4">
-                <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground mb-1">Disciplinas recomendadas</p>
-                <p className="mb-3 text-xs text-muted-foreground">Opcional. Use para melhorar as recomendações automáticas de atribuição.</p>
-                {disciplinasCatalogo.length === 0
-                  ? <p className="text-xs text-muted-foreground">Nenhuma disciplina disponível.</p>
-                  : <div className="grid gap-2 md:grid-cols-2">
-                      {disciplinasCatalogo.map((d) => (
-                        <label key={d.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                          <input type="checkbox" className="accent-klasse-gold"
-                            checked={teacherForm.disciplinas_habilitadas.includes(d.id)}
-                            onChange={(e) => {
-                              const next = new Set(teacherForm.disciplinas_habilitadas)
-                              e.target.checked ? next.add(d.id) : next.delete(d.id)
-                              updateTeacher("disciplinas_habilitadas", Array.from(next))
-                            }} />
-                          {d.nome}
-                        </label>
-                      ))}
-                    </div>
-                }
-              </div>
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <input type="checkbox" className="accent-klasse-gold"
-                  checked={teacherForm.is_diretor_turma}
-                  onChange={(e) => updateTeacher("is_diretor_turma", e.target.checked)} />
-                Professor pode ser Diretor de Turma
-              </label>
-            </div>
-          )}
-
-          {/* Step navigation */}
-          <div className="mt-8 flex items-center justify-between">
-            <button onClick={() => setTeacherStep((s) => Math.max(0, s - 1))}
-              disabled={teacherStep === 0 || teacherSubmitting}
-              className="rounded-xl border border-border px-4 py-2 text-sm font-semibold text-muted-foreground disabled:opacity-40 hover:bg-muted transition-colors">
-              Voltar
-            </button>
-            {teacherStep < 2 ? (
-              <button onClick={() => {
-                const err = validateStep(teacherStep)
-                if (err) return showToast(err, "error")
-                setTeacherStep((s) => s + 1)
-              }}
-                className="rounded-xl bg-klasse-gold px-5 py-2 text-sm font-bold text-klasse-gold-900 hover:brightness-95 transition-all active:scale-95">
-                Próximo
-              </button>
-            ) : (
-              <button onClick={() => {
-                const err = validateStep(teacherStep)
-                if (err) return showToast(err, "error")
-                handleCreateProfessor()
-              }} disabled={teacherSubmitting}
-                className="rounded-xl bg-klasse-gold px-5 py-2 text-sm font-bold text-klasse-gold-900 hover:brightness-95 transition-all active:scale-95 disabled:opacity-60">
-                {teacherSubmitting ? "A guardar…" : "Guardar Professor"}
-              </button>
-            )}
-          </div>
-
-          {lastCredentials && (
-            <div className="mt-6">
-              <CredentialsBanner creds={lastCredentials} onCopy={handleCopyCredentials}
-                onDismiss={() => { setLastCredentials(null); localStorage.removeItem("lastTeacherCredentials") }} />
-            </div>
-          )}
-        </div>
-      )}
+      {tab === "adicionar" && <TeacherRegistrationForm escolaId={escolaId} disciplinasCatalogo={disciplinasCatalogo}
+        onCreated={async (creds,delivered)=>{setLastCredentials(creds);showToast(delivered?"Professor registado.":"Professor registado. Confirme a entrega do acesso.","success");await loadBootstrapData();setTab("gerenciar");}}/>}
 
       {/* ── Tab: Atribuir ──────────────────────────────────────────────────── */}
       {tab === "atribuir" && (
