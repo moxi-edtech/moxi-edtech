@@ -128,7 +128,11 @@ ALTER TABLE public.matriculas ADD COLUMN session_id uuid;
 CREATE TABLE public.financeiro_agregados_familiares(id uuid PRIMARY KEY, escola_id uuid NOT NULL);
 CREATE TABLE public.financeiro_agregados_membros(agregado_id uuid NOT NULL, aluno_id uuid NOT NULL);
 CREATE TABLE public.financeiro_politicas_desconto_familiar(escola_id uuid, ano_letivo_id uuid, ativo boolean, minimo_filhos integer, percentagem numeric);
-CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+-- Only the local fixture owner may assign platform authority.
+CREATE TABLE public.fixture_platform_admins(user_id uuid PRIMARY KEY);
+ALTER TABLE public.fixture_platform_admins ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.fixture_platform_admins FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.check_super_admin_role() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$ SELECT EXISTS(SELECT 1 FROM public.fixture_platform_admins WHERE user_id=auth.uid()) $$;
 
 CREATE TABLE public.escolas(id uuid PRIMARY KEY,config_portal_admissao jsonb DEFAULT '{}'::jsonb);
 CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,deleted_at timestamptz,nome text,nome_completo text,pai_nome text,mae_nome text,encarregado_nome text,encarregado_telefone text);
@@ -242,4 +246,13 @@ BEGIN
   EXECUTE format('CREATE POLICY fixture_live_session ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING ((SELECT public.klasse_auth_session_live())) WITH CHECK ((SELECT public.klasse_auth_session_live()))',t);
  END LOOP;
 END $live$;
+-- Minimal dependencies for the new incremental authority migration; no historical replay.
+CREATE TABLE public.historico_snapshot_locks(escola_id uuid,matricula_id uuid);
+CREATE TABLE public.fechamento_academico_jobs(escola_id uuid,estado text,created_at timestamptz);
+CREATE TABLE public.pautas_lote_jobs(escola_id uuid,status text,created_at timestamptz);
+-- Test-only placeholders model the prior exposed signatures, not their behavior.
+CREATE FUNCTION public.fix_academic_session_ids(uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;
+CREATE FUNCTION public.remediate_cutover_gaps(uuid,text,boolean) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;
+GRANT EXECUTE ON FUNCTION public.fix_academic_session_ids(uuid),public.remediate_cutover_gaps(uuid,text,boolean) TO authenticated;
+\ir ../../migrations/20280130000000_academic_support_authority.sql
 NOTIFY pgrst,'reload schema';
