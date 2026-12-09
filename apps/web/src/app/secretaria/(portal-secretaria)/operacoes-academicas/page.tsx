@@ -5,6 +5,7 @@ import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { CalendarCheck, FileText, GraduationCap, ClipboardCheck, History, ArrowRight, AlertTriangle, Clock } from "lucide-react";
 import { buildPortalHref } from "@/lib/navigation";
 import Link from "next/link";
+import { connection } from "next/server";
 import type { Database } from "~types/supabase";
 import { NextYearFlowCard } from "@/components/secretaria/operacoes/NextYearFlowCard";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -14,6 +15,10 @@ type SearchParams = { periodo?: string; status?: string; tipo?: string };
 const PERIOD_OPTIONS = [{ value:"24h",label:"Últimas 24 horas",hours:24 },{value:"7d",label:"Últimos 7 dias",hours:168},{value:"30d",label:"Últimos 30 dias",hours:720}];
 const card = "min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5";
 const linkClass = "inline-flex items-center justify-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted";
+async function activityCutoff(hours:number) {
+  await connection();
+  return new Date(Date.now()-hours*3600000).toISOString();
+}
 function dateLabel(value:string|null) {
   return value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat("pt-PT",{dateStyle:"short",timeStyle:"short",timeZone:"Africa/Luanda"}).format(new Date(value)) : "Data não disponível";
 }
@@ -29,7 +34,7 @@ export default async function OperacoesAcademicasPage({params,searchParams}:{par
   const selectedStatus=["all","success","failed","processing"].includes(filters?.status??"")?filters!.status!:"all";
   const selectedTipo=["all","fechamento","documentos"].includes(filters?.tipo??"")?filters!.tipo!:"all";
   const monitorQuery=new URLSearchParams({periodo:period.value,status:selectedStatus,tipo:selectedTipo}).toString();
-  const minDate=new Date(Date.now()-period.hours*3600000).toISOString();
+  const minDate=await activityCutoff(period.hours);
   const base=buildPortalHref(escolaParam,"/operacoes/academico");
   const closingHref=buildPortalHref(escolaParam,"/operacoes/academico/fechamento-academico");
   const docsHref=buildPortalHref(escolaParam,"/operacoes/documentos-oficiais");
