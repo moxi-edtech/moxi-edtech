@@ -1,5 +1,11 @@
 # KLASSE Identity — revisão do modelo de dados K12
 
+> Decisão posterior implementada: catálogo global partilhado, atribuições por
+> membership existente, utilização e delegação separadas. A alternativa de
+> catálogos tenant-local abaixo está substituída. Ver
+> [base executável](identity-core-foundation.md) e candidato
+> `supabase/ops/candidates/identity_core.sql`. Ainda sem instalação ou cutover.
+
 Data: 08/12/2026. Estado: escopo da primeira entrega definido pelo responsável do produto; DDL, matriz de negócio e activação ainda sujeitos a homologação. Escopo K12; Formação fora do escopo. Baseline main 1c065592ef9d704f27f861ebb6b4ee48afe9e025, #550 5d3ae5fb60cedc68b14567a62bb6bb9575dadd98. Auditoria SELECT em produção; nenhum DDL ou dado pessoal lido. Esta proposta sucede ao objectivo de papel único da #550; o candidato actual não deve ser promovido como arquitectura final.
 
 ## 1. Evidência do schema efectivo

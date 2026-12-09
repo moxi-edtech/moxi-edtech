@@ -1,0 +1,45 @@
+name: Identity Core — candidate contracts
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/identity_core.sql'
+      - 'supabase/ops/tests/*identity_core*'
+      - 'apps/web/src/lib/institutional-access/identity-core.ts'
+      - 'apps/web/tests/unit/identity-core.spec.ts'
+      - '.github/workflows/identity-core.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: identity-fixture-only
+        ports: ['55439:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 55439
+      PGUSER: postgres
+      PGPASSWORD: identity-fixture-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: PostgreSQL candidate and negative contracts
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_core_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_core.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_core.sql
+      - name: Transport and portal composition
+        run: node --experimental-strip-types --test apps/web/tests/unit/identity-core.spec.ts

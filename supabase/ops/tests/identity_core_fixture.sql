@@ -1,0 +1,26 @@
+-- Disposable PG17 fixture, synthetic principals only. No production credentials.
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+CREATE SCHEMA auth; CREATE SCHEMA klasse_presence_private;
+CREATE TABLE auth.users(id uuid PRIMARY KEY);
+CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid REFERENCES auth.users);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid',true),'')::uuid $$;
+CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT EXISTS(SELECT 1 FROM auth.sessions WHERE id=nullif(current_setting('test.sid',true),'')::uuid AND user_id=auth.uid()) $$;
+CREATE FUNCTION public.klasse_password_rotation_status() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('required',coalesce(nullif(current_setting('test.rotation',true),''),'false')::boolean,'session_stale',false) $$;
+CREATE TABLE public.escolas(id uuid PRIMARY KEY,tenant_type text DEFAULT 'k12',status text DEFAULT 'ativa');
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY REFERENCES auth.users,deleted_at timestamptz,role text DEFAULT 'professor');
+CREATE TABLE public.escola_users(id uuid PRIMARY KEY,escola_id uuid REFERENCES public.escolas,user_id uuid REFERENCES auth.users,tenant_type text DEFAULT 'k12',UNIQUE(escola_id,user_id));
+CREATE TABLE klasse_presence_private.school_staff_suspensions(school_id uuid,user_id uuid,PRIMARY KEY(school_id,user_id));
+CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid,profile_id uuid);
+CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,diretor_turma_id uuid,ano_letivo_id uuid,curso_id uuid,classe_id uuid);
+CREATE TABLE public.curso_curriculos(id uuid PRIMARY KEY,escola_id uuid,status text,ano_letivo_id uuid);
+CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,curso_curriculo_id uuid,ativo boolean,curso_id uuid,classe_id uuid);
+CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,professor_id uuid,curso_matriz_id uuid);
+GRANT USAGE ON SCHEMA public,auth TO authenticated;
+INSERT INTO auth.users VALUES ('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002');
+INSERT INTO auth.sessions VALUES ('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000020','00000000-0000-4000-8000-000000000002');
+INSERT INTO public.profiles(user_id) SELECT id FROM auth.users;
+INSERT INTO public.escolas(id) VALUES ('00000000-0000-4000-8000-000000000100'),('00000000-0000-4000-8000-000000000200');
+INSERT INTO public.escola_users VALUES
+ ('00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000100','00000000-0000-4000-8000-000000000001','k12'),
+ ('00000000-0000-4000-8000-000000000102','00000000-0000-4000-8000-000000000100','00000000-0000-4000-8000-000000000002','k12'),
+ ('00000000-0000-4000-8000-000000000202','00000000-0000-4000-8000-000000000200','00000000-0000-4000-8000-000000000002','k12');
