@@ -1,4 +1,5 @@
-import QRCode from "react-qr-code";
+import React from "react";
+import QRCode from "@/components/ui/DocumentQRCode";
 
 export type ReciboPagamentoCompactoProps = {
   escolaNome: string;

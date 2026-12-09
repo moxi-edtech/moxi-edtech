@@ -44,7 +44,7 @@ jobs:
           pnpm -C apps/formacao test:unit
           pnpm -C apps/formacao test:integration
           cd apps/web
-          node --test --import tsx tests/unit/auth-cookie-session-contract.spec.ts tests/unit/auth-idle-session-policy.spec.ts tests/unit/auth-refresh-recovery.spec.ts tests/unit/auth-revoked-session-integration.spec.ts tests/unit/security-legacy-tenant-routes-20261121.spec.ts tests/unit/fiscal-engine-deterministico.spec.ts tests/unit/curricular-pauta-render.spec.ts tests/unit/saas-billing-bank-details.spec.ts
+          node --test --import tsx tests/unit/auth-cookie-session-contract.spec.ts tests/unit/auth-idle-session-policy.spec.ts tests/unit/auth-refresh-recovery.spec.ts tests/unit/auth-revoked-session-integration.spec.ts tests/unit/security-legacy-tenant-routes-20261121.spec.ts tests/unit/fiscal-engine-deterministico.spec.ts tests/unit/curricular-pauta-render.spec.ts tests/unit/saas-billing-bank-details.spec.ts tests/unit/document-qr-ssr.spec.ts
       - run: python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_release.py'
   build-pr:
     if: github.event_name == 'pull_request'

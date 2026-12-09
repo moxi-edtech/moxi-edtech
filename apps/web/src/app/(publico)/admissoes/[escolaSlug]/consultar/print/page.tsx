@@ -1,4 +1,4 @@
-import QRCode from "react-qr-code";
+import QRCode from "@/components/ui/DocumentQRCode";
 import PrintTrigger from "@/app/secretaria/documentos/_print/PrintTrigger";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import styles from "@/app/secretaria/documentos/_print/print.module.css";
