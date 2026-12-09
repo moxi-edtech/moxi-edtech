@@ -42,6 +42,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { NavItem } from "@/lib/sidebarNav";
+import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { SIDEBAR_WIDTH, SIDEBAR_LABEL, SIDEBAR_NAV, SIDEBAR_ROW, SIDEBAR_SUBROW, sidebarLabel } from "@/lib/sidebarPresentation";
 
 // Mapa estático de ícones para performance máxima e estabilidade de build
@@ -86,28 +87,33 @@ export default function Sidebar({
   escolaNome,
   planoNome,
   portalTitle,
+  directionContext = false,
 }: {
   items: NavItem[];
   escolaNome?: string | null;
   planoNome?: string | null;
   portalTitle?: string;
+  directionContext?: boolean;
 }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
 
+  const activePath = directionContext && pathname
+    ? buildContextualPortalHref(getEscolaParamFromPath(pathname), pathname, "/operacoes")
+    : pathname;
   const sidebarItems = useMemo(() => {
     return items.map((it) => {
       const children = it.children ?? [];
       const activePrefixes = [it.href, ...(it.activePrefixes ?? [])];
       const matchesPath = (href: string) =>
-        pathname === href || pathname?.startsWith(href + "/");
+        activePath === href || activePath?.startsWith(href + "/");
       const childActive = children.some(
         (child) => matchesPath(child.href)
       );
       const active = activePrefixes.some(matchesPath) || childActive;
       return { ...it, active, childActive, children };
     });
-  }, [pathname, items]);
+  }, [activePath, items]);
   const homeHref = sidebarItems[0]?.href || "/";
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {

@@ -15,6 +15,7 @@ import { type UserRole } from "@/hooks/useUserRole";
 import { useUserRoleContext } from "@/components/auth/UserRoleProvider";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { sidebarConfig, isOperationsPortalPath, type NavItem, type SidebarRole } from "@/lib/sidebarNav";
+import { resolvePortalNavigationRole, type DirectionScope } from "@/lib/directionNavigation";
 import { useMemo, useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
@@ -70,7 +71,7 @@ function AcademicContextSync({
 const TOPBAR_LABELS: Record<SidebarRole, { title: string; subtitle: string }> = {
   superadmin: { title: "Super Admin", subtitle: "Painel central" },
   admin: { title: "Direção", subtitle: "Portal do Diretor Geral" },
-  operacoes: { title: "Operações", subtitle: "Portal operacional" },
+  operacoes: { title: "Direção", subtitle: "Portal do Diretor Geral" },
   secretaria: { title: "Secretaria", subtitle: "Portal da secretaria" },
   financeiro: { title: "Financeiro", subtitle: "Portal financeiro" },
   aluno: { title: "Aluno", subtitle: "Portal do aluno" },
@@ -85,6 +86,7 @@ export default function AppShell({
   canManageConnect = false,
   canManageSecretaries = false,
   showAcademicYearRollover = false,
+  directionScope = null,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
@@ -92,6 +94,7 @@ export default function AppShell({
   canManageConnect?: boolean;
   canManageSecretaries?: boolean;
   showAcademicYearRollover?: boolean;
+  directionScope?: DirectionScope | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -102,14 +105,14 @@ export default function AppShell({
   const [escolaNome, setEscolaNome] = useState<string | null>(null);
   const [planoNome, setPlanoNome] = useState<string | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
-  const [userScope, setUserScope] = useState<string | null>(null);
+  const [userScope, setUserScope] = useState<string | null>(directionScope?.userId ?? null);
   const [_status, setStatus] = useState<string | null>(null);
 
   const safePathname = pathname ?? "";
 
   const escolaIdFromPath = useMemo(() => {
     if (!safePathname) return null;
-    const match = safePathname.match(/\/escola\/([^\/]+)\/(admin|operacoes|secretaria|financeiro|professor|aluno|professores|alunos|horarios)/);
+    const match = safePathname.match(/^\/escola\/([^/]+)(?:\/|$)/);
     return match?.[1] ?? null;
   }, [safePathname]);
 
@@ -137,20 +140,13 @@ export default function AppShell({
     return userRole;
   }, [userRole, safePathname]);
 
-  const navRole = useMemo<SidebarRole | null>(() => {
-    if (isOperationsPortalPath(safePathname)) return "operacoes";
-    // The academic rollover wizard still lives under the legacy admin path,
-    // but it belongs to the Operations Academic menu. Keeping the operations
-    // role here preserves the full submenu while navigating that wizard.
-    if (
-      safePathname.startsWith("/admin/operacoes-academicas") ||
-      safePathname.includes("/admin/operacoes-academicas/") ||
-      safePathname.includes("/escola/") && safePathname.includes("/admin/operacoes-academicas")
-    ) {
-      return "operacoes";
-    }
-    return inferredRole;
-  }, [inferredRole, safePathname]);
+  // Keep the route's existing feature behaviour separate from the visual portal.
+  const moduleRole = resolvePortalNavigationRole(safePathname, inferredRole, null, null);
+  const staleDirectionScope = Boolean(directionScope && directionScope.userId !== userScope);
+  const navRole = useMemo(
+    () => staleDirectionScope ? null : resolvePortalNavigationRole(safePathname, inferredRole, directionScope, userScope),
+    [inferredRole, safePathname, directionScope, userScope, staleDirectionScope],
+  );
 
   const aiWidgetContext = useMemo<AiWidgetContext>(
     () => deriveWidgetContext(safePathname),
@@ -158,10 +154,10 @@ export default function AppShell({
   );
 
   const navEscolaId = inferredRole === "professor" ? escolaIdFromPath : escolaIdFromPath || escolaSlug || escolaIdFromSession;
-  const showReceivingBadge = navRole === "secretaria" || navRole === "financeiro" || navRole === "operacoes";
+  const showReceivingBadge = !staleDirectionScope && (moduleRole === "secretaria" || moduleRole === "financeiro" || moduleRole === "operacoes");
   const receivingBadge = useManualReceivingBadge(navEscolaId ?? null,userScope,showReceivingBadge);
   const receivingCount = receivingBadge?.count ?? null;
-  const receivingScope = showReceivingBadge && userScope && navEscolaId ? JSON.stringify([userScope,navEscolaId,navRole]) : null;
+  const receivingScope = showReceivingBadge && userScope && navEscolaId ? JSON.stringify([userScope,navEscolaId,moduleRole]) : null;
   const [receivingModal, setReceivingModal] = useState<{scope:string;schoolId:string} | null>(null);
   const receivingCloseGuard = useRef<(() => boolean) | null>(null);
   const receivingTrigger = useRef<HTMLButtonElement>(null);
@@ -259,7 +255,7 @@ export default function AppShell({
   }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, showAcademicYearRollover, showReceivingBadge, receivingCount, receivingPath]);
 
   useEffect(() => {
-    if (!navEscolaId) return;
+    if (!navEscolaId || staleDirectionScope) return;
 
     let cancelled = false;
 
@@ -296,11 +292,12 @@ export default function AppShell({
     return () => {
       cancelled = true;
     };
-  }, [navEscolaId, navRole, userRole, pathname, router]);
+  }, [navEscolaId, navRole, userRole, pathname, router, staleDirectionScope]);
 
   useEffect(() => {
     let cancelled = false;
     let authVersion = 0;
+    let observedUserId: string | null = null;
     const supabase = createClient();
     // Clear the actor boundary immediately on SIGNED_OUT/SIGNED_IN,
     // rather than keying sensitive UI by an optional, never-passed prop.
@@ -311,8 +308,13 @@ export default function AppShell({
         if (setSetupStateAuthScope(scope, event === "USER_UPDATED")) invalidateFinanceiroTabelasCache();
         if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") {
           authVersion += 1;
+          const nextUserId = session?.user.id ?? null;
+          if (observedUserId !== nextUserId || event === "SIGNED_OUT") {
+            setUserName(null);
+            setFinanceBadges({});
+          }
+          observedUserId = nextUserId;
           setUserScope(session?.user.id ?? null);
-          if (event === "SIGNED_OUT") setUserName(null);
         }
       },
     );
@@ -322,6 +324,7 @@ export default function AppShell({
         data: { user },
       } = await supabase.auth.getUser();
       if (cancelled || requestVersion !== authVersion) return;
+      observedUserId = user?.id ?? null;
       setUserScope(user?.id ?? null);
       if (!user) {
         setUserName(null);
@@ -395,7 +398,7 @@ export default function AppShell({
   // profile can be normalized differently from the school membership role;
   // never use it to hide the launcher. /api/admin/ai/access remains the
   // authoritative server-side permission and school-feature gate.
-  const aiAccessRole = navRole === "operacoes" ? "admin" : navRole;
+  const aiAccessRole = staleDirectionScope ? null : moduleRole === "operacoes" ? "admin" : moduleRole;
   const shouldRenderAiWidget = Boolean(
     navEscolaId &&
     aiAccessRole &&
@@ -404,6 +407,20 @@ export default function AppShell({
   const aiWidgetSchoolId = shouldRenderAiWidget && navEscolaId
     ? escolaIdFromSession || navEscolaId
     : null;
+
+  // On an in-place account switch, discard the old server-issued presentation
+  // scope. Normal navigation and token refresh never trigger a server refresh.
+  useEffect(() => {
+    if (staleDirectionScope && userScope) router.refresh();
+  }, [staleDirectionScope, userScope, router]);
+
+  if (staleDirectionScope) {
+    return <div className="min-h-screen bg-background grid place-items-center">
+      <button type="button" onClick={() => window.location.reload()} className="rounded-xl border border-border bg-card px-4 py-2 text-sm font-medium text-foreground">
+        Recarregar sessão
+      </button>
+    </div>;
+  }
 
   if (isPrintView) {
     return (
@@ -428,6 +445,7 @@ export default function AppShell({
             escolaNome={displayedEscolaNome}
             planoNome={displayedPlanoNome}
             portalTitle={topbarLabels?.title}
+            directionContext={navRole === "operacoes"}
           />
         </div>
         <div className="flex-1 min-w-0">
@@ -462,7 +480,7 @@ export default function AppShell({
       <ModalShell open={Boolean(activeReceivingModal)} size="wide" title="Recebimentos" description="Conferência de propinas e serviços." onClose={closeReceivingModal}
         onRestoreFocus={() => receivingTrigger.current?.focus({preventScroll:true})}
         footer={receivingCloseWarning ? <p role="status" className="text-sm text-muted-foreground">Conclua ou cancele a validação aberta antes de fechar.</p> : undefined}>
-        {activeReceivingModal && (navRole==="secretaria" ? <SecretariaRecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} closeGuardRef={receivingCloseGuard}/> : <RecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} closeGuardRef={receivingCloseGuard} />)}
+        {activeReceivingModal && (moduleRole==="secretaria" ? <SecretariaRecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} closeGuardRef={receivingCloseGuard}/> : <RecebimentosWorkspace key={activeReceivingModal.scope} escolaId={activeReceivingModal.schoolId} closeGuardRef={receivingCloseGuard} />)}
       </ModalShell>
       {mobileNav ? <div className="md:hidden">{mobileNav}</div> : null}
       {aiWidgetSchoolId && navEscolaId && (
