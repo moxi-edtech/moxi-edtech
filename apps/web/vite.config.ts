@@ -6,6 +6,8 @@ import { patchCssModules } from "vite-css-modules";
 import path from "node:path";
 
 export default defineConfig({
+  // Production Workers have a 60 MiB aggregate source-map upload limit.
+  build: { sourcemap: process.env.KLASSE_CF_TARGET !== "production" },
   plugins: [
     patchCssModules({ exportMode: "default" }),
     vinext(),
