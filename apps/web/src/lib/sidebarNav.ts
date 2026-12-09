@@ -54,10 +54,9 @@ export const sidebarConfig: SidebarConfig = {
   ],
   operacoes: [
     { href: "/escola/[escolaId]/operacoes/dashboard", label: "Dashboard", icon: "LayoutDashboard" },
-    { href: "/escola/[escolaId]/operacoes/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
-    { href: "/escola/[escolaId]/operacoes/comunicacao/sms", label: "KLASSE Connect", icon: "RadioTower" },
-    { href: "/escola/[escolaId]/operacoes/alunos", label: "Alunos", icon: "Users" },
+    { section: "Gestão escolar", href: "/escola/[escolaId]/operacoes/alunos", label: "Alunos", icon: "Users" },
     {
+      section: "Gestão escolar",
       href: "/escola/[escolaId]/operacoes/matriculas",
       label: "Matrículas & Admissões",
       icon: "UserPlus",
@@ -72,9 +71,8 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/financeiro/candidaturas", label: "Candidaturas com pagamento" },
       ],
     },
-    { href: "/escola/[escolaId]/operacoes/professores", label: "Professores", icon: "User" },
-    { href: "/escola/[escolaId]/operacoes/funcionarios", label: "Funcionários", icon: "Users" },
     {
+      section: "Gestão escolar",
       href: "/escola/[escolaId]/operacoes/turmas",
       label: "Turmas & Classes",
       icon: "GraduationCap",
@@ -85,7 +83,17 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/classes", label: "Classes" },
       ],
     },
+    { section: "Gestão escolar", href: "/escola/[escolaId]/operacoes/professores", label: "Professores", icon: "User" },
+    { section: "Gestão escolar", href: "/escola/[escolaId]/operacoes/funcionarios", label: "Funcionários", icon: "Users" },
     {
+      section: "Gestão escolar",
+      href: "/escola/[escolaId]/operacoes/acesso-alunos",
+      label: "Acessos ao Portal",
+      icon: "KeyRound",
+      activePrefixes: ["/escola/[escolaId]/operacoes/acessos"],
+    },
+    {
+      section: "Académico",
       href: "/escola/[escolaId]/operacoes/academico",
       label: "Operações Académicas",
       icon: "Activity",
@@ -107,6 +115,7 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     {
+      section: "Académico",
       href: "/escola/[escolaId]/operacoes/calendario",
       label: "Horários & Calendário",
       icon: "CalendarDays",
@@ -116,6 +125,7 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     {
+      section: "Académico",
       href: "/escola/[escolaId]/operacoes/documentos",
       label: "Documentos",
       icon: "FileText",
@@ -125,7 +135,9 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/provas", label: "Central de provas" },
       ],
     },
+    { section: "Financeiro", href: "/escola/[escolaId]/operacoes/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
     {
+      section: "Financeiro",
       href: "/escola/[escolaId]/operacoes/financeiro",
       label: "Financeiro",
       icon: "Wallet",
@@ -140,13 +152,31 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/financeiro/relatorios", label: "Relatórios" },
       ],
     },
+    { section: "Comunicação", href: "/escola/[escolaId]/operacoes/comunicacao/sms", label: "KLASSE Connect", icon: "RadioTower" },
     {
-      href: "/escola/[escolaId]/operacoes/acesso-alunos",
-      label: "Acessos ao Portal",
-      icon: "KeyRound",
-      activePrefixes: ["/escola/[escolaId]/operacoes/acessos"],
+      section: "Comunicação",
+      href: "/escola/[escolaId]/operacoes/avisos",
+      label: "Avisos",
+      icon: "Megaphone",
+      children: [
+        { href: "/escola/[escolaId]/operacoes/avisos", label: "Fila de avisos" },
+        { href: "/escola/[escolaId]/operacoes/alertas", label: "Alertas operacionais" },
+        { href: "/escola/[escolaId]/operacoes/avisos/novo", label: "Novo aviso" },
+      ],
     },
     {
+      section: "Comunicação",
+      href: "/escola/[escolaId]/operacoes/comunicacao",
+      label: "Comunicações",
+      icon: "MessageSquare",
+      children: [
+        { href: "/escola/[escolaId]/operacoes/comunicacao", label: "Visão geral" },
+        { href: "/escola/[escolaId]/operacoes/comunicacao/whatsapp", label: "Central WhatsApp" },
+        { href: "/escola/[escolaId]/operacoes/configuracoes/comunicacao", label: "Configurar sessão" },
+      ],
+    },
+    {
+      section: "Gestão",
       href: "/escola/[escolaId]/operacoes/relatorios",
       label: "Relatórios",
       icon: "BarChart3",
@@ -158,26 +188,7 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     {
-      href: "/escola/[escolaId]/operacoes/avisos",
-      label: "Avisos",
-      icon: "Megaphone",
-      children: [
-        { href: "/escola/[escolaId]/operacoes/avisos", label: "Fila de avisos" },
-        { href: "/escola/[escolaId]/operacoes/alertas", label: "Alertas operacionais" },
-        { href: "/escola/[escolaId]/operacoes/avisos/novo", label: "Novo aviso" },
-      ],
-    },
-    {
-      href: "/escola/[escolaId]/operacoes/comunicacao",
-      label: "Comunicações",
-      icon: "MessageSquare",
-      children: [
-        { href: "/escola/[escolaId]/operacoes/comunicacao", label: "Visão geral" },
-        { href: "/escola/[escolaId]/operacoes/comunicacao/whatsapp", label: "Central WhatsApp" },
-        { href: "/escola/[escolaId]/operacoes/configuracoes/comunicacao", label: "Configurar sessão" },
-      ],
-    },
-    {
+      section: "Gestão",
       href: "/escola/[escolaId]/operacoes/importacoes",
       label: "Integração de Dados",
       icon: "History",
@@ -190,6 +201,7 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     {
+      section: "Gestão",
       href: "/escola/[escolaId]/operacoes/configuracoes",
       label: "Configurações",
       icon: "Settings2",
