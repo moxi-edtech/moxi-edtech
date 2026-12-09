@@ -6,7 +6,7 @@ import { CheckCircle2, RotateCcw } from "lucide-react";
 
 type ReviewPlan = { id: string; data: string; status: string; tema: string; objetivos: string | null; returned_reason: string | null };
 
-export default function PlanosAulaReviewPanel({ escolaId, userId, pendingOnly = false }: { escolaId?: string; userId?: string; pendingOnly?: boolean } = {}) {
+export default function PlanosAulaReviewPanel({ escolaId, userId, pendingOnly = false, requestId }: { escolaId?: string; userId?: string; pendingOnly?: boolean; requestId?: string } = {}) {
   const scopeQuery = academicDecisionQuery(escolaId, userId, pendingOnly).toString();
   const [items, setItems] = useState<ReviewPlan[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -18,13 +18,15 @@ export default function PlanosAulaReviewPanel({ escolaId, userId, pendingOnly = 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const response = await fetch(`/api/secretaria/planos-aula${scopeQuery ? `?${scopeQuery}` : ""}`, { cache: "no-store" });
+      const readQuery = new URLSearchParams(scopeQuery);
+      if (requestId) readQuery.set("requestId", requestId);
+      const response = await fetch(`/api/secretaria/planos-aula?${readQuery}`, { cache: "no-store" });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Não foi possível carregar os planos.");
       setItems(payload.items ?? []);
     } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos."); }
     finally { setLoading(false); }
-  }, [scopeQuery]);
+  }, [scopeQuery, requestId]);
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => {
