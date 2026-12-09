@@ -54,6 +54,10 @@ jobs:
       - name: Start empty disposable Supabase PostgreSQL 17
         run: |
           set -euo pipefail
+          # A previous attempt on the same runner may have left the stack bound
+          # to port 54322; remove it before starting a fresh disposable one.
+          supabase stop --no-backup >/dev/null 2>&1 || true
+          docker ps -aq --filter "name=supabase_" | xargs -r docker rm -f >/dev/null 2>&1 || true
           mkdir -p "$RUNNER_TEMP/school-staff-http"
           cd "$RUNNER_TEMP/school-staff-http"
           supabase init

@@ -42,6 +42,10 @@ DO $$ DECLARE until_at timestamptz:=now()+interval '1 hour'; a uuid; BEGIN
  a:=public.klasse_identity_change(public.test_id(100),public.test_id(2),'assign','director_pedagogical',NULL,public.test_id(1001),'approved assignment',until_at);
  PERFORM public.test_assert(a=public.klasse_identity_change(public.test_id(100),public.test_id(2),'assign','director_pedagogical',NULL,public.test_id(1001),'approved assignment',until_at),'idempotent grant');
  BEGIN
+  PERFORM public.klasse_identity_change(public.test_id(100),public.test_id(2),'assign','director_pedagogical',NULL,public.test_id(1013),'duplicate active grant',until_at);
+  RAISE EXCEPTION 'duplicate active grant allowed';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN
   PERFORM public.klasse_identity_change(public.test_id(100),public.test_id(1),'assign','director_pedagogical',NULL,public.test_id(1002),'self assignment',until_at);
   RAISE EXCEPTION 'self elevation allowed';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;

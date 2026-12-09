@@ -367,6 +367,13 @@ BEGIN
  END IF;
  IF p_action='assign' THEN
    IF NOT EXISTS(SELECT 1 FROM klasse_identity.membership_state WHERE membership_id=target_member AND state='active') THEN RAISE EXCEPTION 'IDENTITY_TARGET_INACTIVE'; END IF;
+   -- Expired grants are superseded below; an active duplicate is a domain
+   -- conflict, not a raw unique-index violation from the partial index.
+   IF EXISTS(SELECT 1 FROM klasse_identity.assignments
+     WHERE membership_id=target_member AND role_code=p_role
+       AND revoked_at IS NULL AND superseded_at IS NULL
+       AND (valid_until IS NULL OR valid_until>checked_at))
+   THEN RAISE EXCEPTION 'IDENTITY_ASSIGNMENT_ALREADY_ACTIVE' USING ERRCODE='22023'; END IF;
    UPDATE klasse_identity.assignments SET superseded_at=checked_at
     WHERE membership_id=target_member AND role_code=p_role AND revoked_at IS NULL AND superseded_at IS NULL AND valid_until<=checked_at
     RETURNING id INTO replaced_id;
