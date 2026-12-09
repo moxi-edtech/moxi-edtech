@@ -191,6 +191,12 @@ BEGIN
  OR klasse_identity.live_member(p_school) IS NULL THEN RETURN NULL; END IF;
  PERFORM 1 FROM public.escola_users m WHERE m.escola_id=p_school AND m.tenant_type='k12'
   AND m.user_id IN (auth.uid(),p_target) ORDER BY m.id FOR UPDATE;
+ -- Lock the actor's delegation rows too; SELECT FOR SHARE under the
+ -- restricted executor would otherwise also apply its UPDATE policies.
+ PERFORM 1 FROM klasse_identity.delegations d
+ JOIN public.escola_users m ON m.id=d.membership_id
+ WHERE m.escola_id=p_school AND m.user_id IN (auth.uid(),p_target)
+ ORDER BY d.membership_id,d.role_code FOR SHARE OF d;
  SELECT m.id INTO member FROM public.escola_users m
  JOIN public.profiles p ON p.user_id=m.user_id AND p.deleted_at IS NULL AND p.role::text<>'guest'
  JOIN public.escolas e ON e.id=m.escola_id AND e.tenant_type='k12' AND e.status='ativa'
@@ -203,6 +209,17 @@ RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT m.escola_id FROM public.escola_users m
  WHERE m.id=p_target_member AND m.tenant_type='k12' AND m.user_id<>auth.uid()
  AND klasse_identity.live_member(m.escola_id) IS NOT NULL
+$$;
+
+-- Independent role-level RLS fence: executor membership in the same
+-- school is not sufficient without a live delegation for the exact role.
+CREATE FUNCTION klasse_identity.can_delegate(p_target_member uuid,p_role text,p_until timestamptz DEFAULT NULL)
+RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM klasse_identity.delegations d
+  WHERE d.membership_id=klasse_identity.live_member(klasse_identity.write_school(p_target_member))
+    AND d.role_code=p_role AND d.revoked_at IS NULL AND d.valid_from<=clock_timestamp()
+    AND d.valid_until>clock_timestamp()
+    AND (p_until IS NULL OR (p_until>clock_timestamp() AND p_until<=d.valid_until)))
 $$;
 
 -- Serializes authority changes in a school; business mutations must evaluate
@@ -227,8 +244,6 @@ BEGIN
  IF actor_member IS NULL THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
  target_member:=klasse_identity.lock_members(p_school,p_target);
  IF target_member IS NULL THEN RAISE EXCEPTION 'IDENTITY_TARGET_DENIED' USING ERRCODE='42501'; END IF;
- PERFORM 1 FROM klasse_identity.delegations d WHERE d.membership_id IN (actor_member,target_member)
-  ORDER BY d.membership_id,d.role_code FOR SHARE;
  actor_member:=klasse_identity.live_member(p_school);
  IF actor_member IS NULL THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
  checked_at:=clock_timestamp();
@@ -269,6 +284,11 @@ BEGIN
  ELSE
    UPDATE klasse_identity.assignments SET revoked_at=checked_at WHERE membership_id=target_member AND revoked_at IS NULL AND superseded_at IS NULL AND (valid_until IS NULL OR valid_until>checked_at);
    UPDATE klasse_identity.delegations SET revoked_at=checked_at WHERE membership_id=target_member AND revoked_at IS NULL AND valid_until>checked_at;
+   -- If a delegation expired during a multi-row update, RLS may have
+   -- excluded rows. Roll back rather than retain partially revoked grants.
+   IF EXISTS(SELECT 1 FROM klasse_identity.assignments WHERE membership_id=target_member AND revoked_at IS NULL AND superseded_at IS NULL AND (valid_until IS NULL OR valid_until>checked_at))
+   OR EXISTS(SELECT 1 FROM klasse_identity.delegations WHERE membership_id=target_member AND revoked_at IS NULL AND valid_until>checked_at)
+   THEN RAISE EXCEPTION 'IDENTITY_REVOCATION_INCOMPLETE' USING ERRCODE='42501'; END IF;
    UPDATE klasse_identity.membership_state SET state=CASE WHEN p_action='close' THEN 'closed' ELSE 'suspended' END,changed_at=checked_at
      WHERE membership_id=target_member AND state='active';
    IF NOT FOUND THEN RAISE EXCEPTION 'IDENTITY_TARGET_INACTIVE'; END IF;
@@ -296,25 +316,29 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA klasse_identity FROM PUBLIC,anon,authentic
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA klasse_identity FROM PUBLIC,anon,authenticated,service_role;
 -- No DML over business tables, catalogs, delegation creation or historical deletion.
 GRANT SELECT ON klasse_identity.roles,klasse_identity.membership_state,klasse_identity.assignments,klasse_identity.delegations,klasse_identity.authority_events TO klasse_identity_executor;
-GRANT INSERT ON klasse_identity.assignments,klasse_identity.authority_events TO klasse_identity_executor;
+GRANT INSERT (membership_id,role_code,scope_kind,valid_from,valid_until,created_by,operation_id) ON klasse_identity.assignments TO klasse_identity_executor;
+GRANT INSERT (school_id,actor_id,membership_id,action,assignment_id,operation_id,reason,replaced_assignment_id) ON klasse_identity.authority_events TO klasse_identity_executor;
 GRANT UPDATE (revoked_at,superseded_at) ON klasse_identity.assignments TO klasse_identity_executor;
 GRANT UPDATE (revoked_at) ON klasse_identity.delegations TO klasse_identity_executor;
 GRANT UPDATE (state,changed_at) ON klasse_identity.membership_state TO klasse_identity_executor;
 GRANT USAGE ON SEQUENCE klasse_identity.authority_events_id_seq TO klasse_identity_executor;
-GRANT EXECUTE ON FUNCTION klasse_identity.live_member(uuid),klasse_identity.lock_members(uuid,uuid),klasse_identity.write_school(uuid) TO klasse_identity_executor;
+GRANT EXECUTE ON FUNCTION klasse_identity.live_member(uuid),klasse_identity.lock_members(uuid,uuid),klasse_identity.write_school(uuid),klasse_identity.can_delegate(uuid,text,timestamptz) TO klasse_identity_executor;
 CREATE POLICY executor_roles_read ON klasse_identity.roles FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_memberships_read ON klasse_identity.membership_state FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_assignments_read ON klasse_identity.assignments FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_delegations_read ON klasse_identity.delegations FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_events_read ON klasse_identity.authority_events FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_assignments_insert ON klasse_identity.assignments FOR INSERT TO klasse_identity_executor
- WITH CHECK(created_by=auth.uid() AND klasse_identity.write_school(membership_id) IS NOT NULL AND revoked_at IS NULL AND superseded_at IS NULL);
+ WITH CHECK(created_by=auth.uid() AND valid_until IS NOT NULL
+ AND klasse_identity.can_delegate(membership_id,role_code,valid_until)
+ AND EXISTS(SELECT 1 FROM klasse_identity.membership_state st WHERE st.membership_id=assignments.membership_id AND st.state='active')
+ AND revoked_at IS NULL AND superseded_at IS NULL);
 CREATE POLICY executor_assignments_update ON klasse_identity.assignments FOR UPDATE TO klasse_identity_executor
- USING(klasse_identity.write_school(membership_id) IS NOT NULL)
- WITH CHECK(klasse_identity.write_school(membership_id) IS NOT NULL AND (revoked_at IS NOT NULL OR superseded_at IS NOT NULL));
+ USING(revoked_at IS NULL AND superseded_at IS NULL AND klasse_identity.can_delegate(membership_id,role_code,NULL))
+ WITH CHECK(klasse_identity.can_delegate(membership_id,role_code,NULL) AND (revoked_at IS NOT NULL OR superseded_at IS NOT NULL));
 CREATE POLICY executor_delegations_revoke ON klasse_identity.delegations FOR UPDATE TO klasse_identity_executor
- USING(klasse_identity.write_school(membership_id) IS NOT NULL)
- WITH CHECK(klasse_identity.write_school(membership_id) IS NOT NULL AND revoked_at IS NOT NULL);
+ USING(revoked_at IS NULL AND klasse_identity.can_delegate(membership_id,role_code,NULL))
+ WITH CHECK(klasse_identity.can_delegate(membership_id,role_code,NULL) AND revoked_at IS NOT NULL);
 CREATE POLICY executor_memberships_suspend ON klasse_identity.membership_state FOR UPDATE TO klasse_identity_executor
  USING(klasse_identity.write_school(membership_id) IS NOT NULL AND state='active')
  WITH CHECK(klasse_identity.write_school(membership_id) IS NOT NULL AND state IN ('suspended','closed'));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseIdentityPreview, identityPortalCandidates, compareIdentityPreview } from "../../src/lib/institutional-access/identity-core.ts";
+import { parseIdentityPreview, identityPortalCandidates, compareIdentityPreview, observeIdentityShadow } from "../../src/lib/institutional-access/identity-core.ts";
 
 const reply = { version: 1, subject_id: "actor", school_id: "school", capability: "grades.read", turma_id: null, turma_disciplina_id: null, mode: "shadow", candidate_allowed: true, authoritative: false };
 test("comparison rejects mismatched identities, capability and authority escalation", () => {
@@ -24,4 +24,24 @@ test("shadow comparison never authorizes and requires actual legacy decision", (
  assert.equal(compareIdentityPreview(no,true),"regression");
  assert.equal(compareIdentityPreview(yes,null),"not_comparable");
  assert.equal(compareIdentityPreview(null,true),"not_comparable");
+});
+
+
+test("shadow observation is off by default and transport failure never escapes", async () => {
+ let calls=0;
+ const recorded: string[]=[];
+ const input={enabled:false,subjectId:"actor",schoolId:"school",capability:"grades.read",legacyAllowed:false,
+   fetchPreview:async()=>{calls++;return reply;},
+   record:(classification:string)=>{recorded.push(classification);},
+ };
+ assert.equal(await observeIdentityShadow(input),undefined);
+ assert.equal(calls,0);
+ assert.equal(await observeIdentityShadow({...input,enabled:true}),undefined);
+ assert.equal(calls,1);
+ assert.deepEqual(recorded,["unexpected_grant"]);
+ await observeIdentityShadow({...input,enabled:true,fetchPreview:async()=>{throw new Error("transport");}});
+ await observeIdentityShadow({...input,enabled:true,record:()=>{throw new Error("telemetry");}});
+ assert.deepEqual(recorded,["unexpected_grant"]);
+ await observeIdentityShadow({...input,enabled:true,fetchPreview:async()=>null});
+ assert.deepEqual(recorded,["unexpected_grant","not_comparable"]);
 });

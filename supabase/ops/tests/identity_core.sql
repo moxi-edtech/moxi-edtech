@@ -119,12 +119,12 @@ INSERT INTO auth.sessions VALUES(public.test_id(21),public.test_id(2));
 SELECT set_config('test.sid',public.test_id(21)::text,false);
 SET ROLE authenticated;
 SELECT public.test_assert(NOT (public.klasse_identity_preview(public.test_id(100),'grades.read',public.test_id(500),NULL)->>'candidate_allowed')::boolean,'reactivation cannot resurrect old grants');
-DO $ BEGIN
+DO $$ BEGIN
  BEGIN
   PERFORM public.klasse_identity_change(public.test_id(100),public.test_id(1),'assign','director_pedagogical',NULL,public.test_id(1006),'stale delegation',now()+interval '10 minutes');
   RAISE EXCEPTION 'stale delegation restored';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
-END $;
+END $$;
 RESET ROLE;
 INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_from,valid_until,created_by,operation_id)
  VALUES(public.test_id(102),'director_pedagogical','school',now()-interval '2 hours',now()-interval '1 hour',public.test_id(1),public.test_id(305));
@@ -134,5 +134,24 @@ SELECT public.klasse_identity_change(public.test_id(100),public.test_id(2),'assi
 RESET ROLE;
 SELECT public.test_assert((SELECT superseded_at IS NOT NULL AND revoked_at IS NULL FROM klasse_identity.assignments WHERE operation_id=public.test_id(305)),'expired history retained');
 SELECT public.test_assert((SELECT replaced_assignment_id=(SELECT id FROM klasse_identity.assignments WHERE operation_id=public.test_id(305)) FROM klasse_identity.authority_events WHERE operation_id=public.test_id(1007)),'renewal audit linked');
+SET ROLE klasse_identity_executor;
+DO $$ BEGIN
+ BEGIN
+  INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_until,created_by,operation_id)
+   VALUES(public.test_id(102),'finance','school',now()+interval '10 minutes',public.test_id(1),public.test_id(1010));
+  RAISE EXCEPTION 'executor accepted role without delegation';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_until,created_by,operation_id)
+   VALUES(public.test_id(202),'teacher','teaching',now()+interval '10 minutes',public.test_id(1),public.test_id(1011));
+  RAISE EXCEPTION 'executor accepted foreign tenant';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_until,created_by,operation_id)
+   VALUES(public.test_id(101),'teacher','teaching',now()+interval '10 minutes',public.test_id(1),public.test_id(1012));
+  RAISE EXCEPTION 'executor accepted self assignment';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
 SELECT public.test_assert(NOT EXISTS(SELECT 1 FROM klasse_identity.role_capabilities WHERE role_code='finance' AND capability='payments.validate'),'approval not seeded before segregation');
 SELECT 'PASS identity core: global catalogs, multi-role, live scopes, delegation, tenants, revocation and grants';

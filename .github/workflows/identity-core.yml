@@ -41,5 +41,6 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_core_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/identity_core.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/identity_core.sql
+          python3 supabase/ops/tests/identity_core_concurrency.py
       - name: Transport and portal composition
         run: node --experimental-strip-types --test apps/web/tests/unit/identity-core.spec.ts

@@ -46,3 +46,23 @@ export function compareIdentityPreview(preview: IdentityPreview | null, legacyAl
   if (preview.candidate_allowed === legacyAllowed) return legacyAllowed ? "allow_equivalent" : "deny_equivalent";
   return preview.candidate_allowed ? "unexpected_grant" : "regression";
 }
+
+/** Observation only. No return value is ever consumed by an authorization guard.
+ * Disabled mode performs no transport, and failures never change a legacy result. */
+export async function observeIdentityShadow(input: {
+  enabled: boolean;
+  subjectId: string;
+  schoolId: string;
+  capability: string;
+  legacyAllowed: boolean;
+  fetchPreview: () => PromiseLike<unknown>;
+  record: (classification: ReturnType<typeof compareIdentityPreview>) => void;
+}): Promise<void> {
+  if (!input.enabled) return;
+  try {
+    const preview = parseIdentityPreview(await input.fetchPreview(), input.subjectId, input.schoolId, input.capability);
+    input.record(compareIdentityPreview(preview,input.legacyAllowed));
+  } catch {
+    // Diagnostic transport or telemetry failure cannot affect business authority.
+  }
+}

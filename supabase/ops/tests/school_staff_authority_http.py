@@ -118,6 +118,7 @@ for index, director_role in enumerate(director_roles):
     assert code==200 and res["membership_role"]==director_role,(code,res)
     expected_caps={"dashboard.read","academic.summary","curriculum.read"}
     if director_role=="diretor_pedagogico": expected_caps.add("curriculum.manage")
+    assert res["portal"]==("operacoes" if director_role=="diretor_geral" else "admin"),(code,res)
     assert set(res["capabilities"])==expected_caps
     assert res["approved_route_templates"]==[]
     code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":b})
@@ -246,3 +247,53 @@ assert sql(f"select numero_processo from public.alunos where id='{student}'")==p
 sql(f"update public.alunos set acesso_bloqueado=true where id='{student}'")
 deny(*rpc("student_access_identity_v1",service,access,service))
 print("PASS student access identity, scope, pending registration, no fabricated number and idempotent binding")
+
+
+# Identity Core candidate using real signed JWT, live sessions and the
+# installed incremental hardening. Academic tables remain a minimal fixture.
+ia,ib=uid(),uid()
+sql(f"insert into public.escolas(id,nome) values('{ia}','Identity A'),('{ib}','Identity B')")
+actor_email=f"identity-actor-{uuid.uuid4().hex[:12]}@example.invalid"
+target_email=f"identity-target-{uuid.uuid4().hex[:12]}@example.invalid"
+iactor,apw=create(actor_email,ia)
+itarget,tpw=create(target_email,ia)
+sql(f"update public.profiles set role='secretaria' where user_id='{iactor}'; update public.profiles set role='professor' where user_id='{itarget}'; insert into public.escola_users(escola_id,user_id,papel) values('{ia}','{iactor}','secretaria'),('{ia}','{itarget}','professor'),('{ib}','{itarget}','professor')")
+actor_mem=sql(f"select id from public.escola_users where escola_id='{ia}' and user_id='{iactor}'")
+target_mem=sql(f"select id from public.escola_users where escola_id='{ia}' and user_id='{itarget}'")
+other_mem=sql(f"select id from public.escola_users where escola_id='{ib}' and user_id='{itarget}'")
+sql(f"insert into klasse_identity.membership_state(membership_id,state) values('{actor_mem}','active'),('{target_mem}','active'),('{other_mem}','active')")
+sql(f"insert into klasse_identity.domain_transition values('{ia}','academic','shadow'),('{ib}','academic','shadow')")
+sql(f"insert into klasse_identity.assignments(membership_id,role_code,scope_kind,created_by,operation_id) values('{other_mem}','director_general','school','{iactor}','{uid()}')")
+at=login(actor_email,apw)
+bt=login(target_email,tpw)
+preview={"p_school":ia,"p_capability":"curriculum.manage"}
+code,res=rpc("klasse_identity_preview",bt,preview)
+assert code==200 and res["candidate_allowed"] is False and res["authoritative"] is False,(code,res)
+until_at=sql("select (clock_timestamp()+interval '30 minutes')::text")
+cmd={"p_school":ia,"p_target":itarget,"p_action":"assign","p_role":"director_pedagogical","p_assignment":None,"p_operation":uid(),"p_reason":"synthetic delegated grant","p_until":until_at}
+deny(*rpc("klasse_identity_change",at,cmd))
+sql(f"insert into klasse_identity.delegations(membership_id,role_code,valid_until) values('{actor_mem}','director_pedagogical',clock_timestamp()+interval '1 hour'),('{target_mem}','director_pedagogical',clock_timestamp()+interval '1 hour')")
+deny(*rpc("klasse_identity_change",at,{**cmd,"p_school":ib,"p_operation":uid()}))
+deny(*rpc("klasse_identity_change",at,{**cmd,"p_target":iactor,"p_operation":uid()}))
+code,assignment=rpc("klasse_identity_change",at,cmd)
+assert code==200 and assignment,(code,assignment)
+assert rpc("klasse_identity_change",at,cmd)==(200,assignment)
+code,res=rpc("klasse_identity_preview_batch",bt,{"p_school":ia,"p_capabilities":["curriculum.manage","finance.read","curriculum.manage"]})
+assert code==200 and [x["candidate_allowed"] for x in res]==[True,False,True] and all(x["authoritative"] is False for x in res),(code,res)
+deny(*rpc("klasse_identity_preview",anon,preview))
+deny(*rpc("klasse_identity_preview",service,preview,service))
+suspend={**cmd,"p_action":"suspend","p_role":None,"p_operation":uid(),"p_reason":"local synthetic suspension","p_until":None}
+code,res=rpc("klasse_identity_change",at,suspend)
+assert code==200 and res is None,(code,res)
+assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
+assert sql(f"select revoked_at is not null from klasse_identity.delegations where membership_id='{target_mem}'")=="t"
+code,res=rpc("klasse_identity_preview",bt,preview)
+assert code==200 and res["candidate_allowed"] is False,(code,res)
+other={"p_school":ib,"p_capability":"academic.summary"}
+code,res=rpc("klasse_identity_preview",bt,other)
+assert code==200 and res["candidate_allowed"] is True,(code,res)
+sql(f"delete from auth.sessions where user_id='{itarget}'")
+code,res=rpc("klasse_identity_preview",bt,other)
+assert code==200 and res["candidate_allowed"] is False,(code,res)
+assert sql(f"select count(*) from klasse_identity.authority_events where school_id='{ia}'")=="2"
+print("PASS Identity Core real JWT delegation, batch, local suspension, revoked session and audit")

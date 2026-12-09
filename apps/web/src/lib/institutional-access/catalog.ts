@@ -19,7 +19,7 @@ type Preset = { label: string; portal: InstitutionalPortal; requested: readonly 
 const executive = ["dashboard.read", "academic.summary", "finance.summary", "staff.summary", "operations.summary", "calendar.read"] as const;
 const secretary = ["dashboard.read", "operations.summary", "students.read", "desk.use", "admissions.read", "admissions.create", "enrollments.read", "enrollments.create", "documents.read", "documents.request", "calendar.read"] as const;
 export const institutionalPresets = {
-  director_geral: { label: "Director Geral", portal: "admin", requested: executive },
+  director_geral: { label: "Director Geral", portal: "operacoes", requested: executive },
   assessor: { label: "Assessor do Director Geral", portal: "admin", requested: ["dashboard.read","academic.summary","finance.summary","operations.summary","calendar.read"] },
   director_escola: { label: "Director da Escola", portal: "admin", requested: [...executive,"students.read","classes.read","teachers.read","curriculum.read","curriculum.manage","schedules.read","grades.read","attendance.read","exams.read","reports.academic","reports.operations","enrollments.read","documents.read"] },
   pedagogico: { label: "Subdirector Pedagógico", portal: "operacoes", requested: ["dashboard.read","academic.summary","classes.read","curriculum.read","curriculum.manage","teachers.read","teachers.assign","schedules.read","schedules.manage","lessons.review","exams.read","exams.review","grades.read","attendance.read","calendar.read","reports.academic"] },
