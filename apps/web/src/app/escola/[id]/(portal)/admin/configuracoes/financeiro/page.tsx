@@ -28,7 +28,9 @@ type FinanceiroConfig = {
   desconto_familiar_3_filhos: number;
 };
 
-type FamilyStudent = { id: string; nome: string; nome_completo?: string | null };
+type FamilyStudent = { id: string; nome: string; nome_completo?: string | null; encarregado_nome?: string | null; encarregado_telefone?: string | null; responsavel_nome?: string | null; responsavel_contato?: string | null; responsavel?: string | null; telefone_responsavel?: string | null };
+const guardianName = (student?: FamilyStudent) => [student?.encarregado_nome, student?.responsavel_nome, student?.responsavel].find(value => value?.trim())?.trim() ?? "";
+const guardianPhone = (student?: FamilyStudent) => [student?.encarregado_telefone, student?.telefone_responsavel, student?.responsavel_contato].find(value => value?.trim())?.trim() ?? "";
 type FamilyGroup = { id: string; nome: string; telefone?: string | null; financeiro_agregados_membros?: Array<{ aluno_id: string; alunos?: FamilyStudent | null }> };
 
 
@@ -406,7 +408,7 @@ export default function FinanceiroConfiguracoesPage() {
               </div>
               <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-bold text-muted-foreground">{familyGroups.length} agregado(s)</span>
             </div>
-            {familyError && <p role="alert" className="mt-3 text-sm text-red-600">{familyError}</p>}
+            {familyError && <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-600"><p>{familyError}</p><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={() => void loadFamilyGroups().catch(err => setFamilyError(err instanceof Error ? err.message : "Não foi possível carregar as famílias."))}>Tentar novamente</button></div>}
             <button type="button" disabled={!!familyError || familySaving} onClick={()=>{setFamilyGroupId("");setFamilyStudentId("");setFamilyName("");setFamilyPhone("");setFamilyConfirmed(false);setFamilyQuery("");setFamilySearch("");setFamilyCursors([null]);setFamilyModal(true);}} className="mt-4 rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-amber-900 disabled:opacity-50">Associar aluno</button>
             <ModalShell open={familyModal} title="Associar aluno à família" onClose={()=>{if(!familySaving)setFamilyModal(false);}} mobileFullscreen>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -419,7 +421,7 @@ export default function FinanceiroConfiguracoesPage() {
                   <input aria-label="Pesquisar aluno" placeholder="Pesquisar por nome" value={familyQuery} onChange={e=>setFamilyQuery(e.target.value)} className="min-w-0 flex-1 rounded-xl border-border text-sm"/>
                   <button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>{setFamilySearch(familyQuery.trim());setFamilyCursors([null]);setFamilyStudentId("");setFamilyConfirmed(false);}}>Pesquisar</button>
                 </div>
-                <select aria-label="Aluno" disabled={studentLoading} value={familyStudentId} onChange={(e) => {setFamilyStudentId(e.target.value);setFamilyConfirmed(false);}} className="rounded-xl border-border text-sm">
+                <select aria-label="Aluno" disabled={studentLoading} value={familyStudentId} onChange={(e) => {const student = familyStudents.find(item => item.id === e.target.value);setFamilyStudentId(e.target.value);setFamilyName(guardianName(student));setFamilyPhone(guardianPhone(student));setFamilyConfirmed(false);}} className="rounded-xl border-border text-sm">
                 <option value="">Selecionar aluno</option>
                 {familyStudents.filter((student) => !assignedStudentIds.has(student.id)).map((student) => <option key={student.id} value={student.id}>{student.nome_completo || student.nome}</option>)}
               </select>
@@ -430,7 +432,8 @@ export default function FinanceiroConfiguracoesPage() {
                 </div>
                 {studentError&&<p role="alert" className="text-xs text-red-600">{studentError}</p>}
               </div>
-              {!familyGroupId && <input value={familyName} onChange={(e) => {setFamilyName(e.target.value);setFamilyConfirmed(false);}} placeholder="Nome do encarregado / família" className="rounded-xl border-border text-sm" />}
+              {familyStudentId && <div className="rounded-xl border border-border p-3 text-sm"><p className="text-xs font-medium text-muted-foreground">Encarregado registado</p><p className="font-semibold">{guardianName(familyStudents.find(student => student.id === familyStudentId)) || "Sem encarregado registado"}</p>{guardianPhone(familyStudents.find(student => student.id === familyStudentId)) && <p className="text-xs text-muted-foreground">{guardianPhone(familyStudents.find(student => student.id === familyStudentId))}</p>}</div>}
+               {!familyGroupId && <input value={familyName} onChange={(e) => {setFamilyName(e.target.value);setFamilyConfirmed(false);}} placeholder="Nome do encarregado / família" className="rounded-xl border-border text-sm" />}
               {!familyGroupId && <input value={familyPhone} onChange={(e) => setFamilyPhone(e.target.value)} placeholder="Telefone de referência (opcional)" className="rounded-xl border-border text-sm" />}
             </div>
             {suggestionLoading && <p className="mt-3 text-xs text-muted-foreground">A procurar possíveis irmãos…</p>}
