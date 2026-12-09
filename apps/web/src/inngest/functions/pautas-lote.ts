@@ -224,7 +224,12 @@ export const pautasLote = inngest.createFunction(
               // claim or the job failed; its owner will reconcile the ZIP.
               if (officialBatch && err && typeof err === "object" && "message" in err &&
                 err.message === "DOCUMENT_BATCH_ITEM_IN_PROGRESS") return { turmaId, ok: false, deferred: true as const }
-              const message = err instanceof Error && err.message.startsWith("DOCUMENT_BATCH_") ? "Emissão incompleta: regularize documentos pendentes da turma e reprocesse o lote." : "Falha ao gerar o documento desta turma"
+              const rawMessage = err && typeof err === "object" && "message" in err ? err.message : null
+              const rawCode = err && typeof err === "object" && "code" in err ? err.code : null
+              const code = typeof rawMessage === "string" && /^(DOCUMENT_BATCH_[A-Z_]+|PAUTA_SOURCE_CHANGED|ACADEMIC_PUBLICATION_FILE_MISSING|LEGACY_PAUTA_PUBLICATION_DISABLED)$/.test(rawMessage)
+                ? rawMessage : typeof rawCode === "string" && /^[0-9A-Z]{5}$/.test(rawCode) ? rawCode : "UNCLASSIFIED"
+              console.error("[documents-batch] item generation failed", { jobId: job_id, turmaId, tipo, code, officialBatch })
+              const message = typeof rawMessage === "string" && rawMessage.startsWith("DOCUMENT_BATCH_") ? "Emissão incompleta: regularize documentos pendentes da turma e reprocesse o lote." : "Falha ao gerar o documento desta turma"
               await supabase.from("pautas_lote_itens").update({
                 status: "FAILED",
                 error_message: message,
@@ -408,7 +413,7 @@ export const pautasLote = inngest.createFunction(
       })
       if (manifestUploadError) throw new Error(manifestUploadError.message)
 
-      await supabase.from("pautas_lote_jobs").update({
+      const { data: completed, error: completionError } = await supabase.from("pautas_lote_jobs").update({
         status: statusFinalLote(successItems.length),
         error_message: parcialLote(successItems.length, failedItems.length) ? "Lote parcial: consulte as turmas que falharam" : null,
         zip_path: zipPath,
@@ -417,7 +422,9 @@ export const pautasLote = inngest.createFunction(
         processed: metrics.processed,
         success_count: successItems.length,
         failed_count: failedItems.length,
-      }).eq("id", job_id)
+      }).eq("id", job_id).eq("escola_id", escola_id).eq("status", "PROCESSING").is("cancel_requested_at", null).select("id").maybeSingle()
+      if (completionError) throw completionError
+      if (!completed) return { ok: false, skipped: true }
 
       return { ok: true, parcial: failedItems.length > 0 }
     } catch {
