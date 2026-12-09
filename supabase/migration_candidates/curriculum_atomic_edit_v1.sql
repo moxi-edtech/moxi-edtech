@@ -119,7 +119,7 @@ CREATE FUNCTION public.curriculo_atomic_edit_v1(
 DECLARE v_old public.curso_matriz%ROWTYPE; v_draft jsonb; v_draft_id uuid;
  v_version integer; v_pub record; v_count integer; v_catalog record;
  v_subject uuid; v_name text; v_norm text; v_sigla text; v_area text; v_evaluable boolean;
- v_mode text; v_model uuid; v_base uuid; v_group text; v_ids uuid[]; v_group_result jsonb;
+ v_mode text; v_model uuid; v_base uuid; v_group text; v_ids uuid[]; v_group_result jsonb; v_exits jsonb; v_removed uuid[]; v_exit_count integer;
 BEGIN
  IF public.safe_auth_uid() IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM true
  OR p_escola_id IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
@@ -233,8 +233,8 @@ BEGIN
   v_group:=p_options->>'group';
   IF jsonb_typeof(p_options->'disciplineIds') IS DISTINCT FROM 'array' OR v_group IS NULL OR v_group !~ '^[a-z][a-z0-9_-]{0,63}$'
   THEN RAISE EXCEPTION 'CURRICULAR_CHOICE_INVALID' USING ERRCODE='23514'; END IF;
-  SELECT array_agg(x::uuid) INTO v_ids FROM jsonb_array_elements_text(p_options->'disciplineIds') x;
-  IF coalesce(cardinality(v_ids),0) NOT BETWEEN 2 AND 64 OR array_position(v_ids,NULL::uuid) IS NOT NULL
+  SELECT coalesce(array_agg(x::uuid),'{}'::uuid[]) INTO v_ids FROM jsonb_array_elements_text(p_options->'disciplineIds') x;
+  IF cardinality(v_ids)>64 OR cardinality(v_ids)=1 OR (cardinality(v_ids)=0 AND NOT (p_options ? 'exits')) OR array_position(v_ids,NULL::uuid) IS NOT NULL
    OR cardinality(v_ids)<>(SELECT count(DISTINCT x) FROM unnest(v_ids) x)
   THEN RAISE EXCEPTION 'CURRICULAR_CHOICE_INVALID' USING ERRCODE='23514'; END IF;
   IF (SELECT count(*) FROM public.curso_matriz m LEFT JOIN public.curriculum_preset_subjects ps ON ps.id=m.preset_subject_id
@@ -242,7 +242,45 @@ BEGIN
     AND m.disciplina_id=ANY(v_ids) AND (m.grupo_opcao_turma IS NULL OR m.grupo_opcao_turma=v_group)
     AND coalesce(ps.subject_type,'core') IN ('core','eletivo','eletiva','optativa','complementar'))<>cardinality(v_ids)
   THEN RAISE EXCEPTION 'CURRICULAR_CHOICE_SUBJECT_INVALID' USING ERRCODE='23514'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=p_expected_curriculo_id
+  -- Legacy callers remain additive; exact composition requires explicit exit dispositions.
+  v_removed:='{}'::uuid[];
+  IF p_options ? 'exits' THEN
+   v_exits:=p_options->'exits';
+   IF jsonb_typeof(v_exits) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'CURRICULAR_GROUP_EXIT_REQUIRED' USING ERRCODE='23514'; END IF;
+   SELECT coalesce(array_agg(m.disciplina_id),'{}'::uuid[]) INTO v_removed
+   FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=p_expected_curriculo_id
+    AND m.classe_id=p_classe_id AND m.ativo AND m.grupo_opcao_turma=v_group AND NOT (m.disciplina_id=ANY(v_ids));
+   SELECT count(*) INTO v_exit_count FROM jsonb_each_text(v_exits);
+   IF cardinality(v_removed)>64 OR v_exit_count<>cardinality(v_removed)
+    OR (cardinality(v_ids)=0 AND cardinality(v_removed)=0)
+    OR EXISTS(SELECT 1 FROM jsonb_each_text(v_exits) e WHERE e.value IS NULL OR e.value NOT IN ('core','complementar','optativa','remove')
+     OR NOT EXISTS(SELECT 1 FROM unnest(v_removed) d WHERE d::text=e.key))
+   THEN RAISE EXCEPTION 'CURRICULAR_GROUP_EXIT_REQUIRED' USING ERRCODE='23514'; END IF;
+   IF cardinality(v_removed)>0 THEN
+    IF EXISTS(SELECT 1 FROM public.curso_matriz m LEFT JOIN public.curriculum_preset_subjects ps ON ps.id=m.preset_subject_id
+     WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=p_expected_curriculo_id AND m.disciplina_id=ANY(v_removed)
+     AND m.ativo AND coalesce(ps.subject_type,'core') NOT IN ('core','eletivo','eletiva','optativa','complementar'))
+    THEN RAISE EXCEPTION 'CURRICULO_SOURCE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+    PERFORM 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id
+     AND t.classe_id=p_classe_id AND t.ano_letivo_id=p_ano_letivo_id ORDER BY t.id FOR UPDATE;
+    PERFORM 1 FROM public.turma_disciplinas td JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+     WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id AND t.classe_id=p_classe_id AND t.ano_letivo_id=p_ano_letivo_id
+     ORDER BY td.id FOR UPDATE OF td;
+    -- Dissolution changes the choice contract of every live turma. A selected
+    -- or offered outgoing alternative also requires explicit institutional review.
+    IF EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id
+     AND t.classe_id=p_classe_id AND t.ano_letivo_id=p_ano_letivo_id AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+     AND (cardinality(v_ids)=0 OR EXISTS(SELECT 1 FROM unnest(v_removed) d WHERE d::text=t.opcoes_curriculares_turma->>v_group)
+      OR EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz m ON m.id=td.curso_matriz_id AND m.escola_id=td.escola_id
+       WHERE td.escola_id=t.escola_id AND td.turma_id=t.id AND m.disciplina_id=ANY(v_removed))))
+    THEN RAISE EXCEPTION 'CURRICULAR_GROUP_LIVE_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+    IF EXISTS(SELECT 1 FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=p_expected_curriculo_id
+     AND m.ativo AND m.avaliacao_disciplina_id=ANY(v_removed) AND v_exits->>m.avaliacao_disciplina_id::text='remove'
+     AND coalesce(v_exits->>m.disciplina_id::text,'')<>'remove')
+    THEN RAISE EXCEPTION 'CURRICULO_REMOVAL_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+   END IF;
+  END IF;
+  IF cardinality(v_removed)=0 AND NOT EXISTS(SELECT 1 FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=p_expected_curriculo_id
    AND m.disciplina_id=ANY(v_ids) AND (m.grupo_opcao_turma IS DISTINCT FROM v_group OR m.classificacao IS DISTINCT FROM 'optativa' OR m.obrigatoria IS DISTINCT FROM false))
   THEN RETURN jsonb_build_object('ok',true,'unchanged',true); END IF;
  END IF;
@@ -276,9 +314,27 @@ BEGIN
   IF v_count<>1 OR NOT EXISTS(SELECT 1 FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=v_draft_id AND m.ativo)
   THEN RAISE EXCEPTION 'CURRICULO_REMOVAL_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  ELSE
-  v_group_result:=public.curriculo_assign_cohort_group(p_escola_id,p_curso_id,p_classe_id,p_ano_letivo_id,v_draft_id,v_group,v_ids);
-  IF v_group_result->>'ok' IS DISTINCT FROM 'true' OR (v_group_result->>'draftCurriculoId')::uuid IS DISTINCT FROM v_draft_id
-  THEN RAISE EXCEPTION 'CURRICULAR_CHOICE_SUBJECT_INVALID' USING ERRCODE='23514'; END IF;
+  IF cardinality(v_removed)>0 THEN
+   -- Only the new draft is changed. Archived matrices and catalogue stay intact.
+   UPDATE public.curso_matriz m SET grupo_opcao_turma=NULL,classificacao=v_exits->>m.disciplina_id::text,
+    obrigatoria=(v_exits->>m.disciplina_id::text='core')
+   WHERE m.escola_id=p_escola_id AND m.curso_id=p_curso_id AND m.classe_id=p_classe_id
+    AND m.curso_curriculo_id=v_draft_id AND m.ativo AND m.grupo_opcao_turma=v_group
+    AND m.disciplina_id=ANY(v_removed) AND v_exits->>m.disciplina_id::text<>'remove';
+   GET DIAGNOSTICS v_count=ROW_COUNT;
+   DELETE FROM public.curso_matriz m WHERE m.escola_id=p_escola_id AND m.curso_id=p_curso_id AND m.classe_id=p_classe_id
+    AND m.curso_curriculo_id=v_draft_id AND m.ativo AND m.grupo_opcao_turma=v_group
+    AND m.disciplina_id=ANY(v_removed) AND v_exits->>m.disciplina_id::text='remove';
+   GET DIAGNOSTICS v_exit_count=ROW_COUNT;
+   IF v_count+v_exit_count<>cardinality(v_removed) OR NOT EXISTS(SELECT 1 FROM public.curso_matriz m
+    WHERE m.escola_id=p_escola_id AND m.curso_curriculo_id=v_draft_id AND m.ativo)
+   THEN RAISE EXCEPTION 'CURRICULO_REMOVAL_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
+  END IF;
+  IF cardinality(v_ids)>0 THEN
+   v_group_result:=public.curriculo_assign_cohort_group(p_escola_id,p_curso_id,p_classe_id,p_ano_letivo_id,v_draft_id,v_group,v_ids);
+   IF v_group_result->>'ok' IS DISTINCT FROM 'true' OR (v_group_result->>'draftCurriculoId')::uuid IS DISTINCT FROM v_draft_id
+   THEN RAISE EXCEPTION 'CURRICULAR_CHOICE_SUBJECT_INVALID' USING ERRCODE='23514'; END IF;
+  END IF;
  END IF;
  SELECT * INTO STRICT v_pub FROM public.curriculo_publish_atomic_v2(p_escola_id,p_curso_id,p_ano_letivo_id,v_version,false,p_classe_id);
  IF v_pub.ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'CURRICULO_PUBLICATION_REJECTED' USING ERRCODE='23514'; END IF;
