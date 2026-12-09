@@ -26,6 +26,8 @@ SELECT public.test_assert(jsonb_array_length(public.klasse_identity_admin_direct
 DO $$ BEGIN
  BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(200),'operacoes'); RAISE EXCEPTION 'cross tenant read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.klasse_identity_admin_overview(); RAISE EXCEPTION 'school selector exposed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_identity_admin_profile_context(public.test_id(2)); RAISE EXCEPTION 'non-global profile read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_identity_admin_update_profile(public.test_id(2),'Forbidden',NULL,'Funcionário de teste',NULL); RAISE EXCEPTION 'non-global profile write'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(100),'superadmin'); RAISE EXCEPTION 'portal forged'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
@@ -42,6 +44,35 @@ SELECT public.test_assert((public.klasse_identity_admin_overview()->>'active_ide
 SELECT public.test_assert(jsonb_array_length(public.klasse_identity_admin_user_grants(ARRAY[public.test_id(2)])->'memberships')=1,'enrichment ignores school without opt-in');
 SELECT public.test_assert(NOT has_function_privilege('authenticated','klasse_identity.scope_matches_subject(uuid,text,uuid,uuid,uuid)','EXECUTE'),'arbitrary subject matcher not callable');
 SELECT public.test_assert(public.klasse_identity_admin_managed_user(public.test_id(2)),'managed target protected from legacy write');
+SELECT public.test_assert(jsonb_array_length(public.klasse_identity_admin_profile_context(public.test_id(2))->'memberships')=2,'profile sees both K12 links, even without opt-in');
+SELECT public.test_assert((public.klasse_identity_admin_update_profile(public.test_id(2),'Novo nome','923000001','Funcionário de teste',NULL)->>'nome')='Novo nome','global actor may edit personal profile of managed user');
+DO $$ BEGIN
+ BEGIN PERFORM public.klasse_identity_admin_update_profile(public.test_id(2),'Stale','923000002','Funcionário de teste',NULL); RAISE EXCEPTION 'stale write accepted'; EXCEPTION WHEN serialization_failure THEN NULL; END;
+END $$;
+RESET ROLE;
+SELECT public.test_assert((SELECT count(*)=2 FROM public.escola_users WHERE user_id=public.test_id(2)),'profile update keeps both links');
+SELECT public.test_assert((SELECT role='professor' AND telefone='923000001' FROM public.profiles WHERE user_id=public.test_id(2)),'profile update keeps role');
+UPDATE public.profiles SET telefone='923000099' WHERE user_id=public.test_id(1);
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN
+ BEGIN PERFORM public.klasse_identity_admin_update_profile(public.test_id(2),'Novo nome','923000099','Novo nome','923000001'); RAISE EXCEPTION 'duplicate phone accepted'; EXCEPTION WHEN unique_violation THEN NULL; END;
+END $$;
+RESET ROLE;
+INSERT INTO public.escolas(id,tenant_type) VALUES(public.test_id(9999),'formacao');
+INSERT INTO public.escola_users(id,escola_id,user_id,tenant_type,papel) VALUES(public.test_id(9998),public.test_id(9999),public.test_id(2),'formacao','formador');
+SET LOCAL ROLE authenticated;
+DO $$ BEGIN
+ BEGIN PERFORM public.klasse_identity_admin_update_profile(public.test_id(2),'Mixed',NULL,'Novo nome','923000001'); RAISE EXCEPTION 'mixed formation profile write'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+RESET ROLE;
+DELETE FROM public.escola_users WHERE id=public.test_id(9998);
+DELETE FROM public.escolas WHERE id=public.test_id(9999);
+
+INSERT INTO public.audit_logs(entity,action,before,after) VALUES('profiles','UPDATE',jsonb_build_object('user_id',public.test_id(2),'secret','not exposed'),jsonb_build_object('user_id',public.test_id(2),'secret','not exposed'));
+SET LOCAL ROLE authenticated;
+SELECT public.test_assert(jsonb_array_length(public.klasse_identity_admin_profile_history(public.test_id(2))->'events')=1,'existing audit history');
+SELECT public.test_assert(NOT(public.klasse_identity_admin_profile_history(public.test_id(2))::text LIKE '%not exposed%'),'audit snapshots not exposed');
+
 RESET ROLE;
 INSERT INTO klasse_identity.domain_transition VALUES(public.test_id(200),'identity_admin','read_only');
 INSERT INTO auth.users SELECT public.test_id(n) FROM generate_series(8001,8030) n;
@@ -67,6 +98,7 @@ DELETE FROM auth.sessions WHERE id=public.test_id(31);
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN
  BEGIN PERFORM public.klasse_identity_admin_directory(public.test_id(100),'superadmin'); RAISE EXCEPTION 'stale session read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_identity_admin_update_profile(public.test_id(2),'Stale',NULL,'Novo nome','923000001'); RAISE EXCEPTION 'stale session write'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
 SELECT public.test_assert(NOT has_function_privilege('anon','public.klasse_identity_admin_directory(uuid,text,uuid,uuid,text)','EXECUTE'),'anon denied');

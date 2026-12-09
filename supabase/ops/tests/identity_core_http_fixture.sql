@@ -18,3 +18,8 @@ ALTER TABLE public.identity_test_legacy_records ENABLE ROW LEVEL SECURITY;
 CREATE POLICY legacy_read ON public.identity_test_legacy_records FOR SELECT TO authenticated
  USING(public.user_has_role_in_school(escola_id,ARRAY['professor']));
 GRANT SELECT ON public.identity_test_legacy_records TO authenticated;
+
+-- Existing audit contract, reduced fixture; no new production audit table.
+CREATE TABLE IF NOT EXISTS public.audit_logs(entity text,entity_id text,portal text,action text,acao text,created_at timestamptz DEFAULT now(),before jsonb,after jsonb);
+
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS email_real text;

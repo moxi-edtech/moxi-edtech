@@ -37,3 +37,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
 $$;
 ALTER TABLE public.escolas ADD COLUMN nome text NOT NULL DEFAULT 'Escola de teste';
 ALTER TABLE public.profiles ADD COLUMN nome text NOT NULL DEFAULT 'Funcionário de teste';
+
+-- Existing audit contract, reduced fixture; no new production audit table.
+CREATE TABLE IF NOT EXISTS public.audit_logs(entity text,entity_id text,portal text,action text,acao text,created_at timestamptz DEFAULT now(),before jsonb,after jsonb);
+
+ALTER TABLE public.profiles ADD COLUMN email text, ADD COLUMN email_real text, ADD COLUMN telefone text;
+ALTER TABLE auth.users ADD COLUMN deleted_at timestamptz, ADD COLUMN banned_until timestamptz;
+ALTER TABLE auth.sessions ADD COLUMN not_after timestamptz;
+
+GRANT SELECT ON public.profiles TO authenticated;
+GRANT UPDATE(nome,telefone) ON public.profiles TO authenticated;
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+CREATE FUNCTION public.fixture_global_profile_actor() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND p.role IN ('super_admin','global_admin') AND p.deleted_at IS NULL)
+$$;
+CREATE POLICY fixture_profile_read ON public.profiles FOR SELECT TO authenticated USING(user_id=auth.uid() OR public.fixture_global_profile_actor());
+CREATE POLICY fixture_profile_update ON public.profiles FOR UPDATE TO authenticated USING(public.fixture_global_profile_actor()) WITH CHECK(public.fixture_global_profile_actor());

@@ -187,6 +187,110 @@ BEGIN
  );
 END $$;
 
+-- Identity-level context, not a second directory. Includes real K12 links
+-- even when that school's authority detail is not opted in.
+CREATE FUNCTION klasse_identity.admin_profile_context(p_user uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE result jsonb;
+BEGIN
+ IF klasse_identity.admin_global() IS DISTINCT FROM true THEN RAISE EXCEPTION 'IDENTITY_ADMIN_DENIED' USING ERRCODE='42501'; END IF;
+ SELECT jsonb_build_object('version',1,'user_id',p.user_id,'name',p.nome,'email',coalesce(p.email_real,p.email),'phone',p.telefone,
+ 'formation_link',p.role::text IN ('formacao_admin','formacao_secretaria','formacao_financeiro','formador','formando')
+ OR EXISTS(SELECT 1 FROM public.escola_users m JOIN public.escolas e ON e.id=m.escola_id WHERE m.user_id=p_user AND e.tenant_type<>'k12'),
+ 'managed',EXISTS(SELECT 1 FROM public.escola_users m JOIN klasse_identity.membership_state st ON st.membership_id=m.id WHERE m.user_id=p_user),
+ 'memberships',coalesce((SELECT jsonb_agg(jsonb_build_object('id',x.id,'school_id',x.school_id,'school_name',x.school_name,
+  'state',x.state,'legacy_role',x.papel,'authority_read',x.authority_read) ORDER BY x.school_name,x.id) FROM (
+    SELECT m.id,e.id school_id,e.nome school_name,coalesce(st.state,'unmanaged') state,m.papel,
+      (e.status='ativa' AND EXISTS(SELECT 1 FROM klasse_identity.domain_transition dt
+        WHERE dt.school_id=e.id AND dt.domain='identity_admin' AND dt.mode='read_only')) AS authority_read
+    FROM public.escola_users m JOIN public.escolas e ON e.id=m.escola_id AND e.tenant_type='k12'
+    LEFT JOIN klasse_identity.membership_state st ON st.membership_id=m.id
+    WHERE m.user_id=p_user AND m.tenant_type='k12' ORDER BY e.nome,m.id LIMIT 501
+  ) x),'[]'::jsonb),
+ 'security',jsonb_build_object('auth_present',u.id IS NOT NULL AND u.deleted_at IS NULL,
+  'blocked_until',CASE WHEN u.banned_until>statement_timestamp() THEN u.banned_until ELSE NULL END,
+  'sessions',(SELECT count(*) FROM auth.sessions se WHERE se.user_id=p_user AND (se.not_after IS NULL OR se.not_after>statement_timestamp()))))
+ INTO result FROM public.profiles p LEFT JOIN auth.users u ON u.id=p.user_id WHERE p.user_id=p_user AND p.deleted_at IS NULL;
+ RETURN result;
+END $$;
+CREATE FUNCTION public.klasse_identity_admin_profile_context(p_user uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_identity.admin_profile_context(p_user)
+$$;
+REVOKE ALL ON FUNCTION klasse_identity.admin_profile_context(uuid),public.klasse_identity_admin_profile_context(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_identity.admin_profile_context(uuid),public.klasse_identity_admin_profile_context(uuid) TO authenticated;
+
+-- Read-only conflict check; global_admin's existing SELECT RLS may only
+-- expose its own school, so a direct caller-side scan is insufficient.
+CREATE FUNCTION klasse_identity.admin_phone_conflict(p_user uuid,p_phone text) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF klasse_identity.admin_global() IS DISTINCT FROM true THEN RAISE EXCEPTION 'IDENTITY_ADMIN_DENIED' USING ERRCODE='42501'; END IF;
+ RETURN EXISTS(SELECT 1 FROM public.profiles p WHERE p.telefone=p_phone AND p.user_id<>p_user AND p.deleted_at IS NULL);
+END $$;
+REVOKE ALL ON FUNCTION klasse_identity.admin_phone_conflict(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_identity.admin_phone_conflict(uuid,text) TO authenticated;
+
+-- The existing profile writer's K12 personal-fields operation. INVOKER:
+-- existing RLS, column constraints and audit trigger remain in force.
+-- Recheck global authority in the same database statement as the update.
+CREATE FUNCTION public.klasse_identity_admin_update_profile(
+ p_user uuid,p_name text,p_phone text,p_expected_name text,p_expected_phone text
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+DECLARE ctx jsonb; changed jsonb;
+BEGIN
+ ctx:=public.klasse_identity_admin_profile_context(p_user);
+ IF ctx IS NULL OR ctx->>'formation_link' IS DISTINCT FROM 'false' THEN
+   RAISE EXCEPTION 'IDENTITY_PROFILE_UNAVAILABLE' USING ERRCODE='42501';
+ END IF;
+ IF p_name IS NULL OR length(btrim(p_name)) NOT BETWEEN 1 AND 200
+ OR (p_phone IS DISTINCT FROM p_expected_phone AND p_phone IS NOT NULL
+   AND (length(p_phone)>40 OR p_phone !~ '^[+0-9() .-]+$')) THEN
+   RAISE EXCEPTION 'IDENTITY_PROFILE_INVALID' USING ERRCODE='22023';
+ END IF;
+ IF p_phone IS DISTINCT FROM p_expected_phone AND p_phone IS NOT NULL THEN
+   -- Serializes this command's exact contact-identifier checks. Other legacy
+   -- phone writers must converge before declaring global alias uniqueness.
+   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity-profile-phone:'||p_phone,0));
+   IF klasse_identity.admin_phone_conflict(p_user,p_phone) THEN
+     RAISE EXCEPTION 'IDENTITY_PHONE_CONFLICT' USING ERRCODE='23505';
+   END IF;
+ END IF;
+ UPDATE public.profiles p SET nome=btrim(p_name),telefone=p_phone
+  WHERE p.user_id=p_user AND p.deleted_at IS NULL AND p.nome IS NOT DISTINCT FROM p_expected_name
+    AND p.telefone IS NOT DISTINCT FROM p_expected_phone
+  RETURNING jsonb_build_object('user_id',p.user_id,'nome',p.nome,'telefone',p.telefone) INTO changed;
+ IF changed IS NULL THEN RAISE EXCEPTION 'IDENTITY_PROFILE_CONFLICT' USING ERRCODE='40001'; END IF;
+ RETURN changed;
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_identity_admin_update_profile(uuid,text,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_identity_admin_update_profile(uuid,text,text,text,text) TO authenticated;
+
+-- Global profile activity: only redacted operation metadata, never snapshots.
+-- The installed audit trigger writes profile user_id inside before/after;
+-- direct entity_id is absent because profiles has user_id rather than id.
+CREATE INDEX identity_admin_profile_audit_subject ON public.audit_logs ((coalesce(after->>'user_id',before->>'user_id')),created_at DESC) WHERE entity='profiles';
+CREATE INDEX identity_admin_profile_audit_entity ON public.audit_logs (entity_id,created_at DESC) WHERE entity='usuario' AND portal='super_admin';
+CREATE FUNCTION klasse_identity.admin_profile_history(p_user uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF klasse_identity.admin_global() IS DISTINCT FROM true THEN RAISE EXCEPTION 'IDENTITY_ADMIN_DENIED' USING ERRCODE='42501'; END IF;
+ RETURN jsonb_build_object('version',1,'user_id',p_user,'events',coalesce((
+  SELECT jsonb_agg(jsonb_build_object('action',x.action,'at',x.created_at) ORDER BY x.created_at DESC)
+  FROM (SELECT coalesce(a.action,a.acao) AS action,a.created_at FROM public.audit_logs a
+    WHERE a.created_at IS NOT NULL AND (
+      (a.entity='profiles' AND coalesce(a.after->>'user_id',a.before->>'user_id')=p_user::text)
+      OR (a.entity='usuario' AND a.entity_id=p_user::text AND a.portal='super_admin'))
+    AND coalesce(a.action,a.acao) IN ('CREATE','UPDATE','DELETE','USUARIO_ATUALIZADO','RESET_PASSWORD_FORCADO','RESET_PASSWORD_SOLICITADO')
+    ORDER BY a.created_at DESC LIMIT 25) x
+ ),'[]'::jsonb));
+END $$;
+CREATE FUNCTION public.klasse_identity_admin_profile_history(p_user uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_identity.admin_profile_history(p_user)
+$$;
+REVOKE ALL ON FUNCTION klasse_identity.admin_profile_history(uuid),public.klasse_identity_admin_profile_history(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION klasse_identity.admin_profile_history(uuid),public.klasse_identity_admin_profile_history(uuid) TO authenticated;
 -- Navigation projection only, derived from the same read-plane capabilities.
 CREATE FUNCTION public.klasse_identity_admin_portals(p_school uuid) RETURNS text[]
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$

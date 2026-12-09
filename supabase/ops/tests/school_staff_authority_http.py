@@ -370,6 +370,23 @@ code,res=rpc("klasse_identity_admin_overview",super_token,{})
 assert code==200 and res["schools"]==1 and res["active_identities"]==2,(code,res)
 code,res=rpc("klasse_identity_admin_user_grants",super_token,{"p_users":[itarget]})
 assert code==200 and [m["school_id"] for m in res["memberships"]]==[ia],(code,res)
+# Real signed JWT + existing profile RLS: personal edit must preserve all
+# institutional links and authority. No service-role writer.
+code,ctx=rpc("klasse_identity_admin_profile_context",super_token,{"p_user":itarget})
+assert code==200 and ctx["user_id"]==itarget and len(ctx["memberships"])==2,(code,ctx)
+assert [m["school_id"] for m in ctx["memberships"] if m["authority_read"]]==[ia],ctx
+deny(*rpc("klasse_identity_admin_profile_context",at,{"p_user":itarget}))
+profile_cmd={"p_user":itarget,"p_name":"Synthetic Updated","p_phone":"923000123","p_expected_name":ctx["name"],"p_expected_phone":ctx["phone"]}
+deny(*rpc("klasse_identity_admin_update_profile",at,profile_cmd))
+deny(*rpc("klasse_identity_admin_update_profile",anon,profile_cmd))
+deny(*rpc("klasse_identity_admin_update_profile",service,profile_cmd,service))
+code,res=rpc("klasse_identity_admin_update_profile",super_token,profile_cmd)
+assert code==200 and res["nome"]=="Synthetic Updated" and res["telefone"]=="923000123",(code,res)
+code,res=rpc("klasse_identity_admin_update_profile",super_token,profile_cmd)
+assert code==409 or (code>=400 and res.get("message")=="IDENTITY_PROFILE_CONFLICT"),(code,res)
+assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'")=="2"
+assert sql(f"select role::text from public.profiles where user_id='{itarget}'")=="professor"
+print("PASS signed JWT personal profile update: global only, RLS, optimistic conflict and two memberships retained")
 sql(f"update klasse_identity.assignments set revoked_at=clock_timestamp() where membership_id='{actor_mem}' and role_code='director_general'")
 deny(*rpc("klasse_identity_admin_directory",at,directory))
 code,res=rpc("klasse_identity_admin_access",at,{"p_school":ia,"p_portal":"admin"})
