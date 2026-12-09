@@ -37,6 +37,7 @@ import { useTurmas } from "@/hooks/useTurmas";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { createClient } from "@/lib/supabaseClient";
+import { printStudentAccessCredentials } from "@/lib/client/student-access-print";
 
 type Props = {
   escolaId: string;
@@ -109,7 +110,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
 
   const selecionarTodos = () => {
     if (activeTab === "pendentes") {
-      const limiteSeguro = items.slice(0, licencasDisponiveis);
+      const limiteSeguro = [...items.filter(a => a.acesso_liberado), ...items.filter(a => !a.acesso_liberado).slice(0, licencasDisponiveis)];
       setSelecionados(limiteSeguro.map((a) => a.id));
     } else {
       setSelecionados(items.map((a) => a.id));
@@ -121,7 +122,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
   const [showBlockModal, setShowBlockModal] = useState(false);
   const [blockReason, setBlockReason] = useState("");
   const [showDistributionModal, setShowDistributionModal] = useState(false);
-  const [selectedChannel, setSelectedChannel] = useState<'whatsapp' | 'email' | 'print'>('whatsapp');
+  const [selectedChannel, setSelectedChannel] = useState<'digital' | 'whatsapp' | 'email' | 'print'>('digital');
 
   const handleAction = async (action: 'gerar' | 'bloquear' | 'restaurar' | 'reset-senha') => {
     if (selecionados.length === 0) return;
@@ -138,13 +139,14 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
 
     setSubmitting(true);
     setActionMessage(null);
+    setLiberados([]);
     if (action === 'bloquear') setShowBlockModal(false);
     if (action === 'gerar') setShowDistributionModal(false);
 
     try {
       let res;
       if (action === 'gerar') {
-        if (selecionados.length > licencasDisponiveis) {
+        if (items.filter(a => selecionados.includes(a.id) && !a.acesso_liberado).length > licencasDisponiveis) {
           throw new Error("A seleção excede o limite do seu plano atual.");
         }
         res = await fetch('/api/secretaria/alunos/liberar-acesso', {
@@ -171,11 +173,19 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
       }
 
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao processar ação');
+      const hasReleaseResults = action === 'gerar' && Array.isArray(json?.detalhes);
+      if ((!res.ok || !json?.ok) && !hasReleaseResults) throw new Error(json?.error || 'Falha ao processar ação');
 
       if (action === 'gerar') {
-        setLiberados(Array.isArray(json.detalhes) ? json.detalhes : []);
-        setActionMessage({ type: 'success', text: `${json.liberados} aluno(s) tiveram acesso liberado.` });
+        const detalhes = Array.isArray(json.detalhes) ? json.detalhes : [];
+        setLiberados(detalhes.filter((item: any) => item.login && item.senha && ['activated', 'already_activated'].includes(item.status)));
+        const ready = detalhes.filter((item: any) => item.delivery_status === 'ready_to_print').length;
+        const queued = detalhes.filter((item: any) => item.delivery_status === 'queued').length;
+        const accepted = detalhes.filter((item: any) => item.delivery_status === 'invitation_sent').length;
+        const needsReset = detalhes.filter((item: any) => item.delivery_status === 'requires_password_reset').length;
+        const failed = detalhes.filter((item: any) => ['activation_failed', 'not_eligible'].includes(item.status) || item.delivery_status === 'delivery_failed').length;
+        const summary = [`${json.liberados ?? 0} acesso(s) liberado(s).`, ready ? `${ready} pronto(s) para imprimir.` : '', queued ? `${queued} convite(s) em fila (WhatsApp: ${detalhes.filter((item: any) => item.delivery_status === "queued" && item.canal === "whatsapp").length}, e-mail: ${detalhes.filter((item: any) => item.delivery_status === "queued" && item.canal === "email").length}). Aguardam activação.` : '', accepted ? `${accepted} convite(s) já enviado(s).` : '', needsReset ? `${needsReset} conta(s) já existente(s): use Redefinir senha se necessário.` : '', failed ? `${failed} operação(ões) não concluída(s). Verifique se o aluno tem BI e contacto para envio remoto ou utilize impressão.` : '', Array.isArray(json.channelErrors) && json.channelErrors.length ? `Não foi possível preparar: ${json.channelErrors.map((channel: string) => channel === 'email' ? 'e-mail' : 'WhatsApp').join(', ')}.` : ''].filter(Boolean).join(' ');
+        setActionMessage({ type: json.ok ? 'success' : 'error', text: summary });
       } else if (action === 'reset-senha') {
         const credenciais = Array.isArray(json.resultados)
           ? json.resultados
@@ -204,7 +214,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
     }
   };
 
-  const isOverLimit = activeTab === "pendentes" && selecionados.length > licencasDisponiveis;
+  const isOverLimit = activeTab === "pendentes" && items.filter(a => selecionados.includes(a.id) && !a.acesso_liberado).length > licencasDisponiveis;
 
   return (
     <div className="space-y-6">
@@ -332,7 +342,7 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                 <div className="flex items-center gap-3 p-4 rounded-xl border border-amber-200 bg-amber-50 text-amber-700 mb-6">
                   <ShieldAlert className="w-5 h-5" />
                   <span className="text-sm font-semibold">
-                    Atenção: Selecionou mais alunos ({selecionados.length}) do que o seu plano permite ({licencasDisponiveisLabel}).
+                    Atenção: Seleccionou mais novas licenças do que o seu plano permite ({licencasDisponiveisLabel}).
                   </span>
                 </div>
               )}
@@ -492,9 +502,10 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
               
               <div className="space-y-3">
                 {[
-                  { id: 'whatsapp', label: 'WhatsApp (Automático)', icon: MessageSquare, desc: 'Envia via bot do sistema' },
-                  { id: 'email', label: 'E-mail', icon: Mail, desc: 'Envia para o e-mail cadastrado' },
-                  { id: 'print', label: 'Apenas Gerar (Imprimir)', icon: Printer, desc: 'Gera PDF com slips de acesso' },
+                  { id: 'digital', label: 'Envio digital (recomendado)', icon: MessageSquare, desc: 'WhatsApp e e-mail, conforme os contactos registados' },
+                  { id: 'whatsapp', label: 'Apenas WhatsApp', icon: MessageSquare, desc: 'Envia convite pelo WhatsApp' },
+                  { id: 'email', label: 'Apenas e-mail', icon: Mail, desc: 'Envia convite de activação para o e-mail registado' },
+                  { id: 'print', label: 'Apenas Gerar (Imprimir)', icon: Printer, desc: 'Gera credenciais para entrega presencial' },
                 ].map((channel) => (
                   <label 
                     key={channel.id}
@@ -610,8 +621,8 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                 <Key className="w-5 h-5 text-klasse-gold-900" />
               </div>
               <div>
-                <h3 className="font-bold text-foreground">Credenciais Geradas com Sucesso</h3>
-                <p className="text-xs text-muted-foreground font-medium">Os alunos agora podem acessar o portal com os dados abaixo.</p>
+                <h3 className="font-bold text-foreground">Credenciais disponíveis</h3>
+                <p className="text-xs text-muted-foreground font-medium">Entregue os dados abaixo apenas ao aluno ou encarregado autorizado.</p>
               </div>
             </div>
             <div className="flex gap-2">
@@ -619,10 +630,10 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                  variant="outline" 
                  size="sm" 
                  className="rounded-xl border-border bg-card"
-                 onClick={() => window.print()}
+                 onClick={() => { if (!printStudentAccessCredentials(liberados)) setActionMessage({ type: "error", text: "Não foi possível abrir a impressão. Permita janelas emergentes e tente novamente." }); }}
                >
                  <Printer className="w-4 h-4 mr-2 text-klasse-gold-700 dark:text-klasse-gold-300" />
-                 Imprimir Slips
+                 Imprimir credenciais
                </Button>
                <Button variant="ghost" size="sm" className="rounded-xl text-muted-foreground" onClick={() => setLiberados([])}>
                  <X className="w-4 h-4" />
@@ -644,9 +655,14 @@ export function AcessoPortalManager({ escolaId, initialAlunoId = null }: Props) 
                     </div>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-muted-foreground font-medium">Senha:</span>
-                      <span className="font-mono font-bold text-foreground">{item.senha || "********"}</span>
+                      <span className="font-mono font-bold text-foreground">{item.senha}</span>
                     </div>
                   </div>
+                  <Button variant="outline" size="sm" className="rounded-xl" onClick={() => {
+                    if (!printStudentAccessCredentials([item])) setActionMessage({ type: "error", text: "Não foi possível abrir a impressão. Permita janelas emergentes e tente novamente." });
+                  }}>
+                    <Printer className="w-4 h-4 mr-2" /> Imprimir
+                  </Button>
                   {item.status === "bi_missing" && (
                     <div className="mt-1 flex items-center gap-1.5 text-[10px] text-rose-600 font-bold bg-rose-50 p-1.5 rounded-lg">
                       <AlertCircle className="w-3 h-3" />

@@ -11,6 +11,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  // PR #635: exact incremental student access delivery authority, no fiscal changes.
+  "20280129063500_student_access_delivery_contract.sql",
   // PR #627: exact incremental PG17-tested admission checkout/history, fiscal freeze preserved.
   "20280128000500_admission_receiving_history.sql",
   // PR #623: exact receipt print metadata and audit writer, no fiscal activation.
@@ -443,6 +445,13 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
         violations.push("School setup migration cannot rewrite academic/financial records or disable RLS: " + path);
       }
+    }
+    if (name === "20280129063500_student_access_delivery_contract.sql") {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== "8e7ee17e9ab871f7ac12ec98f432297f17bd4b2bd168cc961327c766158bdf19") violations.push("Student access migration differs from tested SQL: "+path);
+      for (const token of ["STUDENT_ACCESS_BASELINE_DRIFT","public.klasse_auth_session_live()","internal.student_identity_fence","internal.assert_student_access_capacity","STUDENT_ACCESS_WRITER_REQUIRED","REVOKE EXECUTE ON FUNCTION public.liberar_acesso_alunos_v2"]) {
+        if (!executableSql.includes(token)) violations.push("Student access guard missing: "+token);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) violations.push("Student access migration cannot rewrite academic/financial records or bypass security: "+path);
     }
     if (name === "20280128000500_admission_receiving_history.sql") {
       if (createHash("sha256").update(content,"utf8").digest("hex") !== "b198a425facc5064003fc3723c854a92aeb96a5d7c4bb2af7cbe1dde2f199e6f") violations.push("Admission checkout migration differs from tested SQL: "+path);

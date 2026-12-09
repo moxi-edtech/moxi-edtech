@@ -11,13 +11,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Informe código e BI" }, { status: 400 });
     }
 
-    const result = await callAuthAdminJob(req, "activateStudentAccess", { codigo, bi });
+    const activationToken = typeof body?.token === "string" ? body.token : undefined;
+    const result = await callAuthAdminJob(req, "activateStudentAccess", { codigo, bi, activationToken });
     const login = (result as any)?.login as string | undefined;
     const senha = (result as any)?.senha as string | undefined;
     const created = Boolean((result as any)?.created);
-    return NextResponse.json({ ok: true, login, senha, created });
+    return NextResponse.json({ ok: true, login, senha, created }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    if (message === "Código ou BI inválido.") return NextResponse.json({ ok: false, error: message }, { status: 403 });
+    console.error("[student-access] public activation failed");
+    return NextResponse.json({ ok: false, error: "Não foi possível activar o acesso. Contacte a Secretaria." }, { status: 500 });
   }
 }
