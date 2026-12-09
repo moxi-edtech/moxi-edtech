@@ -4,6 +4,11 @@ from unittest.mock import patch
 import cloudflare_release as release
 
 class ReleaseTests(unittest.TestCase):
+    def test_cost_policy_blocks_new_resources(self):
+        release.check_cost_policy({"env":{"ASSETS":{}}, "limits":{"cpuMs":1000,"subrequests":100}})
+        for config in [{"containers":[]}, {"env":{"NATIVE":{}}}, {"limits":{"cpuMs":1001}}, {"limits":{"subrequests":101}}]:
+            with self.subTest(config=config), self.assertRaises(RuntimeError):
+                release.check_cost_policy(config)
     def test_denies_non_main_and_pull_request(self):
         for ref,event in [("refs/heads/test","push"),("refs/heads/main","pull_request")]:
             with patch.dict(os.environ,{"GITHUB_REF":ref,"GITHUB_EVENT_NAME":event,"GITHUB_REPOSITORY":"moxi-edtech/moxi-edtech","CLOUDFLARE_ACCOUNT_ID":release.ACCOUNT,"CLOUDFLARE_API_TOKEN":"test"},clear=True), patch.object(release,"api") as api:

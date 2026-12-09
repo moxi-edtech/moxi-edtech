@@ -1,3 +1,4 @@
+import { ADMISSION_PRINT_COOKIE, ADMISSION_PRINT_TTL, createAdmissionPrintGrant } from "@/lib/admissoes/print-access";
 import { admissionDocumentRequests, buildAdmissionDossier, isAdmissionDocumentCorrectionEvent, resolveAdmissionState } from "@/lib/admissoes/admission-state";
 import { getDocumentosAdmissaoCatalogoFromConfig } from "@/lib/admissoes/reserva";
 import { NextRequest, NextResponse } from "next/server";
@@ -667,9 +668,9 @@ export async function POST(
     if (schoolConfigError) throw schoolConfigError;
     actions.dossier = buildAdmissionDossier(getDocumentosAdmissaoCatalogoFromConfig(schoolConfig?.config_portal_admissao), dados, state);
 
+    let printGrant: string | null = null;
     if (state === "matriculado") {
       actions.pode_mudar_senha = !!match.aluno_id;
-      actions.pode_baixar_comprovativo = true;
       actions.login_url = resolveLoginUrl(`/escola/${escolaSlug}/aluno/dashboard`);
 
       if (match.aluno_id) {
@@ -687,14 +688,20 @@ export async function POST(
         const { data: doc } = await supabase
           .from("documentos_emitidos")
           .select("id")
+          .eq("escola_id", escolaId)
           .eq("aluno_id", match.aluno_id)
           .eq("tipo", "comprovante_matricula")
+          .is("revoked_at", null)
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle();
 
         if (doc) {
-          actions.comprovativo_url = `/admissoes/${escolaSlug}/consultar/print?docId=${doc.id}`;
+          printGrant = createAdmissionPrintGrant({ escolaId, alunoId: match.aluno_id, docId: doc.id });
+          if (printGrant) {
+            actions.pode_baixar_comprovativo = true;
+            actions.comprovativo_url = `/admissoes/${encodeURIComponent(escolaSlug)}/consultar/print?docId=${doc.id}`;
+          }
         }
       }
     } else if (match.status === "aguardando_pagamento") {
@@ -765,7 +772,7 @@ export async function POST(
       actions.historico_pendencias = sanitizeAdmissionTimeline(relevantTimeline);
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       ok: true,
       vault: {
         id: match.id,
@@ -775,7 +782,13 @@ export async function POST(
         curso: match.curso_nome,
         ...actions
       }
+    }, { headers: { "Cache-Control": "private, no-store" } });
+    response.cookies.set(ADMISSION_PRINT_COOKIE, printGrant ?? "", {
+      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict",
+      path: `/admissoes/${encodeURIComponent(escolaSlug)}/consultar/print`,
+      maxAge: printGrant ? ADMISSION_PRINT_TTL : 0,
     });
+    return response;
 
   } catch (err) {
     console.error("[Vault Error]:", err);

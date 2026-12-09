@@ -8,6 +8,17 @@ export function useNativeProcessor() {
     Boolean(process.env.KLASSE_NATIVE_PROCESSOR_URL || process.env.KLASSE_NATIVE_PROCESSOR_TOKEN);
 }
 
+// Cost policy: only isolated local tests may use the HTTP native processor.
+// A production external processor requires an explicitly reviewed policy change.
+export function nativeProcessorNetworkAllowed(base: string | undefined): boolean {
+  if (process.env.NODE_ENV !== "test" || !base) return false;
+  try {
+    const target = new URL(base);
+    return target.protocol === "http:" && target.hostname === "127.0.0.1" &&
+      !target.username && !target.password && !target.search && !target.hash && target.pathname === "/";
+  } catch { return false; }
+}
+
 export class NativeProcessorError extends Error {
   constructor(readonly status: number) { super("Processador de documentos indisponível."); }
 }
@@ -18,7 +29,7 @@ export async function nativeProcessorRequest(
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
   const base = process.env.KLASSE_NATIVE_PROCESSOR_URL;
   const token = process.env.KLASSE_NATIVE_PROCESSOR_TOKEN;
-  if (!base || !token || token.length < 32) throw new NativeProcessorError(503);
+  if (!base || !nativeProcessorNetworkAllowed(base) || !token || token.length < 32) throw new NativeProcessorError(503);
   const target = new URL(base);
   const testLoopback = process.env.NODE_ENV === "test" && target.hostname === "127.0.0.1" && target.protocol === "http:";
   if ((!testLoopback && target.protocol !== "https:") || target.username || target.password || target.search || target.hash || target.pathname !== "/") {
