@@ -1,0 +1,85 @@
+"""Disposable local GoTrue/PostgREST acceptance test. No hosted project credentials."""
+import json, secrets, subprocess, uuid, time
+from urllib import request, error
+from urllib.parse import urlparse
+from datetime import datetime, timedelta, timezone
+
+config = json.loads(subprocess.check_output(["supabase","status","-o","json"], text=True))
+base, db = config["API_URL"], config["DB_URL"]
+assert all(urlparse(u).hostname in ("localhost","127.0.0.1","::1") for u in (base,db))
+anon = config["ANON_KEY"]
+def sql(query):
+    return subprocess.check_output(["psql",db,"-XAt","-v","ON_ERROR_STOP=1","-c",query],text=True).strip()
+def http(path, token, body=None, method="POST"):
+    req = request.Request(base+path,data=None if body is None else json.dumps(body).encode(),method=method,
+        headers={"apikey":anon,"Authorization":"Bearer "+token,"Content-Type":"application/json","Prefer":"return=representation"})
+    try:
+        with request.urlopen(req,timeout=30) as res:
+            data=res.read()
+            return res.status,json.loads(data) if data else None
+    except error.HTTPError as exc:
+        return exc.code,json.loads(exc.read())
+def ok(res):
+    assert 200<=res[0]<300,res
+    return res[1]
+def deny(res):
+    assert 400<=res[0]<500 or res==(200,[]),res
+def actor(role, school):
+    email=f"fixture-{uuid.uuid4().hex}@example.invalid"
+    password=secrets.token_urlsafe(30)+"Aa!1"
+    ok(http("/auth/v1/signup",anon,{"email":email,"password":password}))
+    session=ok(http("/auth/v1/token?grant_type=password",anon,{"email":email,"password":password}))
+    uid=str(uuid.UUID(session["user"]["id"]))
+    sql(f"INSERT INTO public.escola_users VALUES('{school}','{uid}','{role}')")
+    return uid,session["access_token"]
+def rpc(name, token, body):
+    return http("/rest/v1/rpc/"+name,token,body)
+def ident(n):
+    return str(uuid.UUID("00000000-0000-4000-8000-"+str(n).zfill(12)))
+
+school,other,year,next_year=map(ident,(1,2,31,32))
+a,b,c=map(ident,(101,102,103))
+director_id,director=actor("diretor",school)
+finance_id,finance=actor("admin_financeiro",school)
+teacher_id,teacher=actor("professor",school)
+foreign_id,foreign=actor("admin_financeiro",other)
+sql(f"""INSERT INTO public.escolas(id,config_portal_admissao) VALUES('{school}','{{"other_setting":"preserved"}}'),('{other}','{{}}');
+INSERT INTO public.anos_letivos(id,escola_id,ano,data_inicio,data_fim,ativo) VALUES('{year}','{school}',2026,current_date-90,current_date+90,true),('{next_year}','{school}',2027,current_date+91,current_date+450,false);
+INSERT INTO public.alunos(id,escola_id,nome,pai_nome,mae_nome,encarregado_nome,encarregado_telefone) VALUES
+('{a}','{school}','Aluno A','Pai Exemplo','Mae Exemplo','Tutor Exemplo','923456789'),
+('{b}','{school}','Aluno B','Pai Exemplo','Mae Exemplo','Tutor Exemplo','923456789'),
+('{c}','{other}','Aluno externo','Pai Exemplo','Mae Exemplo','Tutor Exemplo','923456789');
+INSERT INTO public.matriculas(id,escola_id,aluno_id,ano_letivo,session_id) VALUES('{ident(301)}','{school}','{a}',2026,'{year}'),('{ident(302)}','{school}','{b}',2026,'{year}');
+INSERT INTO public.financeiro_politicas_desconto_familiar VALUES('{school}','{year}',true,2,10);
+INSERT INTO public.mensalidades(id,escola_id,aluno_id,matricula_id,valor,valor_previsto,valor_original,data_vencimento) VALUES
+('{ident(401)}','{school}','{a}','{ident(301)}',10000,10000,10000,current_date),
+('{ident(402)}','{school}','{b}','{ident(302)}',10000,10000,10000,current_date),
+('{ident(403)}','{school}','{b}','{ident(302)}',10000,10000,10000,current_date+30);
+INSERT INTO public.documentos_emitidos(escola_id,mensalidade_id) VALUES('{school}','{ident(403)}');""")
+lookup={"p_escola_id":school,"p_aluno_id":a}
+for attempt in range(20):
+    res=rpc("klasse_sugerir_irmaos_v1",finance,lookup)
+    if res[0]==200:break
+    assert res[0] in (404,503),res
+    time.sleep(1)
+assert {r["aluno_id"] for r in ok(res)}=={b},res
+deny(rpc("klasse_sugerir_irmaos_v1",foreign,lookup))
+deny(rpc("klasse_sugerir_irmaos_v1",teacher,lookup))
+deny(http("/rest/v1/alunos?select=family_pai_key",finance,method="GET"))
+batch={"p_escola_id":school,"p_alunos":[a,b],"p_agregado_id":None,"p_confirmado":True,"p_nome":"Familia"}
+deny(rpc("klasse_associar_agregado_lote_v1",finance,{**batch,"p_alunos":[a,c]}))
+assert sql("SELECT count(*) FROM public.financeiro_agregados_membros")=="0"
+group=ok(rpc("klasse_associar_agregado_lote_v1",finance,batch))["agregado_id"]
+assert sql("SELECT count(*) FROM public.financeiro_agregados_membros")=="2"
+assert sql(f"SELECT count(*) FROM public.mensalidades WHERE id IN ('{ident(401)}','{ident(402)}') AND valor=9000")=="2"
+assert sql(f"SELECT valor=10000 FROM public.mensalidades WHERE id='{ident(403)}'")=="t"
+deny(rpc("klasse_associar_agregado_lote_v1",finance,batch))
+print("PASS: signed family lookup, tenant/role denials, batch and fiscal protection")
+now=datetime.now(timezone.utc)
+intake={"p_escola_id":school,"p_ano_letivo":2027,"p_data_inicio":(now+timedelta(days=1)).isoformat(),"p_data_fim":(now+timedelta(days=10)).isoformat()}
+deny(rpc("klasse_abrir_ingresso_proximo_ano_v1",teacher,intake))
+deny(rpc("klasse_abrir_ingresso_proximo_ano_v1",foreign,intake))
+opened=ok(rpc("klasse_abrir_ingresso_proximo_ano_v1",finance,intake))
+assert opened["janela_agendada"] and not opened["rematriculas_abertas"],opened
+assert sql(f"SELECT config_portal_admissao->>'ano_letivo_formais_aberto' FROM public.escolas WHERE id='{school}'")=="2027"
+print("PASS: signed intake and scheduled window")
