@@ -54,8 +54,6 @@ export async function GET(request: Request) {
           .eq("escola_id", escolaId)
           .eq("ano_letivo", nextYear)
           .eq("ativa", true)
-          .lte("data_inicio", now)
-          .gte("data_fim", now)
           .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
       db.from("matricula_reclassificacoes")
@@ -85,7 +83,9 @@ export async function GET(request: Request) {
     );
     const readiness = readinessResult?.data ?? null;
     const readinessOk = Boolean(readiness?.ok && readiness?.badges?.curriculo_published_ok && readiness?.badges?.turmas_ok && readiness?.badges?.precos_ok);
-    const rematriculaWindowOpen = Boolean(windowResult?.data);
+    const window = windowResult?.data ?? null;
+    const windowStatus = !window ? "SEM_JANELA" : window.data_fim < now ? "ENCERRADA" : window.data_inicio > now ? "AGENDADA" : "ABERTA";
+    const rematriculaWindowOpen = windowStatus === "ABERTA";
     const steps = {
       next_year_created: Boolean(targetYear),
       academic_structure_ready: readinessOk,
@@ -106,7 +106,7 @@ export async function GET(request: Request) {
             ? { label: `Abrir inscrições e rematrículas ${nextYear ?? ""}`.trim(), href: "/admin/configuracoes/fluxos", kind: "open_intake" }
             : { label: "Ver operação do próximo ano", href: "/operacoes/rematricula", kind: "review" };
 
-    return NextResponse.json({ ok: true, current_year: currentYear || null, next_year: nextYear, target_year: targetYear, mode, steps, primary_action: primaryAction });
+    return NextResponse.json({ ok: true, current_year: currentYear || null, next_year: nextYear, target_year: targetYear, mode, steps, window, window_status: windowStatus, primary_action: primaryAction });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Erro interno" }, { status: 500 });
   }
