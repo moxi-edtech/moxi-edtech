@@ -1,3 +1,4 @@
+import { resolvePublicAdmissionCycle } from "@/lib/admissoes/reserva";
 import { NextResponse } from "next/server";
 import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -37,11 +38,13 @@ export async function GET(request: Request) {
 
     if (!school) return NextResponse.json({ok:false,error:"Não foi possível consultar a configuração da escola."},{status:503});
     const currentYear = Number(activeYear?.ano);
-    const nextYear = Number.isInteger(currentYear) ? currentYear + 1 : null;
+    const nextYear = Number.isInteger(currentYear) && currentYear >= 2000 && currentYear < 2100 ? currentYear + 1 : null;
     const now = Date.now();
-    const targetYear = nextYear
-      ? (await db.from("anos_letivos").select("id,ano,ativo,data_inicio,data_fim").eq("escola_id", escolaId).eq("ano", nextYear).maybeSingle()).data
-      : null;
+    const targetResult = nextYear
+      ? await db.from("anos_letivos").select("id,ano,ativo,data_inicio,data_fim").eq("escola_id", escolaId).eq("ano", nextYear).maybeSingle()
+      : { data: null, error: null };
+    if (targetResult.error) return NextResponse.json({ok:false,error:"Não foi possível consultar o próximo ano lectivo."},{status:503});
+    const targetYear = targetResult.data;
 
     const [readinessResult, windowResult, pendingResult, candidatureResult] = await Promise.all([
       targetYear
@@ -72,14 +75,10 @@ export async function GET(request: Request) {
     const config = school?.config_portal_admissao && typeof school.config_portal_admissao === "object"
       ? school.config_portal_admissao as Record<string, unknown>
       : {};
-    const mode = config.modo_portal_admissoes === "ingresso_imediato"
-      ? "ingresso_imediato"
-      : "pre_candidatura_proximo_ano";
-    const configuredAdmissionsYear = Number(config.ano_letivo_admissoes);
-    const formalAdmissionsOpen = Boolean(
-      nextYear && Number.isInteger(configuredAdmissionsYear) && configuredAdmissionsYear === nextYear
-        && (config.ano_letivo_formais_aberto === nextYear || mode === "ingresso_imediato"),
-    );
+    const publicCycle = resolvePublicAdmissionCycle(config, Number.isInteger(currentYear) && currentYear >= 2000 && currentYear <= 2100 ? currentYear : null, undefined, now);
+    const mode = publicCycle.pre ? "pre_candidatura_proximo_ano" : "ingresso_imediato";
+    const formalAdmissionsOpen = nextYear !== null && publicCycle.open && publicCycle.year === nextYear;
+    const publicAdmissionScheduled = nextYear !== null && publicCycle.cutover?.year === nextYear && !formalAdmissionsOpen;
     const readiness = readinessResult?.data ?? null;
     const readinessOk = Boolean(readiness?.ok && readiness?.badges?.curriculo_published_ok && readiness?.badges?.turmas_ok && readiness?.badges?.precos_ok);
     const window = windowResult?.data ?? null;
@@ -90,6 +89,7 @@ export async function GET(request: Request) {
       academic_structure_ready: readinessOk,
       rematricula_window_open: rematriculaWindowOpen,
       formal_admissions_open: formalAdmissionsOpen,
+      formal_admissions_scheduled: publicAdmissionScheduled,
       intake_window_open: rematriculaWindowOpen && formalAdmissionsOpen,
       pending_reclassification: Number(pendingResult?.count ?? 0),
       candidates_next_year: Number(candidatureResult?.count ?? 0),
@@ -98,11 +98,13 @@ export async function GET(request: Request) {
     const primaryAction = !steps.next_year_created
       ? { label: `Preparar ano letivo ${nextYear ?? "seguinte"}`, href: "/admin/operacoes-academicas/wizard", kind: "prepare_year" }
       : !steps.academic_structure_ready
-        ? { label: "Concluir preparação académica", href: "/admin/configuracoes/fluxos", kind: "prepare_structure" }
+        ? { label: "Concluir preparação académica", href: "/admin/operacoes-academicas/wizard", kind: "prepare_structure" }
         : steps.pending_reclassification > 0
           ? { label: `Resolver ${steps.pending_reclassification} finalistas`, href: "/operacoes/academico/reclassificacao-finalistas", kind: "resolve_finalists" }
-          : !steps.intake_window_open
-            ? { label: `Abrir inscrições e rematrículas ${nextYear ?? ""}`.trim(), href: "/admin/configuracoes/fluxos", kind: "open_intake" }
+          : !steps.formal_admissions_open && !steps.formal_admissions_scheduled
+            ? { label: "Configurar inscrições", href: "/admin/configuracoes/fluxos", kind: "open_intake" }
+            : !steps.rematricula_window_open && windowStatus !== "AGENDADA"
+              ? { label: "Configurar janela de rematrículas", href: "/secretaria/rematricula/janelas", kind: "open_intake" }
             : { label: "Ver operação do próximo ano", href: "/operacoes/rematricula", kind: "review" };
 
     return NextResponse.json({ ok: true, current_year: currentYear || null, next_year: nextYear, target_year: targetYear, mode, steps, window, window_status: windowStatus, primary_action: primaryAction });

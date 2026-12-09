@@ -6,7 +6,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { BookOpen, ClipboardList, GraduationCap, LogIn, MessageCircle, School, Search, MapPin, Mail, Phone, Menu, CalendarDays } from "lucide-react";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
-import { getAnoLetivoAdmissoesFromConfig, getAnoLetivoFormaisAbertasFromConfig, getModoPortalAdmissoesFromConfig } from "@/lib/admissoes/reserva";
+import { resolvePublicAdmissionCycle } from "@/lib/admissoes/reserva";
 
 export const dynamic = "force-dynamic";
 
@@ -44,11 +44,9 @@ export default async function SchoolPublicPage({ params }: Props) {
     .eq("escola_id", school.id).order("ano", { ascending: false }).limit(20);
   if (yearError) throw yearError;
   const active = years?.find(y => y.ativo)?.ano;
-  const target = getAnoLetivoAdmissoesFromConfig(school.config_portal_admissao, active ?? years?.[0]?.ano ?? null);
-  const pre = getModoPortalAdmissoesFromConfig(school.config_portal_admissao) === "pre_candidatura_proximo_ano";
-  const formal = getAnoLetivoFormaisAbertasFromConfig(school.config_portal_admissao);
-  const available = target !== null && Boolean(years?.some(y => y.ano === target)) &&
-    (pre || formal === target || (formal === null && active === target));
+  const intake = resolvePublicAdmissionCycle(school.config_portal_admissao, active ?? null, active ?? years?.[0]?.ano ?? null);
+  const target = intake.year;
+  const available = target !== null && Boolean(years?.some(y => y.ano === target)) && (intake.pre || intake.open);
   // Only show the offer already exposed by the existing admissions workflow.
   // No room, occupancy, capacity, student or internal identifiers are rendered.
   let offer: { name: string; classes: string[] }[] = [];

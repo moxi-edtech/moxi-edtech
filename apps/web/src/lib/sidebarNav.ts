@@ -9,6 +9,7 @@ export type SubNavItem = {
   badge?: string;
   whenAcademicYearRollover?: boolean;
   whenPreviousAcademicYear?: boolean;
+  requiresClassPlanning?: boolean;
 };
 
 export type NavItem = {
@@ -78,6 +79,7 @@ export const sidebarConfig: SidebarConfig = {
       icon: "GraduationCap",
       children: [
         { href: "/escola/[escolaId]/operacoes/turmas", label: "Lista de turmas" },
+        { href: "/escola/[escolaId]/operacoes/turmas/preparar", label: "Preparar turmas", requiresClassPlanning: true },
         { href: "/escola/[escolaId]/operacoes/turmas?status=pendente", label: "Pendentes" },
         { href: "/escola/[escolaId]/operacoes/turmas/ocupacao", label: "Ocupação" },
         { href: "/escola/[escolaId]/operacoes/classes", label: "Classes" },
@@ -215,7 +217,7 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/operacoes/configuracoes/financeiro", label: "Políticas financeiras" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/assinatura", label: "Assinatura Klasse" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/comunicacao", label: "Comunicação" },
-        { href: "/escola/[escolaId]/operacoes/configuracoes/fluxos", label: "Fluxos" },
+        { href: "/escola/[escolaId]/operacoes/configuracoes/fluxos", label: "Matrículas e notas" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/excecoes", label: "Exceções" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/sistema", label: "Sistema" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/avancado", label: "Avançado" },
@@ -238,6 +240,7 @@ export const sidebarConfig: SidebarConfig = {
     },
     { href: "/escola/[escolaId]/admin/turmas", label: "Turmas", icon: "GraduationCap", section: "Gestão escolar", children: [
       { href: "/escola/[escolaId]/admin/turmas", label: "Lista de turmas" },
+      { href: "/escola/[escolaId]/admin/turmas/preparar", label: "Preparar turmas", requiresClassPlanning: true },
       { href: "/escola/[escolaId]/admin/turmas?status=pendente", label: "Pendentes" },
     ] },
     { href: "/escola/[escolaId]/admin/professores", label: "Professores", icon: "User", section: "Gestão escolar" },
@@ -287,7 +290,7 @@ export const sidebarConfig: SidebarConfig = {
         { href: "/escola/[escolaId]/admin/configuracoes/turmas", label: "Turmas e currículo" },
         { href: "/escola/[escolaId]/horarios/quadro", label: "Horários" },
         { href: "/escola/[escolaId]/admin/configuracoes/assinatura", label: "Assinatura Klasse" },
-        { href: "/escola/[escolaId]/admin/configuracoes/fluxos", label: "Fluxos" },
+        { href: "/escola/[escolaId]/admin/configuracoes/fluxos", label: "Matrículas e notas" },
         { href: "/escola/[escolaId]/admin/configuracoes/excecoes", label: "Exceções" },
         { href: "/escola/[escolaId]/admin/configuracoes/avancado", label: "Avançado" },
       ],

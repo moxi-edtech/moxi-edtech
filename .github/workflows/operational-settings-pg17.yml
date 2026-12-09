@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'supabase/ops/candidates/operational_settings_*.sql'
+      - 'supabase/ops/candidates/operational_intake_public_cutover.sql'
       - 'supabase/ops/tests/operational_settings_*_pg17.sql'
       - '.github/workflows/operational-settings-pg17.yml'
       - 'supabase/scripts/build_operational_settings_migration.py'
@@ -37,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        contract: [family_lookup, family_batch, intake, admin_exception]
+        contract: [family_lookup, family_batch, intake, intake_public_cutover, admin_exception]
     services:
       postgres:
         image: postgres:17

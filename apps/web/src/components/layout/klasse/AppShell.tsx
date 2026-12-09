@@ -88,6 +88,7 @@ export default function AppShell({
   showAcademicYearRollover = false,
   showPreviousAcademicYear = false,
   directionScope = null,
+  canPrepareClasses = false,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
@@ -97,6 +98,7 @@ export default function AppShell({
   showAcademicYearRollover?: boolean;
   showPreviousAcademicYear?: boolean;
   directionScope?: DirectionScope | null;
+  canPrepareClasses?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -207,7 +209,7 @@ export default function AppShell({
     ) {
       items = items
         .map((item) => {
-          const children = item.children?.filter((child) => isAcademicSidebarItemVisible(child, showAcademicYearRollover, showPreviousAcademicYear)).map((child) => {
+          const children = item.children?.filter((child) => (!child.requiresClassPlanning || canPrepareClasses) && isAcademicSidebarItemVisible(child, showAcademicYearRollover, showPreviousAcademicYear)).map((child) => {
             let href = child.href;
             if (href.includes("[escolaId]")) {
               if (!navEscolaId) return null;
@@ -258,7 +260,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath]);
 
   useEffect(() => {
     if (!navEscolaId || staleDirectionScope) return;

@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
-import { getAnoLetivoAdmissoesFromConfig, getAnoLetivoFormaisAbertasFromConfig, getModoPortalAdmissoesFromConfig } from "@/lib/admissoes/reserva";
+import { resolvePublicAdmissionCycle } from "@/lib/admissoes/reserva";
 import { normalizeAdmissionShift } from "@/lib/admissoes/public-academic-options";
 import type { Json } from "~types/supabase";
 
@@ -244,9 +244,21 @@ export async function POST(
       );
     }
 
-    const modoPortalAdmissoes = getModoPortalAdmissoesFromConfig(escolaConfig?.config_portal_admissao);
-    const isPreCandidatura = modoPortalAdmissoes === "pre_candidatura_proximo_ano";
-    const configuredFormalYear = getAnoLetivoFormaisAbertasFromConfig(escolaConfig?.config_portal_admissao);
+    const { data: activeYearRow, error: activeYearError } = await supabase.from("anos_letivos")
+      .select("ano, ativo").eq("escola_id", escolaId)
+      .order("ativo", { ascending: false }).order("ano", { ascending: false }).limit(1).maybeSingle();
+    if (activeYearError) throw activeYearError;
+    const actualYear = activeYearRow?.ativo ? activeYearRow.ano : null;
+    const intake = resolvePublicAdmissionCycle(escolaConfig.config_portal_admissao, actualYear, activeYearRow?.ano ?? null);
+    const isPreCandidatura = intake.pre;
+    const modoPortalAdmissoes = isPreCandidatura ? "pre_candidatura_proximo_ano" : "ingresso_imediato";
+    const anoLetivo = isPreCandidatura ? null : intake.year;
+    if (!isPreCandidatura && !intake.open) {
+      return NextResponse.json({ ok: false, code: "ADMISSION_FORMAL_NOT_OPEN", error: "Os pedidos de matrícula ainda não estão abertos." }, { status: 409 });
+    }
+    if ((intake.cutover || data.ano_letivo != null) && (data.ano_letivo ?? null) !== anoLetivo) {
+      return NextResponse.json({ ok: false, code: "ADMISSION_YEAR_CHANGED", error: "O ano dos novos pedidos mudou. Reabra o formulário para ver a oferta do novo ano." }, { status: 409 });
+    }
     const requiredDocumentIds = isPreCandidatura ? [] : getRequiredDocumentIds(escolaConfig?.config_portal_admissao);
     if (requiredDocumentIds.length > 0) {
       if (!data.draftId) {
@@ -288,13 +300,11 @@ export async function POST(
     }
 
     // Academic scope comes from the current school and its configured admission year.
-    const [activeAnoRes, courseCheck, classeRes] = await Promise.all([
-      supabase.from("anos_letivos").select("ano, ativo").eq("escola_id", escolaId)
-        .order("ativo", { ascending: false }).order("ano", { ascending: false }).limit(1).maybeSingle(),
+    const [courseCheck, classeRes] = await Promise.all([
       supabase.from("cursos").select("id, nome").eq("id", data.curso_id).eq("escola_id", escolaId).maybeSingle(),
       data.classe_id ? supabase.from("classes").select("id, nome, curso_id").eq("id", data.classe_id).eq("escola_id", escolaId).maybeSingle() : Promise.resolve({ data: null, error: null }),
     ]);
-    if (activeAnoRes.error || courseCheck.error || classeRes.error) throw new Error("Falha ao validar a oferta académica.");
+    if (courseCheck.error || classeRes.error) throw new Error("Falha ao validar a oferta académica.");
     const classeCheck = classeRes.data;
     if (!courseCheck.data) return NextResponse.json({ ok: false, error: "Curso inválido para esta escola." }, { status: 400 });
     if (data.classe_id && (!classeCheck || classeCheck.curso_id !== data.curso_id)) return NextResponse.json({ ok: false, error: "Classe inválida para o curso." }, { status: 400 });
@@ -302,12 +312,6 @@ export async function POST(
     const shift = normalizeAdmissionShift(data.turno);
     if (data.turno && !shift) return NextResponse.json({ ok: false, error: "Turno inválido." }, { status: 400 });
     data.turno = shift;
-    const activeAnoLetivo = getAnoLetivoAdmissoesFromConfig(escolaConfig.config_portal_admissao, activeAnoRes.data?.ano ?? null);
-    const anoLetivo = isPreCandidatura ? null : activeAnoLetivo;
-    const formalYearOpen = configuredFormalYear ?? (activeAnoRes.data?.ativo ? activeAnoRes.data.ano : null);
-    if (!isPreCandidatura && (anoLetivo == null || !Number.isInteger(anoLetivo) || anoLetivo !== formalYearOpen || (data.ano_letivo != null && data.ano_letivo !== anoLetivo))) {
-      return NextResponse.json({ ok: false, code: "ADMISSION_FORMAL_NOT_OPEN", error: "As candidaturas formais não estão abertas para este ano lectivo." }, { status: 409 });
-    }
     let disponibilidade: DisponibilidadePublica = "disponivel";
     if (isPreCandidatura) {
       data.turma_preferencial_id = null;

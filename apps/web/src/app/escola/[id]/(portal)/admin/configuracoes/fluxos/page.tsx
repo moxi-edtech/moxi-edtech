@@ -1,592 +1,269 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, usePathname } from "next/navigation";
 import Link from "next/link";
-import { CalendarClock, CheckCircle2 } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarClock, ClipboardList } from "lucide-react";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import { buildConfigMenuItems } from "../_shared/menuItems";
 import { useToast } from "@/components/feedback/FeedbackSystem";
-import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref, buildPortalHref } from "@/lib/navigation";
+import { admissionLocalDay, type PublicAdmissionCutover, type ModoPortalAdmissoes } from "@/lib/admissoes/reserva";
 
-// --- TYPES ---
-type CalendarPeriod = { id:string; tipo:string; numero:number; data_inicio:string|null; data_fim:string|null; trava_notas_em:string|null; offering_id:string|null };
+type Rules = {
+  ano_letivo_admissoes_efetivo: number | null;
+  ano_letivo_admissoes_efetivo_label: string | null;
+  ano_letivo_formais_aberto: number | null;
+  public_admission_cutover: PublicAdmissionCutover | null;
+  public_admissions_open: boolean;
+  modo_portal_admissoes: ModoPortalAdmissoes;
+  reserva_expiracao_horas: number;
+  pendencia_sla_horas: number;
+  documentos_admissao_catalogo: Array<{ id: string; label: string }>;
+};
+type Action = "save" | "open" | "schedule" | "cancel";
 
-type DocumentoAdmissao = {
-  id: string;
-  label: string;
+type PortalConfig = {
+  escola_id: string;
+  portal_publico_ativo: boolean;
+  anos_letivos: Array<{ ano: number; ativo?: boolean }>;
+  admissoes: Rules;
 };
 
-type AnoLetivoOption = {
-  id: string;
-  ano: number;
-  ativo?: boolean | null;
-  label?: string | null;
-};
-
-type ModoPortalAdmissoes = "ingresso_imediato" | "pre_candidatura_proximo_ano";
-
-type AdmissionReadiness = {
-  ano_letivo?: number | null;
-  operational_readiness?: {
-    badges?: Record<string, boolean>;
-    blockers?: Array<{ code?: string; title?: string; detail?: string; severity?: string }>;
-  };
-};
-
-function normalizeDocumentoId(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 120);
-}
-
-function parseOptionalAcademicYear(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed >= 2000 && parsed <= 2100 ? parsed : null;
-}
-
-function formatApiError(value: unknown, fallback: string) {
-  if (typeof value === "string" && value.trim()) return value;
-  if (value && typeof value === "object") {
-    const flattened = Object.values(value as Record<string, unknown>)
-      .flatMap((entry) => (entry && typeof entry === "object" ? Object.values(entry as Record<string, unknown>) : [entry]))
-      .flatMap((entry) => Array.isArray(entry) ? entry : [entry])
-      .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0);
-    if (flattened.length > 0) return flattened.join("; ");
-  }
-  return fallback;
-}
+const inputClass = "mt-2 min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
+const linkClass = "inline-flex min-h-10 items-center gap-2 font-semibold text-foreground hover:underline underline-offset-4";
 
 export default function FluxosConfiguracaoPage() {
-  const params = useParams() as { id?: string };
-  const escolaId = params?.id;
-  const { escolaSlug } = useEscolaId();
-  const escolaParam = escolaSlug || escolaId;
+  const escolaParam = useParams<{ id: string }>()?.id ?? "";
   const pathname = usePathname();
-  const base = buildContextualPortalHref(escolaParam, "/admin/configuracoes", pathname);
-  const { success, error: toastError } = useToast();
-  
-  const menuItems = buildConfigMenuItems(base);
-
-  const [saving, setSaving] = useState(false);
-  const [reservaExpiracaoHoras, setReservaExpiracaoHoras] = useState(48);
-  const [pendenciaSlaHoras, setPendenciaSlaHoras] = useState(72);
-  const [anoLetivoAdmissoes, setAnoLetivoAdmissoes] = useState<number | null>(null);
-  const [anoLetivoAdmissoesEfetivoLabel, setAnoLetivoAdmissoesEfetivoLabel] = useState<string | null>(null);
-  const [modoPortalAdmissoes, setModoPortalAdmissoes] = useState<ModoPortalAdmissoes>("ingresso_imediato");
-  const [anosLetivos, setAnosLetivos] = useState<AnoLetivoOption[]>([]);
-  const [documentosAdmissao, setDocumentosAdmissao] = useState<DocumentoAdmissao[]>([]);
-  const [loadingAdmissoes, setLoadingAdmissoes] = useState(true);
-  const [configLoaded, setConfigLoaded] = useState(false);
-  const [admissionReadiness, setAdmissionReadiness] = useState<AdmissionReadiness | null>(null);
-  const [formalAdmissionsYear, setFormalAdmissionsYear] = useState<number | null>(null);
-  const [readinessError, setReadinessError] = useState("");
-  const [readinessLoading, setReadinessLoading] = useState(false);
-  const [reloadConfig, setReloadConfig] = useState(0);
-  const [configError, setConfigError] = useState("");
-  const [intakeStart, setIntakeStart] = useState("");
-  const [intakeEnd, setIntakeEnd] = useState("");
-  const selectedYear = anoLetivoAdmissoes ?? anosLetivos.find(ano=>ano.ativo)?.ano ?? null;
-  const [nextIntake, setNextIntake] = useState<{year:number; status:string; formal:boolean} | null>(null);
-  const activeYear = anosLetivos.find(ano=>ano.ativo)?.ano ?? null;
-  const futureIntake = activeYear !== null && selectedYear === activeYear + 1;
-  const formalAdmissionsOpen = selectedYear !== null && (futureIntake ? nextIntake?.year === selectedYear && nextIntake.formal && ["ABERTA","AGENDADA"].includes(nextIntake.status) : formalAdmissionsYear === selectedYear);
-  
-  const [periods,setPeriods] = useState<CalendarPeriod[]>([]);
-  const [periodError,setPeriodError] = useState("");
-  const [periodLoading,setPeriodLoading] = useState(true);
-  const activeYearId = anosLetivos.find(ano=>ano.ativo)?.id;
-  useEffect(()=>{
-    setPeriods([]);setPeriodError("");setPeriodLoading(false);
-    if(!escolaId||!activeYearId||!configLoaded)return;
-    const controller=new AbortController();
-    setPeriodLoading(true);
-    fetch(`/api/escola/${encodeURIComponent(escolaId)}/admin/periodos-letivos?ano_letivo_id=${encodeURIComponent(activeYearId)}`,{cache:"no-store",signal:controller.signal})
-      .then(async res=>{const json=await res.json();if(!res.ok||!json?.ok)throw new Error(json?.message||json?.error||"Não foi possível consultar o calendário.");return json;})
-      .then(json=>{if(!controller.signal.aborted)setPeriods(json.periodos??[]);})
-      .catch(err=>{if(!controller.signal.aborted)setPeriodError(err.message);})
-      .finally(()=>{if(!controller.signal.aborted)setPeriodLoading(false);});
-    return ()=>controller.abort();
-  },[escolaId,activeYearId,configLoaded,reloadConfig]);
+  const href = (path: string) => buildContextualPortalHref(escolaParam, path, pathname);
+  const base = href("/admin/configuracoes");
+  const { success } = useToast();
+  const [loaded, setLoaded] = useState<{ param: string; config: PortalConfig } | null>(null);
+  const [draft, setDraft] = useState<Rules | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{ action: Action; message: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [startDate, setStartDate] = useState("");
+  const [busy, setBusy] = useState<Action | null>(null);
+  const config = loaded && loaded.param === escolaParam ? loaded.config : null;
+  const saved = config?.admissoes;
+  const activeYear = config?.anos_letivos.find(year => year.ativo)?.ano ?? null;
+  const year = saved?.ano_letivo_admissoes_efetivo ?? null;
+  const pre = saved?.modo_portal_admissoes === "pre_candidatura_proximo_ano";
+  const formalOpen = !!config?.portal_publico_ativo && saved?.public_admissions_open === true;
+  const nextYear = activeYear === null ? null : activeYear + 1;
+  const scheduled = saved?.public_admission_cutover?.year === nextYear ? saved?.public_admission_cutover ?? null : null;
+  const receivingNext = formalOpen && nextYear !== null && year === nextYear;
+  const preparingDate = !!config?.portal_publico_ativo && nextYear !== null && !receivingNext;
+  const canOpenHere = !!config?.portal_publico_ativo && year !== null && year === activeYear && !formalOpen;
+  const dirty = Boolean(config && draft && JSON.stringify(saved) !== JSON.stringify(draft));
 
   useEffect(() => {
-    if (!escolaId) return;
-    let cancelled = false;
-
-    async function loadAdmissoesConfig() {
-      setLoadingAdmissoes(true);
-      setConfigLoaded(false);
-      setConfigError("");
+    if (!escolaParam) return;
+    const abort = new AbortController();
+    setFailed(null);
+    setActionError(null);
+    async function load() {
       try {
-        const res = await fetch(`/api/secretaria/admissoes/config?escolaId=${encodeURIComponent(escolaId as string)}`, { cache: "no-store" });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json?.error || "Falha ao carregar configuração de admissões");
-        if (!cancelled) {
-          setReservaExpiracaoHoras(Number(json?.admissoes?.reserva_expiracao_horas) || 48);
-          setPendenciaSlaHoras(Number(json?.admissoes?.pendencia_sla_horas) || 72);
-          setAnoLetivoAdmissoes(parseOptionalAcademicYear(json?.admissoes?.ano_letivo_admissoes));
-          setAnoLetivoAdmissoesEfetivoLabel(typeof json?.admissoes?.ano_letivo_admissoes_efetivo_label === "string" ? json.admissoes.ano_letivo_admissoes_efetivo_label : null);
-          setModoPortalAdmissoes(json?.admissoes?.modo_portal_admissoes === "pre_candidatura_proximo_ano" ? "pre_candidatura_proximo_ano" : "ingresso_imediato");
-          setAnosLetivos(Array.isArray(json?.anos_letivos) ? json.anos_letivos : []);
-          setDocumentosAdmissao(Array.isArray(json?.admissoes?.documentos_admissao_catalogo) ? json.admissoes.documentos_admissao_catalogo : []);
-          setFormalAdmissionsYear(parseOptionalAcademicYear(json?.admissoes?.ano_letivo_formais_aberto));
-          setConfigLoaded(true);
+        const res = await fetch(`/api/secretaria/admissoes/config?escolaId=${encodeURIComponent(escolaParam)}&contexto=regras`, {
+          cache: "no-store", signal: abort.signal,
+        });
+        if (!res.ok) throw new Error("Não foi possível carregar as regras de matrícula.");
+        const data = await res.json() as PortalConfig;
+        if (!abort.signal.aborted) {
+          setLoaded({ param: escolaParam, config: data });
+          setDraft(data.admissoes);
+          setStartDate(data.admissoes.public_admission_cutover?.starts_on || "");
         }
       } catch (err) {
-        if (!cancelled) {
-          setConfigError(err instanceof Error ? err.message : "Não foi possível carregar a configuração.");
-        }
-      } finally {
-        if (!cancelled) setLoadingAdmissoes(false);
+        if (!abort.signal.aborted) setFailed(err instanceof Error ? err.message : "Não foi possível carregar as regras.");
       }
     }
+    void load();
+    return () => abort.abort();
+  }, [escolaParam, attempt]);
 
-    loadAdmissoesConfig();
-    return () => {
-      cancelled = true;
-    };
-  }, [escolaId, reloadConfig]);
+  const editDraft = (patch: Partial<Rules>) => setDraft(prev => prev ? { ...prev, ...patch } : prev);
 
-  useEffect(() => {
-    setAdmissionReadiness(null);
-    setNextIntake(null);
-    setReadinessError("");
-    setReadinessLoading(false);
-    if (!escolaId || !selectedYear || !configLoaded) return;
-    const controller = new AbortController();
-    setReadinessLoading(true);
-    const read = async (url: string) => { const response = await fetch(url,{cache:"no-store",signal:controller.signal}); const result = await response.json(); if (!response.ok || !result?.ok) throw new Error(result?.error || "Não foi possível verificar o estado do ano seleccionado."); return result; };
-    Promise.all([read(`/api/escola/${encodeURIComponent(escolaId)}/admin/setup/status?ano=${selectedYear}`), futureIntake ? read(`/api/secretaria/operacoes-academicas/proximo-ano?escolaId=${encodeURIComponent(escolaId)}`) : Promise.resolve(null)])
-      .then(([readiness,intake]) => {if (!controller.signal.aborted) {setAdmissionReadiness(readiness.data); if (intake && intake.next_year === selectedYear) setNextIntake({year:selectedYear,status:intake.window_status,formal:Boolean(intake.steps?.formal_admissions_open)});}})
-      .catch(err => {if (!controller.signal.aborted) setReadinessError(err instanceof Error ? err.message : "Falha na consulta.");})
-      .finally(() => {if (!controller.signal.aborted) setReadinessLoading(false);});
-    return () => controller.abort();
-  }, [escolaId, selectedYear, configLoaded, reloadConfig, futureIntake]);
-
-
-  const handleSave = async () => {
-    if (!configLoaded || loadingAdmissoes || !escolaId) return;
-    setSaving(true);
-    try {
-      if (escolaId) {
-        const normalizedReservaExpiracaoHoras = Math.min(168, Math.max(1, Math.trunc(reservaExpiracaoHoras || 48)));
-        const normalizedPendenciaSlaHoras = Math.min(720, Math.max(1, Math.trunc(pendenciaSlaHoras || 72)));
-        const normalizedDocumentos = documentosAdmissao
-          .map((doc) => ({
-            id: normalizeDocumentoId(doc.id || doc.label),
-            label: doc.label.trim(),
-          }))
-          .filter((doc) => doc.id && doc.label.length >= 2);
-        const res = await fetch("/api/secretaria/admissoes/config", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            escolaId,
-            reserva_expiracao_horas: normalizedReservaExpiracaoHoras,
-            pendencia_sla_horas: normalizedPendenciaSlaHoras,
-            ano_letivo_admissoes: anoLetivoAdmissoes,
-            modo_portal_admissoes: modoPortalAdmissoes,
-            documentos_admissao_catalogo: normalizedDocumentos,
-          }),
-        });
-        const json = await res.json();
-        if (!res.ok) throw new Error(formatApiError(json?.error, "Falha ao guardar configuração"));
-        setReservaExpiracaoHoras(Number(json?.admissoes?.reserva_expiracao_horas) || normalizedReservaExpiracaoHoras);
-        setPendenciaSlaHoras(Number(json?.admissoes?.pendencia_sla_horas) || normalizedPendenciaSlaHoras);
-        setAnoLetivoAdmissoes(parseOptionalAcademicYear(json?.admissoes?.ano_letivo_admissoes));
-        setAnoLetivoAdmissoesEfetivoLabel(typeof json?.admissoes?.ano_letivo_admissoes_efetivo_label === "string" ? json.admissoes.ano_letivo_admissoes_efetivo_label : anoLetivoAdmissoesEfetivoLabel);
-        setModoPortalAdmissoes(json?.admissoes?.modo_portal_admissoes === "pre_candidatura_proximo_ano" ? "pre_candidatura_proximo_ano" : modoPortalAdmissoes);
-        setDocumentosAdmissao(Array.isArray(json?.admissoes?.documentos_admissao_catalogo) ? json.admissoes.documentos_admissao_catalogo : normalizedDocumentos);
-      }
-      setReloadConfig(value=>value+1);
-      success("Configuração de candidaturas guardada.");
-    } catch (err) {
-      toastError("Não foi possível guardar", err instanceof Error ? formatApiError(err.message, "Erro desconhecido") : formatApiError(err, "Erro desconhecido"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleOpenFormalAdmissions = async () => {
-    const targetYear = admissionReadiness?.ano_letivo ?? anoLetivoAdmissoes;
-    if (!escolaId || !configLoaded || loadingAdmissoes || !formalAdmissionsReady || !targetYear) return;
-    setSaving(true);
-    try {
-      const currentYear = anosLetivos.find((ano) => ano.ativo)?.ano ?? null;
-      const isCurrentYear = currentYear !== null && targetYear === currentYear;
-      const start = new Date(`${intakeStart}T00:00:00+01:00`);
-      const end = new Date(`${intakeEnd}T23:59:59+01:00`);
-      if (!isCurrentYear && (!intakeStart || !intakeEnd || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start || end.getTime() <= Date.now())) {
-        toastError("Datas da janela", "Escolha as datas de início e fim da janela, com término futuro.");
+  async function applyRules(action: Action) {
+    if (!config || !draft || busy) return;
+    let payload: Record<string, unknown> = { escolaId: config.escola_id };
+    if (action === "open") {
+      if (!canOpenHere || !year) return;
+      payload = { ...payload, modo_portal_admissoes: "ingresso_imediato", abrir_admissoes_formais: true, ano_confirmado_abertura: year };
+    } else if (action === "schedule" || action === "cancel") {
+      if (!preparingDate || (action === "schedule" && !startDate)) return;
+      payload = { ...payload, agendar_proximo_ano: action === "schedule" ? startDate : null };
+    } else {
+      if (!dirty) return;
+      if (pre && draft.modo_portal_admissoes === "ingresso_imediato") return;
+      const catalog = draft.documentos_admissao_catalogo.map(doc => ({ ...doc, label: doc.label.trim() }));
+      if (catalog.length < 1 || catalog.length > 30 || catalog.some(doc => doc.label.length < 2 || doc.label.length > 120)) {
+        setActionError({ action, message: "Indique entre 1 e 30 documentos, cada um com um nome válido." });
         return;
       }
-      const res = isCurrentYear
-        ? await fetch("/api/secretaria/admissoes/config", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              escolaId,
-              ano_letivo_admissoes: targetYear,
-              modo_portal_admissoes: "ingresso_imediato",
-              abrir_admissoes_formais: true,
-            }),
-          })
-        : await fetch(`/api/secretaria/operacoes-academicas/proximo-ano?escolaId=${encodeURIComponent(escolaId)}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ano_letivo: targetYear,
-              data_inicio: start.toISOString(),
-              data_fim: end.toISOString(),
-            }),
-          });
-      const json = await res.json();
-      if (!res.ok) throw new Error(formatApiError(json?.error, "Não foi possível abrir inscrições e rematrículas"));
-      if (isCurrentYear) setModoPortalAdmissoes("ingresso_imediato");
-      setFormalAdmissionsYear(targetYear);
-      setReloadConfig(value=>value+1);
-      success(isCurrentYear ? "Candidaturas formais abertas para o ano activo." : json.janela_agendada ? "Candidaturas configuradas; janela de rematrículas agendada." : "Candidaturas e rematrículas abertas para o próximo ano.");
+      if (!Number.isInteger(draft.reserva_expiracao_horas) || draft.reserva_expiracao_horas < 1 || draft.reserva_expiracao_horas > 168 ||
+          !Number.isInteger(draft.pendencia_sla_horas) || draft.pendencia_sla_horas < 1 || draft.pendencia_sla_horas > 720) {
+        setActionError({ action, message: "Indique entre 1 e 168 horas para a reserva e entre 1 e 720 horas para a correcção." });
+        return;
+      }
+      payload = {
+        ...payload,
+        modo_portal_admissoes: draft.modo_portal_admissoes,
+        reserva_expiracao_horas: draft.reserva_expiracao_horas,
+        pendencia_sla_horas: draft.pendencia_sla_horas,
+        documentos_admissao_catalogo: catalog,
+      };
+    }
+    setBusy(action);
+    setActionError(null);
+    try {
+      const res = await fetch("/api/secretaria/admissoes/config", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.admissoes) {
+        const hint = Array.isArray(data.missing) ? ` Falta: ${data.missing.join(", ")}.` : "";
+        throw new Error((typeof data.error === "string" ? data.error : "Não foi possível guardar as alterações.") + hint);
+      }
+      setLoaded(prev => prev && prev.param === escolaParam ? { ...prev, config: { ...prev.config, admissoes: data.admissoes } } : prev);
+      setDraft(previous => {
+        if (action === "save" || !previous || !dirty) return data.admissoes;
+        return {
+          ...data.admissoes,
+          reserva_expiracao_horas: previous.reserva_expiracao_horas,
+          pendencia_sla_horas: previous.pendencia_sla_horas,
+          documentos_admissao_catalogo: previous.documentos_admissao_catalogo,
+          modo_portal_admissoes: previous.modo_portal_admissoes === saved?.modo_portal_admissoes
+            ? data.admissoes.modo_portal_admissoes : previous.modo_portal_admissoes,
+        };
+      });
+      if (action === "schedule" || action === "cancel") setStartDate(data.admissoes.public_admission_cutover?.starts_on || "");
+      success(action === "schedule" ? "Mudança de ano agendada"
+        : action === "cancel" ? "Agendamento cancelado"
+        : action === "open" ? "Matrículas abertas" : "Regras de matrícula guardadas");
     } catch (err) {
-      setReloadConfig(value=>value+1);
-      toastError("Não foi possível abrir inscrições", err instanceof Error ? err.message : "Resolva os requisitos pendentes e tente novamente.");
+      const message = err instanceof Error ? err.message : "Não foi possível guardar as alterações.";
+      setActionError({ action, message });
     } finally {
-      setSaving(false);
+      setBusy(null);
     }
-  };
-
-  const anoLetivoAdmissoesLabel = useMemo(() => {
-    if (modoPortalAdmissoes === "pre_candidatura_proximo_ano") return "pré-candidatura sem ano letivo operacional definido";
-
-    if (anoLetivoAdmissoes) {
-      const selected = anosLetivos.find((ano) => ano.ano === anoLetivoAdmissoes);
-      return selected?.label ?? `${anoLetivoAdmissoes}/${anoLetivoAdmissoes + 1}`;
-    }
-
-    return anoLetivoAdmissoesEfetivoLabel ?? "ano operacional ativo";
-  }, [anoLetivoAdmissoes, anoLetivoAdmissoesEfetivoLabel, anosLetivos, modoPortalAdmissoes]);
-
-  const anoLetivoOperacional = anosLetivos.find((ano) => ano.ativo)?.ano ?? null;
-  const admissionChecks = useMemo(() => {
-    const badges = admissionReadiness?.operational_readiness?.badges ?? {};
-    return [
-      { label: "Ano letivo criado", ok: Boolean(admissionReadiness?.ano_letivo) },
-      { label: "Currículo publicado", ok: Boolean(badges.curriculo_published_ok) },
-      { label: "Turmas com disciplinas", ok: Boolean(badges.turmas_ok) },
-      { label: "Preços configurados", ok: Boolean(badges.precos_ok) },
-    ];
-  }, [admissionReadiness]);
-  const formalAdmissionsReady = configLoaded && !loadingAdmissoes && !readinessLoading && (selectedYear === activeYear || (futureIntake && nextIntake?.year === selectedYear)) && admissionReadiness?.ano_letivo === (anoLetivoAdmissoes ?? anoLetivoOperacional) && admissionChecks.every((check) => check.ok);
-  const targetYear = admissionReadiness?.ano_letivo ?? anoLetivoAdmissoes;
-  const targetYearIsCurrent = targetYear !== null && targetYear === anoLetivoOperacional;
+  }
 
   return (
-    <>
-      <ConfigSystemShell
-        escolaId={escolaParam ?? ""}
-        title="Fluxos"
-        subtitle=""
-        menuItems={menuItems}
-        showInternalMenu={false} compact
-        embedded
-        backHref={base}
-        prevHref={`${base}/financeiro`}
-        nextHref={`${base}/avancado`}
-
-        onSave={handleSave}
-        saveDisabled={saving || loadingAdmissoes || !configLoaded}
-      >
-        {configError && <div role="alert" className="mb-4 rounded-xl border border-destructive/30 p-4 text-sm"><p>{configError}</p><button type="button" onClick={()=>setReloadConfig(value=>value+1)} className="mt-2 font-semibold underline">Tentar novamente</button></div>}
-        <div className="mb-3 border-b border-border pb-3">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium text-foreground">Ano lectivo dos fluxos: {anoLetivoAdmissoesLabel}</p>
-            </div>
-            <Link
-              href={buildPortalHref(escolaParam, "/admin/operacoes-academicas/wizard")}
-              className="inline-flex shrink-0 items-center justify-center rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
-            >
-              Ver virada e calendário
-            </Link>
+    <ConfigSystemShell escolaId={escolaParam} title="Matrículas e notas"
+      subtitle="Regras para novos pedidos e atalhos para as operações da escola."
+      menuItems={buildConfigMenuItems(base)} showInternalMenu={false} embedded backHref={base}>
+      <section aria-labelledby="fluxos-matriculas" className="mb-6 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="fluxos-matriculas" className="text-lg font-bold text-foreground">Matrículas</h2>
+            <p className="text-sm text-muted-foreground">Regras aplicadas a novos pedidos, reservas e correcções.</p>
           </div>
-          {modoPortalAdmissoes === "ingresso_imediato" && anoLetivoAdmissoes !== null && (
-            <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-              Atenção: as admissões estão fixadas manualmente em {anoLetivoAdmissoesLabel}. Altere para “Automático” para acompanhar a virada do ano.
-            </p>
-          )}
-        </div>
-        <div className="mb-6 rounded-xl border border-border bg-card p-5 shadow-sm">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Prontidão de candidaturas</p>
-              <h3 className="mt-1 text-sm font-bold text-foreground">
-                {loadingAdmissoes || readinessLoading ? "A consultar requisitos…" : readinessError || configError ? "Estado indisponível" : formalAdmissionsReady ? "Pronta para candidaturas formais" : "Ainda existem requisitos para candidaturas formais"}
-              </h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Ano consultado: {admissionReadiness?.ano_letivo ?? anoLetivoAdmissoesLabel}.
-              </p>
-            </div>
-            <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wide ${formalAdmissionsReady ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-              {formalAdmissionsReady ? "Pronta" : "Pendente"}
-            </span>
-          </div>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {admissionChecks.map((check) => (
-              <div key={check.label} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold ${check.ok ? "border-emerald-100 bg-emerald-50 text-emerald-800" : "border-amber-100 bg-amber-50 text-amber-800"}`}>
-                <CheckCircle2 className={`h-4 w-4 shrink-0 ${check.ok ? "text-emerald-600" : "text-amber-500"}`} />
-                <span>{check.label}</span>
-              </div>
-            ))}
-          </div>
-          {!formalAdmissionsReady && (
-            <div className="mt-4 flex flex-col gap-3 rounded-lg border border-blue-100 bg-blue-50/70 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs leading-relaxed text-blue-900">
-                Resolva os requisitos no wizard. Ao criar o ano, o KLASSE aplica os calendários oficiais compatíveis com cada oferta educativa.
-              </p>
-              <Link
-                href={buildPortalHref(escolaParam, "/admin/operacoes-academicas/wizard")}
-                className="inline-flex shrink-0 items-center justify-center rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white hover:bg-blue-700"
-              >
-                Criar ano com calendário oficial
-              </Link>
-            </div>
-          )}
-          {readinessError && <div role="alert" className="mt-3 text-sm text-destructive">{readinessError} <button type="button" className="underline" onClick={()=>setReloadConfig(value=>value+1)}>Tentar novamente</button></div>}
-          {futureIntake && nextIntake && <p className="mt-3 rounded-xl border border-border p-3 text-sm">Candidaturas: {nextIntake.formal ? "Abertas" : "Fechadas"} · Rematrículas: {nextIntake.status === "ABERTA" ? "Abertas" : nextIntake.status === "AGENDADA" ? "Agendadas" : nextIntake.status === "ENCERRADA" ? "Encerradas" : "Sem janela"}. {nextIntake.formal && !["ABERTA","AGENDADA"].includes(nextIntake.status) ? "Configure a janela para concluir a abertura." : ""}</p>}
-          {formalAdmissionsReady && !formalAdmissionsOpen && !targetYearIsCurrent && <div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-sm">Início da janela (Luanda)<input type="date" value={intakeStart} onChange={e=>setIntakeStart(e.target.value)} className="mt-1 block w-full rounded-xl border-border text-sm" /></label><label className="text-sm">Fim da janela (Luanda)<input type="date" value={intakeEnd} onChange={e=>setIntakeEnd(e.target.value)} className="mt-1 block w-full rounded-xl border-border text-sm" /></label></div>}
-          {formalAdmissionsReady && !formalAdmissionsOpen && (
-            <div className="mt-4 flex flex-col gap-3 rounded-lg border border-emerald-100 bg-emerald-50/70 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs leading-relaxed text-emerald-900">
-                {targetYearIsCurrent
-                  ? "O ano está pronto. Abra as candidaturas formais para novas entradas neste ano letivo."
-                  : "O ano está pronto. Abra uma única janela para publicar candidaturas e permitir rematrículas pelo portal do aluno."}
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleOpenFormalAdmissions()}
-                disabled={saving || (!targetYearIsCurrent && (!intakeStart || !intakeEnd))}
-                className="inline-flex shrink-0 items-center justify-center rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-              >
-                {saving ? "A abrir..." : targetYearIsCurrent ? "Abrir candidaturas formais" : "Abrir inscrições e rematrículas"}
-              </button>
-            </div>
-          )}
-          {formalAdmissionsReady && formalAdmissionsOpen && modoPortalAdmissoes === "ingresso_imediato" && (
-            <p className="mt-4 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-              {targetYearIsCurrent
-                ? `Candidaturas formais abertas para ${admissionReadiness?.ano_letivo ?? anoLetivoAdmissoesLabel}.`
-                : nextIntake?.status === "AGENDADA" ? `Candidaturas abertas; rematrículas agendadas para ${selectedYear}.` : `Inscrições e rematrículas abertas para ${selectedYear}.`}
-            </p>
-          )}
-          {modoPortalAdmissoes === "pre_candidatura_proximo_ano" && (
-            <p className="mt-3 text-xs font-medium text-blue-700">
-              O modo actual permite recolher pré-candidaturas mesmo antes de concluir todos os requisitos operacionais.
-            </p>
-          )}
-        </div>
-        <div className="mb-6 flex flex-col gap-4 rounded-xl border border-amber-200 bg-amber-50/50 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <CalendarClock className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-amber-700">Rematrículas pelo portal</p>
-              <h3 className="mt-1 text-sm font-bold text-foreground">Gerir ou reabrir janela de rematrícula</h3>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Defina o período em que os alunos podem confirmar a rematrícula. Uma janela desativada pode ser reaberta nessa área.</p>
-            </div>
-          </div>
-          <Link
-            href={buildPortalHref(escolaParam, "/secretaria/rematricula/janelas")}
-            className="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700"
-          >
-            Gerir janelas
+          <Link prefetch={false} href={href("/secretaria/admissoes")} className={linkClass}>
+            <ClipboardList size={16} /> Abrir pedidos de matrícula <ArrowRight size={16} />
           </Link>
         </div>
-        <div className="flex items-center justify-between mb-6">
-            <h3 className="text-sm font-bold text-foreground">Configuração do fluxo de notas</h3>
-            
-        </div>
-        <div className="grid grid-cols-1 gap-6">
-          
-          {/* COLUNA DA ESQUERDA: PIPELINE */}
-          <div className="space-y-6">
-            <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-foreground">Administração de Candidaturas</h3>
-                  <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
-                    Defina o prazo padrão de reserva mostrado no Cofre e usado quando a secretaria aprova uma candidatura para pagamento.
-                  </p>
-                </div>
-                <div className="rounded-full border border-amber-100 bg-amber-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-700">
-                  Prazo de reserva: {reservaExpiracaoHoras}h
-                </div>
+        {failed ? (
+          <p role="alert" className="text-sm text-foreground">{failed}{" "}
+            <button type="button" className="font-semibold underline" onClick={() => setAttempt(v => v + 1)}>Tentar novamente</button>
+          </p>
+        ) : !config || !draft ? <p role="status" className="text-sm text-muted-foreground">A carregar regras...</p> : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted p-4">
+              <div>
+                <p className="font-semibold text-foreground">{!config.portal_publico_ativo ? "Portal público indisponível" : pre ? "Pré-inscrições abertas" : formalOpen ? "Matrículas abertas" : "Matrículas ainda não abertas"}</p>
+                <p className="text-sm text-muted-foreground">
+                  {saved?.ano_letivo_admissoes_efetivo_label ? `Ano dos pedidos formais: ${saved.ano_letivo_admissoes_efetivo_label}` : "Ainda não há ano definido para os pedidos formais."}
+                </p>
               </div>
-
-              <div className="mt-5 grid gap-4 sm:grid-cols-3">
-                <label className="block sm:col-span-3">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                    Modo do portal público
-                  </span>
-                  <select
-                    disabled={loadingAdmissoes}
-                    value={modoPortalAdmissoes}
-                    onChange={(event) => setModoPortalAdmissoes(event.target.value === "pre_candidatura_proximo_ano" ? "pre_candidatura_proximo_ano" : "ingresso_imediato")}
-                    className="mt-2 h-10 w-full rounded-lg border border-border px-3 text-sm font-bold text-foreground outline-none focus:border-klasse-green focus:ring-2 focus:ring-klasse-green/10"
-                  >
-                    <option value="ingresso_imediato">Ingresso imediato no ano letivo ativo</option>
-                    <option value="pre_candidatura_proximo_ano">Pré-candidaturas para o próximo ano</option>
-                  </select>
-                  <p className="mt-2 text-xs font-medium leading-relaxed text-muted-foreground">
-                    {modoPortalAdmissoes === "pre_candidatura_proximo_ano"
-                      ? "O candidato demonstra interesse. O sistema não cria reserva, cobrança ou matrícula até a escola preparar o próximo ano."
-                      : "O candidato entra no fluxo formal de candidatura, reserva, pagamento e matrícula."}
-                  </p>
+              {canOpenHere && <button type="button" onClick={() => void applyRules("open")} disabled={!!busy}
+                className="min-h-10 rounded-lg border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground disabled:opacity-50">
+                {busy === "open" ? "A abrir..." : `Abrir matrículas ${saved?.ano_letivo_admissoes_efetivo_label || year}`}
+              </button>}
+            </div>
+            {actionError && actionError.action !== "save" && <p role="alert" className="text-sm text-foreground">{actionError.message}</p>}
+            {canOpenHere && dirty && <p className="text-xs text-muted-foreground">A abertura usa as regras guardadas.</p>}
+            {preparingDate && (
+              <form className="flex flex-wrap items-end gap-3 rounded-xl border border-border p-4" onSubmit={e => { e.preventDefault(); void applyRules("schedule"); }}>
+                <label className="text-sm font-semibold text-foreground">
+                  Começar a receber pedidos para {nextYear}/{(nextYear ?? 0) + 1}
+                  <input type="date" min={admissionLocalDay()} value={startDate} required onChange={e => setStartDate(e.target.value)} className={inputClass} />
                 </label>
-                <label className="block">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                    Ano de admissões
-                  </span>
-                  <select
-                    disabled={loadingAdmissoes}
-                    value={anoLetivoAdmissoes ?? ""}
-                    onChange={(event) => {
-                      setAnoLetivoAdmissoes(parseOptionalAcademicYear(event.target.value));
-                    }}
-                    className="mt-2 h-10 w-full rounded-lg border border-border px-3 text-sm font-bold text-foreground outline-none focus:border-klasse-green focus:ring-2 focus:ring-klasse-green/10"
-                  >
-                    <option value="">Automático: ano operacional ativo</option>
-                    {anosLetivos.map((ano) => (
-                      <option key={ano.id} value={ano.ano}>
-                        {ano.label ?? `${ano.ano}/${ano.ano + 1}`}
-                        {ano.ativo ? " · operacional ativo" : anoLetivoOperacional !== null && ano.ano > anoLetivoOperacional ? " · próximo ano disponível" : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="mt-2 text-xs font-medium leading-relaxed text-muted-foreground">
-                    As novas candidaturas públicas entram em {anoLetivoAdmissoesLabel}.
-                  </p>
-                </label>
-                <label className="block">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                    Expiração da reserva
-                  </span>
-                  <div className="mt-2 flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={1}
-                      max={168}
-                      disabled={loadingAdmissoes}
-                      value={reservaExpiracaoHoras}
-                      onChange={(event) => {
-                        const nextValue = Number(event.target.value);
-                        setReservaExpiracaoHoras(Number.isFinite(nextValue) ? nextValue : 48);
-                      }}
-                      className="h-10 w-24 rounded-lg border border-border px-3 text-sm font-bold text-foreground outline-none focus:border-klasse-green focus:ring-2 focus:ring-klasse-green/10"
-                    />
-                    <span className="text-sm font-semibold text-muted-foreground">horas</span>
-                  </div>
-                </label>
-                <label className="block">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-                    Prazo para corrigir pendência
-                  </span>
-                  <div className="mt-2 flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={1}
-                      max={720}
-                      disabled={loadingAdmissoes}
-                      value={pendenciaSlaHoras}
-                      onChange={(event) => {
-                        const nextValue = Number(event.target.value);
-                        setPendenciaSlaHoras(Number.isFinite(nextValue) ? nextValue : 72);
-                      }}
-                      className="h-10 w-24 rounded-lg border border-border px-3 text-sm font-bold text-foreground outline-none focus:border-klasse-green focus:ring-2 focus:ring-klasse-green/10"
-                    />
-                    <span className="text-sm font-semibold text-muted-foreground">horas</span>
-                  </div>
-                </label>
-              </div>
-
-              <div className="mt-6 border-t border-border pt-5">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h4 className="text-xs font-black uppercase tracking-widest text-muted-foreground">Documentos do catálogo</h4>
-                    <p className="mt-1 text-xs text-muted-foreground">A secretaria deve usar estes nomes ao solicitar correções.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDocumentosAdmissao((prev) => [...prev, { id: `documento_${prev.length + 1}`, label: "Novo documento" }])}
-                    className="rounded-lg border border-border px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted"
-                  >
-                    Adicionar
-                  </button>
+                <button type="submit" disabled={!!busy || !startDate || startDate === scheduled?.starts_on}
+                  className="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                  {busy === "schedule" ? "A agendar..." : "Agendar mudança"}
+                </button>
+                {scheduled && <button type="button" disabled={!!busy} onClick={() => void applyRules("cancel")}
+                  className="min-h-11 px-2 text-sm font-semibold text-muted-foreground hover:underline">Cancelar agendamento</button>}
+              </form>
+            )}
+            <p className="text-xs text-muted-foreground">A mudança do ano dos pedidos não altera o ano operacional nem abre as rematrículas. As pendências são resolvidas nas áreas próprias.</p>
+            <div className="flex flex-wrap gap-x-5 gap-y-1">
+              <Link prefetch={false} href={buildPortalHref(escolaParam, "/admin/operacoes-academicas/wizard")} className={linkClass}>
+                Preparar próximo ano <ArrowRight size={16} />
+              </Link>
+              <Link prefetch={false} href={href("/secretaria/rematricula/janelas")} className={linkClass}>
+                <CalendarClock size={16} /> Gerir janelas de rematrícula <ArrowRight size={16} />
+              </Link>
+            </div>
+            <form className="space-y-4 border-t border-border pt-4" onSubmit={event => { event.preventDefault(); void applyRules("save"); }}>
+              <fieldset disabled={!!busy} className="space-y-4">
+                <legend className="mb-3 text-sm font-bold text-foreground">Regras de matrícula</legend>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="text-sm text-foreground">Pedidos online
+                    <select className={inputClass} disabled={!!scheduled || receivingNext} value={draft.modo_portal_admissoes} onChange={e => editDraft({ modo_portal_admissoes: e.target.value as ModoPortalAdmissoes })}>
+                      <option value="ingresso_imediato" disabled={pre}>Matrículas</option>
+                      <option value="pre_candidatura_proximo_ano">Pré-inscrições</option>
+                    </select>
+                    {pre && <span className="mt-1 block text-xs text-muted-foreground">Para passar a matrículas, use a abertura do ano.</span>}
+                  </label>
+                  <label className="text-sm text-foreground">Prazo de reserva (horas)
+                    <input type="number" required min={1} max={168} className={inputClass} value={draft.reserva_expiracao_horas || ""} onChange={e => editDraft({ reserva_expiracao_horas: Number(e.target.value) })} />
+                  </label>
+                  <label className="text-sm text-foreground">Prazo de correcção (horas)
+                    <input type="number" required min={1} max={720} className={inputClass} value={draft.pendencia_sla_horas || ""} onChange={e => editDraft({ pendencia_sla_horas: Number(e.target.value) })} />
+                  </label>
                 </div>
-                <div className="mt-4 grid gap-3">
-                  {documentosAdmissao.map((doc, index) => (
-                    <div key={`${doc.id}-${index}`} className="grid gap-2 sm:grid-cols-[180px_1fr_auto]">
-                      <input
-                        value={doc.id}
-                        onChange={(event) => {
-                          const id = normalizeDocumentoId(event.target.value);
-                          setDocumentosAdmissao((prev) => prev.map((item, itemIndex) => itemIndex === index ? { ...item, id } : item));
-                        }}
-                        className="h-10 rounded-lg border border-border px-3 text-xs font-mono text-foreground outline-none focus:border-klasse-green"
-                      />
-                      <input
-                        value={doc.label}
-                        onChange={(event) => {
-                          const label = event.target.value;
-                          setDocumentosAdmissao((prev) => prev.map((item, itemIndex) => itemIndex === index ? { ...item, label, id: item.id || normalizeDocumentoId(label) } : item));
-                        }}
-                        className="h-10 rounded-lg border border-border px-3 text-sm font-semibold text-foreground outline-none focus:border-klasse-green"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setDocumentosAdmissao((prev) => prev.filter((_, itemIndex) => itemIndex !== index))}
-                        className="h-10 rounded-lg border border-rose-100 px-3 text-xs font-bold text-rose-600 hover:bg-rose-50"
-                      >
-                        Remover
-                      </button>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-foreground">Catálogo de documentos</h3>
+                    <button type="button" disabled={draft.documentos_admissao_catalogo.length >= 30} className="min-h-10 text-sm font-semibold text-foreground underline disabled:opacity-50" onClick={() => editDraft({
+                      documentos_admissao_catalogo: [...draft.documentos_admissao_catalogo, { id: `doc_${crypto.randomUUID()}`, label: "" }],
+                    })}>Adicionar documento</button>
+                  </div>
+                  {draft.documentos_admissao_catalogo.map((doc, index) => (
+                    <div key={doc.id} className="flex items-center gap-3">
+                      <input required minLength={2} maxLength={120} aria-label={`Nome do documento ${index + 1}`} className={inputClass} value={doc.label}
+                        onChange={e => editDraft({ documentos_admissao_catalogo: draft.documentos_admissao_catalogo.map(item => item.id === doc.id ? { ...item, label: e.target.value } : item) })} />
+                      <button type="button" aria-label={`Remover ${doc.label || `documento ${index + 1}`}`} disabled={draft.documentos_admissao_catalogo.length <= 1}
+                        className="min-h-10 text-sm font-semibold text-muted-foreground hover:underline disabled:opacity-50"
+                        onClick={() => editDraft({ documentos_admissao_catalogo: draft.documentos_admissao_catalogo.filter(item => item.id !== doc.id) })}>Remover</button>
                     </div>
                   ))}
                 </div>
-              </div>
-              <div className="mt-4">
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  O padrão atual é aplicado em novas reservas e novas pendências. Registos já emitidos mantêm as datas gravadas.
-                </p>
-              </div>
-            </div>
-
-            <section className="rounded-xl border border-border bg-card p-5">
-              <h3 className="text-sm font-bold text-foreground">Lançamento e avaliação de notas</h3>
-              <p className="mt-1 text-sm text-muted-foreground">Estado do calendário oficial do ano operacional. A validação das notas e a publicação são executadas nos módulos académicos, não por interruptores nesta página.</p>
-              {periodLoading||loadingAdmissoes ? <p role="status" className="mt-3 text-sm text-muted-foreground">A consultar períodos…</p> : periodError ? <div role="alert" className="mt-3 text-sm text-destructive">{periodError} <button type="button" onClick={()=>setReloadConfig(v=>v+1)} className="underline">Tentar novamente</button></div> : !periods.length ? <p className="mt-3 text-sm text-muted-foreground">Não existem períodos disponíveis no ano operacional.</p> : <div className="mt-3 space-y-2">
-                {periods.filter(p=>!p.offering_id).map(p=>{
-                  const today = new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-                  const state = !p.data_inicio||!p.data_fim?"Datas incompletas":today<p.data_inicio?"Agendado":today>p.data_fim||(p.trava_notas_em&&Date.parse(p.trava_notas_em)<=Date.now())?"Lançamento encerrado":"Dentro do calendário";
-                  return <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>{p.numero}.º {p.tipo.toLowerCase()}</span><span className="font-medium">{state}</span></div>;
-                })}
-                {periods.some(p=>p.offering_id) && <p className="text-xs text-muted-foreground">Há períodos específicos por oferta. Consulte o calendário para ver os prazos de cada oferta.</p>}
-              </div>}
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Link href={`${base}/calendario`} className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Gerir calendário</Link>
-                <Link href={`${base}/avaliacao`} className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Modelos e conceitos de avaliação</Link>
-                <Link href={`${base}/excecoes`} className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Gerir reaberturas</Link>
-              </div>
-            </section>
-          </div>
-
-          
-
+              </fieldset>
+              {actionError?.action === "save" && <p role="alert" className="text-sm text-foreground">{actionError.message}</p>}
+              <button type="submit" disabled={!dirty || !!busy} className="min-h-11 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">
+                {busy === "save" ? "A guardar..." : "Guardar regras"}
+              </button>
+            </form>
+          </>
+        )}
+      </section>
+      <section aria-labelledby="fluxos-notas" className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
+        <h2 id="fluxos-notas" className="text-lg font-bold text-foreground">Notas e fecho académico</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Link prefetch={false} href={href("/admin/notas")} className={linkClass}><BookOpen size={16} /> Consultar notas lançadas <ArrowRight size={16} /></Link>
+          <Link prefetch={false} href={href("/admin/operacoes-academicas/fechamento-academico")} className={linkClass}><CalendarClock size={16} /> Fechar trimestre ou ano <ArrowRight size={16} /></Link>
+          <Link prefetch={false} href={href("/admin/configuracoes/calendario")} className={linkClass}><CalendarClock size={16} /> Calendário e prazos de notas <ArrowRight size={16} /></Link>
+          <Link prefetch={false} href={href("/admin/configuracoes/avaliacao")} className={linkClass}><BookOpen size={16} /> Modelos de avaliação <ArrowRight size={16} /></Link>
+          <Link prefetch={false} href={href("/admin/configuracoes/excecoes")} className={linkClass}><ClipboardList size={16} /> Gerir reaberturas <ArrowRight size={16} /></Link>
         </div>
-      </ConfigSystemShell>
-
-    </>
+      </section>
+    </ConfigSystemShell>
   );
 }
