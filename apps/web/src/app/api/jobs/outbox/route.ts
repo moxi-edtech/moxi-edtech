@@ -611,6 +611,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const payload = (event.payload || {}) as Record<string, any>;
   const alunoId = payload.aluno_id as string | undefined;
   const canal = (payload.canal || "whatsapp") as string;
+  if (canal !== "whatsapp" && canal !== "email") throw new Error("STUDENT_ACCESS_CHANNEL_INVALID");
   const actorUserId = payload.actor_user_id as string | undefined;
   const idempotencyKey = event.idempotency_key || payload.idempotency_key;
 
@@ -621,7 +622,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const { data: aluno, error: alunoErr } = await admin
     .from("alunos")
     .select(
-      "id, nome, email, bi_numero, numero_processo, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
+      "id, nome, email, encarregado_email, bi_numero, numero_processo, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
     )
     .eq("id", alunoId)
     .maybeSingle();
@@ -662,6 +663,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
     .select("id, request_id")
     .eq("aluno_id", aluno.id)
     .eq("escola_id", escolaId)
+    .eq("canal", canal)
     .eq("status", "pending")
     .order("created_at", { ascending: false })
     .limit(5);
@@ -670,15 +672,19 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const mensagem = `📚 KLASSE - ${escolaNome}\nAcesso liberado para ${aluno.nome}\nLogin: ${loginDisplay}\nCódigo: ${aluno.codigo_ativacao || ""}\nAtive em: ${activationLink}`;
 
   for (const row of outboxRows || []) {
-    await admin
+    const {error: updateError} = await admin
       .from("outbox_notificacoes")
       .update({
-        canal,
-        destino: telefone,
+        destino: canal === "whatsapp" ? telefone : aluno.email || aluno.encarregado_email || null,
         mensagem,
         payload: { login: loginDisplay, codigo: aluno.codigo_ativacao, aluno_nome: aluno.nome, canal },
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .eq("escola_id", escolaId)
+      .eq("aluno_id", aluno.id)
+      .eq("canal", canal)
+      .eq("status", "pending");
+    if (updateError) throw updateError;
   }
 
   await admin.from("audit_logs").insert({
