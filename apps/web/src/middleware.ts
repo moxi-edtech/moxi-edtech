@@ -22,6 +22,7 @@ import {
   type TenantType,
 } from '@moxi/tenant-sdk';
 import { getDefaultK12PortalPathForRole, isRoleAllowedForProduct } from '@/lib/permissions';
+import { isDirectorRole, isDirectorSchoolPath } from '@/lib/institutional-access/director-routes';
 
 type AuthContext = Pick<DbAuthContext, 'userId' | 'role' | 'tenantId' | 'tenantType'> & {
   escolaId: string | null;
@@ -269,7 +270,7 @@ function finalizeResponse(request: NextRequest, response: NextResponse, allowedO
 const PORTAL_RULES: Array<{ prefix: string; roles: string[] }> = [
   {
     prefix: '/admin',
-    roles: ['admin', 'admin_escola', 'admin_secretaria', 'diretor', 'staff_admin', 'admin_financeiro', 'super_admin', 'global_admin', 'formacao_admin'],
+    roles: ['admin', 'admin_escola', 'admin_secretaria', 'staff_admin', 'admin_financeiro', 'super_admin', 'global_admin', 'formacao_admin'],
   },
   {
     prefix: '/operacoes',
@@ -277,7 +278,7 @@ const PORTAL_RULES: Array<{ prefix: string; roles: string[] }> = [
   },
   {
     prefix: '/secretaria',
-    roles: ['secretaria', 'admin_secretaria', 'diretor', 'secretaria_financeiro', 'admin_financeiro', 'admin', 'admin_escola', 'staff_admin', 'super_admin', 'global_admin', 'formacao_secretaria', 'formacao_admin'],
+    roles: ['secretaria', 'admin_secretaria', 'secretaria_financeiro', 'admin_financeiro', 'admin', 'admin_escola', 'staff_admin', 'super_admin', 'global_admin', 'formacao_secretaria', 'formacao_admin'],
   },
   {
     prefix: '/financeiro',
@@ -1084,6 +1085,19 @@ async function runMiddleware(request: NextRequest, response: NextResponse) {
         if (tenant.role !== 'global_admin') {
           if (!tenant.escolaId || tenant.escolaId !== resolved.id) {
             return finalizeResponse(request, createForbiddenResponse(response, isApi), allowedOrigin);
+          }
+        }
+
+        // The cookie selects a route; the director layout still checks the
+        // live institutional RPC on every server render. Do not admit a
+        // director to generic admin, finance or operations pages.
+        if (!isApi && (isDirectorRole(tenant.role) || suffix === "/direccao" || suffix.startsWith("/direccao/"))) {
+          const fresh = await resolveFreshAuthContext(request, response);
+          if (!fresh || fresh.escolaId !== resolved.id ||
+              (isDirectorRole(tenant.role) && !isDirectorRole(fresh.role)) ||
+              (isDirectorRole(fresh.role) && !isDirectorSchoolPath(suffix)) ||
+              (!isDirectorRole(fresh.role) && suffix.startsWith("/direccao"))) {
+            return finalizeResponse(request, createForbiddenResponse(response, false), allowedOrigin);
           }
         }
 

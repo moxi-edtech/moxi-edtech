@@ -1,3 +1,4 @@
+import { projectMedActivityPlan } from "@/lib/academic-calendar/med-activity-plan";
 import { printAssessmentCalendar,parseAssessmentPrintTerm,assessmentPrintError } from "@/lib/academico/assessment-calendar-print-server";
 import { NextResponse } from "next/server";
 import { readPublishedAssessmentEvents } from "@/lib/academico/published-assessment-events";
@@ -6,7 +7,7 @@ import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
 import { resolveBoletimMatricula } from "@/lib/aluno/resolveBoletimMatricula";
 import { AcademicYearContextError } from "@/lib/academic-year/context";
 import { schoolCalendarDate } from "@/lib/academico/grade-period-context";
-import { selectApplicableOfficialEvents } from "@/lib/academic-calendar/visible-official-events";
+import { readAnnualMedCalendarProfiles, selectAnnualMedEvents, type AnnualMedCourse } from "@/lib/academic-calendar/annual-med-profile-reader";
 import {
   CalendarEventScopeError,
   readScopedAcademicCalendarEvents,
@@ -55,7 +56,8 @@ export async function GET(req: Request) {
     let offeringIds: string[] = [];
     let turmaGrade: string | null = null;
     let isExamClass = false;
-    let calendarProfileId: string | null = null;
+    let annualProfile: AnnualMedCourse | undefined;
+    const yearBase = Number(context.anoLetivoLabel.split("/")[0]);
     if (matricula?.turma_id) {
       const { data: turma, error: turmaError } = await supabase
         .from("turmas")
@@ -77,53 +79,23 @@ export async function GET(req: Request) {
           error: "A turma precisa de um curso para apresentar o calendário académico.",
         }, { status: 409 });
       }
-      offeringIds = [await resolveCalendarOfferingForCourse(supabase, {
-        escolaId: ctx.escolaId, cursoId: turma.curso_id,
-      })];
       turmaGrade = turma.classe_num == null ? null : String(turma.classe_num);
       isExamClass = turma.is_classe_exame === true;
-      const { data: offering, error: offeringError } = await supabase
-        .from("school_education_offerings")
-        .select("calendar_profile_id")
-        .eq("escola_id", ctx.escolaId)
-        .eq("course_id", turma.curso_id)
-        .eq("id", offeringIds[0])
-        .eq("status", "active")
-        .maybeSingle();
-      if (offeringError) throw offeringError;
-      calendarProfileId = offering?.calendar_profile_id ?? null;
-    }
-
-    const yearBase = Number(context.anoLetivoLabel.split("/")[0]);
-    if (yearBase >= 2026 && (!matricula?.turma_id || !calendarProfileId)) {
-      return NextResponse.json({
-        ok: false, code: "CALENDAR_COURSE_NOT_MAPPED",
-        error: "A turma precisa de um perfil do calendário oficial para apresentar as provas.",
-      }, { status: 409 });
-    }
-
-    if (yearBase >= 2026) {
-      const { data: profile, error: profileError } = await supabase
-        .from("calendario_templates")
-        .select("id")
-        .eq("id", calendarProfileId!)
-        .eq("ano_base", yearBase)
-        .eq("is_oficial", true)
-        .eq("estado", "PUBLICADO")
-        .maybeSingle();
-      if (profileError) throw profileError;
-      if (!profile) {
-        return NextResponse.json({
-          ok: false, code: "OFFICIAL_CALENDAR_NOT_RECONCILED",
-          error: "O perfil do curso não corresponde ao calendário publicado deste ano.",
-        }, { status: 409 });
+      if(yearBase>=2026){
+        const profiles=await readAnnualMedCalendarProfiles(supabase,{escolaId:ctx.escolaId,anoLetivoId:context.anoLetivoId,yearBase,cursoIds:[turma.curso_id]});
+        annualProfile=profiles.get(turma.curso_id);
+        if(!annualProfile)throw new CalendarEventScopeError("CALENDAR_COURSE_NOT_MAPPED","Perfil oficial não encontrado.");
+        offeringIds=[annualProfile.offering_id];
+      }else{
+        offeringIds=[await resolveCalendarOfferingForCourse(supabase,{escolaId:ctx.escolaId,cursoId:turma.curso_id})];
       }
     }
+    if(yearBase>=2026&&!annualProfile)throw new CalendarEventScopeError("CALENDAR_COURSE_NOT_MAPPED","A turma precisa de um perfil oficial.");
 
     const events = await readScopedAcademicCalendarEvents<{
       id: string; nome: string; tipo: string;
       data_inicio: string; data_fim: string;
-      offering_id: string | null; source_template_id: string | null;
+      offering_id: string | null; source_template_id: string | null; source_item_id:string|null; source_version:string|null;
     }>(supabase, {
       escolaId: ctx.escolaId,
       anoLetivoId: context.anoLetivoId,
@@ -133,24 +105,9 @@ export async function GET(req: Request) {
     });
 
     let visible = events;
-    if (yearBase >= 2026 && calendarProfileId) {
-      const { data: officialItems, error: itemsError } = await supabase
-        .from("calendario_template_items")
-        .select("nome,tipo,data_inicio,data_fim,applies_to_all_offerings,grade_codes")
-        .eq("template_id", calendarProfileId)
-        .neq("tipo", "PERIODO_LETIVO")
-        .limit(500);
-      if (itemsError) throw itemsError;
-      if (events.length >= 500 || (officialItems?.length ?? 0) >= 500) {
-        return NextResponse.json({
-          ok: false, code: "ACADEMIC_CALENDAR_RESULT_LIMIT",
-          error: "Existem demasiados eventos para confirmar o calendário deste curso.",
-        }, { status: 409 });
-      }
-      const scopedOfficialEvents = selectApplicableOfficialEvents(
-        events.filter((event) => Boolean(event.source_template_id)),
-        officialItems ?? [], offeringIds, turmaGrade, isExamClass,
-      );
+    if (annualProfile) {
+      if(events.length>=500)throw new CalendarEventScopeError("CALENDAR_INVALID_SCOPE","Lista de eventos incompleta.");
+      const scopedOfficialEvents = selectAnnualMedEvents(events,annualProfile,turmaGrade,isExamClass);
       const officialIds = new Set(scopedOfficialEvents.map((event) => event.id));
       visible = events.filter((event) =>
         officialIds.has(event.id) ||
@@ -170,7 +127,7 @@ export async function GET(req: Request) {
     const merged = [...visible, ...assessments]
       .sort((a, b) => a.data_inicio.localeCompare(b.data_inicio) || a.id.localeCompare(b.id));
 
-    return NextResponse.json({ ok: true, items: merged.slice(0, 100) }, {
+    return NextResponse.json({ ok: true, items: merged.slice(0, 100), plano_actividades:annualProfile?projectMedActivityPlan(annualProfile,{gradeCode:turmaGrade,isExamClass}):null }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (cause: unknown) {

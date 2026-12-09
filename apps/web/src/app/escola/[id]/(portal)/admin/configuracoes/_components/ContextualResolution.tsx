@@ -1,44 +1,38 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useState,type MutableRefObject } from "react";
 import { academicResolutionStep, type ResolutionKind } from "@/lib/setupContextualResolution";
+import type { SetupResolutionSnapshot } from "@/lib/setupStateContract";
 import type { BankingData } from "../identidade/BankingDataForm";
 const loading = () => <p role="status" className="text-sm text-muted-foreground">A carregar configuração...</p>;
-const Prices = dynamic(() => import("@/components/financeiro/PropinasPrecosClient"), { loading });
+const CouncilMinutes = dynamic(() => import("@/components/academico/CouncilMinutesPanel"), { loading });
+const AssessmentRealization = dynamic(() => import("@/components/academico/AssessmentRealizationPanel"), { loading });
+const Timetables = dynamic(() => import("@/components/escola/horarios/PendingTimetableResolution"), { loading });
+const Teachers = dynamic(() => import("@/components/professores/PendingTeacherResolution"), { loading });
+const FinancialStart = dynamic(() => import("@/components/financeiro/PendingFinancialStartResolution"), { loading });
+const Prices = dynamic(() => import("@/components/financeiro/PendingPriceResolution"), { loading });
 const Evaluation = dynamic(() => import("../avaliacao/AvaliacaoUnificadaClient"), { loading });
 const Banking = dynamic(() => import("../identidade/BankingDataForm"), { loading });
+const Calendar = dynamic(() => import("@/components/escola/settings/PendingCalendarResolution"), { loading });
+const Curriculum = dynamic(() => import("@/components/escola/settings/PendingCurriculumResolution"), { loading });
 const Academic = dynamic(() => import("@/components/escola/onboarding/AcademicSetupWizard"), { loading });
 
 function BankingResolution({ escolaId, onSaved }: { escolaId: string; onSaved: () => void }) {
-  const [data, setData] = useState<BankingData | null>(null);
-  const [failure, setFailure] = useState("");
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setData(null); setFailure("");
-    void (async () => {
-      try {
-        const res = await fetch(`/api/escola/${encodeURIComponent(escolaId)}/admin/configuracoes/identidade`, { cache: "no-store", signal: controller.signal });
-        const json = await res.json();
-        if (!res.ok || !json?.data) throw new Error(json?.error || "Não foi possível consultar os dados bancários.");
-        if (controller.signal.aborted) return;
-        const bank = json.data.dados_pagamento;
-        setData({ banco: bank?.banco ?? "", titular_conta: bank?.titular_conta ?? "", iban: bank?.iban ?? "", numero_conta: bank?.numero_conta ?? "", kwik_chave: bank?.kwik_chave ?? "" });
-      } catch (e) {
-        if (!controller.signal.aborted) setFailure(e instanceof Error ? e.message : "Erro ao consultar dados bancários.");
-      }
-    })();
-    return () => controller.abort();
-  }, [escolaId, retry]);
-  if (failure) return <div role="alert" className="space-y-3"><p>{failure}</p><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={()=>setRetry(n=>n+1)}>Tentar novamente</button></div>;
-  if (!data) return loading();
+  const [data,setData] = useState<BankingData>({banco:"",titular_conta:"",iban:"",numero_conta:"",kwik_chave:""});
   return <Banking escolaParam={escolaId} data={data} onChange={setData} onSaved={onSaved} compact />;
 }
-export function ContextualResolution({ kind, code, escolaId, onSaved, onComplete }: { kind: ResolutionKind; code?: string; escolaId: string; onSaved: () => void; onComplete: () => void }) {
+export function ContextualResolution({ kind, code, escolaId, year, expectedCount, snapshot, onSaved, onComplete, closeGuardRef }:  { kind: ResolutionKind; code?: string; escolaId: string; year?: number | null; expectedCount?: number | null; snapshot?: SetupResolutionSnapshot; onSaved: () => void; onComplete: () => void;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   switch (kind) {
-    case "prices": return <Prices key={escolaId} escolaId={escolaId} initialOnlyMissing={code !== "FINANCE_START_PENDING"} onSaved={onSaved} />;
+    case "council-minutes": return <CouncilMinutes escolaId={escolaId} yearId={snapshot?.session_id} closeGuardRef={closeGuardRef}/>;
+    case "assessment-realization": return <AssessmentRealization escolaId={escolaId} sessionId={snapshot?.session_id} onSaved={onComplete}/>;
+    case "timetables": return <Timetables escolaId={escolaId} snapshot={snapshot} code={code} closeGuardRef={closeGuardRef} onComplete={onComplete}/>;
+    case "teachers": return <Teachers escolaId={escolaId} snapshot={snapshot} code={code} onSaved={onComplete} closeGuardRef={closeGuardRef}/>;
+    case "financial-start": return <FinancialStart escolaId={escolaId} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete}/>;
+    case "prices": return <Prices key={escolaId} escolaId={escolaId} reason={code === "FINANCE_ZERO_PRICE_REVIEW" ? "gratuidade" : "preco"} year={year} snapshot={snapshot} expectedCount={expectedCount} onSaved={onComplete} onRefresh={onComplete} />;
     case "banking": return <BankingResolution key={escolaId} escolaId={escolaId} onSaved={onComplete} />;
     case "evaluation": return <Evaluation key={escolaId} escolaId={escolaId} contextual onSaved={onSaved} />;
+    case "calendar": if (year == null) return <p className="text-sm">Ano lectivo por preparar pela equipa KLASSE.</p>; return <Calendar escolaId={escolaId} snapshot={snapshot} onSaved={onComplete} />;
+    case "curriculum": return <Curriculum escolaId={escolaId} snapshot={snapshot} onSaved={onComplete} closeGuardRef={closeGuardRef} />;
     case "academic": return <Academic key={escolaId} escolaId={escolaId} initialStep={academicResolutionStep(code)} onComplete={onComplete} />;
   }
 }

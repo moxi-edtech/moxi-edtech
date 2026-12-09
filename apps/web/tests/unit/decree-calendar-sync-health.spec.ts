@@ -157,9 +157,12 @@ test("student calendar is scoped by authorized pupil, active enrollment year and
   assert.match(source, /\.eq\("ano_letivo_id", context\.anoLetivoId\)/);
   assert.match(source, /resolveCalendarOfferingForCourse/);
   assert.match(source, /readScopedAcademicCalendarEvents/);
-  assert.match(source, /selectApplicableOfficialEvents/);
-  assert.match(source, /from\("calendario_template_items"\)/);
-  assert.match(source, /\.eq\("template_id", calendarProfileId\)/);
+  assert.match(source, /selectAnnualMedEvents/);
+  assert.match(source, /readAnnualMedCalendarProfiles/);
+  const reader=readFileSync("src/lib/academic-calendar/annual-med-profile-reader.ts","utf8");
+  assert.match(reader,/from\("school_offering_med_year_profiles"\)/);
+  assert.match(reader,/items:calendario_template_items/);
+  assert.match(reader,/\.eq\("ano_letivo_id",input.anoLetivoId\)/);
   assert.match(source, /schoolCalendarDate\(new Date\(\), context\.timezone\)/);
 });
 
@@ -234,7 +237,7 @@ test("student endpoint checks turma exam-class source before publishing national
   const source = readFileSync("src/app/api/aluno/home/academic-events/route.ts", "utf8");
   assert.match(source, /select\("curso_id,classe_num,is_classe_exame"\)/);
   assert.match(source, /isExamClass = turma\.is_classe_exame === true/);
-  assert.match(source, /selectApplicableOfficialEvents/);
+  assert.match(source, /selectAnnualMedEvents/);
 });
 
 test("quarterly report cannot expose a period not present in its official academic year", () => {

@@ -1,4 +1,6 @@
 "use client";
+import { MedActivityPlanDetails } from "@/components/portal/ui/MedActivityPlanDetails";
+import type { MedActivityPlan } from "@/lib/academic-calendar/med-activity-plan";
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
@@ -89,6 +91,7 @@ export function TabHorario({ dailyOnly = false, snapshot, children }: {
   });
   const [activeTab, setActiveTab] = useState<"horario" | "agenda">("horario");
   const [academicEvents, setAcademicEvents] = useState<AcademicEvent[]>([]);
+  const [activityPlan,setActivityPlan]=useState<{key:string;plan:MedActivityPlan}|null>(null);
   const [agendaLoading, setAgendaLoading] = useState(false);
   const [agendaError, setAgendaError] = useState<string | null>(null);
   const [agendaRequested, setAgendaRequested] = useState(false);
@@ -147,6 +150,7 @@ export function TabHorario({ dailyOnly = false, snapshot, children }: {
     if (academicYearId) params.set("ano_letivo_id", academicYearId);
     const query = params.toString();
     setAcademicEvents([]);
+    setActivityPlan(null);
     setAgendaError(null);
     setAgendaLoading(true);
     void (async () => {
@@ -166,6 +170,7 @@ export function TabHorario({ dailyOnly = false, snapshot, children }: {
             && typeof item.data_fim === "string";
         });
         setAcademicEvents(items.slice(0, 100));
+        if(json.plano_actividades) setActivityPlan({key:requestKey,plan:json.plano_actividades});
       } catch {
         if (!ctrl.signal.aborted) setAgendaError("Não foi possível carregar os eventos do teu curso.");
       } finally {
@@ -173,7 +178,7 @@ export function TabHorario({ dailyOnly = false, snapshot, children }: {
       }
     })();
     return () => ctrl.abort();
-  }, [studentId, academicYearId, agendaRequested, agendaRetry, read]);
+  }, [studentId, academicYearId, agendaRequested, agendaRetry, read,requestKey]);
 
   return (
     <PortalPullToRefresh onRefresh={() => { if (activeTab === "agenda") { setAgendaLoading(true); setAgendaRequested(true); setAgendaRetry(value => value + 1); } else { setLoading(true); setHorarioRetry(value => value + 1); } }} busy={activeTab === "agenda" ? agendaLoading : timetableLoading} disabled={dailyOnly || Boolean(initial)} className="min-w-0 space-y-6">
@@ -282,6 +287,7 @@ export function TabHorario({ dailyOnly = false, snapshot, children }: {
       {/* Próximos eventos do calendário académico oficial */}
       {activeTab === "agenda" && (
         <section className="space-y-3" aria-label="Próximos eventos académicos">
+          {!agendaLoading&&!agendaError&&activityPlan?.key===requestKey&&<MedActivityPlanDetails plans={[activityPlan.plan]}/>}
           {agendaLoading ? (
             <p role="status" className="rounded-xl border border-border bg-muted p-4 text-sm text-muted-foreground">A consultar o calendário…</p>
           ) : agendaError ? (

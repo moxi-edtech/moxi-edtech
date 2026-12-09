@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { pendingPriceFields, pendingPriceGroups, pendingPriceMutation, pendingPriceValues } from "../../src/lib/financeiro/pending-price-resolution";
+import type { SetupPriceTarget, SetupResolutionSnapshot, SetupPriceRule } from "../../src/lib/setupStateContract";
+
+const rule: SetupPriceRule = { id:"rule",curso_id:"course",classe_id:null,valor_mensalidade:12000,valor_matricula:5000,valor_confirmacao:2000,dia_vencimento:null,multa_atraso_percentual:5,propina_zero_confirmada:false,updated_at:"2026-12-08T00:00:00Z" };
+const due: SetupPriceTarget = {curso_id:"course",classe_id:"a",curso_nome:"Informática",classe_nome:"11.ª",reason:"preco",missing_amount:false,missing_due:true,rule};
+const snapshot: SetupResolutionSnapshot = {session_id:"session",active:true,prices:[due,{...due,classe_id:"b",classe_nome:"12.ª"}]};
+
+test("groups inherited rule only once while retaining each affected offer",()=>{
+  const groups=pendingPriceGroups(snapshot,"preco");
+  assert.equal(groups.length,1);
+  assert.equal(groups[0].targets.length,2);
+  assert.deepEqual(pendingPriceGroups(snapshot,"gratuidade"),[]);
+});
+test("a missing due date patches only that field, preserving price and other settings",()=>{
+  assert.deepEqual(pendingPriceFields(due),["dia"]);
+  assert.deepEqual(pendingPriceMutation(due,snapshot,2026,{...pendingPriceValues(due),dia:"10"}),{method:"PATCH",payload:{id:"rule",expected_updated_at:rule.updated_at,dia_vencimento:10}});
+});
+test("missing amount and due date are corrected together without overwriting enrolment",()=>{
+  const target={...due,missing_amount:true,rule:{...rule,valor_mensalidade:null}};
+  assert.deepEqual(pendingPriceFields(target),["propina","dia"]);
+  assert.deepEqual(pendingPriceMutation(target,snapshot,2026,{...pendingPriceValues(target),propina:"12500,50",dia:"15"}).payload,{id:"rule",expected_updated_at:rule.updated_at,valor_mensalidade:12500.5,dia_vencimento:15});
+});
+test("new offer requires a complete price rule with explicit year and class",()=>{
+  const target={...due,missing_amount:true,rule:null};
+  const values={propina:"12000",matricula:"5000",confirmacao:"",dia:"10",multa:""};
+  assert.deepEqual(pendingPriceMutation(target,snapshot,2026,values),{method:"POST",payload:{create_only:true,session_id:"session",ano_letivo:2026,curso_id:"course",classe_id:"a",valor_mensalidade:12000,valor_matricula:5000,valor_confirmacao:null,dia_vencimento:10,multa_atraso_percentual:0}});
+  assert.throws(()=>pendingPriceMutation({...target,classe_id:null},snapshot,2026,values),/classe/);
+  assert.throws(()=>pendingPriceMutation(target,{...snapshot,active:false},2026,values),/lectivo/);
+  assert.throws(()=>pendingPriceMutation(target,snapshot,2026,{...values,propina:"0"}),/propina/);
+});
+test("free confirmation changes only explicit intent on an existing zero rule",()=>{
+  const target:SetupPriceTarget={...due,reason:"gratuidade",missing_due:false,rule:{...rule,valor_mensalidade:0,dia_vencimento:10}};
+  assert.deepEqual(pendingPriceMutation(target,snapshot,2026,pendingPriceValues(target),true),{method:"PATCH",payload:{id:"rule",expected_updated_at:rule.updated_at,confirmar_propina_zero:true}});
+  assert.throws(()=>pendingPriceMutation(due,snapshot,2026,pendingPriceValues(due),true),/gratuidade/);
+});
+test("invalid or stale values never create a mutation",()=>{
+  for (const dia of ["","0","32","1.5"]) assert.throws(()=>pendingPriceMutation(due,snapshot,2026,{...pendingPriceValues(due),dia}),/vencimento/);
+  assert.throws(()=>pendingPriceMutation(due,{...snapshot,session_id:null},2026,{...pendingPriceValues(due),dia:"10"}),/lectivo/);
+});

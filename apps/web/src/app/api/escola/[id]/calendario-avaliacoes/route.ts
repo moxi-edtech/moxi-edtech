@@ -39,6 +39,9 @@ const payload = z.discriminatedUnion("action", [
     tipo: z.enum(["Teste", "Prova trimestral", "Trabalho", "Outra"]) }),
   z.object({ action: z.literal("publish"), ids: z.array(uuid).min(1).max(1000) }),
   z.object({ action: z.literal("cancel"), id: uuid }),
+  z.object({ action: z.literal("confirm-realization"), id: uuid, expected: z.string().datetime({offset:true}) }).strict(),
+  z.object({ action: z.literal("revoke-realization"), id: uuid, expected: z.string().datetime({offset:true}),
+    reason:z.enum(["registo_incorrecto","nao_realizada","reagendamento"]) }).strict(),
 ]);
 
 async function authorize(id: string) {
@@ -73,7 +76,7 @@ export async function GET(req: Request, context: Context) {
     // O calendário operacional usa exclusivamente o ano letivo ativo da escola.
     // Um query param não pode reativar turmas históricas/arquivadas.
     const { data: ano, error: yearError } = await db.from("anos_letivos")
-      .select("id,ano,ativo,data_inicio,data_fim")
+      .select("id,ano,ativo,data_inicio,data_fim,arquivado_em")
       .eq("escola_id", escolaId).eq("ativo", true)
       .order("ano", { ascending: false }).limit(1).maybeSingle();
     if (yearError) throw yearError;
@@ -82,6 +85,34 @@ export async function GET(req: Request, context: Context) {
       return NextResponse.json({ ok: false, error: "O calendário apresenta apenas o ano letivo ativo desta escola." }, { status: 409 });
     }
 
+    if(search.get("modo")==="realizacao"){
+      if(ano.arquivado_em)return NextResponse.json({ok:false,error:"O ano lectivo está arquivado."},{status:409});
+      const cursor=search.get("cursor");
+      if(cursor&&!uuid.safeParse(cursor).success)return NextResponse.json({ok:false,error:"Página inválida."},{status:400});
+      const parts=Object.fromEntries(new Intl.DateTimeFormat("sv-SE",{timeZone:"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+      const day=parts.year+"-"+parts.month+"-"+parts.day,time=parts.hour+":"+parts.minute+":"+parts.second;
+      // A keyset page of pending events only. Names resolved by existing FKs
+      // and caller RLS, not by privileged clients or separate per-event queries.
+      let q=db.from("calendario_avaliacoes").select("id,turma_id,turma_disciplina_id,tipo,data,inicio,fim,estado,updated_at,published_at,realizacao_confirmada_em,realizacao_revisao_motivo,turma:turmas!calendario_avaliacoes_turma_id_fkey!inner(nome,escola_id,session_id,ano_letivo_id,ano_letivo,status_validacao,status_fecho),td:turma_disciplinas!calendario_avaliacoes_turma_disciplina_id_fkey(escola_id,turma_id,matriz:curso_matriz!turma_disciplinas_curso_matriz_id_fkey(escola_id,disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(escola_id,nome)))")
+        .eq("escola_id",escolaId).eq("ano_letivo_id",ano.id).eq("estado","publicado")
+        .not("published_at","is",null).is("realizacao_confirmada_em",null)
+        .eq("turma.escola_id",escolaId).eq("turma.session_id",ano.id).eq("turma.ano_letivo_id",ano.id)
+        .eq("turma.ano_letivo",ano.ano).eq("turma.status_validacao","ativo").eq("turma.status_fecho","ABERTO")
+        .or(`data.lt.${day},and(data.eq.${day},fim.lte.${time})`)
+        .order("id").limit(51);
+      if(cursor)q=q.gt("id",cursor);
+      const r=await q;
+      if(r.error)throw r.error;
+      const rows=r.data??[];
+      const items=rows.slice(0,50).map((row:any)=>{
+        const {turma,td,...event}=row;
+        if(turma?.escola_id!==escolaId||td?.escola_id!==escolaId||td.turma_id!==event.turma_id||
+           td.matriz?.escola_id!==escolaId||td.matriz?.disciplina?.escola_id!==escolaId||!turma.nome||!td.matriz.disciplina.nome)
+          return {...event,turma_nome:null,disciplina_nome:null};
+        return {...event,turma_nome:turma.nome,disciplina_nome:td.matriz.disciplina.nome};
+      });
+      return NextResponse.json({ok:true,items,next_cursor:rows.length>50?items[49].id:null},{headers:{"Cache-Control":"no-store"}});
+    }
     if(search.get("modo")==="imprimir"){
       const term=parseAssessmentPrintTerm(search),scope=search.get("escopo"),turma=search.get("turma"),classe=search.get("classe"),draft=search.get("conferencia");
       if(term===undefined||!["turma","classe","escola"].includes(scope??"")||(scope==="turma"?!uuid.safeParse(turma).success:turma!==null)||(scope==="classe"?!/^(0|[1-9][0-9]?)$/.test(classe??""):classe!==null)||(draft!==null&&draft!=="1"))return assessmentPrintError("Selecção inválida.");
@@ -97,7 +128,7 @@ export async function GET(req: Request, context: Context) {
         .eq("status_validacao", "ativo")
         .order("nome").limit(500),
       db.from("calendario_avaliacoes")
-        .select("id,ano_letivo_id,periodo_letivo_id,turma_id,turma_disciplina_id,tipo,descricao,data,inicio,fim,estado,updated_at,updated_by,published_at")
+        .select("id,ano_letivo_id,periodo_letivo_id,turma_id,turma_disciplina_id,tipo,descricao,data,inicio,fim,estado,updated_at,updated_by,published_at,realizacao_confirmada_em,realizacao_revisao_motivo")
         .eq("escola_id", escolaId).eq("ano_letivo_id", ano.id).order("data").limit(2000),
       db.from("school_education_offerings").select("id,course_id")
         .eq("escola_id", escolaId).eq("status", "active").limit(500),
@@ -179,6 +210,28 @@ export async function POST(request: Request, context: Context) {
     if (!ano) return NextResponse.json({ ok: false, error: "Não existe ano letivo ativo." }, { status: 409 });
 
     let result;
+    if(input.action==="confirm-realization"||input.action==="revoke-realization"){
+      const confirming=input.action==="confirm-realization";
+      let q=db.from("calendario_avaliacoes").update({
+        realizacao_confirmada_em:confirming?new Date().toISOString():null,
+        realizacao_confirmada_por:null,
+        realizacao_revisao_motivo:confirming?null:input.reason,
+      }).eq("escola_id",escolaId).eq("ano_letivo_id",ano.id).eq("id",input.id)
+        .eq("estado","publicado").eq("updated_at",input.expected);
+      q=confirming?q.is("realizacao_confirmada_em",null):q.not("realizacao_confirmada_em","is",null);
+      const r=await q.select("id,realizacao_confirmada_em,updated_at");
+      if(r.error){
+        const messages:Record<string,string>={
+          ASSESSMENT_REALIZATION_NOT_DUE:"A avaliação ainda não terminou.",
+          ASSESSMENT_REALIZATION_SCOPE_INVALID:"A turma ou o ano lectivo já não estão disponíveis.",
+          ASSESSMENT_REALIZATION_FORBIDDEN:"Não tem autorização para confirmar a realização.",
+          ASSESSMENT_REALIZATION_IMMUTABLE:"Reveja primeiro a confirmação de realização.",
+        };
+        return NextResponse.json({ok:false,error:messages[r.error.message]??"Não foi possível guardar a confirmação."},{status:r.error.code==="42501"?403:409});
+      }
+      if(r.data?.length!==1)return NextResponse.json({ok:false,error:"A avaliação foi alterada. Actualize a lista."},{status:409});
+      return NextResponse.json({ok:true,count:1,item:r.data[0]},{headers:{"Cache-Control":"no-store"}});
+    }
     if (input.action === "create") {
       const unique = new Set(input.items.map((i) => [i.turma_disciplina_id, i.periodo_letivo_id, i.tipo, i.data, i.inicio].join(":")));
       if (unique.size !== input.items.length) return NextResponse.json({ ok: false, error: "Existem avaliações duplicadas na seleção." }, { status: 400 });
@@ -204,7 +257,8 @@ export async function POST(request: Request, context: Context) {
       const conflict = result.error.code === "23P01" || result.error.message?.includes("calendario_avaliacoes_turma_sem_sobreposicao");
       const duplicate = result.error.code === "23505";
       const inactiveClass = result.error.message?.includes("CALENDARIO_TURMA_INATIVA_OU_ANO_INCORRETO");
-      const message = conflict
+      const realizationLocked=result.error.message?.includes("ASSESSMENT_REALIZATION_IMMUTABLE");
+      const message = realizationLocked?"Reveja primeiro a confirmação de realização desta avaliação.":conflict
         ? "Esta turma já tem uma avaliação que coincide com esse horário. Escolha outra hora ou data."
         : inactiveClass ? "A turma não está ativa no ano letivo atual. Atualize a página e escolha uma turma disponível."
         : duplicate ? "Já existe esta avaliação com os mesmos dados. Consulte a agenda antes de criar outra."

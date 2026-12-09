@@ -20,6 +20,10 @@ export type SchoolCalendarTemplateItem = {
   data_fim: string;
   applies_to_all_offerings?: boolean | null;
   grade_codes?: string[] | null;
+  education_subsystems?: string[] | null;
+  education_levels?: string[] | null;
+  cycles?: string[] | null;
+  course_types?: string[] | null;
 };
 
 function key(input: Pick<SchoolCalendarEvent, "nome" | "tipo" | "data_inicio" | "data_fim">) {
@@ -32,12 +36,18 @@ export function selectApplicableOfficialEvents<T extends SchoolCalendarEvent>(
   offeringIds: string[],
   gradeCode?: string | null,
   isExamClass = false,
+  offering?: { education_subsystem:string; education_level:string; cycle:string|null; course_type:string|null },
 ): T[] {
   const offeringSet = new Set(offeringIds);
   const accepted = new Map<string, SchoolCalendarTemplateItem[]>();
 
   for (const item of items) {
     if (item.tipo === "PERIODO_LETIVO") continue;
+    // A filter without a verified course value cannot broaden the event.
+    if (item.education_subsystems?.length && (!offering || !item.education_subsystems.includes(offering.education_subsystem))) continue;
+    if (item.education_levels?.length && (!offering || !item.education_levels.includes(offering.education_level))) continue;
+    if (item.cycles?.length && (!offering?.cycle || !item.cycles.includes(offering.cycle))) continue;
+    if (item.course_types?.length && (!offering?.course_type || !item.course_types.includes(offering.course_type))) continue;
     // O modelo MED de 2026/27 ainda não marca classes nas datas de exames
     // nacionais; a turma de exame é o fallback já registado na escola.
     if (item.tipo.startsWith("EXAME_") && !item.grade_codes?.length && !isExamClass) continue;

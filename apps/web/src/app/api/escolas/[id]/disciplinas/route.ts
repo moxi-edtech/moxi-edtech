@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { authorizeDisciplinaManage } from "@/lib/escola/disciplinas";
+import { authorizeDisciplinaManage,authorizeTeacherManage } from "@/lib/escola/disciplinas";
 import { canManageEscolaResources } from "../permissions";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { ensureEditableCurriculoForClass } from "@/lib/curriculo/ensureEditableCurriculoForClass";
@@ -63,6 +63,17 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
+    if(url.searchParams.get("catalogue")==="1"){
+      const authz=await authorizeTeacherManage(supabase as any,userEscolaId,user.id);
+      if(!authz.allowed)return NextResponse.json({ok:false,error:"Sem permissão"},{status:403});
+      if(cursor&&!z.string().uuid().safeParse(cursor).success)return NextResponse.json({ok:false,error:"Página inválida"},{status:400});
+      let q=(supabase as any).from("disciplinas_catalogo").select("id,nome").eq("escola_id",userEscolaId).order("id").limit(201);
+      if(cursor)q=q.gt("id",cursor);
+      const {data,error}=await q;
+      if(error||!Array.isArray(data))return NextResponse.json({ok:false,error:"Não foi possível carregar as disciplinas."},{status:503});
+      const page=data.slice(0,200);
+      return NextResponse.json({ok:true,data:page,next_cursor:data.length>200?page[199].id:null},{headers:{"Cache-Control":"no-store"}});
+    }
     const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
     if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
@@ -178,7 +189,7 @@ export async function POST(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
-    const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
+    const { allowed } = await authorizeDisciplinaManage(supabase as any, userEscolaId, user.id);
     if (!allowed) return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
 
     const body = await req.json().catch(() => ({}));
@@ -215,25 +226,19 @@ export async function POST(
     // Resolve/insere disciplina no catálogo
     let disciplinaId: string | null = null;
     {
-      const { data: exist } = await (supabase as any)
+      const { data: exist, error: lookupError } = await (supabase as any)
         .from('disciplinas_catalogo')
-        .select('id')
+        .select('id,nome,sigla,is_avaliavel,area')
         .eq('escola_id', userEscolaId)
         .eq('nome', parsed.data.nome)
         .maybeSingle();
+      if (lookupError) return NextResponse.json({ ok: false, error: 'Não foi possível consultar o catálogo.' }, { status: 503 });
       if (exist?.id) {
         disciplinaId = exist.id;
-        const updatePayload: Record<string, any> = {};
-        if (parsed.data.sigla !== undefined) updatePayload.sigla = parsed.data.sigla;
-        if (parsed.data.is_avaliavel !== undefined) updatePayload.is_avaliavel = isAvaliavel;
-        if (parsed.data.area !== undefined) updatePayload.area = parsed.data.area;
-        if (Object.keys(updatePayload).length > 0) {
-          const { error: updateErr } = await (supabase as any)
-            .from('disciplinas_catalogo')
-            .update(updatePayload)
-            .eq('id', disciplinaId)
-            .eq('escola_id', userEscolaId);
-          if (updateErr) return NextResponse.json({ ok: false, error: updateErr.message }, { status: 400 });
+        // Reusing a catalogue entry never rewrites its metadata.
+        const identity = { sigla: parsed.data.sigla, is_avaliavel: parsed.data.is_avaliavel, area: parsed.data.area };
+        if (Object.entries(identity).some(([key, value]) => value !== undefined && value !== exist[key])) {
+          return NextResponse.json({ ok: false, code: 'DISCIPLINA_CATALOGO_PARTILHADO', error: 'A disciplina já existe com outra configuração. Utilize a disciplina do catálogo sem alterar os seus dados.' }, { status: 409 });
         }
       }
       else {

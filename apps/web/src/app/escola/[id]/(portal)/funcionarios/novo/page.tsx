@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Plus, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { INSTITUTIONAL_STAFF_ROLES, INSTITUTIONAL_STAFF_LABELS, institutionalStaffEnabled, type InstitutionalStaffRole } from "@/lib/auth/institutional-staff";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import {
@@ -15,7 +16,7 @@ import {
   ClipboardDocumentCheckIcon,
 } from "@heroicons/react/24/outline";
 
-type Papel = "admin" | "staff_admin" | "secretaria" | "financeiro" | "secretaria_financeiro" | "admin_financeiro";
+type Papel = InstitutionalStaffRole | "admin" | "staff_admin" | "secretaria" | "financeiro" | "secretaria_financeiro" | "admin_financeiro";
 
 export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = false, onCreated, onClose, onBusyChange }: { embedded?: boolean; secretaryOnly?: boolean; onCreated?: () => void; onClose?: () => void; onBusyChange?: (busy: boolean) => void } = {}) {
   const router = useRouter();
@@ -179,7 +180,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
             <UserPlusIcon className="w-7 h-7 text-white" />
           </div>
           <h1 className="text-2xl font-bold text-foreground">Cadastrar Funcionário</h1>
-          <p className="text-muted-foreground mt-1">Crie secretaria, financeiro ou administradores da escola</p>
+          <p className="text-muted-foreground mt-1">Crie utilizadores da escola com o perfil adequado</p>
         </div>
 
         <form onSubmit={onSubmit} className="bg-card rounded-2xl shadow p-6 border border-border space-y-6">
@@ -235,6 +236,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
                 <option value="admin_financeiro">Admin + Financeiro</option>
                 <option value="staff_admin">Staff Admin</option>
                 <option value="admin">Administrador</option>
+                {institutionalStaffEnabled() && INSTITUTIONAL_STAFF_ROLES.map(role => <option key={role} value={role}>{INSTITUTIONAL_STAFF_LABELS[role]}</option>)}
               </select>
               <p className="text-xs text-muted-foreground mt-1">Para Secretaria, será gerado um número de login automático.</p>
             </div>

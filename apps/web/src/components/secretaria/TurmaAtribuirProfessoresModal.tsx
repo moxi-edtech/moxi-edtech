@@ -9,6 +9,7 @@ import type { AssignmentCandidate } from "@/lib/professores/assignment-candidate
 interface TurmaAtribuirProfessoresModalProps {
   turma: { id: string; nome?: string | null; turno?: string | null; ano_letivo?: number | string | null; curso_nome?: string | null; classe_nome?: string | null; turma_codigo?: string | null };
   initialDisciplinaId?: string | null;
+  embedded?:boolean;
   escolaId: string;
   isOpen: boolean;
   onClose: () => void;
@@ -57,7 +58,7 @@ async function fetchProfessores(escolaId: string): Promise<ProfessorOption[]> {
 }
 
 export default function TurmaAtribuirProfessoresModal({
-  turma, escolaId, isOpen, onClose, onUpdated, initialDisciplinaId,
+  turma, escolaId, isOpen, onClose, onUpdated, initialDisciplinaId, embedded=false,
 }: TurmaAtribuirProfessoresModalProps) {
   const { success, error: toastError } = useToast();
   const toastErrorRef = useRef(toastError);
@@ -379,9 +380,9 @@ export default function TurmaAtribuirProfessoresModal({
   const selectedBulkTeacher = professores.find((p) => p.user_id === bulkProfessorUserId) ?? null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 sm:p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="turma-assign-title"
-        className="flex h-full w-full flex-col overflow-hidden bg-card sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-xl sm:border sm:border-border sm:shadow-xl">
+    <div className={embedded?"min-w-0":"fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 sm:p-4"}>
+      <div role={embedded?"region":"dialog"} aria-modal={embedded?undefined:true} aria-labelledby="turma-assign-title"
+        className={embedded?"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card":"flex h-full w-full flex-col overflow-hidden bg-card sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-xl sm:border sm:border-border sm:shadow-xl"}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-muted px-4 py-4 sm:px-6">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{turma.turno || "Turno não definido"} · {turma.ano_letivo || "Ano letivo"}</p>

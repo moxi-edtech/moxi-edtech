@@ -11,6 +11,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  // PR #612: exact incremental academic/setup snapshot; fiscal scan stays active.
+  "20280128000300_school_setup_resolution_snapshot.sql",
   // PR #604: exact PG17-reviewed central academic-year release; no finance DML.
   "20280127010000_central_academic_year_authority.sql",
   // PR #576: exact installed and independently tested auth-only candidates.
@@ -425,6 +427,17 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       ]) if (!content.includes(token)) violations.push("Central academic-year guard missing: " + token);
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|financeiro_\w+|notas|matriculas|periodos_letivos|anos_letivos)\b|DISABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(executableSql)) {
         violations.push("Central academic-year migration cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+    }
+    if (name === "20280128000300_school_setup_resolution_snapshot.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "85fd0e963d7e707381428ea2900cd9a6f1e6b6366eff36e5f3d71ae9754c82d2") {
+        violations.push("School setup migration differs from reviewed SQL: " + path);
+      }
+      for (const token of ["ACADEMIC_DEADLINE_CONFLICT", "ACADEMIC_MED_PROFILE_NOT_RECONCILED", "annual_med_portal_reader", "REVOKE ALL ON FUNCTION internal.med_class_profile_id", "public.klasse_auth_session_live()"]) {
+        if (!content.includes(token)) violations.push("School setup migration missing guard: " + token);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
+        violations.push("School setup migration cannot rewrite academic/financial records or disable RLS: " + path);
       }
     }
     let sqlForFiscalScan = executableSql;

@@ -27,3 +27,16 @@ test("Future, past, locked and unconfigured periods are never silently auto-sele
   assert.equal(gradePeriodState({ ...rows[0], data_inicio: null }), "unconfigured");
   assert.equal(currentGradePeriod([rows[0], { ...rows[0], id: "overlap", numero: 2 }], new Date("2026-10-29T12:00:00Z")), null);
 });
+
+test("effective deadline caps a later configured lock at Luanda midnight",async()=>{
+  const {effectiveGradeDeadline}=await import("../../src/lib/academico/grade-period-context");
+  const row=rows[0];
+  assert.equal(effectiveGradeDeadline(row),"2026-12-18T23:00:00.000Z");
+  const later={...row,trava_notas_em:"2026-12-25T09:00:00Z"};
+  assert.equal(effectiveGradeDeadline(later),"2026-12-18T23:00:00.000Z");
+  assert.equal(gradePeriodState(later,new Date("2026-12-18T22:59:59Z")),"current");
+  assert.equal(gradePeriodState(later,new Date("2026-12-18T23:00:00Z")),"past");
+  assert.equal(effectiveGradeDeadline({...row,trava_notas_em:"2026-12-18T20:00:00Z"}),"2026-12-18T20:00:00.000Z");
+  assert.equal(effectiveGradeDeadline({...row,data_fim:"2026-02-31"}),null);
+  assert.equal(effectiveGradeDeadline({...row,data_fim:null}),null);
+});

@@ -22,7 +22,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (yearError || !year) return NextResponse.json({ ok: false, error: "Não foi possível identificar o ano lectivo activo." }, { status: 409 });
   const { data: turmas, count, error } = await supabase.from("turmas")
     .select("id, nome, turma_codigo, turma_code, turno, sala, classe_id, curso_id, ano_letivo_id, ano_letivo, session_id, classe:classe_id(nome), curso:curso_id(nome)", { count: "exact" })
-    .eq("escola_id", escolaId).eq("ano_letivo_id", year.id).eq("status_validacao", "ativo")
+    .eq("escola_id", escolaId).eq("ano_letivo_id", year.id).eq("session_id",year.id).eq("ano_letivo",year.ano).eq("status_validacao", "ativo").eq("status_fecho","ABERTO")
     .order("nome").order("id").limit(1000);
   if (error || count !== (turmas || []).length)
     return NextResponse.json({ ok: false, error: "Não foi possível carregar todas as turmas." }, { status: 503 });

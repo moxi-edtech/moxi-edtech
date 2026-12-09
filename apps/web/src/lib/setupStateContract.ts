@@ -7,7 +7,82 @@ export type SetupBadges = {
   turmas_ok?: boolean;
 };
 
+/** Editing snapshot from the same authorized readiness query. No client-side diagnosis. */
+export type SetupPriceRule = {
+  id: string;
+  curso_id: string | null;
+  classe_id: string | null;
+  valor_mensalidade: number | null;
+  valor_matricula: number | null;
+  valor_confirmacao: number | null;
+  dia_vencimento: number | null;
+  multa_atraso_percentual: number | null;
+  propina_zero_confirmada: boolean;
+  updated_at: string | null;
+};
+export type SetupPriceTarget = {
+  curso_id: string | null;
+  classe_id: string | null;
+  curso_nome: string | null;
+  classe_nome: string | null;
+  reason: "preco" | "gratuidade";
+  missing_amount: boolean;
+  missing_due: boolean;
+  rule: SetupPriceRule | null;
+};
+export type SetupCurriculumTarget = {
+  curso_id: string | null; classe_id: string | null; curso_nome: string | null; classe_nome: string | null;
+  turmas_count: number; draft_version: number | null;
+};
+export type SetupCalendarPeriod = {
+  id: string; ano_letivo_id: string; tipo: string; numero: number; data_inicio: string; data_fim: string;
+  peso: number | null; trava_notas_em: string | null; prazo_efectivo_em?:string|null; offering_id: string | null;
+  scope_weight: number; invalid_lock: boolean; overlap: boolean;
+  updated_at: string | null; offering_name?: string | null; scope_invalid: boolean;
+};
+export type SetupCalendarSnapshot = {
+  data_inicio: string; data_fim: string; periods: SetupCalendarPeriod[]; official_structure_invalid?: boolean;
+};
+export type SetupMedActivity = {
+  id: string; tipo: string; nome: string; numero: number|null;
+  data_inicio: string; data_fim: string; grade_codes?: string[];
+  education_subsystems?: string[]; education_levels?: string[]; cycles?: string[];
+  course_types?: string[]; applies_to_all_offerings?: boolean;
+};
+export type SetupMedProfile = {
+  curso_id:string; curso_nome:string|null; offering_id:string|null;
+  subsistema:string|null; profile_id:string|null; profile_name:string|null;
+  source_version:string|null; source_reference:string|null; source_url:string|null;
+  issue:"OFFERING_MISSING"|"OFFERING_AMBIGUOUS"|"OFFICIAL_PROFILE_MISSING_OR_INVALID"|null;
+  activities:SetupMedActivity[];
+  grade_deadlines?:{period_id:string;numero:number;data_inicio:string;data_fim:string;trava_notas_em:string|null;prazo_efectivo_em:string|null;source_item_id:string;source_version:string;authority:"shared_term"}[];
+};
+export type SetupFinancialStartTarget = {
+  curso_id:string|null; classe_id:string|null; curso_nome:string|null; classe_nome:string|null;
+  pending_count:number; tabela_id:string|null; valor_mensalidade:number|null;
+  reason:"scope_missing"|"price_review"|"inherited_price"|null;
+};
+export type SetupTeacherSnapshot = {
+  registered:number;
+  checks:{key:string;count:number}[];
+  classes:{id:string;nome:string|null;missing:number;conflicts:number;mirrors?:number}[];
+};
+export type SetupResolutionSnapshot = {
+  session_id: string | null;
+  active: boolean;
+  prices: SetupPriceTarget[];
+  curricula?: SetupCurriculumTarget[];
+  calendar?: SetupCalendarSnapshot | null;
+  official_profiles?: SetupMedProfile[];
+  financial_start?: SetupFinancialStartTarget[];
+  teachers?:SetupTeacherSnapshot;
+  timetables?:{id:string;nome:string|null;turno:string|null;disciplinas:number;status:"sem_horario"|"rascunho"|"publicado"|"publicacao_por_rever";slots_ok:boolean}[];
+  academic_followups?:SetupBlocker[];
+  assessment_realization_pending?:number;
+};
+
 export type OperationalReadiness = {
+  resolution?: SetupResolutionSnapshot;
   ok?: boolean;
   ano_letivo?: number | null;
   summary?: {
@@ -42,7 +117,7 @@ export type SetupStepKey =
 export const SETUP_STEPS: ReadonlyArray<{ key: SetupStepKey; label: string }> = [
   { key: "ano_letivo_ok", label: "Ano lectivo" },
   { key: "periodos_ok", label: "Calendário" },
-  { key: "avaliacao_ok", label: "Avaliação" },
+  { key: "avaliacao_ok", label: "Modelo de avaliação" },
   { key: "curriculo_published_ok", label: "Currículos publicados" },
   { key: "turmas_ok", label: "Turmas" },
 ];
@@ -188,9 +263,14 @@ export function isSchoolOperational(readiness?: OperationalReadiness | null): bo
   return readiness?.ok === true && readiness.summary?.operational_ok === true;
 }
 
+/** Legacy deployments may still send the activity as an advisory blocker. */
+export function isAcademicFollowup(blocker:SetupBlocker):boolean{
+  return blocker.code==="ASSESSMENT_REALIZATION_PENDING";
+}
+
 /** Advisory findings do not make a school unready; all unknown findings remain pending. */
 export function isSetupAdvisory(blocker: SetupBlocker): boolean {
-  return blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING";
+  return isAcademicFollowup(blocker) || blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY" || blocker.code === "TEACHER_ASSIGNMENT_MIRROR_PENDING";
 }
 
 const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {
@@ -198,6 +278,7 @@ const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {
   PORTAL_ALUNO_DISABLED: { title: "Portal dos alunos desactivado", detail: "A equipa KLASSE deve confirmar a disponibilização do portal." },
   TEAM_ADMIN_MISSING: { title: "Administrador por associar", detail: "Associe um utilizador responsável pela administração da escola." },
   TEAM_TEACHER_CONSISTENCY: { title: "Atribuições dos professores por rever", detail: "Confirme os professores e as disciplinas atribuídas." },
+  ACADEMIC_MED_PROFILE_MISSING: {title:"Perfis oficiais por conciliar",detail:"Confirme a associação ao calendário oficial do ano lectivo."},
   ACADEMIC_PERIODS_INVALID: { title: "Calendário por rever", detail: "Confirme as datas, os pesos e o fecho das notas." },
   ACADEMIC_COURSES_MISSING: { title: "Cursos e classes por configurar" },
   ACADEMIC_TURMAS_INVALID: { title: "Turmas por regularizar", detail: "Confirme as turmas e as disciplinas associadas." },
@@ -227,12 +308,35 @@ export function schoolFacingBlocker(blocker: SetupBlocker): SetupBlocker {
 export function schoolStatusFindings(badges?: SetupBadges, setup: SetupBlocker[] = [], readiness?: OperationalReadiness | null) {
   const findings = sortSetupBlockers(mergeSetupBlockers(setup, readiness?.blockers))
     .filter(item => !(item.code === "NO_CURRICULO_DRAFT" && badges?.curriculo_published_ok === true))
-    .map(schoolFacingBlocker);
+    .filter(item => {
+      if (readiness?.ok !== true) return true;
+      const codes = new Set(readiness.blockers?.map(b=>b.code));
+      if (readiness.resolution?.curricula?.length && codes.has("ACADEMIC_OFFER_CURRICULUM_MISSING") &&
+          ["NO_CURRICULO_DRAFT","NO_CURRICULO_PUBLISHED","ACADEMIC_CURRICULUM_UNPUBLISHED"].includes(item.code ?? "")) return false;
+      if (readiness.resolution?.calendar && codes.has("ACADEMIC_PERIODS_INVALID") &&
+          ["PERIODOS_INVALID","PERIODOS_OVERLAP","PESOS_NOT_100"].includes(item.code ?? "")) return false;
+      return true;
+    })
+    .map(item => {
+      const blocker = schoolFacingBlocker(item);
+      const metrics = readiness?.ok === true ? readiness.metrics : undefined;
+      if (item.code === "FINANCE_PRICING_MISSING") {
+        const count = metrics?.ofertas_sem_preco;
+        if (typeof count === "number" && count > 0) return { ...blocker, title: "Propinas ou vencimentos por definir", detail: count === 1 ? "1 oferta sem preço válido ou dia de vencimento." : `${count} ofertas sem preço válido ou dia de vencimento.` };
+        return { ...blocker, title: "Preçário por verificar", detail: "Não foi possível confirmar a cobertura dos preços deste ano lectivo." };
+      }
+      if (item.code === "FINANCE_ZERO_PRICE_REVIEW" && typeof metrics?.ofertas_preco_zero_revisao === "number") {
+        const count = metrics.ofertas_preco_zero_revisao;
+        if (count > 0) return { ...blocker, detail: count === 1 ? "1 oferta com propina a zero por confirmar." : `${count} ofertas com propina a zero por confirmar.` };
+      }
+      return blocker;
+    });
   const pending = findings.filter(item => !isSetupAdvisory(item));
   const portalIndex = pending.findIndex(item=>item.code==="PORTAL_PROFESSOR_BLOCKED");
   if (portalIndex >= 0 && pending.some(item=>item.code==="TEAM_TEACHERS_MISSING" || item.code==="TEAM_TEACHER_CONSISTENCY")) {
     const [dependent] = pending.splice(portalIndex,1);
     pending.push(dependent);
   }
-  return { pending, advisory: findings.filter(isSetupAdvisory) };
+  const academic=sortSetupBlockers(mergeSetupBlockers(findings.filter(isAcademicFollowup),readiness?.ok===true?readiness.resolution?.academic_followups??[]:[])).map(schoolFacingBlocker);
+  return { pending, advisory: findings.filter(item=>isSetupAdvisory(item)&&!isAcademicFollowup(item)), academic };
 }
