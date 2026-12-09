@@ -135,7 +135,7 @@ test("Reconciliação Histórica permanece acessível nos grupos académicos dos
   const contracts = {
     operacoes: { group: "/escola/[escolaId]/operacoes/academico", label: "Operações Académicas", section: undefined, childLabel: "Reconciliação Histórica" },
     admin: { group: "/escola/[escolaId]/admin/operacoes-academicas", label: "Académico", section: "Académico", childLabel: "Reconciliação histórica" },
-    secretaria: { group: "/escola/[escolaId]/secretaria/operacoes-academicas", label: "Operações Acadêmicas", section: undefined, childLabel: "Reconciliação Histórica" },
+    secretaria: { group: "/escola/[escolaId]/secretaria/operacoes-academicas", label: "Operações Acadêmicas", section: "Académico", childLabel: "Reconciliação Histórica" },
   } as const;
   for (const [role, contract] of Object.entries(contracts)) {
     const menu = sidebarConfig[role as keyof typeof contracts] ?? [];

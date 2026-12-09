@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { sidebarConfig } from "../../src/lib/sidebarNav";
+
+const expected = {
+  admin: [
+    ["", "Dashboard"],
+    ["Gestão escolar", "Alunos", "Matrículas", "Turmas", "Professores"],
+    ["Académico", "Académico", "Horários", "Virada do ano letivo", "Documentos Oficiais"],
+    ["Financeiro", "Fecho diário", "Taxas e propinas", "Políticas financeiras"],
+    ["Comunicação", "KLASSE Connect", "Avisos", "Comunicações"],
+    ["Gestão", "Relatórios", "Central IA", "Configurações"],
+  ],
+  secretaria: [
+    ["", "Dashboard"],
+    ["Gestão escolar", "Alunos", "Admissões", "Turmas", "Acesso ao Portal"],
+    ["Académico", "Operações Acadêmicas", "Horários", "Calendário"],
+    ["Financeiro", "Recebimentos", "Fecho diário"],
+    ["Documentação", "Documentos Oficiais"],
+    ["Comunicação", "Comunicações"],
+    ["Gestão", "Relatórios", "Histórico de Importações", "Exportações"],
+  ],
+  financeiro: [
+    ["", "Dashboard"],
+    ["Operações", "Pagamentos", "Candidaturas"],
+    ["Gestão financeira", "Tabelas", "Relatórios", "Fiscal & Compliance"],
+    ["Gestão escolar", "Turmas & Alunos"],
+    ["Académico", "Calendário escolar", "Reclassificação de Finalistas", "Pendências pós-virada"],
+    ["Comunicação", "WhatsApp KLASSE"],
+  ],
+} as const;
+
+for (const role of Object.keys(expected) as (keyof typeof expected)[]) {
+  test(role + " preserves the dashboard and contiguous institutional sections", () => {
+    const items = sidebarConfig[role]!;
+    assert.deepEqual(items.map(item => [item.section ?? "", item.label]),
+      expected[role].flatMap(([section, ...labels]) => labels.map(label => [section, label])));
+  });
+}
+
+test("admin retains the existing conditional academic rollover menu", () => {
+  const wizard = sidebarConfig.admin!.find(item => item.label === "Virada do ano letivo");
+  assert.equal(wizard?.whenAcademicYearRollover, true);
+});
