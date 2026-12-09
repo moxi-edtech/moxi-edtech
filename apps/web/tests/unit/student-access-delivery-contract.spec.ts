@@ -14,7 +14,10 @@ test("print is a local preparation, not a notification or premature release",()=
  assert.match(print,/NULL::text, v_request_id, false/);
  assert.match(print,/RETURN;/);
  assert.doesNotMatch(print,/INSERT INTO|UPDATE public\.alunos|enqueue_outbox_event/);
- assert.match(source,/coalesce\(public\.can_manage_school/);
+ assert.match(source,/internal\.identity_school_authorize\(p_escola_id\)/);
+ assert.match(source,/internal\.assert_student_access_capacity\(p_escola_id,v_additional\)/);
+ assert.match(source,/internal\.assert_student_access_capacity\(p_escola_id,1\)/);
+ assert.match(source,/REVOKE EXECUTE ON FUNCTION public\.liberar_acesso_alunos_v2/);
 });
 
 test("delivery respects selection and does not reset existing passwords",()=>{
