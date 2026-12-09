@@ -72,7 +72,7 @@ CREATE POLICY director_fixture_td_select ON public.turma_disciplinas FOR SELECT 
 ALTER FUNCTION public.safe_auth_uid() SECURITY DEFINER;
 ALTER FUNCTION public.safe_auth_uid() SET search_path='';
 CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean
-LANGUAGE sql STABLE AS $ SELECT public.safe_auth_uid() IS NOT NULL AND current_setting('fixture.session_revoked',true) IS DISTINCT FROM 'true' $;
+LANGUAGE sql STABLE AS $live$ SELECT public.safe_auth_uid() IS NOT NULL AND current_setting('fixture.session_revoked',true) IS DISTINCT FROM 'true' $live$;
 CREATE OR REPLACE FUNCTION public.klasse_institutional_membership_authority(p_school uuid)
 RETURNS jsonb LANGUAGE sql STABLE AS $$
  SELECT jsonb_build_object('user_id',eu.user_id,'school_id',eu.escola_id,'membership_role',eu.papel,
