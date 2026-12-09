@@ -68,10 +68,10 @@ function assertWindowDates(dataInicio: string, dataFim: string) {
   const inicio = new Date(dataInicio);
   const fim = new Date(dataFim);
   if (!Number.isFinite(inicio.getTime()) || !Number.isFinite(fim.getTime())) {
-    throw new Error("Datas inválidas");
+    throw new IntakePolicyError("Datas inválidas.");
   }
   if (fim <= inicio) {
-    throw new Error("A data final precisa ser posterior à data inicial");
+    throw new IntakePolicyError("A data final precisa ser posterior à data inicial.");
   }
 }
 
@@ -232,6 +232,7 @@ export async function POST(req: Request) {
     }
 
     assertWindowDates(parsed.data.data_inicio, parsed.data.data_fim);
+    if (parsed.data.ativa && Date.parse(parsed.data.data_fim) <= Date.now()) throw new IntakePolicyError("Defina uma data final futura para activar a janela.");
 
     const { data: anoRow, error: anoError } = await access.supabase
       .from("anos_letivos")
@@ -302,7 +303,7 @@ export async function PATCH(req: Request) {
     }
 
     let existingWindow: { id: string; ano_letivo: number; ativa: boolean; data_inicio: string; data_fim: string; observacao: string | null; updated_at: string } | null = null;
-    if (parsed.data.ano_letivo !== undefined || parsed.data.ativa === true || parsed.data.balcao_reopen) {
+    {
       const { data: currentWindow, error: currentWindowError } = await (access.supabase as any)
         .from("rematricula_janelas")
         .select("id, ano_letivo, ativa, data_inicio, data_fim, observacao, updated_at")
@@ -312,6 +313,11 @@ export async function PATCH(req: Request) {
       if (currentWindowError) throw currentWindowError;
       if (!currentWindow) return NextResponse.json({ ok: false, error: "Janela não encontrada" }, { status: 404 });
       existingWindow = currentWindow;
+    }
+    if (!existingWindow) return NextResponse.json({ ok: false, error: "Janela não encontrada." }, { status: 404 });
+    assertWindowDates(parsed.data.data_inicio ?? existingWindow.data_inicio, parsed.data.data_fim ?? existingWindow.data_fim);
+    if (parsed.data.ativa === true && new Date(parsed.data.data_fim ?? existingWindow.data_fim).getTime() <= Date.now()) {
+      throw new IntakePolicyError("A janela já terminou. Defina uma nova data final antes de a activar.");
     }
 
     if (parsed.data.ano_letivo !== undefined) {
@@ -350,7 +356,7 @@ export async function PATCH(req: Request) {
       updated_by: access.userId,
     };
     for (const key of ["ano_letivo", "data_inicio", "data_fim", "ativa", "observacao"] as const) {
-      if (parsed.data[key] !== undefined) patch[key] = parsed.data[key] || null;
+      if (parsed.data[key] !== undefined) patch[key] = parsed.data[key] === "" ? null : parsed.data[key];
     }
 
     let update = (access.supabase as any)
@@ -358,10 +364,8 @@ export async function PATCH(req: Request) {
       .update(patch)
       .eq("id", parsed.data.id)
       .eq("escola_id", access.escolaId);
-    if (parsed.data.balcao_reopen) {
-      // Optimistic lock: duas secretarias não podem sobrescrever datas concorrentes.
-      update = update.eq("updated_at", parsed.data.expected_updated_at);
-    }
+    // Use the version supplied by the editor or the version read in this request.
+    update = update.eq("updated_at", parsed.data.expected_updated_at ?? existingWindow.updated_at);
     const { data, error } = await update
       .select("id, escola_id, ano_letivo, data_inicio, data_fim, ativa, observacao, created_at, updated_at")
       .maybeSingle();
@@ -372,7 +376,7 @@ export async function PATCH(req: Request) {
         : error.message;
       return NextResponse.json({ ok: false, error: message }, { status: error.code === "23505" ? 409 : 500 });
     }
-    if (!data) return NextResponse.json({ ok: false, error: parsed.data.balcao_reopen ? "A janela foi alterada por outra pessoa. Atualize antes de reabrir." : "Janela não encontrada" }, { status: parsed.data.balcao_reopen ? 409 : 404 });
+    if (!data) return NextResponse.json({ ok: false, error: "A janela foi alterada por outra pessoa. Actualize antes de guardar." }, { status: 409 });
 
     const auditOk = !parsed.data.balcao_reopen || await journalBalcaoRecovery(
       access, data, existingWindow, parsed.data.observacao ?? "",
