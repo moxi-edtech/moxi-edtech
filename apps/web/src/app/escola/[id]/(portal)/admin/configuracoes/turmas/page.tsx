@@ -959,7 +959,6 @@ export default function TurmasConfiguracoesPage() {
         <AuthRequiredNotice
           nextPath={portalHref("/admin/configuracoes/turmas")}
           compact
-        compactSaveInOptions
           description="Faça login novamente para continuar a gestão de turmas e currículo."
         />
       </ConfigSystemShell>
