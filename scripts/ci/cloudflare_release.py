@@ -17,7 +17,7 @@ APPS = {
 BUILD_TARGETS = {**APPS, "formacao": ("klasse-formacao", ["formacao.klasse.ao"])}
 REQUIRED_BINDINGS = {
     "auth": {"SUPABASE_URL", "SUPABASE_ANON_KEY", "AUTH_ADMIN_JOB_TOKEN", "KLASSE_SESSION_HANDOFF_SECRET", "KLASSE_CONTEXT_COOKIE_SECRET"},
-    "web": {"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "CRON_SECRET", "KLASSE_SESSION_HANDOFF_SECRET", "KLASSE_CONTEXT_COOKIE_SECRET"},
+    "web": {"SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "CRON_SECRET", "KLASSE_SESSION_HANDOFF_SECRET", "KLASSE_CONTEXT_COOKIE_SECRET", "KLASSE_CURRICULAR_SELECTION_V1"},
     "landing": {"SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"},
 }
 ACCOUNT = "0af60d45b087ac9bda2bcbc3485d9ebf"
@@ -104,7 +104,8 @@ def smoke(app):
         code, _, body = probe("https://app.klasse.ao/api/health")
         health = json.loads(body)
         if (code != 200 or not health.get("ok") or not health.get("auth",{}).get("ok")
-            or not health.get("env",{}).get("hasServiceKey") or health.get("supabase",{}).get("host") != PROJECT):
+            or not health.get("env",{}).get("hasServiceKey") or health.get("env",{}).get("curricularSelectionEnabled") is not True
+            or health.get("supabase",{}).get("host") != PROJECT):
             raise RuntimeError("Production upstream health failed")
         for path in ("/api/super-admin/escolas/list","/api/super-admin/escolas","/api/super-admin/infra/usage"):
             if probe("https://app.klasse.ao"+path)[0] not in (401,403):

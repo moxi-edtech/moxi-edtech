@@ -11,6 +11,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  // PR #637: exact PG17-tested document job fencing only.
+  "20280129063700_pautas_lote_cancel_fence.sql",
   // PR #635: exact incremental student access delivery authority, no fiscal changes.
   "20280129063500_student_access_delivery_contract.sql",
   // PR #627: exact incremental PG17-tested admission checkout/history, fiscal freeze preserved.
@@ -445,6 +447,13 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
         violations.push("School setup migration cannot rewrite academic/financial records or disable RLS: " + path);
       }
+    }
+    if (name === "20280129063700_pautas_lote_cancel_fence.sql") {
+      if (createHash("sha256").update(content,"utf8").digest("hex") !== "40e4fa537488c7f0aef1b78e6ebc2ddca47f08e90f0e29165539bd77082e638d") violations.push("Document batch migration differs from tested SQL: "+path);
+      for (const token of ["public.klasse_auth_session_live()", "public.current_tenant_escola_id()", "FOR UPDATE", "worker_claim_id", "SECURITY INVOKER", "REVOKE ALL ON FUNCTION public.pautas_lote_claim_item_v1"]) {
+        if (!executableSql.includes(token)) violations.push("Document batch guard missing: "+token);
+      }
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|pautas_oficiais|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) violations.push("Document batch migration cannot rewrite official/financial records or bypass security: "+path);
     }
     if (name === "20280129063500_student_access_delivery_contract.sql") {
       if (createHash("sha256").update(content,"utf8").digest("hex") !== "8e7ee17e9ab871f7ac12ec98f432297f17bd4b2bd168cc961327c766158bdf19") violations.push("Student access migration differs from tested SQL: "+path);

@@ -62,7 +62,7 @@ export async function GET(req: Request) {
 
     const { data: jobs, error } = await supabase
       .from("pautas_lote_jobs")
-      .select("id, tipo, documento_tipo, periodo_letivo_id, status, total_turmas, processed, success_count, failed_count, zip_path, manifest_path, zip_checksum_sha256, signed_url_expires_at, error_message, created_at, pautas_lote_itens(turma_id,status)")
+      .select("id, tipo, documento_tipo, periodo_letivo_id, status, total_turmas, processed, success_count, failed_count, zip_path, manifest_path, zip_checksum_sha256, signed_url_expires_at, cancel_requested_at, error_message, created_at, pautas_lote_itens(turma_id,status)")
       .eq("escola_id", escolaId)
       .order("created_at", { ascending: false })
       .limit(20)
