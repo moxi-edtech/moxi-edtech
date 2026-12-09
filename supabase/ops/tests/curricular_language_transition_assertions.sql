@@ -6,6 +6,14 @@ BEGIN;
 -- Enable the candidate only for this test transaction; production candidate
 -- intentionally does not grant this entrypoint to application roles.
 GRANT EXECUTE ON FUNCTION public.curriculo_language_transition_v1(uuid,uuid,uuid,uuid,uuid,jsonb,boolean) TO authenticated;
+-- Explicit catalogue reference to the school default vs named English
+-- inheriting that same model: reproduce the real Escola KLASSE divergence.
+INSERT INTO public.modelos_avaliacao(id,escola_id,tipo,is_default,curso_id,updated_at,componentes,nome,regras,formula)
+VALUES(batch_id(925),batch_id(1),'trimestral',true,NULL,now(),'{"componentes":[{"code":"MAC","peso":30},{"code":"NPP","peso":30},{"code":"PT","peso":40}]}','Padrão da Escola','{}','{"tipo":"trimestral"}'),
+(batch_id(926),batch_id(1),'trimestral',false,NULL,now(),'{"componentes":[{"code":"MAC","peso":100}]}','Outro modelo','{}','{"tipo":"trimestral"}');
+UPDATE public.disciplinas_catalogo SET aplica_modelo_avaliacao_id=batch_id(925) WHERE id=batch_id(320);
+INSERT INTO public.disciplinas_catalogo(id,escola_id,nome,aplica_modelo_avaliacao_id)
+VALUES(batch_id(927),batch_id(1),'Língua Inglesa',NULL);
 INSERT INTO public.classes(id,escola_id,curso_id,nome,ano_letivo_id,numero)
 VALUES(batch_id(910),batch_id(1),batch_id(301),'10ª Línguas teste',batch_id(31),10);
 INSERT INTO public.curso_curriculos(id,escola_id,curso_id,classe_id,ano_letivo_id,version,status)
@@ -79,6 +87,18 @@ BEGIN
 END $negative$;
 RESET ROLE;
 DELETE FROM public.notas WHERE id=batch_id(923);
+UPDATE public.disciplinas_catalogo SET aplica_modelo_avaliacao_id=batch_id(926) WHERE id=batch_id(927);
+SET LOCAL ROLE authenticated;
+DO $legacy_mismatch$
+BEGIN
+ BEGIN
+  PERFORM public.curriculo_language_transition_v1(batch_id(1),batch_id(301),batch_id(910),batch_id(31),batch_id(911),
+    jsonb_build_object(batch_id(913)::text,'en',batch_id(914)::text,'fr'),true);
+  RAISE EXCEPTION 'LANGUAGE_NON_DEFAULT_MODEL_ACCEPTED';
+ EXCEPTION WHEN check_violation THEN IF SQLERRM<>'LANGUAGE_CATALOGUE_CONTRACT_MISMATCH' THEN RAISE; END IF; END;
+END $legacy_mismatch$;
+RESET ROLE;
+UPDATE public.disciplinas_catalogo SET aplica_modelo_avaliacao_id=NULL WHERE id=batch_id(927);
 SET LOCAL ROLE authenticated;
 DO $late_rollback$
 DECLARE choices jsonb:=jsonb_build_object(batch_id(913)::text,'en',batch_id(914)::text,'fr');
@@ -100,7 +120,9 @@ BEGIN
  OR EXISTS(SELECT 1 FROM language_before_versions b WHERE NOT EXISTS(SELECT 1 FROM public.horario_versoes v WHERE v.id=b.id AND to_jsonb(v)=to_jsonb(b)))
  OR EXISTS(SELECT 1 FROM language_before_slots b WHERE NOT EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.id=b.id AND to_jsonb(q)=to_jsonb(b)))
  OR EXISTS(SELECT 1 FROM public.turmas WHERE id IN(batch_id(913),batch_id(914)) AND opcoes_curriculares_turma<>'{}')
- OR EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE escola_id=batch_id(1) AND nome_norm IN ('lingua inglesa','lingua francesa'))
+ OR EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE escola_id=batch_id(1) AND nome_norm='lingua francesa')
+ OR NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE id=batch_id(927) AND aplica_modelo_avaliacao_id IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE id=batch_id(320) AND aplica_modelo_avaliacao_id=batch_id(925))
  THEN RAISE EXCEPTION 'LANGUAGE_LATE_FAILURE_NOT_ATOMIC'; END IF;
 END $rollback_assert$;
 SET LOCAL ROLE authenticated;
@@ -122,7 +144,10 @@ BEGIN
  SELECT id INTO STRICT en FROM public.disciplinas_catalogo WHERE escola_id=batch_id(1) AND nome_norm='lingua inglesa';
  SELECT id INTO STRICT fr FROM public.disciplinas_catalogo WHERE escola_id=batch_id(1) AND nome_norm='lingua francesa';
  SELECT id INTO STRICT published FROM public.curso_curriculos WHERE escola_id=batch_id(1) AND classe_id=batch_id(910) AND status='published';
- IF (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=published AND grupo_opcao_turma='lingua_estrangeira')<>2
+ IF en IS DISTINCT FROM batch_id(927)
+ OR NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE id=en AND aplica_modelo_avaliacao_id IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM public.disciplinas_catalogo WHERE id=batch_id(320) AND aplica_modelo_avaliacao_id=batch_id(925))
+ OR (SELECT count(*) FROM public.curso_matriz WHERE curso_curriculo_id=published AND grupo_opcao_turma='lingua_estrangeira')<>2
  OR (SELECT count(*) FROM public.turma_disciplinas WHERE turma_id IN(batch_id(913),batch_id(914)))<>2
  OR NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id WHERE td.id=batch_id(917) AND cm.disciplina_id=en AND cm.curso_curriculo_id=published)
  OR NOT EXISTS(SELECT 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id WHERE td.id=batch_id(918) AND cm.disciplina_id=fr AND cm.curso_curriculo_id=published)
