@@ -137,8 +137,13 @@ assert result["escola_id"]==school and result["ano_letivo_id"]==year,result
 payload={**preview,"p_ano_letivo_id":year,"p_apply":True,"p_reason":"Synthetic support repair acceptance","p_expected_turmas":1,"p_expected_matriculas":1}
 deny(rpc(name,director,payload))
 deny(rpc(name,support,{**payload,"p_ano_letivo_id":foreign_year}))
+started=time.monotonic()
 stale=rpc(name,support,{**payload,"p_expected_turmas":2})
-assert stale[0]==409 or (400<=stale[0]<600 and stale[1].get("code")=="40001"),stale
+elapsed=time.monotonic()-started
+assert stale[0]==409 and stale[1].get("code")=="PT409" and stale[1].get("message")=="ACADEMIC_SUPPORT_PREVIEW_CHANGED",stale
+assert elapsed<5, f"stale preview took {elapsed:.3f}s"
+assert sql(f"SELECT count(*) FROM public.audit_logs WHERE actor_id='{support_id}' AND action='ACADEMIC_SUPPORT_LINK_REPAIR'")=="0"
+print(f"PASS: exact HTTP 409 PT409 in {elapsed:.3f}s; no audit or repair")
 assert sql(f"SELECT session_id IS NULL FROM public.turmas WHERE id='{repair_class}'")=="t"
 applied=ok(rpc(name,support,payload))
 assert applied["fixed_turmas"]==1 and applied["fixed_matriculas"]==1,applied
