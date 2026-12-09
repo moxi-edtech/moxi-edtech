@@ -114,3 +114,36 @@ deny(rpc("klasse_associar_agregado_lote_v1",finance,{**batch,"p_agregado_id":gro
 deny(rpc("klasse_abrir_ingresso_proximo_ano_v1",finance,intake))
 deny(rpc("klasse_sugerir_irmaos_v1",finance,lookup))
 print("PASS: old signed token denied after real logout")
+
+# Real platform-admin login; authority is assigned only by the disposable fixture owner.
+support_id,support=actor("super_admin",school)
+sql(f"INSERT INTO public.fixture_platform_admins VALUES('{support_id}')")
+repair_class,foreign_class,foreign_year=map(ident,(501,502,503))
+sql(f"""INSERT INTO public.anos_letivos(id,escola_id,ano,data_inicio,data_fim,ativo) VALUES('{foreign_year}','{other}',2026,current_date-90,current_date+90,true);
+INSERT INTO public.turmas(id,escola_id,curso_id,classe_id,ano_letivo_id,ano_letivo,session_id) VALUES
+('{repair_class}','{school}','{course}','{classe}','{year}',2026,NULL),
+('{foreign_class}','{other}','{course}','{classe}','{foreign_year}',2026,NULL);
+UPDATE public.matriculas SET session_id=NULL,turma_id='{class_id}' WHERE id='{ident(301)}';""")
+preview={"p_escola_id":school}
+name="klasse_admin_academic_integrity_v1"
+deny(rpc(name,director,preview))
+deny(rpc(name,teacher,preview))
+deny(rpc(name,foreign,preview))
+result=ok(rpc(name,support,preview))
+assert result["eligible_turmas"]==1 and result["eligible_matriculas"]==1,result
+assert result["escola_id"]==school and result["ano_letivo_id"]==year,result
+payload={**preview,"p_ano_letivo_id":year,"p_apply":True,"p_reason":"Synthetic support repair acceptance","p_expected_turmas":1,"p_expected_matriculas":1}
+deny(rpc(name,director,payload))
+deny(rpc(name,support,{**payload,"p_ano_letivo_id":foreign_year}))
+stale=rpc(name,support,{**payload,"p_expected_turmas":2})
+assert stale[0]==409 or (400<=stale[0]<600 and stale[1].get("code")=="40001"),stale
+assert sql(f"SELECT session_id IS NULL FROM public.turmas WHERE id='{repair_class}'")=="t"
+applied=ok(rpc(name,support,payload))
+assert applied["fixed_turmas"]==1 and applied["fixed_matriculas"]==1,applied
+assert sql(f"SELECT session_id IS NULL FROM public.turmas WHERE id='{foreign_class}'")=="t"
+assert sql(f"SELECT valor=10000 FROM public.mensalidades WHERE id='{ident(403)}'")=="t"
+assert sql(f"SELECT count(*) FROM public.audit_logs WHERE actor_id='{support_id}' AND action='ACADEMIC_SUPPORT_LINK_REPAIR'")=="1"
+assert sql("SELECT NOT has_function_privilege('authenticated','public.fix_academic_session_ids(uuid)','EXECUTE') AND NOT has_function_privilege('authenticated','public.remediate_cutover_gaps(uuid,text,boolean)','EXECUTE')")=="t"
+ok(http("/auth/v1/logout?scope=local",support))
+deny(rpc(name,support,preview))
+print("PASS: signed Super Admin authority, wrong tenant/year denial, safe repair, audit, legacy ACL and revoked session")
