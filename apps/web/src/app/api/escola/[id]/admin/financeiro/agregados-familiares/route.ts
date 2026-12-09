@@ -57,7 +57,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const respond = (data: object) => NextResponse.json({ok:true,...data},{headers:{"Cache-Control":"no-store"}});
   try {
     if (view === "students") {
-      let query = supabase.from("alunos").select("id, nome, nome_completo").eq("escola_id", escolaId).is("deleted_at",null).order("id").limit(51);
+      let query = supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, responsavel_nome, responsavel_contato, responsavel, telefone_responsavel").eq("escola_id", escolaId).is("deleted_at",null).order("id").limit(51);
       if (cursor) query = query.gt("id",cursor);
       if (q) query = query.ilike("nome", "%" + q.replace(/[\\%_]/g, "\\$&") + "%");
       const {data,error: pageError}=await query;
@@ -73,15 +73,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       return respond({sugestoes:data??[]});
     }
     const groups=await collect<Group>(after => {
-      let query = (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros(aluno_id, alunos(id, nome, nome_completo))").eq("escola_id", escolaId).order("id").limit(pageSize);
+      let query = (supabase as any).from("financeiro_agregados_familiares").select("id, nome, telefone, financeiro_agregados_membros!financeiro_agregados_membros_agregado_id_fkey(aluno_id, alunos!financeiro_agregados_membros_aluno_id_fkey(id, nome, nome_completo))").eq("escola_id", escolaId).order("id").limit(pageSize);
       if (after) query = query.gt("id", after);
       return query;
     });
     groups.sort((a,b) => a.nome.localeCompare(b.nome, "pt"));
     return respond({agregados:groups});
   } catch (error) {
-    console.error("family directory fetch failed", error);
-    return NextResponse.json({ ok: false, error: "Não foi possível carregar os agregados familiares." }, { status: 500 });
+    console.error("family directory fetch failed", { view, error });
+    return NextResponse.json({ ok: false, error: view === "students" ? "Não foi possível pesquisar alunos. Tente novamente." : view === "suggestions" ? "Não foi possível consultar possíveis irmãos. Confirme o vínculo manualmente." : "Não foi possível carregar os agregados familiares. Tente novamente.", code: view === "students" ? "FAMILY_STUDENT_LOOKUP_FAILED" : view === "suggestions" ? "FAMILY_SUGGESTIONS_FAILED" : "FAMILY_DIRECTORY_FAILED" }, { status: 500 });
   }
 }
 
