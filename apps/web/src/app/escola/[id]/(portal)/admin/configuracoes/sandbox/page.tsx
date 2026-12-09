@@ -133,10 +133,10 @@ export default function SandboxConfiguracoesPage() {
   return (
     <ConfigSystemShell
       escolaId={escolaParam ?? ""}
-      title="Sandbox · Teste de Impacto"
-      subtitle="Simule o comportamento do ano letivo antes de publicar."
+      title="Teste de configuração"
+      subtitle=""
       menuItems={menuItems}
-      showInternalMenu={false}
+      showInternalMenu={false} compact
       prevHref={`${base}/fluxos`}
       nextHref={`${base}/sistema`} // Volta pro início ou dashboard
       // O botão "Save" padrão fica desabilitado até rodar a simulação
@@ -146,10 +146,10 @@ export default function SandboxConfiguracoesPage() {
       <div className="space-y-6">
         
         {/* HERO CARD: ACTION */}
-        <div className="relative overflow-hidden rounded-xl border border-border/20 bg-klasse-dark p-8 text-white shadow-lg">
-          <div className="relative z-10 flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="rounded-xl border border-border bg-card p-4 text-foreground">
+          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="flex items-center gap-2 text-lg font-bold">
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <FlaskConical className="h-5 w-5 text-amber" />
                 Ambiente de Teste Isolado
               </h2>
@@ -169,8 +169,7 @@ export default function SandboxConfiguracoesPage() {
             )}
           </div>
 
-          {/* BACKGROUND DECORATION */}
-          <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-amber/10 blur-3xl"></div>
+
         </div>
 
         {/* LOADING STATE */}

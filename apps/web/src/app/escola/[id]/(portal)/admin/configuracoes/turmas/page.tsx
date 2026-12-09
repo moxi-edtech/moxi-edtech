@@ -948,6 +948,7 @@ export default function TurmasConfiguracoesPage() {
         showInternalMenu={false}
         embedded
         compact
+        compactSaveInOptions
         backHref={base}
         prevHref={portalHref(`${baseRaw}/avaliacao`)}
         nextHref={portalHref(`${baseRaw}/financeiro`)}
@@ -958,6 +959,7 @@ export default function TurmasConfiguracoesPage() {
         <AuthRequiredNotice
           nextPath={portalHref("/admin/configuracoes/turmas")}
           compact
+        compactSaveInOptions
           description="Faça login novamente para continuar a gestão de turmas e currículo."
         />
       </ConfigSystemShell>
@@ -973,6 +975,7 @@ export default function TurmasConfiguracoesPage() {
       showInternalMenu={false}
       embedded
       compact
+      compactSaveInOptions
       backHref={base}
       prevHref={portalHref(`${baseRaw}/avaliacao`)}
       nextHref={portalHref(`${baseRaw}/financeiro`)}

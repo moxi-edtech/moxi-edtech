@@ -18,6 +18,8 @@ type ConfigSystemShellProps = {
   embedded?: boolean;
   /** Standalone settings workspace: compact header and no redundant enclosing card. */
   compact?: boolean;
+  /** Only for workspaces where the global confirmation is secondary to local writes. */
+  compactSaveInOptions?: boolean;
   showInternalMenu?: boolean;
   backHref?: string;
   impact?: {
@@ -44,6 +46,7 @@ export default function ConfigSystemShell({
   testHref,
   embedded = false,
   compact = false,
+  compactSaveInOptions = false,
   showInternalMenu = true,
   backHref,
   impact,
@@ -61,8 +64,10 @@ export default function ConfigSystemShell({
   const hasStatusData = status.length > 0 || impactSummary.length > 0;
   const hasActionControls = Boolean(onSave || testHref);
   const showRightPanel = hasStatusData || hasActionControls;
+  const compactWorkspace = compact && !showInternalMenu;
+  const hasCompactOptions = Boolean(prevHref || nextHref || testHref || (compactSaveInOptions && onSave));
   return (
-    <div className={embedded ? (compact ? "w-full min-w-0 space-y-3" : "h-full w-full min-w-0 space-y-6") : `${PORTAL_PAGE_INSET} space-y-6`}>
+    <div className={compactWorkspace ? (embedded ? "w-full min-w-0 space-y-3" : `${PORTAL_PAGE_INSET} space-y-3`) : embedded ? "h-full w-full min-w-0 space-y-6" : `${PORTAL_PAGE_INSET} space-y-6`}>
       <header className={compact ? "flex flex-col gap-1" : "flex flex-col gap-2"}>
         {!embedded && backHref && (
           <Link
@@ -76,20 +81,37 @@ export default function ConfigSystemShell({
         {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </header>
 
-      {embedded ? (
-        <main className={compact ? "w-full min-w-0 space-y-4" : "rounded-xl border border-border bg-card p-6 space-y-4 w-full h-full"}>
+      {compactWorkspace ? (
+        <main className="w-full min-w-0 space-y-4">
           {children}
-          {compact ? (
+          {hasStatusData && (
+            <details className="rounded-xl border border-border bg-card p-3">
+              <summary className="cursor-pointer text-sm font-medium text-foreground">Estado e impacto</summary>
+              <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+                {[...status, ...impactSummary].map((item, index)=><li key={index}>{item}</li>)}
+              </ul>
+            </details>
+          )}
+          {onSave && !compactSaveInOptions && (
+            <div className="flex justify-end border-t border-border pt-3">
+              <button type="button" onClick={onSave} disabled={saveDisabled} className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50">{customSaveLabel || "Guardar alterações"}</button>
+            </div>
+          )}
+          {hasCompactOptions && (
             <details className="rounded-xl border border-border bg-card p-3">
               <summary className="cursor-pointer text-sm font-medium text-foreground">Opções de configuração</summary>
               <div className="mt-3 flex flex-wrap gap-2">
                 {prevHref && <Link href={prevHref} className="rounded-xl border border-border px-3 py-2 text-sm">Anterior</Link>}
                 {nextHref && <Link href={nextHref} className="rounded-xl border border-border px-3 py-2 text-sm">Próximo</Link>}
-                {onSave && <button type="button" onClick={onSave} disabled={saveDisabled} className="rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50">{customSaveLabel || "Confirmar configuração"}</button>}
+                {compactSaveInOptions && onSave && <button type="button" onClick={onSave} disabled={saveDisabled} className="rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50">{customSaveLabel || "Confirmar configuração"}</button>}
                 {testHref && <Link href={testHref} className="rounded-xl border border-border px-3 py-2 text-sm">Testar fluxo</Link>}
               </div>
             </details>
-          ) : <>
+          )}
+        </main>
+      ) : embedded ? (
+        <main className="rounded-xl border border-border bg-card p-6 space-y-4 w-full h-full">
+          {children}
           <div className="flex flex-wrap gap-3">
             {prevHref && (
               <Link
@@ -127,7 +149,6 @@ export default function ConfigSystemShell({
               </Link>
             )}
           </div>
-          </>}
         </main>
       ) : (
         <div

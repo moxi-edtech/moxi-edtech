@@ -26,8 +26,20 @@ const shell = readFileSync("src/components/escola/settings/ConfigSystemShell.tsx
 const navigation = readFileSync("src/lib/sidebarNav.ts", "utf8");
 test("curriculum uses compact shell and both portals retain direct contextual access",()=>{
  assert.match(page,/embedded\s+compact/);
- assert.match(shell,/compact \? "w-full min-w-0 space-y-3"/);
+ assert.match(shell,/compactWorkspace \? \(embedded \? "w-full min-w-0 space-y-3"/);
  assert.match(shell,/Opções de configuração/);
  for(const portal of ["admin","operacoes"]) assert.ok(navigation.includes('/'+portal+'/configuracoes/turmas", label: "Turmas e currículo"'));
  assert.match(page,/ctx\?\.classesBase\?\.find/);
+});
+
+test("compact settings never hide the primary save or show empty options",()=>{
+ assert.match(shell,/onSave && !compactSaveInOptions/);
+ assert.match(shell,/compactSaveInOptions && onSave/);
+ assert.match(shell,/hasCompactOptions && \(/);
+ assert.match(shell,/compactWorkspace = compact && !showInternalMenu/);
+ for(const route of ["financeiro/page.tsx","fluxos/page.tsx","excecoes/page.tsx","avancado/page.tsx","avaliacao/AvaliacaoUnificadaClient.tsx","_components/SistemaStatusContent.tsx","sandbox/page.tsx"]) {
+  const source=readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/"+route,"utf8");
+  assert.match(source,/showInternalMenu=\{false\} compact/);
+  assert.doesNotMatch(source,/compactSaveInOptions/);
+ }
 });
