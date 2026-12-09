@@ -25,6 +25,19 @@ BEGIN
   PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),batch_id(892),batch_id(891),4,ARRAY[1,1],true,true,'core');
   RAISE EXCEPTION 'DUPLICATE_PERIOD_ACCEPTED';
  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ -- Reject a revoked session and a director without institutional capability.
+ PERFORM set_config('fixture.session_revoked','true',true);
+ BEGIN
+  PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),batch_id(892),batch_id(891),4,ARRAY[1,2,3],true,true,'core');
+  RAISE EXCEPTION 'REVOKED_SESSION_ACCEPTED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.session_revoked','false',true);
+ PERFORM set_config('fixture.deny_institutional','true',true);
+ BEGIN
+  PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),batch_id(892),batch_id(891),4,ARRAY[1,2,3],true,true,'core');
+  RAISE EXCEPTION 'CAPABILITY_DENIAL_IGNORED';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('fixture.deny_institutional','false',true);
  -- Existing evidence fixture: changing the official load is incompatible.
  BEGIN
   PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(311),batch_id(361),batch_id(341),4,ARRAY[1,2,3],true,true,'core');
@@ -86,5 +99,13 @@ BEGIN
  THEN RAISE EXCEPTION 'GROUP_NOT_ATOMIC'; END IF;
 END $test$;
 RESET ROLE;
+DO $evidence$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.turma_disciplinas WHERE id=batch_id(703) AND curso_matriz_id=batch_id(361) AND professor_id=batch_id(780))
+ OR NOT EXISTS(SELECT 1 FROM public.notas WHERE id=batch_id(701) AND avaliacao_id=batch_id(704) AND valor=15)
+ OR NOT EXISTS(SELECT 1 FROM public.frequencias WHERE id=batch_id(702) AND aula_id=batch_id(705) AND status='presente' AND observacao='registo anterior')
+ OR NOT EXISTS(SELECT 1 FROM public.avaliacoes WHERE id=batch_id(704))
+ THEN RAISE EXCEPTION 'ATOMIC_EDIT_LOST_ACADEMIC_EVIDENCE'; END IF;
+END $evidence$;
 ROLLBACK;
 SELECT 'PASS: atomic edit scope, no-op, stale source, rollback, publication';
