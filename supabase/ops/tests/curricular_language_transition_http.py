@@ -4,6 +4,7 @@ Fixture doubles for the effective institutional authority remain explicit.
 """
 import base64
 import concurrent.futures
+from contextlib import contextmanager
 import json
 import secrets
 import select
@@ -108,24 +109,46 @@ def before():
       'curriculum',(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM public.curso_curriculos c WHERE c.classe_id='{cls}'),
       'offers',(SELECT jsonb_agg(to_jsonb(td) ORDER BY td.id) FROM public.turma_disciplinas td WHERE td.turma_id IN('{t1}','{t2}')),
       'assessments',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM public.avaliacoes a WHERE a.turma_disciplina_id IN('{o1}','{o2}')),
-      'versions',(SELECT jsonb_agg(to_jsonb(h) ORDER BY h.id) FROM public.horario_versoes h WHERE h.turma_id IN('{t1}','{t2}')))::text)""")
+      'versions',(SELECT jsonb_agg(to_jsonb(h) ORDER BY h.id) FROM public.horario_versoes h WHERE h.turma_id IN('{t1}','{t2}')),
+      'matrix',(SELECT jsonb_agg(to_jsonb(cm) ORDER BY cm.id) FROM public.curso_matriz cm WHERE cm.escola_id='{school}' AND cm.classe_id='{cls}'),
+      'turmas',(SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM public.turmas t WHERE t.id IN('{t1}','{t2}')),
+      'slots',(SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM public.quadro_horarios q WHERE q.turma_id IN('{t1}','{t2}')),
+      'audit',(SELECT count(*) FROM public.audit_logs WHERE escola_id='{school}' AND action='LANGUAGE_CURRICULUM_TRANSITION'))::text)""")
 fingerprint=before()
-# A real, separate database transaction occupies the canonical teacher lock.
-# The signed transition must return a retriable conflict and make no writes.
-holder=subprocess.Popen(["psql",db,"-XAtq","-v","ON_ERROR_STOP=1"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-try:
-    holder.stdin.write(f"BEGIN; SELECT 'LOCKED' FROM (SELECT pg_advisory_xact_lock(hashtextextended('klasse:teacher-assign:{school}',0))) AS locked;\n")
-    holder.stdin.flush()
-    deadline=time.monotonic()+10
-    while True:
-        assert time.monotonic()<deadline,"lock holder timed out"
-        ready,_,_=select.select([holder.stdout],[],[],0.5)
-        if ready and holder.stdout.readline().strip()=="LOCKED": break
-    code,res=rpc(rpcname,token1,body)
-    assert 400<=code<500 and res.get("code")=="40001",(code,res)
+# Exercise each canonical lock while it is actually held by a separate DB
+# transaction. PT409 must arrive BEFORE the lock is released, with no writes.
+@contextmanager
+def held_lock(statement):
+    holder=subprocess.Popen(["psql",db,"-XAtq","-v","ON_ERROR_STOP=1"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    try:
+        holder.stdin.write("BEGIN; "+statement+";\\n")
+        holder.stdin.flush()
+        deadline=time.monotonic()+10
+        while True:
+            assert time.monotonic()<deadline,"lock holder timed out"
+            ready,_,_=select.select([holder.stdout],[],[],0.5)
+            if ready and holder.stdout.readline().strip()=="LOCKED": break
+        yield
+    finally:
+        holder.communicate("ROLLBACK;\\n",timeout=10)
+        assert holder.returncode==0,"lock holder failed"
+
+def assert_conflict(result, expected_messages):
+    code,res=result
+    assert code==409 and res.get("code")=="PT409" and res.get("message") in expected_messages,(code,res)
+
+for lock_key in (f"{school}:{course}:{year}",f"klasse:teacher-assign:{school}",f"horarios:{school}"):
+    with held_lock(f"SELECT 'LOCKED' FROM (SELECT pg_advisory_xact_lock(hashtextextended('{lock_key}',0))) AS locked"):
+        started=time.monotonic()
+        assert_conflict(rpc(rpcname,token1,body),{"ACADEMIC_CONTEXT_RETRY","HORARIO_RETRY: recarregue e tente novamente","HORARIO_RETRY"})
+        assert time.monotonic()-started<5,"HTTP conflict response delayed"
+        assert before()==fingerprint
+# NOWAIT conflicts must also be mapped without changing the SQL row lock.
+with held_lock(f"SELECT 'LOCKED' FROM public.matriculas WHERE id='{m1}' FOR UPDATE"):
+    started=time.monotonic()
+    assert_conflict(rpc(rpcname,token1,body),{"ACADEMIC_CONTEXT_RETRY"})
+    assert time.monotonic()-started<5,"HTTP row-lock conflict delayed"
     assert before()==fingerprint
-finally:
-    holder.communicate("ROLLBACK;\n",timeout=10)
 
 # Both real access tokens submit the same expected version at the same instant.
 barrier=threading.Barrier(2)
@@ -136,9 +159,9 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
     fs=[pool.submit(race,t) for t in (token1,token2)]
     outcomes=[f.result(timeout=35) for f in fs]
 wins=[r for code,r in outcomes if code==200]
-losses=[r for code,r in outcomes if 400<=code<500]
+losses=[(code,r) for code,r in outcomes if code==409]
 assert len(wins)==len(losses)==1 and wins[0].get("ok") is True,outcomes
-assert losses[0].get("code") in ("40001","55P03"),outcomes
+assert_conflict(losses[0],{"ACADEMIC_CONTEXT_RETRY","LANGUAGE_TRANSITION_SOURCE_CHANGED","CURRICULO_CHANGED"})
 new=str(uuid.UUID(wins[0]["curriculum_id"]))
 assert sql(f"SELECT count(*) FROM public.curso_curriculos WHERE classe_id='{cls}' AND status='published'")=="1"
 assert sql(f"SELECT count(*) FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id WHERE td.id IN('{o1}','{o2}') AND cm.curso_curriculo_id='{new}'")=="2"
@@ -148,6 +171,9 @@ assert sql(f"SELECT count(*) FROM public.horario_versoes WHERE turma_id IN('{t1}
 assert sql(f"SELECT count(*) FROM public.horario_versoes WHERE turma_id IN('{t1}','{t2}') AND status='arquivada'")=="2"
 assert sql(f"SELECT count(*) FROM public.quadro_horarios q JOIN public.horario_versoes v ON v.id=q.versao_id WHERE q.turma_id IN('{t1}','{t2}') AND v.status='arquivada' AND q.disciplina_id='{generic}'")=="2"
 assert sql(f"SELECT count(*) FROM public.audit_logs WHERE action='LANGUAGE_CURRICULUM_TRANSITION' AND entity_id='{new}'")=="1"
+committed=before()
+assert_conflict(rpc(rpcname,token2,body),{"LANGUAGE_TRANSITION_SOURCE_CHANGED"})
+assert before()==committed
 sql(f"DELETE FROM auth.sessions WHERE id='{sid1}' AND user_id='{uid1}'")
 code,res=rpc(rpcname,token1,{**body,"p_expected":new})
 assert 400<=code<500 and res.get("code")=="42501",(code,res)
