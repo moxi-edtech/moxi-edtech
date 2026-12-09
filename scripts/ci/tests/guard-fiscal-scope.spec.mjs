@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 97 previously reviewed migrations + the SHA256-pinned school setup migration.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 98);
+  // 98 previously reviewed migrations + the SHA256-pinned receipt print migration.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 99);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -702,4 +702,21 @@ test("School setup resolution is content-pinned and fiscal protection remains ac
   }
   assert.ok(checkFiscalAndSchemaScope([path], () => content + "\nSELECT public.agt_activate();").some(x => x.includes("Fiscal/AGT activation")));
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280128000400_unreviewed.sql"])[0], /Unapproved database migration/);
+});
+
+test("Receipt print authority is exactly pinned; fiscal freeze and authorization remain enforced", () => {
+  const path = "supabase/migrations/20280128000400_receipt_print_attempt_authority.sql";
+  const content = readFileSync(path, "utf8");
+  assert.deepEqual(checkFiscalAndSchemaScope([path]), []);
+  assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n-- drift").some(x => x.includes("Receipt print migration differs")));
+  assert.ok(checkFiscalAndSchemaScope([path], () => content.replace("SECURITY INVOKER", "SECURITY DEFINER")).some(x => x.includes("missing guard")));
+  for (const extra of ["UPDATE public.pagamentos SET valor_pago=0;", "DELETE FROM public.notas;", "ALTER TABLE public.receipt_print_attempts DISABLE ROW LEVEL SECURITY;"]) {
+    assert.ok(checkFiscalAndSchemaScope([path], () => content + "\n" + extra).some(x => x.includes("cannot rewrite academic/financial records")), extra);
+  }
+  for (const extra of ["SELECT public.agt_activate();", "CREATE TABLE public.fiscal_config (enabled boolean);", "CREATE TABLE public.saft_exports (id uuid);"]) {
+    const violations = checkFiscalAndSchemaScope([path], () => content + "\n" + extra);
+    assert.ok(violations.some(x => x.includes("Receipt print migration differs")), extra);
+    assert.ok(violations.some(x => x.includes("Fiscal/AGT activation")), extra);
+  }
+  assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280128000401_unreviewed.sql"])[0], /Unapproved database migration/);
 });

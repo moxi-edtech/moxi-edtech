@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { rgb } from "pdf-lib";
 import { createInstitutionalPdf } from "@/lib/pdf/documentTemplate";
-import { buildSignatureLine, createQrImage } from "@/lib/pdf/qr";
+import { buildSignatureLine, drawValidationQr } from "@/lib/pdf/qr";
 import { requireFeature } from "@/lib/plan/requireFeature";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { requireApiTenantGuard } from "@/lib/api/requireApiTenantGuard";
@@ -307,16 +307,10 @@ export async function GET(
 
         if (verificationUrl) {
           const qrSize = 80;
-          const qrImage = await createQrImage(pdfDoc, verificationUrl);
           const qrX = width - margin - qrSize;
           const qrY = Math.max(cursorY - qrSize - lineHeight, margin + 30);
 
-          page.drawImage(qrImage, {
-            x: qrX,
-            y: qrY,
-            width: qrSize,
-            height: qrSize,
-          });
+          drawValidationQr(page, verificationUrl, qrX, qrY, qrSize);
 
           const signatureY = qrY + qrSize + 10;
           page.drawText(

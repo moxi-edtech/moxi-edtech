@@ -11,6 +11,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LIFECYCLE_MIGRATION_ALLOWLIST = new Set([
+  // PR #623: exact receipt print metadata and audit writer, no fiscal activation.
+  "20280128000400_receipt_print_attempt_authority.sql",
   // PR #612: exact incremental academic/setup snapshot; fiscal scan stays active.
   "20280128000300_school_setup_resolution_snapshot.sql",
   // PR #604: exact PG17-reviewed central academic-year release; no finance DML.
@@ -438,6 +440,25 @@ export function checkFiscalAndSchemaScope(paths, readMigration = (path) => readF
       }
       if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
         violations.push("School setup migration cannot rewrite academic/financial records or disable RLS: " + path);
+      }
+    }
+    if (name === "20280128000400_receipt_print_attempt_authority.sql") {
+      if (createHash("sha256").update(content, "utf8").digest("hex") !== "a28db811cac259c07e205a337abd4fbc6940b8ccc9269a09048e49bc5d40d648") {
+        violations.push("Receipt print migration differs from reviewed SQL: " + path);
+      }
+      for (const token of [
+        "REVOKE EXECUTE ON FUNCTION public.increment_documento_print(uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role",
+        "ALTER TABLE public.receipt_print_attempts ENABLE ROW LEVEL SECURITY",
+        "REVOKE ALL ON public.receipt_print_attempts FROM PUBLIC, anon, authenticated",
+        "PRIMARY KEY (doc_id, actor_id, attempt_id)",
+        "SECURITY INVOKER SET search_path = ''",
+        "d.tipo::text = 'recibo' AND d.revoked_at IS NULL FOR UPDATE",
+        "ON CONFLICT DO NOTHING",
+        "REVOKE ALL ON FUNCTION public.record_receipt_print_attempt_v1(uuid,uuid,uuid,uuid) FROM PUBLIC, anon, authenticated",
+        "GRANT EXECUTE ON FUNCTION public.record_receipt_print_attempt_v1(uuid,uuid,uuid,uuid) TO service_role",
+      ]) if (!content.includes(token)) violations.push("Receipt print migration missing guard: " + token);
+      if (/(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+public\.(?:pagamentos|mensalidades|notas|matriculas|financeiro_\w+)\b|DISABLE\s+(?:ROW\s+LEVEL\s+SECURITY|TRIGGER)/i.test(executableSql)) {
+        violations.push("Receipt print migration cannot rewrite academic/financial records or disable security: " + path);
       }
     }
     let sqlForFiscalScan = executableSql;

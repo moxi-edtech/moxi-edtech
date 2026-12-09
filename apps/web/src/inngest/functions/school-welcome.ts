@@ -6,7 +6,7 @@ const escape = (value: string) => value.replace(/&/g,"&amp;").replace(/</g,"&lt;
 type Job = { id: string; lease: string; key: string; recipient: string; school_name: string; first_attempt_at: string };
 
 export const schoolWelcomeWorker = inngest.createFunction(
-  { id: "school-welcome-email", name: "Envio de boas-vindas das escolas", concurrency: 1, triggers: [{ cron: "*/5 * * * *" }] },
+  { id: "school-welcome-email", name: "Envio de boas-vindas das escolas", concurrency: 1, triggers: [{ cron: "*/15 * * * *" }] },
   async ({ step }) => step.run("dispatch-school-welcome", async () => {
     const url=process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key=process.env.SUPABASE_SERVICE_ROLE_KEY;

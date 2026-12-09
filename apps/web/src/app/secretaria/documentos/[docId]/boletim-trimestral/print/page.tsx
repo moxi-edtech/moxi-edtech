@@ -1,4 +1,4 @@
-import QRCode from "react-qr-code";
+import QRCode from "@/components/ui/DocumentQRCode";
 import { getRequestOrigin, normalizeValidationBaseUrl } from "@/lib/serverUrl";
 import PrintTrigger from "@/app/secretaria/documentos/_print/PrintTrigger";
 import styles from "@/app/secretaria/documentos/_print/print.module.css";

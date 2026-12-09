@@ -24,10 +24,21 @@ ACCOUNT = "0af60d45b087ac9bda2bcbc3485d9ebf"
 PROJECT = "wjtifcpxxxotsbmvbgoq.supabase.co"
 ROOT = Path(__file__).resolve().parents[2]
 
+# Code-only releases are allowed; infrastructure expansion requires a separate,
+# explicitly approved change. Do not allow new bindings or provisioning.
+def check_cost_policy(cfg):
+    allowed = {"assets", "compatibilityDate", "compatibilityFlags", "domains", "env",
+               "limits", "manifest", "name", "observability", "previewUrls", "workersDev"}
+    if set(cfg) - allowed or set(cfg.get("env", {})) - {"ASSETS"}:
+        raise RuntimeError("Unapproved Cloudflare infrastructure configuration")
+    if cfg.get("limits", {}).get("cpuMs", 1000) > 1000 or cfg.get("limits", {}).get("subrequests", 100) > 100:
+        raise RuntimeError("Unapproved Worker resource limit increase")
+
 def check(app):
     worker, domains = BUILD_TARGETS[app]
     output = ROOT / "apps" / app / ".cloudflare/output/v1/workers/default"
     cfg = json.loads((output / "worker.config.json").read_text())
+    check_cost_policy(cfg)
     if (cfg["name"] != worker or sorted(cfg.get("domains", [])) != sorted(domains)
         or cfg.get("workersDev") is not False or cfg.get("previewUrls") is not False
         or "nodejs_compat" not in cfg.get("compatibilityFlags", [])):

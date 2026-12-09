@@ -1,4 +1,4 @@
-import PrintTrigger from "@/app/secretaria/documentos/_print/PrintTrigger";
+import ReceiptPrintTrigger from "@/app/secretaria/documentos/_print/ReceiptPrintTrigger";
 import { getDocumentoEmitido } from "@/app/secretaria/documentos/_print/getDocumento";
 import styles from "@/app/secretaria/documentos/_print/print.module.css";
 import { ReciboPagamentoDuasVias } from "@/components/financeiro/ReciboPagamentoCompacto";
@@ -21,7 +21,6 @@ export async function ReciboPrintDocument({
   requireStudentOwnership?: boolean;
 }) {
   const data = await getDocumentoEmitido(docId, {
-    incrementPrintCount: true,
     requireStudentOwnership,
   });
 
@@ -104,19 +103,10 @@ export async function ReciboPrintDocument({
   const classeNome = getSnapshotString(snapshot.classe_nome, fallbackClasseNome ?? "—");
   const cursoNome = getSnapshotString(snapshot.curso_nome, fallbackCursoNome ?? "");
 
-  const printCount = Number(doc.print_count ?? 0);
-  const showSecondVia = printCount >= 2;
-  const currentDateLabel = new Date().toLocaleDateString("pt-PT");
-
   return (
     <div className={`min-h-screen ${styles.printRoot} text-slate-900`}>
-      <PrintTrigger showManualButton />
+      <ReceiptPrintTrigger docId={doc.id} initialCount={Number(doc.print_count ?? 0)} requireStudentOwnership={requireStudentOwnership} />
       <div className={`${styles.sheet} ${styles.receiptCompactSheet} shadow-lg`}>
-        {showSecondVia ? (
-          <p className="mb-2 text-right text-[10px] text-slate-400 print:hidden">
-            2ª Via — Emitido em {currentDateLabel}
-          </p>
-        ) : null}
         <ReciboPagamentoDuasVias
           escolaNome={escolaNome}
           alunoNome={alunoNome}

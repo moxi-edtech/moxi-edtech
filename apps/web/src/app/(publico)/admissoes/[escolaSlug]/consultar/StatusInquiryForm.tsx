@@ -796,7 +796,8 @@ export default function StatusInquiryForm({ escolaSlug }: { escolaSlug: string }
                     <Button
                       variant="outline"
                       className="border-amber text-amber hover:bg-amber hover:text-white rounded-xl font-bold text-xs h-10 px-4"
-                      onClick={() => vault.comprovativo_url && window.open(vault.comprovativo_url, '_blank')}
+                      disabled={!vault.pode_baixar_comprovativo || !vault.comprovativo_url}
+                      onClick={() => vault.comprovativo_url && window.open(vault.comprovativo_url, '_blank', 'noopener,noreferrer')}
                     >
                       Descarregar
                     </Button>

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 import { usePortalMobile } from "@/components/portal/ui/usePortalMobile";
-import QRCode from "react-qr-code";
+import QRCode from "@/components/ui/DocumentQRCode";
 import { User, ShieldCheck, Calendar, GraduationCap, Wallet, WifiOff, Info } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useAlunoPortalScope } from "@/components/aluno/AlunoPortalScope";
