@@ -1,5 +1,6 @@
 "use client";
 
+import { academicDecisionQuery } from "@/lib/portal-actions/academic";
 import { useCallback, useEffect, useState } from "react";
 import { Check, X, ShieldX } from "lucide-react";
 
@@ -18,7 +19,8 @@ type Item = {
 };
 type Response = { ok: boolean; items?: Item[]; total?: number; partial?: boolean; error?: string };
 
-export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => void } = {}) {
+export default function NotasReaberturaPanel({ onDecided, escolaId, userId }: { onDecided?: () => void; escolaId?: string; userId?: string } = {}) {
+  const scopeQuery = academicDecisionQuery(escolaId, userId).toString();
   const [tab, setTab] = useState<Status>("PENDENTE");
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
@@ -34,7 +36,7 @@ export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const res = await fetch(`/api/secretaria/notas/reabertura?status=${tab}`, { cache: "no-store" });
+      const res = await fetch(`/api/secretaria/notas/reabertura?status=${tab}${scopeQuery ? `&${scopeQuery}` : ""}`, { cache: "no-store" });
       const data = await res.json().catch(() => null) as Response | null;
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Não foi possível carregar os pedidos.");
       setItems(data.items ?? []);
@@ -45,7 +47,7 @@ export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => 
     } finally {
       setLoading(false);
     }
-  }, [tab]);
+  }, [tab, scopeQuery]);
 
   useEffect(() => {
     setLoading(true);
@@ -65,7 +67,7 @@ export default function NotasReaberturaPanel({ onDecided }: { onDecided?: () => 
     setActingId(id);
     setMessage(null);
     try {
-      const res = await fetch("/api/secretaria/notas/reabertura", {
+      const res = await fetch(`/api/secretaria/notas/reabertura${scopeQuery ? `?${scopeQuery}` : ""}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
