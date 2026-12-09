@@ -11,11 +11,13 @@ import {
   CheckCircle2,
   RefreshCw,
   Plus,
-  School,
+  Search,
+  Pencil,
   Trash2,
   UserRound,
   Wand2,
 } from "lucide-react";
+import { ModalShell as SharedModalShell } from "@/components/ui/ModalShell";
 import ConfigSystemShell from "@/components/escola/settings/ConfigSystemShell";
 import AuthRequiredNotice from "@/components/escola/settings/AuthRequiredNotice";
 import { buildConfigMenuItems } from "../_shared/menuItems";
@@ -120,38 +122,16 @@ const getDefaultTurno = (turno?: string | null): "M" | "T" | "N" => {
   return "M";
 };
 
-const ModalShell = ({
-  title,
-  subtitle,
-  children,
-  footer,
-  onClose,
-}: {
+const ModalShell = ({title, subtitle, children, footer, onClose}: {
   title: string;
   subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
   onClose: () => void;
 }) => (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/60 backdrop-blur-sm p-4">
-    <div className="w-full max-w-3xl rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-      <div className="flex items-start justify-between gap-4 border-b border-border bg-muted px-6 py-4">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-          {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
-        >
-          Fechar
-        </button>
-      </div>
-      <div className="p-6 space-y-5">{children}</div>
-      {footer && <div className="border-t border-border bg-muted px-6 py-4">{footer}</div>}
-    </div>
-  </div>
+  <SharedModalShell open title={title} description={subtitle} onClose={onClose} footer={footer} mobileFullscreen>
+    <div className="space-y-4">{children}</div>
+  </SharedModalShell>
 );
 
 export default function TurmasConfiguracoesPage() {
@@ -173,6 +153,8 @@ export default function TurmasConfiguracoesPage() {
   const [setupReadiness, setSetupReadiness] = useState<SetupReadiness | null>(null);
   const [assigningTeachers, setAssigningTeachers] = useState(false);
   const [cursos, setCursos] = useState<Curso[]>([]);
+  const [courseSearch, setCourseSearch] = useState("");
+  const [disciplineSearch, setDisciplineSearch] = useState("");
   const [classes, setClasses] = useState<Classe[]>([]);
   const [curriculos, setCurriculos] = useState<CurriculoStatus[]>([]);
   const [anoLetivo, setAnoLetivo] = useState<{ id: string; ano: number } | null>(null);
@@ -718,20 +700,18 @@ export default function TurmasConfiguracoesPage() {
   };
 
   const handleSaveDisciplina = async (payload: DisciplinaForm) => {
-    if (!escolaId || !selectedCursoId || !ctx?.classesBase) return;
+    if (!escolaId || !selectedCursoId || !ctx?.classesBase) throw new Error("Seleccione o curso e a classe.");
     try {
       if (disciplinaModalMode === "create") {
         if (!ctx.classesBase.length) {
-          error("Cadastre classes base antes.");
-          return;
+          throw new Error("Cadastre classes antes.");
         }
         const targetClassIds = payload.class_ids?.length
           ? payload.class_ids
           : ctx.classesBase.map((classe) => classe.id);
         const targetClasses = ctx.classesBase.filter((classe) => targetClassIds.includes(classe.id));
         if (!targetClasses.length) {
-          error("Selecione ao menos uma classe.");
-          return;
+          throw new Error("Seleccione ao menos uma classe.");
         }
         await Promise.all(
           targetClasses.map(async (classe) => {
@@ -776,8 +756,7 @@ export default function TurmasConfiguracoesPage() {
         }
 
         if (!matrixIds.length) {
-          error("Nenhuma classe selecionada para aplicar alterações.");
-          return;
+          throw new Error("Seleccione uma classe para aplicar as alterações.");
         }
 
         await Promise.all(
@@ -822,8 +801,7 @@ export default function TurmasConfiguracoesPage() {
   };
 
   const handleQuickSaveDisciplina = async (payload: DisciplinaForm) => {
-    if (!escolaId || !selectedCursoId || !ctx?.classesBase) return;
-    if (disciplinaModalMode !== "edit" || disciplinaEditingMatrixIds.length === 0) return;
+    if (!escolaId || !selectedCursoId || !ctx?.classesBase || disciplinaModalMode !== "edit" || disciplinaEditingMatrixIds.length === 0) throw new Error("Seleccione uma disciplina da classe.");
 
     let matrixIds = disciplinaEditingMatrixIds;
     if (payload.apply_scope === "selected" && payload.class_ids?.length) {
@@ -833,8 +811,7 @@ export default function TurmasConfiguracoesPage() {
     }
 
     if (!matrixIds.length) {
-      error("Nenhuma classe selecionada para aplicar alterações.");
-      return;
+      throw new Error("Seleccione uma classe para aplicar as alterações.");
     }
 
     try {
@@ -955,12 +932,9 @@ export default function TurmasConfiguracoesPage() {
     .filter((row) => row.enabled)
     .reduce((acc, row) => acc + row.quantidade, 0);
   const contextYear = anoLetivo?.ano ?? setupReadiness?.ano_letivo ?? null;
-  const contextStage = modal ? "A rever curso" : "Preparação académica";
-  const contextStatus = setupReadiness?.operational_readiness?.summary?.operational_ok
-    ? "Pronta para revisão"
-    : setupReadiness
-      ? "Existem pendências"
-      : "A consultar estado";
+  const filteredCourses = cursos.filter(c => c.nome.toLocaleLowerCase("pt").includes(courseSearch.trim().toLocaleLowerCase("pt")));
+  const filteredDisciplines = visibleDisciplines.filter(d => d.nome.toLocaleLowerCase("pt").includes(disciplineSearch.trim().toLocaleLowerCase("pt")));
+
   const readinessBlockers = (setupReadiness?.operational_readiness?.blockers ?? []).filter(b=>!isAcademicFollowup(b));
 
 
@@ -968,8 +942,8 @@ export default function TurmasConfiguracoesPage() {
     return (
       <ConfigSystemShell
         escolaId={escolaId ?? ""}
-        title="Gestão de Turmas & Currículo"
-        subtitle="Controle central: publique currículos, ajuste classes e gere turmas com segurança."
+        title="Turmas e currículo"
+        subtitle="Consulte e personalize as disciplinas, classes e turmas da escola."
         menuItems={menuItems}
         showInternalMenu={false}
         embedded
@@ -992,8 +966,8 @@ export default function TurmasConfiguracoesPage() {
   return (
     <ConfigSystemShell
       escolaId={escolaId ?? ""}
-      title="Gestão de Turmas & Currículo"
-      subtitle="Controle central: publique currículos, ajuste classes e gere turmas com segurança."
+      title="Turmas e currículo"
+      subtitle="Consulte e personalize as disciplinas, classes e turmas da escola."
       menuItems={menuItems}
       showInternalMenu={false}
       embedded
@@ -1006,37 +980,16 @@ export default function TurmasConfiguracoesPage() {
       saveDisabled={modalActionLoading}
     >
       <div className="space-y-6">
-        <div className="rounded-xl bg-muted border border-border p-5 text-sm text-muted-foreground flex gap-4">
-          <div className="rounded-full bg-muted p-2 text-muted-foreground h-fit">
-            <School className="h-5 w-5" />
-          </div>
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="font-semibold text-foreground">Command Center de Turmas</p>
-            <p className="mt-1">
-              Publique currículos, ajuste classes base e gere turmas sem navegar. Todas as ações são
-              seguras por padrão.
-            </p>
+            <h2 className="text-lg font-semibold text-foreground">Cursos e disciplinas</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{contextYear ? "Ano lectivo " + contextYear : "Ano lectivo por definir"} · {cursos.length} curso(s)</p>
           </div>
+          <label className="relative w-full sm:w-72">
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+            <input aria-label="Pesquisar cursos" value={courseSearch} onChange={e=>setCourseSearch(e.target.value)} placeholder="Pesquisar curso" className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20" />
+          </label>
         </div>
-        <nav
-          aria-label="Contexto da preparação académica"
-          className="rounded-xl border border-border bg-card px-4 py-3 shadow-sm"
-        >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
-            <span className="font-semibold text-foreground">Contexto atual</span>
-            <span className="text-muted-foreground" aria-hidden="true">/</span>
-            <span className="text-muted-foreground">Escola: <strong className="text-foreground">{escolaParam ?? "não identificada"}</strong></span>
-            <span className="text-muted-foreground" aria-hidden="true">/</span>
-            <span className="text-muted-foreground">Ano: <strong className="text-foreground">{contextYear ?? "não definido"}</strong></span>
-            <span className="text-muted-foreground" aria-hidden="true">/</span>
-            <span className="text-muted-foreground">Curso: <strong className="text-foreground">{selectedCurso?.nome ?? "todos"}</strong></span>
-            <span className="text-muted-foreground" aria-hidden="true">/</span>
-            <span className="text-muted-foreground">Etapa: <strong className="text-foreground">{contextStage}</strong></span>
-            <span className={`ml-auto rounded-full px-2.5 py-1 font-semibold ${contextStatus === "Pronta para revisão" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-              {contextStatus}
-            </span>
-          </div>
-        </nav>
         {selectedCursoId && pendingPublishedClasses.length > 0 && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             <p className="font-semibold">Classes sem currículo publicado</p>
@@ -1091,9 +1044,116 @@ export default function TurmasConfiguracoesPage() {
             </button>
           </div>
         )}
+        {loading ? (
+          <CoursesSettingsSkeleton />
+        ) : cursos.length === 0 ? (
+          <div className="text-center py-8 text-muted-foreground border border-dashed rounded-xl">
+            Nenhum curso cadastrado na escola.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4">
+            {filteredCourses.length === 0 && <p className="py-6 text-sm text-muted-foreground">Nenhum curso corresponde à pesquisa.</p>}
+            {filteredCourses.map((curso) => {
+              const courseCurriculos = curriculos.filter((c) => c.curso_id === curso.id);
+              const latestByClass = new Map<string, CurriculoStatus>();
+              for (const row of courseCurriculos) {
+                const key = row.classe_id ?? "default";
+                const current = latestByClass.get(key);
+                if (!current || row.version > current.version) {
+                  latestByClass.set(key, row);
+                }
+              }
+              const latestList = Array.from(latestByClass.values());
+              const status =
+                latestList.length === 0
+                  ? "none"
+                  : latestList.every((row) => row.status === "published")
+                    ? "published"
+                    : latestList.some((row) => row.status === "draft")
+                      ? "draft"
+                      : latestList[0]?.status ?? "none";
+              const isPublished = status === "published";
+              const classesDoCurso = classes.filter((c) => c.curso_id === curso.id).length;
+
+
+              return (
+                <div
+                  key={curso.id}
+                  className="rounded-xl border border-border bg-card p-5 shadow-sm flex flex-col gap-4"
+                >
+                  <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={`mt-1 rounded-full p-1.5 ${
+                          isPublished
+                            ? "bg-emerald-100 text-emerald-600"
+                            : "bg-amber-100 text-amber-600"
+                        }`}
+                      >
+                        {isPublished ? (
+                          <CheckCircle2 className="h-4 w-4" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-foreground">{curso.nome}</h4>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-0.5">
+                          <span className={`font-medium ${isPublished ? "text-emerald-700" : "text-amber-700"}`}>
+                            {isPublished ? "Currículo publicado" : status === "draft" ? "Por publicar" : "Por configurar"}
+                          </span>
+                          <span>•</span>
+                          <span>{classesDoCurso} classes</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setDisciplineSearch(""); void openModal(curso.id, "disciplinas"); }}
+                        className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"
+                      >
+                        <Pencil className="h-4 w-4" /> Personalizar disciplinas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openModal(curso.id, "classes")}
+                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+                      >
+                        Classes
+                      </button>
+                      {!isPublished ? (
+                        <button
+                          type="button"
+                          onClick={() => openModal(curso.id, "publish")}
+                          className="inline-flex items-center gap-2 rounded-xl bg-amber px-3 py-2 text-xs font-semibold text-white hover:brightness-95"
+                        >
+                          <BookOpenCheck className="h-4 w-4" />
+                          Aplicar currículo
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openModal(curso.id, "generate")}
+                          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
+                        >
+                          <Wand2 className="h-4 w-4" />
+                          Gerar turmas
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {setupReadiness && (
-          <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          <details className="rounded-xl border border-border bg-card p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-foreground">Estado da configuração académica e pendências</summary>
+            <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-foreground">Prontidão académica</p>
                 <p className="mt-1 text-xs text-muted-foreground">
@@ -1158,116 +1218,7 @@ export default function TurmasConfiguracoesPage() {
                 {assigningTeachers ? "Atribuindo..." : "Atribuir automaticamente"}
               </button>
             </div>
-          </div>
-        )}
-
-        {loading ? (
-          <CoursesSettingsSkeleton />
-        ) : cursos.length === 0 ? (
-          <div className="text-center py-8 text-muted-foreground border border-dashed rounded-xl">
-            Nenhum curso cadastrado na escola.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4">
-            {cursos.map((curso) => {
-              const courseCurriculos = curriculos.filter((c) => c.curso_id === curso.id);
-              const latestByClass = new Map<string, CurriculoStatus>();
-              for (const row of courseCurriculos) {
-                const key = row.classe_id ?? "default";
-                const current = latestByClass.get(key);
-                if (!current || row.version > current.version) {
-                  latestByClass.set(key, row);
-                }
-              }
-              const latestList = Array.from(latestByClass.values());
-              const status =
-                latestList.length === 0
-                  ? "none"
-                  : latestList.every((row) => row.status === "published")
-                    ? "published"
-                    : latestList.some((row) => row.status === "draft")
-                      ? "draft"
-                      : latestList[0]?.status ?? "none";
-              const isPublished = status === "published";
-              const classesDoCurso = classes.filter((c) => c.curso_id === curso.id).length;
-              const latestCurriculo = courseCurriculos
-                .slice()
-                .sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
-
-              return (
-                <div
-                  key={curso.id}
-                  className="rounded-xl border border-border bg-card p-5 shadow-sm flex flex-col gap-4"
-                >
-                  <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                    <div className="flex items-start gap-3">
-                      <div
-                        className={`mt-1 rounded-full p-1.5 ${
-                          isPublished
-                            ? "bg-emerald-100 text-emerald-600"
-                            : "bg-amber-100 text-amber-600"
-                        }`}
-                      >
-                        {isPublished ? (
-                          <CheckCircle2 className="h-4 w-4" />
-                        ) : (
-                          <AlertCircle className="h-4 w-4" />
-                        )}
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-foreground">{curso.nome}</h4>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                          <span className={`font-medium ${isPublished ? "text-emerald-700" : "text-amber-700"}`}>
-                            {isPublished ? "Currículo Publicado" : "Rascunho"}
-                          </span>
-                          <span>•</span>
-                          <span>v.{latestCurriculo?.version ?? 1}</span>
-                          <span>•</span>
-                          <span>{classesDoCurso} classes base</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openModal(curso.id, "disciplinas")}
-                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
-                      >
-                        Disciplinas
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openModal(curso.id, "classes")}
-                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
-                      >
-                        Classes base
-                      </button>
-                      {!isPublished ? (
-                        <button
-                          type="button"
-                          onClick={() => openModal(curso.id, "publish")}
-                          className="inline-flex items-center gap-2 rounded-xl bg-amber px-3 py-2 text-xs font-semibold text-white hover:brightness-95"
-                        >
-                          <BookOpenCheck className="h-4 w-4" />
-                          Aplicar currículo
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => openModal(curso.id, "generate")}
-                          className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
-                        >
-                          <Wand2 className="h-4 w-4" />
-                          Gerar turmas
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          </details>
         )}
 
         <Link
@@ -1566,7 +1517,7 @@ export default function TurmasConfiguracoesPage() {
 
       {modal === "disciplinas" && !disciplinaModalOpen && (
         <ModalShell
-          title={batch ? (batch.source ? "Substituir disciplina" : "Adicionar disciplinas") : "Personalizar currículo"}
+          title={batch ? (batch.source ? "Substituir disciplina" : "Adicionar disciplinas") : "Disciplinas do curso"}
           subtitle={batch ? "Escolha os cursos e classes que pretende personalizar." : selectedCurso?.nome ?? "Disciplinas do curso"}
           onClose={closeModal}
           footer={batch ? undefined : (
@@ -1599,21 +1550,23 @@ export default function TurmasConfiguracoesPage() {
                 <button type="button" onClick={()=>setPublicationFollowUp(null)} className="block text-xs text-muted-foreground">Fechar resumo</button>
               </section>}
               <div className="flex flex-wrap gap-2" aria-label="Classes">
-                {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>{setChoiceEditorOpen(false);setDisciplineClassId(cls.id);}} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
+                {ctx?.classesBase?.map(cls=><button key={cls.id} type="button" aria-pressed={cls.id===disciplineClassId} onClick={()=>{setChoiceEditorOpen(false);setDisciplineSearch("");setDisciplineClassId(cls.id);}} className={`rounded-xl border px-3 py-2 text-sm font-medium ${cls.id===disciplineClassId?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{cls.nome}</button>)}
               </div>
+              <label className="relative block"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><input aria-label="Pesquisar disciplinas" value={disciplineSearch} onChange={e=>setDisciplineSearch(e.target.value)} placeholder="Pesquisar disciplina" className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20"/></label>
+              <p className="text-sm text-muted-foreground">{filteredDisciplines.length} disciplina(s) {disciplineSearch.trim() ? "encontrada(s)" : "nesta classe"}</p>
               {[
-                {title:"Disciplinas obrigatórias e complementares",rows:visibleDisciplines.filter(d=>d.classificacao!=="optativa"&&!d.grupo_opcao_turma)},
-                ...Array.from(new Set(visibleDisciplines.map(d=>d.grupo_opcao_turma).filter((key):key is string=>Boolean(key)))).map(key=>({title:cohortGroupLabel(key)+" · Escolha da turma",rows:visibleDisciplines.filter(d=>d.grupo_opcao_turma===key)})),
-                {title:"Disciplinas facultativas",rows:visibleDisciplines.filter(d=>d.classificacao==="optativa"&&!d.grupo_opcao_turma)},
-              ].filter(group=>group.rows.length).map(group=><section key={group.title} className="space-y-2">
-                <h3 className="text-sm font-semibold text-klasse-green dark:text-klasse-green-300">{group.title}</h3>
-                {group.rows.map(disc=><div key={disc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3">
+                {title:"Disciplinas obrigatórias e complementares",rows:filteredDisciplines.filter(d=>d.classificacao!=="optativa"&&!d.grupo_opcao_turma)},
+                ...Array.from(new Set(visibleDisciplines.map(d=>d.grupo_opcao_turma).filter((key):key is string=>Boolean(key)))).map(key=>({title:cohortGroupLabel(key)+" · Escolha da turma",rows:filteredDisciplines.filter(d=>d.grupo_opcao_turma===key)})),
+                {title:"Disciplinas facultativas",rows:filteredDisciplines.filter(d=>d.classificacao==="optativa"&&!d.grupo_opcao_turma)},
+              ].filter(group=>group.rows.length).map(group=><section key={group.title} className="divide-y divide-border rounded-xl border border-border bg-card">
+                <h3 className="px-3 py-2 text-sm font-semibold text-klasse-green dark:text-klasse-green-300">{group.title}</h3>
+                {group.rows.map(disc=><div key={disc.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                   <div className="min-w-0">
                     <div className="font-semibold text-sm text-foreground">{disc.nome}</div>
                     <div className="text-xs text-muted-foreground">{disc.carga_horaria_semanal} aulas por semana</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button type="button" onClick={()=>openEditDisciplina(disc)} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Editar</button>
+                    <button type="button" onClick={()=>openEditDisciplina(disc)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm font-medium hover:bg-muted"><Pencil size={16}/> Editar</button>
                     {batchEnabled && anoLetivo && ["published","draft"].includes(disc.curriculo_status??"") && !disc.grupo_opcao_turma && <button type="button" onClick={()=>setBatch({source:{id:disc.catalogId,nome:disc.nome},draftOnly:disc.curriculo_status==="draft"})} className="rounded-xl border border-border px-3 py-2 text-xs font-medium hover:bg-muted">Substituir</button>}
                     <button type="button" onClick={async()=>{const accepted=await confirm({title:"Remover disciplina?",message:`Remover ${disc.nome} do currículo desta classe?`,confirmLabel:"Remover disciplina"});if(accepted) await handleDeleteDisciplina(disc.id).catch(()=>undefined);}} className="rounded-xl border border-border px-3 py-2 text-xs text-red-600">Remover</button>
                   </div>
@@ -1621,6 +1574,7 @@ export default function TurmasConfiguracoesPage() {
               </section>)}
               {visibleDisciplines.length>=2 && !choiceEditorOpen && <button type="button" onClick={()=>setChoiceEditorOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-medium"><Plus size={16}/> Criar escolha da turma</button>}
               {choiceEditorOpen && <CurricularChoiceEditor key={disciplineClassId} subjects={visibleDisciplines.map(d=>({id:d.catalogId,nome:d.nome,grupo_opcao_turma:d.grupo_opcao_turma}))} onClose={()=>setChoiceEditorOpen(false)} onSave={async(group,ids)=>{if(!escolaId||!selectedCursoId||!disciplineClassId||!anoLetivo?.id||!visibleDisciplines[0]?.curriculoId)throw new Error("Seleccione a classe."); const res=await fetch(`/api/escolas/${escolaId}/disciplinas`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursoId:selectedCursoId,classeId:disciplineClassId,anoLetivoId:anoLetivo.id,curriculoId:visibleDisciplines[0].curriculoId,group,disciplinaIds:ids})});const json=await res.json();if(!res.ok||!json.ok)throw new Error(json.error||"Não foi possível guardar."); const disciplinas=await fetchCourseDisciplinas(selectedCursoId);setCtx(prev=>prev?{...prev,disciplinas}:prev);await fetchCurriculoStatus();success("Escolha guardada.");}}/>}
+              {visibleDisciplines.length > 0 && filteredDisciplines.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma disciplina corresponde à pesquisa.</p>}
               {!visibleDisciplines.length && <p className="text-sm text-muted-foreground">Ainda não há disciplinas nesta classe.</p>}
             </div>
           )}
@@ -1635,6 +1589,7 @@ export default function TurmasConfiguracoesPage() {
         existingNames={visibleDisciplines.map((d) => d.nome)}
         existingDisciplines={visibleDisciplines.map((d) => ({ id: d.id, catalogId: d.catalogId, nome: d.nome, grupo_opcao_turma: d.grupo_opcao_turma }))}
         classOptions={disciplineClassOptions}
+        contextLabel={[selectedCurso?.nome, ctx?.classesBase.find(c=>c.id===disciplineClassId)?.nome].filter(Boolean).join(" · ")}
         onClose={() => setDisciplinaModalOpen(false)}
         onSave={handleSaveDisciplina}
         onQuickSave={handleQuickSaveDisciplina}

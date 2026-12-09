@@ -81,6 +81,7 @@ type Props = {
     onChange: (id: string) => void;
   };
   avaliacaoModelos?: { id: string; nome: string }[];
+  contextLabel?: string;
   standardInfo?: {
     baseHours: number | null;
     isOutOfStandard: boolean;
@@ -90,6 +91,8 @@ type Props = {
   onQuickSave?: (payload: DisciplinaForm) => Promise<void> | void;
   onDelete?: (id: string) => Promise<void> | void;
 };
+
+const EMPTY_CLASS_OPTIONS: ClassOption[] = [];
 
 const emptyDisciplina: DisciplinaForm = {
   nome: "",
@@ -169,10 +172,11 @@ export function DisciplinaModal({
   existingDisciplines = [],
   pendingDisciplines = [],
   onSelectPending,
-  classOptions = [],
+  classOptions = EMPTY_CLASS_OPTIONS,
   disciplineSelector,
   avaliacaoModelos = [],
   standardInfo,
+  contextLabel,
   onClose,
   onSave,
   onQuickSave,
@@ -295,7 +299,15 @@ export function DisciplinaModal({
     }
     return nextErrors;
   }, [form.carga_horaria_semanal, form.periodo_mode, form.periodos_ativos]);
-  const canQuickSave = mode === "edit" && Boolean(onQuickSave) && quickSaveErrors.length === 0;
+  const baseline = applyDefaults({ ...emptyDisciplina, ...initial, avaliacao: initial?.avaliacao ?? emptyDisciplina.avaliacao });
+  const fullFieldsChanged = groupTouched || form.nome !== baseline.nome || form.codigo !== baseline.codigo ||
+    (form.area ?? null) !== (baseline.area ?? null) || (form.programa_texto ?? null) !== (baseline.programa_texto ?? null) ||
+    form.classificacao !== baseline.classificacao || form.is_avaliavel !== baseline.is_avaliavel ||
+    form.avaliacao.mode !== baseline.avaliacao.mode || (form.avaliacao.base_id ?? null) !== (baseline.avaliacao.base_id ?? null) ||
+    (form.modelo_excecao_id ?? null) !== (baseline.modelo_excecao_id ?? null);
+  const useQuickWriter = mode === "edit" && Boolean(onQuickSave) && !fullFieldsChanged;
+  const canQuickSave = useQuickWriter && quickSaveErrors.length === 0 && !errors.class_ids;
+  const canSubmit = useQuickWriter ? canQuickSave : canSave;
   const schedulerRulesInput = useMemo<SchedulerDisciplineRulesInput>(
     () => ({
       entra_no_horario: form.entra_no_horario,
@@ -339,7 +351,7 @@ export function DisciplinaModal({
   };
 
   const handleSave = async () => {
-    if (!canSave) return;
+    if (!canSave || saving || deleting) return;
     const scopedClassIds = applyScope === "all" ? allClassIds : classIds;
     const payload: DisciplinaForm = {
       ...form,
@@ -366,7 +378,7 @@ export function DisciplinaModal({
   };
 
   const handleQuickSave = async () => {
-    if (!canQuickSave || !onQuickSave) return;
+    if (!canQuickSave || !onQuickSave || saving || deleting) return;
     const scopedClassIds = applyScope === "all" ? allClassIds : classIds;
     const payload: DisciplinaForm = {
       ...form,
@@ -394,7 +406,7 @@ export function DisciplinaModal({
   };
 
   const handleDelete = async () => {
-    if (!onDelete || !initial?.id) return;
+    if (!onDelete || !initial?.id || saving || deleting) return;
     setDeleting(true);
     try {
       await onDelete(initial.id);
@@ -444,12 +456,12 @@ export function DisciplinaModal({
   };
 
   return (
-    <div className={embedded ? "w-full" : "fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 py-10"}>
-      <div className={embedded ? "w-full bg-muted rounded-2xl border border-border overflow-hidden flex flex-col" : "w-full max-w-3xl bg-muted rounded-2xl shadow-2xl border border-border overflow-hidden flex flex-col max-h-[80vh]"}>
-        <div className="bg-klasse-green px-6 py-4 text-white flex justify-between items-start shrink-0">
-          <div className="space-y-1">
-            <div className="text-white/80 text-xs font-bold uppercase tracking-wider">
-              {mode === "create" ? "Nova disciplina" : "Configurando Disciplina"}
+    <div className={embedded ? "w-full min-w-0" : "fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-2 sm:p-6"}>
+      <div className={embedded ? "flex min-h-0 w-full flex-col overflow-hidden rounded-xl bg-card" : "flex min-h-0 w-full max-w-3xl max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl sm:max-h-[calc(100dvh-3rem)]"}>
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-card px-4 py-3 sm:px-6">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="text-base font-semibold text-foreground">
+              {mode === "create" ? "Nova disciplina" : "Editar disciplina"}
             </div>
             {mode === "create" ? (
               <div className="space-y-2">
@@ -459,7 +471,7 @@ export function DisciplinaModal({
                     setForm((prev) => ({ ...prev, nome: event.target.value }))
                   }
                   placeholder="Nome da disciplina"
-                  className="w-full rounded-lg border border-border bg-muted-foreground/20 px-3 py-2 text-lg font-semibold text-white placeholder:text-white/60 outline-none focus:ring-2 focus:ring-klasse-gold/30"
+                  className="w-full rounded-xl border border-border bg-card px-3 py-2 text-lg font-semibold text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-klasse-gold/30"
                 />
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <input
@@ -468,7 +480,7 @@ export function DisciplinaModal({
                       setForm((prev) => ({ ...prev, codigo: event.target.value }))
                     }
                     placeholder="Sigla"
-                    className="w-full sm:w-32 rounded-lg border border-border bg-muted-foreground/20 px-3 py-2 text-sm font-mono text-white placeholder:text-white/60 outline-none focus:ring-2 focus:ring-klasse-gold/30"
+                    className="w-full sm:w-32 rounded-xl border border-border bg-card px-3 py-2 text-sm font-mono text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-klasse-gold/30"
                   />
                   <input
                     value={form.area ?? ""}
@@ -476,38 +488,35 @@ export function DisciplinaModal({
                       setForm((prev) => ({ ...prev, area: event.target.value }))
                     }
                     placeholder="Área/Departamento"
-                    className="flex-1 rounded-lg border border-border bg-muted-foreground/20 px-3 py-2 text-sm text-white placeholder:text-white/60 outline-none focus:ring-2 focus:ring-klasse-gold/30"
+                    className="flex-1 rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-klasse-gold/30"
                   />
                 </div>
                 {(errors.nome || errors.codigo) && (
-                  <p className="text-xs text-amber-100">
+                  <p className="text-sm text-red-600">
                     {errors.nome ?? errors.codigo}
                   </p>
                 )}
               </div>
             ) : (
               <>
-                <h2 className="text-2xl font-bold flex items-center gap-2">
-                  {form.nome || "Disciplina"}
-                  <span className="px-2 py-0.5 rounded text-sm bg-muted-foreground/25 text-white font-mono">
-                    {form.codigo || "---"}
-                  </span>
-                </h2>
-                <p className="text-white/70 text-sm">{form.area || "Sem área"}</p>
+                <h2 className="break-words text-sm font-medium text-foreground">{form.nome || "Disciplina"}</h2>
+                {contextLabel && <p className="text-sm text-muted-foreground">{contextLabel}</p>}
+                {!contextLabel && form.area && <p className="text-sm text-muted-foreground">{form.area}</p>}
               </>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-white/80 hover:bg-muted-foreground/20"
+            disabled={saving || deleting}
+            className="min-h-10 shrink-0 rounded-xl border border-border px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
             aria-label="Fechar"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-4 sm:px-6">
           {!matrixOnly && escolaId && mode === "edit" && initial?.nome && isLinguaEstrangeira(initial.nome) && (
             <ForeignLanguageConfig key={escolaId} escolaId={escolaId} />
           )}
@@ -544,7 +553,7 @@ export function DisciplinaModal({
               </select>
             </section>
           )}
-          <section className="bg-card p-5 rounded-xl border border-border shadow-sm flex items-center justify-between gap-4">
+          <section className="bg-card py-3 border-b border-border flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-bold text-foreground">Auto-preencher disciplina</p>
               <p className="text-xs text-muted-foreground">Aplica padrões de carga, períodos e avaliação.</p>
@@ -555,7 +564,7 @@ export function DisciplinaModal({
             <button
               type="button"
               onClick={handleAutoFill}
-              className="rounded-lg bg-amber px-4 py-2 text-xs font-bold text-white shadow-sm hover:brightness-110"
+              className="shrink-0 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
             >
               Auto-preencher
             </button>
@@ -566,13 +575,13 @@ export function DisciplinaModal({
             </section>
           )}
           {appearsInScheduler && (
-            <section className="bg-muted p-4 rounded-xl border border-border text-xs text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               Esta disciplina irá gerar <span className="font-semibold text-foreground">{totalSlots}</span> tempo(s) semanais no quadro.
-            </section>
+            </p>
           )}
           {classOptions.length > 1 && (
-            <section className="bg-card p-5 rounded-xl border border-border shadow-sm">
-              <h3 className="text-sm font-bold text-foreground uppercase flex items-center gap-2 mb-4">
+            <section className="bg-card py-3 border-b border-border">
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-4">
                 <LayoutGrid className="w-4 h-4 text-klasse-green dark:text-klasse-green-300" /> Aplicar em quais classes?
               </h3>
 
@@ -629,8 +638,8 @@ export function DisciplinaModal({
               )}
             </section>
           )}
-          <section className="bg-card p-5 rounded-xl border border-border shadow-sm">
-            <h3 className="text-sm font-bold text-foreground uppercase flex items-center gap-2 mb-4">
+          <section className="bg-card py-3 border-b border-border">
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-4">
               <CalendarDays className="w-4 h-4 text-klasse-green dark:text-klasse-green-300" /> Quando acontece?
             </h3>
 
@@ -689,9 +698,9 @@ export function DisciplinaModal({
             )}
           </section>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <section className="bg-card p-5 rounded-xl border border-border shadow-sm">
-              <h3 className="text-sm font-bold text-foreground uppercase flex items-center gap-2 mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <section className="bg-card py-3 border-b border-border">
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-4">
                 <Clock className="w-4 h-4 text-klasse-green dark:text-klasse-green-300" /> Carga Semanal
               </h3>
               <div className="flex items-center gap-4">
@@ -739,8 +748,8 @@ export function DisciplinaModal({
               )}
             </section>
 
-            <section className="bg-card p-5 rounded-xl border border-border shadow-sm space-y-4">
-              <h3 className="text-sm font-bold text-foreground uppercase flex items-center gap-2">
+            <section className="bg-card py-3 border-b border-border space-y-4">
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                 <LayoutGrid className="w-4 h-4 text-klasse-green dark:text-klasse-green-300" /> Horário e Avaliação
               </h3>
               
@@ -805,8 +814,8 @@ export function DisciplinaModal({
             </section>
           </div>
 
-          <section className="bg-card p-5 rounded-xl border border-border shadow-sm">
-            <h3 className="text-sm font-bold text-foreground uppercase flex items-center gap-2 mb-4">
+          <section className="bg-card py-3 border-b border-border">
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-4">
               <Shield className="w-4 h-4 text-klasse-green dark:text-klasse-green-300" /> Como os alunos frequentam esta disciplina
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -894,7 +903,7 @@ export function DisciplinaModal({
             )}
           </section>
 
-          <details className="bg-card p-5 rounded-xl border border-border shadow-sm" open={form.avaliacao.mode !== "inherit_school"}>
+          <details className="bg-card py-3 border-b border-border" open={form.avaliacao.mode !== "inherit_school"}>
             <summary className="cursor-pointer text-sm font-semibold text-foreground">
               <Scale className="inline w-4 h-4 mr-2 text-klasse-green dark:text-klasse-green-300" /> Sistema de avaliação · {form.avaliacao.mode === "inherit_school" ? "Padrão da escola" : "Configuração específica"}
             </summary>
@@ -1003,50 +1012,21 @@ export function DisciplinaModal({
           </details>
         </div>
 
-        <div className="border-t border-border p-6 bg-card shrink-0 space-y-4">
-          <div className="bg-muted border border-border rounded-lg p-3 flex items-start gap-3 text-xs text-muted-foreground">
-            <AlertCircle className="w-4 h-4 text-muted-foreground mt-0.5 shrink-0" />
-            <div>
-              <span className="font-bold text-foreground block mb-1">Resumo do Impacto:</span>
-              <ul className="space-y-0.5 list-disc pl-4">
-                <li>
-                  Afetará <span className="font-bold">{form.periodos_ativos.length} período(s)</span>.
-                </li>
-                <li>
-                  Carga semanal: <span className="font-bold">{form.carga_horaria_semanal} tempos</span>.
-                </li>
-                <li>
-                  Avaliação: <span className="font-bold">{form.avaliacao.mode === "inherit_school" ? "Padrão da escola" : form.avaliacao.mode === "custom" ? "Personalizada" : "Igual a outra disciplina"}</span>.
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          {!canSave && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              <div className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-700" />
-                <span className="font-semibold">Salvar bloqueado.</span>
-              </div>
-              <ul className="mt-2 list-disc pl-5 space-y-1">
-                {blockingMessages.map((message) => (
-                  <li key={message}>{message}</li>
-                ))}
-              </ul>
-              {canQuickSave && (
-                <p className="mt-2 font-medium text-foreground">
-                  Para ajuste operacional, use <span className="font-bold">Salvar carga</span>.
-                </p>
-              )}
-            </div>
-          )}
-
+        <div className="shrink-0 max-h-[38dvh] overflow-y-auto border-t border-border bg-card px-4 py-3 space-y-2 sm:px-6">
+          <p className="text-sm text-muted-foreground">
+            {form.periodos_ativos.length} trimestre(s) · {form.carga_horaria_semanal} tempos por semana
+            {classOptions.length > 0 && " · " + (applyScope === "all" ? allClassIds.length : classIds.length) + " classe(s)"}
+          </p>
+          {useQuickWriter && <p className="text-xs text-muted-foreground">Guarda carga, períodos, horário e média. Os restantes dados permanecem inalterados.</p>}
+          {!canSubmit && <div role="alert" className="rounded-xl border border-amber-200 px-3 py-2 text-sm text-foreground">
+            {(useQuickWriter ? [...quickSaveErrors, ...(errors.class_ids ? [errors.class_ids] : [])] : blockingMessages).map(message=><p key={message}>{message}</p>)}
+          </div>}
           <div className="flex flex-wrap justify-end gap-3">
             {mode === "edit" && initial?.id && onDelete && (
               <button
                 type="button"
                 onClick={handleDelete}
-                disabled={deleting}
+                disabled={deleting || saving}
                 className="px-6 py-3 rounded-xl font-bold text-white bg-red-600 disabled:opacity-70 flex items-center gap-2"
               >
                 <Trash2 className="w-4 h-4" />
@@ -1056,29 +1036,19 @@ export function DisciplinaModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-6 py-3 rounded-xl font-bold text-muted-foreground hover:bg-muted transition-colors"
+              disabled={saving || deleting}
+              className="min-h-11 rounded-xl px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
             >
               Cancelar
             </button>
-            {mode === "edit" && onQuickSave && (
-              <button
-                type="button"
-                onClick={handleQuickSave}
-                disabled={!canQuickSave || saving}
-                className="px-6 py-3 rounded-xl font-bold text-white bg-emerald hover:brightness-110 shadow-lg transition-all flex items-center gap-2 disabled:opacity-70"
-              >
-                <Check className="w-5 h-5" />
-                {saving ? "Salvando..." : "Salvar carga"}
-              </button>
-            )}
             <button
               type="button"
-              onClick={handleSave}
-              disabled={!canSave || saving}
-              className="px-8 py-3 rounded-xl font-bold text-klasse-gold-900 bg-klasse-gold hover:brightness-95 shadow-lg hover:shadow-xl transition-all flex items-center gap-2 disabled:opacity-70"
+              onClick={useQuickWriter ? handleQuickSave : handleSave}
+              disabled={!canSubmit || saving || deleting}
+              className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 flex items-center gap-2 disabled:opacity-50"
             >
               <Check className="w-5 h-5" />
-              {saving ? "Salvando..." : "Salvar Configuração"}
+              {saving ? "A guardar..." : "Guardar alterações"}
             </button>
           </div>
         </div>
