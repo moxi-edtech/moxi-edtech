@@ -13,7 +13,7 @@ CREATE TABLE public.escola_users(id uuid PRIMARY KEY,escola_id uuid REFERENCES p
 CREATE TABLE klasse_presence_private.school_staff_suspensions(school_id uuid,user_id uuid,PRIMARY KEY(school_id,user_id));
 CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid,profile_id uuid);
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ativo boolean,arquivado_em timestamptz);
-CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,diretor_turma_id uuid,ano_letivo_id uuid,curso_id uuid,classe_id uuid,session_id uuid);
+CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,diretor_turma_id uuid,ano_letivo_id uuid,curso_id uuid,classe_id uuid,session_id uuid,nome text DEFAULT '10.ª A');
 CREATE TABLE public.curso_curriculos(id uuid PRIMARY KEY,escola_id uuid,status text,ano_letivo_id uuid);
 CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,curso_curriculo_id uuid,ativo boolean,curso_id uuid,classe_id uuid,disciplina_id uuid);
 CREATE TABLE public.turma_disciplinas(id uuid PRIMARY KEY,escola_id uuid,turma_id uuid,professor_id uuid,curso_matriz_id uuid);
@@ -35,3 +35,5 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid())
  OR EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND (p.escola_id=p_escola_id OR p.current_escola_id=p_escola_id));
 $$;
+ALTER TABLE public.escolas ADD COLUMN nome text NOT NULL DEFAULT 'Escola de teste';
+ALTER TABLE public.profiles ADD COLUMN nome text NOT NULL DEFAULT 'Funcionário de teste';

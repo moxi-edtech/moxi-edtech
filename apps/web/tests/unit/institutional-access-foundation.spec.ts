@@ -129,3 +129,8 @@ test("director navigation is exact, scoped, and does not use generic admin items
  assert.equal(isDirectorSchoolPath("/direccao"),true);
  for(const path of ["/admin/dashboard","/operacoes/financeiro","/financeiro","/direccao-extra","/direccao/unknown"]) assert.equal(isDirectorSchoolPath(path),false);
 });
+
+test("Identity Admin routes are exact and do not open legacy director portals",()=>{
+ for (const path of ["/operacoes/gestao-acessos","/admin/gestao-acessos"]) assert.equal(isDirectorSchoolPath(path),true);
+ for (const path of ["/operacoes/gestao-acessos/extra","/admin/gestao-acessos-extra","/admin/dashboard","/operacoes/dashboard","/operacoes/funcionarios"]) assert.equal(isDirectorSchoolPath(path),false);
+});

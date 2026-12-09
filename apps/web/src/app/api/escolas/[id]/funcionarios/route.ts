@@ -1,3 +1,4 @@
+import {identityUuid,parseIdentityDirectory} from "@/lib/institutional-access/identity-admin";
 import { canManageSchoolSecretaries } from "@/lib/auth/school-secretaries";
 import { NextResponse } from "next/server"
 import { createRouteClient } from "@/lib/supabase/route-client"
@@ -23,6 +24,20 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     const { data: userRes } = await supabase.auth.getUser()
     const user = userRes?.user
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 })
+
+    const authorityPortal=url.searchParams.get("authority");
+    if(authorityPortal!==null){
+      if(process.env.KLASSE_IDENTITY_ADMIN_READ!=="true" || (authorityPortal!=="operacoes"&&authorityPortal!=="admin"))
+        return NextResponse.json({ok:false,error:"Sem permissão"},{status:403});
+      const after=url.searchParams.get("after"),member=url.searchParams.get("member");
+      if(!identityUuid(escolaId)||(after&&!identityUuid(after))||(member&&!identityUuid(member))||q.length>100)
+        return NextResponse.json({ok:false,error:"Consulta inválida"},{status:400});
+      const rpc=supabase as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:{code?:string}|null}>};
+      const {data,error}=await rpc.rpc("klasse_identity_admin_directory",{p_school:escolaId,p_portal:authorityPortal,p_after:after,p_member:member,p_query:member?null:q||null});
+      const directory=error?null:parseIdentityDirectory(data,escolaId,authorityPortal,member??undefined);
+      if(!directory)return NextResponse.json({ok:false,error:"Não foi possível consultar os acessos"},{status:error?.code==="42501"?403:503});
+      return NextResponse.json({ok:true,directory},{headers:{"Cache-Control":"private, no-store"}});
+    }
 
     const access = await resolveSchoolStaffAccess(supabase,user.id,escolaId)
     if (!access) return NextResponse.json({ok:false,error:"Sem permissão"},{status:403})

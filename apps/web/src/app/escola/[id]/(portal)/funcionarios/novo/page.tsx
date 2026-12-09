@@ -55,7 +55,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittingRef.current || (secretaryOnly && credentials)) return;
+    if (submittingRef.current || credentials) return;
     setMsg(null);
     setCopied(false);
     setCredentials(null);
@@ -133,7 +133,7 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
         {msg && !msg.ok && <p role="alert" className="text-red-600">{msg.text}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-2">
           <Button type="button" variant="outline" tone="gray" onClick={onClose} disabled={submitting}>Cancelar</Button>
-          <Button type="submit" tone="gold" disabled={submitting}><Plus className="h-4 w-4" /> {submitting ? "A criar…" : "Criar secretário"}</Button>
+          <Button type="submit" tone="gold" disabled={submitting||!!credentials}><Plus className="h-4 w-4" /> {submitting ? "A criar…" : "Criar secretário"}</Button>
         </div>
       </form>
     );
@@ -281,10 +281,10 @@ export default function NovoFuncionarioPage({ embedded = false, secretaryOnly = 
           )}
 
           <div className="flex items-center justify-between">
-            <Button type="button" variant="outline" tone="gray" onClick={() => router.back()}>
-              Voltar
+            <Button type="button" variant="outline" tone="gray" onClick={() => onClose ? onClose() : router.back()} disabled={submitting}>
+              {onClose ? "Fechar" : "Voltar"}
             </Button>
-            <Button type="submit" tone="gold" disabled={submitting}>
+            <Button type="submit" tone="gold" disabled={submitting||!!credentials}>
               {submitting ? "Criando Funcionário..." : "Criar Funcionário"}
             </Button>
           </div>

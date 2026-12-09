@@ -9,6 +9,7 @@ export function isDirectorRole(role: unknown): role is "diretor_geral" | "direto
 // only with their own server/RPC/RLS authorization.
 export const DIRECTOR_LANDING = "/direccao";
 export function isDirectorSchoolPath(suffix: string): boolean {
+  if (suffix === "/operacoes/gestao-acessos" || suffix === "/admin/gestao-acessos") return true; // exact route; SQL verifies actual read capability
   return suffix === "" || suffix === "/" || suffix === DIRECTOR_LANDING || suffix === DIRECTOR_LANDING + "/";
 }
 

@@ -53,6 +53,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: 'Somente Super Admin' }, { status: 403 })
     }
 
+    if (process.env.KLASSE_IDENTITY_ADMIN_READ === "true") {
+      const rpc = s as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:unknown}>}
+      const managed = await rpc.rpc("klasse_identity_admin_managed_user",{p_user:userId})
+      if (managed.error || typeof managed.data !== "boolean")
+        return NextResponse.json({ok:false,error:"Não foi possível verificar a autoridade do utilizador."},{status:503})
+      if (managed.data) return NextResponse.json({ok:false,error:"Utilizador gerido pelo Identity Core. Alterações de autoridade ainda indisponíveis."},{status:409})
+    }
+
     const { data: targetProfile, error: targetProfileErr } = await s
       .from('profiles')
       .select('user_id,email,email_real,email_auth,role,escola_id,current_escola_id')

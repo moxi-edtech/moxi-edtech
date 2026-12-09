@@ -1,26 +1,19 @@
 "use client";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { Plus, Users, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, Users, ChevronLeft, ChevronRight, Eye, Search } from "lucide-react";
+import { AuthorityProfileModal, AuthorityRoleSummary, type AuthorityTarget } from "@/components/identity-admin/AuthorityProfileModal";
+import { parseIdentityDirectory, identityStates, type IdentityDirectory, type IdentityMember } from "@/lib/institutional-access/identity-admin";
 import { ModalShell } from "@/components/ui/ModalShell";
 import NovoFuncionarioPage from "./novo/page";
 import { Button } from "@/components/ui/Button";
 import { INSTITUTIONAL_STAFF_LABELS } from "@/lib/auth/institutional-staff";
-import { useEscolaId } from "@/hooks/useEscolaId";
-import { buildPortalHref } from "@/lib/navigation";
-import {
-  UserGroupIcon,
-  PlusIcon,
-  MagnifyingGlassIcon,
-  CheckCircleIcon,
-  ExclamationCircleIcon,
-} from "@heroicons/react/24/outline";
 
 type Funcionario = {
   user_id: string;
+  authority?: IdentityMember;
   nome: string | null;
   email: string | null;
   telefone: string | null;
@@ -38,29 +31,49 @@ const papelLabels: Record<string, string> = {
   financeiro: "Financeiro",
 };
 
-export default function FuncionariosPage({ embedded = false, secretaryOnly = false }: { embedded?: boolean; secretaryOnly?: boolean } = {}) {
+type IdentityContext = {portal:"operacoes"|"admin";schoolId:string;initial:IdentityDirectory};
+const toFuncionario = (m:IdentityMember):Funcionario => ({user_id:m.user_id,nome:m.name,email:null,telefone:null,papel:null,created_at:null,last_login:null,authority:m});
+export default function FuncionariosPage({ embedded = false, secretaryOnly = false, identity }: { embedded?: boolean; secretaryOnly?: boolean; identity?:IdentityContext } = {}) {
   const p = useParams() as Record<string, string | string[] | undefined>;
   const escolaId = useMemo(() => (Array.isArray(p.id) ? p.id[0] : (p.id ?? "")), [p.id]);
-  const { escolaSlug } = useEscolaId();
-  const escolaParam = escolaSlug || escolaId;
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [revision, setRevision] = useState(0);
-  const [items, setItems] = useState<Funcionario[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<Funcionario[]>(()=>identity?.initial.members.slice(0,25).map(toFuncionario)??[]);
+  const [cursors,setCursors]=useState<string[]>([]);
+  const [nextCursor,setNextCursor]=useState<string|undefined>(()=>identity&&identity.initial.members.length>25?identity.initial.members[24].id:undefined);
+  const [authorityTarget,setAuthorityTarget]=useState<AuthorityTarget|null>(null);
+  const [identityRequested,setIdentityRequested]=useState(false);
+  const identityPortal=identity?.portal;
+  const identitySchool=identity?.schoolId;
+  const after=cursors[cursors.length-1];
+  const [loading, setLoading] = useState(!identity);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!escolaId) return;
+    if(identityPortal&&!identityRequested)return;
     let active = true;
     const timer = setTimeout(async () => {
       try {
         setLoading(true);
         setError(null);
         const params = new URLSearchParams();
+        if(identityPortal&&identitySchool){
+          params.set("authority",identityPortal);
+          if(after)params.set("after",after);
+          if(search.trim())params.set("q",search.trim());
+          const res=await fetch(`/api/escolas/${identitySchool}/funcionarios?${params}`,{cache:"no-store"});
+          if(!res.ok)throw new Error("Não foi possível consultar os funcionários.");
+          const json=await res.json();
+          const directory=parseIdentityDirectory(json.directory,identitySchool,identityPortal);
+          if(!directory)throw new Error("Não foi possível consultar os funcionários.");
+          if(active){setItems(directory.members.slice(0,25).map(toFuncionario));setNextCursor(directory.members.length>25?directory.members[24].id:undefined);}
+          return;
+        }
         if (secretaryOnly) { params.set("papel", "secretaria"); params.set("page", String(page)); }
         else if (search.trim()) params.set("q", search.trim());
         const res = await fetch(`/api/escolas/${escolaId}/funcionarios?${params.toString()}`, {
@@ -70,7 +83,7 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
         if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar funcionários");
         if (active) { setItems(json.items || []); setTotal(json.total ?? 0); }
       } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : "Erro ao carregar funcionários");
+        if (active) {setError(err instanceof Error ? err.message : "Erro ao carregar funcionários");if(identityPortal){setItems([]);setNextCursor(undefined);}}
       } finally {
         if (active) setLoading(false);
       }
@@ -80,7 +93,7 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
       active = false;
       clearTimeout(timer);
     };
-  }, [escolaId, search, secretaryOnly, page, revision]);
+  }, [escolaId, search, secretaryOnly, page, revision, identityPortal,identitySchool,after,identityRequested]);
 
   if (secretaryOnly) return (
     <div className={`${PORTAL_PAGE_INSET} space-y-5`}>
@@ -107,124 +120,30 @@ export default function FuncionariosPage({ embedded = false, secretaryOnly = fal
   );
 
   return (
-    <div className={embedded ? "" : `${PORTAL_PAGE_INSET} space-y-6`}>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <UserGroupIcon className="w-7 h-7 text-emerald" />
-          <h1 className="text-3xl font-bold text-emerald">Funcionários</h1>
+    <div className={embedded ? "space-y-5" : `${PORTAL_PAGE_INSET} space-y-5`}>
+      <header><p className="text-sm text-muted-foreground">{identity?"Gestão de acessos":"Equipa da escola"}</p><h1 className="mt-1 text-2xl font-semibold text-klasse-green">Funcionários</h1></header>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/>
+          <input aria-label="Pesquisar funcionário" value={search} maxLength={100} onChange={e=>{setSearch(e.target.value);setPage(1);setCursors([]);setIdentityRequested(true);}} placeholder="Pesquisar funcionário" className="w-full rounded-xl border border-border bg-card py-2.5 pl-9 pr-3 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/>
         </div>
-        {!embedded && (
-          <Link href={buildPortalHref(escolaParam, "/funcionarios/novo")}>
-            <Button tone="gold">
-              <PlusIcon className="w-5 h-5" />
-              Novo Funcionário
-            </Button>
-          </Link>
-        )}
+        {identity?<Button tone="gold" disabled title="Convites ainda não habilitados para este perfil"><Plus/>Convidar</Button>:!embedded&&<Button tone="gold" onClick={()=>setOpen(true)}><Plus/>Convidar</Button>}
       </div>
-
-      {!embedded && (
-        <div className="flex border-b border-border">
-          {["funcionarios", "novo"].map((tab) => (
-            <Link
-              key={tab}
-              href={
-                tab === "novo" ? buildPortalHref(escolaParam, "/funcionarios/novo") : buildPortalHref(escolaParam, "/funcionarios")
-              }
-              className={`px-6 py-3 font-medium relative ${
-                tab === "funcionarios"
-                  ? "text-amber"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {tab === "novo" ? "Cadastrar" : "Funcionários"}
-              {tab === "funcionarios" && (
-                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber" />
-              )}
-            </Link>
-          ))}
+      {loading?<p role="status" className="rounded-xl border border-border p-4 text-sm text-muted-foreground">A carregar funcionários…</p>:error?<div role="alert" className="rounded-xl border border-border p-4 text-sm"><p>{error}</p><Button variant="outline" onClick={()=>{setIdentityRequested(true);setRevision(n=>n+1);}}>Tentar novamente</Button></div>:!items.length?<p className="rounded-xl border border-border p-6 text-sm text-muted-foreground">Nenhum funcionário encontrado.</p>:(
+        <div className="space-y-3">
+          {items.map(item=><article key={item.authority?.id??item.user_id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
+            <div aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-foreground">{(item.nome??"").trim().split(/\s+/).filter(Boolean).slice(0,2).map(n=>n[0].toUpperCase()).join("")||"—"}</div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <h2 className="text-sm font-semibold break-words">{item.nome||"Nome não registado"}</h2>
+              {item.authority?<><AuthorityRoleSummary assignments={item.authority.assignments}/><p className="text-xs text-muted-foreground">{identityStates[item.authority.state]}</p></>:<><p className="text-sm text-muted-foreground">{item.papel?(papelLabels[item.papel]??item.papel):"Sem papel registado"}</p><p className="text-xs text-muted-foreground break-all">{[item.email,item.telefone].filter(Boolean).join(" · ")||"Sem contacto registado"}</p></>}
+            </div>
+            {item.authority&&identity?<Button variant="outline" size="sm" onClick={()=>setAuthorityTarget({schoolId:identity.schoolId,memberId:item.authority!.id,name:item.nome??"Funcionário",portal:identity.portal})}><Eye/>Ver perfil</Button>:<span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">{item.last_login?"Já acedeu":"Primeiro acesso pendente"}</span>}
+          </article>)}
         </div>
       )}
-
-      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-emerald">Equipe cadastrada</h2>
-            <p className="text-sm text-muted-foreground">Busque por nome, e-mail, telefone ou login.</p>
-          </div>
-          <div className="relative w-full max-w-sm">
-            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar funcionário"
-              className="w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
-            />
-          </div>
-        </div>
-
-        {loading && <div className="text-sm text-muted-foreground">Carregando funcionários...</div>}
-        {!loading && error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-        {!loading && !error && items.length === 0 && (
-          <div className="rounded-xl border border-border bg-muted p-4 text-sm text-muted-foreground">
-            Nenhum funcionário encontrado.
-          </div>
-        )}
-
-        {!loading && !error && items.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="min-w-full text-sm">
-              <thead className="bg-muted text-muted-foreground">
-                <tr>
-                  <th className="p-3 text-left">Nome</th>
-                  <th className="p-3 text-left">Contato</th>
-                  <th className="p-3 text-left">Papel</th>
-                  <th className="p-3 text-left">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {items.map((item) => (
-                  <tr key={item.user_id}>
-                    <td className="p-3">
-                      <div className="font-semibold text-foreground">{item.nome || "Sem nome"}</div>
-                      <div className="text-xs text-muted-foreground">
-                        Login: {item.email || "—"}
-                      </div>
-                    </td>
-                    <td className="p-3 text-muted-foreground">
-                      <div>{item.email || "—"}</div>
-                      <div className="text-xs text-muted-foreground">{item.telefone || "—"}</div>
-                    </td>
-                    <td className="p-3 text-muted-foreground">
-                      {item.papel ? (papelLabels[item.papel] || item.papel) : "—"}
-                    </td>
-                    <td className="p-3">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
-                          item.last_login
-                            ? "bg-emerald/10 text-emerald"
-                            : "bg-amber/10 text-amber"
-                        }`}
-                      >
-                        {item.last_login ? (
-                          <CheckCircleIcon className="h-3.5 w-3.5" />
-                        ) : (
-                          <ExclamationCircleIcon className="h-3.5 w-3.5" />
-                        )}
-                        {item.last_login ? "Ativo" : "Pendente"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      {identity&&<div className="flex justify-between gap-2">{cursors.length>0?<Button variant="outline" disabled={loading} onClick={()=>{setIdentityRequested(true);setCursors(c=>c.slice(0,-1));}}><ChevronLeft/>Anterior</Button>:<span/>}{nextCursor&&<Button variant="outline" disabled={loading} onClick={()=>{setIdentityRequested(true);setCursors(c=>[...c,nextCursor]);}}>Seguinte<ChevronRight/></Button>}</div>}
+      {!identity&&!embedded&&<ModalShell open={open} title="Convidar funcionário" onClose={()=>{if(!busy)setOpen(false);}} size="wide">{open&&<NovoFuncionarioPage embedded onBusyChange={setBusy} onClose={()=>setOpen(false)} onCreated={()=>{setPage(1);setRevision(n=>n+1);}}/>}</ModalShell>}
+      <AuthorityProfileModal target={authorityTarget} onClose={()=>setAuthorityTarget(null)}/>
     </div>
   );
 }

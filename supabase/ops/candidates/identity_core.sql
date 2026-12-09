@@ -131,7 +131,7 @@ END $$;
 -- Resolve the resource and relationship from academic SSOT on every decision.
 -- Teacher grants use the published curriculum + canonical turma_disciplinas.
 -- No copied teacher/class/subject assignment is stored in Identity Core.
-CREATE FUNCTION klasse_identity.scope_matches(p_scope text,p_school uuid,p_turma uuid,p_td uuid)
+CREATE FUNCTION klasse_identity.scope_matches_subject(p_subject uuid,p_scope text,p_school uuid,p_turma uuid,p_td uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT CASE WHEN p_scope='school' THEN
    (p_turma IS NULL OR EXISTS(SELECT 1 FROM public.turmas t WHERE t.id=p_turma AND t.escola_id=p_school))
@@ -140,7 +140,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
       WHERE td.id=p_td AND td.escola_id=p_school AND (p_turma IS NULL OR td.turma_id=p_turma)))
  WHEN p_scope='teaching' THEN EXISTS(
    SELECT 1 FROM public.turma_disciplinas td
-   JOIN public.professores p ON p.id=td.professor_id AND p.escola_id=td.escola_id AND p.profile_id=auth.uid()
+   JOIN public.professores p ON p.id=td.professor_id AND p.escola_id=td.escola_id AND p.profile_id=p_subject
    JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id AND t.session_id=t.ano_letivo_id
    JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.ativo AND cm.disciplina_id IS NOT NULL
      AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
@@ -161,13 +161,18 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
    ))
  WHEN p_scope='class_direction' THEN EXISTS(
    SELECT 1 FROM public.turmas t JOIN public.professores p ON p.id=t.diretor_turma_id
-     AND p.escola_id=t.escola_id AND p.profile_id=auth.uid()
+     AND p.escola_id=t.escola_id AND p.profile_id=p_subject
    JOIN public.anos_letivos y ON y.id=t.ano_letivo_id AND y.escola_id=t.escola_id AND y.ativo AND y.arquivado_em IS NULL
    WHERE t.id=p_turma AND t.escola_id=p_school AND t.session_id=t.ano_letivo_id
      AND NOT EXISTS(SELECT 1 FROM public.professores other
        WHERE other.escola_id=p.escola_id AND other.profile_id=p.profile_id AND other.id<>p.id)
      AND (p_td IS NULL OR EXISTS(SELECT 1 FROM public.turma_disciplinas td WHERE td.id=p_td AND td.turma_id=t.id AND td.escola_id=p_school)))
  ELSE false END
+$$;
+
+CREATE FUNCTION klasse_identity.scope_matches(p_scope text,p_school uuid,p_turma uuid,p_td uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT klasse_identity.scope_matches_subject(auth.uid(),p_scope,p_school,p_turma,p_td)
 $$;
 
 -- One identity resolution and one evaluation per distinct active scope.
@@ -198,7 +203,7 @@ BEGIN
      'authoritative',false) ORDER BY r.ordinal)
    FROM unnest(p_capabilities) WITH ORDINALITY AS r(capability,ordinal)
    LEFT JOIN klasse_identity.capabilities c ON c.code=r.capability
-   LEFT JOIN klasse_identity.domain_transition dt ON member IS NOT NULL AND dt.school_id=p_school AND dt.domain=c.domain
+   LEFT JOIN klasse_identity.domain_transition dt ON member IS NOT NULL AND dt.school_id=p_school AND dt.domain=c.domain AND dt.mode IN ('shadow','legacy')
    LEFT JOIN granted g ON g.capability=r.capability
  );
 END $$;

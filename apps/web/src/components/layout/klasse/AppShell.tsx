@@ -83,6 +83,7 @@ export default function AppShell({
   canManageConnect = false,
   canManageSecretaries = false,
   showAcademicYearRollover = false,
+  identityAdminReadEnabled = false,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
@@ -90,6 +91,7 @@ export default function AppShell({
   canManageConnect?: boolean;
   canManageSecretaries?: boolean;
   showAcademicYearRollover?: boolean;
+  identityAdminReadEnabled?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -193,6 +195,14 @@ export default function AppShell({
       (!item.whenAcademicYearRollover || showAcademicYearRollover)
     );
     
+    if (navRole === "superadmin" && identityAdminReadEnabled) {
+      items = items.map(item => item.href === "/super-admin/usuarios"
+        ? {href:"/super-admin/identidades",label:"Identidades",icon:"ShieldCheck",children:[
+          {href:"/super-admin/identidades",label:"Identidades e acessos"},
+          {href:"/super-admin/usuarios",label:"Utilizadores"},
+        ]} : item);
+    }
+
     if (
       navRole === "admin" ||
       navRole === "operacoes" ||
@@ -254,7 +264,7 @@ export default function AppShell({
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
     return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, showAcademicYearRollover, showReceivingBadge, receivingCount, receivingPath]);
+  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, showAcademicYearRollover, showReceivingBadge, receivingCount, receivingPath, identityAdminReadEnabled]);
 
   useEffect(() => {
     if (!navEscolaId) return;
