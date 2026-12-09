@@ -2,7 +2,16 @@
 set -euo pipefail
 # Only on a newly-created disposable database; never replay historical migrations.
 cd "$(git rev-parse --show-toplevel)"
-psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_fixture.sql
+if [[ "${SETUP_HTTP_FIXTURE:-0}" == 1 ]]; then
+  # Real GoTrue owns these roles and functions; do not replace them.
+  python3 - <<'PY_AUTH' | psql -X -v ON_ERROR_STOP=1
+from pathlib import Path
+s=Path('supabase/ops/tests/school_setup_resolution_pg17_fixture.sql').read_text()
+print("\n".join(line for line in s.splitlines() if not line.startswith(('CREATE ROLE ','CREATE SCHEMA auth;','CREATE FUNCTION auth.uid()'))))
+PY_AUTH
+else
+  psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_fixture.sql
+fi
 python3 - <<'PY' | psql -X -v ON_ERROR_STOP=1
 from pathlib import Path
 m=Path('supabase/migrations')
@@ -35,7 +44,11 @@ s=Path('supabase/migrations/20261119155654_calendario_avaliacoes_turma_ativa_202
 print(s[s.index('CREATE OR REPLACE FUNCTION'):])
 PY_CALENDAR
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assessment_fixture.sql
-psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_timetable_fixture.sql
+if [[ "${SETUP_HTTP_FIXTURE:-0}" == 1 ]]; then
+  grep -v '^CREATE FUNCTION auth.jwt()' supabase/ops/tests/school_setup_resolution_pg17_timetable_fixture.sql | psql -X -v ON_ERROR_STOP=1
+else
+  psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_timetable_fixture.sql
+fi
 python3 - <<'PY_TIMETABLE' | psql -X -v ON_ERROR_STOP=1
 from pathlib import Path
 s=Path('supabase/migrations/20271204031100_horarios_publication_guard.sql').read_text()
@@ -46,10 +59,18 @@ PY_TIMETABLE
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_teacher_repair_fixture.sql
 python3 - <<'PY_TEACHER' | psql -X -v ON_ERROR_STOP=1
 from pathlib import Path
+base=Path('supabase/migrations/20271204034000_teacher_workload_docencia.sql').read_text()
+for name in ['teacher_period_minutes','teacher_weekly_load_internal']:
+ a=base.index('CREATE FUNCTION public.'+name+'('); b=base.index('AS $$',a); e=base.index('$$;',b+5); print(base[a:e+3])
 s=Path('supabase/migrations/20280108000000_teacher_workload_advisory_only.sql').read_text()
 a=s.index('CREATE OR REPLACE FUNCTION public.assign_professor_turma_disciplina_atomic('); b=s.index('AS $function$',a); e=s.index('$function$;',b+13); print(s[a:e+11])
 PY_TEACHER
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql
+if [[ "${SETUP_HTTP_FIXTURE:-0}" == 1 ]]; then
+  psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/curriculum_real_session_fixture.sql
+  psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_planning_http_fixture.sql
+  exit 0
+fi
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_assertions.sql
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_deadlines.sql
 python3 supabase/ops/tests/school_setup_resolution_pg17_concurrency.py
@@ -67,3 +88,5 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_co
 python3 supabase/ops/tests/school_setup_resolution_pg17_council_concurrency.py
 
 psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_teacher_repair_assertions.sql
+
+psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_setup_resolution_pg17_planning_assertions.sql

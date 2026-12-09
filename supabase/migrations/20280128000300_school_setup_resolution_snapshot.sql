@@ -522,6 +522,100 @@ END $confirm_proposal$;
 REVOKE ALL ON FUNCTION public.school_teacher_confirm_proposal_v1(uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.school_teacher_confirm_proposal_v1(uuid,uuid,uuid,uuid,uuid) TO authenticated;
 
+-- One transaction-consistent, read-only planning snapshot. Existing versions
+-- are protected, not editable by this generator.
+CREATE FUNCTION public.school_timetable_planning_snapshot_v1(p_escola_id uuid,p_year uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $planning$
+DECLARE v_year int; v_result jsonb;
+BEGIN
+ IF auth.uid() IS NULL OR NOT coalesce(public.klasse_auth_session_live(),false)
+ OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
+ THEN RAISE EXCEPTION 'PLANNING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM public.horario_assert_writer(p_escola_id);
+ -- Do not expose school-wide teacher availability to narrower operational roles.
+ IF NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid()
+   AND lower(btrim(coalesce(eu.papel,eu.role))) IN ('admin','admin_escola','admin_financeiro','admin_secretaria','diretor'))
+ AND NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=auth.uid() AND p.deleted_at IS NULL AND p.role IN ('super_admin','global_admin'))
+ THEN RAISE EXCEPTION 'PLANNING_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ SELECT y.ano INTO v_year FROM public.anos_letivos y WHERE y.id=p_year AND y.escola_id=p_escola_id AND y.ativo AND y.arquivado_em IS NULL;
+ IF NOT FOUND THEN RAISE EXCEPTION 'PLANNING_SCOPE' USING ERRCODE='40001'; END IF;
+ IF (SELECT count(*) FROM public.turmas t WHERE t.escola_id=p_escola_id AND (t.session_id=p_year OR t.ano_letivo_id=p_year))>150
+ OR (SELECT count(*) FROM public.horario_slots WHERE escola_id=p_escola_id)>500
+ OR (SELECT count(*) FROM public.teachers WHERE escola_id=p_escola_id)>500
+ OR (SELECT count(*) FROM public.turma_disciplinas td JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id WHERE td.escola_id=p_escola_id AND (t.session_id=p_year OR t.ano_letivo_id=p_year))>8000
+ OR (SELECT count(*) FROM public.professor_disponibilidade WHERE escola_id=p_escola_id)>10000
+ OR (SELECT count(*) FROM public.quadro_horarios q JOIN public.horario_versoes v ON v.id=q.versao_id AND v.escola_id=q.escola_id AND v.turma_id=q.turma_id JOIN public.turmas t ON t.id=v.turma_id AND t.escola_id=v.escola_id WHERE q.escola_id=p_escola_id AND v.status IN ('draft','publicada') AND (t.session_id=p_year OR t.ano_letivo_id=p_year))>40000
+ THEN RAISE EXCEPTION 'PLANNING_LIMIT' USING ERRCODE='54000'; END IF;
+ WITH classes AS MATERIALIZED (
+  SELECT t.id,t.nome,t.turno,t.sala,t.regime_docencia,t.professor_titular_id,
+   t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND t.session_id=p_year AND t.ano_letivo_id=p_year AND t.ano_letivo=v_year AS eligible
+  FROM public.turmas t WHERE t.escola_id=p_escola_id AND (t.session_id=p_year OR t.ano_letivo_id=p_year)
+ ), versions AS MATERIALIZED (
+  SELECT v.id,v.turma_id,v.status FROM public.horario_versoes v JOIN classes t ON t.id=v.turma_id
+  WHERE v.escola_id=p_escola_id AND v.status IN ('draft','publicada')
+ ), needs AS MATERIALIZED (
+  SELECT t.id turma_id,cm.disciplina_id,td.curso_matriz_id,dc.nome,
+    coalesce(td.carga_horaria_semanal,cm.carga_horaria_semanal,0) carga,
+    CASE WHEN NOT coalesce(ambiguous.value,false) AND td.professor_id IS NOT NULL AND td.professor_id=x.professor_id
+     AND (t.regime_docencia<>'monodocencia' OR td.professor_id=t.professor_titular_id)
+     THEN td.professor_id END professor_id,
+    NOT coalesce(ambiguous.value,false) AND td.professor_id IS NULL AND x.professor_id IS NULL AND x.id IS NULL AS unassigned,coalesce(ambiguous.value,false) AS ambiguous
+  FROM classes t JOIN public.turmas tu ON tu.id=t.id AND tu.escola_id=p_escola_id
+  JOIN public.turma_disciplinas td ON td.turma_id=t.id AND td.escola_id=p_escola_id
+  JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=p_escola_id AND cm.ativo AND cm.curso_id=tu.curso_id AND cm.classe_id=tu.classe_id
+  JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_escola_id AND cc.ano_letivo_id=p_year AND cc.status='published'
+  JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=p_escola_id
+  LEFT JOIN public.turma_disciplinas_professores x ON x.escola_id=p_escola_id AND x.turma_id=t.id AND x.disciplina_id=cm.disciplina_id
+  CROSS JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM public.turma_disciplinas old JOIN public.curso_matriz m ON m.id=old.curso_matriz_id AND m.escola_id=p_escola_id
+    WHERE old.escola_id=p_escola_id AND old.turma_id=t.id AND m.disciplina_id=cm.disciplina_id AND old.id<>td.id) AS value) ambiguous
+  WHERE t.eligible AND coalesce(td.entra_no_horario,cm.entra_no_horario,true)
+  AND NOT EXISTS(SELECT 1 FROM versions v WHERE v.turma_id=t.id)
+
+ ), faculty AS MATERIALIZED (
+  SELECT pr.id,te.id teacher_id,te.nome_completo nome,te.turnos_disponiveis,te.carga_horaria_maxima,te.carga_lectiva_limite_minutos,w.tempos,w.minutos
+  FROM public.professores pr JOIN public.teachers te ON te.escola_id=pr.escola_id AND te.profile_id=pr.profile_id
+  JOIN public.profiles pf ON pf.user_id=pr.profile_id AND pf.deleted_at IS NULL
+  CROSS JOIN LATERAL public.teacher_weekly_load_internal(p_escola_id,p_year,pr.id) w
+  WHERE pr.escola_id=p_escola_id AND EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=pr.profile_id AND eu.papel='professor')
+ ), owner_links AS (
+  SELECT td.turma_id,cm.disciplina_id,td.professor_id FROM public.turma_disciplinas td
+  JOIN classes t ON t.id=td.turma_id JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id
+  WHERE td.escola_id=p_escola_id AND td.professor_id IS NOT NULL
+  UNION
+  SELECT x.turma_id,x.disciplina_id,x.professor_id FROM public.turma_disciplinas_professores x
+  JOIN classes t ON t.id=x.turma_id WHERE x.escola_id=p_escola_id AND x.professor_id IS NOT NULL
+ ), owners_by_subject AS MATERIALIZED (
+  SELECT turma_id,disciplina_id,array_agg(professor_id ORDER BY professor_id) ids FROM owner_links GROUP BY 1,2
+ ), reserved_rows AS MATERIALIZED (
+  SELECT q.turma_id,q.slot_id,q.disciplina_id,
+   ARRAY(SELECT DISTINCT id FROM unnest(coalesce(o.ids,ARRAY[]::uuid[])||ARRAY[q.professor_id]) id WHERE id IS NOT NULL ORDER BY id) professor_ids,
+   ARRAY(SELECT DISTINCT id FROM unnest(ARRAY(SELECT r.id FROM public.salas r WHERE r.escola_id=p_escola_id AND r.nome=t.sala)||ARRAY[q.sala_id]) id WHERE id IS NOT NULL ORDER BY id) room_ids
+  FROM public.quadro_horarios q JOIN versions v ON v.id=q.versao_id AND v.turma_id=q.turma_id
+  JOIN classes t ON t.id=q.turma_id LEFT JOIN owners_by_subject o ON o.turma_id=q.turma_id AND o.disciplina_id=q.disciplina_id
+  WHERE q.escola_id=p_escola_id
+ ), reservations AS (
+  SELECT r.turma_id,r.slot_id,r.disciplina_id,r.professor_ids[1] professor_id,r.room_ids[1] sala_id FROM reserved_rows r
+  UNION ALL
+  SELECT r.turma_id,r.slot_id,r.disciplina_id,p.id,NULL::uuid FROM reserved_rows r CROSS JOIN LATERAL unnest(r.professor_ids[2:]) p(id)
+  UNION ALL
+  SELECT r.turma_id,r.slot_id,r.disciplina_id,NULL::uuid,s.id FROM reserved_rows r CROSS JOIN LATERAL unnest(r.room_ids[2:]) s(id)
+ )
+ SELECT jsonb_build_object('ok',true,'yearId',p_year,
+ 'unknownTeacherLessons',(SELECT count(*) FROM reserved_rows WHERE cardinality(professor_ids)=0),
+ 'unknownRoomLessons',(SELECT count(*) FROM reserved_rows WHERE cardinality(room_ids)=0),
+ 'classes',(SELECT coalesce(jsonb_agg(to_jsonb(t)||jsonb_build_object('protected',EXISTS(SELECT 1 FROM versions v WHERE v.turma_id=t.id)) ORDER BY t.id),'[]') FROM classes t),
+ 'needs',(SELECT coalesce(jsonb_agg(to_jsonb(n) ORDER BY n.turma_id,n.disciplina_id),'[]') FROM needs n),
+ 'faculty',(SELECT coalesce(jsonb_agg(to_jsonb(f)||jsonb_build_object('skills',(SELECT coalesce(jsonb_agg(sk.disciplina_id ORDER BY sk.disciplina_id),'[]') FROM public.teacher_skills sk WHERE sk.escola_id=p_escola_id AND sk.teacher_id=f.teacher_id)) ORDER BY f.id),'[]') FROM faculty f),
+ 'slots',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',h.id,'day',h.dia_semana,'ordem',h.ordem,'start',h.inicio,'end',h.fim,'turno',h.turno_id,'is_intervalo',coalesce(h.is_intervalo,false)) ORDER BY h.dia_semana,h.ordem,h.id),'[]') FROM public.horario_slots h WHERE h.escola_id=p_escola_id),
+ 'rooms',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',r.id,'name',r.nome) ORDER BY r.id),'[]') FROM public.salas r WHERE r.escola_id=p_escola_id),
+ 'availability',(SELECT coalesce(jsonb_agg(jsonb_build_object('professor_id',a.professor_id,'dia_semana',a.dia_semana,'periodo_inicio',a.periodo_inicio,'periodo_fim',a.periodo_fim,'tipo',a.tipo) ORDER BY a.professor_id,a.dia_semana,a.periodo_inicio),'[]') FROM public.professor_disponibilidade a JOIN faculty f ON f.id=a.professor_id WHERE a.escola_id=p_escola_id),
+ 'occupied',(SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY q.turma_id,q.slot_id,q.professor_id,q.sala_id),'[]') FROM reservations q)
+ ) INTO v_result;
+ RETURN v_result;
+END $planning$;
+REVOKE ALL ON FUNCTION public.school_timetable_planning_snapshot_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.school_timetable_planning_snapshot_v1(uuid,uuid) TO authenticated;
+
 CREATE OR REPLACE FUNCTION klasse_private.school_operational_readiness_core(p_escola_id uuid, p_ano_letivo integer, p_include_resolution boolean)
  RETURNS jsonb
  LANGUAGE plpgsql

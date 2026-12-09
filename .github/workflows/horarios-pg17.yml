@@ -135,7 +135,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Testar contratos de horários
         working-directory: apps/web
-        run: node --test --import tsx tests/unit/horarios-operational-flow.spec.ts tests/unit/audit-timetable-independent-teachers.spec.ts
+        run: node --test --import tsx tests/unit/horarios-operational-flow.spec.ts tests/unit/audit-timetable-independent-teachers.spec.ts tests/unit/school-timetable-planning.spec.ts
       - name: Typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=4096
