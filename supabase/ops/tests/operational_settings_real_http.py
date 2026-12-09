@@ -23,9 +23,10 @@ def ok(res):
     assert 200<=res[0]<300,res
     return res[1]
 def deny(res):
-    assert 400<=res[0]<500 or res==(200,[]),res
+    # A missing RPC, malformed request or missing fixture is not an authorization success.
+    assert res==(200,[]) or (400<=res[0]<500 and isinstance(res[1],dict) and res[1].get("code") in ("42501","22023","23505")),res
 def actor(role, school):
-    email=f"fixture-{uuid.uuid4().hex}@example.invalid"
+    email=f"fixture-{uuid.uuid4().hex}@example.com"
     password=secrets.token_urlsafe(30)+"Aa!1"
     ok(http("/auth/v1/signup",anon,{"email":email,"password":password}))
     session=ok(http("/auth/v1/token?grant_type=password",anon,{"email":email,"password":password}))
