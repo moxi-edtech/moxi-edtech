@@ -13,7 +13,7 @@ VALUES(batch_id(895),'Língua Estrangeira','core'),(batch_id(896),'Língua Estra
 INSERT INTO public.classes(id,escola_id,curso_id,nome,ano_letivo_id)
 VALUES(batch_id(897),batch_id(1),batch_id(301),'Classe dois componentes',batch_id(31));
 INSERT INTO public.curso_curriculos(id,escola_id,curso_id,classe_id,ano_letivo_id,version,status)
-VALUES(batch_id(898),batch_id(1),batch_id(301),batch_id(897),1,'published');
+VALUES(batch_id(898),batch_id(1),batch_id(301),batch_id(897),batch_id(31),1,'published');
 INSERT INTO public.curso_matriz(id,escola_id,curso_id,classe_id,disciplina_id,curso_curriculo_id,preset_subject_id,carga_horaria,carga_horaria_semanal,obrigatoria,ativo,classificacao,periodos_ativos,entra_no_horario,avaliacao_mode,status_completude,conta_para_media_med)
 SELECT batch_id(v.id),batch_id(1),batch_id(301),batch_id(897),d.id,batch_id(898),batch_id(v.preset),v.carga,v.carga,true,true,'core',ARRAY[1,2,3],true,'inherit_school','completo',true
 FROM (VALUES(899,895,3,320),(900,896,4,321)) v(id,preset,carga,subject) JOIN public.disciplinas_catalogo d ON d.id=batch_id(v.subject) AND d.escola_id=batch_id(1);
@@ -167,7 +167,7 @@ DO $live_group$
 DECLARE v_published uuid; v_exits jsonb;
 BEGIN
  SELECT id INTO STRICT v_published FROM public.curso_curriculos WHERE escola_id=batch_id(1) AND classe_id=batch_id(890) AND status='published';
- SELECT jsonb_object_agg(disciplina_id::text,'core') INTO v_exits FROM public.curso_matriz
+ SELECT jsonb_object_agg(disciplina_id::text,'core'::text) INTO v_exits FROM public.curso_matriz
  WHERE curso_curriculo_id=v_published AND grupo_opcao_turma='escolha_teste';
  BEGIN
   PERFORM public.curriculo_atomic_edit_v1(batch_id(1),batch_id(31),batch_id(301),batch_id(890),NULL,v_published,NULL,NULL,NULL,NULL,NULL,'group',
