@@ -19,8 +19,8 @@ test("only the reviewed curriculum-assessment guard may change installation SQL"
 });
 
 test("allows only audited enrollment and historical evidence migrations", () => {
-  // 101 main approvals plus three exact PR #633 migrations.
-  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 104);
+  // 101 main approvals plus four exact PR #633 migrations.
+  assert.equal(LIFECYCLE_MIGRATION_ALLOWLIST.size, 105);
   assert.ok(LIFECYCLE_MIGRATION_ALLOWLIST.has("20280108000000_teacher_workload_advisory_only.sql"));
   assert.deepEqual(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"]), []);
   assert.match(checkFiscalAndSchemaScope(["supabase/migrations/20280108000000_teacher_workload_advisory_only.sql"], () => "SELECT 1;")[0] ?? "", /differs from reviewed SQL/);
@@ -761,7 +761,7 @@ test("Student access incremental migration is hash-pinned without weakening fisc
 });
 
 test("Operational settings and academic support are byte-pinned without fiscal exemptions",()=>{
-  for(const name of ["20280129000000_operational_school_settings.sql","20280130000000_academic_support_authority.sql","20280131000000_family_lookup_auth_schema_compatibility.sql"]){
+  for(const name of ["20280129000000_operational_school_settings.sql","20280130000000_academic_support_authority.sql","20280131000000_family_lookup_auth_schema_compatibility.sql","20280201000000_academic_support_http_conflict.sql"]){
     const path="supabase/migrations/"+name;
     const content=readFileSync(path,"utf8");
     assert.deepEqual(checkFiscalAndSchemaScope([path]),[]);
