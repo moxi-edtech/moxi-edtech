@@ -55,6 +55,62 @@ $equiv$;
 REVOKE ALL ON FUNCTION internal.language_transition_matrix_equivalent_v1(jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION internal.language_transition_matrix_equivalent_v1(jsonb,jsonb) TO klasse_curriculum_writer;
 
+-- Exact class coverage is checked against actual rows, not the subset visible
+-- to the execution role's RLS. Existing note/attendance writers share-lock
+-- matriculas; existing proof writers FK-lock the source matrix.
+CREATE FUNCTION internal.language_transition_lock_scope_v1(p_school uuid,p_course uuid,p_class uuid,p_year uuid,p_expected uuid,p_choices jsonb)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $scope$
+DECLARE n integer;
+BEGIN
+ IF public.safe_auth_uid() IS NULL OR public.klasse_auth_session_live() IS DISTINCT FROM true
+ OR p_school IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_school
+ OR public.curriculo_self_service_allowed_v1(p_school) IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.curso_curriculos c JOIN public.anos_letivos y ON y.id=c.ano_letivo_id AND y.escola_id=c.escola_id AND y.ativo
+  WHERE c.id=p_expected AND c.escola_id=p_school AND c.curso_id=p_course AND c.classe_id=p_class AND c.ano_letivo_id=p_year AND c.status='published')
+ THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
+ IF EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year
+   AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+   AND NOT coalesce(cc_security.allowed_turma(p_school,t.id,t.ano_letivo),false))
+ THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year ORDER BY t.id FOR UPDATE NOWAIT;
+ SELECT count(*) INTO n FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year
+ AND t.status_validacao='ativo' AND t.status_fecho='ABERTO';
+ IF n=0 OR n>100 OR n<>(SELECT count(*) FROM jsonb_object_keys(p_choices))
+ OR EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year
+ AND t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND (NOT (p_choices ? t.id::text) OR t.session_id IS DISTINCT FROM p_year))
+ THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_ALL_TURMAS_REQUIRED' USING ERRCODE='23514'; END IF;
+ PERFORM 1 FROM public.curso_matriz cm WHERE cm.escola_id=p_school AND cm.curso_curriculo_id=p_expected ORDER BY cm.id FOR UPDATE NOWAIT;
+ PERFORM 1 FROM public.matriculas m JOIN public.turmas t ON t.id=m.turma_id AND t.escola_id=m.escola_id
+ WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year
+ AND t.status_validacao='ativo' AND t.status_fecho='ABERTO' ORDER BY m.id FOR UPDATE OF m NOWAIT;
+ PERFORM 1 FROM public.turma_disciplinas td JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id
+ WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year ORDER BY td.id FOR UPDATE OF td NOWAIT;
+ RETURN n;
+END $scope$;
+REVOKE ALL ON FUNCTION internal.language_transition_lock_scope_v1(uuid,uuid,uuid,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION internal.language_transition_lock_scope_v1(uuid,uuid,uuid,uuid,uuid,jsonb) TO klasse_curriculum_writer;
+
+-- aulas has no FK to turma_disciplinas in the effective schema. Take a
+-- per-offering row lock, not a global table lock. Keep existing validation:
+-- missing legacy references are not changed by this guard. No data writes.
+CREATE FUNCTION internal.language_transition_lock_lesson_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $lesson$
+BEGIN
+ IF TG_OP='UPDATE' THEN
+  PERFORM 1 FROM public.turma_disciplinas td
+   WHERE (td.escola_id=OLD.escola_id AND td.id=OLD.turma_disciplina_id)
+      OR (td.escola_id=NEW.escola_id AND td.id=NEW.turma_disciplina_id)
+   ORDER BY td.id FOR KEY SHARE NOWAIT;
+ ELSE
+  PERFORM 1 FROM public.turma_disciplinas td WHERE td.escola_id=NEW.escola_id AND td.id=NEW.turma_disciplina_id FOR KEY SHARE NOWAIT;
+ END IF;
+ RETURN NEW;
+END $lesson$;
+REVOKE ALL ON FUNCTION internal.language_transition_lock_lesson_v1() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER a_00_language_transition_lesson_lock BEFORE INSERT OR UPDATE ON public.aulas
+ FOR EACH ROW EXECUTE FUNCTION internal.language_transition_lock_lesson_v1();
+
 -- Private, fixed, read-only evidence gate. It deliberately sees evidence hidden
 -- by end-user grade RLS; never returns individual records. Only the dedicated
 -- writer can call it. No client JWT flag, no write privilege to evidence tables.
@@ -113,6 +169,7 @@ BEGIN
  OR EXISTS(SELECT 1 FROM public.notas n JOIN public.avaliacoes a ON a.id=n.avaliacao_id AND a.escola_id=n.escola_id WHERE a.escola_id=p_school AND a.turma_disciplina_id=o.id)
  OR EXISTS(SELECT 1 FROM public.aulas x WHERE x.escola_id=p_school AND x.turma_disciplina_id=o.id)
  OR EXISTS(SELECT 1 FROM public.frequencias x WHERE x.escola_id=p_school AND x.curso_oferta_id=o.id)
+ OR EXISTS(SELECT 1 FROM public.frequencias x JOIN public.aulas a ON a.id=x.aula_id AND a.escola_id=x.escola_id WHERE x.escola_id=p_school AND a.turma_disciplina_id=o.id)
  OR EXISTS(SELECT 1 FROM public.planos_aula x WHERE x.escola_id=p_school AND x.turma_disciplina_id=o.id)
  OR EXISTS(SELECT 1 FROM public.provas_pedagogicas x WHERE x.escola_id=p_school AND x.curso_matriz_id=om.id)
  OR EXISTS(SELECT 1 FROM public.calendario_avaliacoes x WHERE x.escola_id=p_school AND x.turma_disciplina_id=o.id)
@@ -145,7 +202,8 @@ BEGIN
  THEN
   IF current_user<>'klasse_curriculum_writer'
    OR (to_jsonb(NEW)-'curso_matriz_id') IS DISTINCT FROM (to_jsonb(OLD)-'curso_matriz_id')
-   OR internal.language_transition_assert_pair_v1(OLD.escola_id,OLD.id,NEW.curso_matriz_id) IS DISTINCT FROM true
+  THEN RAISE EXCEPTION 'RAA_OFFERING_MODEL_IMMUTABLE' USING ERRCODE='23514'; END IF;
+  IF internal.language_transition_assert_pair_v1(OLD.escola_id,OLD.id,NEW.curso_matriz_id) IS DISTINCT FROM true
   THEN RAISE EXCEPTION 'RAA_OFFERING_MODEL_IMMUTABLE' USING ERRCODE='23514'; END IF;
  END IF;
  IF NEW.avaliacao_modelo_snapshot IS DISTINCT FROM OLD.avaliacao_modelo_snapshot
@@ -221,9 +279,10 @@ BEGIN
  OR p_school IS NULL OR public.current_tenant_escola_id() IS DISTINCT FROM p_school
  OR public.curriculo_self_service_allowed_v1(p_school) IS DISTINCT FROM true
  THEN RAISE EXCEPTION 'CURRICULO_FORBIDDEN' USING ERRCODE='42501'; END IF;
- IF p_course IS NULL OR p_class IS NULL OR p_year IS NULL OR p_expected IS NULL OR p_provisional IS NULL
+ IF p_course IS NULL OR p_class IS NULL OR p_year IS NULL OR p_expected IS NULL OR p_provisional IS DISTINCT FROM true
  OR jsonb_typeof(p_choices) IS DISTINCT FROM 'object'
- OR EXISTS(SELECT 1 FROM jsonb_each_text(p_choices) x WHERE x.key !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' OR x.value IS NULL OR x.value NOT IN ('en','fr'))
+ THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_INVALID' USING ERRCODE='22023'; END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_each_text(p_choices) x WHERE x.key !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' OR x.value IS NULL OR x.value NOT IN ('en','fr'))
  THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_INVALID' USING ERRCODE='22023'; END IF;
  IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'ACADEMIC_CONTEXT_RETRY' USING ERRCODE='40001'; END IF;
  PERFORM public.horario_assert_writer(p_school);
@@ -236,17 +295,17 @@ BEGIN
  OR EXISTS(SELECT 1 FROM public.curso_curriculos WHERE escola_id=p_school AND curso_id=p_course AND classe_id=p_class AND ano_letivo_id=p_year AND status='draft')
  OR EXISTS(SELECT 1 FROM public.curso_matriz WHERE escola_id=p_school AND curso_curriculo_id=p_expected AND ativo AND grupo_opcao_turma IS NOT NULL)
  THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
- PERFORM 1 FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year ORDER BY t.id FOR UPDATE;
- SELECT count(*) INTO v_total FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year AND t.status_validacao='ativo' AND t.status_fecho='ABERTO';
- IF v_total=0 OR v_total>100 OR v_total<>(SELECT count(*) FROM jsonb_object_keys(p_choices))
- OR EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year
-   AND t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND (NOT (p_choices ? t.id::text) OR t.session_id IS DISTINCT FROM p_year))
- THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_ALL_TURMAS_REQUIRED' USING ERRCODE='23514'; END IF;
+ v_total:=internal.language_transition_lock_scope_v1(p_school,p_course,p_class,p_year,p_expected,p_choices);
+ SELECT count(*) INTO v_count FROM public.turmas t WHERE t.escola_id=p_school AND t.curso_id=p_course AND t.classe_id=p_class AND t.ano_letivo_id=p_year AND t.status_validacao='ativo' AND t.status_fecho='ABERTO';
+ IF v_count<>v_total THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SCOPE_NOT_VISIBLE' USING ERRCODE='42501'; END IF;
  SELECT m.* INTO STRICT v_generic FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id AND d.escola_id=m.escola_id
  WHERE m.escola_id=p_school AND m.curso_curriculo_id=p_expected AND m.ativo AND d.nome_norm='lingua estrangeira';
  SELECT m.* INTO v_second FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id AND d.escola_id=m.escola_id
  WHERE m.escola_id=p_school AND m.curso_curriculo_id=p_expected AND m.ativo AND d.nome_norm='lingua estrangeira ii';
  v_dual:=FOUND;
+ IF (SELECT count(*) FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id AND d.escola_id=m.escola_id
+     WHERE m.escola_id=p_school AND m.curso_curriculo_id=p_expected AND m.ativo AND d.nome_norm='lingua estrangeira ii')>(CASE WHEN v_dual THEN 1 ELSE 0 END)
+ THEN RAISE EXCEPTION 'LANGUAGE_COMPONENT_MISMATCH' USING ERRCODE='23514'; END IF;
  IF v_dual AND EXISTS(SELECT 1 FROM jsonb_each_text(p_choices) x WHERE x.value<>'en')
  THEN RAISE EXCEPTION 'LANGUAGE_DUAL_COMPONENT_REVIEW_REQUIRED' USING ERRCODE='23514'; END IF;
  IF EXISTS(SELECT 1 FROM public.curso_matriz m JOIN public.disciplinas_catalogo d ON d.id=m.disciplina_id AND d.escola_id=m.escola_id
@@ -278,7 +337,7 @@ BEGIN
  SELECT version INTO STRICT v_version FROM public.curso_curriculos WHERE id=v_draft AND escola_id=p_school AND status='draft';
  DELETE FROM public.curso_matriz WHERE escola_id=p_school AND curso_curriculo_id=v_draft AND disciplina_id IN (v_generic.disciplina_id,v_second.disciplina_id);
  GET DIAGNOSTICS v_count=ROW_COUNT;
- IF v_count<>CASE WHEN v_dual THEN 2 ELSE 1 END THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
+ IF v_count<>(CASE WHEN v_dual THEN 2 ELSE 1 END) THEN RAISE EXCEPTION 'LANGUAGE_TRANSITION_SOURCE_CHANGED' USING ERRCODE='40001'; END IF;
  FOR v_lang IN SELECT unnest(ARRAY['en','fr']) LOOP
   v_old_id:=CASE WHEN v_dual AND v_lang='fr' THEN v_second.id ELSE v_generic.id END;
   v_target:=CASE WHEN v_lang='en' THEN v_en ELSE v_fr END;
