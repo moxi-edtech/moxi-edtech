@@ -20,10 +20,14 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json().catch(() => null);
-    const alunoIds = Array.isArray(body?.alunoIds) ? (body.alunoIds.filter(Boolean) as string[]) : [];
+    const alunoIds = Array.isArray(body?.alunoIds) ? [...new Set<string>(body.alunoIds.filter((id: unknown): id is string => typeof id === "string" && id.length > 0))] : [];
     const canal = (body?.canal || body?.metodoEnvio || "whatsapp") as string;
     const escolaIdRequest = (body?.escolaId || body?.escola_id || null) as string | null;
     const gerarCredenciais = body?.gerarCredenciais !== false;
+
+    if (!["whatsapp", "email", "print"].includes(canal) || (canal === "print" && !gerarCredenciais)) {
+      return NextResponse.json({ ok: false, error: "Seleccione um método de entrega válido." }, { status: 400 });
+    }
 
     if (alunoIds.length === 0) {
       return NextResponse.json({ ok: false, error: "Informe alunos para liberar" }, { status: 400 });
@@ -54,7 +58,10 @@ export async function POST(req: Request) {
       p_canal: canal || "whatsapp",
     });
 
-    if (rpcErr) return NextResponse.json({ ok: false, error: `Erro no banco de dados (RPC): ${rpcErr.message}` }, { status: 400 });
+    if (rpcErr) {
+      console.error("[student-access] request failed", { code: rpcErr.code, canal });
+      return NextResponse.json({ ok: false, error: "Não foi possível preparar a liberação de acesso." }, { status: rpcErr.code === "42501" ? 403 : 400 });
+    }
 
     const rows = Array.isArray(rpcRes) ? rpcRes : [];
     const alunoIdsLiberados = rows.map((row: any) => row.aluno_id).filter(Boolean);
@@ -94,6 +101,7 @@ export async function POST(req: Request) {
       login?: string | null;
       senha?: string | null;
       error?: string | null;
+      delivery_status: "queued" | "ready_to_print" | "email_accepted" | "delivery_failed" | "requires_password_reset" | "not_delivered";
     }> = [];
 
     let activationFailed = false;
@@ -105,6 +113,7 @@ export async function POST(req: Request) {
       let senha: string | null = null;
       let status = "queued";
       let error: string | null = null;
+      let deliveryStatus: (typeof detalhes)[number]["delivery_status"] = row.enfileirado && canal === "whatsapp" ? "queued" : "not_delivered";
 
       if (gerarCredenciais) {
         {
@@ -121,8 +130,15 @@ export async function POST(req: Request) {
             senha = (result as any)?.senha ?? null;
             status = (result as any)?.created ? "activated" : "already_activated";
 
-            // Enviar e-mail se houver
-            if (extra.email && login && senha) {
+            if (canal === "print") {
+              deliveryStatus = login && senha ? "ready_to_print" : "requires_password_reset";
+            }
+            // Only the selected email channel may send credentials.
+            if (canal === "email") {
+              deliveryStatus = !senha ? "requires_password_reset" : "delivery_failed";
+              if (!extra.email || !login || !senha) {
+                error = !senha ? "A conta já existe. Use Redefinir senha se necessário." : "E-mail do aluno ou encarregado indisponível.";
+              } else {
               try {
                 const mail = buildCredentialsEmail({
                   nome: extra.nome,
@@ -133,20 +149,27 @@ export async function POST(req: Request) {
                   loginUrl: process.env.NEXT_PUBLIC_APP_URL ? `${process.env.NEXT_PUBLIC_APP_URL}/login` : null
                 });
 
-                await sendMail({
+                const sent = await sendMail({
+                  idempotencyKey: `student-access:${row.request_id}:${row.aluno_id}`,
                   to: extra.email,
                   subject: mail.subject,
                   html: mail.html,
                   text: mail.text
                 });
-              } catch (mailErr) {
-                console.error("[Liberar Acesso Mail Error]:", mailErr);
+                deliveryStatus = sent.ok ? "email_accepted" : "delivery_failed";
+                if (!sent.ok) error = "Não foi possível enviar o e-mail. A conta foi liberada.";
+              } catch {
+                deliveryStatus = "delivery_failed";
+                error = "Não foi possível enviar o e-mail. A conta foi liberada.";
+              }
               }
             }
           } catch (activationError) {
             status = "activation_failed";
             activationFailed = true;
-            error = activationError instanceof Error ? activationError.message : "Falha ao ativar acesso";
+            deliveryStatus = "not_delivered";
+            console.error("[student-access] activation failed", { canal });
+            error = "Não foi possível concluir a liberação deste aluno.";
           }
         }
       }
@@ -156,17 +179,23 @@ export async function POST(req: Request) {
         status,
         request_id: row.request_id,
         nome: extra.nome,
-        codigo_ativacao: codigo,
+        codigo_ativacao: canal === "print" ? null : codigo,
         login,
         senha,
         error,
+        delivery_status: deliveryStatus,
       });
     }
 
+    const returned = new Set(detalhes.map(d => d.id));
+    for (const id of alunoIds) {
+      if (!returned.has(id)) detalhes.push({ id, status: "not_eligible", error: "Aluno indisponível para liberação ou já liberado.", delivery_status: "not_delivered" });
+    }
     const liberados = detalhes.filter((detalhe) => detalhe.status === "activated" || detalhe.status === "already_activated").length;
+    const partial = activationFailed || detalhes.some(d => d.status === "not_eligible" || ["delivery_failed", "requires_password_reset"].includes(d.delivery_status));
     return NextResponse.json(
-      { ok: !activationFailed, liberados, detalhes, ...(activationFailed ? { error: "Uma ou mais ativações falharam" } : {}) },
-      { status: activationFailed ? 502 : 200 }
+      { ok: !partial, liberados, detalhes, ...(partial ? { error: "Nem todos os acessos ou entregas foram concluídos. Consulte o resultado." } : {}) },
+      { status: partial ? 207 : 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
