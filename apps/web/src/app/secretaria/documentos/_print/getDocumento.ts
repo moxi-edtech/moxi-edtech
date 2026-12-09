@@ -79,6 +79,7 @@ export async function getDocumentoEmitido(
     .from("documentos_emitidos")
     .select("id, public_id, escola_id, aluno_id, mensalidade_id, tipo, created_at, dados_snapshot, numero_sequencial, hash_validacao, print_count, last_printed_at")
     .eq("id", docId)
+    .is("revoked_at", null)
     .single();
 
   if (error || !doc) {

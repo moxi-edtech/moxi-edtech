@@ -167,7 +167,7 @@ test("official document previews never open a native print dialog on mount", () 
   assert.match(trigger, /if \(autoPrint && !showManualButton\) return null/);
   assert.match(trigger, /onClick=\{\(\) => \{[\s\S]*?window\.print\(\)/);
   assert.match(trigger, /Imprimir documento/);
-  for (const path of ["app/secretaria/documentos/[docId]/cartao/print/page.tsx","app/secretaria/documentos/[docId]/frequencia/print/page.tsx","app/secretaria/documentos/[docId]/ficha/print/page.tsx","app/secretaria/documentos/[docId]/boletim-trimestral/print/page.tsx","app/secretaria/documentos/_print/ComprovanteMatriculaPrintDocument.tsx","app/secretaria/documentos/_print/DeclaracaoNotasPrintPage.tsx","app/aluno/documentos/[docId]/_final/FinalDocumentPrint.tsx"]) {
+  for (const path of ["app/secretaria/documentos/_print/CartaoEstudantePrintDocument.tsx","app/secretaria/documentos/_print/DeclaracaoFrequenciaPrintDocument.tsx","app/secretaria/documentos/_print/FichaInscricaoPrintDocument.tsx","app/secretaria/documentos/[docId]/boletim-trimestral/print/page.tsx","app/secretaria/documentos/_print/ComprovanteMatriculaPrintDocument.tsx","app/secretaria/documentos/_print/DeclaracaoNotasPrintPage.tsx","app/aluno/documentos/[docId]/_final/FinalDocumentPrint.tsx"]) {
     assert.match(src(path), /<PrintTrigger autoPrint=\{false\} \/>/, path);
   }
   assert.match(src("app/secretaria/documentos/_print/ReciboPrintDocument.tsx"), /<PrintTrigger showManualButton \/>/);

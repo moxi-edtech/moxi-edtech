@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { rgb } from "pdf-lib";
 import type { Database } from "~types/supabase";
 import { createInstitutionalPdf, detectImageFormat, fetchImageBytes } from "@/lib/pdf/documentTemplate";
-import { buildSignatureLine, createQrImage } from "@/lib/pdf/qr";
+import { buildSignatureLine, drawValidationQr } from "@/lib/pdf/qr";
 import { drawTable, type Column } from "@/lib/pdf/table";
 import { renderNominalA4, type NominalA4Row } from "@/lib/documentos/nominalA4";
 import { LISTA_NOMINAL_MODES, classifyMatricula, resumoExclusoes, type ListaNominalMode } from "@/lib/documentos/listaNominalPolicy";
@@ -605,7 +605,6 @@ export async function renderListaNominalPdfBuffer({
       });
 
       if (verificationUrl) {
-        const qrImage = await createQrImage(pdfDoc, verificationUrl);
         const qrX = width - margin - qrSize - 10;
         const qrY = Math.max(cursorY - qrSize - 15, margin + 40);
         
@@ -620,12 +619,7 @@ export async function renderListaNominalPdfBuffer({
           color: rgb(0.98, 0.98, 0.98),
         });
 
-        currentPage.drawImage(qrImage, {
-          x: qrX,
-          y: qrY + 5,
-          width: qrSize,
-          height: qrSize,
-        });
+        drawValidationQr(currentPage, verificationUrl, qrX, qrY + 5, qrSize);
 
         currentPage.drawText("AUTENTICIDADE DIGITAL", {
           x: margin + 10,

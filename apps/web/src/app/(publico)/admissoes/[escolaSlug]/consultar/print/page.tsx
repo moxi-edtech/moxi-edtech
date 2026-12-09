@@ -1,3 +1,6 @@
+import { cookies } from "next/headers";
+import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
+import { ADMISSION_PRINT_COOKIE, verifyAdmissionPrintGrant } from "@/lib/admissoes/print-access";
 import QRCode from "@/components/ui/DocumentQRCode";
 import PrintTrigger from "@/app/secretaria/documentos/_print/PrintTrigger";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
@@ -7,8 +10,12 @@ import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
 
 export const dynamic = "force-dynamic";
 
-async function getDocumentoPublico(docId: string) {
+async function getDocumentoPublico(docId: string, escolaSlug: string) {
+  const grant = verifyAdmissionPrintGrant((await cookies()).get(ADMISSION_PRINT_COOKIE)?.value, docId);
+  if (!grant) return { error: "Consulte novamente a sua matrícula para imprimir o comprovativo." };
   const supabase = supabaseServerRole();
+  const { escolaId } = await resolveEscolaParam(supabase, escolaSlug);
+  if (!escolaId || escolaId !== grant.escolaId) return { error: "Documento não disponível." };
   const { data: doc, error } = await supabase
     .from("documentos_emitidos")
     .select(`
@@ -27,6 +34,10 @@ async function getDocumentoPublico(docId: string) {
       )
     `)
     .eq("id", docId)
+    .eq("escola_id", grant.escolaId)
+    .eq("aluno_id", grant.alunoId)
+    .eq("tipo", "comprovante_matricula")
+    .is("revoked_at", null)
     .single();
 
   if (error || !doc) return { error: "Documento não encontrado" };
@@ -45,7 +56,8 @@ export default async function PublicComprovantePrintPage(props: {
   const { docId } = await props.searchParams;
   if (!docId) return <div className="p-8">Documento não especificado.</div>;
 
-  const data = await getDocumentoPublico(docId);
+  const { escolaSlug } = await props.params;
+  const data = await getDocumentoPublico(docId, escolaSlug);
 
   if ("error" in data) {
     return <div className="p-8">{data.error}</div>;
@@ -71,7 +83,7 @@ export default async function PublicComprovantePrintPage(props: {
 
   return (
     <div className={`min-h-screen ${styles.printRoot} font-serif text-slate-900 bg-white`}>
-      <PrintTrigger />
+      <PrintTrigger autoPrint={false} />
       <div className={`${styles.sheet} mx-auto`}>
         <div className="space-y-8">
           <header className="text-center space-y-2 border-b border-slate-200 pb-6">
