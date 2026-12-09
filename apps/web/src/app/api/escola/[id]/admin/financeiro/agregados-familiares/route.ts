@@ -51,6 +51,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const cursor = paramsQuery.get("cursor");
   const studentId = paramsQuery.get("aluno_id");
   const q = (paramsQuery.get("q") ?? "").trim().slice(0,100);
+  const searchBy = paramsQuery.get("search_by") ?? "aluno";
+  if (!["aluno", "encarregado", "telefone"].includes(searchBy)) return NextResponse.json({ok:false,error:"Tipo de pesquisa inválido."},{status:400});
   if (!["groups","students","suggestions"].includes(view) || (cursor && !z.string().uuid().safeParse(cursor).success) || (view==="suggestions" && !z.string().uuid().safeParse(studentId).success)) {
     return NextResponse.json({ok:false,error:"Pesquisa inválida."},{status:400});
   }
@@ -59,7 +61,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (view === "students") {
       let query = supabase.from("alunos").select("id, nome, nome_completo, encarregado_nome, encarregado_telefone, responsavel_nome, responsavel_contato, responsavel, telefone_responsavel").eq("escola_id", escolaId).is("deleted_at",null).order("id").limit(51);
       if (cursor) query = query.gt("id",cursor);
-      if (q) query = query.ilike("nome", "%" + q.replace(/[\\%_]/g, "\\$&") + "%");
+      if (q) query = query.ilike(searchBy === "encarregado" ? "encarregado_nome" : searchBy === "telefone" ? "encarregado_telefone" : "nome", "%" + q.replace(/[\\%_]/g, "\\if (q) query = query.ilike("nome", "%" + q.replace(/[\\%_]/g, "\\$&") + "%");") + "%");
       const {data,error: pageError}=await query;
       if (pageError) throw pageError;
       const rows=data??[];
