@@ -321,7 +321,7 @@ assert sql(f"select count(*) from public.escola_users where user_id='{itarget}'"
 print("PASS authenticated recovery: no restored authority, fresh session required locally, other school preserved")
 sql(f"delete from auth.sessions where user_id='{itarget}'")
 code,res=rpc("klasse_identity_preview",bt,other)
-assert code==200 and res["candidate_allowed"] is False,(code,res)
+assert code==403 and res.get("message")=="SESSION_REVOKED",(code,res)
 assert sql(f"select count(*) from klasse_identity.authority_events where school_id='{ia}'")=="4"
 # Existing canonical service writer refuses to delete or rewrite a managed
 # membership before lifecycle cutover. No shadow grant is used as permission.
