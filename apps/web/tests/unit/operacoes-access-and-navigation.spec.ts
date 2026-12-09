@@ -191,7 +191,7 @@ test("rotas da Secretaria não assumem indevidamente o sidebar de Operações", 
   assert.equal(isOperationsPortalPath("/escola/demo/admin/operacoes-academicas"), false);
   assert.equal(isOperationsPortalPath("/escola/demo/operacoes-malformadas"), false);
   const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /resolvePortalNavigationRole\(safePathname, inferredRole, directionScope, userScope\)/);
+  assert.match(shell, /resolvePortalNavigationRole\(safePathname, inferredRole, directionScope, presentationActor\)/);
   assert.doesNotMatch(shell, /safePathname\.includes\("\/operacoes"\)/);
 });
 
