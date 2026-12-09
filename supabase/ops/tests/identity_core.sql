@@ -167,6 +167,11 @@ SELECT public.test_assert((SELECT replaced_assignment_id=(SELECT id FROM klasse_
 SET ROLE klasse_identity_executor;
 DO $$ BEGIN
  BEGIN
+  UPDATE klasse_identity.membership_state SET state='suspended',changed_at=clock_timestamp()
+   WHERE membership_id=public.test_id(102);
+  RAISE EXCEPTION 'executor suspended membership without revoking authority';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
   INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_until,created_by,operation_id)
    VALUES(public.test_id(102),'finance','school',now()+interval '10 minutes',public.test_id(1),public.test_id(1010));
   RAISE EXCEPTION 'executor accepted role without delegation';
@@ -184,4 +189,23 @@ DO $$ BEGIN
 END $$;
 RESET ROLE;
 SELECT public.test_assert(NOT EXISTS(SELECT 1 FROM klasse_identity.role_capabilities WHERE role_code='finance' AND capability='payments.validate'),'approval not seeded before segregation');
+-- Even after all authority has been revoked, RLS independently requires
+-- delegation for every role affected by the transition. Roll back the setup.
+BEGIN;
+INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_until,created_by,operation_id)
+ VALUES(public.test_id(102),'finance','school',clock_timestamp()+interval '1 hour',public.test_id(1),public.test_id(1013));
+DO $$ DECLARE changed timestamptz:=clock_timestamp(); BEGIN
+ UPDATE klasse_identity.assignments SET revoked_at=changed
+  WHERE membership_id=public.test_id(102) AND revoked_at IS NULL AND superseded_at IS NULL;
+ UPDATE klasse_identity.delegations SET revoked_at=changed
+  WHERE membership_id=public.test_id(102) AND revoked_at IS NULL;
+ EXECUTE 'SET LOCAL ROLE klasse_identity_executor';
+ BEGIN
+  UPDATE klasse_identity.membership_state SET state='closed',changed_at=changed
+   WHERE membership_id=public.test_id(102);
+  RAISE EXCEPTION 'executor closed membership without all required delegations';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ EXECUTE 'RESET ROLE';
+END $$;
+ROLLBACK;
 SELECT 'PASS identity core: global catalogs, multi-role, live scopes, delegation, tenants, revocation and grants';

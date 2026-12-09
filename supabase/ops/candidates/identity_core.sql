@@ -248,6 +248,31 @@ RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path='' AS $$
     AND (p_until IS NULL OR (p_until>clock_timestamp() AND p_until<=d.valid_until)))
 $$;
 
+-- Table-level fence for the final suspension step, independently of the
+-- writer's preflight. All live/future authority must already be revoked in
+-- this command, and the actor must still be able to revoke every affected role.
+-- VOLATILE observes the preceding revocations in the same transaction.
+CREATE FUNCTION klasse_identity.can_finish_suspension(p_target_member uuid,p_changed_at timestamptz)
+RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path='' AS $$
+ WITH affected AS MATERIALIZED (
+   SELECT a.role_code FROM klasse_identity.assignments a
+   WHERE a.membership_id=p_target_member AND a.revoked_at=p_changed_at
+     AND a.superseded_at IS NULL AND (a.valid_until IS NULL OR a.valid_until>p_changed_at)
+   UNION
+   SELECT d.role_code FROM klasse_identity.delegations d
+   WHERE d.membership_id=p_target_member AND d.revoked_at=p_changed_at AND d.valid_until>p_changed_at
+ )
+ SELECT klasse_identity.write_school(p_target_member) IS NOT NULL
+   AND p_changed_at>=statement_timestamp() AND p_changed_at<=clock_timestamp()
+   AND EXISTS(SELECT 1 FROM affected)
+   AND NOT EXISTS(SELECT 1 FROM affected a WHERE NOT klasse_identity.can_delegate(p_target_member,a.role_code,NULL))
+   AND NOT EXISTS(SELECT 1 FROM klasse_identity.assignments a
+     WHERE a.membership_id=p_target_member AND a.revoked_at IS NULL AND a.superseded_at IS NULL
+       AND (a.valid_until IS NULL OR a.valid_until>clock_timestamp()))
+   AND NOT EXISTS(SELECT 1 FROM klasse_identity.delegations d
+     WHERE d.membership_id=p_target_member AND d.revoked_at IS NULL AND d.valid_until>clock_timestamp())
+$$;
+
 -- Serializes authority changes in a school; business mutations must evaluate
 -- authority inside their own transaction at eventual domain cutover.
 CREATE FUNCTION klasse_identity.change_authority(p_school uuid,p_target uuid,p_action text,
@@ -349,6 +374,7 @@ GRANT UPDATE (revoked_at) ON klasse_identity.delegations TO klasse_identity_exec
 GRANT UPDATE (state,changed_at) ON klasse_identity.membership_state TO klasse_identity_executor;
 GRANT USAGE ON SEQUENCE klasse_identity.authority_events_id_seq TO klasse_identity_executor;
 GRANT EXECUTE ON FUNCTION klasse_identity.actor_uid(),klasse_identity.live_member(uuid),klasse_identity.lock_members(uuid,uuid),klasse_identity.write_school(uuid),klasse_identity.can_delegate(uuid,text,timestamptz) TO klasse_identity_executor;
+GRANT EXECUTE ON FUNCTION klasse_identity.can_finish_suspension(uuid,timestamptz) TO klasse_identity_executor;
 CREATE POLICY executor_roles_read ON klasse_identity.roles FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_memberships_read ON klasse_identity.membership_state FOR SELECT TO klasse_identity_executor USING(true);
 CREATE POLICY executor_assignments_read ON klasse_identity.assignments FOR SELECT TO klasse_identity_executor USING(true);
@@ -367,7 +393,7 @@ CREATE POLICY executor_delegations_revoke ON klasse_identity.delegations FOR UPD
  WITH CHECK(klasse_identity.can_delegate(membership_id,role_code,NULL) AND revoked_at IS NOT NULL);
 CREATE POLICY executor_memberships_suspend ON klasse_identity.membership_state FOR UPDATE TO klasse_identity_executor
  USING(klasse_identity.write_school(membership_id) IS NOT NULL AND state='active')
- WITH CHECK(klasse_identity.write_school(membership_id) IS NOT NULL AND state IN ('suspended','closed'));
+ WITH CHECK(state IN ('suspended','closed') AND klasse_identity.can_finish_suspension(membership_id,changed_at));
 CREATE POLICY executor_events_append ON klasse_identity.authority_events FOR INSERT TO klasse_identity_executor
  WITH CHECK(actor_id=klasse_identity.actor_uid() AND school_id=klasse_identity.write_school(membership_id));
 -- Set callable ACL while the installer still owns the function. ALTER

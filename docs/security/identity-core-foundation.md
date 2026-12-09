@@ -97,3 +97,19 @@ DDL não aplicado: implementar a base não constitui autorização de produção
 - O executor restrito não recebe grants directos no schema auth: helper privado read-only actor_uid deriva auth.uid() do request. O instalador recebe SET temporário apenas para ALTER OWNER, sem INHERIT; o SET é removido antes do COMMIT. ACL de chamada é estabelecida antes de transferir ownership. O workflow HTTP anterior falhou por ausência de SET ROLE; correção validada em PG17 descartável, novo workflow HTTP ainda pendente.
 - Escopo de docência verifica a mesma sessão académica, currículo publicado/activo, disciplina não nula, identidade docente não ambígua e ausência de oferta concorrente da mesma disciplina/turma. Direcção de turma exige ano activo/não arquivado e sessão compatível, conforme #610. Não introduzir autorização por espelho. Testes novos negam duplicidade de professor, disciplina concorrente, sessão divergente e ano arquivado.
 - Os dois escritores de staff candidatos usam o lock por escola do Identity Core quando o schema está presente. O lifecycle legado recusa explicitamente alterar, activar ou apagar memberships geridos até existir integração definitiva. Isto é uma fence de transição, não conclusão do lifecycle multi-institucional: adaptação do provisionamento, reactivação explícita, audit retention e cutover de RLS continuam bloqueadores. Sem backfill hosted.
+
+### Revisão da fence de suspensão
+
+A policy de transição do membership agora exige revogação completa das atribuições
+e delegações válidas/futuras, marcada no comando actual, e delegação ainda viva
+do actor para cada papel afectado. A função privada `can_finish_suspension` é
+VOLATILE para observar as revogações anteriores da mesma transacção. Mantém o
+executor sem ownership das tabelas, sem acesso API directo e sem nova atribuição.
+
+Uma regressão dirigida reproduziu, no candidato anterior, UPDATE directo pelo
+executor que suspendia o membership sem revogar autoridade. Esse caminho exige
+assumir o executor (indisponível a authenticated/service_role); é uma lacuna da
+defesa independente RLS, não prova de exploração através da API pública. O teste
+agora é negado pela policy. Outro teste nega fecho sem delegação integral mesmo
+com todas as atribuições revogadas. O writer autorizado, a idempotência e o teste
+concorrente de expiração continuam cobertos. Não há alteração hosted.
