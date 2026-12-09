@@ -10,6 +10,7 @@ const bodySchema = z.object({
   confirmado: z.literal(true),
   agregado_id: z.string().uuid().optional(),
   aluno_id: z.string().uuid().optional(),
+  alunos_ids: z.array(z.string().uuid()).min(1).max(13).refine(ids=>new Set(ids).size===ids.length).optional(),
   nome: z.string().trim().min(2).max(160).optional(),
   telefone: z.string().trim().max(40).optional().nullable(),
 });
@@ -92,16 +93,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { supabase, escolaId, error } = await context(id);
   if (error || !escolaId) return error;
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success || !parsed.data.aluno_id) return NextResponse.json({ ok: false, error: "Aluno obrigatório." }, { status: 400 });
-  const { data, error: mutationError } = await (supabase as any).rpc("klasse_alterar_agregado_v1", {
-    p_escola_id: escolaId, p_aluno_id: parsed.data.aluno_id,
+  if (!parsed.success || (!parsed.data.aluno_id && !parsed.data.alunos_ids) || (parsed.data.aluno_id && parsed.data.alunos_ids)) return NextResponse.json({ ok: false, error: "Seleccione os alunos e confirme a família." }, { status: 400 });
+  const ids = parsed.data.alunos_ids ?? [parsed.data.aluno_id!];
+  const { data, error: mutationError } = await (supabase as any).rpc("klasse_associar_agregado_lote_v1", {
+    p_escola_id: escolaId, p_alunos: ids,
     p_agregado_id: parsed.data.agregado_id ?? null, p_confirmado: parsed.data.confirmado,
     p_nome: parsed.data.nome ?? null, p_telefone: parsed.data.telefone ?? null,
   });
   if (mutationError) {
     console.error("family association failed", mutationError);
+    if (mutationError.code === "PGRST202" || mutationError.code === "42883") return NextResponse.json({ok:false,error:"A associação familiar está temporariamente indisponível. Nenhuma alteração foi guardada."},{status:503});
     const status = mutationError.code === "42501" ? 403 : mutationError.code === "23505" ? 409 : mutationError.code === "22023" ? 400 : 500;
-    return NextResponse.json({ ok: false, error: status === 409 ? "Este aluno já pertence a um agregado familiar." : status === 400 ? "Confirme os dados da família." : "Não foi possível associar o aluno." }, { status });
+    return NextResponse.json({ ok: false, error: status === 409 ? "Este aluno já pertence a um agregado familiar." : status === 403 ? "Não tem autorização para associar alunos nesta escola." : status === 400 ? "Confirme os dados da família e se todos os alunos continuam disponíveis." : "Não foi possível associar o aluno." }, { status });
   }
   return NextResponse.json(data);
 }
