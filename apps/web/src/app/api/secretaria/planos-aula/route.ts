@@ -29,7 +29,11 @@ export async function GET(req: Request) {
   if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
   if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 });
   if (authz?.error) return authz.error;
-  const { data, error } = await supabase.from("planos_aula").select("id, data, status, tema, objetivos, returned_reason, professor_id, turma_disciplina_id, created_at, updated_at").eq("escola_id", escolaId).in("status", new URL(req.url).searchParams.get("pending") === "1" ? ["enviado"] : ["enviado", "devolvido"]).order("updated_at", { ascending: false }).limit(100);
+  const requestId = new URL(req.url).searchParams.get("requestId");
+  if (requestId && !z.string().uuid().safeParse(requestId).success) return NextResponse.json({ ok: false, error: "Pedido inválido." }, { status: 400 });
+  let list = supabase.from("planos_aula").select("id, data, status, tema, objetivos, returned_reason, professor_id, turma_disciplina_id, created_at, updated_at").eq("escola_id", escolaId).in("status", new URL(req.url).searchParams.get("pending") === "1" ? ["enviado"] : ["enviado", "devolvido"]);
+  if (requestId) list = list.eq("id", requestId);
+  const { data, error } = await list.order("updated_at", { ascending: false }).limit(100);
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true, items: data ?? [] });
 }
