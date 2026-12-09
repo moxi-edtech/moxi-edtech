@@ -85,6 +85,7 @@ export default function FinanceiroConfiguracoesPage() {
   const [familyPhone, setFamilyPhone] = useState("");
   const [familyGroupId, setFamilyGroupId] = useState("");
   const [familyStudentId, setFamilyStudentId] = useState("");
+  const [selectedSiblings, setSelectedSiblings] = useState<string[]>([]);
   const [familySaving, setFamilySaving] = useState(false);
   const [familyFeedback, setFamilyFeedback] = useState<string | null>(null);
 
@@ -154,7 +155,7 @@ export default function FinanceiroConfiguracoesPage() {
   },[familyModal,escolaParam,familySearch,familyCursors,familySearchBy,familyLookupRetry]);
 
   useEffect(() => {
-    setFamilySuggestions([]);setSuggestionLoading(false);setSuggestionError("");
+    setFamilySuggestions([]);setSelectedSiblings([]);setFamilyConfirmed(false);setSuggestionLoading(false);setSuggestionError("");
     if(!familyModal||!escolaParam||!familyStudentId)return;
     const controller=new AbortController();
     setSuggestionLoading(true);
@@ -173,7 +174,7 @@ export default function FinanceiroConfiguracoesPage() {
       const response = await fetch(`/api/escola/${escolaParam}/admin/financeiro/agregados-familiares`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmado: familyConfirmed, agregado_id: familyGroupId || undefined, aluno_id: familyStudentId, nome: familyGroupId ? undefined : familyName.trim(), telefone: familyPhone || null }),
+        body: JSON.stringify({ confirmado: familyConfirmed, agregado_id: familyGroupId || undefined, alunos_ids: [familyStudentId, ...selectedSiblings], nome: familyGroupId ? undefined : familyName.trim(), telefone: familyPhone || null }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Falha ao associar aluno.");
@@ -182,9 +183,8 @@ export default function FinanceiroConfiguracoesPage() {
       setFamilyStudentId("");
       setFamilyConfirmed(false);
       setFamilyModal(false);
-      const applied = Number(json.aplicacao?.mensalidades_atualizadas ?? 0);
-      setFamilyFeedback(applied > 0 ? `${applied} mensalidade(s) pendente(s) recalculada(s).` : "Associação guardada; não havia mensalidades pendentes para recalcular.");
-      success("Aluno associado ao agregado familiar.");
+      setFamilyFeedback(`${json.alunos_confirmados ?? 1} aluno(s) associado(s). O motor financeiro preserva os documentos e pagamentos já registados.`);
+      success("Agregado familiar guardado.");
       await loadFamilyGroups().catch(() => setFamilyError("Associação guardada. Não foi possível actualizar a lista; tente carregar novamente."));
     } catch (familyError) {
       error(familyError instanceof Error ? familyError.message : "Não foi possível associar o aluno.");
@@ -413,9 +413,9 @@ export default function FinanceiroConfiguracoesPage() {
             </div>
             {familyError && <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-600"><p>{familyError}</p><button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={() => void loadFamilyGroups().catch(err => setFamilyError(err instanceof Error ? err.message : "Não foi possível carregar as famílias."))}>Tentar novamente</button></div>}
             <button type="button" disabled={!!familyError || familySaving} onClick={()=>{setFamilyGroupId("");setFamilyStudentId("");setFamilyName("");setFamilyPhone("");setFamilyConfirmed(false);setFamilyQuery("");setFamilySearch("");setFamilySearchBy("aluno");setFamilyCursors([null]);setFamilyModal(true);}} className="mt-4 rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-amber-900 disabled:opacity-50">Associar aluno</button>
-            <ModalShell open={familyModal} title="Associar aluno à família" onClose={()=>{if(!familySaving)setFamilyModal(false);}} mobileFullscreen>
+            <ModalShell open={familyModal} title="Constituir agregado familiar" onClose={()=>{if(!familySaving)setFamilyModal(false);}} mobileFullscreen>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <select aria-label="Família" value={familyGroupId} onChange={(e) => {setFamilyGroupId(e.target.value);setFamilyConfirmed(false);}} className="rounded-xl border-border text-sm">
+              <select aria-label="Família" value={familyGroupId} onChange={(e) => {setFamilyGroupId(e.target.value);setSelectedSiblings([]);setFamilyConfirmed(false);}} className="rounded-xl border-border text-sm">
                 <option value="">Novo agregado familiar</option>
                 {familyGroups.map((group) => <option key={group.id} value={group.id}>{group.nome}</option>)}
               </select>
@@ -450,17 +450,18 @@ export default function FinanceiroConfiguracoesPage() {
                   const group = familyGroups.find(item => item.financeiro_agregados_membros?.some(member => member.aluno_id === suggestion.aluno_id));
                   return <div key={suggestion.aluno_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
                     <div><p className="text-sm font-medium">{suggestion.nome}</p><p className="text-xs text-muted-foreground">{suggestion.reason}{group ? " · " + group.nome : " · Sem agregado"}</p></div>
-                    {group && <button type="button" disabled={familySaving} className="rounded-xl border border-border px-3 py-2 text-xs font-medium" onClick={()=>{setFamilyGroupId(group.id);setFamilyConfirmed(false);}}>Seleccionar família</button>}
+                    {!group && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selectedSiblings.includes(suggestion.aluno_id)} disabled={familySaving} onChange={e=>{setSelectedSiblings(current=>e.target.checked?[...current,suggestion.aluno_id]:current.filter(id=>id!==suggestion.aluno_id));setFamilyConfirmed(false);}} /> Incluir</label>}
+                    {group && <button type="button" disabled={familySaving} className="rounded-xl border border-border px-3 py-2 text-xs font-medium" onClick={()=>{setFamilyGroupId(group.id);setSelectedSiblings([]);setFamilyConfirmed(false);}}>Seleccionar família</button>}
                   </div>;
                 })}
               </div>
             )}
             <label className="mt-4 flex items-start gap-2 text-sm">
               <input type="checkbox" checked={familyConfirmed} disabled={familySaving || !familyStudentId} onChange={e=>setFamilyConfirmed(e.target.checked)} className="mt-1"/>
-              Confirmo que o aluno pertence a esta família. A associação poderá recalcular as propinas.
+              Confirmo que os {1+selectedSiblings.length} aluno(s) seleccionados pertencem a esta família. A associação poderá recalcular as propinas.
             </label>
             <button type="button" onClick={() => void handleFamilySave()} disabled={familySaving || !familyConfirmed || !familyStudentId || (!familyGroupId && !familyName.trim())} className="mt-4 rounded-xl bg-amber px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50">
-              {familySaving ? "A associar..." : "Associar aluno ao agregado"}
+              {familySaving ? "A associar..." : "Confirmar agregado familiar"}
             </button></ModalShell>
             {familyFeedback ? <p className="mt-3 text-xs font-semibold text-emerald-700">{familyFeedback}</p> : null}
             <div className="mt-5 grid gap-3 md:grid-cols-2">
