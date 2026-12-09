@@ -37,7 +37,7 @@ type Action="submeter"|"aprovar"|"devolver"|"arquivar"|"duplicar";
 type ConfirmAction=Action|"finalizar";
 class ProvaResponseError extends Error{constructor(message:string,readonly status:number){super(message);}}
 async function response(r:Response){const b=await r.json();if(!r.ok)throw new ProvaResponseError(b.error||"Não foi possível concluir a operação.",r.status);return b;}
-export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=false,onDismiss,initialReview=false}:{escolaId:string;printOnly?:boolean;teacherWizard?:boolean;onDismiss?:()=>void;initialReview?:boolean}){
+export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=false,onDismiss,initialReview=false,requestId}:{escolaId:string;printOnly?:boolean;teacherWizard?:boolean;onDismiss?:()=>void;initialReview?:boolean;requestId?:string}){
  const endpoint="/api/escola/"+encodeURIComponent(escolaId)+"/provas";
  const [tab,setTab]=useState<"provas"|"calendario"|"historico">("provas");
  const [calendarVisited,setCalendarVisited]=useState(false);
@@ -143,7 +143,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  useEffect(()=>{
   if(tab==="calendario")return;
   const c=new AbortController();setLoading(true);setListError("");
-  fetch(endpoint+"?offset="+offset+(printOnly?"&aprovadas=1":"")+(tab==="historico"?"&estado=arquivada":tab==="provas"&&canHistory?"&ativas=1":"")+(Object.keys(filters).length?"&"+new URLSearchParams(filters).toString():""),{cache:"no-store",signal:c.signal}).then(response).then(b=>{if(!c.signal.aborted){setRows(b.provas);setSchool(b.escola);setPermissions(printOnly?{...b.permissions,author:false,admin:false}:b.permissions);}}).catch(e=>{if(!c.signal.aborted)setListError(e.message);}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
+  fetch(endpoint+"?offset="+offset+(requestId?"&requestId="+encodeURIComponent(requestId):"")+(printOnly?"&aprovadas=1":"")+(tab==="historico"?"&estado=arquivada":tab==="provas"&&canHistory?"&ativas=1":"")+(Object.keys(filters).length?"&"+new URLSearchParams(filters).toString():""),{cache:"no-store",signal:c.signal}).then(response).then(b=>{if(!c.signal.aborted){setRows(b.provas);setSchool(b.escola);setPermissions(printOnly?{...b.permissions,author:false,admin:false}:b.permissions);}}).catch(e=>{if(!c.signal.aborted)setListError(e.message);}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
   return()=>c.abort();
  },[endpoint,offset,revision,printOnly,filters,tab,canHistory]);
  useEffect(()=>()=>request.current?.abort(),[endpoint]);
