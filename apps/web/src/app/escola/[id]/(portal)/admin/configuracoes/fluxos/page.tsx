@@ -360,10 +360,10 @@ export default function FluxosConfiguracaoPage() {
     <>
       <ConfigSystemShell
         escolaId={escolaParam ?? ""}
-        title="Fluxos de Trabalho"
-        subtitle="Use o mesmo ano letivo operacional em notas, admissões, calendário e matrícula."
+        title="Fluxos"
+        subtitle=""
         menuItems={menuItems}
-        showInternalMenu={false}
+        showInternalMenu={false} compact
         embedded
         backHref={base}
         prevHref={`${base}/financeiro`}
@@ -373,20 +373,14 @@ export default function FluxosConfiguracaoPage() {
         saveDisabled={saving}
         testHref={`${base}/sandbox`} // Botão "Testar" Dourado
       >
-        <div className="mb-6 rounded-xl border border-blue-100 bg-blue-50/60 p-5">
+        <div className="mb-3 border-b border-border pb-3">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-blue-600">Contexto operacional único</p>
-              <h3 className="mt-1 text-sm font-bold text-foreground">
-                Ano letivo usado pelos fluxos: {anoLetivoAdmissoesLabel}
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                O modo automático acompanha o ano letivo ativo. A mesma referência deve alimentar admissões, calendário, turmas, notas e matrícula.
-              </p>
+              <p className="text-sm font-medium text-foreground">Ano lectivo dos fluxos: {anoLetivoAdmissoesLabel}</p>
             </div>
             <Link
               href={buildPortalHref(escolaParam, "/admin/operacoes-academicas/wizard")}
-              className="inline-flex shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-card px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+              className="inline-flex shrink-0 items-center justify-center rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
             >
               Ver virada e calendário
             </Link>

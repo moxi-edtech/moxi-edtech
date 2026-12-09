@@ -47,10 +47,10 @@ export default function AvancadoConfiguracoesPage() {
   return (
     <ConfigSystemShell
       escolaId={escolaParam ?? ""}
-      title="Avançado · Governança e Auditoria"
-      subtitle="Ajustes críticos e políticas de segurança."
+      title="Avançado"
+      subtitle=""
       menuItems={menuItems}
-      showInternalMenu={false}
+      showInternalMenu={false} compact
       embedded
       backHref={base}
       prevHref={`${base}/fluxos`}
