@@ -96,7 +96,7 @@ test("both school directors request curriculum management without implicit finan
 });
 
 test("institutional director snapshots are academic-only, bound to their exact portal and school",()=>{
- for(const [membership_role,portal] of [["diretor_geral","admin"],["diretor_pedagogico","operacoes"]]){
+ for(const [membership_role,portal] of [["diretor_geral","operacoes"],["diretor_pedagogico","admin"]]){
   const capabilities=membership_role==="diretor_geral" ? ["dashboard.read","academic.summary","curriculum.read"] : ["dashboard.read","academic.summary","curriculum.read","curriculum.manage"];
   const value={user_id:"u",school_id:"s",membership_role,portal,capabilities,approved_route_templates:[]};
   assert.deepEqual(parseInstitutionalAuthority(value,"u","s")?.capabilities,capabilities);
@@ -120,7 +120,7 @@ test("director identities do not inherit the legacy administration permission ma
  }
 });
 test("director navigation is exact, scoped, and does not use generic admin items",()=>{
- const authority=parseInstitutionalAuthority({user_id:"u",school_id:"s",membership_role:"diretor_geral",portal:"admin",capabilities:["dashboard.read","academic.summary","curriculum.read"],approved_route_templates:[]},"u","s");
+ const authority=parseInstitutionalAuthority({user_id:"u",school_id:"s",membership_role:"diretor_geral",portal:"operacoes",capabilities:["dashboard.read","academic.summary","curriculum.read"],approved_route_templates:[]},"u","s");
  assert.ok(authority);
  assert.deepEqual(directorNavigation(authority,"s","u").map(item=>item.href),["/escola/s/direccao"]);
  assert.deepEqual(directorNavigation(authority,"other","u"),[]);

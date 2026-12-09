@@ -73,3 +73,15 @@ por migration incremental aprovada e migrar um domínio de cada vez com uma úni
 autoridade efectiva. Não há alegação de PASS global nem de produção pronta.
 
 DDL não aplicado: implementar a base não constitui autorização de produção.
+
+
+## Hardening pós-auditoria de 5bbf5431
+
+- Executor dedicado NOLOGIN/NOBYPASSRLS, não dono das tabelas, sem associação aos papéis API, grants de coluna mínimos e políticas de escrita por tenant. A leitura privada continua a derivar a identidade de auth.uid(); nenhuma tabela de negócio é escrita. Validar ACLs efectivas e privilégios do instalador hosted antes de migração.
+- Suspensão/fecho revogam papéis e delegações válidas ou futuras, exigindo delegação do actor para cada papel afectado. A PK de delegações mantém a necessidade de definir renovação no futuro escritor de plataforma. Não há reactivação pública.
+- Locks por escola e memberships em ordem estável; lock das delegações, revalidação da identidade e clock_timestamp após espera. Falta integrar o protocolo com lifecycle legado, revogação Auth e domínio. Não remover FKs nem usar CASCADE. Bootstrap e instalação hosted bloqueados.
+- Renovação de grant expirado marca superseded_at, preserva validade original e liga evento ao grant anterior. Idempotência inclui papel em revoke; comandos com parâmetros incompatíveis são rejeitados.
+- Batch resolve membership uma vez, escopos distintos e capacidades em conjunto; preview simples usa o batch. Resposta vincula turma e td. Comparador TS recebe decisão legada real; ainda não está ligado aos módulos. Não é shadow operacional completo.
+- payments.validate permanece no catálogo sem atribuição predefinida até homologação da segregação transaccional. Não altera permissões em produção.
+- Director Geral → Operações, Director Pedagógico → Admin. Projecção anterior reconciliada; landing protegido /direccao continua até autorização das rotas reais. Presets de apresentação legados não são grants.
+- Reconciliação docente: 69 td atribuídas, 1 sem correspondência em turma_disciplinas_professores, 6 excluídas pelo predicado curricular. Não modificar dados sem identificar causas. Reconciliar #610, substituições, monodocência, ano e publicação. Pendente: matriz de negócio, lifecycle estável, auditoria operacional, GoTrue/PostgREST do candidato, concorrência real, benchmark e RLS de domínio. Formação excluída.

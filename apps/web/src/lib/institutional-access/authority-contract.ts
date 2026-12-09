@@ -21,7 +21,7 @@ export function parseInstitutionalAuthority(value: unknown, userId: string, scho
     const expected: readonly Capability[] = v.membership_role === "diretor_geral"
       ? ["dashboard.read", "academic.summary", "curriculum.read"]
       : ["dashboard.read", "academic.summary", "curriculum.read", "curriculum.manage"];
-    if (v.portal !== (v.membership_role === "diretor_geral" ? "admin" : "operacoes") ||
+    if (v.portal !== (v.membership_role === "diretor_geral" ? "operacoes" : "admin") ||
         caps.size !== expected.length || !expected.every(c => caps.has(c))) return null;
   }
   // No live route is approved during this foundation; route approvals must

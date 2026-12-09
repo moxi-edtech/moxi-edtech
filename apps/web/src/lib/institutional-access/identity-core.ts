@@ -6,19 +6,23 @@ export type IdentityPreview = {
   subject_id: string;
   school_id: string;
   capability: string;
+  turma_id: string | null;
+  turma_disciplina_id: string | null;
   mode: "legacy" | "shadow";
   candidate_allowed: boolean;
   authoritative: false;
 };
 
-export function parseIdentityPreview(value: unknown, subjectId: string, schoolId: string, capability: string): IdentityPreview | null {
+export function parseIdentityPreview(value: unknown, subjectId: string, schoolId: string, capability: string, turmaId: string | null = null, turmaDisciplinaId: string | null = null): IdentityPreview | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   if (v.version !== 1 || !subjectId || !schoolId || !capability ||
     v.subject_id !== subjectId || v.school_id !== schoolId || v.capability !== capability ||
+    v.turma_id !== turmaId || v.turma_disciplina_id !== turmaDisciplinaId ||
     (v.mode !== "legacy" && v.mode !== "shadow") || typeof v.candidate_allowed !== "boolean" ||
     v.authoritative !== false || (v.mode === "legacy" && v.candidate_allowed)) return null;
   return { version: 1, subject_id: subjectId, school_id: schoolId, capability,
+    turma_id: turmaId, turma_disciplina_id: turmaDisciplinaId,
     mode: v.mode, candidate_allowed: v.candidate_allowed, authoritative: false };
 }
 
@@ -34,4 +38,11 @@ export function identityPortalCandidates(capabilities: ReadonlySet<string>) {
   // A resource-scoped grades.read alone cannot establish a teacher portal:
   // a class director can hold it too. Existing teacher context owns that choice.
   return portals;
+}
+
+/** Compare a validated preview with the actual existing guard's decision for the same resource. */
+export function compareIdentityPreview(preview: IdentityPreview | null, legacyAllowed: boolean | null) {
+  if (!preview || preview.mode !== "shadow" || legacyAllowed === null) return "not_comparable";
+  if (preview.candidate_allowed === legacyAllowed) return legacyAllowed ? "allow_equivalent" : "deny_equivalent";
+  return preview.candidate_allowed ? "unexpected_grant" : "regression";
 }

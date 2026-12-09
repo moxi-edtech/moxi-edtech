@@ -4,6 +4,10 @@ SET LOCAL lock_timeout='5s';
 CREATE SCHEMA klasse_identity;
 REVOKE ALL ON SCHEMA klasse_identity FROM PUBLIC,anon,authenticated,service_role;
 GRANT USAGE ON SCHEMA klasse_identity TO authenticated;
+-- Dedicated, non-login executor, not owner of any tables.
+CREATE ROLE klasse_identity_executor NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT USAGE ON SCHEMA klasse_identity,auth,public TO klasse_identity_executor;
+GRANT EXECUTE ON FUNCTION auth.uid() TO klasse_identity_executor;
 
 -- Global, platform-owned catalogs. No tenant-customized definitions.
 CREATE TABLE klasse_identity.roles (
@@ -34,17 +38,22 @@ CREATE TABLE klasse_identity.assignments (
  FOREIGN KEY(role_code,scope_kind) REFERENCES klasse_identity.roles(code,scope_kind),
  valid_from timestamptz NOT NULL DEFAULT now(), valid_until timestamptz,
  revoked_at timestamptz, created_by uuid NOT NULL REFERENCES auth.users,
+ superseded_at timestamptz,
  operation_id uuid NOT NULL UNIQUE,
- CHECK(valid_until IS NULL OR valid_until>valid_from)
+ CHECK(valid_until IS NULL OR valid_until>valid_from),
+ CHECK(superseded_at IS NULL OR (valid_until IS NOT NULL AND superseded_at>=valid_until)),
+ UNIQUE(id,membership_id)
 );
-CREATE INDEX identity_assignments_lookup ON klasse_identity.assignments(membership_id,role_code) WHERE revoked_at IS NULL;
-CREATE UNIQUE INDEX identity_assignment_unrevoked ON klasse_identity.assignments(membership_id,role_code) WHERE revoked_at IS NULL;
+CREATE INDEX identity_assignments_lookup ON klasse_identity.assignments(membership_id,role_code) WHERE revoked_at IS NULL AND superseded_at IS NULL;
+CREATE UNIQUE INDEX identity_assignment_unrevoked ON klasse_identity.assignments(membership_id,role_code) WHERE revoked_at IS NULL AND superseded_at IS NULL;
 -- Possession of a capability never implies possession of a delegation.
 -- Platform bootstrap only in this base: no public writer for delegation.
 CREATE TABLE klasse_identity.delegations (
  membership_id uuid NOT NULL REFERENCES klasse_identity.membership_state,
  role_code text NOT NULL REFERENCES klasse_identity.roles,
  valid_until timestamptz NOT NULL,
+ valid_from timestamptz NOT NULL DEFAULT now(), revoked_at timestamptz,
+ CHECK(valid_until>valid_from),
  PRIMARY KEY(membership_id,role_code)
 );
 CREATE TABLE klasse_identity.domain_transition (
@@ -61,7 +70,10 @@ CREATE TABLE klasse_identity.authority_events (
  actor_id uuid NOT NULL REFERENCES auth.users,
  membership_id uuid NOT NULL REFERENCES public.escola_users,
  action text NOT NULL CHECK(action IN ('assign','revoke','suspend','close')),
- assignment_id uuid REFERENCES klasse_identity.assignments,
+ assignment_id uuid,
+ FOREIGN KEY(assignment_id,membership_id) REFERENCES klasse_identity.assignments(id,membership_id),
+ replaced_assignment_id uuid,
+ FOREIGN KEY(replaced_assignment_id,membership_id) REFERENCES klasse_identity.assignments(id,membership_id),
  operation_id uuid NOT NULL UNIQUE, reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 5 AND 500)
 );
 CREATE INDEX identity_events_school ON klasse_identity.authority_events(school_id,id DESC);
@@ -83,7 +95,7 @@ INSERT INTO klasse_identity.role_capabilities VALUES
  ('director_general','curriculum.read'),
  ('director_pedagogical','academic.summary'),('director_pedagogical','curriculum.read'),
  ('director_pedagogical','curriculum.manage'),('director_pedagogical','grades.read'),
- ('finance','finance.read'),('finance','payments.receive'),('finance','payments.validate'),
+ ('finance','finance.read'),('finance','payments.receive'), -- validation awaits transactional segregation
  ('secretary','enrollments.read'),('secretary','enrollments.create'),
  ('teacher','grades.read'),('class_director','grades.read');
 
@@ -128,41 +140,70 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  ELSE false END
 $$;
 
-CREATE FUNCTION klasse_identity.decide(p_school uuid,p_capability text,p_turma uuid DEFAULT NULL,p_td uuid DEFAULT NULL)
+-- One identity resolution and one evaluation per distinct active scope.
+CREATE FUNCTION klasse_identity.decide_batch(p_school uuid,p_capabilities text[],p_turma uuid,p_td uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
-DECLARE member uuid; permitted boolean:=false; domain_name text; transition text;
-BEGIN
- member:=klasse_identity.live_member(p_school);
- SELECT domain INTO domain_name FROM klasse_identity.capabilities WHERE code=p_capability;
- SELECT mode INTO transition FROM klasse_identity.domain_transition WHERE school_id=p_school AND domain=domain_name;
- IF member IS NOT NULL AND domain_name IS NOT NULL AND transition='shadow' THEN
-   SELECT EXISTS(SELECT 1 FROM klasse_identity.assignments a
-    JOIN klasse_identity.role_capabilities rc ON rc.role_code=a.role_code AND rc.capability=p_capability
-    WHERE a.membership_id=member AND a.revoked_at IS NULL AND a.valid_from<=statement_timestamp()
-      AND (a.valid_until IS NULL OR a.valid_until>statement_timestamp())
-      AND klasse_identity.scope_matches(a.scope_kind,p_school,p_turma,p_td)) INTO permitted;
- END IF;
- RETURN jsonb_build_object('version',1,'subject_id',auth.uid(),'school_id',p_school,
-   'capability',p_capability,'mode',coalesce(transition,'legacy'),'candidate_allowed',permitted,
-   'authoritative',false);
-END $$;
-
-CREATE FUNCTION public.klasse_identity_preview(p_school uuid,p_capability text,p_turma uuid DEFAULT NULL,p_td uuid DEFAULT NULL)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
- SELECT klasse_identity.decide(p_school,p_capability,p_turma,p_td)
-$$;
-
--- One network round trip for a bounded set of capabilities in one resource.
-CREATE FUNCTION public.klasse_identity_preview_batch(p_school uuid,p_capabilities text[],p_turma uuid DEFAULT NULL,p_td uuid DEFAULT NULL)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
+DECLARE member uuid;
 BEGIN
  IF p_capabilities IS NULL OR cardinality(p_capabilities) NOT BETWEEN 1 AND 50
- OR array_position(p_capabilities,NULL) IS NOT NULL THEN
-   RAISE EXCEPTION 'IDENTITY_BATCH_LIMIT' USING ERRCODE='22023';
- END IF;
- RETURN (SELECT jsonb_agg(klasse_identity.decide(p_school,c,p_turma,p_td) ORDER BY ordinal)
-   FROM unnest(p_capabilities) WITH ORDINALITY AS requested(c,ordinal));
+ OR array_position(p_capabilities,NULL) IS NOT NULL
+ OR EXISTS(SELECT 1 FROM unnest(p_capabilities) c WHERE length(c)>128 OR btrim(c)='')
+ THEN RAISE EXCEPTION 'IDENTITY_BATCH_LIMIT' USING ERRCODE='22023'; END IF;
+ member:=klasse_identity.live_member(p_school);
+ RETURN (
+   WITH active_roles AS MATERIALIZED (
+     SELECT DISTINCT a.role_code,a.scope_kind FROM klasse_identity.assignments a
+     WHERE a.membership_id=member AND a.revoked_at IS NULL AND a.superseded_at IS NULL
+       AND a.valid_from<=statement_timestamp() AND (a.valid_until IS NULL OR a.valid_until>statement_timestamp())
+   ), scopes AS MATERIALIZED (
+     SELECT k.scope_kind,klasse_identity.scope_matches(k.scope_kind,p_school,p_turma,p_td) AS matches
+     FROM (SELECT DISTINCT scope_kind FROM active_roles) k
+   ), granted AS MATERIALIZED (
+     SELECT DISTINCT rc.capability FROM active_roles a JOIN scopes sc ON sc.scope_kind=a.scope_kind AND sc.matches
+     JOIN klasse_identity.role_capabilities rc ON rc.role_code=a.role_code
+   )
+   SELECT jsonb_agg(jsonb_build_object('version',1,'subject_id',auth.uid(),'school_id',p_school,
+     'capability',r.capability,'turma_id',p_turma,'turma_disciplina_id',p_td,
+     'mode',coalesce(dt.mode,'legacy'),'candidate_allowed',coalesce(dt.mode='shadow' AND g.capability IS NOT NULL,false),
+     'authoritative',false) ORDER BY r.ordinal)
+   FROM unnest(p_capabilities) WITH ORDINALITY AS r(capability,ordinal)
+   LEFT JOIN klasse_identity.capabilities c ON c.code=r.capability
+   LEFT JOIN klasse_identity.domain_transition dt ON member IS NOT NULL AND dt.school_id=p_school AND dt.domain=c.domain
+   LEFT JOIN granted g ON g.capability=r.capability
+ );
 END $$;
+CREATE FUNCTION public.klasse_identity_preview(p_school uuid,p_capability text,p_turma uuid DEFAULT NULL,p_td uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_identity.decide_batch(p_school,ARRAY[p_capability],p_turma,p_td)->0
+$$;
+CREATE FUNCTION public.klasse_identity_preview_batch(p_school uuid,p_capabilities text[],p_turma uuid DEFAULT NULL,p_td uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ SELECT klasse_identity.decide_batch(p_school,p_capabilities,p_turma,p_td)
+$$;
+
+-- Private helper locks existing memberships without granting the executor
+-- any DML on public tables. Caller must re-check live authority afterwards.
+CREATE FUNCTION klasse_identity.lock_members(p_school uuid,p_target uuid)
+RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path='' AS $$
+DECLARE member uuid;
+BEGIN
+ IF auth.uid() IS NULL OR p_school IS NULL OR p_target IS NULL OR p_target=auth.uid()
+ OR klasse_identity.live_member(p_school) IS NULL THEN RETURN NULL; END IF;
+ PERFORM 1 FROM public.escola_users m WHERE m.escola_id=p_school AND m.tenant_type='k12'
+  AND m.user_id IN (auth.uid(),p_target) ORDER BY m.id FOR UPDATE;
+ SELECT m.id INTO member FROM public.escola_users m
+ JOIN public.profiles p ON p.user_id=m.user_id AND p.deleted_at IS NULL AND p.role::text<>'guest'
+ JOIN public.escolas e ON e.id=m.escola_id AND e.tenant_type='k12' AND e.status='ativa'
+ WHERE m.escola_id=p_school AND m.user_id=p_target AND m.tenant_type='k12';
+ RETURN member;
+END $$;
+
+CREATE FUNCTION klasse_identity.write_school(p_target_member uuid)
+RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT m.escola_id FROM public.escola_users m
+ WHERE m.id=p_target_member AND m.tenant_type='k12' AND m.user_id<>auth.uid()
+ AND klasse_identity.live_member(m.escola_id) IS NOT NULL
+$$;
 
 -- Serializes authority changes in a school; business mutations must evaluate
 -- authority inside their own transaction at eventual domain cutover.
@@ -170,53 +211,70 @@ CREATE FUNCTION klasse_identity.change_authority(p_school uuid,p_target uuid,p_a
  p_role text,p_assignment uuid,p_operation uuid,p_reason text,p_until timestamptz DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE actor_member uuid; target_member uuid; result_id uuid; previous klasse_identity.authority_events%ROWTYPE;
+ checked_at timestamptz; replaced_id uuid;
 BEGIN
  IF p_operation IS NULL OR p_reason IS NULL OR length(btrim(p_reason)) NOT BETWEEN 5 AND 500
- OR p_action IS NULL OR p_action NOT IN ('assign','revoke','suspend','close') THEN RAISE EXCEPTION 'IDENTITY_INVALID_COMMAND' USING ERRCODE='22023'; END IF;
+ OR p_school IS NULL OR p_target IS NULL OR p_action IS NULL OR p_action NOT IN ('assign','revoke','suspend','close')
+ OR (p_action='assign' AND (p_role IS NULL OR p_assignment IS NOT NULL OR p_until IS NULL))
+ OR (p_action='revoke' AND (p_role IS NULL OR p_assignment IS NULL OR p_until IS NOT NULL))
+ OR (p_action IN ('suspend','close') AND (p_role IS NOT NULL OR p_assignment IS NOT NULL OR p_until IS NOT NULL))
+ THEN RAISE EXCEPTION 'IDENTITY_INVALID_COMMAND' USING ERRCODE='22023'; END IF;
+ -- Deny strangers before taking a school-wide lock.
+ IF p_target=auth.uid() OR klasse_identity.live_member(p_school) IS NULL
+ THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:'||p_school::text,0));
  actor_member:=klasse_identity.live_member(p_school);
- IF actor_member IS NULL OR p_target=auth.uid() THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
- SELECT m.id INTO target_member FROM public.escola_users m
- JOIN public.profiles p ON p.user_id=m.user_id AND p.deleted_at IS NULL AND p.role::text<>'guest'
- WHERE m.escola_id=p_school AND m.user_id=p_target AND m.tenant_type='k12' FOR UPDATE OF m;
+ IF actor_member IS NULL THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
+ target_member:=klasse_identity.lock_members(p_school,p_target);
  IF target_member IS NULL THEN RAISE EXCEPTION 'IDENTITY_TARGET_DENIED' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM klasse_identity.delegations d WHERE d.membership_id IN (actor_member,target_member)
+  ORDER BY d.membership_id,d.role_code FOR SHARE;
+ actor_member:=klasse_identity.live_member(p_school);
+ IF actor_member IS NULL THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
+ checked_at:=clock_timestamp();
  SELECT * INTO previous FROM klasse_identity.authority_events WHERE operation_id=p_operation;
  IF FOUND THEN
    IF previous.actor_id<>auth.uid() OR previous.school_id<>p_school OR previous.membership_id<>target_member OR previous.action<>p_action
    OR previous.reason<>p_reason OR (p_action='assign' AND NOT EXISTS(SELECT 1 FROM klasse_identity.assignments a WHERE a.id=previous.assignment_id AND a.role_code=p_role AND a.valid_until IS NOT DISTINCT FROM p_until))
-   OR (p_action='revoke' AND previous.assignment_id IS DISTINCT FROM p_assignment)
+   OR (p_action='revoke' AND (previous.assignment_id IS DISTINCT FROM p_assignment OR NOT EXISTS(SELECT 1 FROM klasse_identity.assignments a WHERE a.id=p_assignment AND a.role_code=p_role)))
    THEN RAISE EXCEPTION 'IDENTITY_IDEMPOTENCY_CONFLICT' USING ERRCODE='22023'; END IF;
    RETURN previous.assignment_id;
  END IF;
- -- Any local suspension/closure affects all roles; require explicit delegation
- -- for every current role as well, never authority inferred from a title.
  IF p_action IN ('suspend','close') THEN
-   IF NOT EXISTS(SELECT 1 FROM klasse_identity.assignments WHERE membership_id=target_member AND revoked_at IS NULL)
-   OR EXISTS(SELECT 1 FROM klasse_identity.assignments a WHERE a.membership_id=target_member AND a.revoked_at IS NULL
-    AND NOT EXISTS(SELECT 1 FROM klasse_identity.delegations d WHERE d.membership_id=actor_member AND d.role_code=a.role_code AND d.valid_until>statement_timestamp()))
+   IF NOT EXISTS(SELECT 1 FROM klasse_identity.assignments WHERE membership_id=target_member AND revoked_at IS NULL AND superseded_at IS NULL AND (valid_until IS NULL OR valid_until>checked_at))
+   AND NOT EXISTS(SELECT 1 FROM klasse_identity.delegations WHERE membership_id=target_member AND revoked_at IS NULL AND valid_until>checked_at)
    THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
+   IF EXISTS(
+     SELECT 1 FROM (
+       SELECT a.role_code FROM klasse_identity.assignments a WHERE a.membership_id=target_member AND a.revoked_at IS NULL AND a.superseded_at IS NULL AND (a.valid_until IS NULL OR a.valid_until>checked_at)
+       UNION SELECT d.role_code FROM klasse_identity.delegations d WHERE d.membership_id=target_member AND d.revoked_at IS NULL AND d.valid_until>checked_at
+     ) affected WHERE NOT EXISTS(SELECT 1 FROM klasse_identity.delegations d WHERE d.membership_id=actor_member AND d.role_code=affected.role_code AND d.revoked_at IS NULL AND d.valid_from<=checked_at AND d.valid_until>checked_at)
+   ) THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
  ELSE
-   IF NOT EXISTS(SELECT 1 FROM klasse_identity.delegations d WHERE d.membership_id=actor_member AND d.role_code=p_role AND d.valid_until>statement_timestamp()
-    AND (p_action='revoke' OR (p_until IS NOT NULL AND p_until>statement_timestamp() AND p_until<=d.valid_until)))
+   IF NOT EXISTS(SELECT 1 FROM klasse_identity.delegations d WHERE d.membership_id=actor_member AND d.role_code=p_role AND d.revoked_at IS NULL AND d.valid_from<=checked_at AND d.valid_until>checked_at
+    AND (p_action='revoke' OR (p_until>checked_at AND p_until<=d.valid_until)))
    THEN RAISE EXCEPTION 'IDENTITY_DELEGATION_DENIED' USING ERRCODE='42501'; END IF;
  END IF;
  IF p_action='assign' THEN
-   -- Activation/bootstrap is platform-controlled. Never reactivate implicitly.
    IF NOT EXISTS(SELECT 1 FROM klasse_identity.membership_state WHERE membership_id=target_member AND state='active') THEN RAISE EXCEPTION 'IDENTITY_TARGET_INACTIVE'; END IF;
-   INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_until,created_by,operation_id)
-    SELECT target_member,r.code,r.scope_kind,p_until,auth.uid(),p_operation FROM klasse_identity.roles r WHERE r.code=p_role RETURNING id INTO result_id;
+   UPDATE klasse_identity.assignments SET superseded_at=checked_at
+    WHERE membership_id=target_member AND role_code=p_role AND revoked_at IS NULL AND superseded_at IS NULL AND valid_until<=checked_at
+    RETURNING id INTO replaced_id;
+   INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_from,valid_until,created_by,operation_id)
+    SELECT target_member,r.code,r.scope_kind,checked_at,p_until,auth.uid(),p_operation FROM klasse_identity.roles r WHERE r.code=p_role RETURNING id INTO result_id;
    IF result_id IS NULL THEN RAISE EXCEPTION 'IDENTITY_UNKNOWN_ROLE'; END IF;
  ELSIF p_action='revoke' THEN
-   UPDATE klasse_identity.assignments SET revoked_at=clock_timestamp() WHERE id=p_assignment AND membership_id=target_member AND role_code=p_role AND revoked_at IS NULL RETURNING id INTO result_id;
+   UPDATE klasse_identity.assignments SET revoked_at=checked_at WHERE id=p_assignment AND membership_id=target_member AND role_code=p_role AND revoked_at IS NULL AND superseded_at IS NULL RETURNING id INTO result_id;
    IF result_id IS NULL THEN RAISE EXCEPTION 'IDENTITY_ASSIGNMENT_NOT_FOUND'; END IF;
  ELSE
-   UPDATE klasse_identity.membership_state SET state=CASE WHEN p_action='close' THEN 'closed' ELSE 'suspended' END,changed_at=clock_timestamp()
+   UPDATE klasse_identity.assignments SET revoked_at=checked_at WHERE membership_id=target_member AND revoked_at IS NULL AND superseded_at IS NULL AND (valid_until IS NULL OR valid_until>checked_at);
+   UPDATE klasse_identity.delegations SET revoked_at=checked_at WHERE membership_id=target_member AND revoked_at IS NULL AND valid_until>checked_at;
+   UPDATE klasse_identity.membership_state SET state=CASE WHEN p_action='close' THEN 'closed' ELSE 'suspended' END,changed_at=checked_at
      WHERE membership_id=target_member AND state='active';
    IF NOT FOUND THEN RAISE EXCEPTION 'IDENTITY_TARGET_INACTIVE'; END IF;
-   UPDATE klasse_identity.assignments SET revoked_at=clock_timestamp() WHERE membership_id=target_member AND revoked_at IS NULL;
  END IF;
- INSERT INTO klasse_identity.authority_events(school_id,actor_id,membership_id,action,assignment_id,operation_id,reason)
- VALUES(p_school,auth.uid(),target_member,p_action,result_id,p_operation,p_reason);
+ INSERT INTO klasse_identity.authority_events(school_id,actor_id,membership_id,action,assignment_id,operation_id,reason,replaced_assignment_id)
+ VALUES(p_school,auth.uid(),target_member,p_action,result_id,p_operation,p_reason,replaced_id);
  RETURN result_id;
 END $$;
 CREATE FUNCTION public.klasse_identity_change(p_school uuid,p_target uuid,p_action text,p_role text,p_assignment uuid,p_operation uuid,p_reason text,p_until timestamptz DEFAULT NULL)
@@ -236,7 +294,36 @@ ALTER TABLE klasse_identity.authority_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON ALL TABLES IN SCHEMA klasse_identity FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA klasse_identity FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA klasse_identity FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION klasse_identity.decide(uuid,text,uuid,uuid),klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO authenticated;
+-- No DML over business tables, catalogs, delegation creation or historical deletion.
+GRANT SELECT ON klasse_identity.roles,klasse_identity.membership_state,klasse_identity.assignments,klasse_identity.delegations,klasse_identity.authority_events TO klasse_identity_executor;
+GRANT INSERT ON klasse_identity.assignments,klasse_identity.authority_events TO klasse_identity_executor;
+GRANT UPDATE (revoked_at,superseded_at) ON klasse_identity.assignments TO klasse_identity_executor;
+GRANT UPDATE (revoked_at) ON klasse_identity.delegations TO klasse_identity_executor;
+GRANT UPDATE (state,changed_at) ON klasse_identity.membership_state TO klasse_identity_executor;
+GRANT USAGE ON SEQUENCE klasse_identity.authority_events_id_seq TO klasse_identity_executor;
+GRANT EXECUTE ON FUNCTION klasse_identity.live_member(uuid),klasse_identity.lock_members(uuid,uuid),klasse_identity.write_school(uuid) TO klasse_identity_executor;
+CREATE POLICY executor_roles_read ON klasse_identity.roles FOR SELECT TO klasse_identity_executor USING(true);
+CREATE POLICY executor_memberships_read ON klasse_identity.membership_state FOR SELECT TO klasse_identity_executor USING(true);
+CREATE POLICY executor_assignments_read ON klasse_identity.assignments FOR SELECT TO klasse_identity_executor USING(true);
+CREATE POLICY executor_delegations_read ON klasse_identity.delegations FOR SELECT TO klasse_identity_executor USING(true);
+CREATE POLICY executor_events_read ON klasse_identity.authority_events FOR SELECT TO klasse_identity_executor USING(true);
+CREATE POLICY executor_assignments_insert ON klasse_identity.assignments FOR INSERT TO klasse_identity_executor
+ WITH CHECK(created_by=auth.uid() AND klasse_identity.write_school(membership_id) IS NOT NULL AND revoked_at IS NULL AND superseded_at IS NULL);
+CREATE POLICY executor_assignments_update ON klasse_identity.assignments FOR UPDATE TO klasse_identity_executor
+ USING(klasse_identity.write_school(membership_id) IS NOT NULL)
+ WITH CHECK(klasse_identity.write_school(membership_id) IS NOT NULL AND (revoked_at IS NOT NULL OR superseded_at IS NOT NULL));
+CREATE POLICY executor_delegations_revoke ON klasse_identity.delegations FOR UPDATE TO klasse_identity_executor
+ USING(klasse_identity.write_school(membership_id) IS NOT NULL)
+ WITH CHECK(klasse_identity.write_school(membership_id) IS NOT NULL AND revoked_at IS NOT NULL);
+CREATE POLICY executor_memberships_suspend ON klasse_identity.membership_state FOR UPDATE TO klasse_identity_executor
+ USING(klasse_identity.write_school(membership_id) IS NOT NULL AND state='active')
+ WITH CHECK(klasse_identity.write_school(membership_id) IS NOT NULL AND state IN ('suspended','closed'));
+CREATE POLICY executor_events_append ON klasse_identity.authority_events FOR INSERT TO klasse_identity_executor
+ WITH CHECK(actor_id=auth.uid() AND school_id=klasse_identity.write_school(membership_id));
+GRANT CREATE ON SCHEMA klasse_identity TO klasse_identity_executor;
+ALTER FUNCTION klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) OWNER TO klasse_identity_executor;
+REVOKE CREATE ON SCHEMA klasse_identity FROM klasse_identity_executor;
+GRANT EXECUTE ON FUNCTION klasse_identity.decide_batch(uuid,text[],uuid,uuid),klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO authenticated;
 REVOKE ALL ON FUNCTION public.klasse_identity_preview(uuid,text,uuid,uuid),public.klasse_identity_change(uuid,uuid,text,text,uuid,uuid,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_identity_preview(uuid,text,uuid,uuid),public.klasse_identity_change(uuid,uuid,text,text,uuid,uuid,text,timestamptz) TO authenticated;
 REVOKE ALL ON FUNCTION public.klasse_identity_preview_batch(uuid,text[],uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;

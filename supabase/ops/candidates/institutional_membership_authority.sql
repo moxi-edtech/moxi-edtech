@@ -90,9 +90,9 @@ BEGIN
  WHEN 'financeiro' THEN
    v_portal := 'financeiro'; v_caps := ARRAY['dashboard.read','finance.summary'];
  WHEN 'diretor_geral' THEN
-   v_portal := 'admin'; v_caps := ARRAY['dashboard.read','academic.summary','curriculum.read'];
+   v_portal := 'operacoes'; v_caps := ARRAY['dashboard.read','academic.summary','curriculum.read'];
  WHEN 'diretor_pedagogico' THEN
-   v_portal := 'operacoes'; v_caps := ARRAY['dashboard.read','academic.summary','curriculum.read','curriculum.manage'];
+   v_portal := 'admin'; v_caps := ARRAY['dashboard.read','academic.summary','curriculum.read','curriculum.manage'];
  ELSE RETURN NULL;
  END CASE;
  RETURN jsonb_build_object('user_id',v_uid,'school_id',p_school,'membership_role',v_role,

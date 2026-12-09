@@ -18,6 +18,8 @@ SELECT public.test_assert(NOT (public.klasse_identity_preview(public.test_id(100
 SELECT public.test_assert(NOT (public.klasse_identity_preview(public.test_id(200),'academic.summary')->>'candidate_allowed')::boolean,'other tenant denied');
 SELECT public.test_assert(NOT (public.klasse_identity_preview(public.test_id(100),'unknown.read')->>'candidate_allowed')::boolean,'unknown denied');
 SELECT public.test_assert(jsonb_array_length(public.klasse_identity_preview_batch(public.test_id(100),ARRAY['academic.summary','finance.read']))=2,'bounded batch');
+SELECT public.test_assert((public.klasse_identity_preview_batch(public.test_id(100),ARRAY['academic.summary','finance.read','academic.summary'])->0) = public.klasse_identity_preview(public.test_id(100),'academic.summary'),'batch parity');
+SELECT public.test_assert(public.klasse_identity_preview(public.test_id(200),'academic.summary')->>'mode'='legacy','no foreign rollout disclosure');
 DO $$ BEGIN
  BEGIN
   PERFORM public.klasse_identity_preview_batch(public.test_id(100),array_fill('academic.summary'::text,ARRAY[51]));
@@ -28,12 +30,12 @@ DO $$ BEGIN
   RAISE EXCEPTION 'capability incorrectly delegated';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN
-  INSERT INTO klasse_identity.delegations VALUES(public.test_id(101),'director_general',now()+interval '1 year');
+  INSERT INTO klasse_identity.delegations(membership_id,role_code,valid_until) VALUES(public.test_id(101),'director_general',now()+interval '1 year');
   RAISE EXCEPTION 'self delegation allowed';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
-INSERT INTO klasse_identity.delegations VALUES(public.test_id(101),'director_pedagogical',now()+interval '2 hour'),(public.test_id(101),'teacher',now()+interval '2 hour');
+INSERT INTO klasse_identity.delegations(membership_id,role_code,valid_until) VALUES(public.test_id(101),'director_pedagogical',now()+interval '2 hour'),(public.test_id(101),'teacher',now()+interval '2 hour');
 SET ROLE authenticated;
 DO $$ DECLARE until_at timestamptz:=now()+interval '1 hour'; a uuid; BEGIN
  a:=public.klasse_identity_change(public.test_id(100),public.test_id(2),'assign','director_pedagogical',NULL,public.test_id(1001),'approved assignment',until_at);
@@ -86,7 +88,7 @@ SELECT set_config('test.rotation','true',false);
 SELECT public.test_assert(NOT (public.klasse_identity_preview(public.test_id(100),'grades.read',public.test_id(500),NULL)->>'candidate_allowed')::boolean,'password rotation blocks');
 SELECT set_config('test.rotation','false',false);
 RESET ROLE;
-INSERT INTO klasse_identity.delegations VALUES(public.test_id(101),'class_director',now()+interval '2 hour');
+INSERT INTO klasse_identity.delegations(membership_id,role_code,valid_until) VALUES(public.test_id(101),'class_director',now()+interval '2 hour'),(public.test_id(102),'director_pedagogical',now()+interval '2 hour');
 SELECT set_config('test.uid',public.test_id(1)::text,false),set_config('test.sid',public.test_id(10)::text,false);
 SET ROLE authenticated;
 SELECT public.klasse_identity_change(public.test_id(100),public.test_id(2),'suspend',NULL,NULL,public.test_id(1005),'suspend membership');
@@ -105,4 +107,32 @@ SELECT public.test_assert(NOT has_function_privilege('anon','public.klasse_ident
 SELECT public.test_assert(NOT has_table_privilege('authenticated','klasse_identity.assignments','SELECT,INSERT,UPDATE,DELETE'),'direct assignments denied');
 SELECT public.test_assert(NOT has_table_privilege('authenticated','klasse_identity.authority_events','INSERT,UPDATE,DELETE'),'audit immutable to caller');
 SELECT public.test_assert((SELECT count(*)=3 FROM klasse_identity.authority_events),'atomic idempotent audit');
+SELECT public.test_assert((SELECT revoked_at IS NOT NULL FROM klasse_identity.delegations WHERE membership_id=public.test_id(102) AND role_code='director_pedagogical'),'suspension revokes delegated powers');
+SELECT public.test_assert((SELECT NOT rolcanlogin AND NOT rolbypassrls AND NOT rolsuper FROM pg_roles WHERE rolname='klasse_identity_executor'),'restricted executor');
+SELECT public.test_assert(NOT pg_has_role('authenticated','klasse_identity_executor','MEMBER') AND NOT pg_has_role('service_role','klasse_identity_executor','MEMBER'),'executor not assumable');
+SELECT public.test_assert(NOT has_table_privilege('klasse_identity_executor','public.escola_users','INSERT,UPDATE,DELETE') AND NOT has_table_privilege('klasse_identity_executor','klasse_identity.roles','INSERT,UPDATE,DELETE'),'executor cannot write membership or catalog');
+SELECT public.test_assert(NOT has_table_privilege('klasse_identity_executor','klasse_identity.delegations','INSERT,DELETE') AND NOT has_table_privilege('klasse_identity_executor','klasse_identity.authority_events','UPDATE,DELETE'),'executor cannot delegate or rewrite history');
+SELECT public.test_assert((SELECT pg_get_userbyid(proowner)='klasse_identity_executor' FROM pg_proc WHERE oid='klasse_identity.change_authority(uuid,uuid,text,text,uuid,uuid,text,timestamptz)'::regprocedure),'writer has limited owner');
+-- Synthetic platform-only reactivation: no restoration of old authority.
+UPDATE klasse_identity.membership_state SET state='active' WHERE membership_id=public.test_id(102);
+INSERT INTO auth.sessions VALUES(public.test_id(21),public.test_id(2));
+SELECT set_config('test.sid',public.test_id(21)::text,false);
+SET ROLE authenticated;
+SELECT public.test_assert(NOT (public.klasse_identity_preview(public.test_id(100),'grades.read',public.test_id(500),NULL)->>'candidate_allowed')::boolean,'reactivation cannot resurrect old grants');
+DO $ BEGIN
+ BEGIN
+  PERFORM public.klasse_identity_change(public.test_id(100),public.test_id(1),'assign','director_pedagogical',NULL,public.test_id(1006),'stale delegation',now()+interval '10 minutes');
+  RAISE EXCEPTION 'stale delegation restored';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $;
+RESET ROLE;
+INSERT INTO klasse_identity.assignments(membership_id,role_code,scope_kind,valid_from,valid_until,created_by,operation_id)
+ VALUES(public.test_id(102),'director_pedagogical','school',now()-interval '2 hours',now()-interval '1 hour',public.test_id(1),public.test_id(305));
+SELECT set_config('test.uid',public.test_id(1)::text,false),set_config('test.sid',public.test_id(10)::text,false);
+SET ROLE authenticated;
+SELECT public.klasse_identity_change(public.test_id(100),public.test_id(2),'assign','director_pedagogical',NULL,public.test_id(1007),'renew expired grant',now()+interval '10 minutes');
+RESET ROLE;
+SELECT public.test_assert((SELECT superseded_at IS NOT NULL AND revoked_at IS NULL FROM klasse_identity.assignments WHERE operation_id=public.test_id(305)),'expired history retained');
+SELECT public.test_assert((SELECT replaced_assignment_id=(SELECT id FROM klasse_identity.assignments WHERE operation_id=public.test_id(305)) FROM klasse_identity.authority_events WHERE operation_id=public.test_id(1007)),'renewal audit linked');
+SELECT public.test_assert(NOT EXISTS(SELECT 1 FROM klasse_identity.role_capabilities WHERE role_code='finance' AND capability='payments.validate'),'approval not seeded before segregation');
 SELECT 'PASS identity core: global catalogs, multi-role, live scopes, delegation, tenants, revocation and grants';
