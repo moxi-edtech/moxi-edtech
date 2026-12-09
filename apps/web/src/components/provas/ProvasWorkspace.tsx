@@ -43,7 +43,7 @@ export default function ProvasWorkspace({escolaId,printOnly=false,teacherWizard=
  const [calendarVisited,setCalendarVisited]=useState(false);
  const [rows,setRows]=useState<ProvaResumo[]>([]),[school,setSchool]=useState(""),[permissions,setPermissions]=useState<Permissions|null>(null);
  const [offset,setOffset]=useState(0),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true),[listError,setListError]=useState("");
- const [activeFilters,setActiveFilters]=useState<Record<string,string>>(() => initialReview ? { estado: "em_revisao" } : {}),[historyFilters,setHistoryFilters]=useState<Record<string,string>>({});
+ const [activeFilters,setActiveFilters]=useState<Record<string,string>>((): Record<string,string> => initialReview ? { estado: "em_revisao" } : {}),[historyFilters,setHistoryFilters]=useState<Record<string,string>>({});
  const filters=tab==="historico"?historyFilters:activeFilters;
  function setFilters(next:Record<string,string>){setOffset(0);if(tab==="historico")setHistoryFilters(next);else setActiveFilters(next);}
  const canCalendar=!teacherWizard&&Boolean(permissions?.admin||permissions?.distribute);
