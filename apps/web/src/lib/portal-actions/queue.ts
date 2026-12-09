@@ -10,6 +10,7 @@ export type ApprovalItem = {
   subtitle: string;
   requestedAt: string;
   date?: string;
+  page?: number;
 };
 export type ApprovalPage = {
   kind: ApprovalKind;
