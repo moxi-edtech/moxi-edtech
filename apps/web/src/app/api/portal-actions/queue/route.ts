@@ -91,6 +91,7 @@ export async function GET(req: Request) {
           .order("declared_at", { ascending: true, nullsFirst: false }).order("id").range(offset, offset + APPROVAL_PAGE_SIZE - 1).abortSignal(req.signal);
         project = r => ({ kind: k, id: String(r.id), title: "Fecho de caixa", subtitle: label(r.day_key, "Declaração por conferir"), date: r.day_key, requestedAt: timestamp(r.declared_at) });
         break;
+      default: throw new Error("UNAVAILABLE");
     }
     if (result.error || !Array.isArray(result.data) || !isActionCount(result.count)) throw new Error("UNAVAILABLE");
     return { kind: k, page, total: result.count, items: result.data.map(project) };
