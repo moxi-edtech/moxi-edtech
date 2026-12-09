@@ -150,7 +150,9 @@ test("school curriculum apply routes share the safe request and do not expose re
   assert.match(client,/JSON\.stringify\(body\)/);
   assert.match(client,/invalidateSetupStateCache\(escolaId\)/);
   assert.doesNotMatch(source, /publishRebuild|Reconstruir turmas \(opcional, destrutivo\)/);
-  assert.match(source, /Rever e aplicar/);
+  assert.match(source, /onClick=\{handleApplySelectedClass\}/);
+  assert.match(source, /buildClassCurriculumApplicationRequest/);
+  assert.match(source, /version: selectedClassDraft.version/);
 });
 
 test("legacy class writers never mutate or delete shared catalogue identities", () => {

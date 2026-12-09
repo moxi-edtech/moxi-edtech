@@ -19,6 +19,12 @@ export function buildSelfServicePublicationRequest(scope: SelfServicePublication
   } as const;
 }
 
+// The selected class and exact draft version are mandatory. Do not publish
+// other classes that happen to share a numeric version.
+export function buildClassCurriculumApplicationRequest(scope: SelfServicePublicationScope & { classeId: string }) {
+  return { ...buildSelfServicePublicationRequest(scope), classeId: scope.classeId, bulk: false } as const;
+}
+
 export type NoRebuildConfirmInput = {
   rebuildTurmas: boolean;
   existingTurmasCount: number;

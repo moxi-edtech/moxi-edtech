@@ -526,7 +526,7 @@ export default function TurmaCurriculoModal({ turma, escolaId, isOpen, onClose, 
                               </fieldset>
                             ))}
                           </div>
-                          {review && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-[11px] text-amber-800">Esta turma já tem ofertas de outra alternativa. A escolha será guardada, mas a aplicação exigirá revisão.</p>}
+                          {review && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-[11px] text-amber-800">Esta turma já tem ofertas de outra alternativa. A escolha não pode ser alterada antes da revisão dos vínculos existentes.</p>}
                         </div>
                       );
                     })}
