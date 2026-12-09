@@ -30,7 +30,7 @@ test("theme controls switch semantic foreground and background without intermedi
 test("receivings CTA pairs official gold surface and gold foreground for both themes", () => {
   const source = readFileSync(new URL("../../src/components/layout/klasse/PortalActionBanner.tsx", import.meta.url), "utf8");
   const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /<PortalActionRow icon=\{BellRing\}[\s\S]*?label="Ver recebimentos"/);
+  assert.match(shell, /<PortalActionRow icon=\{BellRing\}[\s\S]*?label="Ver aprovações"/);
   const link = source.match(/<button ref=\{triggerRef\}[\s\S]*?<\/button>/)?.[0];
   assert.ok(link, "receivings CTA missing");
   assert.match(link, /\bbg-klasse-gold\b/);
