@@ -14,7 +14,7 @@ const schema=z.discriminatedUnion("action",[
  scope.merge(fields).extend({action:z.literal("edit"),matrixId:uuid,evaluation:evaluation.optional()}).strict(),
  scope.merge(fields).extend({action:z.literal("create"),nome:z.string().trim().min(3).max(180),sigla:z.string().regex(/^[A-Z0-9_-]{2,12}$/),area:z.string().max(180).nullable(),isAvaliavel:z.boolean(),evaluation}).strict(),
  scope.extend({action:z.literal("remove"),matrixId:uuid}).strict(),
- scope.extend({action:z.literal("group"),group:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),disciplineIds:z.array(uuid).min(2).max(64).refine(v=>new Set(v).size===v.length)}).strict()
+ scope.extend({action:z.literal("group"),group:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),disciplineIds:z.array(uuid).max(64).refine(v=>v.length!==1&&new Set(v).size===v.length),exits:z.record(uuid,z.enum(["core","complementar","optativa","remove"])).refine(v=>Object.keys(v).length<=64).optional()}).strict()
 ]);
 const reply=(error:string,status:number)=>NextResponse.json({ok:false,error},{status,headers:{"Cache-Control":"no-store"}});
 const messages:Record<string,string>={
@@ -27,7 +27,9 @@ const messages:Record<string,string>={
  CURRICULO_SCOPE_INVALID:"A classe ou o ano lectivo já não está disponível.",
  CURRICULO_REMOVAL_REVIEW_REQUIRED:"A disciplina tem vínculos activos, é utilizada por outra disciplina ou é a última da classe. Nenhuma alteração foi aplicada.",
  CURRICULO_EVALUATION_REVIEW_REQUIRED:"Confirme o modelo de avaliação ou a disciplina de referência.",
- CURRICULAR_CHOICE_INVALID:"Confirme as disciplinas alternativas.",
+ CURRICULAR_CHOICE_INVALID:"Uma escolha precisa de duas alternativas ou deve ser dissolvida.",
+ CURRICULAR_GROUP_EXIT_REQUIRED:"Indique o destino de cada disciplina retirada da escolha.",
+ CURRICULAR_GROUP_LIVE_REVIEW_REQUIRED:"Há turmas activas afectadas por esta mudança. Nenhuma alteração foi aplicada. Reveja os vínculos antes de continuar ou prepare o currículo do próximo ano lectivo.",
  CURRICULAR_CHOICE_SUBJECT_INVALID:"Uma das disciplinas já pertence a outra escolha.",
  CURRICULAR_COHORT_CHOICE_REQUIRED_OR_INVALID:"As turmas existentes precisam de escolhas compatíveis antes de aplicar.",
  CURRICULAR_COHORT_OFFERING_REVIEW_REQUIRED:"As escolhas entram em conflito com disciplinas já atribuídas às turmas.",
@@ -51,7 +53,7 @@ export async function POST(req:NextRequest,{params}:{params:Promise<{id:string}>
    p_carga:"carga" in p?p.carga:null,p_periodos:"periodos" in p?p.periodos:null,
    p_horario:"horario" in p?p.horario:null,p_media:"media" in p?p.media:null,p_classificacao:"classificacao" in p?p.classificacao:null,
    p_action:p.action,p_options:p.action==="create"?{nome:p.nome,sigla:p.sigla,area:p.area,isAvaliavel:p.isAvaliavel,...p.evaluation}:
-     p.action==="edit"?p.evaluation??{}:p.action==="group"?{group:p.group,disciplineIds:p.disciplineIds}:{}
+     p.action==="edit"?p.evaluation??{}:p.action==="group"?{group:p.group,disciplineIds:p.disciplineIds,...(p.exits===undefined?{}:{exits:p.exits})}:{}
   });
   if(error){
    if(error.code==="42501")return reply("Sem permissão para personalizar o currículo.",403);
