@@ -69,7 +69,7 @@ function SchoolExceptions({escolaId}:{escolaId:string}) {
   return <section className="space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-lg font-bold text-foreground">Reabertura excecional de pautas</h2><p className="text-sm text-muted-foreground">Gira pedidos ou autorize temporariamente a correcção de notas de um professor.</p></div>
-      <button type="button" onClick={start} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white hover:brightness-95"><Plus className="h-4 w-4"/> Nova exceção</button>
+      <button type="button" onClick={start} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"><Plus className="h-4 w-4"/> Nova exceção</button>
     </div>
     {message&&<p role="status" className="rounded-xl border border-emerald-200 p-3 text-sm text-emerald-700">{message}</p>}
     <ModalShell open={open} title="Nova exceção de pauta" onClose={()=>{if(!saving)setOpen(false);}} mobileFullscreen>
@@ -87,7 +87,7 @@ function SchoolExceptions({escolaId}:{escolaId:string}) {
         {!loading&&!error&&year&&!teachers.length&&<p className="text-sm text-muted-foreground">Nenhum professor com vínculo disponível nesta escola.</p>}
         {!loading&&!error&&teacher&&!assignments.length&&<p className="text-sm text-muted-foreground">Este professor não tem atribuições curriculares disponíveis no ano activo.</p>}
         {error&&<div role="alert" className="rounded-xl border border-destructive/30 p-3 text-sm"><p>{error}</p><button type="button" disabled={saving} onClick={()=>{setTeacher("");setError("");setRetry(v=>v+1);}} className="mt-2 font-semibold underline">Actualizar opções</button></div>}
-        <button type="button" disabled={!valid||saving||loading||!!error} onClick={()=>void submit()} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving?"A autorizar…":"Conceder autorização"}</button>
+        <button type="button" disabled={!valid||saving||loading||!!error} onClick={()=>void submit()} className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{saving?"A autorizar…":"Conceder autorização"}</button>
       </div>
     </ModalShell>
     <NotasReaberturaPanel key={revision} escolaId={escolaId}/>
