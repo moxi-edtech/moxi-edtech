@@ -43,3 +43,14 @@ test("compact settings never hide the primary save or show empty options",()=>{
   assert.doesNotMatch(source,/compactSaveInOptions/);
  }
 });
+
+import { buildClassCurriculumApplicationRequest } from "../../src/lib/academico/curriculo-operacao";
+test("class apply is explicitly scoped and cannot rebuild or publish unrelated classes",()=>{
+ assert.deepEqual(buildClassCurriculumApplicationRequest({cursoId:"course",classeId:"class",anoLetivoId:"year",version:4}),{cursoId:"course",anoLetivoId:"year",version:4,rebuildTurmas:false,confirmNoRebuildWithExistingTurmas:true,autoGenerateTurmas:false,syncMode:"additive",bulk:false,classeId:"class"});
+ assert.match(page,/version: selectedClassDraft.version/);
+ assert.match(page,/classeId: disciplineClassId/);
+ assert.match(page,/onClick=\{handleApplySelectedClass\}/);
+ assert.match(page,/fieldset disabled=\{modalActionLoading\}/);
+ assert.match(page,/classApplyLock.current = true/);
+ assert.doesNotMatch(page,/Rever e aplicar/);
+});
